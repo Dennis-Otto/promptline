@@ -29,7 +29,9 @@ type Control =
   | { readonly kind: "text" }
   | { readonly kind: "port" }
   | { readonly kind: "pixels" }
-  | { readonly kind: "amount"; readonly unit: string };
+  | { readonly kind: "amount"; readonly unit: string }
+  /** An amount that may stay empty, its unit with {currency} for the sign of the currency. */
+  | { readonly kind: "optional"; readonly unit: string };
 
 interface Row {
   readonly key: keyof Settings;
@@ -201,6 +203,37 @@ export const SETTINGS_GROUPS: readonly Group[] = [
     ],
   },
   {
+    title: "settings.quote",
+    rows: [
+      {
+        key: "machineRate",
+        hint: "settings.machineRate.hint",
+        control: { kind: "optional", unit: "{currency}/h" },
+      },
+      {
+        key: "labourRate",
+        hint: "settings.labourRate.hint",
+        control: { kind: "optional", unit: "{currency}/h" },
+      },
+      {
+        key: "jobMinutes",
+        hint: "settings.jobMinutes.hint",
+        control: { kind: "optional", unit: "min" },
+      },
+      { key: "quoteMargin", control: { kind: "optional", unit: "%" } },
+      {
+        key: "vatRate",
+        hint: "settings.vatRate.hint",
+        control: { kind: "optional", unit: "%" },
+      },
+      {
+        key: "currency",
+        hint: "settings.currency.hint",
+        control: { kind: "text" },
+      },
+    ],
+  },
+  {
     title: "settings.other",
     rows: [
       {
@@ -219,11 +252,23 @@ function optionLabel(label: Option[1], text: Text, locale: Locale): string {
     : formatNumber(locale, label.as);
 }
 
+/** The sign of a currency of three letters, such as € for EUR, else its code, such as CHF. */
+export function currencySign(currency: string): string {
+  const parts = new Intl.NumberFormat("de-DE", {
+    style: "currency",
+    currency,
+  }).formatToParts(0);
+  return (
+    parts.find((part) => part.type === "currency") as Intl.NumberFormatPart
+  ).value;
+}
+
 function controlHtml(
   row: Row,
   value: unknown,
   text: Text,
   locale: Locale,
+  settings: Settings,
 ): string {
   const name = `name="${row.key}" id="setting-${row.key}"`;
   switch (row.control.kind) {
@@ -244,6 +289,8 @@ function controlHtml(
       return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">mm</span></span>`;
     case "amount":
       return `<span class="with-unit"><input ${name} inputmode="decimal" value="${escapeHtml(formatNumber(locale, value as number))}"><span class="unit">${escapeHtml(row.control.unit)}</span></span>`;
+    case "optional":
+      return `<span class="with-unit"><input ${name} inputmode="decimal" placeholder="–" value="${value === null ? "" : escapeHtml(formatNumber(locale, value as number))}"><span class="unit">${escapeHtml(row.control.unit.replace("{currency}", currencySign(settings.currency)))}</span></span>`;
     case "port":
       return `<input ${name} inputmode="numeric" value="${escapeHtml(String(value))}">`;
     case "pixels":
@@ -267,7 +314,7 @@ export function settingsHtml(
           (row) =>
             `<div class="setting" data-setting="${row.key}">` +
             `<label for="setting-${row.key}">${escapeHtml(text(`settings.${row.key}`))}</label>` +
-            controlHtml(row, settings[row.key], text, locale) +
+            controlHtml(row, settings[row.key], text, locale, settings) +
             (row.hint
               ? `<p class="hint">${escapeHtml(text(row.hint))}</p>`
               : "") +

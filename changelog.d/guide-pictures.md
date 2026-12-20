@@ -1,3 +1,0 @@
-### Features
-
-- **Pictures for assembly guides in a blink, with shadows.** The chat draws the 3D pictures of every step of a guide in Promptline itself, without SolidCraft, in well under a second: lit from above with soft shadows, so that boxes, slots and fingers show their depth instead of looking flat, with the edges drawn and the engravings on their faces. The new parts of each step show in a muted blue, lifted out of their place with slim arrows to where they go, in the sober style of a technical manual, and the camera comes close to them. Before, the chat drew such pictures with shapes of its own, which took it hundreds of steps and a good part of your quota for each guide.

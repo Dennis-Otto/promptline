@@ -349,6 +349,34 @@ function apply(matrix: Matrix, [x, y]: Point): Point {
   return [a * x + c * y + e, b * x + d * y + f];
 }
 
+/**
+ * A matrix as xTool Studio keeps a display, which it makes again from these alone when
+ * it opens the project, not from its transform: the turn of its x axis in degrees, the
+ * lengths of its axes as its scale, and the rest as the skew of its y axis in radians,
+ * a mirror among it, as xTool Studio takes a matrix apart itself when it saves one. A
+ * picture mirrored sideways is thus turned by 180° with a skew of π; without the skew,
+ * xTool Studio would turn it on its head and above its place.
+ */
+function xsPlacement([a, b, c, d]: Matrix): {
+  angle: number;
+  scale: { x: number; y: number };
+  skew: { x: number; y: number };
+} {
+  const turn = Math.atan2(b, a);
+  // Between -π and π, the way the y axis leans from where the turn alone puts it.
+  let lean = turn - Math.atan2(-c, d);
+  if (lean > Math.PI) {
+    lean -= 2 * Math.PI;
+  } else if (lean <= -Math.PI) {
+    lean += 2 * Math.PI;
+  }
+  return {
+    angle: tidy((turn * 180) / Math.PI),
+    scale: { x: tidy(Math.hypot(a, b)), y: tidy(Math.hypot(c, d)) },
+    skew: { x: Math.round(lean * 1e10) / 1e10 + 0, y: 0 },
+  };
+}
+
 /** The bytes of a data URL of base64, and the ending of its type. */
 function bytesOf(url: string): { bytes: Uint8Array; ending: string } {
   const ending = url.startsWith("data:image/jpeg") ? "jpg" : "png";
@@ -381,10 +409,8 @@ function pictureDisplay(
   const [a, b, c, d, e, f] = object.transform;
   // From the pixels of the picture to mm on the artboard.
   const [sx, sy] = [object.width / size.width, object.height / size.height];
-  const scale = {
-    x: tidy(Math.hypot(a, b) * sx),
-    y: tidy(Math.hypot(c, d) * sy),
-  };
+  const placed = xsPlacement([a * sx, b * sx, c * sy, d * sy, e, f]);
+  const { scale } = placed;
   const typed = process === "none" ? undefined : processing[process];
   const processingType = typed ? PICTURE_PROCESSING[typed] : undefined;
   const bitmapMode = object.raster
@@ -404,11 +430,11 @@ function pictureDisplay(
       type: "BITMAP",
       x,
       y,
-      angle: tidy((Math.atan2(b, a) * 180) / Math.PI),
+      angle: placed.angle,
       scale,
-      skew: { x: 0, y: 0 },
+      skew: placed.skew,
       pivot: { x: 0, y: 0 },
-      localSkew: { x: 0, y: 0 },
+      localSkew: placed.skew,
       offsetX: x,
       offsetY: y,
       lockRatio: true,

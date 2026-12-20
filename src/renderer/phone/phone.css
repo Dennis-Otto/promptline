@@ -2467,6 +2467,11 @@ body[data-paired="false"] .tabs {
   margin: 0;
   padding-left: 20px;
 }
+.guide-lettered {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .guide-need-parts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

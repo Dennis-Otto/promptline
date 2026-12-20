@@ -116,6 +116,29 @@ describe("the bounds of an object", () => {
     assert.equal(boundsOf(text, bounds), null);
     assert.equal(boundsOf({ ...path, d: "bad" } as DrawObject, bounds), null);
   });
+
+  it("are measured once for each object and each way of measuring", () => {
+    let measured = 0;
+    const counted: PathBounds = (d) => {
+      measured += 1;
+      return bounds(d);
+    };
+    const bad = { ...path, d: "bad" } as DrawObject;
+    // The same object, a box or none, is measured once; the frame of a selection of
+    // thousands asks for each box with each move of the pointer.
+    assert.equal(boundsOf(path, counted), boundsOf(path, counted));
+    assert.equal(boundsOf(bad, counted), null);
+    assert.equal(boundsOf(bad, counted), null);
+    assert.equal(measured, 2);
+    // Another way of measuring measures again.
+    assert.deepEqual(
+      boundsOf(path, (d) => bounds(d)),
+      boundsOf(path, counted),
+    );
+    // An object changed is another object.
+    boundsOf({ ...path } as DrawObject, counted);
+    assert.equal(measured, 3);
+  });
 });
 
 describe("a click", () => {

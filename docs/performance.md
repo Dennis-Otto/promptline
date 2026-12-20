@@ -244,6 +244,8 @@ pictures/9b02…7d4a.png
 | `openChatMs`: until its chat of 500 entries showed | 12 s | 3.7 s | 9.8 s |
 | `editMs`: a part moved in the window, until drawn, the middle of three | 3 s | 905 ms | 2.2 s |
 | `editIpcKb`: what that move sends the page | 64 KB | 1 KB | 1 KB |
+| `selectAllMs`: everything selected with the keys, until the canvas and the panels showed it | 400 ms | 128 ms | – |
+| `dragFrameMs`: a group of parts dragged over the canvas, a move each frame, the 95th percentile of its frames | 100 ms | 27 ms | – |
 | `runTools10Ms`: run_tools with ten changes, until the agent has its answer | 4 s | 1.3 s | 2.8 s |
 | `runTools10ShownMs`: the same, until the window shows the last change | 25 s | 8.3 s | 19 s |
 | `renderPreviewMs`: render_preview, the better of two | 500 ms | 115 ms | 294 ms |
@@ -251,7 +253,7 @@ pictures/9b02…7d4a.png
 | `keyMaxMs`: the slowest key typed in the chat | 100 ms | 17 ms | 35 ms |
 | `idleCores`: main process, page and GPU while nothing happens | 0.15 | 0.01 | 0.05 |
 
-The quiet run took the fixed piece of work in 190 ms, so its budgets counted once; the run under load, while other tests ran, took it in 549 ms, so its budgets of time counted 2.89 times, and it passed too. Where an operation takes a frame or two, such as a key, the budget is more than three times, as frames come in steps of 17 ms.
+The quiet run took the fixed piece of work in 190 ms, so its budgets counted once; the run under load, while other tests ran, took it in 549 ms, so its budgets of time counted 2.89 times, and it passed too. The two budgets of the canvas came with #576, measured in a run whose fixed piece of work took 244 ms (164 ms and 34 ms), here as on the machine of the budgets; before it, selecting everything took 367 ms and the drag's frames 100 ms at M. Where an operation takes a frame or two, such as a key, the budget is more than three times, as frames come in steps of 17 ms.
 
 - **A slower machine** gets more time: the guard times a fixed piece of work first, and multiplies each budget of time by how much longer it takes than on the machine of the budgets, up to four times. The bytes of IPC and the idle CPU don't scale.
 - **The budgets follow the fixes:** once a fix of the list makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained.

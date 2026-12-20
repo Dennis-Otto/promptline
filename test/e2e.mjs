@@ -470,7 +470,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -2683,6 +2683,9 @@ async function steps(page, app) {
     return [area.x + px, area.y + py];
   };
   const [px, py] = await firstPoint();
+  const pointAt = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.firstPoint,
+  );
   await page.mouse.move(px, py);
   await page.mouse.down();
   // Far enough that snapping to the grid, at the zoom of any size of the window,
@@ -2691,6 +2694,13 @@ async function steps(page, app) {
   await page.mouse.up();
   const moved = await page.evaluate(() => window.app.undo());
   expect(moved === "Move a point", `The drag of a point made "${moved}".`);
+  // The point drawn back where it was before it is clicked: a slow page draws the
+  // undone step a little later.
+  await page.waitForFunction(
+    (at) => document.querySelector("#canvas").dataset.firstPoint === at,
+    pointAt,
+    { timeout: 5_000 },
+  );
   const [qx, qy] = await firstPoint();
   await page.mouse.dblclick(qx, qy);
   await page.waitForFunction(
@@ -6107,6 +6117,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
+  await quoteSteps(page, app, orderFolder);
   await platesSteps(page, app);
   await xtoolAgainSteps(page, app);
   await c1ToolsSteps(page, app);
@@ -13464,6 +13475,97 @@ async function multiDeviceSteps(page, app) {
   }
 }
 
+/**
+ * The quote of the design: without the figures of the settings it says what it needs;
+ * with them, it reckons the order of the count typed, with the minutes of assembly
+ * typed, and saves a PDF where the user chooses, which the dialog answers here.
+ */
+async function quoteSteps(page, app, folder) {
+  const before = await page.evaluate(() => window.app.settings());
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", "quote"),
+  );
+  await page.waitForSelector("#quote-sheet[open]");
+  await page.waitForSelector("#quote-body .quote-needs li");
+  const needs = await page.textContent("#quote-body .quote-needs");
+  expect(
+    needs.includes("the machine rate in the settings, under Quote"),
+    `The quote without its figures says "${needs}".`,
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({
+      machineRate: 30,
+      labourRate: 20,
+      jobMinutes: 10,
+      quoteMargin: 25,
+      vatRate: 19,
+    }),
+  );
+  await page.fill('#quote-form input[name="count"]', "3");
+  await page.fill('#quote-form input[name="assembly"]', "12");
+  // The material and its price are all that it may still need then.
+  await page
+    .waitForFunction(
+      () => {
+        const body = document.querySelector("#quote-body");
+        return (
+          body?.querySelector("thead")?.textContent?.includes("3 pieces") &&
+          body.textContent?.includes("12 min") &&
+          ![...body.querySelectorAll(".quote-needs li")].some((need) =>
+            need.textContent?.includes("in the settings"),
+          )
+        );
+      },
+      null,
+      { timeout: 20_000 },
+    )
+    .catch(async (error) => {
+      throw new Error(
+        `${error.message}
+The quote shows: ${await page.textContent("#quote-body")}`,
+      );
+    });
+  const target = await app.evaluate(({ dialog }, chosen) => {
+    const file = process
+      .getBuiltinModule("node:path")
+      .join(chosen, "Quote.pdf");
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    return file;
+  }, folder);
+  await page.click('#quote-form [type="submit"]');
+  await page.waitForSelector("#quote-form .quote-saved:not([hidden])", {
+    timeout: 60_000,
+  });
+  const head = await app.evaluate(
+    (_electron, file) =>
+      process
+        .getBuiltinModule("node:fs")
+        .readFileSync(file)
+        .subarray(0, 5)
+        .toString(),
+    target,
+  );
+  expect(head === "%PDF-", `The quote saved a file that starts "${head}".`);
+  expect(
+    (await page.textContent("#quote-form .quote-saved")) ===
+      "Saved as Quote.pdf.",
+    "The sheet of the quote doesn't say where the PDF went.",
+  );
+  await page.click('#quote-form [value="cancel"]');
+  await page.waitForSelector("#quote-sheet", { state: "hidden" });
+  await page.evaluate(
+    (settings) =>
+      window.app.setSettings({
+        machineRate: settings.machineRate,
+        labourRate: settings.labourRate,
+        jobMinutes: settings.jobMinutes,
+        quoteMargin: settings.quoteMargin,
+        vatRate: settings.vatRate,
+      }),
+    before,
+  );
+}
+
 async function platesSteps(page, app) {
   const started = Date.now();
   const placed = await page.evaluate(async () => {
@@ -18426,9 +18528,63 @@ async function canvasSteps(page, app) {
     );
     await sharp();
     const dragged = await pictures();
+    // After the step, a drawing of the same shows its picture as it was.
+    const afterDrag = dragged.slice(dragged.indexOf("under"));
     expect(
-      dragged.includes("under") && dragged.at(-1) === "",
-      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then all anew.`,
+      dragged.includes("under") &&
+        afterDrag.includes("stepped") &&
+        !afterDrag.includes(""),
+      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then the step drawn anew where it changed.`,
+    );
+    // Drawn anew only where the star was and is, exactly as the whole drawn anew: the
+    // outline view on and off again.
+    const stepped = await stars();
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "true",
+    );
+    await command("outline-view");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.outline === "false" &&
+        document.querySelector("#canvas").dataset.picture === "",
+    );
+    await sharp();
+    // The GPU may smooth the edge of a line a shade otherwise inside a part drawn
+    // anew: a few pixels, where an object left out or drawn twice would be hundreds.
+    const otherPixels = await page.evaluate(
+      async ([a, b]) => {
+        // The page may fetch no data URL: the bytes, decoded as a PNG.
+        const pixelsOf = async (png) => {
+          const bytes = Uint8Array.from(atob(png), (character) =>
+            character.charCodeAt(0),
+          );
+          const image = await createImageBitmap(
+            new Blob([bytes], { type: "image/png" }),
+          );
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        };
+        const [one, two] = await Promise.all([pixelsOf(a), pixelsOf(b)]);
+        let other = one.length === two.length ? 0 : Number.POSITIVE_INFINITY;
+        for (let at = 0; at < one.length && other < 1e9; at += 4) {
+          if (
+            Math.abs(one[at] - two[at]) > 2 ||
+            Math.abs(one[at + 1] - two[at + 1]) > 2 ||
+            Math.abs(one[at + 2] - two[at + 2]) > 2
+          ) {
+            other += 1;
+          }
+        }
+        return other;
+      },
+      [stepped.toString("base64"), (await stars()).toString("base64")],
+    );
+    expect(
+      otherPixels <= 16,
+      `The drawing after the drag of a star differs from the same drawn anew in ${otherPixels} pixels.`,
     );
     await page.evaluate(() => window.app.undo());
     await page.waitForFunction(
@@ -18590,14 +18746,31 @@ async function historySteps(page) {
       back.drawn < 10_000,
     `Back to the large tab: ${JSON.stringify(back)}.`,
   );
-  // The panel of the layers lists the objects once it shows.
+  // The panel of the layers lists the objects once it shows: the rows near the view,
+  // the others as placeholders as high as their rows, which come as it scrolls.
   await page.click('[data-panel="layers"]');
   await page.waitForFunction(
-    () =>
-      document.querySelectorAll("#layers .node[data-object]").length === 1500,
+    () => {
+      const rows = document.querySelectorAll("#layers .node[data-object]");
+      const rest = [...document.querySelectorAll("#layers .tree-rest")].reduce(
+        (sum, each) => sum + Number(each.dataset.rows),
+        0,
+      );
+      return (
+        rows.length > 0 && rows.length < 1500 && rows.length + rest === 1500
+      );
+    },
     null,
     { timeout: 20_000 },
   );
+  await page.evaluate(() => {
+    const panel = document.querySelector("#panel-layers");
+    panel.scrollTop = panel.scrollHeight;
+  });
+  // The topmost object is listed first, so the bottom of the list is the first added.
+  await page.waitForSelector('#layers .node[data-object="Probe 0"]', {
+    timeout: 20_000,
+  });
   await page.click('[data-panel="chat"]');
   // The two tabs go again; the large one asks about its changes, which go.
   await page.evaluate((id) => window.app.closeTab(id), other);

@@ -7,13 +7,42 @@
  * about it, such as its length and its outline.
  */
 import { changedSince } from "./lineage.ts";
-import type { Document, DrawObject, Id } from "./model.ts";
+import type { Document, DrawObject, Id, Layer } from "./model.ts";
+
+/**
+ * A list of ids by what it shares with the one before: an id stands for itself, and
+ * [start, count] for that many ids of the list before from start on.
+ */
+export type IdRuns = readonly (Id | readonly [number, number])[];
+
+/**
+ * A layer of the document after a step, as a patch sends it: the index of the very
+ * layer before that it still is; the layer whose objects are runs of those of the layer
+ * before at `from`, its own id, as where the step added or took away a few of them; or
+ * the layer whole.
+ */
+export type SentLayer =
+  | number
+  | {
+      readonly from: number;
+      readonly layer: Omit<Layer, "objects"> & { readonly objects: IdRuns };
+    }
+  | { readonly layer: Layer };
 
 export interface DocumentPatch {
   /** The keys of the document after the step, in their order. */
   readonly keys: readonly string[];
-  /** The fields other than the objects that the step changed, by their key. */
+  /**
+   * The fields other than the objects that the step changed, by their key; the layers
+   * among them only where they aren't in `layers`.
+   */
   readonly fields: Readonly<Record<string, unknown>>;
+  /**
+   * The layers after a step that changed their list, each as SentLayer has it, in place
+   * of the field: a step that added one object to a layer of 10,000 sent all the ids of
+   * every layer, 111 KB at L.
+   */
+  readonly layers?: readonly SentLayer[];
   /** The objects that the step added or changed, each with its id. */
   readonly objects: readonly (readonly [Id, DrawObject])[];
   /** The ids of the objects that the step removed. */
@@ -79,6 +108,135 @@ function withSame(
 }
 
 /**
+ * The ids of a list as runs of the list before, where that is shorter than the list:
+ * what both start and end with, and between them each id that the list before has in
+ * a run of those that follow each other there. One pass over each list.
+ */
+export function idRuns(before: readonly Id[], after: readonly Id[]): IdRuns {
+  const runs: (Id | [number, number])[] = [];
+  const copy = (start: number, count: number) => {
+    const last = runs.at(-1);
+    if (typeof last === "object" && last[0] + last[1] === start) {
+      last[1] += count;
+    } else {
+      runs.push([start, count]);
+    }
+  };
+  const most = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < most && before[start] === after[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < most - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  if (start > 0) {
+    copy(0, start);
+  }
+  if (start < after.length - end) {
+    // Where each id between lies in the list before, also between.
+    const places = new Map<Id, number>();
+    for (let at = start; at < before.length - end; at += 1) {
+      places.set(before[at] as Id, at);
+    }
+    for (let at = start; at < after.length - end; at += 1) {
+      const id = after[at] as Id;
+      const place = places.get(id);
+      if (place === undefined) {
+        runs.push(id);
+      } else {
+        copy(place, 1);
+      }
+    }
+  }
+  if (end > 0) {
+    copy(before.length - end, end);
+  }
+  return runs;
+}
+
+/** The ids of a list from its runs on the list before. */
+export function runIds(runs: IdRuns, before: readonly Id[]): Id[] {
+  const ids: Id[] = [];
+  for (const run of runs) {
+    if (typeof run === "string") {
+      ids.push(run);
+    } else {
+      for (let at = run[0]; at < run[0] + run[1]; at += 1) {
+        ids.push(before[at] as Id);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * The layers after a step as a patch sends them, where that saves any: each that is
+ * still the very layer before by its index, each with the same id as one before by
+ * runs of that one's ids where they are fewer than its ids, else whole; null where
+ * every layer would go whole.
+ */
+function sentLayers(
+  before: readonly Layer[],
+  after: readonly Layer[],
+): SentLayer[] | null {
+  const places = new Map(before.map((layer, at) => [layer.id, at]));
+  let saves = false;
+  const sent = after.map((layer): SentLayer => {
+    const from = places.get(layer.id);
+    if (from === undefined) {
+      return { layer };
+    }
+    saves = true;
+    const was = before[from] as Layer;
+    if (was === layer) {
+      return from;
+    }
+    const runs = idRuns(was.objects, layer.objects);
+    return runs.length < layer.objects.length
+      ? { from, layer: { ...layer, objects: runs } }
+      : { layer };
+  });
+  return saves ? sent : null;
+}
+
+/** The layers after a step from those before and the layers of its patch. */
+function layersPatched(
+  before: readonly Layer[],
+  sent: readonly SentLayer[],
+): Layer[] {
+  return sent.map((each) => {
+    if (typeof each === "number") {
+      return before[each] as Layer;
+    }
+    if ("from" in each) {
+      const was = before[each.from] as Layer;
+      return {
+        ...each.layer,
+        objects: runIds(each.layer.objects, was.objects),
+      };
+    }
+    return each.layer;
+  });
+}
+
+/**
+ * The keys of the fields of a document other than its objects that a patch changes,
+ * in their order: its fields, and the layers where it sends them by themselves.
+ */
+export function changedFields(patch: DocumentPatch): string[] {
+  return patch.keys.filter(
+    (key) =>
+      Object.hasOwn(patch.fields, key) ||
+      (key === "layers" && patch.layers !== undefined),
+  );
+}
+
+/**
  * What changed from one document to another, by what each holds: an object or a field
  * that is still the same value, as a history keeps all that a step leaves alone, is
  * left out.
@@ -90,13 +248,25 @@ export function documentPatch(
   const keys = Object.keys(after);
   const was = before as unknown as Record<string, unknown>;
   const now = after as unknown as Record<string, unknown>;
+  // The layers of a step that changed their list, by what they share with those before.
+  const layers =
+    after.layers !== before.layers &&
+    Array.isArray(after.layers) &&
+    Array.isArray(before.layers)
+      ? sentLayers(before.layers, after.layers)
+      : null;
   const fields = Object.fromEntries(
     keys.flatMap((key) =>
-      key !== "objects" && now[key] !== was[key] ? [[key, now[key]]] : [],
+      key !== "objects" &&
+      now[key] !== was[key] &&
+      !(key === "layers" && layers !== null)
+        ? [[key, now[key]]]
+        : [],
     ),
   );
+  const sentAs = layers ? { layers } : {};
   if (after.objects === before.objects) {
-    return { keys, fields, objects: [], removed: [] };
+    return { keys, fields, ...sentAs, objects: [], removed: [] };
   }
   const old = before.objects;
   // Where steps made the record from the one before, only the ids they changed, which
@@ -118,7 +288,7 @@ export function documentPatch(
         objects.push([id, sent(id, object, old[id] as DrawObject, same)]);
       }
     }
-    return withSame({ keys, fields, objects, removed }, same);
+    return withSame({ keys, fields, ...sentAs, objects, removed }, same);
   }
   // Else loops of their own over the records, without the lists that entries and
   // filters make: each object is compared once.
@@ -147,8 +317,8 @@ export function documentPatch(
   }
   return withSame(
     kept
-      ? { keys, fields, objects, removed }
-      : { keys, fields, objects, removed, order },
+      ? { keys, fields, ...sentAs, objects, removed }
+      : { keys, fields, ...sentAs, objects, removed, order },
     same,
   );
 }
@@ -162,6 +332,7 @@ export function patched(before: Document, patch: DocumentPatch): Document {
     patch.objects.length === 0 &&
     patch.removed.length === 0 &&
     !patch.order &&
+    !patch.layers &&
     Object.keys(patch.fields).length === 0 &&
     sameKeys(Object.keys(before), patch.keys)
   ) {
@@ -207,9 +378,11 @@ export function patched(before: Document, patch: DocumentPatch): Document {
       key,
       key === "objects"
         ? objects
-        : Object.hasOwn(patch.fields, key)
-          ? patch.fields[key]
-          : was[key],
+        : key === "layers" && patch.layers
+          ? layersPatched(before.layers, patch.layers)
+          : Object.hasOwn(patch.fields, key)
+            ? patch.fields[key]
+            : was[key],
     ]),
   ) as unknown as Document;
 }

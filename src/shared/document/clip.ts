@@ -6,7 +6,7 @@
  * picture and writes it again; this works out which of its pixels stay, and where a
  * picture that the picture model drew from a picture of a part lies over that part.
  */
-import { solidParts } from "../solid/parts.ts";
+import { cutPart } from "./clip-part.ts";
 import type { Document, DrawObject, Frame, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Bounds, boundsOf, outlinesOf, type Point } from "./region.ts";
@@ -28,22 +28,18 @@ export interface ClipShape {
 /**
  * A part that the laser cuts, by the id that list_parts gives it or by the name of the
  * object of its outline where that gives one part: its outline and its holes; null
- * for none.
+ * for none. Found from its own plate alone (clip-part.ts), not among all the parts of
+ * the design.
  */
 export function partShape(document: Document, ref: string): ClipShape | null {
-  const parts = solidParts(document);
-  const part =
-    parts.find((each) => each.id === ref) ??
-    ((named) => (named.length === 1 ? named[0] : undefined))(
-      parts.filter((each) => each.name === ref),
-    );
+  const part = cutPart(document, ref);
   return part
     ? {
         part: part.id,
         name: part.name,
-        loops: [part.outline, ...part.holeLines],
-        box: part.box,
-        objects: [...new Set(part.sources.map((source) => source.object))],
+        loops: [part.outline, ...part.holes],
+        box: boundsOf([part.outline]) as Bounds,
+        objects: [...new Set(part.objects)],
       }
     : null;
 }

@@ -151,22 +151,39 @@ function sourceOf(workspace: Workspace, src: string): PassSource | null {
 }
 
 /**
+ * The shares of each picture, kept while the picture is the same, as its pixels, its
+ * size and its masks are all in it: list_print_passes decoded every picture again for
+ * every call, 1.5 s of the main process at L.
+ */
+const shares = new WeakMap<Picture, Promise<(number | null)[]>>();
+
+/**
  * The share of the picture, in %, that each pass prints on, measured in the thread of
  * the work on its small copy.
  */
-async function printedShares(
+function printedShares(
   workspace: Workspace,
   picture: Picture,
 ): Promise<(number | null)[]> {
+  const kept = shares.get(picture);
+  if (kept) {
+    return kept;
+  }
   const passes = picture.passes?.passes ?? [];
   const source = sourceOf(workspace, picture.src);
-  return source
-    ? (workspace.work ?? inlineWork).run("passShares", {
-        pixels: source,
-        size: placedSize(picture),
-        masks: passes.map((pass) => pass.mask),
-      })
-    : passes.map(() => null);
+  if (!source) {
+    // Not kept, as a client that reads the picture measures it.
+    return Promise.resolve(passes.map(() => null));
+  }
+  const measured = (workspace.work ?? inlineWork).run("passShares", {
+    pixels: source,
+    size: placedSize(picture),
+    masks: passes.map((pass) => pass.mask),
+  });
+  shares.set(picture, measured);
+  // One that failed is measured again next time.
+  measured.catch(() => shares.delete(picture));
+  return measured;
 }
 
 /**
