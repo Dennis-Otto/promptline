@@ -830,7 +830,11 @@ import {
 } from "../../shared/solid/model.ts";
 import { moveProblems } from "../../shared/solid/moves.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
-import { stillOrder, stillPlan } from "../../shared/solid/stills.ts";
+import {
+  type StillPlan,
+  stillOrder,
+  stillPlan,
+} from "../../shared/solid/stills.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
 import {
   LOOKS,
@@ -1122,8 +1126,9 @@ export interface Workspace {
    */
   readonly keep?: ((bytes: Uint8Array, type: string) => string) | undefined;
   /**
-   * Draws 3D pictures of the model in the window, lit with shadows, as render_3d asks
-   * for them, without SolidCraft; without it, the client draws none.
+   * Draws 3D pictures of the model in the window, lit with shadows, as render_3d and
+   * the views of a guide ask for them, without SolidCraft; without it, the client draws
+   * none.
    */
   readonly stills?: AskStills | undefined;
   /**
@@ -2708,9 +2713,9 @@ function guideRefusalText(refusal: GuideRefusal): string {
     case "letters":
       return `The steps name parts that the guide hasn't: ${refusal.letters.join(", ")}; its parts are ${refusal.known.join(", ") || "none"}.`;
     case "bare":
-      return `Step ${refusal.steps.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`;
+      return `Step ${refusal.steps.join(", ")} has no picture, and the user wants one or more in every step: give it a view, the 3D picture of the parts so far that the guide draws, with the new parts of the step as focus, or a photo or a generated picture of the chat.`;
     case "borrowed":
-      return `Step ${refusal.steps.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`;
+      return `Step ${refusal.steps.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: give it a view of the model as it stands at the step, with the new parts of the step as focus, or a photo of the chat that shows the step; two steps with the same view show the same picture.`;
   }
 }
 
@@ -3088,6 +3093,285 @@ export function bareModel(model: SolidModel): SolidModel {
     ...model,
     parts: model.parts.map((part) => ({ ...part, front: null, back: null })),
   };
+}
+
+/**
+ * The input of a 3D picture of the model, as render_3d takes each picture and a step of
+ * a guide its view, with `parts` as the tool says what it is unless given.
+ */
+function stillShape(parts: string) {
+  return z.object({
+    parts: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_ASSEMBLY_PARTS)
+      .optional()
+      .describe(parts),
+    focus: z
+      .array(z.number().int().min(1).max(MAX_ASSEMBLY_PARTS))
+      .max(MAX_ASSEMBLY_PARTS)
+      .optional()
+      .describe(
+        "The parts that the step adds, by their places from 1 in the order of place_parts, such as [3] or [5, 6], within parts",
+      ),
+    look: z
+      .enum(LOOKS)
+      .optional()
+      .describe(
+        "From where the camera looks; where it shows the focus best unless given, front-right without focus",
+      ),
+    pose: z
+      .array(jointAt)
+      .max(MAX_JOINTS)
+      .optional()
+      .describe("Where joints stand; 0 for the others"),
+    apart: z
+      .boolean()
+      .optional()
+      .describe("Whether the parts show apart, as an exploded view"),
+    lift: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the new parts show lifted out of their place with an arrow to it; true unless given",
+      ),
+  });
+}
+
+/** A 3D picture of the model, as render_3d and the view of a step of a guide ask for it. */
+type StillInput = z.infer<ReturnType<typeof stillShape>>;
+
+/** The input of the words of the user that ask for 3D pictures without the marks on the parts. */
+const bareWords = z
+  .string()
+  .min(8)
+  .max(300)
+  .optional()
+  .describe(
+    "Only where the user asked in so many words for pictures without the engravings and pictures on the parts: the words of that ask, as the user wrote them in the chat",
+  );
+
+/** 3D pictures planned, ready to draw: the model as they show it, the plan of each, and where they go. */
+interface PlannedStills {
+  readonly model: SolidModel;
+  readonly plans: readonly StillPlan[];
+  readonly stills: AskStills;
+  readonly keep: (bytes: Uint8Array, type: string) => string;
+}
+
+/**
+ * Runs a check of a tool that names every reason at once: the reason of a DocumentError
+ * goes into `reasons`, and any other error stops the tool, as a disk that is gone.
+ */
+function checked(reasons: string[], test: () => void): void {
+  try {
+    test();
+  } catch (error) {
+    if (!(error instanceof DocumentError)) {
+      throw error;
+    }
+    reasons.push(error.message);
+  }
+}
+
+/**
+ * The refusal of a tool for its reasons, each once: the reason alone, or all of them
+ * numbered after `lead`, such as "The guide waits".
+ */
+function refusedFor(reasons: readonly string[], lead: string): DocumentError {
+  const each = [...new Set(reasons)];
+  return new DocumentError(
+    each.length === 1
+      ? (each[0] as string)
+      : `${lead} for ${each.length} things, which all need mending before you call it again: ${each.map((reason, at) => `(${at + 1}) ${reason}`).join(" ")}`,
+  );
+}
+
+/**
+ * Plans 3D pictures of the model by the checks of render_3d, which a guide asks for the
+ * views of its steps as well: the window that draws them, the parts of the model, each
+ * focus within the parts shown, no layer that the agent hid, the model whole and moving
+ * as the piece does (`what` says whose wait that is), and `bare` only by the user's
+ * words. Each reason at once, the plans only without one; each picture with its label
+ * for a refusal, such as "picture 2" or "step 3".
+ */
+function plannedStills(
+  workspace: Workspace,
+  pictures: readonly { readonly label: string; readonly still: StillInput }[],
+  bare: string | undefined,
+  what: string,
+): { readonly reasons: string[]; readonly planned: PlannedStills | null } {
+  const reasons: string[] = [];
+  const { stills, keep } = workspace;
+  if (!(stills && keep)) {
+    reasons.push(
+      "This client draws no 3D pictures: the window of Promptline does.",
+    );
+  }
+  const document = workspace.history.document;
+  const model = solidModel(document, libraryOf(workspace));
+  if (model.parts.length === 0) {
+    reasons.push(
+      "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
+    );
+    return { reasons, planned: null };
+  }
+  const order = stillOrder(model, Object.keys(document.assembly?.parts ?? {}));
+  const beyond = pictures.flatMap(({ label, still }) =>
+    (still.focus ?? [])
+      .filter(
+        (place) => place > Math.min(still.parts ?? order.length, order.length),
+      )
+      .map((place) => `${label} names part ${place}`),
+  );
+  if (beyond.length > 0) {
+    reasons.push(
+      `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
+    );
+  }
+  checked(reasons, () => noLayersHiddenForViews(workspace));
+  checked(reasons, () => noModelGaps(workspace, what));
+  if (bare !== undefined && !workspace.said?.(bare)) {
+    reasons.push(
+      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
+    );
+  }
+  let plans: StillPlan[] = [];
+  checked(reasons, () => {
+    plans = pictures.map(({ still }) =>
+      stillPlan(model, order, {
+        parts: still.parts ?? null,
+        focus: still.focus ?? [],
+        look: still.look ?? null,
+        pose: viewPoses(document, {
+          ...NO_VIEW,
+          pose: Object.fromEntries(
+            (still.pose ?? []).map((each) => [each.joint, each.at]),
+          ),
+        }).pose,
+        apart: still.apart ?? false,
+        lift: still.lift ?? true,
+      }),
+    );
+  });
+  return {
+    reasons,
+    planned:
+      stills && keep && reasons.length === 0
+        ? {
+            model: bare === undefined ? model : bareModel(model),
+            plans,
+            stills,
+            keep,
+          }
+        : null,
+  };
+}
+
+/**
+ * Draws the pictures planned in the window, each kept as a file of the chat, and what
+ * each shows for the agent: its file, how many parts, the new ones and those that show
+ * see-through by their names; a refusal that says why where the window drew none.
+ */
+async function drawnStills(
+  planned: PlannedStills,
+  width: number,
+): Promise<{
+  readonly pictures: readonly Uint8Array[];
+  readonly sheet: Uint8Array;
+  readonly files: readonly string[];
+  readonly shown: readonly {
+    readonly file: string;
+    readonly parts: number;
+    readonly new?: readonly string[];
+    readonly seeThrough?: readonly string[];
+  }[];
+}> {
+  const drawn = await planned.stills({
+    model: planned.model,
+    plans: planned.plans,
+    width,
+    height: Math.round((width * 3) / 4),
+  });
+  if ("unavailable" in drawn) {
+    throw new DocumentError(
+      `The 3D pictures weren't drawn: ${drawn.unavailable}.`,
+    );
+  }
+  const names = new Map(
+    planned.model.parts.map((part) => [part.id, part.name]),
+  );
+  const named = (ids: readonly string[]) =>
+    ids.map((id) => names.get(id) as string);
+  const files = drawn.pictures.map((bytes) =>
+    planned.keep(bytes, "image/jpeg"),
+  );
+  return {
+    pictures: drawn.pictures,
+    sheet: drawn.sheet,
+    files,
+    shown: planned.plans.map((plan, at) => ({
+      file: files[at] as string,
+      parts: plan.shown.length,
+      ...(plan.focus.length > 0 ? { new: named(plan.focus) } : {}),
+      ...(plan.through.length > 0 ? { seeThrough: named(plan.through) } : {}),
+    })),
+  };
+}
+
+/** The pictures that drawnStills drew, kept, and what each shows. */
+type DrawnStills = Awaited<ReturnType<typeof drawnStills>>;
+
+/**
+ * The answer of a guide whose steps have views: what it made, with the sheet of their
+ * pictures for the agent to look at, each with whose it is, such as its step.
+ */
+function viewsSheet(
+  made: Readonly<Record<string, unknown>>,
+  drawn: DrawnStills,
+  whose: readonly Readonly<Record<string, number>>[],
+): ToolImage {
+  const count = drawn.files.length;
+  return {
+    image: drawn.sheet,
+    type: "image/jpeg",
+    files: drawn.files,
+    text: JSON.stringify({
+      ...made,
+      pictures: drawn.shown.map((shown, at) => ({ ...whose[at], ...shown })),
+      note: `The sheet shows the ${count === 1 ? "picture of the view" : `${count} pictures of the views`} small, numbered in their order; each is in the guide, and its file a picture of the chat as well.`,
+    }),
+  };
+}
+
+/**
+ * The view of a step of a guide as a picture of render_3d: unless it gives parts, the
+ * parts placed up to the last part of its focus, in the order of place_parts, which is
+ * the parts so far; all without focus.
+ */
+function guideStill(view: StillInput): StillInput {
+  const last = Math.max(0, ...(view.focus ?? []));
+  return { ...view, parts: view.parts ?? (last > 0 ? last : undefined) };
+}
+
+/** The name of the picture of a view of a guide before it is drawn: the same view, the same name. */
+function viewName(view: StillInput): string {
+  return `view:${JSON.stringify(view)}`;
+}
+
+/** The steps, counted from 1, with more pictures than a step of a guide has room for; a reason, or none. */
+function crowdedSteps(
+  steps: readonly { readonly pictures: readonly string[] }[],
+): string[] {
+  const crowded = steps.flatMap((step, at) =>
+    step.pictures.length > GUIDE_LIMITS.pictures ? [at + 1] : [],
+  );
+  return crowded.length > 0
+    ? [
+        `Step ${crowded.join(", ")} has more than ${GUIDE_LIMITS.pictures} pictures with the picture of its view, which comes first: give it ${GUIDE_LIMITS.pictures - 1} pictures at most beside its view.`,
+      ]
+    : [];
 }
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
@@ -8527,7 +8811,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from render_3d, which draws all the steps in one call in seconds, with parts and the new parts of the step as focus, lifted with an arrow to where they go, or the still of show_3d, a photo or a generated picture, and a tip or a caution. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures, which every step has, and a tip or a caution. The 3D pictures of the steps come in this same call: give each step that puts parts together a view, and the guide draws the views of all its steps at once in the window of Promptline, in seconds, as render_3d draws them: lit with soft shadows, the parts placed so far, the new parts of the step in a muted blue, lifted out of their place with arrows to where they go, the camera aimed at them. Place the parts with place_parts in the order that one assembles them, and give a view only focus, the parts that the step adds by their places in that order, such as [3] or [5, 6]: it shows the parts placed up to them. Give a view parts, how many show, only where its step shows other parts than those, such as one that adds none or closes a part placed before the last; apart lays the parts out, pose stands the joints of set_joints. A view's picture comes first among the step's pictures; pictures adds pictures of the chat after it, such as a photo or a generated picture, and a step without a view needs one or more of them, such as the still of show_3d. Take the pictures of a guide this way, not with render_3d first. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Its views refuse as render_3d does: while layers that you hid yourself stay hidden, until the parts that the laser cuts are placed and those that move have their joints, and without the engravings only by the user's words in bare. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, how many steps turn a blank over (turns), and where steps have views a sheet of their pictures, numbered, to look at, with for each its step as the guide counts it, its file of the chat, and the parts that it shows new and see-through.",
     input: {
       title: z
         .string()
@@ -8585,12 +8869,20 @@ export const TOOLS: readonly Tool[] = [
               .max(26)
               .optional()
               .describe("The letters of the parts that the step takes"),
+            view: stillShape(
+              "How many parts show, in the order of place_parts; unless given, the parts placed up to the last part of focus, all without focus",
+            )
+              .optional()
+              .describe(
+                "The 3D picture of the step, which the guide draws in this call and puts first among its pictures: focus the parts that the step adds, as a picture of render_3d",
+              ),
             pictures: z
               .array(z.string().min(1))
               .min(1)
-              .max(4)
+              .max(GUIDE_LIMITS.pictures)
+              .optional()
               .describe(
-                "The paths of one or more pictures of the chat that show the step, which every step has, one at least of its own that no other step shows: a 3D picture of the parts so far from render_3d or show_3d, a photo or a generated picture",
+                `The paths of pictures of the chat that show the step, after the picture of its view: one or more where the step has no view, one at least of its own that no other step shows, such as a photo, a generated picture or the still of show_3d; ${GUIDE_LIMITS.pictures - 1} at most beside a view`,
               ),
             tip: z.string().max(500).optional(),
             warning: z.string().max(500).optional(),
@@ -8604,6 +8896,7 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("What to do when it is done, such as how to care for it"),
       said: saidPictures,
+      bare: bareWords,
     },
     readOnly: true,
     run: async (workspace, args) => {
@@ -8616,16 +8909,7 @@ export const TOOLS: readonly Tool[] = [
       const parts = guideParts(document, args.parts);
       // Each reason at once: the agent tried seven times, mending one reason a time.
       const reasons: string[] = [];
-      const check = (test: () => void) => {
-        try {
-          test();
-        } catch (error) {
-          if (!(error instanceof DocumentError)) {
-            throw error;
-          }
-          reasons.push(error.message);
-        }
-      };
+      const check = (test: () => void) => checked(reasons, test);
       const empty = (args.parts ?? []).filter(
         (part) => !boxOfIds(document, memberIds(document, part.ids)),
       );
@@ -8635,42 +8919,52 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const letters = parts.map((part) => part.letter);
+      // The views of the steps, drawn in one call once nothing refuses the guide: each
+      // picture first among those of its step, by a name of its view until it is drawn.
+      const views = args.steps.flatMap((step, at) =>
+        step.view === undefined
+          ? []
+          : [{ at, label: `step ${at + 1}`, still: guideStill(step.view) }],
+      );
+      const viewed = new Map(views.map((view) => [view.at, view]));
+      const own = (at: number) => {
+        const view = viewed.get(at);
+        return view ? [viewName(view.still)] : [];
+      };
+      const paths = args.steps.map((step, at) => ({
+        parts: step.parts ?? [],
+        pictures: [...own(at), ...(step.pictures ?? [])],
+      }));
       // The letters and the steps without a picture by the paths given; the pictures
       // borrowed from other steps once they are read, by what they show.
-      for (const refusal of guideRefusals(
-        args.steps.map((step) => ({
-          parts: step.parts ?? [],
-          pictures: step.pictures ?? [],
-        })),
-        letters,
-      )) {
+      for (const refusal of guideRefusals(paths, letters)) {
         if (refusal.kind !== "borrowed") {
           reasons.push(guideRefusalText(refusal));
         }
       }
+      reasons.push(...crowdedSteps(paths));
+      let planned: PlannedStills | null = null;
+      if (views.length > 0) {
+        const stills = plannedStills(workspace, views, args.bare, "The guide");
+        reasons.push(...stills.reasons);
+        planned = stills.planned;
+      }
       check(() => noModelGaps(workspace, "The guide"));
-      check(() =>
-        noLackingViews([
-          args.picture,
-          ...args.steps.flatMap((step) => step.pictures ?? []),
-        ]),
-      );
-      check(() =>
-        noUnchosenPictures(
-          workspace,
-          [args.picture, ...args.steps.flatMap((step) => step.pictures)],
-          args.said,
-        ),
-      );
+      const given = [
+        args.picture,
+        ...args.steps.flatMap((step) => step.pictures ?? []),
+      ];
+      check(() => noLackingViews(given));
+      check(() => noUnchosenPictures(workspace, given, args.said));
       // A picture by what it shows, so that the same one under two names counts once.
       const pictures = new Map<string, Uint8Array>();
       const named = (file: string) => guidePictureIn(workspace, file, pictures);
       let steps: GuideStepSource[] = [];
       check(() => {
-        steps = args.steps.map((step) => ({
+        steps = args.steps.map((step, at) => ({
           text: step.text,
           parts: step.parts ?? [],
-          pictures: (step.pictures ?? []).map(named),
+          pictures: [...own(at), ...(step.pictures ?? []).map(named)],
           ...(step.tip === undefined ? {} : { tip: step.tip }),
           ...(step.warning === undefined ? {} : { warning: step.warning }),
         }));
@@ -8682,11 +8976,24 @@ export const TOOLS: readonly Tool[] = [
         }
       }
       if (reasons.length > 0) {
-        throw new DocumentError(
-          reasons.length === 1
-            ? (reasons[0] as string)
-            : `The guide waits for ${reasons.length} things, which all need mending before you call it again: ${reasons.map((reason, at) => `(${at + 1}) ${reason}`).join(" ")}`,
+        throw refusedFor(reasons, "The guide waits");
+      }
+      const drawn = planned && (await drawnStills(planned, STILL_PIXELS));
+      if (drawn) {
+        const drawnAt = new Map(
+          views.map((view, index) => {
+            const bytes = drawn.pictures[index] as Uint8Array;
+            const name = guidePictureName(bytes, "jpeg");
+            pictures.set(name, bytes);
+            return [view.at, name];
+          }),
         );
+        steps = steps.map((step, at) => {
+          const name = drawnAt.get(at);
+          return name === undefined
+            ? step
+            : { ...step, pictures: [name, ...step.pictures.slice(1)] };
+        });
       }
       const design = partsPicture(document, Object.keys(document.objects));
       // Each plate of two sides first turns its blank over, between its two jobs.
@@ -8724,19 +9031,26 @@ export const TOOLS: readonly Tool[] = [
         guideFileName(args.title),
         kept,
       );
-      return {
+      const made = {
         file,
         parts: parts.length,
         steps: turns.length + args.steps.length,
         ...(turns.length > 0 ? { turns: turns.length } : {}),
       };
+      return drawn
+        ? viewsSheet(
+            made,
+            drawn,
+            views.map((view) => ({ step: turns.length + view.at + 1 })),
+          )
+        : made;
     },
   }),
   tool({
     name: "edit_assembly_guide",
     title: "Edit an assembly guide",
     description:
-      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. It keeps every rule of make_assembly_guide: each step has one or more pictures of the chat, one at least of its own that no other step shows, and names only parts that the guide has, and of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has.',
+      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. A view draws the 3D picture of the step anew in this call, as make_assembly_guide draws it, with the same fields: in place of the step\'s first picture, which is the picture of its view where it had one, its other pictures staying; with pictures, those follow it in place of all the others. It keeps every rule of make_assembly_guide: each step has one or more pictures, one at least of its own that no other step shows, and names only parts that the guide has, and of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2" (a view from another side), rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has, and where changes have views a sheet of their pictures, numbered, to look at, with for each its change, its file of the chat and the parts that it shows new and see-through.',
     input: {
       guide: z
         .string()
@@ -8811,13 +9125,20 @@ export const TOOLS: readonly Tool[] = [
               .max(GUIDE_LIMITS.stepParts)
               .optional()
               .describe("All letters of the parts that the step takes"),
+            view: stillShape(
+              "How many parts show, in the order of place_parts; unless given, the parts placed up to the last part of focus, all without focus",
+            )
+              .optional()
+              .describe(
+                "The 3D picture of the step, which the guide draws anew in this call: in place of the step's first picture, or first before pictures where given",
+              ),
             pictures: z
               .array(z.string().min(1))
               .min(1)
               .max(GUIDE_LIMITS.pictures)
               .optional()
               .describe(
-                "All pictures of the step, the paths of pictures of the chat, one at least of its own that no other step shows",
+                "All pictures of the step, or all after the picture of its view, the paths of pictures of the chat, one at least of its own that no other step shows",
               ),
             tip: z
               .string()
@@ -8835,6 +9156,7 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("The changes of the steps, one after another"),
       said: saidPictures,
+      bare: bareWords,
     },
     readOnly: true,
     run: async (workspace, args) => {
@@ -8845,7 +9167,10 @@ export const TOOLS: readonly Tool[] = [
       }
       const changes = Object.entries(args).filter(
         ([key, value]) =>
-          key !== "guide" && key !== "said" && value !== undefined,
+          key !== "guide" &&
+          key !== "said" &&
+          key !== "bare" &&
+          value !== undefined,
       );
       if (changes.length === 0) {
         throw new DocumentError(
@@ -8884,8 +9209,36 @@ export const TOOLS: readonly Tool[] = [
       noUnchosenPictures(workspace, given, args.said);
       const pictures = new Map<string, Uint8Array>();
       const named = (file: string) => guidePictureIn(workspace, file, pictures);
-      const edits: GuideStepEdit[] = (args.steps ?? []).map((edit) => ({
+      // The views of the changes, drawn in one call before the steps change, so that a
+      // step that shows only what another shows is found by the picture itself.
+      const views = (args.steps ?? []).flatMap((edit, at) =>
+        edit.view === undefined
+          ? []
+          : [{ at, label: `change ${at + 1}`, still: guideStill(edit.view) }],
+      );
+      let drawn: DrawnStills | null = null;
+      const drawnAt = new Map<number, string>();
+      if (views.length > 0) {
+        const { reasons, planned } = plannedStills(
+          workspace,
+          views,
+          args.bare,
+          "The guide",
+        );
+        if (!planned) {
+          throw refusedFor(reasons, "The views wait");
+        }
+        drawn = await drawnStills(planned, STILL_PIXELS);
+        for (const [index, view] of views.entries()) {
+          const bytes = drawn.pictures[index] as Uint8Array;
+          const name = guidePictureName(bytes, "jpeg");
+          pictures.set(name, bytes);
+          drawnAt.set(view.at, name);
+        }
+      }
+      const edits: GuideStepEdit[] = (args.steps ?? []).map((edit, at) => ({
         ...edit,
+        view: drawnAt.get(at),
         pictures: edit.pictures?.map(named),
       }));
       const steps = editedSteps(old.steps, edits);
@@ -8894,12 +9247,15 @@ export const TOOLS: readonly Tool[] = [
           `A guide has 1 to ${GUIDE_LIMITS.steps} steps; the changes leave ${steps.length}.`,
         );
       }
-      const refusals = guideRefusals(
-        steps,
-        old.parts.map((part) => part.letter),
-      );
+      const refusals = [
+        ...guideRefusals(
+          steps,
+          old.parts.map((part) => part.letter),
+        ).map(guideRefusalText),
+        ...crowdedSteps(steps),
+      ];
       if (refusals.length > 0) {
-        throw new DocumentError(refusals.map(guideRefusalText).join(" "));
+        throw new DocumentError(refusals.join(" "));
       }
       const cover =
         args.picture === undefined
@@ -8926,7 +9282,14 @@ export const TOOLS: readonly Tool[] = [
         guideFileName(source.title),
         kept,
       );
-      return { file, from: chosen.file, steps: steps.length };
+      const made = { file, from: chosen.file, steps: steps.length };
+      return drawn
+        ? viewsSheet(
+            made,
+            drawn,
+            views.map((view) => ({ change: view.at + 1 })),
+          )
+        : made;
     },
   }),
   tool({
@@ -9573,7 +9936,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. A view that takes longer than five minutes, as one whose build is of a hundred parts and more, answers running with how far it came: tell the user, and wait_for_solidcraft waits for it; while SolidCraft is busy with something else, it fails at once and says what runs. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For the pictures of an assembly guide, render_3d is quicker: it draws all the steps in one call in Promptline itself, without a build. Where the user asks for pictures of SolidCraft, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. A view that takes longer than five minutes, as one whose build is of a hundred parts and more, answers running with how far it came: tell the user, and wait_for_solidcraft waits for it; while SolidCraft is busy with something else, it fails at once and says what runs. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For the pictures of an assembly guide, the views of its steps are quicker: make_assembly_guide draws them all in its own call in Promptline itself, without a build. Where the user asks for pictures of SolidCraft, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
     input: {
       title: z
         .string()
@@ -9783,7 +10146,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "render_3d",
     title: "Render 3D pictures of the model",
-    description: `Renders 3D pictures of the model in Promptline itself, without SolidCraft, in well under a second: the parts of list_parts where place_parts placed them, each as thick as the material, with what is engraved, scored or printed on its faces, on a white floor, lit from above with soft shadows so that the depth of the piece shows, their edges drawn in a fine line. It is the way to the pictures of an assembly guide, as clear as a guide to assembling furniture: one call for all the steps, each picture with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look. The new parts then show in a muted blue, lifted out of their place along the way that they go in, with slim arrows to where they go, in the sober style of a technical manual; the camera aims at them from where they show best and comes close to them with what lies round them, and the parts that hide them show see-through. Give make_assembly_guide each file as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Other pictures: apart for an exploded view, pose for the joints of set_joints, look for a camera of its own. Never draw a guide's pictures yourself with shapes and render_preview: this tool draws them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. The window of Promptline draws them, so it takes it open. Returns a sheet of all the pictures, numbered, to look at, and for each its file, which make_assembly_guide and the tools of pictures take, with the parts that it shows new and those that it shows see-through.`,
+    description: `Renders 3D pictures of the model in Promptline itself, without SolidCraft, in well under a second: the parts of list_parts where place_parts placed them, each as thick as the material, with what is engraved, scored or printed on its faces, on a white floor, lit from above with soft shadows so that the depth of the piece shows, their edges drawn in a fine line. It is for single pictures and previews, such as a step or the piece apart to show the user, or a view to look at before a guide takes it: the pictures of an assembly guide come with the guide itself, as make_assembly_guide draws the view of each step in the same call, by the same fields, so never take them here one by one or all first. Each picture with parts (how many show, in the order of place_parts: 2 for the first two placed, and so on; all unless given) and focus (the parts that a step adds), without a look, is as clear as a guide to assembling furniture: the new parts show in a muted blue, lifted out of their place along the way that they go in, with slim arrows to where they go, in the sober style of a technical manual; the camera aims at them from where they show best and comes close to them with what lies round them, and the parts that hide them show see-through. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Other pictures: apart for an exploded view, pose for the joints of set_joints, look for a camera of its own. Never draw such pictures yourself with shapes and render_preview: this tool and the views of a guide draw them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. The window of Promptline draws them, so it takes it open. Returns a sheet of all the pictures, numbered, to look at, and for each its file, which make_assembly_guide and the tools of pictures take, with the parts that it shows new and those that it shows see-through.`,
     input: {
       title: z
         .string()
@@ -9792,45 +10155,9 @@ export const TOOLS: readonly Tool[] = [
         .describe("What the pictures show, in the user's language"),
       pictures: z
         .array(
-          z.object({
-            parts: z
-              .number()
-              .int()
-              .min(1)
-              .max(MAX_ASSEMBLY_PARTS)
-              .optional()
-              .describe(
-                "How many parts show, in the order that place_parts placed them; all unless given",
-              ),
-            focus: z
-              .array(z.number().int().min(1).max(MAX_ASSEMBLY_PARTS))
-              .max(MAX_ASSEMBLY_PARTS)
-              .optional()
-              .describe(
-                "The parts that the step adds, by their places from 1 in that order, such as [3] or [5, 6], within parts",
-              ),
-            look: z
-              .enum(LOOKS)
-              .optional()
-              .describe(
-                "From where the camera looks; where it shows the focus best unless given, front-right without focus",
-              ),
-            pose: z
-              .array(jointAt)
-              .max(MAX_JOINTS)
-              .optional()
-              .describe("Where joints stand; 0 for the others"),
-            apart: z
-              .boolean()
-              .optional()
-              .describe("Whether the parts show apart, as an exploded view"),
-            lift: z
-              .boolean()
-              .optional()
-              .describe(
-                "Whether the new parts show lifted out of their place with an arrow to it; true unless given",
-              ),
-          }),
+          stillShape(
+            "How many parts show, in the order that place_parts placed them; all unless given",
+          ),
         )
         .min(1)
         .max(MAX_STILLS),
@@ -9843,97 +10170,29 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           `The width of each picture in pixels, its height three quarters of it; ${STILL_PIXELS} unless given`,
         ),
-      bare: z
-        .string()
-        .min(8)
-        .max(300)
-        .optional()
-        .describe(
-          "Only where the user asked in so many words for pictures without the engravings and pictures on the parts: the words of that ask, as the user wrote them in the chat",
-        ),
+      bare: bareWords,
     },
     readOnly: true,
     run: async (workspace, { title, pictures, pixels, bare }) => {
-      if (!(workspace.stills && workspace.keep)) {
-        throw new DocumentError(
-          "This client draws no 3D pictures: the window of Promptline does.",
-        );
-      }
-      const document = workspace.history.document;
-      const model = solidModel(document, libraryOf(workspace));
-      if (model.parts.length === 0) {
-        throw new DocumentError(
-          "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
-        );
-      }
-      const order = stillOrder(
-        model,
-        Object.keys(document.assembly?.parts ?? {}),
+      const { reasons, planned } = plannedStills(
+        workspace,
+        pictures.map((still, at) => ({ label: `picture ${at + 1}`, still })),
+        bare,
+        "A picture",
       );
-      const beyond = pictures.flatMap((picture, at) =>
-        (picture.focus ?? [])
-          .filter((place) => place > (picture.parts ?? order.length))
-          .map((place) => `picture ${at + 1} names part ${place}`),
-      );
-      if (beyond.length > 0) {
-        throw new DocumentError(
-          `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
-        );
+      if (!planned) {
+        throw refusedFor(reasons, "The pictures wait");
       }
-      noLayersHiddenForViews(workspace);
-      noModelGaps(workspace, "A picture");
-      if (bare !== undefined && !workspace.said?.(bare)) {
-        throw new DocumentError(
-          `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
-        );
-      }
-      const plans = pictures.map((picture) =>
-        stillPlan(model, order, {
-          parts: picture.parts ?? null,
-          focus: picture.focus ?? [],
-          look: picture.look ?? null,
-          pose: viewPoses(document, {
-            ...NO_VIEW,
-            pose: Object.fromEntries(
-              (picture.pose ?? []).map((each) => [each.joint, each.at]),
-            ),
-          }).pose,
-          apart: picture.apart ?? false,
-          lift: picture.lift ?? true,
-        }),
-      );
       const width = pixels ?? STILL_PIXELS;
-      const drawn = await workspace.stills({
-        model: bare === undefined ? model : bareModel(model),
-        plans,
-        width,
-        height: Math.round((width * 3) / 4),
-      });
-      if ("unavailable" in drawn) {
-        throw new DocumentError(
-          `The 3D pictures weren't drawn: ${drawn.unavailable}.`,
-        );
-      }
-      const keep = workspace.keep;
-      const names = new Map(model.parts.map((part) => [part.id, part.name]));
-      const named = (ids: readonly string[]) =>
-        ids.map((id) => names.get(id) as string);
-      const files = drawn.pictures.map((bytes) => keep(bytes, "image/jpeg"));
+      const drawn = await drawnStills(planned, width);
       return {
         image: drawn.sheet,
         type: "image/jpeg",
-        files,
+        files: drawn.files,
         text: JSON.stringify({
           title,
-          pictures: plans.map((plan, at) => ({
-            file: files[at],
-            parts: plan.shown.length,
-            ...(plan.focus.length > 0 ? { new: named(plan.focus) } : {}),
-            ...(plan.through.length > 0
-              ? { seeThrough: named(plan.through) }
-              : {}),
-          })),
-          note: `The sheet shows the ${files.length === 1 ? "picture" : `${files.length} pictures`} small, numbered; each file is the picture at ${width} pixels, which make_assembly_guide takes for its step.`,
+          pictures: drawn.shown,
+          note: `The sheet shows the ${drawn.files.length === 1 ? "picture" : `${drawn.files.length} pictures`} small, numbered; each file is the picture at ${width} pixels, which make_assembly_guide and the tools of pictures take.`,
         }),
       };
     },
