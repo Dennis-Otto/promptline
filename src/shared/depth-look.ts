@@ -88,6 +88,12 @@ export type DepthLook =
       readonly share: number;
       readonly gpu: boolean;
     }
+  /** ISNet cuts the subject of a picture out, as remove_background asks; on the GPU or not. */
+  | { readonly kind: "cutout"; readonly gpu: boolean }
+  /** The subject is cut out, its background gone. */
+  | { readonly kind: "cutout-done" }
+  /** No subject was cut out, and why, in the words that the agent reads. */
+  | { readonly kind: "cutout-failed"; readonly why: string }
   /** fal.ai makes the model of a picture, since when, in ms since 1970. */
   | { readonly kind: "model3d-online"; readonly started: number }
   /** The model of the picture is there, made here or online. */

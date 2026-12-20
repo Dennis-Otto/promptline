@@ -130,6 +130,20 @@ export function depthLookText(
         ...(look.stage === "shaping" ? { share: look.share } : {}),
         busy: true,
       };
+    case "cutout":
+      return {
+        title: text("cutout.look.cutting"),
+        detail: text(look.gpu ? "model3d.look.gpu" : "cutout.look.cpu"),
+        busy: true,
+      };
+    case "cutout-done":
+      return { title: text("cutout.look.done"), detail: "", busy: false };
+    case "cutout-failed":
+      return {
+        title: text("cutout.look.failed"),
+        detail: look.why,
+        busy: false,
+      };
     case "model3d-online":
       return {
         title: text("model3d.look.online"),

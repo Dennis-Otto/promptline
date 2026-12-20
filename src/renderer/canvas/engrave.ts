@@ -6,6 +6,7 @@
  */
 
 import { bytesBase64, dataUrlBytes } from "../../shared/base64.ts";
+import { cutOut, silhouetteOf } from "../../shared/crystal/cutout.ts";
 import { clearedBackground } from "../../shared/document/background.ts";
 import { clipPixels, pictureLoops } from "../../shared/document/clip.ts";
 import {
@@ -204,27 +205,10 @@ export function clearedPicture(
   tolerance: number,
   factor: number,
 ): { src: string; share: number } | null {
-  let own = { width: 1, height: 1 };
-  const pixels = picturePixels(
-    kit,
-    picture,
-    (size) => {
-      own = size;
-      return size;
-    },
-    false,
-  );
-  if (!pixels) {
+  const made = largerPixels(kit, picture, factor);
+  if (!made) {
     return null;
   }
-  let larger = factor;
-  while (
-    larger > 1 &&
-    own.width * own.height * larger * larger > MOST_TRACE_PIXELS
-  ) {
-    larger -= 1;
-  }
-  const made = upscaled(pixels, own.width, own.height, larger);
   const cleared = clearedBackground(
     made.rgba,
     made.width,
@@ -235,6 +219,51 @@ export function clearedPicture(
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
     : null;
   return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/**
+ * The pixels of a picture as it came, in RGBA on nothing, made a whole factor larger
+ * first where asked, up to MOST_TRACE_PIXELS pixels; null where CanvasKit can't read it.
+ */
+function largerPixels(
+  kit: Kit,
+  picture: Picture,
+  factor: number,
+): PicturePixels | null {
+  const own = ownPixels(kit, picture);
+  if (!own) {
+    return null;
+  }
+  let larger = factor;
+  while (
+    larger > 1 &&
+    own.width * own.height * larger * larger > MOST_TRACE_PIXELS
+  ) {
+    larger -= 1;
+  }
+  return upscaled(own.rgba, own.width, own.height, larger);
+}
+
+/**
+ * A picture as it came with its subject alone, by the mask that ISNet made of it, made
+ * a whole factor larger first where asked, as a data URL of PNG; as one solid black
+ * silhouette on white where asked. Null where CanvasKit can't, or no pixel is of the
+ * subject.
+ */
+export function subjectPicture(
+  kit: Kit,
+  picture: Picture,
+  mask: Float32Array,
+  factor: number,
+  silhouette: boolean,
+): { src: string } | null {
+  const made = largerPixels(kit, picture, factor);
+  const subject = made && cutOut(made, mask);
+  if (!subject) {
+    return null;
+  }
+  const src = pixelsUrl(kit, silhouette ? silhouetteOf(subject) : subject);
+  return src ? { src } : null;
 }
 
 /**
