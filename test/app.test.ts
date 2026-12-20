@@ -38,6 +38,7 @@ import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
@@ -6739,6 +6740,138 @@ describe("the MCP clients of the settings", () => {
   });
 });
 
+describe("pictures of Nano Banana in the app", () => {
+  /** A PNG of one pixel, as the Gemini API sends it. */
+  const ONE_PIXEL =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  it("check the key with Google, count what they cost against the budget, and say so in the chat", async () => {
+    const fake = fakeElectron(true);
+    const keys = new ProviderKeys(null, {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(text, "utf8"),
+      decryptString: (sealed) => sealed.toString("utf8"),
+    });
+    const spendFile = path.join(
+      tempFolder("promptline-spend-"),
+      "picture-spend.json",
+    );
+    startApp(
+      fake.electron,
+      { ...paths, pictureSpend: spendFile },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      keys,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const net = fake.electron.net as { fetch: unknown };
+    const asked: { url: string; init: RequestInit }[] = [];
+    // A key that Google refuses isn't saved.
+    net.fetch = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      return new Response("{}", { status: 400 });
+    };
+    assert.equal(await call("provider-key-set", "google", "bad"), "invalid");
+    assert.equal((call("provider-keys") as { google: boolean }).google, false);
+    // An empty one isn't asked about.
+    assert.equal(await call("provider-key-set", "google", "  "), "empty");
+    assert.equal(asked.length, 1);
+    net.fetch = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      return url.endsWith(":generateContent")
+        ? Response.json({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { inlineData: { mimeType: "image/png", data: ONE_PIXEL } },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { candidatesTokenCount: 1120 },
+          })
+        : Response.json({ name: "models/gemini-nano-banana-3" });
+    };
+    assert.equal(await call("provider-key-set", "google", "AIza-1"), "saved");
+    assert.equal(
+      asked.at(-1)?.url,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3",
+    );
+    // Without a key of the user's own, it says where one goes.
+    call("set-settings", { pictureModel: "nano-banana-pro" });
+    keys.remove("google");
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "No key of the Gemini API of Google is saved: the user adds one in the settings, under Pictures.",
+    });
+    keys.set("google", "AIza-1");
+    call("set-settings", { pictureModel: "nano-banana-3", pictureBudget: "1" });
+    fake.sent.length = 0;
+    const made = (await fake.served[0]?.generate?.("a fox", 1, [])) as {
+      files: string[];
+      cost: number;
+    };
+    assert.equal(made.files.length, 1);
+    assert.ok(Math.abs(made.cost - 0.0336) < 1e-12);
+    assert.equal(
+      asked.at(-1)?.url,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent",
+    );
+    assert.equal(
+      (asked.at(-1)?.init.headers as Record<string, string> | undefined)?.[
+        "x-goog-api-key"
+      ],
+      "AIza-1",
+    );
+    // The chat says what they cost, against the budget of the month.
+    assert.ok(
+      fake.sent.some(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { text?: string }).text ===
+            "The pictures cost $0.034; $0.034 of the budget of $1.00 this month so far.",
+      ),
+    );
+    const spend = (await call("picture-spend")) as {
+      spent: number;
+      budget: number;
+    };
+    assert.equal(spend.budget, 1);
+    assert.ok(Math.abs(spend.spent - 0.0336) < 1e-12);
+    // Without a budget, the month alone.
+    call("set-settings", { pictureBudget: "" });
+    fake.sent.length = 0;
+    await fake.served[0]?.generate?.("a fox", 1, []);
+    assert.ok(
+      fake.sent.some(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { text?: string }).text ===
+            "The pictures cost $0.034; $0.067 this month so far.",
+      ),
+    );
+    // Beyond the budget, a job waits for the next month, and the next start knows the month.
+    call("set-settings", { pictureBudget: "0,05" });
+    const before = asked.length;
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "The budget of pictures for this month is reached: $0.067 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+    });
+    assert.equal(asked.length, before);
+    assert.ok(new PictureSpend(spendFile).month() > 0.067);
+    // The page where a key is made opens in the browser of the system.
+    await call("provider-key-page", "google");
+    assert.ok(fake.calls.includes("open https://aistudio.google.com/apikey"));
+    assert.equal(call("provider-key-page", "other"), undefined);
+  });
+});
+
 describe("the keys of other providers in the app", () => {
   it("are saved and removed, never read back, and make the pictures where the chat says so", async () => {
     const fake = fakeElectron(true);
@@ -6765,19 +6898,21 @@ describe("the keys of other providers in the app", () => {
     assert.deepEqual(call("provider-keys"), {
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
-    assert.equal(call("provider-key-set", "other", "sk-1"), "empty");
-    assert.equal(call("provider-key-set", "openai", 5), "empty");
+    assert.equal(await call("provider-key-set", "other", "sk-1"), "empty");
+    assert.equal(await call("provider-key-set", "openai", 5), "empty");
     // Without a key, the chat says where one goes.
     call("set-settings", { pictureModel: "openai" });
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
       why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
     });
-    assert.equal(call("provider-key-set", "openai", "sk-1"), "saved");
+    assert.equal(await call("provider-key-set", "openai", "sk-1"), "saved");
     assert.deepEqual(call("provider-keys"), {
       available: true,
       openai: true,
+      google: false,
       fal: false,
     });
     // With one, the request goes to the API through the network of Electron.
@@ -6791,11 +6926,13 @@ describe("the keys of other providers in the app", () => {
     assert.deepEqual(call("provider-key-remove", "other"), {
       available: true,
       openai: true,
+      google: false,
       fal: false,
     });
     assert.deepEqual(call("provider-key-remove", "openai"), {
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
   });
@@ -6810,7 +6947,7 @@ describe("the keys of other providers in the app", () => {
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
     await fake.becomeReady();
     assert.equal(
-      fake.handlers.get("provider-key-set")?.(
+      await fake.handlers.get("provider-key-set")?.(
         ...([{}, "openai", "sk-1"] as never[]),
       ),
       "no-keychain",

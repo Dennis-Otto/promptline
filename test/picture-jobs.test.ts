@@ -47,6 +47,96 @@ describe("the pictures that are made in the background", () => {
     assert.deepEqual(await jobs.wait(id), { files: ["a.png", "b.png"] });
   });
 
+  it("shows what a job will cost while it runs, and what it cost as it ends, cancelled or failed", async () => {
+    const told: JobEvent[] = [];
+    const asked: number[] = [];
+    const jobs = new PictureJobs(
+      (event) => told.push(event),
+      1000,
+      () => 7,
+      (count) => {
+        asked.push(count);
+        return count === 3 ? undefined : count * 0.0336;
+      },
+    );
+    let run: JobRun | undefined;
+    let finish: (made: Made) => void = () => {};
+    const id = jobs.start(
+      2,
+      (each) =>
+        new Promise<Made>((resolve) => {
+          run = each;
+          finish = resolve;
+        }),
+    );
+    assert.deepEqual(asked, [2]);
+    assert.deepEqual(told[0], {
+      type: "picture-job",
+      id,
+      state: "running",
+      count: 2,
+      started: 7,
+      estimate: 0.0672,
+    });
+    assert.deepEqual(jobs.running(), [
+      { id, count: 2, started: 7, ready: 0, estimate: 0.0672 },
+    ]);
+    run?.landed(["a.png"]);
+    assert.equal((told.at(-1) as { estimate?: number }).estimate, 0.0672);
+    finish({ files: ["a.png", "b.png"], cost: 0.07 });
+    assert.deepEqual(await jobs.wait(id), {
+      files: ["a.png", "b.png"],
+      cost: 0.07,
+    });
+    assert.deepEqual(told.at(-1), {
+      type: "picture-job",
+      id,
+      state: "done",
+      count: 2,
+      cost: 0.07,
+    });
+    // Without an estimate, the job says none.
+    const free = jobs.start(3, async () => ({ why: "refused", cost: 0.001 }));
+    assert.deepEqual(told.at(-1), {
+      type: "picture-job",
+      id: free,
+      state: "running",
+      count: 3,
+      started: 7,
+    });
+    await jobs.wait(free);
+    assert.deepEqual(told.at(-1), {
+      type: "picture-job",
+      id: free,
+      state: "failed",
+      why: "refused",
+      cost: 0.001,
+    });
+    // A job cancelled owes for the requests that went out.
+    let stop: () => void = () => {};
+    const cancelled = jobs.start(
+      1,
+      (each) =>
+        new Promise<Made>((resolve) => {
+          stop = () => resolve({ files: ["c.png"], cost: 0.03 });
+          each.signal.addEventListener("abort", () => stop());
+        }),
+    );
+    jobs.cancel(cancelled);
+    assert.deepEqual(await jobs.wait(cancelled), {
+      why: CANCELLED,
+      cancelled: true,
+      cost: 0.03,
+    });
+    assert.deepEqual(told.at(-1), {
+      type: "picture-job",
+      id: cancelled,
+      state: "cancelled",
+      count: 0,
+      cost: 0.03,
+    });
+  });
+
   it("says why a job made nothing, as it failed or threw", async () => {
     const told: JobEvent[] = [];
     const jobs = new PictureJobs((event) => told.push(event));
@@ -246,6 +336,21 @@ describe("a job of pictures in the chat", () => {
       }) ?? "",
       /data-started="0".*Pictures in the making: 1/,
     );
+    // With what it will cost, where the provider prices a picture.
+    assert.equal(
+      chatEventHtml(
+        {
+          type: "picture-job",
+          id: "pictures-1",
+          state: "running",
+          count: 2,
+          started: 42,
+          estimate: 0.0672,
+        },
+        de,
+      ),
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>Bilder in Arbeit: 2<span class="job-cost">≈ 0,067 $</span><span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
+    );
     assert.equal(
       chatEventHtml({
         type: "picture-job",
@@ -277,7 +382,7 @@ describe("a job of pictures in the chat", () => {
         },
         de,
       ),
-      `<li class="message failure" data-job="pictures-2">Keine Bilder: ${refusal} Das Bildmodell von OpenAI hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.</li>`,
+      `<li class="message failure" data-job="pictures-2">Keine Bilder: ${refusal} Das Bildmodell hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.</li>`,
     );
     for (const why of [
       "Your request was rejected as a result of our safety system.",

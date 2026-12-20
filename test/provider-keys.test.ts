@@ -7,6 +7,7 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import {
   type Fetcher,
   OPENAI_MODEL,
+  openaiCost,
   openaiPictures,
 } from "../src/main/openai-pictures.ts";
 import { PictureJobs } from "../src/main/picture-jobs.ts";
@@ -66,6 +67,7 @@ describe("the keys of other providers of pictures", () => {
     assert.deepEqual(keys.listed(), {
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
     assert.equal(keys.get("openai"), null);
@@ -74,6 +76,7 @@ describe("the keys of other providers of pictures", () => {
     assert.deepEqual(keys.listed(), {
       available: true,
       openai: true,
+      google: false,
       fal: false,
     });
     assert.equal(keys.get("openai"), "sk-test-123");
@@ -95,6 +98,7 @@ describe("the keys of other providers of pictures", () => {
     assert.deepEqual(keys.listed(), {
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
     assert.equal(
@@ -110,6 +114,7 @@ describe("the keys of other providers of pictures", () => {
     assert.deepEqual(none.listed(), {
       available: false,
       openai: false,
+      google: false,
       fal: false,
     });
     assert.equal(none.set("openai", "sk-1"), "no-keychain");
@@ -145,7 +150,7 @@ describe("the keys of other providers of pictures", () => {
 
   it("show in the settings as saved, or as a field, and say why one wasn't saved", () => {
     const saved = providerKeysHtml(
-      { available: true, openai: true, fal: true },
+      { available: true, openai: true, google: true, fal: true },
       "de",
     );
     assert.match(saved, /<h3>Bilder<\/h3>/);
@@ -162,6 +167,7 @@ describe("the keys of other providers of pictures", () => {
     const field = providerKeysHtml({
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
     assert.match(
@@ -175,27 +181,109 @@ describe("the keys of other providers of pictures", () => {
     );
     assert.match(
       providerKeysHtml(
-        { available: true, openai: false, fal: false },
+        { available: true, openai: false, google: false, fal: false },
         "en",
-        "empty",
+        { provider: "openai", saved: "empty" },
       ),
       /aria-invalid="true"[\s\S]*Takes a key of 1 to 400 characters\./,
     );
     assert.match(
       providerKeysHtml(
-        { available: true, openai: false, fal: false },
+        { available: true, openai: false, google: false, fal: false },
         "en",
-        "no-keychain",
+        { provider: "openai", saved: "no-keychain" },
       ),
       /This system has no keychain/,
     );
     const off = providerKeysHtml({
       available: false,
       openai: false,
+      google: false,
       fal: false,
     });
     assert.match(off, / disabled><button type="submit" disabled>/);
     assert.match(off, /This system has no keychain/);
+  });
+
+  it("say why a key wasn't saved under its own row alone, and open the page where one is made", () => {
+    const listed = {
+      available: true,
+      openai: false,
+      google: false,
+      fal: false,
+    };
+    const refused = providerKeysHtml(listed, "de", {
+      provider: "google",
+      saved: "invalid",
+    });
+    const rows = refused.split("</form>");
+    assert.match(
+      rows[1] ?? "",
+      /data-provider="google"><label for="key-google">Gemini-API-Schlüssel von Google, für Nano Banana<\/label>.*aria-invalid="true".*<p class="refusal">Der Anbieter nimmt diesen Schlüssel nicht an/,
+    );
+    assert.doesNotMatch(rows[0] ?? "", /aria-invalid|class="refusal">/);
+    assert.match(
+      refused,
+      /<button type="button" class="key-page" data-key-page="google" title="Einen Schlüssel für Gemini-API-Schlüssel von Google, für Nano Banana auf der Seite des Anbieters holen"><svg[\s\S]*?<span>Schlüssel holen<\/span><\/button>/,
+    );
+    assert.equal((refused.match(/data-key-page=/g) ?? []).length, 3);
+  });
+
+  it("show the budget of the pictures with what this month cost, and what a budget refused takes", () => {
+    const listed = { available: true, openai: true, google: true, fal: false };
+    // Without the month, as before it is read, nothing of the budget.
+    assert.doesNotMatch(providerKeysHtml(listed), /budget-form/);
+    const none = providerKeysHtml(listed, "en", null, {
+      spent: 0.0672,
+      budget: null,
+    });
+    assert.match(
+      none,
+      /<form class="setting budget-form" data-setting="pictureBudget"><label for="setting-pictureBudget">Budget of pictures a month<\/label><span class="with-unit"><input name="pictureBudget" id="setting-pictureBudget" inputmode="decimal" placeholder="–" autocomplete="off" value=""><span class="unit">\$<\/span><\/span>/,
+    );
+    assert.match(none, /by the prices of the providers on 2026-12-20\./);
+    assert.match(
+      none,
+      /<p class="spent">This month: \$0\.067<\/p><p class="refusal" hidden><\/p><\/form>$/,
+    );
+    const german = providerKeysHtml(
+      listed,
+      "de",
+      null,
+      { spent: 3.5, budget: 12.5 },
+      true,
+    );
+    assert.match(german, /value="12,5" aria-invalid="true"/);
+    assert.match(
+      german,
+      /<p class="spent">Diesen Monat: 3,50 \$ von 12,50 \$<\/p>/,
+    );
+    assert.match(
+      german,
+      /<p class="refusal">Erlaubt ist ein Betrag von 0 bis 10000 Dollar oder nichts\.<\/p>/,
+    );
+  });
+});
+
+describe("what a request to the API of OpenAI cost", () => {
+  it("prices its words, the pictures it starts from and the new ones each at its rate", () => {
+    assert.equal(OPENAI_MODEL, "gpt-image-2.6-sunburst");
+    assert.equal(openaiCost(undefined), undefined);
+    assert.ok(
+      Math.abs(
+        (openaiCost({
+          input_tokens: 600,
+          output_tokens: 4000,
+          input_tokens_details: { text_tokens: 100, image_tokens: 500 },
+        }) ?? 0) -
+          (100 * 5 + 500 * 8 + 4000 * 30) / 1_000_000,
+      ) < 1e-12,
+    );
+    // Without its details, all of the input counts as words; counts that aren't, as none.
+    assert.equal(
+      openaiCost({ input_tokens: 200, output_tokens: "many" }),
+      0.001,
+    );
   });
 });
 
@@ -246,6 +334,22 @@ describe("pictures from the API of OpenAI", () => {
       n: 2,
       size: "1024x1024",
     });
+  });
+
+  it("tell what they cost where the API sends its usage", async () => {
+    const made = await openaiPictures(
+      api(() =>
+        Response.json({
+          data: [{ b64_json: PNG.toString("base64") }],
+          usage: { input_tokens: 200, output_tokens: 1000 },
+        }),
+      ).fetcher,
+      "sk-1",
+      { prompt: "a fox", count: 1, from: [] },
+      folder(),
+    );
+    assert.ok("files" in made);
+    assert.equal(made.cost, (200 * 5 + 1000 * 30) / 1_000_000);
   });
 
   it("starts from pictures of the chat, sent as files of a form", async () => {
@@ -604,6 +708,19 @@ describe("a generated picture on the artboard", () => {
       generatedText({ prompt: "a fox", provider: "other" }, textOf("en")),
       "Generated by other: “a fox”",
     );
+    // A picture of a key of the user's own says what it cost.
+    assert.equal(
+      generatedText(
+        {
+          prompt: "ein Fuchs",
+          provider: "google",
+          model: "gemini-nano-banana-3",
+          cost: 0.0351,
+        },
+        text,
+      ),
+      "Erzeugt von der Gemini-API von Google mit gemini-nano-banana-3: „ein Fuchs“ Es kostete 0,035 $.",
+    );
   });
 
   it("is checked as the document is read", () => {
@@ -612,7 +729,14 @@ describe("a generated picture on the artboard", () => {
       generatedProblem({ prompt: "a", provider: "openai", model: "m" }),
       null,
     );
+    assert.equal(
+      generatedProblem({ prompt: "a", provider: "google", cost: 0.134 }),
+      null,
+    );
     for (const wrong of [
+      { prompt: "a", provider: "google", cost: -1 },
+      { prompt: "a", provider: "google", cost: 1001 },
+      { prompt: "a", provider: "google", cost: "0.1" },
       null,
       { prompt: 1, provider: "openai" },
       { prompt: "x".repeat(4001), provider: "openai" },

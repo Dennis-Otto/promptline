@@ -2117,8 +2117,9 @@ body[data-paired="false"] .tabs {
   margin-left: auto;
 }
 
-/* A job of pictures in the chat: its time, and its button that cancels it. */
-.picture-job .job-time {
+/* A job of pictures in the chat: what it will cost, its time, and its button that cancels it. */
+.picture-job .job-time,
+.picture-job .job-cost {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }

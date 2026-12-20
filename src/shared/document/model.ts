@@ -493,6 +493,8 @@ export interface Generated {
   readonly frame?: Frame;
   /** The style of the list that it was made in, such as woodcut, where it was. */
   readonly style?: string;
+  /** What its request cost, in US dollars, where a key of the user's own paid for it. */
+  readonly cost?: number;
 }
 
 /** Why the request of a generated picture is wrong, else null. */
@@ -506,9 +508,11 @@ export function generatedProblem(generated: unknown): string | null {
       (typeof raw.model === "string" && raw.model.length <= 80)) &&
     (raw.frame === undefined || frameProblem(raw.frame) === null) &&
     (raw.style === undefined ||
-      (typeof raw.style === "string" && /^[a-z-]{1,20}$/.test(raw.style)))
+      (typeof raw.style === "string" && /^[a-z-]{1,20}$/.test(raw.style))) &&
+    (raw.cost === undefined ||
+      (typeof raw.cost === "number" && raw.cost >= 0 && raw.cost <= 1000))
     ? null
-    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, where it lies over its part, and the name of its style";
+    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, where it lies over its part, the name of its style, and what it cost, from 0 to 1000 dollars";
 }
 
 /**

@@ -28,6 +28,7 @@ import {
   phonePictureSize,
   pictureAddress,
 } from "../../shared/phone.ts";
+import { formatDollars } from "../../shared/picture-models.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import type { SketchFrame } from "../../shared/sketch.ts";
 import { costRowHtml } from "../../shared/usage-text.ts";
@@ -402,7 +403,11 @@ export function jobRowHtml(job: PhoneJob, text: Text, now: number): string {
     job.ready > 0
       ? text("chat.pictureJobReady", { ready: job.ready, count: job.count })
       : text("chat.pictureJob", { count: job.count });
-  return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state"></span><span class="job-said">${escapeHtml(said)}</span><span class="job-time">${jobTime(Math.max(0, now - job.started))}</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
+  const priced =
+    job.estimate === undefined
+      ? ""
+      : `<span class="job-cost">${escapeHtml(text("chat.pictureJobEstimate", { cost: formatDollars(text, job.estimate) }))}</span>`;
+  return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state"></span><span class="job-said">${escapeHtml(said)}</span>${priced}<span class="job-time">${jobTime(Math.max(0, now - job.started))}</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
 }
 
 /**

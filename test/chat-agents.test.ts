@@ -504,7 +504,17 @@ describe("the models under the chat", () => {
     assert.equal(chatModelChanges("other:x"), null);
     assert.equal(
       pictureModelOptions(DEFAULT_SETTINGS, "de"),
-      '<option value="chatgpt" selected>ChatGPT · gpt-image-2</option><option value="openai">OpenAI-API · eigener Schlüssel</option><option value="off">Keine Bilder</option>',
+      '<option value="chatgpt" selected>ChatGPT · gpt-image-2</option><option value="openai">OpenAI-API · eigener Schlüssel</option>' +
+        '<option value="nano-banana-3">Nano Banana 3 · eigener Schlüssel · ≈ 0,034 $ je Bild</option>' +
+        '<option value="nano-banana-pro">Nano Banana Pro · eigener Schlüssel · ≈ 0,134 $ je Bild</option>' +
+        '<option value="off">Keine Bilder</option>',
+    );
+    assert.match(
+      pictureModelOptions({
+        ...DEFAULT_SETTINGS,
+        pictureModel: "nano-banana-pro",
+      }),
+      /<option value="nano-banana-pro" selected>Nano Banana Pro · own key · ≈ \$0\.134 each<\/option>/,
     );
     assert.equal(
       chatEffortOptions(DEFAULT_SETTINGS, "de"),

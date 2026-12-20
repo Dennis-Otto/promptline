@@ -386,7 +386,11 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type {
+  KeyProvider,
+  KeysListed,
+  PictureSpendLook,
+} from "../shared/keys.ts";
 import type { LimitStop } from "../shared/limit-stop.ts";
 import {
   LIVE_OFF,
@@ -866,7 +870,7 @@ import {
   wheelAcross,
 } from "./plate-bar.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
-import { providerKeysHtml } from "./provider-keys-view.ts";
+import { type KeyRefusal, providerKeysHtml } from "./provider-keys-view.ts";
 import {
   quickActions,
   quickActionsHtml,
@@ -11649,7 +11653,14 @@ let mcpView: McpClientsView = { clients: [], url: null };
 const providerKeysSection = document.querySelector(
   "#provider-keys",
 ) as HTMLElement;
-let keysListed: KeysListed = { available: false, openai: false, fal: false };
+let keysListed: KeysListed = {
+  available: false,
+  openai: false,
+  google: false,
+  fal: false,
+};
+// What the pictures of the user's own keys cost this month, below the keys.
+let pictureSpend: PictureSpendLook | null = null;
 // The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
 // too, a double click brings back its width at first; the settings keep the width.
 const grip = document.querySelector("#sidebar-grip") as HTMLElement;
@@ -11743,7 +11754,12 @@ function applySettings(next: Settings) {
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
-      providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale);
+      providerKeysSection.innerHTML = providerKeysHtml(
+        keysListed,
+        locale,
+        null,
+        pictureSpend,
+      );
     }
   }
   showSetup();
@@ -12017,25 +12033,48 @@ mcpClientsSection.addEventListener("click", async (event) => {
     }
   }
 });
-/** Shows whether each provider has a key, with why the last one wasn't saved. */
+/**
+ * Shows whether each provider has a key, with why the last one wasn't saved, and the
+ * budget of the pictures with what this month cost, or what a budget refused takes.
+ */
 async function showProviderKeys(
-  refused: Exclude<KeySaved, "saved"> | null = null,
+  refused: KeyRefusal | null = null,
+  budgetRefused = false,
 ) {
-  keysListed = await window.app.providerKeys();
-  providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale, refused);
+  [keysListed, pictureSpend] = await Promise.all([
+    window.app.providerKeys(),
+    window.app.pictureSpend(),
+  ]);
+  providerKeysSection.innerHTML = providerKeysHtml(
+    keysListed,
+    locale,
+    refused,
+    pictureSpend,
+    budgetRefused,
+  );
 }
-// A key goes into the keychain and leaves its field at once; the page never reads it back.
+// A key goes into the keychain and leaves its field at once; the page never reads it
+// back. The budget of the pictures is a setting, kept as the field is left.
 providerKeysSection.addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target as HTMLFormElement;
   const input = form.querySelector("input") as HTMLInputElement;
+  if (form.dataset.setting === "pictureBudget") {
+    input.blur();
+    return;
+  }
   const key = input.value;
   input.value = "";
-  const saved = await window.app.setProviderKey(
-    form.dataset.provider as KeyProvider,
-    key,
-  );
-  await showProviderKeys(saved === "saved" ? null : saved);
+  const provider = form.dataset.provider as KeyProvider;
+  const saved = await window.app.setProviderKey(provider, key);
+  await showProviderKeys(saved === "saved" ? null : { provider, saved });
+});
+providerKeysSection.addEventListener("change", async (event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.name === "pictureBudget") {
+    const result = await window.app.setSettings({ pictureBudget: input.value });
+    await showProviderKeys(null, result.refused.includes("pictureBudget"));
+  }
 });
 providerKeysSection.addEventListener("click", async (event) => {
   const button = (event.target as HTMLElement).closest("button");
@@ -12043,7 +12082,14 @@ providerKeysSection.addEventListener("click", async (event) => {
     keysListed = await window.app.removeProviderKey(
       button.dataset.removeKey as KeyProvider,
     );
-    providerKeysSection.innerHTML = providerKeysHtml(keysListed, locale);
+    providerKeysSection.innerHTML = providerKeysHtml(
+      keysListed,
+      locale,
+      null,
+      pictureSpend,
+    );
+  } else if (button?.dataset.keyPage) {
+    void window.app.openKeyPage(button.dataset.keyPage as KeyProvider);
   }
 });
 // A token shows only while the sheet is open, which it was made in.
