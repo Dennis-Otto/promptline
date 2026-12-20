@@ -629,6 +629,7 @@ describe("the server of the phone, as fast as what changes", () => {
         "phone.css",
         "phone.js",
         "model3d.js",
+        "mesher.js",
       ]) {
         assert.equal(
           asked.filter((each) => each === name).length,

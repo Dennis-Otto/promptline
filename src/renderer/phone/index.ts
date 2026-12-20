@@ -31,6 +31,7 @@ import {
   type SketchFrame,
   type SketchNote,
 } from "../../shared/sketch.ts";
+import { packedModel } from "../../shared/solid/packed.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { pictureStyleOptions, styleMenuHtml } from "../chat-models.ts";
 import { parseGif } from "../gif-player.ts";
@@ -38,6 +39,7 @@ import { gifTempo, shownStill } from "../gif-tempo/index.ts";
 import { escapeHtml } from "../html.ts";
 import { PHONE_PIXELS } from "../model3d/controls.ts";
 import type { ModelView } from "../model3d/index.ts";
+import type { MeshWorker } from "../model3d/mesher.ts";
 import { jobTime } from "../page.ts";
 import { openRegionPad, type RegionPad } from "../region/index.ts";
 import { regionSheetHtml } from "../region-sheet.ts";
@@ -1548,13 +1550,13 @@ let modelView: ModelView | null = null;
 /** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
 let modelOpening = 0;
 let modelTimer = 0;
-/** The design as a 3D model, from the app. */
+/** The design as a 3D model, from the app, its outlines packed as the view takes them. */
 async function fetchModel() {
   const response = await fetch("/api/model");
   if (!response.ok) {
     throw new Error(`${response.status}`);
   }
-  return response.json();
+  return packedModel(await response.json());
 }
 async function openModel(title: string) {
   modelOpening += 1;
@@ -1581,6 +1583,9 @@ async function openModel(title: string) {
       locale,
       touch: true,
       most: PHONE_PIXELS,
+      // The meshes of the parts made off the page, by the same build as the page.
+      worker: () =>
+        new Worker(`/mesher.js?v=${BUILD}`) as unknown as MeshWorker,
       // Each picture on a face by its key, made small by the app, as the canvas loads it.
       pictureSource: (layer) => canvasPictureAddress(layer.key),
     });

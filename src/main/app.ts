@@ -139,6 +139,7 @@ import {
   withSketches,
 } from "../shared/sketch.ts";
 import { solidModel } from "../shared/solid/model.ts";
+import { packedModel } from "../shared/solid/packed.ts";
 import { percentText, resetText } from "../shared/usage-text.ts";
 import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
 import { pageView } from "./agent-view.ts";
@@ -2430,9 +2431,10 @@ export function startApp(
     ipcMain.handle("chat-open", (_event, file: unknown) =>
       openChatFile(electron, file, attached.read),
     );
-    // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md.
+    // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md. Its
+    // outlines packed, which the IPC copies as blocks of memory (packed.ts).
     ipcMain.handle("model3d", () =>
-      solidModel(history.document, materials.list()),
+      packedModel(solidModel(history.document, materials.list())),
     );
     // A picture of the chat whole, for the sheet of its pictures, which has it small;
     // only one that the chat holds, else none.

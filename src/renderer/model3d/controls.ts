@@ -39,7 +39,7 @@ export function jointValueText(
 
 /** The controls under the model: the notes, the hint, the sliders and Reset. */
 export function controlsHtml(
-  model: SolidModel,
+  model: Omit<SolidModel, "parts"> & { readonly parts: readonly unknown[] },
   text: Text,
   locale: Locale,
   touch: boolean,
