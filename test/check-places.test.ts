@@ -1210,11 +1210,19 @@ describe("the tools of the check", () => {
     });
     const [many] = (
       (await workspace(crowd).call("check_document")) as {
-        findings: { places: unknown[]; morePlaces: number }[];
+        findings: {
+          ids: unknown[];
+          places: unknown[];
+          morePlaces: number;
+          moreIds: number;
+        }[];
       }
     ).findings;
     assert.equal(many?.places.length, 30);
     assert.equal(many?.morePlaces, 5);
+    // And many ids too, which acknowledge_findings takes by the kind.
+    assert.equal(many?.ids.length, 30);
+    assert.equal(many?.moreIds, 5);
   });
 
   it("let findings stand by key, kind or object, and show them again", () => {
