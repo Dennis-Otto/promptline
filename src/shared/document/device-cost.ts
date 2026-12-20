@@ -18,7 +18,12 @@ import { polylines } from "./dxf.ts";
 import { jobTime } from "./job.ts";
 import { outlineLength } from "./length.ts";
 import { isO1 } from "./machines.ts";
-import type { Document, DrawObject } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  layerHolding,
+  layoutInputs,
+} from "./model.ts";
 import { stepDocument } from "./step-job.ts";
 import {
   type DeviceStep,
@@ -281,9 +286,11 @@ const keptCosts = new Map<
 >();
 
 /**
- * What the cost of a step depends on: every field of the drawing but its objects, the
- * step and those of its plate, its objects, the helpers, which a job of its plate
- * holds, the rates and the offsets.
+ * What the cost of a step depends on: every field of the drawing but its layers and
+ * objects; every field of each layer but its objects; the step and those of its plate;
+ * its objects, each with the place of the layer that holds it; the helpers, which a job
+ * of its plate holds; the rates and the offsets. A step that adds an object to a plate
+ * changes the list of its layer, not the jobs of the other plates.
  */
 function costInputs(
   document: Document,
@@ -292,19 +299,25 @@ function costInputs(
   helpers: readonly DrawObject[],
   rates: readonly unknown[],
 ): unknown[] {
-  const { objects: _objects, ...fields } = document;
   const { ids, ...about } = step;
   const plate = steps
     .filter((each) => each.plate === step.plate)
     .map((each) => [each.key, each.at, each.device, each.after]);
-  return [
-    ...Object.entries(fields).flat(),
-    JSON.stringify([about, plate, rates]),
-    ids.length,
-    ...ids,
-    ...ids.map((id) => document.objects[id]),
-    ...helpers,
-  ];
+  const inputs = layoutInputs(document);
+  inputs.push(JSON.stringify([about, plate, rates]), ids.length);
+  for (const id of ids) {
+    inputs.push(id, placeOf(document, id), document.objects[id]);
+  }
+  inputs.push(helpers.length);
+  for (const helper of helpers) {
+    inputs.push(helper, placeOf(document, helper.id));
+  }
+  return inputs;
+}
+
+/** The place of the layer that holds an object, counted from the bottom. */
+function placeOf(document: Document, id: string): number {
+  return document.layers.indexOf(layerHolding(document, id));
 }
 
 /** The time and the cost of each step of the drawing, in their order. */

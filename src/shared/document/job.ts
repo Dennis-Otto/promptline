@@ -7,7 +7,7 @@
  * fall and move once cut free; and from each part to the nearest next, which keeps
  * the moves short.
  */
-import { boxOf } from "./check.ts";
+import { boxOf, boxSeen } from "./check.ts";
 import { DOTS_PER_MM, linesOf } from "./dither.ts";
 import { outlineLength } from "./length.ts";
 import { type Machine, machineOf } from "./machines.ts";
@@ -163,28 +163,11 @@ export function spokenTime(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** Whether one box lies within another, as a hole lies in its part. */
-function within(
-  inner: { x: number; y: number; width: number; height: number },
-  outer: { x: number; y: number; width: number; height: number },
-): boolean {
-  return (
-    inner.x >= outer.x &&
-    inner.y >= outer.y &&
-    inner.x + inner.width <= outer.x + outer.width &&
-    inner.y + inner.height <= outer.y + outer.height &&
-    inner.width * inner.height < outer.width * outer.height
-  );
-}
-
-type Box = { x: number; y: number; width: number; height: number };
-
-/** What a grid holds outside its cells: nothing, and nothing is ever put there. */
-const NOWHERE: readonly number[] = Object.freeze([]);
-
 /**
- * A grid over places, which finds what lies near a place by its cell rather than by
- * a look at everything: each cell as wide as the places are far apart on average.
+ * A grid over places, which finds what lies near a place by its cell rather than by a
+ * look at everything: each cell as wide as the places are far apart on average. The
+ * numbers of the things in each cell lie in one list, cell after cell, as the grid is
+ * made once for the things it holds and never takes new ones.
  */
 class Cells {
   readonly left: number;
@@ -192,16 +175,26 @@ class Cells {
   readonly size: number;
   readonly columns: number;
   readonly rows: number;
-  /** The numbers of the things in each cell, row by row, each in the order put. */
-  readonly #cells: number[][];
+  /** Where the numbers of each cell start in `numbers`, row by row; one more at the end. */
+  readonly starts: Int32Array;
+  /** The numbers of the things in each cell, cell after cell, each cell's in the order put. */
+  readonly numbers: Int32Array;
 
-  /** A grid over the area from left, top to right, bottom, for about a count of things. */
+  /**
+   * A grid over the area from left, top to right, bottom, for about a count of things,
+   * with the numbers that each cell holds: `cellsOf` puts each number into the cells of
+   * its place or box through `into`, once to count and once to put.
+   */
   constructor(
     left: number,
     top: number,
     right: number,
     bottom: number,
     count: number,
+    cellsOf: (
+      cells: Cells,
+      into: (cell: number, number: number) => void,
+    ) => void,
   ) {
     const side = Math.ceil(Math.sqrt(count));
     this.left = left;
@@ -210,7 +203,21 @@ class Cells {
     this.size = Math.max(right - left, bottom - top) / side || 1;
     this.columns = Math.floor((right - left) / this.size) + 1;
     this.rows = Math.floor((bottom - top) / this.size) + 1;
-    this.#cells = Array.from({ length: this.columns * this.rows }, () => []);
+    const starts = new Int32Array(this.columns * this.rows + 1);
+    cellsOf(this, (cell) => {
+      starts[cell + 1] = (starts[cell + 1] as number) + 1;
+    });
+    for (let cell = 1; cell < starts.length; cell += 1) {
+      starts[cell] = (starts[cell] as number) + (starts[cell - 1] as number);
+    }
+    const numbers = new Int32Array(starts[starts.length - 1] as number);
+    const filled = starts.slice(0, -1);
+    cellsOf(this, (cell, number) => {
+      numbers[filled[cell] as number] = number;
+      filled[cell] = (filled[cell] as number) + 1;
+    });
+    this.starts = starts;
+    this.numbers = numbers;
   }
 
   /** The column of a place across, which may lie outside the grid. */
@@ -223,85 +230,197 @@ class Cells {
     return Math.floor((y - this.top) / this.size);
   }
 
-  /** The numbers in the cell of a column and a row; NOWHERE outside the grid. */
-  at(column: number, row: number): readonly number[] {
+  /** The cell of a column and a row, row by row; -1 outside the grid. */
+  cell(column: number, row: number): number {
     return column < 0 || row < 0 || column >= this.columns || row >= this.rows
-      ? NOWHERE
-      : (this.#cells[row * this.columns + column] as number[]);
-  }
-
-  /** Puts a number into the cell of a place, which lies in the grid. */
-  put(x: number, y: number, number: number): void {
-    (this.at(this.column(x), this.row(y)) as number[]).push(number);
-  }
-
-  /** Takes a number out of the cell of a place, where it was put. */
-  take(x: number, y: number, number: number): void {
-    const cell = this.at(this.column(x), this.row(y)) as number[];
-    cell.splice(cell.indexOf(number), 1);
-  }
-
-  /** Puts a number into every cell of a box, which lies in the grid. */
-  cover(box: Box, number: number): void {
-    const right = this.column(box.x + box.width);
-    const bottom = this.row(box.y + box.height);
-    for (let row = this.row(box.y); row <= bottom; row += 1) {
-      for (let column = this.column(box.x); column <= right; column += 1) {
-        (this.at(column, row) as number[]).push(number);
-      }
-    }
+      ? -1
+      : row * this.columns + column;
   }
 }
 
-/** The smallest and the largest of numbers, without spreading them into arguments. */
-function span(values: readonly number[]): [number, number] {
+/** The smallest and the largest of numbers, of each count of them. */
+function span(count: number, value: (at: number) => number): [number, number] {
   let low = Number.POSITIVE_INFINITY;
   let high = Number.NEGATIVE_INFINITY;
-  for (const value of values) {
-    low = Math.min(low, value);
-    high = Math.max(high, value);
+  for (let at = 0; at < count; at += 1) {
+    low = Math.min(low, value(at));
+    high = Math.max(high, value(at));
   }
   return [low, high];
+}
+
+/** Boxes side by side, each its x, y, width and height at its number. */
+interface Boxes {
+  readonly count: number;
+  readonly x: Float64Array;
+  readonly y: Float64Array;
+  readonly width: Float64Array;
+  readonly height: Float64Array;
+}
+
+/** Whether one box lies within another, as a hole lies in its part. */
+function within(boxes: Boxes, inner: number, outer: number): boolean {
+  const { x, y, width, height } = boxes;
+  const ix = x[inner] as number;
+  const iy = y[inner] as number;
+  const iw = width[inner] as number;
+  const ih = height[inner] as number;
+  const ox = x[outer] as number;
+  const oy = y[outer] as number;
+  const ow = width[outer] as number;
+  const oh = height[outer] as number;
+  return (
+    ix >= ox &&
+    iy >= oy &&
+    ix + iw <= ox + ow &&
+    iy + ih <= oy + oh &&
+    iw * ih < ow * oh
+  );
 }
 
 /**
  * How many of the other boxes each box lies in. A box that holds another covers its
  * corner, so only those in the cell of the corner are looked at.
  */
-function depthsOf(boxes: readonly Box[]): number[] {
-  const [left] = span(boxes.map((box) => box.x));
-  const [top] = span(boxes.map((box) => box.y));
-  const [, right] = span(boxes.map((box) => box.x + box.width));
-  const [, bottom] = span(boxes.map((box) => box.y + box.height));
-  const cells = new Cells(left, top, right, bottom, boxes.length);
-  boxes.forEach((box, number) => {
-    cells.cover(box, number);
-  });
-  return boxes.map(
-    (box, number) =>
-      cells
-        .at(cells.column(box.x), cells.row(box.y))
-        .filter((other) => other !== number && within(box, boxes[other] as Box))
-        .length,
+function depthsOf(boxes: Boxes): Int32Array {
+  const { count, x, y, width, height } = boxes;
+  const [left] = span(count, (at) => x[at] as number);
+  const [top] = span(count, (at) => y[at] as number);
+  const [, right] = span(
+    count,
+    (at) => (x[at] as number) + (width[at] as number),
   );
+  const [, bottom] = span(
+    count,
+    (at) => (y[at] as number) + (height[at] as number),
+  );
+  const cells = new Cells(left, top, right, bottom, count, (grid, into) => {
+    for (let number = 0; number < count; number += 1) {
+      const across = grid.column(
+        (x[number] as number) + (width[number] as number),
+      );
+      const down = grid.row((y[number] as number) + (height[number] as number));
+      for (let row = grid.row(y[number] as number); row <= down; row += 1) {
+        for (
+          let column = grid.column(x[number] as number);
+          column <= across;
+          column += 1
+        ) {
+          into(row * grid.columns + column, number);
+        }
+      }
+    }
+  });
+  const { starts, numbers } = cells;
+  const depths = new Int32Array(count);
+  for (let number = 0; number < count; number += 1) {
+    const cell = cells.cell(
+      cells.column(x[number] as number),
+      cells.row(y[number] as number),
+    );
+    let depth = 0;
+    const end = starts[cell + 1] as number;
+    for (let at = starts[cell] as number; at < end; at += 1) {
+      const other = numbers[at] as number;
+      if (other !== number && within(boxes, number, other)) {
+        depth += 1;
+      }
+    }
+    depths[number] = depth;
+  }
+  return depths;
 }
 
 /** A grid of the places not taken yet, each in the cell where it lies. */
 function placesGrid(
-  places: readonly (readonly [number, number])[],
-  taken: readonly boolean[],
+  xs: Float64Array,
+  ys: Float64Array,
+  taken: Uint8Array,
   count: number,
 ): Cells {
-  const left = places.filter((_, number) => !taken[number]);
-  const [x0, x1] = span(left.map(([x]) => x));
-  const [y0, y1] = span(left.map(([, y]) => y));
-  const cells = new Cells(x0, y0, x1, y1, count);
-  places.forEach(([x, y], number) => {
+  let x0 = Number.POSITIVE_INFINITY;
+  let x1 = Number.NEGATIVE_INFINITY;
+  let y0 = Number.POSITIVE_INFINITY;
+  let y1 = Number.NEGATIVE_INFINITY;
+  for (let number = 0; number < xs.length; number += 1) {
     if (!taken[number]) {
-      cells.put(x, y, number);
+      x0 = Math.min(x0, xs[number] as number);
+      x1 = Math.max(x1, xs[number] as number);
+      y0 = Math.min(y0, ys[number] as number);
+      y1 = Math.max(y1, ys[number] as number);
+    }
+  }
+  return new Cells(x0, y0, x1, y1, count, (grid, into) => {
+    for (let number = 0; number < xs.length; number += 1) {
+      if (!taken[number]) {
+        into(
+          grid.row(ys[number] as number) * grid.columns +
+            grid.column(xs[number] as number),
+          number,
+        );
+      }
     }
   });
-  return cells;
+}
+
+/**
+ * The nearest place found so far from where the head is, the first of equally near
+ * ones: its number and its distance, as Math.hypot measures it. A place is measured
+ * only where the square of its distance doesn't put it further than the nearest found
+ * already, and a cell is looked into only where its nearest edge doesn't: both by a
+ * margin far beyond what the rounding of the numbers can make, so that the same place
+ * is found as when each is measured.
+ */
+class Nearest {
+  x = 0;
+  y = 0;
+  best = -1;
+  distance = Number.POSITIVE_INFINITY;
+  /** The square of the distance and its margin, beyond which a place is further for sure; infinite where it would leave the range of the numbers. */
+  square = Number.POSITIVE_INFINITY;
+
+  /** From a place anew, nothing found yet. */
+  from(x: number, y: number): void {
+    this.x = x;
+    this.y = y;
+    this.best = -1;
+    this.distance = Number.POSITIVE_INFINITY;
+    this.square = Number.POSITIVE_INFINITY;
+  }
+
+  /** Measures a place, which is nearest where no other is nearer, of equally near the first. */
+  look(xs: Float64Array, ys: Float64Array, number: number): void {
+    const dx = (xs[number] as number) - this.x;
+    const dy = (ys[number] as number) - this.y;
+    if (dx * dx + dy * dy > this.square) {
+      return;
+    }
+    const far = Math.hypot(dx, dy);
+    if (far < this.distance || (far === this.distance && number < this.best)) {
+      this.best = number;
+      this.distance = far;
+      this.square =
+        far > 1e-100 && far < 1e100
+          ? far * far * (1 + 1e-9)
+          : Number.POSITIVE_INFINITY;
+    }
+  }
+
+  /**
+   * Whether a cell of a grid may hold a place nearer than the nearest found: its edges
+   * widened by `slack`, which covers a place that the rounding put into it from beyond.
+   */
+  mayHold(cells: Cells, column: number, row: number, slack: number): boolean {
+    const left = cells.left + column * cells.size - slack;
+    const right = cells.left + (column + 1) * cells.size + slack;
+    const top = cells.top + row * cells.size - slack;
+    const bottom = cells.top + (row + 1) * cells.size + slack;
+    const dx =
+      this.x < left ? left - this.x : this.x > right ? this.x - right : 0;
+    const dy =
+      this.y < top ? top - this.y : this.y > bottom ? this.y - bottom : 0;
+    return !(dx * dx + dy * dy > this.square);
+  }
 }
 
 /**
@@ -314,66 +433,72 @@ function placesGrid(
  * them are taken, so that the rings looked through stay few.
  */
 function nearestFirst(
-  places: readonly (readonly [number, number])[],
+  xs: Float64Array,
+  ys: Float64Array,
   start: readonly [number, number],
-): number[] {
-  const order: number[] = [];
-  const taken = places.map(() => false);
-  let at = start;
-  let cells = placesGrid(places, taken, places.length);
-  let built = places.length;
-  for (let remaining = places.length; remaining > 0; remaining -= 1) {
+): Int32Array {
+  const count = xs.length;
+  const order = new Int32Array(count);
+  const taken = new Uint8Array(count);
+  const nearest = new Nearest();
+  let [atX, atY] = start;
+  let cells = placesGrid(xs, ys, taken, count);
+  let built = count;
+  for (let remaining = count; remaining > 0; remaining -= 1) {
     if (remaining * 2 <= built) {
-      cells = placesGrid(places, taken, remaining);
+      cells = placesGrid(xs, ys, taken, remaining);
       built = remaining;
     }
-    const column = cells.column(at[0]);
-    const row = cells.row(at[1]);
-    let best = -1;
-    let distance = Number.POSITIVE_INFINITY;
-    const look = (number: number) => {
-      const [px, py] = places[number] as readonly [number, number];
-      const far = Math.hypot(px - at[0], py - at[1]);
-      if (far < distance || (far === distance && number < best)) {
-        best = number;
-        distance = far;
-      }
-    };
-    if (cells.at(column, row) === NOWHERE) {
-      places.forEach((_, number) => {
+    const { columns, rows, size, starts, numbers } = cells;
+    const column = cells.column(atX);
+    const row = cells.row(atY);
+    nearest.from(atX, atY);
+    if (cells.cell(column, row) < 0) {
+      for (let number = 0; number < count; number += 1) {
         if (!taken[number]) {
-          look(number);
+          nearest.look(xs, ys, number);
         }
-      });
+      }
     } else {
-      const last = Math.max(
-        column,
-        cells.columns - 1 - column,
-        row,
-        cells.rows - 1 - row,
-      );
+      // Far more than the rounding of a place into its cell, a millionth of a cell.
+      const slack =
+        1e-6 * size +
+        1e-9 *
+          (Math.abs(cells.left) +
+            Math.abs(cells.top) +
+            size * (columns + rows) +
+            Math.abs(atX) +
+            Math.abs(atY));
+      const last = Math.max(column, columns - 1 - column, row, rows - 1 - row);
       for (
         let ring = 0;
-        ring <= last && (ring - 2) * cells.size <= distance;
+        ring <= last && (ring - 2) * size <= nearest.distance;
         ring += 1
       ) {
-        for (
-          let y = Math.max(0, row - ring);
-          y <= Math.min(cells.rows - 1, row + ring);
-          y += 1
-        ) {
+        const down = Math.min(rows - 1, row + ring);
+        for (let y = Math.max(0, row - ring); y <= down; y += 1) {
           // The top and the bottom row of the ring whole, of the others both ends.
           const step = y === row - ring || y === row + ring ? 1 : 2 * ring;
           for (let x = column - ring; x <= column + ring; x += step) {
-            cells.at(x, y).forEach(look);
+            if (x >= 0 && x < columns && nearest.mayHold(cells, x, y, slack)) {
+              const cell = y * columns + x;
+              const end = starts[cell + 1] as number;
+              for (let at = starts[cell] as number; at < end; at += 1) {
+                const number = numbers[at] as number;
+                if (!taken[number]) {
+                  nearest.look(xs, ys, number);
+                }
+              }
+            }
           }
         }
       }
     }
-    order.push(best);
-    taken[best] = true;
-    at = places[best] as readonly [number, number];
-    cells.take(at[0], at[1], best);
+    const best = nearest.best;
+    order[count - remaining] = best;
+    taken[best] = 1;
+    atX = xs[best] as number;
+    atY = ys[best] as number;
   }
   return order;
 }
@@ -385,20 +510,48 @@ function nearestFirst(
  * of cells finds the boxes that may hold a box, and the nearest next.
  */
 export function cutOrder(document: Document, ids: readonly Id[]): Id[] {
-  const found = ids.flatMap((id) => {
-    const box = boxOf(document.objects[id] as DrawObject);
-    return box ? [{ id, box }] : [];
-  });
+  const found: Id[] = [];
+  const boxes = {
+    x: new Float64Array(ids.length),
+    y: new Float64Array(ids.length),
+    width: new Float64Array(ids.length),
+    height: new Float64Array(ids.length),
+  };
+  for (const id of ids) {
+    const box = boxSeen(document.objects[id] as DrawObject);
+    if (box) {
+      boxes.x[found.length] = box.x;
+      boxes.y[found.length] = box.y;
+      boxes.width[found.length] = box.width;
+      boxes.height[found.length] = box.height;
+      found.push(id);
+    }
+  }
   // How many others each lies in, which stays as the others are taken.
-  const depths = found.length > 0 ? depthsOf(found.map((one) => one.box)) : [];
+  const depths =
+    found.length > 0
+      ? depthsOf({ count: found.length, ...boxes })
+      : new Int32Array(0);
   const order: Id[] = [];
   let at: readonly [number, number] = [0, 0];
   for (const depth of [...new Set(depths)].sort((a, b) => b - a)) {
-    const level = found.filter((_, number) => depths[number] === depth);
-    const places = level.map((one) => middle(one.box));
-    for (const number of nearestFirst(places, at)) {
-      order.push((level[number] as { id: Id }).id);
-      at = places[number] as readonly [number, number];
+    const level: number[] = [];
+    for (let number = 0; number < found.length; number += 1) {
+      if (depths[number] === depth) {
+        level.push(number);
+      }
+    }
+    const xs = new Float64Array(level.length);
+    const ys = new Float64Array(level.length);
+    level.forEach((number, place) => {
+      xs[place] =
+        (boxes.x[number] as number) + (boxes.width[number] as number) / 2;
+      ys[place] =
+        (boxes.y[number] as number) + (boxes.height[number] as number) / 2;
+    });
+    for (const number of nearestFirst(xs, ys, at)) {
+      order.push(found[level[number] as number] as Id);
+      at = [xs[number] as number, ys[number] as number];
     }
   }
   // Those without a box keep their place, after the others.

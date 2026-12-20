@@ -2916,6 +2916,9 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
+  // With nothing selected, what the inspector tells of the whole drawing waits while the
+  // chat hides it, as the price does.
+  const resting = selected.length === 0 && inspector.hidden;
   const inspection = withTestView(
     inspect(
       shown,
@@ -2930,6 +2933,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       settings.machines,
       capOf,
       plateShown,
+      !resting,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );

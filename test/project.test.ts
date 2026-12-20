@@ -19,6 +19,7 @@ import {
 } from "../src/main/project.ts";
 import { inlineWork, packTabs, type Work } from "../src/main/work/jobs.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
+import { boxOf } from "../src/shared/document/check.ts";
 import {
   documentFrom,
   packProject,
@@ -669,6 +670,63 @@ describe("the project of the window", () => {
     assert.equal(clean.history.canUndo, false);
     assert.deepEqual(clean.shown.at(-1), createDocument());
     assert.equal(shown.length, 0);
+  });
+
+  it("takes the boxes of the objects of a project it opened from the thread that opened it", async () => {
+    const file = path.join(folder, "Boxed.promptline");
+    writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    // The boxes that the thread gives, told apart from those worked out here by an x of 1234.
+    const opening = async (answer: "boxes" | "none" | "fails") => {
+      const asked: string[] = [];
+      const work: Work = {
+        run: async (job, input, progress) => {
+          asked.push(job);
+          if (job === "open") {
+            // A copy, as a thread hands over what it opened.
+            const made = await inlineWork.run(job, input as Uint8Array);
+            return structuredClone(made) as never;
+          }
+          if (job !== "openedBoxes") {
+            return inlineWork.run(job, input, progress);
+          }
+          if (answer === "fails") {
+            throw new Error("The thread ended.");
+          }
+          const made = (await inlineWork.run(job, input)) as Uint8Array;
+          const numbers = new Float64Array(made.buffer);
+          numbers[1] = 1234;
+          return (answer === "boxes" ? made : null) as never;
+        },
+      };
+      const history = new History(welcomeDocument());
+      const opened = new Project(
+        history,
+        dialogs({ open: file }).fake,
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        null,
+        work,
+      );
+      assert.equal(await opened.run("open"), true);
+      await new Promise((resolve) => setImmediate(resolve));
+      const [first] = Object.values(history.document.objects);
+      return { asked, x: boxOf(first as DrawObject)?.x };
+    };
+    const seeded = await opening("boxes");
+    assert.deepEqual(seeded.asked, ["open", "openedBoxes"]);
+    assert.equal(seeded.x, 1234);
+    // Without them from the thread, the boxes are worked out here as before.
+    const worked = boxOf(
+      Object.values(welcomeDocument().objects)[0] as DrawObject,
+    )?.x;
+    assert.notEqual(worked, 1234);
+    assert.equal((await opening("none")).x, worked);
+    assert.equal((await opening("fails")).x, worked);
   });
 
   /** A project of xTool Studio for the X1 with a path to cut and a display of another kind. */

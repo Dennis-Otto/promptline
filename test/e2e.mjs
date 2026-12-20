@@ -13374,7 +13374,8 @@ async function multiDeviceSteps(page, app) {
       unpriced,
       "Undo and redo didn't bring the design back",
     );
-    // The price of a piece: the time of each device and the ink of the O1.
+    // The price of a piece: the time of each device and the ink of the O1; and the time
+    // of the job, which waited for the inspector too.
     await page.click('[data-panel="inspector"]');
     await waitFor(
       () => {
@@ -13383,11 +13384,14 @@ async function multiDeviceSteps(page, app) {
         return (
           /O1 time \(/.test(price) &&
           /X1 time \(/.test(price) &&
-          /Ink of the O1/.test(price)
+          /Ink of the O1/.test(price) &&
+          /Time of the job/.test(
+            document.querySelector("#panel-inspector")?.textContent ?? "",
+          )
         );
       },
       null,
-      "The price didn't give the time of each device and the ink",
+      "The price didn't give the time of each device and the ink, or the inspector the time of the job",
     );
     // The order: the time of each device.
     await app.evaluate(({ BrowserWindow }) =>

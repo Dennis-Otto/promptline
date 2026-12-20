@@ -36,10 +36,14 @@ function outlinesOfObjects(objects: readonly DrawObject[]): Outlines {
 
 /** The objects of ids, without those that aren't there. */
 function objectsOf(document: Document, ids: readonly Id[]): DrawObject[] {
-  return ids.flatMap((id) => {
+  const objects: DrawObject[] = [];
+  for (const id of ids) {
     const object = document.objects[id];
-    return object ? [object] : [];
-  });
+    if (object) {
+      objects.push(object);
+    }
+  }
+  return objects;
 }
 
 /** The outlines of objects of a document together. */
@@ -137,16 +141,26 @@ function ownEdges(
 
 /** The box of what objects draw together, such as the shapes of a file; null where none draws. */
 export function boxOfObjects(objects: readonly DrawObject[]): Bounds | null {
-  const boxes = objects.flatMap((object) => {
+  // The corners of each box in turn, as boundsOf takes them, without a list of each.
+  let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  for (const object of objects) {
     const box = outlineBox(object);
-    return box ? [box] : [];
-  });
-  return boundsOf(
-    boxes.map(({ x, y, width, height }) => [
-      [x, y],
-      [x + width, y + height],
-    ]),
-  );
+    if (box) {
+      for (const [x, y] of [
+        [box.x, box.y],
+        [box.x + box.width, box.y + box.height],
+      ] as const) {
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  }
+  return left === Number.POSITIVE_INFINITY
+    ? null
+    : { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** The box of what objects of a document draw together; null where none draws. */

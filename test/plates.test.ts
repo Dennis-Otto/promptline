@@ -17,6 +17,8 @@ import {
   platesProblem,
   platesSize,
   tidyPlateName,
+  withOnly,
+  withoutHelpers,
 } from "../src/shared/document/model.ts";
 import { nestEdit } from "../src/shared/document/nest.ts";
 import {
@@ -251,6 +253,60 @@ describe("the plates of a drawing", () => {
     assert.deepEqual(movedBy(drawing, ["gone"], 5, 0), []);
   });
 
+  it("keeps an object of the id __proto__ as an object of its own, on its plate and alone", () => {
+    // No operation adds one, but a record may hold it as an own key.
+    const drawing = board([square("a", 10, 10, 20), square("b", 40, 10, 5)]);
+    const objects = { ...drawing.objects };
+    Object.defineProperty(objects, "__proto__", {
+      value: { ...square("__proto__", 60, 10, 5), helper: true },
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const layer = drawing.layers[0] as Document["layers"][number];
+    const odd = {
+      ...drawing,
+      layers: [
+        { ...layer, objects: [...layer.objects, "__proto__"] },
+        ...drawing.layers.slice(1),
+      ],
+      objects,
+    } as Document;
+    for (const made of [
+      plateDocument(odd, 0).objects,
+      withOnly(odd, ["__proto__", "a"]).objects,
+    ]) {
+      assert.ok(Object.hasOwn(made, "__proto__"));
+      assert.equal(Object.getPrototypeOf(made), Object.prototype);
+    }
+    assert.deepEqual(Object.keys(withOnly(odd, ["__proto__", "a"]).objects), [
+      "a",
+      "__proto__",
+    ]);
+    // A helper goes, whatever its id; the others stay, in their order.
+    const plain = withoutHelpers({
+      ...odd,
+      objects: {
+        ...objects,
+        b: { ...(objects.b as DrawObject), helper: true },
+      },
+    });
+    assert.deepEqual(Object.keys(plain.objects), ["a"]);
+    const kept = { ...objects };
+    Object.defineProperty(kept, "__proto__", {
+      value: square("__proto__", 60, 10, 5),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const shown = withoutHelpers({
+      ...odd,
+      objects: { ...kept, b: { ...(kept.b as DrawObject), helper: true } },
+    });
+    assert.deepEqual(Object.keys(shown.objects), ["a", "__proto__"]);
+    assert.equal(Object.getPrototypeOf(shown.objects), Object.prototype);
+  });
+
   it("each make the document that moving its objects by steps would make, once for each document", () => {
     // A square with formulas of its place and its size, another, and a square on the
     // second plate.
@@ -275,13 +331,56 @@ describe("the plates of a drawing", () => {
     assert.deepEqual(first.objects.a?.formulas, { w: "20" });
     // The same document and plate give the same document again.
     assert.equal(plateDocument(drawing, 0), first);
-    // A step on another plate leaves each object of this one the same object moved.
+    // A step on another plate leaves this one as it was made: all it is made of is the same.
     const later = applyAll(drawing, [
       { type: "update-object", id: "c", patch: { name: "Moved" } },
     ]).document;
-    const again = plateDocument(later, 0);
+    assert.equal(plateDocument(later, 0), first);
+    // A step on this plate makes it anew, each object that stayed the same object moved.
+    const renamed = applyAll(later, [
+      { type: "update-object", id: "b", patch: { name: "Renamed" } },
+    ]).document;
+    const again = plateDocument(renamed, 0);
     assert.notEqual(again, first);
     assert.equal(again.objects.a, first.objects.a);
+    assert.equal(again.objects.b?.name, "Renamed");
+    // So does a step of a layer, of the order of the objects or of the drawing's fields.
+    const steps: Operation[][] = [
+      [{ type: "update-layer", id: "layer-1", patch: { name: "Cuts" } }],
+      [{ type: "move-object", id: "b", layer: "layer-1", index: 0 }],
+      [{ type: "move-object", id: "b", layer: "engrave", index: 0 }],
+      [{ type: "set-artboard", artboard: { width: 100, height: 90 } }],
+    ];
+    for (const operations of steps) {
+      const changed = plateDocument(applyAll(drawing, operations).document, 0);
+      assert.notEqual(changed, first);
+      assert.deepEqual(
+        changed,
+        plateDocument(
+          applyAll(structuredClone(drawing), operations).document,
+          0,
+        ),
+      );
+    }
+    // The few asked for last of each plate are kept, the drawing's and those of its steps.
+    const named = (name: string) =>
+      plateDocument(
+        applyAll(drawing, [
+          { type: "update-layer", id: "layer-1", patch: { name } },
+        ]).document,
+        0,
+      );
+    const one = named("One");
+    assert.equal(named("One"), one);
+    for (const name of ["Two", "Three", "Four"]) {
+      named(name);
+    }
+    assert.equal(named("One"), one);
+    for (const name of ["Five", "Six", "Seven", "Eight"]) {
+      named(name);
+    }
+    assert.notEqual(named("One"), one);
+    assert.deepEqual(named("One"), one);
     // Once the plates lie elsewhere, the objects are moved anew.
     const second = plateDocument(drawing, 1);
     assert.deepEqual(second.objects.c?.transform, [1, 0, 0, 1, 5, 5]);

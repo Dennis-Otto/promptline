@@ -1097,6 +1097,7 @@ export function inspect(
   own: readonly Machine[] = [],
   capOf: (object: DrawObject) => number | null = () => null,
   plate = 0,
+  reckoned = true,
 ): Inspection {
   const plain = inspectPlain(
     document,
@@ -1112,17 +1113,19 @@ export function inspect(
   const inspection = ids.some((id) => document.objects[id]?.kind === "path")
     ? { ...plain, corners, ...(joinable(document, ids) ? { join: true } : {}) }
     : plain;
+  // Of the whole document, how long the laser runs it, and whether its cuts may go in a
+  // better order: not while the inspector is hidden, which reckons them as it shows.
+  const whole = ids.length === 0 && reckoned;
   // The length of the paths, of the selection or of the whole document.
   const text = textOf(locale);
-  const lengths = processLengths(
-    document,
-    ids.length > 0 ? ids : undefined,
+  const lengths = (
+    ids.length > 0 || reckoned
+      ? processLengths(document, ids.length > 0 ? ids : undefined)
+      : []
   ).map(({ process, length }) => ({
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  // Of the whole document, how long the laser runs it, and whether its cuts may go in a better order.
-  const whole = ids.length === 0;
   const seconds = whole ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
