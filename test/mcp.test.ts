@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { lateMcp } from "../src/main/mcp/later.ts";
 import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
 import { type summary, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -638,5 +639,23 @@ describe("the port of the MCP server", () => {
       startMcp({ ...workspace(), port: 70_000 }),
       RangeError,
     );
+  });
+});
+
+describe("the MCP server of the app", () => {
+  it("loads its module only once asked, then serves as startMcp does", async () => {
+    const running = await lateMcp({
+      history: new History(createDocument()),
+      clients: new Map([["t".repeat(16), "Test"]]),
+      changed: () => {},
+      port: 0,
+    });
+    try {
+      assert.match(running.url, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+      const answer = await fetch(running.url, { method: "POST" });
+      assert.equal(answer.status, 401);
+    } finally {
+      await running.close();
+    }
   });
 });

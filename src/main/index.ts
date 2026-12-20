@@ -34,7 +34,7 @@ import { o1Printer } from "./o1/index.ts";
 import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import { solidcraftHost } from "./solidcraft/build.ts";
-import { solidcraft } from "./solidcraft/index.ts";
+import type { Solidcraft } from "./solidcraft/link.ts";
 import type { Updater } from "./updates.ts";
 import { WorkPool } from "./work/thread.ts";
 import { codec, x1Laser, x1Live } from "./x1/index.ts";
@@ -313,6 +313,22 @@ const laser = marksLaser(
   x1Laser(app.getPath("userData"), () => materials.list(), work),
   marksStandIn,
 );
+// The link to SolidCraft, whose MCP client (the MCP SDK with zod and ajv) loads only
+// once the app first asks SolidCraft something, not before the window opens.
+const lateSolidcraft = (
+  port: number | undefined,
+): Pick<Solidcraft, "status" | "call" | "command"> => {
+  let link: Promise<Solidcraft> | null = null;
+  const linked = () =>
+    (link ??= import("./solidcraft/index.ts").then(({ solidcraft }) =>
+      solidcraft(port),
+    ));
+  return {
+    status: () => linked().then((each) => each.status()),
+    call: (tool, args) => linked().then((each) => each.call(tool, args)),
+    command: (id, params) => linked().then((each) => each.command(id, params)),
+  };
+};
 
 startApp(
   {
@@ -399,7 +415,7 @@ startApp(
   // SolidCraft, which builds the design in 3D; the outlines go through a folder of their own.
   // PROMPTLINE_SOLIDCRAFT_PORT names another port of its window, as for the tests.
   solidcraftHost(
-    solidcraft(Number(process.env.PROMPTLINE_SOLIDCRAFT_PORT) || undefined),
+    lateSolidcraft(Number(process.env.PROMPTLINE_SOLIDCRAFT_PORT) || undefined),
     path.join(app.getPath("temp"), "promptline-solidcraft"),
     {
       write: (file, data) => {

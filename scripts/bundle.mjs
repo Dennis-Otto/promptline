@@ -228,21 +228,27 @@ await build({
 // sooner. Outside it stay Electron, the updater, which loads only once the app looks
 // for an update, and the packages that find files of their own beside them, such as
 // WebAssembly; the workers of the main process run the files of tsc as before.
+// What the main process imports only once the window opens, such as the MCP server
+// with its tools, zod and the MCP SDK (src/main/mcp/later.ts), comes in chunks of its
+// own beside it; the chunks of an earlier build go first.
 const OUTSIDE = [
   "electron",
   "electron-updater",
   "@salusoft89/planegcs",
   "pdfjs-dist",
 ];
+rmSync("dist/main/chunks", { recursive: true, force: true });
 await build({
-  entryPoints: ["src/main/index.ts"],
-  outfile: "dist/main/index.js",
+  entryPoints: { index: "src/main/index.ts" },
+  outdir: "dist/main",
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
   allowOverwrite: true,
   bundle: true,
   format: "esm",
   platform: "node",
   target: "node22",
-  // The packages of CommonJS in it ask for those of Node by require.
+  // The packages of CommonJS in it ask for those of Node by require, in each chunk.
   banner: {
     js: 'import { createRequire as bundleRequire } from "node:module";\nconst require = bundleRequire(import.meta.url);',
   },

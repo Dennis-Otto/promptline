@@ -22,16 +22,7 @@ export const MAX_RESULT = 3_000;
 export const KEPT_ITEMS = 10;
 export const KEPT_CHARACTERS = 200;
 
-/**
- * How long run_tools waits after a change before the next call, in ms, so that the
- * window draws each change and the user sees them come one by one: 25 a second.
- */
-export const LIVE_PAUSE = 40;
-
-/** A pause of LIVE_PAUSE, which the window takes to draw the newest change. */
-export function livePause(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, LIVE_PAUSE));
-}
+export { LIVE_PAUSE, livePause } from "./live-pause.ts";
 
 /** Why a step of the history can't go inside run_tools. */
 const IN_HISTORY =
