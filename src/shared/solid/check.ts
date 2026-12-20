@@ -496,12 +496,15 @@ export function checkBuild(
 ): BuildProblem[] {
   const problems: BuildProblem[] = [];
   const canvases = new Map(built.canvases.map((each) => [each.name, each]));
+  // The first body of each name, as SolidCraft measured them.
+  const bodies = new Map<string, MeasuredBody>();
+  for (const body of built.bodies) {
+    if (!bodies.has(body.name)) {
+      bodies.set(body.name, body);
+    }
+  }
   for (const each of planned) {
-    const body = bodyProblem(
-      each,
-      built.bodies.find((measured) => measured.name === each.name),
-      thickness,
-    );
+    const body = bodyProblem(each, bodies.get(each.name), thickness);
     if (body) {
       problems.push(body);
     }
@@ -849,10 +852,12 @@ export function missingParts(
     ) {
       continue;
     }
-    missing.set(part.plate, [
-      ...(missing.get(part.plate) ?? []),
-      part.name.trim() || part.id,
-    ]);
+    const names = missing.get(part.plate);
+    if (names) {
+      names.push(part.name.trim() || part.id);
+    } else {
+      missing.set(part.plate, [part.name.trim() || part.id]);
+    }
   }
   return [...missing.entries()]
     .sort(([a], [b]) => a - b)

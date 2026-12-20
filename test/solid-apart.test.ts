@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import fc from "fast-check";
 import type { Vector } from "../src/shared/document/assembly.ts";
 import type { WorldBox } from "../src/shared/solid/aim.ts";
 import { APART_REACH, apartMoves } from "../src/shared/solid/apart.ts";
+import { apartMovesBefore } from "./solid-apart-reference.ts";
 
 /** A box from its two corners. */
 function box(min: Vector, max: Vector): WorldBox {
@@ -112,5 +114,102 @@ describe("the model taken apart", () => {
     );
     assert.equal(way(moves.get("lower")), "-z");
     assert.equal(way(moves.get("upper")), "+z");
+  });
+
+  it("gives the very moves of every part against all the others, in their order", () => {
+    // Boxes on a coarse grid of places, so that many touch, reach into each other or lie
+    // a hair apart, about the NEAR and TOUCH of apart.ts.
+    const place = fc.oneof(
+      fc.integer({ min: -4, max: 12 }).map((at) => at * 5),
+      fc.integer({ min: -40, max: 120 }).map((at) => at / 2),
+      fc.constantFrom(0.1, 0.09, 0.11, 0.01, 0.0099, 0.0101, -0.1),
+    );
+    const size = fc.oneof(
+      fc.integer({ min: 0, max: 6 }).map((at) => at * 5),
+      fc.double({ min: 0.5, max: 70, noNaN: true }),
+    );
+    const boxes = fc.array(fc.tuple(place, place, place, size, size, size), {
+      maxLength: 60,
+      size: "max",
+    });
+    fc.assert(
+      fc.property(boxes, (list) => {
+        const map = new Map<string, WorldBox>(
+          list.map(([x, y, z, w, h, d], at) => [
+            `part ${at}`,
+            box([x, y, z], [x + w, y + h, z + d]),
+          ]),
+        );
+        assert.deepEqual([...apartMoves(map)], [...apartMovesBefore(map)]);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it("gives the same moves for pieces of a puzzle that touch, a stack and boxes at no place", () => {
+    const cases: Map<string, WorldBox>[] = [];
+    for (const gap of [0, 0.05, 0.1, 0.2, 2]) {
+      const puzzle = new Map<string, WorldBox>();
+      for (let at = 0; at < 400; at += 1) {
+        const [x, y] = [(at % 20) * (5 + gap), Math.floor(at / 20) * (5 + gap)];
+        puzzle.set(`piece ${at}`, box([x, y, 0], [x + 5, y + 5, 3]));
+      }
+      cases.push(puzzle);
+    }
+    const stack = new Map<string, WorldBox>();
+    for (let at = 0; at < 200; at += 1) {
+      stack.set(`layer ${at}`, box([at % 3, 0, at * 3], [50, 40, at * 3 + 3]));
+    }
+    cases.push(stack);
+    // A comb, its teeth on its back: the cells beside the last tooth stay empty. A rail
+    // with blocks far apart along it: a way along it crosses more cells than the grid has.
+    const comb = new Map<string, WorldBox>([
+      ["back", box([0, 0, 0], [100, 5, 3])],
+    ]);
+    const rail = new Map<string, WorldBox>([
+      ["rail", box([0, 0, 0], [2000, 5, 3])],
+    ]);
+    for (let at = 0; at < 20; at += 1) {
+      comb.set(`tooth ${at}`, box([at * 5, 0, 3], [at * 5 + 1, 5, 20]));
+      rail.set(`block ${at}`, box([at * 100, 0, 3], [at * 100 + 5, 5, 8]));
+    }
+    cases.push(comb, rail);
+    // Boxes at no place, too large for the cells, far beyond them: each looked at.
+    const odd = new Map<string, WorldBox>(BOX);
+    for (let at = 0; at < 20; at += 1) {
+      odd.set(`wheel ${at}`, box([at * 7, 70, 0], [at * 7 + 6, 76, 3]));
+    }
+    odd.set("nowhere", box([Number.NaN, 0, 0], [Number.NaN, 5, 3]));
+    odd.set("endless", box([0, 0, 0], [Number.POSITIVE_INFINITY, 5, 3]));
+    odd.set("base", box([-500, -500, -3], [500, 500, 0]));
+    odd.set("far", box([9e6, 0, 0], [9e6 + 5, 5, 3]));
+    cases.push(odd);
+    // Only boxes at no place: no cell of the grid takes any.
+    cases.push(
+      new Map(
+        Array.from({ length: 20 }, (_, at): [string, WorldBox] => [
+          `lost ${at}`,
+          box([Number.NaN, at, 0], [Number.NaN, at + 5, 3]),
+        ]),
+      ),
+    );
+    for (const boxes of cases) {
+      assert.deepEqual([...apartMoves(boxes)], [...apartMovesBefore(boxes)]);
+    }
+  });
+
+  it("takes a puzzle of 10,000 pieces that touch apart in a moment, as the 3D view does", () => {
+    // Each piece against all the others took 16 s, a design of 10,000 parts flat on its
+    // plates 1.3 s, on the page each time that the model changed.
+    const puzzle = new Map<string, WorldBox>();
+    for (let at = 0; at < 10_000; at += 1) {
+      const [x, y] = [(at % 100) * 5, Math.floor(at / 100) * 5];
+      puzzle.set(`piece ${at}`, box([x, y, 0], [x + 5, y + 5, 3]));
+    }
+    const started = performance.now();
+    const moves = apartMoves(puzzle);
+    const took = performance.now() - started;
+    assert.equal(moves.size, 10_000);
+    assert.ok(took < 2000, `${Math.round(took)} ms`);
   });
 });

@@ -15,7 +15,11 @@ import {
 } from "../src/main/solidcraft/build.ts";
 import { gifOf } from "../src/main/solidcraft/views.ts";
 import type { Assembly } from "../src/shared/document/assembly.ts";
-import type { Document, DrawObject } from "../src/shared/document/model.ts";
+import type {
+  Document,
+  DrawObject,
+  Picture,
+} from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import type { BuildProblem } from "../src/shared/solid/check.ts";
 import {
@@ -942,6 +946,37 @@ describe("a build again of the same design", () => {
       ],
     );
     assert.deepEqual([...third.record.parts.keys()], ["Lid", "Front"]);
+  });
+
+  it("builds a part again whose picture shows something else, and keeps one whose picture is the same", async () => {
+    const box = boxDocument();
+    const { record, again } = await first(box);
+    const photo = box.objects.photo as Picture;
+    // The same picture as another object, as after undo: nothing to build.
+    const copied: Document = {
+      ...box,
+      objects: { ...box.objects, photo: { ...photo, src: `${photo.src}` } },
+    };
+    const same = await again(copied);
+    assert.equal(same.rebuilt, 0);
+    assert.equal(same.kept, 3);
+    assert.deepEqual([...same.record.parts], [...record.parts]);
+    // Another picture in the same place: the front again, the others kept.
+    const other: Document = {
+      ...box,
+      objects: {
+        ...box.objects,
+        photo: { ...photo, src: `${photo.src.slice(0, -2)}A=` },
+      },
+    };
+    const changed = await again(other);
+    assert.equal(changed.rebuilt, 1);
+    assert.equal(changed.kept, 2);
+    assert.notEqual(
+      changed.record.parts.get("Front"),
+      record.parts.get("Front"),
+    );
+    assert.equal(changed.record.parts.get("Lid"), record.parts.get("Lid"));
   });
 
   it("makes the joints again, after taking away those that the last build made", async () => {
