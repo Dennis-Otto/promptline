@@ -68,11 +68,11 @@
 title = "The speed with a large project"
 problem = """An operation that the user waits for most took longer than its budget
 with the project of size M of the benchmark, 20 pictures at 500 pixels per inch, 2000
-paths, 4 plates and a chat of 500 entries: opening it, an edit, everything selected,
-a drag over the canvas, ten changes of the agent, its look at the drawing, the chat
-shown again, a key typed in the chat, or the CPU while nothing happens. The summary of
-the job names each number with its budget.
-A slower runner gets more time, as the guard times a fixed piece of work first, but a
+paths, 4 plates and a chat of 500 entries: opening it, an edit, an added part,
+everything selected, a drag over the canvas, ten changes of the agent, its look at
+the drawing, the chat shown again, a key typed in the chat, or the CPU while nothing
+happens. The summary of the job names each number with its budget. A slower runner
+gets more time, as the guard times a fixed piece of work first, but a
 runner of GitHub that another job slows down can still go over a budget: when the
 numbers are only a little over and the pull request changes nothing that runs in the
 app, run the job once more."""
