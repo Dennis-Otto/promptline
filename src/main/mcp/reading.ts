@@ -25,7 +25,7 @@ import {
   type Picture,
   platesOf,
 } from "../../shared/document/model.ts";
-import { documentPatch } from "../../shared/document/patch.ts";
+import { changedFields, documentPatch } from "../../shared/document/patch.ts";
 import { plateOf } from "../../shared/document/plates.ts";
 import { atPpi, ppiOf } from "../../shared/document/ppi.ts";
 import {
@@ -189,7 +189,7 @@ export function changesOf(before: Document, after: Document): Changes {
     changed,
     removed: patch.removed,
     fields: [
-      ...Object.keys(patch.fields),
+      ...changedFields(patch),
       ...Object.keys(before).filter((key) => !Object.hasOwn(after, key)),
     ],
   };
@@ -223,8 +223,25 @@ function tidied(box: Bounds | null): Box | null {
     : null;
 }
 
+/**
+ * The box of each object, kept while the object is the same, as a step leaves all but
+ * its own as they were: get_document at L worked out the outlines of all 10,000 paths
+ * for every call.
+ */
+const objectBoxes = new WeakMap<DrawObject, Box | null>();
+
 /** The box of an object on the artboard; null for a text not drawn yet. */
 export function objectBox(object: DrawObject): Box | null {
+  let box = objectBoxes.get(object);
+  if (box === undefined) {
+    box = boxNow(object);
+    objectBoxes.set(object, box);
+  }
+  // A copy, as a caller may change the box it gets.
+  return box && { ...box };
+}
+
+function boxNow(object: DrawObject): Box | null {
   if (object.kind === "image") {
     const corners = [
       [0, 0],
