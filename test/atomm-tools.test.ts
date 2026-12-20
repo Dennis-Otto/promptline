@@ -252,7 +252,13 @@ describe("the tool import_atomm", () => {
     const result = await importing(space, { login: true });
     assert.deepEqual(result, {
       file: "/chat/downloads/Test box.xs",
-      imported: { layers: ["layer-2"], objects: 1, skipped: [] },
+      imported: {
+        layers: ["layer-2"],
+        objects: 1,
+        // Each canvas of the project on its plate, as import_xs answers it.
+        plates: [{ canvas: "", objects: 1, plate: 1 }],
+        skipped: [],
+      },
       others: ["Test box.svg", "Notes.dxf"],
       license: {
         name: "Standard Digital File License",
