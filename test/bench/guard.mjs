@@ -44,10 +44,12 @@ import {
 
 /**
  * The budgets: about three times what each took on the machine that measured them
- * after the fixes up to #570, in ms; the idle CPU in cores of the main process, the
- * page and the GPU together; the bytes that one edit sends the page in KB. A slower
- * machine gets more time, as calibrate() measures it; never less. docs/performance.md
- * has the numbers that they come from.
+ * after the fixes up to #576, in ms, and at least two and a half times what a runner
+ * of GitHub took, whose drawing without a graphics card makes what waits for frames
+ * slower there; the idle CPU in cores of the main process, the page and the GPU
+ * together; the bytes that one edit sends the page in KB. A slower machine gets more
+ * time, as calibrate() measures it; never less. docs/performance.md has the numbers
+ * that they come from.
  */
 export const GUARD_BUDGETS = {
   /** From asking to open the project until the canvas drew it. */
@@ -55,13 +57,13 @@ export const GUARD_BUDGETS = {
   /** From asking to open the project until its chat of 500 entries showed. */
   openChatMs: 3_500,
   /** One part moved by the window, until the canvas drew it, the middle of three. */
-  editMs: 400,
+  editMs: 500,
   /** What the main process sends the page for that edit: a patch, never the document. */
   editIpcKb: 64,
   /** Everything selected with the keys, until the canvas and the panels showed it. */
-  selectAllMs: 400,
+  selectAllMs: 500,
   /** A part dragged over the canvas with its group, a move each frame: the 95th percentile of its frames. */
-  dragFrameMs: 100,
+  dragFrameMs: 300,
   /** run_tools with ten changes, until the agent has its answer. */
   runTools10Ms: 1_500,
   /** run_tools with ten changes, until the window shows the last of them. */
@@ -69,7 +71,7 @@ export const GUARD_BUDGETS = {
   /** render_preview of the drawing, the better of two. */
   renderPreviewMs: 250,
   /** The chat shown again when its tab is clicked, the middle of three. */
-  chatOpenMs: 400,
+  chatOpenMs: 200,
   /** The longest key typed in the chat's field, until the frame after it. */
   keyMaxMs: 100,
   /** The main process, the page and the GPU together, while nothing happens. */

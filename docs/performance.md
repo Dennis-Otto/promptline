@@ -240,30 +240,31 @@ pictures/9b02…7d4a.png
 
 | What | Budget | Quiet | Under load | Runner of GitHub |
 | --- | ---: | ---: | ---: | ---: |
-| `openMs`: from asking to open the project until the canvas drew it | 3 s | 807 ms | 3.0 s | 778 ms – 1.2 s |
-| `openChatMs`: until its chat of 500 entries showed | 3.5 s | 896 ms | 3.6 s | 902 ms – 1.3 s |
-| `editMs`: a part moved in the window, until drawn, the middle of three | 400 ms | 86 ms | 216 ms | 89–153 ms |
+| `openMs`: from asking to open the project until the canvas drew it | 3 s | 797 ms | 1.7 s | 707 ms – 1.1 s |
+| `openChatMs`: until its chat of 500 entries showed | 3.5 s | 880 ms | 1.7 s | 814 ms – 1.3 s |
+| `editMs`: a part moved in the window, until drawn, the middle of three | 500 ms | 61 ms | 77 ms | 107–204 ms |
 | `editIpcKb`: what that move sends the page | 64 KB | 1 KB | 1 KB | 1 KB |
-| `selectAllMs`: everything selected with the keys, until the canvas and the panels showed it | 400 ms | 49 ms | 65 ms | – |
-| `dragFrameMs`: a group of parts dragged over the canvas, a move each frame, the 95th percentile of its frames | 100 ms | 18 ms | 34 ms | – |
-| `runTools10Ms`: run_tools with ten changes, until the agent has its answer | 1.5 s | 475 ms | 502 ms | 415–466 ms |
-| `runTools10ShownMs`: the same, until the window shows the last change | 2 s | 572 ms | 929 ms | 533–754 ms |
-| `renderPreviewMs`: render_preview, the better of two | 250 ms | 65 ms | 136 ms | 51–68 ms |
-| `chatOpenMs`: the chat shown again by its tab, the middle of three | 400 ms | 116 ms | 273 ms | 100–139 ms |
-| `keyMaxMs`: the slowest key typed in the chat | 100 ms | 24 ms | 41 ms | 25–50 ms |
-| `idleCores`: main process, page and GPU while nothing happens | 0.15 | 0.02 | 0.02 | 0.01–0.02 |
+| `selectAllMs`: everything selected with the keys, until the canvas and the panels showed it | 500 ms | 49 ms | 65 ms | 104–222 ms |
+| `dragFrameMs`: a group of parts dragged over the canvas, a move each frame, the 95th percentile of its frames | 300 ms | 18 ms | 34 ms | 50–133 ms |
+| `runTools10Ms`: run_tools with ten changes, until the agent has its answer | 1.5 s | 476 ms | 470 ms | 402–448 ms |
+| `runTools10ShownMs`: the same, until the window shows the last change | 2 s | 505 ms | 514 ms | 586–848 ms |
+| `renderPreviewMs`: render_preview, the better of two | 250 ms | 57 ms | 131 ms | 56–99 ms |
+| `chatOpenMs`: the chat shown again by its tab, the middle of three | 200 ms | 52 ms | 69 ms | 39–91 ms |
+| `keyMaxMs`: the slowest key typed in the chat | 100 ms | 17 ms | 25 ms | 25–55 ms |
+| `idleCores`: main process, page and GPU while nothing happens | 0.15 | 0.02 | 0.01 | 0.01–0.02 |
 
-Measured on the main branch after #570; #569 and #581, merged since, changed none of them:
+Measured on the main branch after #576:
 
-- **Quiet and under load:** on the laptop of [the numbers](#the-numbers). The quiet run took the fixed piece of work in 184 ms, so its budgets counted once; the run under load, while other tests ran, took it in 322 ms, so its budgets of time counted 1.69 times, and it passed too.
-- **Runner of GitHub:** the lowest and the highest of four runs of the workflow *Performance*, which took the fixed piece of work in 145 to 229 ms, so that their budgets of time counted 1 to 1.21 times.
-- **Opening the project** varied the most, from 0.8 to 1.6 s in the runs on the laptop that were quiet or nearly so, so its budgets are about three times the middle of those.
+- **Quiet and under load:** on the laptop of [the numbers](#the-numbers). The quiet run took the fixed piece of work in 190 ms, so its budgets counted once; the run under load, while other tests ran, took it in 251 ms, so its budgets of time counted 1.32 times, and it passed too.
+- **Runner of GitHub:** the lowest and the highest of five runs of the workflow *Performance*, which took the fixed piece of work in 128 to 231 ms, so that their budgets of time counted 1 to 1.22 times.
+- **What waits for frames** takes up to four and a half times as long on a runner of GitHub as on the laptop, an edit and everything selected, and a drag's frames up to seven times. The runner draws without a graphics card, and the fixed piece of work, which measures the processor, doesn't see that. So these budgets are at least two and a half times the slowest run on a runner, more than three times the laptop: with the budget of 100 ms that came with #576, a drag's frames of 133 ms failed on a slow runner.
+- **Opening the project** varied the most on the laptop, from 0.8 to 1.7 s in runs that were quiet or nearly so, so its budgets are about three times the middle of those.
 - **An operation of a frame or two,** such as a key or the chat shown again, has a budget of more than three times, as frames come in steps of 17 ms.
 
 How the budgets stay fair to a slow machine and keep what the fixes gained:
 
 - **A slower machine** gets more time: the guard times a fixed piece of work first, and multiplies each budget of time by how much longer it takes than on the machine of the budgets, up to four times. The bytes of IPC and the idle CPU don't scale.
-- **The budgets follow the fixes:** once a fix of the list makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained. The fixes #542, #548, #549, #553, #554, #559, #565 and #570 made opening the project four times faster, an edit ten times, the ten changes of the agent three times until answered and fourteen times until shown, and render_preview nearly twice, so their budgets came down from 12 s, 12 s, 3 s, 4 s, 25 s and 500 ms. The bytes of an edit, the chat shown again, a key and the idle CPU kept their budgets, as no fix changed them.
+- **The budgets follow the fixes:** once a fix of the list makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained. The fixes #542, #548, #549, #553, #554, #559, #565, #570 and #576 made opening the project four times faster, an edit fifteen times, the ten changes of the agent three times until answered and sixteen times until shown, render_preview and the chat shown again twice. Their budgets came down from 12 s, 12 s, 3 s, 4 s, 25 s, 500 ms and 400 ms. Selecting everything and the drag got their budgets with #576. The bytes of an edit, a key and the idle CPU kept their budgets, as no fix changed them.
 - **It takes about 25 s** here, up to 100 s under load, and 30 to 40 s on a runner of GitHub, in a job of about a minute, longer than the step *App* of the check has left of its 15 minutes, so it is a step of its own: `performanceGuardSteps` in `test/bench/guard.mjs` runs it in an app already started too.
 
 ### In the CI
