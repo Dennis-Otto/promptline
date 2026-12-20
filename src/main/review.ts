@@ -13,6 +13,11 @@ import {
 } from "../shared/document/check.ts";
 import type { Machine } from "../shared/document/machines.ts";
 import type { Document } from "../shared/document/model.ts";
+import {
+  MARK_KINDS,
+  type MarkKind,
+  markProblemText,
+} from "../shared/solid/mark-check.ts";
 
 /** The problems that the agent is told of: those that spoil a part, not the notes. */
 const REVIEWED: readonly FindingKind[] = [
@@ -35,6 +40,7 @@ const REVIEWED: readonly FindingKind[] = [
   "print-height",
   "print-limit",
   "too-thick",
+  ...MARK_KINDS,
 ];
 
 /** The most places of a kind that the message names; the rest it counts. */
@@ -122,12 +128,24 @@ export function reviewPrompt(
     const object = document.objects[id];
     return object ? `${object.name} (${id})` : id;
   };
-  // An object and the area kept free that it lies on, or the objects of a place and
-  // what is wrong with them.
+  // An object and the area kept free that it lies on, a mark of the assembled piece and
+  // its part, or the objects of a place and what is wrong with them.
   const said = (problem: Finding, ids: readonly string[]) =>
     problem.kind === "reserved"
       ? `${named(ids[0] as string)} lies on the area kept free ${named(ids[1] as string)}, or nearer to it than ${problem.size} mm`
-      : `${ids.map(named).join(" and ")} ${(MEANING[problem.kind] as (problem: Finding) => string)(problem)}`;
+      : (MARK_KINDS as readonly string[]).includes(problem.kind)
+        ? markProblemText(
+            {
+              kind: problem.kind as MarkKind,
+              mark: ids[0] as string,
+              part: ids[1] as string,
+              by: ids[2],
+              share: problem.size,
+              turn: problem.size,
+            },
+            named,
+          )
+        : `${ids.map(named).join(" and ")} ${(MEANING[problem.kind] as (problem: Finding) => string)(problem)}`;
   const lines = problems.flatMap((problem) => {
     const shown = problem.places.slice(0, NAMED_PLACES).map((place) => {
       const where =

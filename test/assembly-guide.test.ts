@@ -117,13 +117,16 @@ const de = textOf("de");
 const en = textOf("en");
 
 describe("the parts of an assembly guide", () => {
-  it("are lettered A to Z, then AA to AZ", () => {
-    assert.deepEqual([0, 1, 25, 26, 51].map(partLetter), [
+  it("are lettered A to Z, then AA to AZ, BA to ZZ and so on, as a spreadsheet's columns", () => {
+    assert.deepEqual([0, 1, 25, 26, 51, 52, 701, 702].map(partLetter), [
       "A",
       "B",
       "Z",
       "AA",
       "AZ",
+      "BA",
+      "ZZ",
+      "AAA",
     ]);
   });
 
@@ -409,7 +412,7 @@ describe("the chat tool make_assembly_guide", () => {
       {
         name: "DocumentError",
         message:
-          "Step 2, 3 has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.",
+          "Step 2, 3 has no picture, and the user wants one or more in every step: give it a view, the 3D picture of the parts so far that the guide draws, with the new parts of the step as focus, or a photo or a generated picture of the chat.",
       },
     );
     assert.deepEqual(pages, []);
@@ -450,7 +453,7 @@ describe("the chat tool make_assembly_guide", () => {
       {
         name: "DocumentError",
         message:
-          "Step 1, 3 shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.",
+          "Step 1, 3 shows only pictures that other steps show too, and the user wants a picture of each step itself: give it a view of the model as it stands at the step, with the new parts of the step as focus, or a photo of the chat that shows the step; two steps with the same view show the same picture.",
       },
     );
     assert.deepEqual(pages, []);

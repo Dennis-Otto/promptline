@@ -18,10 +18,13 @@ const OUTLINE = "#4a4a52";
 const HIGHLIGHT_FILL = "#d6e6ff";
 const HIGHLIGHT_LINE = "#0a64d8";
 
-/** The letters of the parts, A to Z and then AA to AZ. */
+/** The letters of the parts: A to Z, then AA to AZ, BA to BZ and so on, as a spreadsheet names its columns. */
 export function partLetter(at: number): string {
-  const letter = String.fromCharCode(65 + (at % 26));
-  return at < 26 ? letter : `A${letter}`;
+  let letters = "";
+  for (let rest = at + 1; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((rest - 1) % 26)) + letters;
+  }
+  return letters;
 }
 
 /** Where an object lies: its layer, and its place among the objects of all layers. */
@@ -137,6 +140,8 @@ export type Difficulty = "easy" | "medium" | "hard";
 
 export interface Guide {
   readonly title: string;
+  /** Whether label_parts scored the letter of each part onto it, which the list of the parts says. */
+  readonly lettered?: boolean | undefined;
   readonly subtitle?: string | undefined;
   readonly intro?: string | undefined;
   readonly time?: string | undefined;
@@ -248,6 +253,7 @@ section.need { break-after: page; }
 .tools { columns: 2; margin: 0 0 7mm; padding: 0; list-style: none; }
 .tools li { break-inside: avoid; margin-bottom: 1.5mm; padding-left: 7mm; position: relative; }
 .tools li::before { content: ""; position: absolute; left: 0; top: 1mm; width: 3.4mm; height: 3.4mm; border: 0.35mm solid #8a8a92; border-radius: 0.8mm; }
+.lettered { margin: -1mm 0 3mm; color: #55555c; }
 .parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
 .part { break-inside: avoid; display: flex; flex-direction: column; padding: 3mm; border: 0.3mm solid #e1e2e6; border-radius: 3mm; }
 .part .shape { display: flex; align-items: center; justify-content: center; height: 30mm; margin: 1mm 0 2mm; }
@@ -300,6 +306,9 @@ export function guideHtml(guide: Guide, text: Text): string {
   const cover = guide.cover
     ? `<div class="picture">${"url" in guide.cover ? `<img src="${escaped(guide.cover.url)}" alt="">` : guide.cover.svg}</div>`
     : "";
+  const lettered = guide.lettered
+    ? `<p class="lettered">${escaped(text("guide.lettered"))}</p>`
+    : "";
   const tools =
     guide.tools.length > 0
       ? `<h3 class="sub">${escaped(text("guide.tools"))}</h3><ul class="tools">${guide.tools.map((tool) => `<li>${escaped(tool)}</li>`).join("")}</ul>`
@@ -326,7 +335,7 @@ export function guideHtml(guide: Guide, text: Text): string {
   const finish = guide.finish
     ? `<div class="finish"><h2>${escaped(text("guide.done"))}</h2>${paragraphs(guide.finish)}</div>`
     : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3><div class="parts">${parts}</div></section><section class="steps">${steps}${finish}</section></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3>${lettered}<div class="parts">${parts}</div></section><section class="steps">${steps}${finish}</section></body></html>`;
 }
 
 /** A name for the file of a guide: its title without the characters that a file name can't hold. */
@@ -349,7 +358,8 @@ export const GUIDE_LIMITS = {
   time: 40,
   tool: 120,
   tools: 30,
-  parts: 52,
+  /** As many as the letters of one and two characters, A to ZZ. */
+  parts: 702,
   steps: 60,
   text: 1500,
   stepParts: 26,
@@ -390,6 +400,8 @@ export interface GuideSource {
   readonly language: "en" | "de";
   readonly time?: string | undefined;
   readonly difficulty?: Difficulty | undefined;
+  /** Whether label_parts scored the letter of each part onto it. */
+  readonly lettered?: boolean | undefined;
   readonly tools: readonly string[];
   /** The picture of the cover by its name; null for the whole design. */
   readonly cover: string | null;
@@ -510,6 +522,7 @@ export function guideSourceFrom(raw: unknown): GuideSource | null {
         difficulty === "easy" ||
         difficulty === "medium" ||
         difficulty === "hard") &&
+      (guide.lettered === undefined || guide.lettered === true) &&
       (guide.cover === null || isGuidePicture(guide.cover)) &&
       (guide.design === null || typeof guide.design === "string") &&
       tools &&
@@ -520,7 +533,7 @@ export function guideSourceFrom(raw: unknown): GuideSource | null {
     return null;
   }
   const kept = Object.fromEntries(
-    Object.entries({ ...texts, difficulty }).filter(
+    Object.entries({ ...texts, difficulty, lettered: guide.lettered }).filter(
       ([, value]) => value !== undefined,
     ),
   );
@@ -547,6 +560,7 @@ export function guideOf(
     intro: source.intro,
     time: source.time,
     difficulty: source.difficulty,
+    lettered: source.lettered,
     tools: source.tools,
     cover:
       source.cover !== null
@@ -627,7 +641,8 @@ export function guideRefusals(
  * A change of the steps of a guide, as edit_assembly_guide takes it: a step's words,
  * parts, pictures, tip or caution changed (an empty tip or caution goes), a step moved
  * to another place, one added after a step (0 for the first), or one removed. The
- * steps count from 1, as the guide stands when the change comes.
+ * steps count from 1, as the guide stands when the change comes. The picture of a view
+ * comes first: in place of the step's first picture, or before the pictures given.
  */
 export interface GuideStepEdit {
   readonly op: "change" | "move" | "add" | "remove";
@@ -636,8 +651,10 @@ export interface GuideStepEdit {
   readonly after?: number | undefined;
   readonly text?: string | undefined;
   readonly parts?: readonly string[] | undefined;
-  /** The names of the pictures of the step, all of them. */
+  /** The names of the pictures of the step, all of them, or all after that of its view. */
   readonly pictures?: readonly string[] | undefined;
+  /** The name of the picture that the view of the step drew. */
+  readonly view?: string | undefined;
   readonly tip?: string | undefined;
   readonly warning?: string | undefined;
 }
@@ -655,18 +672,25 @@ function noted(
   return value === "" ? rest : { ...rest, [key]: value };
 }
 
-/** A step changed as `edit` says, its words, parts and pictures where given. */
+/**
+ * A step changed as `edit` says, its words, parts and pictures where given; the picture
+ * of a view in place of its first, or before the pictures given.
+ */
 function changedStep(
   step: GuideStepSource,
   edit: GuideStepEdit,
 ): GuideStepSource {
+  const pictures =
+    edit.view === undefined
+      ? edit.pictures
+      : [edit.view, ...(edit.pictures ?? step.pictures.slice(1))];
   return noted(
     noted(
       {
         ...step,
         ...(edit.text === undefined ? {} : { text: edit.text }),
         ...(edit.parts === undefined ? {} : { parts: edit.parts }),
-        ...(edit.pictures === undefined ? {} : { pictures: edit.pictures }),
+        ...(pictures === undefined ? {} : { pictures }),
       },
       "tip",
       edit.tip,
