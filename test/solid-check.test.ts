@@ -442,6 +442,30 @@ describe("the check of a build of a box against its plates", () => {
     ]);
   });
 
+  it("takes no side by the letter of a part, which faces into the piece by design", () => {
+    // The bottom's laser side faces into the box, on the plate named its outside:
+    // a mark there would be turned in, its letter of label_parts is not.
+    const letter = { ...text("A", 55, 35, 3, 4), name: "Part letter A" };
+    assert.deepEqual(
+      problemsOf(
+        boxDocument({ plateNames: ["Außen", "Innen"] }, [letter]),
+        ASSEMBLED,
+      ),
+      problemsOf(NAMED, ASSEMBLED),
+    );
+    const mark = text("Mark", 55, 35, 3, 4);
+    assert.deepEqual(
+      problemsOf(
+        boxDocument({ plateNames: ["Außen", "Innen"] }, [mark]),
+        ASSEMBLED,
+      ),
+      [
+        ...problemsOf(NAMED, ASSEMBLED),
+        { kind: "side-in", part: "Bottom", plateName: "Außen" },
+      ],
+    );
+  });
+
   it("takes engraved backs on plates without names as the box is built", () => {
     // A back faces the other way than its front by design: a box built right, with
     // the backs of the lid and the front engraved, has nothing turned over.

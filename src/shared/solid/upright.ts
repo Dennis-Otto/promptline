@@ -7,9 +7,30 @@
  */
 import { frameOf } from "../document/assembly.ts";
 import { boxOf } from "../document/check.ts";
-import type { Document, DrawObject, Id } from "../document/model.ts";
+import type { Document, DrawObject, Id, Layer } from "../document/model.ts";
 import type { ChosenPart } from "./build.ts";
-import { backArea, faceObjects, frontArea } from "./marks.ts";
+import { backArea, faceObjects, frontArea, layerOfObjects } from "./marks.ts";
+
+/**
+ * The words of a layer or a mark that say it is there to glue or to place parts by, or
+ * to tell parts apart while building, as the letters of label_parts do: it hides once
+ * the piece is put together.
+ */
+const HELPING =
+  /montage|assembly|kleb|leim|glue|ausricht|align|hilfslini|guide line|teilenummer|bauteilnummer|part number|part letter|teilebuchstab|positionsmark|placement mark/i;
+
+/**
+ * Whether a mark of a plate helps to build, by its own name or by its layer's, such as a
+ * glue line, a part number or a letter of label_parts: it hides once the piece is put
+ * together, so that no check of the assembled piece asks it to show.
+ */
+export function helpsToBuild(document: Document, object: DrawObject): boolean {
+  return (
+    HELPING.test(object.name) ||
+    // Every mark of a plate lies on a layer, as plateMarks takes them from the layers.
+    HELPING.test((layerOfObjects(document).get(object.id) as Layer).name)
+  );
+}
 
 /** What a plate's name says of the face it holds: inside, outside, or nothing. */
 export function namedSide(name: string): "in" | "out" | null {
@@ -124,7 +145,8 @@ export function clockwise(
 /**
  * The texts and pictures of a placed part, a wall, that don't stand upright: each one
  * whose top points down, or to the side, shows a wall turned or upside down, as the
- * plates have them upright. None of a part that lies, or of marks round a dial.
+ * plates have them upright. None of a part that lies, of marks round a dial, or of marks
+ * that help to build, which hide once it is put together.
  */
 export function wallMarks(
   document: Document,
@@ -161,7 +183,7 @@ export function wallMarks(
     for (const id of ids) {
       const object = document.objects[id] as DrawObject;
       const top = markTop(object);
-      if (!top || dial.has(id)) {
+      if (!top || dial.has(id) || helpsToBuild(document, object)) {
         continue;
       }
       const [x, y] = turn(top[0], top[1]);
