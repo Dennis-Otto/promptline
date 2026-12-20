@@ -21,6 +21,13 @@ const PLACE_COUNTED: readonly FindingKind[] = [
   "thin-web",
   "pin-tight",
   "pin-loose",
+  // The marks of the assembled piece, each with its part.
+  "mark-covered",
+  "mark-facing-in",
+  "mark-upside-down",
+  "mark-sideways",
+  "mark-unreadable",
+  "mark-across",
   // The findings across devices by their steps.
   "print-height",
   "print-limit",
