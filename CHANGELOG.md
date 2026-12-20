@@ -9,16 +9,16 @@ requests when there is none.
 
 ## [1.39.0](https://github.com/Dennis-Otto/promptline/compare/v1.38.0...v1.39.0) (2026-12-20)
 
-
 ### Features
 
-* **chat:** go on with a task after a limit of the plan, or with the other agent ([#597](https://github.com/Dennis-Otto/promptline/issues/597)) ([ea59e00](https://github.com/Dennis-Otto/promptline/commit/ea59e009484417cb8161a305d12eff238730185f))
-
+- **A task that a limit of your plan stops goes on, by itself or with the other agent.** Once less than a tenth of the 5-hour or the weekly limit is left, a quiet note in the chat says so, and the agent keeps a checkpoint and notes what is done and what is still left, which the chat shows as *Still to do*. Where the limit stops it, a row under the task says when the limit starts anew and counts down to it: then the chat goes on with the task by itself, in the same session, unless you click **Don't go on by itself** or turn **Go on after a limit** off in the settings. Where the other agent is set up and has quota left, **Continue with Codex** or **Continue with Claude Code** goes on at once, and the other agent gets a short handover of your messages, the last answers, the steps made, what is still left and the drawing as it is. **Switch agents at a limit** in the settings does that by itself.
 
 ### Performance
 
-* **canvas:** read new path data once and fast, and price the job when the inspector shows ([#612](https://github.com/Dennis-Otto/promptline/issues/612)) ([390ec2b](https://github.com/Dennis-Otto/promptline/commit/390ec2bd492b40afa6443a859bfdb8f081facb85))
-* **model3d:** make the shapes of the 3D view in a worker, each once ([#599](https://github.com/Dennis-Otto/promptline/issues/599)) ([b67f151](https://github.com/Dennis-Otto/promptline/commit/b67f1516629b5d5de2543ae8c9022edda8b1b238))
+- **A photo traced into a large design shows at once.** The canvas reads path data five times faster, and reads each path once for its box and its drawing. For a photo traced in six colours, 1.7 MB of path data in a design of 10,000 parts, the window was busy for a second; now for 0.3 s, and the traced drawing shows before the agent gets its answer. The drawing is the same, pixel for pixel.
+- **The price of the job waits while the chat hides the inspector.** It is worked out when the inspector shows, not at every step of the agent. For the traced photo, that took 0.2 to 0.3 s.
+- **Each step of a large design looks for variants once.** The canvas, the plates and the step bar asked for them four to five times, 15 to 20 ms of each step at 10,000 parts.
+- **The 3D view opens large models in a blink and stays smooth while they change.** The view makes the shape of each part beside the page, in a worker of its own, and shows each part as it comes, so that the window answers all the while; the copies of a part, such as the same wheel eight times over, share one shape, a part that only moved keeps its shape, and a change makes again only the parts that it changed. The shapes are made seven times as fast, and the model comes from the app packed, in a fraction of the time. A design of 156 wheels of 2,100 points each opens in 0.2 instead of 4.2 seconds, during which the window stood still for 3.9 seconds, and follows a change of one wheel in 0.3 instead of 1.1 seconds; another thickness for all takes 0.3 instead of 4.2 seconds. Eight copies of it, 1,248 wheels, open in half a second instead of eight and a half minutes, during which the window stood still, and follow a change of one wheel in under a second instead of seven minutes. Every part looks exactly as before.
 
 ## [1.38.0](https://github.com/Dennis-Otto/promptline/compare/v1.37.1...v1.38.0) (2026-12-20)
 
