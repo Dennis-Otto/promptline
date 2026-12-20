@@ -2916,8 +2916,8 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
-  // With nothing selected, what the inspector tells of the whole drawing waits while the
-  // chat hides it, as the price does.
+  // With nothing selected, the time of the job and the order of the cuts wait while the
+  // chat hides the inspector, as the price does.
   const resting = selected.length === 0 && inspector.hidden;
   const inspection = withTestView(
     inspect(

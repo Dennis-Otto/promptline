@@ -511,6 +511,8 @@ function nearestFirst(
  */
 export function cutOrder(document: Document, ids: readonly Id[]): Id[] {
   const found: Id[] = [];
+  // Those without a box keep their place, after the others.
+  const boxless: Id[] = [];
   const boxes = {
     x: new Float64Array(ids.length),
     y: new Float64Array(ids.length),
@@ -525,6 +527,8 @@ export function cutOrder(document: Document, ids: readonly Id[]): Id[] {
       boxes.width[found.length] = box.width;
       boxes.height[found.length] = box.height;
       found.push(id);
+    } else {
+      boxless.push(id);
     }
   }
   // How many others each lies in, which stays as the others are taken.
@@ -549,14 +553,15 @@ export function cutOrder(document: Document, ids: readonly Id[]): Id[] {
       ys[place] =
         (boxes.y[number] as number) + (boxes.height[number] as number) / 2;
     });
-    for (const number of nearestFirst(xs, ys, at)) {
+    const picked = nearestFirst(xs, ys, at);
+    for (const number of picked) {
       order.push(found[level[number] as number] as Id);
-      at = [xs[number] as number, ys[number] as number];
     }
+    // A depth has a place at least: the head is at its last.
+    const end = picked[picked.length - 1] as number;
+    at = [xs[end] as number, ys[end] as number];
   }
-  // Those without a box keep their place, after the others.
-  const ordered = new Set(order);
-  return [...order, ...ids.filter((id) => !ordered.has(id))];
+  return [...order, ...boxless];
 }
 
 /** The step that puts each layer that cuts in its order; null where it is in it already. */

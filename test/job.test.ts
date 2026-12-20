@@ -362,7 +362,9 @@ describe("the job of the laser", () => {
         false,
       );
     const waiting = hidden([]);
-    assert.equal(waiting.lengths, undefined);
+    const shown = inspect(document, [], bounds);
+    assert.deepEqual(waiting.lengths, shown.lengths?.slice(0, -1));
+    assert.match(shown.lengths?.at(-1)?.label ?? "", /Time of the job/);
     assert.equal(waiting.cutOrder, undefined);
     assert.deepEqual(hidden(["far"]), inspect(document, ["far"], bounds));
   });

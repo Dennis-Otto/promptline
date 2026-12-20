@@ -4,7 +4,30 @@
  * check take them without importing each other.
  */
 import { boxSeen } from "./check.ts";
-import { type Document, type Id, plateAt } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  plateSlot,
+  platesOf,
+  plateUnder,
+} from "./model.ts";
+
+/**
+ * The plate of each object as found last, with the size of the plates' slots and their
+ * number that it was found for, which are all that it depends on beside the object:
+ * the plates, the steps and the marks ask for the plate of every object of a drawing
+ * after each step, which leaves all but a few of them as they were.
+ */
+const objectPlates = new WeakMap<
+  DrawObject,
+  {
+    readonly width: number;
+    readonly height: number;
+    readonly plates: number;
+    readonly plate: number;
+  }
+>();
 
 /**
  * The plate, counted from 0, that an object lies on, by the middle of its box; by its
@@ -15,14 +38,29 @@ export function plateOf(document: Document, id: Id): number {
   if (!object) {
     return 0;
   }
+  const slot = plateSlot(document);
+  const { width, height } = slot;
+  const plates = platesOf(document);
+  const known = objectPlates.get(object);
+  if (
+    known?.width === width &&
+    known.height === height &&
+    known.plates === plates
+  ) {
+    return known.plate;
+  }
   const box = boxSeen(object);
-  return box
-    ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
-    : plateAt(
-        document,
+  // As plateAt finds it, from the same slot and number.
+  const plate = box
+    ? plateUnder(slot, plates, box.x + box.width / 2, box.y + box.height / 2)
+    : plateUnder(
+        slot,
+        plates,
         object.transform[4] as number,
         object.transform[5] as number,
       );
+  objectPlates.set(object, { width, height, plates, plate });
+  return plate;
 }
 
 /** Where the objects of a document lie among its plates. */

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { boxOf, checkDocument } from "../src/shared/document/check.ts";
 import { packProject, unpackProject } from "../src/shared/document/file.ts";
 import {
+  createDocument,
   type Document,
   DocumentError,
   type DrawObject,
@@ -1140,5 +1141,44 @@ describe("nesting onto plates way by way", () => {
     assert.equal(single?.plates, 1);
     assert.equal(single?.label, "Nest 2 part(s)");
     assert.equal(platesOf(applyAll(two, single?.operations ?? []).document), 1);
+  });
+});
+
+describe("the plate of an object", () => {
+  it("follows the number and the size of the plates, for the same object", () => {
+    const base = createDocument({ width: 100, height: 100 });
+    const part = {
+      id: "part",
+      kind: "rect",
+      name: "part",
+      transform: [1, 0, 0, 1, 150, 10],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+      width: 10,
+      height: 10,
+      cornerRadius: 0,
+    } as DrawObject;
+    const one = {
+      ...base,
+      layers: base.layers.map((layer, at) =>
+        at === 0 ? { ...layer, objects: ["part"] } : layer,
+      ),
+      objects: { part },
+    } as Document;
+    const two = { ...one, plates: 2 };
+    // The same object, kept from one drawing to the next, as a step keeps it.
+    assert.equal(plateOf(one, "part"), 0);
+    assert.equal(plateOf(two, "part"), 1);
+    assert.equal(plateOf(two, "part"), 1);
+    assert.equal(
+      plateOf({ ...two, artboard: { width: 300, height: 100 } }, "part"),
+      0,
+    );
+    assert.equal(
+      plateOf({ ...two, artboard: { width: 100, height: 300 } }, "part"),
+      1,
+    );
+    assert.equal(plateOf(two, "part"), 1);
+    assert.equal(plateOf(one, "part"), 0);
   });
 });

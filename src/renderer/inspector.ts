@@ -1115,13 +1115,14 @@ export function inspect(
     : plain;
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a
   // better order: not while the inspector is hidden, which reckons them as it shows.
+  // The lengths it reckons all the same: they keep the length of each path, which a
+  // selection of all asks at once else, 13 to 35 ms at M.
   const whole = ids.length === 0 && reckoned;
   // The length of the paths, of the selection or of the whole document.
   const text = textOf(locale);
-  const lengths = (
-    ids.length > 0 || reckoned
-      ? processLengths(document, ids.length > 0 ? ids : undefined)
-      : []
+  const lengths = processLengths(
+    document,
+    ids.length > 0 ? ids : undefined,
   ).map(({ process, length }) => ({
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
