@@ -641,7 +641,8 @@ export function guideRefusals(
  * A change of the steps of a guide, as edit_assembly_guide takes it: a step's words,
  * parts, pictures, tip or caution changed (an empty tip or caution goes), a step moved
  * to another place, one added after a step (0 for the first), or one removed. The
- * steps count from 1, as the guide stands when the change comes.
+ * steps count from 1, as the guide stands when the change comes. The picture of a view
+ * comes first: in place of the step's first picture, or before the pictures given.
  */
 export interface GuideStepEdit {
   readonly op: "change" | "move" | "add" | "remove";
@@ -650,8 +651,10 @@ export interface GuideStepEdit {
   readonly after?: number | undefined;
   readonly text?: string | undefined;
   readonly parts?: readonly string[] | undefined;
-  /** The names of the pictures of the step, all of them. */
+  /** The names of the pictures of the step, all of them, or all after that of its view. */
   readonly pictures?: readonly string[] | undefined;
+  /** The name of the picture that the view of the step drew. */
+  readonly view?: string | undefined;
   readonly tip?: string | undefined;
   readonly warning?: string | undefined;
 }
@@ -669,18 +672,25 @@ function noted(
   return value === "" ? rest : { ...rest, [key]: value };
 }
 
-/** A step changed as `edit` says, its words, parts and pictures where given. */
+/**
+ * A step changed as `edit` says, its words, parts and pictures where given; the picture
+ * of a view in place of its first, or before the pictures given.
+ */
 function changedStep(
   step: GuideStepSource,
   edit: GuideStepEdit,
 ): GuideStepSource {
+  const pictures =
+    edit.view === undefined
+      ? edit.pictures
+      : [edit.view, ...(edit.pictures ?? step.pictures.slice(1))];
   return noted(
     noted(
       {
         ...step,
         ...(edit.text === undefined ? {} : { text: edit.text }),
         ...(edit.parts === undefined ? {} : { parts: edit.parts }),
-        ...(edit.pictures === undefined ? {} : { pictures: edit.pictures }),
+        ...(pictures === undefined ? {} : { pictures }),
       },
       "tip",
       edit.tip,
