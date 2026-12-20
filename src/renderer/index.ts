@@ -749,6 +749,7 @@ import {
 } from "./menu.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
 import type { ModelProbe, ModelView } from "./model3d/index.ts";
+import type { MeshWorker } from "./model3d/mesher.ts";
 // A project made on several devices: the bar of its steps and the sheet of the offset.
 import {
   type OffsetSheetState,
@@ -6306,6 +6307,8 @@ async function openModelSheet(title: string, flyIn = false) {
       touch: false,
       most: WINDOW_PIXELS,
       assemble: () => void assembleIn3d(),
+      // The meshes of the parts made off the page, as dist/renderer/mesher.js.
+      worker: () => new Worker("mesher.js") as unknown as MeshWorker,
       // Each picture on a face from the window's own drawing, not through the model.
       pictureSource: (layer) => {
         const picture = current?.objects[layer.id];

@@ -65,6 +65,27 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// The worker that makes the meshes of the parts of the 3D view off the page, a script of
+// its own for the window, and for the phone beside model3d.js.
+await build({
+  entryPoints: ["src/renderer/mesher/index.ts"],
+  outfile: "dist/renderer/mesher.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  logLevel: "warning",
+});
+await build({
+  entryPoints: ["src/renderer/mesher/index.ts"],
+  outfile: "dist/renderer/phone/mesher.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: ["safari16", "chrome110"],
+  minify: true,
+  logLevel: "warning",
+});
 // The worker that engraves the dots of a picture off the page, a script of its own.
 await build({
   entryPoints: ["src/renderer/dither/index.ts"],
