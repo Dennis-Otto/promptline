@@ -85,6 +85,22 @@ const JPEG = `data:image/jpeg;base64,${Buffer.from([
 ]).toString("base64")}`;
 
 describe("a project of xTool Studio", () => {
+  it("dates its entries by the time given, so that the same export gives the same bytes", () => {
+    const at = new Date(2025, 11, 6, 13, 21, 40);
+    const { bytes } = documentXs(welcomeDocument(), "Card", at.getTime(), ids);
+    // The time and the date of DOS of the first entry, in its header: 2 s a step.
+    const dos =
+      ((at.getFullYear() - 1980) << 25) |
+      ((at.getMonth() + 1) << 21) |
+      (at.getDate() << 16) |
+      (at.getHours() << 11) |
+      (at.getMinutes() << 5) |
+      (at.getSeconds() >> 1);
+    assert.equal(
+      new DataView(bytes.buffer, bytes.byteOffset).getUint32(10, true),
+      dos,
+    );
+  });
   it("engraves an outline as a line, and has its pictures, engraved as Promptline engraves them", () => {
     const picture = (id: string, layer: string, extra: object) => ({
       type: "add-object",

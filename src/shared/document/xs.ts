@@ -632,8 +632,9 @@ function printedBefore(
 
 /**
  * The document as a project of xTool Studio, zipped, with the names of the objects
- * that it left out, such as pictures; `id` gives each id it needs, `now` the time, and
- * `modules` the module of the X1 for each kind of work where a layer names none.
+ * that it left out, such as pictures; `id` gives each id it needs, `now` the time, of
+ * its entries too, so that the same export gives the same bytes, and `modules` the
+ * module of the X1 for each kind of work where a layer names none.
  */
 export function documentXs(
   document: Document,
@@ -644,7 +645,9 @@ export function documentXs(
   inks?: PassInks,
 ): { bytes: Uint8Array; skipped: string[] } {
   const { files, skipped } = xsFiles(document, name, now, id, modules, inks);
-  return { bytes: zipSync(files), skipped };
+  // A zip holds no time before 1980: one before it, as of a test, is its first day.
+  const dated = Math.max(now, new Date(1980, 0, 1).getTime());
+  return { bytes: zipSync(files, { mtime: dated }), skipped };
 }
 
 /**
