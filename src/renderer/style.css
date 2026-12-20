@@ -1469,6 +1469,94 @@ body[data-guide-drag="x"] {
   font-size: 11.5px;
 }
 
+/* The zoom of the status bar, as small as the spacing of the grid: the percent to type,
+   its unit, and the button of its list. */
+#zoom-field {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding-left: 6px;
+  border-radius: 6px;
+  background: var(--fill);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+#zoom-field:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+#zoom {
+  width: 5ch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  outline: none;
+}
+
+#zoom-field .zoom-unit {
+  margin-left: 2px;
+  color: var(--text-secondary);
+}
+
+#zoom-field button {
+  width: 18px;
+  height: 22px;
+  border-radius: 0 6px 6px 0;
+}
+
+#zoom-field button svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+
+/* Its list over it: fitting the artboard and the selection, then the levels, the one
+   shown now with a dot; the keys go through it while the field keeps the focus. */
+#zoom-choices {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  min-width: 140px;
+  max-height: calc(100vh - 80px);
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+#zoom-choices[hidden] {
+  display: none;
+}
+
+#zoom-choices .zoom-choice {
+  padding: 4px 10px 4px 20px;
+  border-radius: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#zoom-choices .zoom-choice:hover,
+#zoom-choices .zoom-choice[aria-selected="true"] {
+  background: var(--accent);
+  color: white;
+}
+
+#zoom-choices .zoom-choice.current {
+  background-image: radial-gradient(
+    circle at 9px 50%,
+    currentcolor 2.5px,
+    transparent 3px
+  );
+}
+
+#zoom-choices [data-zoom-command] + [data-zoom-level] {
+  margin-top: 9px;
+  box-shadow: 0 -5px 0 -4.5px var(--separator);
+}
+
 /* The picker of colours, under the field of its colour: none, the palette, and the
    picker of the system. */
 .color-picker {
@@ -8136,9 +8224,9 @@ body.sidebar-hidden #statusbar {
    plates keep their room, so that each one can be chosen. */
 #statusbar[data-tight] > .readout,
 #statusbar[data-tight] > .unit,
-#statusbar[data-no-zoom] > #zoom,
+#statusbar[data-no-zoom] > #zoom-field,
 #statusbar[data-no-measured] > #measured,
-#statusbar[data-no-zoom] > #zoom + .divider,
+#statusbar[data-no-zoom] > #zoom-field + .divider,
 #statusbar[data-no-measured] > #measured + .divider,
 #statusbar[data-tight] > #measured[hidden] + .divider,
 #statusbar[data-tight] #plate-bar .plate span {

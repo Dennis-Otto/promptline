@@ -134,7 +134,8 @@ function workspace(more: Partial<Workspace> = {}) {
       ...(ask.snap === undefined ? {} : { snap: ask.snap }),
       ...(ask.outline === undefined ? {} : { outline: ask.outline }),
       ...(ask.look === undefined ? {} : { look: ask.look }),
-      ...(ask.zoom === "in" ? { zoom: state.zoom * 1.25 } : {}),
+      ...(ask.zoom === "in" ? { zoom: state.zoom * 1.5 } : {}),
+      ...(ask.percent ? { zoom: ask.percent } : {}),
       ...(ask.region ? { visible: ask.region } : {}),
     };
     return state;
@@ -225,10 +226,18 @@ describe("the view of the window for the agent", () => {
       async () => call("set_view", { zoom: "fit", ids: ["a"] }),
       /Zoom one way at a time/,
     );
+    await assert.rejects(
+      async () => call("set_view", { zoom: "in", percent: 200 }),
+      /Zoom one way at a time: zoom, percent, ids or region/,
+    );
     const zoomed = (await call("set_view", {
       zoom: "in",
     })) as unknown as Report;
-    assert.equal(zoomed.zoom, 125);
+    assert.equal(zoomed.zoom, 150);
+    const typed = (await call("set_view", {
+      percent: 200,
+    })) as unknown as Report;
+    assert.equal(typed.zoom, 200);
     const fitted = (await call("set_view", {
       ids: ["a", "c"],
     })) as unknown as Report;
@@ -240,8 +249,9 @@ describe("the view of the window for the agent", () => {
     })) as unknown as Report;
     assert.equal(switched.grid, false);
     assert.equal(switched.spacing, "5");
-    assert.deepEqual(asks.slice(-4), [
+    assert.deepEqual(asks.slice(-5), [
       { zoom: "in" },
+      { percent: 200 },
       { region: { x: 10, y: 10, width: 50, height: 10 } },
       { region: { x: 1, y: 2, width: 3, height: 4 } },
       { grid: false, spacing: "5" },

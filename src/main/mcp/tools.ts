@@ -16833,13 +16833,20 @@ export const TOOLS: readonly Tool[] = [
     name: "set_view",
     title: "Change the view of the window",
     description:
-      "Changes how the window shows the drawing, as the buttons of the title bar and of the status bar do, for the user to watch: one zoom, fit (the whole drawing, every plate), actual (the real size, 100 %), in or out (a step, as the buttons) or selection (the box of what is selected); or ids, whose box the canvas fits, such as to show the user what a call made; or a region in mm. Besides or alone: the grid on or off and its spacing, snapping to it, the outline view (each shape as the hairline of its outline, as the laser runs it) and the material preview (look: the design made of its material, as a customer sees it). It refuses objects on a hidden layer, which the canvas doesn't show, and the zoom to the selection while nothing is selected. It changes nothing of the drawing and makes no step of the history. Returns the view after, as get_view.",
+      "Changes how the window shows the drawing, as the buttons of the title bar and of the status bar do, for the user to watch: one zoom, fit (the whole drawing, every plate), actual (the real size, 100 %), in or out (a step to the next level, as the buttons) or selection (the box of what is selected); or a percent of the real size, as the user types it into the zoom of the status bar; or ids, whose box the canvas fits, such as to show the user what a call made; or a region in mm. Besides or alone: the grid on or off and its spacing, snapping to it, the outline view (each shape as the hairline of its outline, as the laser runs it) and the material preview (look: the design made of its material, as a customer sees it). It refuses objects on a hidden layer, which the canvas doesn't show, and the zoom to the selection while nothing is selected. It changes nothing of the drawing and makes no step of the history. Returns the view after, as get_view.",
     input: {
       zoom: z
         .enum(ZOOMS)
         .optional()
         .describe(
           "fit: the whole drawing; actual: the real size, 100 %; in or out: a step nearer or farther; selection: the box of what is selected",
+        ),
+      percent: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "A zoom in percent of the real size, such as 200, about the middle of the canvas in sight; the canvas holds it to its least and most zoom",
         ),
       ids: z
         .array(z.string())
@@ -16878,18 +16885,23 @@ export const TOOLS: readonly Tool[] = [
         .describe("Whether the canvas shows the design made of its material"),
     },
     readOnly: true,
-    run: async (workspace, { zoom, ids: refs, region, ...switches }) => {
-      const ways = [zoom, refs, region].filter(
+    run: async (
+      workspace,
+      { zoom, percent, ids: refs, region, ...switches },
+    ) => {
+      const ways = [zoom, percent, refs, region].filter(
         (each) => each !== undefined,
       ).length;
       const toggles = definedOf(switches);
       if (ways === 0 && Object.keys(toggles).length === 0) {
         throw new DocumentError(
-          "Name what to change of the view: zoom, ids or region, grid, spacing, snap, outline or look.",
+          "Name what to change of the view: zoom, percent, ids or region, grid, spacing, snap, outline or look.",
         );
       }
       if (ways > 1) {
-        throw new DocumentError("Zoom one way at a time: zoom, ids or region.");
+        throw new DocumentError(
+          "Zoom one way at a time: zoom, percent, ids or region.",
+        );
       }
       const document = workspace.history.document;
       let fitted = region;
@@ -16920,6 +16932,7 @@ export const TOOLS: readonly Tool[] = [
       const ask: WindowAsk = {
         ...toggles,
         ...(zoom ? { zoom } : {}),
+        ...(percent ? { percent } : {}),
         ...(fitted ? { region: fitted } : {}),
       };
       return viewReport(workspace, await askView(workspace, ask));
