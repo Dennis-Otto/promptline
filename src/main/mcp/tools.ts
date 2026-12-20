@@ -850,6 +850,29 @@ import {
 } from "../../shared/solid/part-letters.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import {
+  formatKind,
+  MAX_FRAMES as MAX_PRODUCT_FRAMES,
+  MAX_SECONDS as MAX_PRODUCT_SECONDS,
+  MIN_FRAMES as MIN_PRODUCT_FRAMES,
+  MIN_PRODUCT_PIXELS,
+  MIN_SECONDS as MIN_PRODUCT_SECONDS,
+  MOST_PIXELS,
+  PRODUCT_BACKGROUNDS,
+  PRODUCT_FORMATS,
+  PRODUCT_MOTIONS,
+  PRODUCT_SHAPES,
+  productAsk,
+  productDocument,
+  productFileName,
+  productLook,
+  productPlan,
+  productSize,
+  SHOWN_PIXELS,
+  TURN_FRAMES,
+  TURN_SECONDS,
+  VIDEO_FPS,
+} from "../../shared/solid/product.ts";
+import {
   type StillPlan,
   stillOrder,
   stillPlan,
@@ -861,6 +884,7 @@ import {
   MIN_SECONDS,
   MOVE_SECONDS,
   ORBIT_SECONDS,
+  type Pose,
   STEP_SECONDS,
 } from "../../shared/solid/views.ts";
 import {
@@ -885,6 +909,7 @@ import {
 } from "../o1/series.ts";
 import { LATE } from "../page.ts";
 import { isX1Photo } from "../photo-cut.ts";
+import type { AskProduct } from "../product.ts";
 import type { MarksPlacedNote } from "../project.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
@@ -1162,6 +1187,12 @@ export interface Workspace {
    * none.
    */
   readonly stills?: AskStills | undefined;
+  /**
+   * Draws a product picture or an animation of the model in the window, in the colour
+   * of its material and the light of a studio, as render_product asks for it; without
+   * it, the client draws none.
+   */
+  readonly product?: AskProduct | undefined;
   /**
    * A picture made small for the agent to see, a JPEG at most AGENT_PIXELS on its
    * longer side; null for one that can't be read. Without it, the tools show none.
@@ -3247,6 +3278,52 @@ function refusedFor(reasons: readonly string[], lead: string): DocumentError {
 }
 
 /**
+ * The model for 3D pictures by the checks of render_3d and render_product, each reason
+ * at once: the window that draws them (`drawn`), the parts of the model, no layer that
+ * the agent hid, the model whole and moving as the piece does (`what` says whose wait
+ * that is), and `bare` only by the user's words; null without parts.
+ */
+function modelForPictures(
+  workspace: Workspace,
+  drawn: boolean,
+  bare: string | undefined,
+  what: string,
+  document: Document = workspace.history.document,
+  ordered: (order: readonly string[]) => readonly string[] = () => [],
+): {
+  readonly reasons: string[];
+  readonly model: SolidModel | null;
+  readonly order: readonly string[];
+} {
+  const reasons: string[] = [];
+  if (!drawn) {
+    reasons.push(
+      "This client draws no 3D pictures: the window of Promptline does.",
+    );
+  }
+  const model = solidModel(document, libraryOf(workspace));
+  if (model.parts.length === 0) {
+    reasons.push(
+      "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
+    );
+    return { reasons, model: null, order: [] };
+  }
+  const order = stillOrder(
+    model,
+    Object.keys(workspace.history.document.assembly?.parts ?? {}),
+  );
+  reasons.push(...ordered(order));
+  checked(reasons, () => noLayersHiddenForViews(workspace));
+  checked(reasons, () => noModelGaps(workspace, what));
+  if (bare !== undefined && !workspace.said?.(bare)) {
+    reasons.push(
+      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
+    );
+  }
+  return { reasons, model, order };
+}
+
+/**
  * Plans 3D pictures of the model by the checks of render_3d, which a guide asks for the
  * views of its steps as well: the window that draws them, the parts of the model, each
  * focus within the parts shown, no layer that the agent hid, the model whole and moving
@@ -3260,40 +3337,32 @@ function plannedStills(
   bare: string | undefined,
   what: string,
 ): { readonly reasons: string[]; readonly planned: PlannedStills | null } {
-  const reasons: string[] = [];
   const { stills, keep } = workspace;
-  if (!(stills && keep)) {
-    reasons.push(
-      "This client draws no 3D pictures: the window of Promptline does.",
-    );
-  }
   const document = workspace.history.document;
-  const model = solidModel(document, libraryOf(workspace));
-  if (model.parts.length === 0) {
-    reasons.push(
-      "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
-    );
-    return { reasons, planned: null };
-  }
-  const order = stillOrder(model, Object.keys(document.assembly?.parts ?? {}));
-  const beyond = pictures.flatMap(({ label, still }) =>
-    (still.focus ?? [])
-      .filter(
-        (place) => place > Math.min(still.parts ?? order.length, order.length),
-      )
-      .map((place) => `${label} names part ${place}`),
+  const { reasons, model, order } = modelForPictures(
+    workspace,
+    Boolean(stills && keep),
+    bare,
+    what,
+    document,
+    (order) => {
+      const beyond = pictures.flatMap(({ label, still }) =>
+        (still.focus ?? [])
+          .filter(
+            (place) =>
+              place > Math.min(still.parts ?? order.length, order.length),
+          )
+          .map((place) => `${label} names part ${place}`),
+      );
+      return beyond.length > 0
+        ? [
+            `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
+          ]
+        : [];
+    },
   );
-  if (beyond.length > 0) {
-    reasons.push(
-      `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
-    );
-  }
-  checked(reasons, () => noLayersHiddenForViews(workspace));
-  checked(reasons, () => noModelGaps(workspace, what));
-  if (bare !== undefined && !workspace.said?.(bare)) {
-    reasons.push(
-      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
-    );
+  if (!model) {
+    return { reasons, planned: null };
   }
   let plans: StillPlan[] = [];
   checked(reasons, () => {
@@ -3430,6 +3499,230 @@ function crowdedSteps(
         `Step ${crowded.join(", ")} has more than ${GUIDE_LIMITS.pictures} pictures with the picture of its view, which comes first: give it ${GUIDE_LIMITS.pictures - 1} pictures at most beside its view.`,
       ]
     : [];
+}
+
+/** The input of render_product, which the command of the 3D view takes as well. */
+const PRODUCT_INPUT = {
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_VIEW_TITLE)
+    .describe(
+      "What the picture shows, in the user's language, such as the name of the piece; the file takes it as its name",
+    ),
+  motion: z
+    .enum(PRODUCT_MOTIONS)
+    .optional()
+    .describe(
+      "still: a picture, unless given; turntable: the camera goes once round the piece, as it turns on a turntable; assembly: the parts come in one after another, in the order of place_parts, each the way that it goes in, until the piece stands whole",
+    ),
+  format: z
+    .enum(PRODUCT_FORMATS)
+    .optional()
+    .describe(
+      `jpeg or png for a picture, gif, webm or mp4 for an animation (a video at ${VIDEO_FPS} frames a second, mp4 for Instagram); a JPEG unless given, a PNG on a clear background, a GIF for an animation`,
+    ),
+  background: z
+    .enum(PRODUCT_BACKGROUNDS)
+    .optional()
+    .describe(
+      "white (unless given), grey: light grey with a soft gradient, or transparent: clear, for a PNG alone, with the soft shadow kept",
+    ),
+  shape: z
+    .enum(PRODUCT_SHAPES)
+    .optional()
+    .describe(
+      "square (1:1, unless given), portrait (4:5, the tallest post of Instagram), landscape (3:2) or story (9:16, for a story or a reel)",
+    ),
+  pixels: z
+    .number()
+    .int()
+    .min(MIN_PRODUCT_PIXELS)
+    .max(MOST_PIXELS.picture)
+    .optional()
+    .describe(
+      `The pixels of the longer side: a picture ${SHOWN_PIXELS.picture} unless given, ${MOST_PIXELS.picture} at most; a GIF ${SHOWN_PIXELS.gif}, ${MOST_PIXELS.gif} at most; a video ${SHOWN_PIXELS.video}, ${MOST_PIXELS.video} at most`,
+    ),
+  look: z
+    .enum(LOOKS)
+    .optional()
+    .describe(
+      "From where the camera looks, as show_3d; unless given, or turn and tilt, from the front right and a little above, as a product is photographed",
+    ),
+  turn: z
+    .number()
+    .min(-180)
+    .max(180)
+    .optional()
+    .describe(
+      "Degrees round the piece from the front, positive to the right, such as 35 for the front right; for a view of your own instead of look",
+    ),
+  tilt: z
+    .number()
+    .min(-30)
+    .max(90)
+    .optional()
+    .describe(
+      "Degrees from above the floor, 0 level with it, 90 straight from above; 22 unless given",
+    ),
+  parts: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_ASSEMBLY_PARTS)
+    .optional()
+    .describe(
+      "How many parts show, in the order of place_parts; all unless given",
+    ),
+  pose: z
+    .array(jointAt)
+    .max(MAX_JOINTS)
+    .optional()
+    .describe("Where joints stand, such as a lid open; 0 for the others"),
+  apart: z
+    .boolean()
+    .optional()
+    .describe("Whether the parts show apart, as an exploded view"),
+  frames: z
+    .number()
+    .int()
+    .min(MIN_PRODUCT_FRAMES)
+    .max(MAX_PRODUCT_FRAMES)
+    .optional()
+    .describe(
+      `The frames of a GIF: ${TURN_FRAMES} for a turn unless given, about 12 a second for an assembly; more is smoother and larger`,
+    ),
+  seconds: z
+    .number()
+    .min(MIN_PRODUCT_SECONDS)
+    .max(MAX_PRODUCT_SECONDS)
+    .optional()
+    .describe(
+      `How long an animation takes: ${TURN_SECONDS} for a turn unless given, an assembly about 0.6 for each part and a moment at its end`,
+    ),
+  bare: bareWords,
+};
+
+/** What render_product takes. */
+type ProductArgs = z.infer<z.ZodObject<typeof PRODUCT_INPUT>>;
+
+/**
+ * A product picture or an animation of the model, by the checks of render_3d: drawn
+ * in the window, offered in the chat on a card to download and kept as a file of the
+ * chat, with a small JPEG of it for the agent to look at.
+ */
+async function madeProduct(
+  workspace: Workspace,
+  args: ProductArgs,
+): Promise<ToolImage> {
+  const { product, offerFile } = workspace;
+  const document = workspace.history.document;
+  const { reasons, model, order } = modelForPictures(
+    workspace,
+    Boolean(product && offerFile),
+    args.bare,
+    "A product picture",
+    productDocument(document),
+  );
+  let pose: Pose = {};
+  checked(reasons, () => {
+    pose = viewPoses(document, {
+      ...NO_VIEW,
+      pose: Object.fromEntries(
+        (args.pose ?? []).map((each) => [each.joint, each.at]),
+      ),
+    }).pose;
+  });
+  const { ask, reasons: refused } = productAsk(args, pose);
+  reasons.push(...refused);
+  if (
+    ask?.motion === "assembly" &&
+    model &&
+    Math.min(ask.parts ?? order.length, order.length) < 2
+  ) {
+    reasons.push(
+      "An assembly takes 2 parts at least, and the model shows 1: place the parts with place_parts, or take a picture or a turntable.",
+    );
+  }
+  if (reasons.length > 0 || !model || !ask || !product || !offerFile) {
+    throw refusedFor(reasons, "The product picture waits");
+  }
+  const plan = productPlan(model, order, ask);
+  const { width, height } = productSize(ask.shape, ask.format, ask.pixels);
+  const started = Date.now();
+  const made = await product({
+    model: args.bare === undefined ? model : bareModel(model),
+    plan,
+    look: productLook(document),
+    background: ask.background,
+    format: ask.format,
+    width,
+    height,
+  });
+  if ("unavailable" in made) {
+    throw new DocumentError(
+      `The product picture wasn't drawn: ${made.unavailable}.`,
+    );
+  }
+  const took = Date.now() - started;
+  const name = productFileName(args.title, ask.format);
+  const file = await offerFile(made.bytes, name);
+  const moving = formatKind(ask.format) !== "picture";
+  return {
+    image: made.preview,
+    type: "image/jpeg",
+    files: [file],
+    text: JSON.stringify({
+      title: args.title,
+      file,
+      name,
+      format: ask.format,
+      width,
+      height,
+      background: ask.background,
+      ...(moving
+        ? {
+            frames: made.frames,
+            seconds: Math.round((made.frames * plan.delay) / 100) / 10,
+          }
+        : {}),
+      bytes: made.bytes.length,
+      ms: took,
+      note: `The chat shows the ${moving ? "animation" : "picture"} on a card with Download, which saves it where the user chooses: tell the user that it is there. The picture here is a small ${moving ? "frame of it" : "copy of it"} for you to look at; the file is a file of the chat as well.`,
+    }),
+  };
+}
+
+/**
+ * A product picture that the command of the 3D view asks for, with its options, which
+ * render_product checks as it checks the agent's: its file and its name for the window,
+ * or why not.
+ */
+export async function productFromWindow(
+  workspace: Workspace,
+  asked: unknown,
+): Promise<
+  { readonly file: string; readonly name: string } | { readonly error: string }
+> {
+  const parsed = z.object(PRODUCT_INPUT).safeParse(asked);
+  if (!parsed.success) {
+    return {
+      error: "The window asked for a product picture that it can't make.",
+    };
+  }
+  try {
+    const made = await madeProduct(workspace, parsed.data);
+    const { file, name } = JSON.parse(made.text) as {
+      file: string;
+      name: string;
+    };
+    return { file, name };
+  } catch (error) {
+    if (error instanceof DocumentError) {
+      return { error: error.message };
+    }
+    throw error;
+  }
 }
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
@@ -10524,6 +10817,14 @@ export const TOOLS: readonly Tool[] = [
         }),
       };
     },
+  }),
+  tool({
+    name: "render_product",
+    title: "Render product pictures and animations",
+    description: `Renders product pictures and animations of the model in Promptline itself, without SolidCraft, for the user's shop and Instagram before the first cut, as a maker photographs what they sell: the piece in the colour and the fine grain of its material as Promptline knows it (birch plywood where it knows none), its engravings and scores burnt in, its prints in their colours, its cut edges dark, in the soft light of a studio with a soft shadow and a gentle contact shadow where it stands; on white, on light grey with a soft gradient, or clear (a PNG); no arrows, no edges drawn, no colours of a guide. Use it when the user asks for product photos, pictures for a shop, a post or a story, a picture on white, a turntable, a spinning or rotating view, or an animation of the piece coming together; render_3d and the views of a guide make the sober pictures of steps instead. A picture (jpeg or png) takes a moment, up to ${MOST_PIXELS.picture} pixels; a turntable or an assembly as a GIF (or a webm or mp4 video, as Instagram takes it) takes a few seconds to a minute, its frames drawn one after another while the chat shows how far it is. An assembly brings the parts in, one after another, in the order of place_parts, each the way that it goes in; place the parts in the order that one assembles them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. It waits, as render_3d does, until the parts that the laser cuts are placed and those that move have their joints. The window of Promptline draws it, so it takes it open. The chat shows the file on a card with Download, as a guide: tell the user that it is there. Returns a small picture of it to look at (of an assembly its end), its file of the chat, its name, format, size in pixels, the frames and seconds of an animation, its bytes and how long it took.`,
+    input: PRODUCT_INPUT,
+    readOnly: true,
+    run: (workspace, args) => madeProduct(workspace, args),
   }),
   tool({
     name: "offer_3d_view",
