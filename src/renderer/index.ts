@@ -722,7 +722,12 @@ import {
   materialOptionsHtml,
   pickerChoiceOf,
 } from "./material-picker.ts";
-import { testMaterial, testView, withTestView } from "./material-test-view.ts";
+import {
+  kerfOffer,
+  testMaterial,
+  testView,
+  withTestView,
+} from "./material-test-view.ts";
 import {
   materialDetailHtml,
   materialListHtml,
@@ -9533,6 +9538,10 @@ async function run(command: MenuCommand) {
       // A sheet asks which material, and the kerfs that the slots stand for.
       openKerfSheet();
       return;
+    case "apply-kerf":
+      // The measured kerf of the drawing's material, to the design, once asked.
+      void applyMaterialKerf("drawing");
+      return;
     case "save-cell-preset":
       // The cell of a material test that was clicked, its values kept as a preset.
       openCellPresetSheet();
@@ -10350,6 +10359,8 @@ inspector.addEventListener("click", (event) => {
       openCellPresetSheet();
     } else if (what.startsWith("test:kerf:")) {
       void keepTestKerf(Number(what.slice("test:kerf:".length)));
+    } else if (what === "test:apply-kerf") {
+      void applyMaterialKerf("test");
     } else if (what === "mechanism:edit") {
       // The sheet of the hinge or the lock with its numbers, which Make draws anew.
       const group = current.objects[selection[0] as string]?.group;
@@ -12919,18 +12930,82 @@ async function keepTestKerf(kerf: number) {
   if (!material) {
     return;
   }
-  // Where the slot of no kerf fits, the cut is too fine to make up for: the material keeps none.
+  // Where the slot of no kerf fits, the cut is too fine to make up for: the material
+  // keeps none. Either way the kerf is measured now.
   const { kerf: _before, ...rest } = material;
-  if (
-    await keepMaterial(
-      window.app.saveMaterial(kerf > 0 ? { ...rest, kerf } : rest),
-    )
-  ) {
+  const kept = await keepMaterial(
+    window.app.saveMaterial({
+      ...rest,
+      ...(kerf > 0 ? { kerf } : {}),
+      kerfMeasured: true,
+    }),
+  );
+  if (kept) {
     canvasStatus.textContent = text("test.kerfKept", {
       material: material.name[locale],
       kerf: `${formatNumber(locale, kerf)} mm`,
     });
     repaint();
+    // The design of the material offered the kerf at once, as the test was cut for it.
+    const saved = kept.materials.find((each) => each.id === material.id);
+    if (saved) {
+      await applyKerf(saved, true);
+    }
+  }
+}
+/**
+ * Brings the design to the measured kerf of a material as one step that undo takes
+ * back, its boxes, kits and layers to cut, after a question that shows each change
+ * where `ask`; whether it did.
+ */
+async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
+  const offer = current ? kerfOffer(current, material, locale) : null;
+  if (
+    !offer ||
+    (ask &&
+      !(await askPage(
+        text("kerfApply.title", { kerf: offer.kerf }),
+        offer.detail,
+        offer.label,
+      )))
+  ) {
+    return false;
+  }
+  const done = await commit({
+    label: offer.plan.label,
+    operations: offer.plan.operations,
+  });
+  if (done) {
+    canvasStatus.textContent = text("kerfApply.done", { kerf: offer.kerf });
+  }
+  return done;
+}
+/**
+ * Apply to the design: the measured kerf of the material that the selected kerf test
+ * tests, at once as its button says it; or, from the commands, that of the drawing's
+ * material after the question, and why nothing changes where nothing does.
+ */
+async function applyMaterialKerf(from: "test" | "drawing") {
+  if (!current) {
+    return;
+  }
+  const selected =
+    from === "test"
+      ? selectedTest(current, stillThere(current, selection))
+      : null;
+  const material =
+    from === "drawing"
+      ? (chosenMaterial(current, library.materials, locale)?.material ?? null)
+      : selected
+        ? testMaterial(current, selected.test, library.materials, locale)
+            .material
+        : null;
+  if (from === "drawing" && !(material && kerfOffer(current, material))) {
+    tell(text("kerfApply.none"), text("kerfApply.noneDetail"));
+    return;
+  }
+  if (material) {
+    await applyKerf(material, from === "drawing");
   }
 }
 /**

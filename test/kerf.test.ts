@@ -9,6 +9,7 @@ import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
 import type { Geometry } from "../src/renderer/tools/boolean.ts";
 import { kerfEdit } from "../src/renderer/tools/kerf.ts";
 import { History } from "../src/shared/document/history.ts";
+import { MECHANISM_DEFAULTS } from "../src/shared/document/mechanism.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -193,6 +194,29 @@ describe("the kerf of a layer that cuts", () => {
     ).document;
     assert.equal(
       (once.objects.square as { d?: string }).d,
+      "M0.1 0.1 L1 0 L1 1 Z",
+    );
+    // Nor are the parts of a hinge with a kerf of its own; those of one without are.
+    const kit = (kerf: number) =>
+      apply(document, {
+        type: "update-group",
+        id: "g",
+        patch: {
+          mechanism: { ...MECHANISM_DEFAULTS["pin-hinge"], kerf },
+        },
+      }).document;
+    const hinged = kit(0.1);
+    assert.deepEqual(
+      applyAll(hinged, kerfEdit(hinged, geometry)?.operations ?? []).document
+        .objects.square,
+      hinged.objects.square,
+    );
+    const plain = kit(0);
+    assert.equal(
+      (
+        applyAll(plain, kerfEdit(plain, geometry)?.operations ?? []).document
+          .objects.square as { d?: string }
+      ).d,
       "M0.1 0.1 L1 0 L1 1 Z",
     );
   });
