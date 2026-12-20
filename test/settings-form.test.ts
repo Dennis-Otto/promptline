@@ -93,7 +93,7 @@ describe("the sheet of the settings", () => {
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
     assert.match(html, /<option value="x1" selected>xTool X1<\/option>/);
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 33);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 35);
   });
 
   it("shows the figures of a quote empty until given, money in the sign of the currency", () => {

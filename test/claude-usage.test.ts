@@ -228,6 +228,151 @@ describe("what Claude Code tells of its cost and the limits", () => {
     );
   });
 
+  it("reads that a limit of the plan stopped it, with when it starts anew", () => {
+    // Rejected, with no usage beyond the plan: the window used up, and the stop.
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "rate_limit_event",
+          rate_limit_info: {
+            status: "rejected",
+            resetsAt: 1_797_010_000,
+            rateLimitType: "five_hour",
+            isUsingOverage: false,
+            overageStatus: "rejected",
+          },
+        }),
+        NOW,
+      ),
+      [
+        {
+          type: "limits",
+          limits: {
+            agent: "claude",
+            at: NOW,
+            windows: [
+              { minutes: FIVE_HOURS, used: 100, resets: 1_797_010_000_000 },
+            ],
+          },
+        },
+        { type: "limit-hit", resets: 1_797_010_000_000 },
+      ],
+    );
+    // Without a time, and of a window that the chat doesn't show.
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "rate_limit_event",
+          rate_limit_info: {
+            status: "rejected",
+            rateLimitType: "seven_day_opus",
+          },
+        }),
+        NOW,
+      ),
+      [{ type: "limit-hit", resets: null }],
+    );
+    // Usage beyond the plan goes on in its place: no stop.
+    for (const info of [
+      { status: "rejected", rateLimitType: "five_hour", isUsingOverage: true },
+      { status: "rejected", overageStatus: "allowed" },
+      { status: "allowed_warning", rateLimitType: "five_hour" },
+    ]) {
+      assert.equal(
+        parseClaudeLine(
+          line({ type: "rate_limit_event", rate_limit_info: info }),
+          NOW,
+        ).some((event) => event.type === "limit-hit"),
+        false,
+      );
+    }
+    assert.deepEqual(parseClaudeLine(line({ type: "rate_limit_event" })), []);
+    // Its own message of the stop, and the result that ends the turn with it.
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "assistant",
+          error: "rate_limit",
+          message: {
+            content: [
+              {
+                type: "text",
+                text: "You've hit your session limit · resets 3pm",
+              },
+            ],
+          },
+        }),
+        NOW,
+      ),
+      [
+        { type: "text", text: "You've hit your session limit · resets 3pm" },
+        { type: "limit-hit", resets: null },
+      ],
+    );
+    // A request that the server turned down for a moment is no limit of the plan.
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "assistant",
+          error: "rate_limit",
+          message: { content: [{ type: "text", text: "API Error: 429" }] },
+        }),
+        NOW,
+      ),
+      [{ type: "text", text: "API Error: 429" }],
+    );
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: "Claude AI usage limit reached|1797020000",
+        }),
+        NOW,
+      ),
+      [
+        { type: "limit-hit", resets: 1_797_020_000_000 },
+        {
+          type: "done",
+          ok: false,
+          text: "Claude AI usage limit reached|1797020000",
+        },
+      ],
+    );
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: "You've hit your weekly limit",
+          usage: { input_tokens: 10, output_tokens: 0 },
+        }),
+        NOW,
+      ).map((event) => event.type),
+      ["usage", "limit-hit", "done"],
+    );
+    // A turn that ended well says nothing of a limit, whatever it wrote.
+    assert.deepEqual(
+      parseClaudeLine(
+        line({
+          type: "result",
+          subtype: "success",
+          result: "You've hit your session limit, the user said",
+        }),
+        NOW,
+      ),
+      [
+        {
+          type: "done",
+          ok: true,
+          text: "You've hit your session limit, the user said",
+        },
+      ],
+    );
+  });
+
   it("reads its answer to get_usage, the finer share first, and nothing of other lines", () => {
     assert.deepEqual(usageAnswer(usageLine("usage-1"), NOW), {
       id: "usage-1",
