@@ -69,6 +69,9 @@ describe("the pictures that the window keeps decoded", () => {
     assert.equal(cache.has("a", 2), true);
     assert.equal(cache.has("a", 1), false);
     assert.equal(cache.has("broken", 3), true);
+    assert.equal(cache.failed("broken"), true);
+    assert.equal(cache.failed("a"), false);
+    assert.equal(cache.failed("never seen"), false);
     assert.equal(nameOf(cache.level("a", 2)), "a2");
     assert.equal(cache.level("a", 1), undefined);
     assert.equal(cache.level("broken", 0), null);

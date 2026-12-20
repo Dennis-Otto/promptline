@@ -188,6 +188,95 @@ describe("a project of xTool Studio", () => {
     assert.ok(profiles.every((profile) => profile.values.power === 30));
   });
 
+  it("places mirrored, turned and skewed pictures as xTool Studio makes them again, from their place, turn, scale and skew alone", () => {
+    // xTool Studio opens a display from x, y, its turn in degrees, its scale and its
+    // skew in radians, as Pixi's setTransform composes them, never from its transform.
+    const asStudioOpens = (display: {
+      x: number;
+      y: number;
+      angle: number;
+      scale: { x: number; y: number };
+      skew: { x: number; y: number };
+      pivot: { x: number; y: number };
+    }) => {
+      const turn = (display.angle * Math.PI) / 180;
+      const { scale, skew, pivot } = display;
+      const a = Math.cos(turn + skew.y) * scale.x;
+      const b = Math.sin(turn + skew.y) * scale.x;
+      const c = -Math.sin(turn - skew.x) * scale.y;
+      const d = Math.cos(turn - skew.x) * scale.y;
+      return [
+        a,
+        b,
+        c,
+        d,
+        display.x - (pivot.x * a + pivot.y * c),
+        display.y - (pivot.x * b + pivot.y * d),
+      ];
+    };
+    // Mirrored sideways, as the back of a plate that is turned over sideways has its
+    // pictures; on its head; mirrored and turned by 90°, both ways; mirrored and
+    // skewed; and turned only.
+    const ways: Record<
+      string,
+      [number, number, number, number, number, number]
+    > = {
+      Sideways: [-1, 0, 0, 1, 120, 30],
+      Head: [1, 0, 0, -1, 20, 130],
+      Across: [0, 1, 1, 0, 60, 60],
+      Back: [0, -1, -1, 0, 160, 160],
+      Skewed: [-1, 0, 1, 1, 220, 20],
+      Turned: [0, 1, -1, 0, 260, 20],
+    };
+    const document = applyAll(
+      welcomeDocument(),
+      Object.entries(ways).map(([name, transform]) => ({
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: name,
+          kind: "image",
+          name,
+          transform,
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 40,
+          height: 20,
+          src: PNG,
+        },
+      })) as never,
+    ).document;
+    const files = unpack(documentXs(document, "Back", 1, ids).bytes);
+    const project = files["project.json"] as { activeCanvasId: string };
+    const { displays } = files[
+      `canvases/${project.activeCanvasId}/displays-0.json`
+    ] as {
+      displays: (Parameters<typeof asStudioOpens>[0] & {
+        name: string;
+        transform: number[];
+      })[];
+    };
+    for (const [name, [a, b, c, d, e, f]] of Object.entries(ways)) {
+      const display = displays.find((each) => each.name === name);
+      assert.ok(display, name);
+      // The picture of one pixel is 40 by 20 mm.
+      const wanted = [a * 40, b * 40, c * 20, d * 20, e, f];
+      // Without a minus before a 0, as xTool Studio's own files have none.
+      assert.deepEqual(
+        display.transform,
+        wanted.map((each) => each + 0),
+      );
+      const opened = asStudioOpens(display);
+      for (const [at, value] of wanted.entries()) {
+        assert.ok(
+          Math.abs((opened[at] as number) - value) < 1e-3,
+          `${name}: ${opened.join(", ")} is not ${wanted.join(", ")}`,
+        );
+      }
+    }
+  });
+
   it("has the canvas of the outlines in mm, the X1 as its machine, and says what it left out", () => {
     const tabbed = applyAll(onX1(), [
       {
