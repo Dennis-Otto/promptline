@@ -5706,6 +5706,7 @@ body.thinking .quick-actions {
 :is(
   #series-sheet,
   #order-sheet,
+  #quote-sheet,
   #recipe-sheet,
   #recipe-values,
   #update-sheet,
@@ -5722,6 +5723,7 @@ body.thinking .quick-actions {
 
 #series-sheet::backdrop,
 #order-sheet::backdrop,
+#quote-sheet::backdrop,
 #recipe-sheet::backdrop,
 #recipe-values::backdrop,
 #update-sheet::backdrop,
@@ -5737,6 +5739,8 @@ body.thinking .quick-actions {
 :is(
     #series-sheet,
     #order-sheet,
+    #quote-sheet,
+    #quote-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -5753,6 +5757,8 @@ body.thinking .quick-actions {
 :is(
     #series-sheet,
     #order-sheet,
+    #quote-sheet,
+    #quote-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -6056,6 +6062,111 @@ body.thinking .quick-actions {
 }
 
 #order-sheet .order-saved {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+/* The quote: the count and the minutes of assembly in one row, then its tables. */
+#quote-sheet {
+  width: min(560px, calc(100vw - 48px));
+}
+
+#quote-sheet .quote-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+#quote-sheet .quote-field {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+#quote-sheet .quote-fields .quote-field input {
+  width: 72px;
+}
+
+#quote-sheet .quote-body {
+  max-height: min(60vh, 520px);
+  margin-top: 8px;
+  overflow: auto;
+  font-size: 12px;
+}
+
+#quote-sheet .quote-body h3 {
+  margin: 12px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+#quote-sheet .quote-body table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+#quote-sheet .quote-body :is(th, td) {
+  padding: 3px 0;
+  font-weight: normal;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--separator);
+}
+
+#quote-sheet .quote-body td.detail {
+  padding-left: 8px;
+  color: var(--text-secondary);
+}
+
+#quote-sheet .quote-body .amount {
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+#quote-sheet .quote-body tr.plate th,
+#quote-sheet .quote-body :is(tr.sum, tr.grand) :is(th, td) {
+  font-weight: 600;
+}
+
+#quote-sheet .quote-body tr.grand :is(th, td) {
+  font-size: 13px;
+}
+
+#quote-sheet .quote-body .quote-needs {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+#quote-sheet .quote-body .quote-needs :is(p, ul) {
+  margin: 0;
+}
+
+#quote-sheet .quote-body .quote-needs p {
+  font-weight: 600;
+}
+
+#quote-sheet .quote-body .quote-needs ul {
+  padding-left: 18px;
+}
+
+#quote-sheet .quote-body .quote-notes {
+  margin: 10px 0 0;
+  padding-left: 16px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#quote-sheet .quote-saved {
   margin: 8px 0 0;
   font-size: 13px;
 }

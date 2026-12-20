@@ -74,6 +74,7 @@ export const MENU_COMMANDS = [
   "model3d",
   "report-problem",
   "prepare-order",
+  "quote",
   "device-offset",
   "series",
   "phone",

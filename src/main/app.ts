@@ -230,6 +230,7 @@ import {
 } from "./guide-edit.ts";
 import {
   guidePage,
+  guidePdf,
   guidePictureUrl,
   type KeptGuide,
   keptGuide,
@@ -310,6 +311,13 @@ import {
 } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
+import {
+  type QuoteHost,
+  quoteAsked,
+  quoteDocument,
+  saveQuotePdf,
+  windowQuote,
+} from "./quote.ts";
 import {
   readRecent,
   recentLabels,
@@ -1955,6 +1963,8 @@ export function startApp(
       ppi,
       fonts,
       rates: () => settings,
+      quoteRates: () => settings,
+      offerQuote: quoteInChat,
       machines: () => settings.machines,
       // The user's own machines, kept in the settings as the inspector keeps them.
       keepMachines: (machines) => {
@@ -2432,6 +2442,44 @@ export function startApp(
       }
       return offered(made, name, kept !== undefined);
     }
+    // A quote as a PDF in the chat, on a card of its own as an export is.
+    async function quoteInChat(html: string, name: string): Promise<string> {
+      const bytes = await guidePdf(electron, html, folders.exports());
+      return offered(keptDownload(bytes, name, folders.exports()), name);
+    }
+    // The quote of the open document for its sheet, the time of the newest guide of
+    // the chat for its assembly where the user typed none, and its PDF where the user
+    // chooses.
+    const quoteHost: QuoteHost = {
+      document: () => history.document,
+      library: () => materials.list(),
+      settings: () => settings,
+      guides: () =>
+        chatGuides().map((guide) => ({
+          name: guide.name,
+          time: keptGuideOf(guide.file)?.source.time,
+        })),
+      work,
+    };
+    ipcMain.handle("quote", (_event, asked: unknown) =>
+      windowQuote(quoteHost, quoteAsked(asked)),
+    );
+    ipcMain.handle("quote-pdf", async (_event, asked: unknown) => {
+      const ask = quoteAsked(asked);
+      const { quote } = await windowQuote(quoteHost, ask);
+      const made = quoteDocument(
+        quote,
+        ask.design || text("window.untitled"),
+        localeOf(settings),
+      );
+      const file = await saveQuotePdf(
+        electron,
+        made.html,
+        made.name,
+        folders.exports(),
+      );
+      return file && path.basename(file);
+    });
     /** The guides of the chat that keep what they are made of, the oldest first. */
     function chatGuides(): { file: string; name: string }[] {
       return chatLog.entries.flatMap((entry) =>

@@ -92,6 +92,11 @@ export interface Drawn {
   /** The objects drawn, and those that the canvas can't draw yet, such as text. */
   readonly objects: number;
   readonly skipped: number;
+  /**
+   * The ids of the objects skipped, where any are: a step that takes one away from a
+   * drawing drawn by parts counts it as the drawing counted it.
+   */
+  readonly skips?: ReadonlySet<Id>;
 }
 
 /** CanvasKit takes a 3×3 matrix in rows. */
@@ -863,12 +868,21 @@ export function drawDocument(
 
   let objects = 0;
   let skipped = 0;
+  /** The ids of the objects skipped. */
+  const skips = new Set<Id>();
+  const skipOne = (id: Id) => {
+    skipped += 1;
+    skips.add(id);
+  };
   /** Where the canvas draws, in its pixels, read at the first picture. */
   let clip: ArrayLike<number> | undefined;
   // The outlines that a laser cuts or scores come last, over every fill: whatever the
   // order of the layers, a fill never hides a line that the machine will cut.
-  const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
-    [];
+  const outlines: {
+    id: Id;
+    object: Exclude<DrawObject, Picture>;
+    drawn: boolean;
+  }[] = [];
   // A shape with tabs strokes its outline with their gaps.
   const tabbed = (
     object: Exclude<DrawObject, Picture>,
@@ -921,7 +935,7 @@ export function drawDocument(
         if (shown.drawable(object)) {
           objects += 1;
         } else {
-          skipped += 1;
+          skipOne(id);
         }
         continue;
       }
@@ -957,7 +971,7 @@ export function drawDocument(
         if (shown) {
           objects += 1;
         } else {
-          skipped += 1;
+          skipOne(id);
         }
         continue;
       }
@@ -995,7 +1009,7 @@ export function drawDocument(
         if (shown) {
           objects += 1;
         } else {
-          skipped += 1;
+          skipOne(id);
         }
         continue;
       }
@@ -1011,7 +1025,7 @@ export function drawDocument(
         drawn = draw(object, paintOf(object.style.fill, "fill"));
       }
       if (object.style.stroke && cuts) {
-        outlines.push({ object, drawn });
+        outlines.push({ id, object, drawn });
         continue;
       }
       if (object.style.stroke) {
@@ -1026,11 +1040,11 @@ export function drawDocument(
       if (drawn) {
         objects += 1;
       } else {
-        skipped += 1;
+        skipOne(id);
       }
     }
   }
-  for (const { object, drawn } of outlines) {
+  for (const { id, object, drawn } of outlines) {
     const stroke = paintOf(
       object.style.stroke as string,
       "stroke",
@@ -1039,13 +1053,13 @@ export function drawDocument(
     if (draw(tabbed(object), stroke) && drawn) {
       objects += 1;
     } else {
-      skipped += 1;
+      skipOne(id);
     }
   }
   for (const each of paints.values()) {
     each.delete();
   }
-  return { objects, skipped };
+  return skips.size > 0 ? { objects, skipped, skips } : { objects, skipped };
 }
 
 /**
