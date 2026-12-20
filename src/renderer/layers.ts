@@ -58,6 +58,7 @@ import {
   CUT_MODES,
   type Document,
   type DrawObject,
+  type Group,
   type Id,
   type Layer,
   newId,
@@ -71,8 +72,20 @@ import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
 import type { Edit } from "./tools/shapes.ts";
 
+/** The markup of each icon, made once: a tree of thousands of objects asks for it per row. */
+const icons = new WeakMap<IconNode, string>();
+
 /** An icon of Lucide as inline SVG, for markup that the page makes after its start. */
 export function iconSvg(node: IconNode): string {
+  let svg = icons.get(node);
+  if (svg === undefined) {
+    svg = iconMarkup(node);
+    icons.set(node, svg);
+  }
+  return svg;
+}
+
+function iconMarkup(node: IconNode): string {
   const children = node
     .map(([tag, attributes]) => {
       const pairs = Object.entries(attributes)
@@ -185,10 +198,14 @@ function referButton(act: string, name: string, text: Text): string {
   return `<button type="button" class="refer" data-act="${act}" aria-label="${label}" title="${label}">${iconSvg(MessageSquarePlus)}</button>`;
 }
 
-function objectNode(object: DrawObject, state: TreeState, text: Text): string {
+function objectNode(
+  object: DrawObject,
+  selected: ReadonlySet<Id>,
+  text: Text,
+): string {
   return (
     // An object that only helps to draw shows so, as the canvas draws it in purple.
-    `<li class="node${object.helper ? " helper" : ""}" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${state.selection.includes(object.id)}"${object.helper ? ` title="${escapeHtml(text("helper.toggle"))}"` : ""}>` +
+    `<li class="node${object.helper ? " helper" : ""}" data-object="${escapeHtml(object.id)}" draggable="true" aria-selected="${selected.has(object.id)}"${object.helper ? ` title="${escapeHtml(text("helper.toggle"))}"` : ""}>` +
     `<span class="icon" aria-hidden="true">${iconSvg(KIND_ICONS[object.kind])}</span>` +
     `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(object.name)}</span>` +
     // Into the chat, as an object that the next message points to.
@@ -197,66 +214,199 @@ function objectNode(object: DrawObject, state: TreeState, text: Text): string {
   );
 }
 
+/** An item of the tree of a layer: an object, or a group with its members of the layer. */
+export type TreeItem =
+  | { readonly object: DrawObject }
+  | { readonly group: Group; readonly members: readonly DrawObject[] };
+
+/** The items of the tree of each layer of a document, kept by the document, which never changes. */
+const itemsKept = new WeakMap<Document, Map<Id, readonly TreeItem[]>>();
+
+/**
+ * The items of the tree of a layer, the top first: each object, and each group once,
+ * where its top member is, with its members of this layer, the top first; a group whose
+ * objects lie on several layers is an item of each. In one pass over the layer.
+ */
+export function treeItems(
+  document: Document,
+  layer: Layer,
+): readonly TreeItem[] {
+  let kept = itemsKept.get(document);
+  if (!kept) {
+    kept = new Map();
+    itemsKept.set(document, kept);
+  }
+  let items = kept.get(layer.id);
+  if (!items) {
+    const found: TreeItem[] = [];
+    const groups = new Map<Id, DrawObject[]>();
+    for (let at = layer.objects.length - 1; at >= 0; at -= 1) {
+      const object = document.objects[layer.objects[at] as Id] as DrawObject;
+      const group = object.group ? document.groups?.[object.group] : undefined;
+      if (!group) {
+        found.push({ object });
+        continue;
+      }
+      const members = groups.get(group.id);
+      if (members) {
+        members.push(object);
+      } else {
+        const first = [object];
+        groups.set(group.id, first);
+        found.push({ group, members: first });
+      }
+    }
+    items = found;
+    kept.set(layer.id, items);
+  }
+  return items;
+}
+
+/** How many rows an item shows: a group its own, and those of its members while it is open. */
+export function itemRows(item: TreeItem, collapsed: ReadonlySet<Id>): number {
+  return "group" in item && !collapsed.has(item.group.id)
+    ? 1 + item.members.length
+    : 1;
+}
+
+/** The rows of an item: an object with the icon of its kind and its name, a group as a folder with its members below it unless it is folded. */
+function itemHtml(
+  item: TreeItem,
+  selected: ReadonlySet<Id>,
+  collapsed: ReadonlySet<Id>,
+  text: Text,
+): string {
+  if ("object" in item) {
+    return objectNode(item.object, selected, text);
+  }
+  const { group, members } = item;
+  const open = !collapsed.has(group.id);
+  const all = members.every((each) => selected.has(each.id));
+  const row =
+    `<li class="node group" data-group="${escapeHtml(group.id)}" aria-selected="${all}" aria-expanded="${open}">` +
+    `<button type="button" class="caret" data-act="fold" aria-label="${escapeHtml(text(open ? "tree.fold" : "tree.unfold"))}">${iconSvg(open ? ChevronDown : ChevronRight)}</button>` +
+    `<span class="icon" aria-hidden="true">${iconSvg(Folder)}</span>` +
+    `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(group.name)}</span>` +
+    referButton("refer-group", group.name, text) +
+    `<span class="count">${members.length}</span></li>`;
+  return open
+    ? `${row}<li class="members"><ul>${members.map((each) => objectNode(each, selected, text)).join("")}</ul></li>`
+    : row;
+}
+
+/**
+ * How many rows make a part of a tree at least: a large tree shows the parts that
+ * scroll into view, and each other part as a placeholder as high as its rows, so that
+ * the page holds a few hundred rows, not tens of thousands. A part holds whole items,
+ * so an open group ends the part that it begins in.
+ */
+export const TREE_PART = 60;
+
+/** Which parts of the tree of a layer show in full; the others wait as placeholders. */
+export type TreeParts = (layer: Id, part: number) => boolean;
+
+/** The parts of a tree: the index of the first item of each, and how many rows each shows. */
+export function treePartsOf(
+  items: readonly TreeItem[],
+  collapsed: ReadonlySet<Id>,
+): { starts: number[]; rows: number[] } {
+  const starts: number[] = [];
+  const rows: number[] = [];
+  let filled = TREE_PART;
+  items.forEach((item, at) => {
+    if (filled >= TREE_PART) {
+      starts.push(at);
+      rows.push(0);
+      filled = 0;
+    }
+    const shows = itemRows(item, collapsed);
+    filled += shows;
+    rows[rows.length - 1] = filled;
+  });
+  return { starts, rows };
+}
+
+/**
+ * The rows of a part of the tree of a layer, the first of them marked with the number
+ * of the part, so that the panel finds where each part begins.
+ */
+export function treePartHtml(
+  document: Document,
+  layer: Layer,
+  part: number,
+  state: TreeState,
+  text: Text,
+): string {
+  const items = treeItems(document, layer);
+  const { starts } = treePartsOf(items, state.collapsed);
+  return partHtml(items, starts, part, new Set(state.selection), state, text);
+}
+
+function partHtml(
+  items: readonly TreeItem[],
+  starts: readonly number[],
+  part: number,
+  selected: ReadonlySet<Id>,
+  state: TreeState,
+  text: Text,
+): string {
+  const html = items
+    .slice(starts[part], starts[part + 1])
+    .map((item) => itemHtml(item, selected, state.collapsed, text))
+    .join("");
+  return html.replace(/^<li /, `<li data-part="${part}" `);
+}
+
 /**
  * The tree of the objects of a layer, the top first: each object with the icon of
  * its kind and its name, and each group once, where its top member is, as a folder
  * with its members of this layer below it unless it is folded; a group whose objects
- * lie on several layers shows on each of them.
+ * lie on several layers shows on each of them. A tree of more than one part shows
+ * the parts that `parts` names, each other part as a placeholder with its rows.
  */
 export function treeOf(
   document: Document,
   layer: Layer,
   state: TreeState,
   text: Text,
+  parts?: TreeParts,
 ): string {
-  const shown = new Set<Id>();
-  const items = [...layer.objects].reverse().flatMap((id) => {
-    const object = document.objects[id] as DrawObject;
-    const group = object.group ? document.groups?.[object.group] : undefined;
-    if (!group) {
-      return [objectNode(object, state, text)];
-    }
-    if (shown.has(group.id)) {
-      return [];
-    }
-    shown.add(group.id);
-    const members = [...layer.objects]
-      .reverse()
-      .map((each) => document.objects[each] as DrawObject)
-      .filter((each) => each.group === group.id);
-    const open = !state.collapsed.has(group.id);
-    const selected = members.every((each) => state.selection.includes(each.id));
-    const row =
-      `<li class="node group" data-group="${escapeHtml(group.id)}" aria-selected="${selected}" aria-expanded="${open}">` +
-      `<button type="button" class="caret" data-act="fold" aria-label="${escapeHtml(text(open ? "tree.fold" : "tree.unfold"))}">${iconSvg(open ? ChevronDown : ChevronRight)}</button>` +
-      `<span class="icon" aria-hidden="true">${iconSvg(Folder)}</span>` +
-      `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(group.name)}</span>` +
-      referButton("refer-group", group.name, text) +
-      `<span class="count">${members.length}</span></li>`;
-    return open
-      ? [
-          row,
-          `<li class="members"><ul>${members.map((each) => objectNode(each, state, text)).join("")}</ul></li>`,
-        ]
-      : [row];
-  });
-  return items.length > 0
-    ? `<li class="tree-holder"><ul class="tree" data-layer="${escapeHtml(layer.id)}">${items.join("")}</ul></li>`
-    : "";
+  const items = treeItems(document, layer);
+  if (items.length === 0) {
+    return "";
+  }
+  const selected = new Set(state.selection);
+  const { starts, rows } = parts
+    ? treePartsOf(items, state.collapsed)
+    : { starts: [0], rows: [] };
+  const html =
+    parts && starts.length > 1
+      ? starts
+          .map((_, part) =>
+            parts(layer.id, part)
+              ? partHtml(items, starts, part, selected, state, text)
+              : `<li class="tree-rest" data-part="${part}" data-rows="${rows[part]}" aria-hidden="true"></li>`,
+          )
+          .join("")
+      : items
+          .map((item) => itemHtml(item, selected, state.collapsed, text))
+          .join("");
+  return `<li class="tree-holder"><ul class="tree" data-layer="${escapeHtml(layer.id)}">${html}</ul></li>`;
 }
 
 /**
  * The rows of the panel, the top layer first, as the canvas stacks them, each with its
  * tree, and with the presets of the material of the drawing where the library has it.
  * Without the trees, for a panel that doesn't show, the rows of the layers alone: a
- * large drawing has thousands of objects, which the panel lists once it shows.
+ * large drawing has thousands of objects, which the panel lists once it shows; with
+ * the parts of each tree that show, the others as placeholders.
  */
 export function layerRows(
   document: Document,
   text: Text = textOf("en"),
   state: TreeState = { selection: [], collapsed: new Set() },
   library: readonly Material[] = MATERIALS,
-  trees = true,
+  trees: boolean | TreeParts = true,
   modules: ProcessModules = DEFAULT_MODULES,
 ): string {
   const last = document.layers.length === 1;
@@ -338,7 +488,15 @@ export function layerRows(
             "</span>") +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
         "</li>" +
-        (trees ? treeOf(document, layer, state, text) : "")
+        (trees
+          ? treeOf(
+              document,
+              layer,
+              state,
+              text,
+              typeof trees === "function" ? trees : undefined,
+            )
+          : "")
       );
     })
     .join("");

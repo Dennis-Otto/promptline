@@ -4,6 +4,7 @@
  * gaps of holding tabs. What a job takes depends on it, with the speed that xTool
  * Studio sets. Plain functions, for the window and the chat alike.
  */
+import { kept } from "../kept.ts";
 import { polylines } from "./dxf.ts";
 import {
   type Document,
@@ -27,13 +28,35 @@ export type LineProcess = (typeof LINE_PROCESSES)[number];
 /** The lengths measured, by the object, which stays the same value as long as it is unchanged. */
 const measured = new WeakMap<DrawObject, number | null>();
 
+/**
+ * The lengths of path data without holding tabs, by the turn and the scale of its
+ * transform: a move leaves them as they were, so that moving thousands of paths
+ * measures none of them again. As many as a large drawing has paths.
+ */
+const pathLengths = kept(() => new Map<string, number | null>(), 20_000);
+
 /** The length of the outlines of an object on the artboard, in mm; null for one without, such as a picture. */
 export function outlineLength(object: DrawObject): number | null {
   if (measured.has(object)) {
     return measured.get(object) as number | null;
   }
-  const length = measure(object);
+  const length =
+    object.kind === "path" && !object.tabs
+      ? pathLength(object)
+      : measure(object);
   measured.set(object, length);
+  return length;
+}
+
+function pathLength(object: DrawObject & { d: string }): number | null {
+  const [a, b, c, d] = object.transform;
+  const lengths = pathLengths(object.d);
+  const turned = `${a} ${b} ${c} ${d}`;
+  if (lengths.has(turned)) {
+    return lengths.get(turned) as number | null;
+  }
+  const length = measure(object);
+  lengths.set(turned, length);
   return length;
 }
 
