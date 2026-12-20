@@ -7,6 +7,22 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.40.0](https://github.com/Dennis-Otto/promptline/compare/v1.39.0...v1.40.0) (2026-12-20)
+
+### Features
+
+- **Product pictures before you cut.** Ask the chat for pictures of your piece for your shop or Instagram, or press **Product picture …** under the 3D view: Promptline draws the piece in the colour and grain of its wood, the engravings burnt in and printed pictures in their colours, in soft studio light with gentle shadows, on white, light grey or a clear background, square or in the shapes of a post, a landscape picture or a story, up to 3000 pixels. It also turns the piece once round or brings its parts together one after another, as a GIF or a video. The chat keeps each file ready to download.
+
+### Bug fixes
+
+- **Print on a board is no longer taken for a holder.** On the photo of a board printed all over, such as by the O1, the parts of the print, a stripe, a pale part of a model plane or the corner of a frame, were found as dozens of clamps, and their areas kept free stopped the plate from opening in xTool Studio. Now a holder at the edge of the material has to reach over it onto the bed, and one on the material has the shape of a magnet; print within the outline of the board belongs to the board.
+- **A scan of the O1 that can't start says why.** Where the O1 couldn't go home, the first move of its scan, Promptline said only *couldn't finish /v1/project/control/home: 1*. Now the sheet and the chat say that nothing was scanned, what to check before starting again, and that *Fetch last scan* takes a scan made in xTool Studio instead.
+- A photo of the bed of the X1 no longer takes the honeycomb in shadow, at the far edges of the bed, for dark pieces of material. Black acrylic, black slate and dark wood are still found.
+
+### Performance
+
+- **Large designs in 3D and in SolidCraft keep up with every edit.** A build in SolidCraft again after an edit checks only the parts that changed and those round them, and knows a picture by a short fingerprint instead of reading all its bytes: with 500 assembled parts and 45 pictures it is ready in 50 instead of 170 milliseconds, and a flat design of 10,000 parts in a quarter of a second instead of one and a half to two and a half seconds. The 3D view of such a design gets only the parts that changed after an edit, a kilobyte instead of eight megabytes, and works out how the parts come apart only once you move the slider: it opens without the second that it stood still for that. Every part, every finding of the check and every rebuilt part stays exactly as before.
+
 ## [1.39.0](https://github.com/Dennis-Otto/promptline/compare/v1.38.0...v1.39.0) (2026-12-20)
 
 ### Features
