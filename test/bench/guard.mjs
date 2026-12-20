@@ -78,6 +78,8 @@ export const GUARD_BUDGETS = {
   idleCores: 0.15,
   /** One part added by the window beside the one moved, until the canvas drew it, the middle of three. */
   addMs: 500,
+  /** A path of a megabyte of data added while the chat shows, as a traced photo brings, until the canvas drew it, the middle of three. */
+  tracedMs: 2_000,
 };
 
 /** What calibrate() took on the machine that measured the budgets, in ms. */
@@ -85,6 +87,31 @@ export const REFERENCE_MS = 190;
 
 /** The budgets that are no time, which a slower machine doesn't change. */
 const FIXED = new Set(["editIpcKb", "idleCores"]);
+
+/**
+ * Path data as a trace of a photo writes it, of about a megabyte: 6,000 small outlines
+ * of lines and a few curves in tenths of a mm, within 120 × 80 mm of a corner, the same
+ * for a seed at each run.
+ */
+export function tracedData(seed, left, top) {
+  let state = seed;
+  const next = () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+  const parts = [];
+  for (let part = 0; part < 6000; part += 1) {
+    const [x, y] = [left + next() * 120, top + next() * 80];
+    const near = () =>
+      `${(x + next() * 2).toFixed(1)} ${(y + next() * 2).toFixed(1)}`;
+    let d = `M${near()}`;
+    for (let step = 0; step < 14; step += 1) {
+      d += next() < 0.95 ? ` L${near()}` : ` C${near()} ${near()} ${near()}`;
+    }
+    parts.push(`${d} Z`);
+  }
+  return parts.join(" ");
+}
 
 /** The middle value of a list of numbers. */
 const median = (values) =>
@@ -362,6 +389,36 @@ export async function performanceGuardSteps(page, app, { folder }) {
     }
     seen.chatOpenMs = median(shown);
     seen.keyMaxMs = (await typingLatency(page, "Make the lid wider")).keyMaxMs;
+    // A traced photo added three times while the chat shows, each a megabyte of path
+    // data of its own, until the canvas drew it: the canvas reads it once, fast, and
+    // the price waits for the inspector. Last, as the drag would draw them all.
+    const traced = [];
+    for (let step = 1; step <= 3; step += 1) {
+      const draws = await drawsNow(page);
+      const measured = await measure(probe, async () => {
+        await page.evaluate(
+          (operation) => window.app.edit("Trace a photo", [operation]),
+          {
+            type: "add-object",
+            object: {
+              id: `guard-traced-${step}`,
+              kind: "path",
+              name: `Guard traced ${step}`,
+              transform: [1, 0, 0, 1, 0, 0],
+              style: { fill: "#5b3a1e", stroke: null, strokeWidth: 0 },
+              process: null,
+              d: tracedData(step, x, y),
+            },
+            layer: layer.id,
+            index: layer.objects.length + 3 + step - 1,
+          },
+        );
+        await drawnAfter(page, draws, 120_000);
+        await settled(page);
+      });
+      traced.push(measured.wallMs);
+    }
+    seen.tracedMs = median(traced);
   } finally {
     await client?.close();
     await cdp.detach().catch(() => {});
