@@ -115,6 +115,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:papercraft": ["unfold_model"],
   "command:test-grid": ["make_material_test"],
   "command:kerf-test": ["make_kerf_test"],
+  "command:apply-kerf": ["apply_kerf"],
   "command:registration": ["add_registration_marks"],
   ...same(
     ["command:align-marks", "command:remove-align-marks"],
