@@ -7,6 +7,21 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.42.0](https://github.com/Dennis-Otto/promptline/compare/v1.41.0...v1.42.0) (2026-12-20)
+
+
+### Features
+
+* **crystal:** cut the subject of a photo out with ISNet before TripoSR ([#638](https://github.com/Dennis-Otto/promptline/issues/638)) ([44e56f3](https://github.com/Dennis-Otto/promptline/commit/44e56f3aad1891d207efe5b6648b12fc7e385732))
+* **crystal:** engrave inside K9 crystal with the X1, with models of 3D and a view in 3D ([#630](https://github.com/Dennis-Otto/promptline/issues/630)) ([ace1642](https://github.com/Dennis-Otto/promptline/commit/ace1642b2dcea079263583fff5f819d5f3c8b98a))
+* **crystal:** join models of 3D with the chat's shapes into one body ([#635](https://github.com/Dennis-Otto/promptline/issues/635)) ([b16912c](https://github.com/Dennis-Otto/promptline/commit/b16912cd6f630e296507a34d1c69d34dd20ca07c))
+* **crystal:** turn a picture into a closed model of 3D, by TripoSR here or by fal.ai online ([#633](https://github.com/Dennis-Otto/promptline/issues/633)) ([44d94ad](https://github.com/Dennis-Otto/promptline/commit/44d94ad7de4eb964b4942297b88d5daf86cb238e))
+
+
+### Bug fixes
+
+* **chat:** give Claude Code every tool again, and put a 3D model on a layer that engraves ([#636](https://github.com/Dennis-Otto/promptline/issues/636)) ([aec0e64](https://github.com/Dennis-Otto/promptline/commit/aec0e64a779ca99732e2e2be9b3c56893d649afd))
+
 ## [1.41.0](https://github.com/Dennis-Otto/promptline/compare/v1.40.0...v1.41.0) (2026-12-20)
 
 ### Features
