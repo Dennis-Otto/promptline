@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.43.0](https://github.com/Dennis-Otto/promptline/compare/v1.42.0...v1.43.0) (2026-12-20)
+
+
+### Features
+
+* **pictures:** free the subject of a photo here with ISNet before the picture model ([#640](https://github.com/Dennis-Otto/promptline/issues/640)) ([f46d9c8](https://github.com/Dennis-Otto/promptline/commit/f46d9c8b04d40ce429b6dd5aa9016e30030ce15f))
+
+
+### Bug fixes
+
+* **deps:** semver 7.8.6 for the updater and the installer tools ([#641](https://github.com/Dennis-Otto/promptline/issues/641)) ([dbc816b](https://github.com/Dennis-Otto/promptline/commit/dbc816be7ad348b5fddc9c18f2a7cbd530c90111))
+
 ## [1.42.0](https://github.com/Dennis-Otto/promptline/compare/v1.41.0...v1.42.0) (2026-12-20)
 
 ### Features
