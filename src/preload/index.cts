@@ -214,7 +214,8 @@ contextBridge.exposeInMainWorld("app", {
     materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
     // The design of the tab that shows, built in 3D in SolidCraft's window.
     solidcraft: (): Promise<unknown> => ipcRenderer.invoke("solidcraft-build"),
-    model3d: (): Promise<unknown> => ipcRenderer.invoke("model3d"),
+    model3d: (held: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("model3d", held),
     saveMaterial: (material: unknown): Promise<unknown> =>
         ipcRenderer.invoke("material-save", material),
     addMaterial: (name: string, from: string): Promise<unknown> =>

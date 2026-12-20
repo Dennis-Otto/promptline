@@ -66,6 +66,7 @@ import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import type { ModelUpdate } from "../src/shared/solid/model-delta.ts";
 import { tokenCountLine } from "./codex-rollouts.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
@@ -3305,9 +3306,16 @@ describe("the chat of the app", () => {
     );
     assert.equal(await call("chat-picture", "/elsewhere/a.png"), null);
     assert.equal(await call("chat-picture", 3), null);
-    // The design as a 3D model for its sheet, and the offer of it in the chat.
-    const model = (await call("model3d")) as { parts: unknown[] };
-    assert.ok(Array.isArray(model.parts));
+    // The design as a 3D model for its sheet, whole the first time, then as the parts
+    // that changed since the one that the window holds.
+    const model3d = async (held: unknown) =>
+      (await fake.handlers.get("model3d")?.(
+        ...([{ sender: fake }, held] as never[]),
+      )) as ModelUpdate;
+    const whole = await model3d(null);
+    assert.ok(whole.kind === "whole" && Array.isArray(whole.model.parts));
+    const changed = await model3d(whole.number);
+    assert.ok(changed.kind === "changed" && changed.base === whole.number);
     // A product picture from the command of the 3D view, by the checks of render_product.
     assert.equal(typeof options?.product, "function");
     assert.deepEqual(await call("product-picture", { title: 3 }), {

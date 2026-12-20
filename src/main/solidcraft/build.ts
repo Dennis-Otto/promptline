@@ -17,7 +17,11 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { worldBox } from "../../shared/document/assembly.ts";
-import { type Document, DocumentError } from "../../shared/document/model.ts";
+import {
+  type Document,
+  DocumentError,
+  type Picture,
+} from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
 import type { Mesh } from "../../shared/papercraft/mesh.ts";
 import { apartMoves } from "../../shared/solid/apart.ts";
@@ -288,19 +292,58 @@ interface BuildPlan {
 }
 
 /**
- * The hash of all that goes into the steps of a part in SolidCraft: its name, its
- * outline, where it lies and its pictures with what they show. A part whose hash is the
- * same as at the last build is as that build made it; the pictures' data go into the
- * hash alone, and the build keeps none of them.
+ * The hash of each picture's data, kept for the picture: the same object while the
+ * drawing doesn't change it, so that a build hashes only the pictures that changed.
  */
-function partSignature(planned: PlannedPart): string {
+const pictureHashes = new WeakMap<Picture, string>();
+
+/**
+ * The hashes of the data of the pictures of a design, by their data URLs: each picture
+ * hashed once while it is the same, where every build hashed all of them again, 60 MB
+ * of pictures at 500 PPI for a large design.
+ */
+function pictureHashesOf(document: Document): ReadonlyMap<string, string> {
+  const hashes = new Map<string, string>();
+  for (const object of Object.values(document.objects)) {
+    if (object.kind === "image") {
+      let hash = pictureHashes.get(object);
+      if (hash === undefined) {
+        hash = createHash("sha256").update(object.src).digest("hex");
+        pictureHashes.set(object, hash);
+      }
+      hashes.set(object.src, hash);
+    }
+  }
+  return hashes;
+}
+
+/**
+ * The hash of all that goes into the steps of a part in SolidCraft: its name, its
+ * outline, where it lies and its pictures with what they show, each picture by the hash
+ * of its data. A part whose hash is the same as at the last build is as that build made
+ * it; the build keeps none of the pictures' data.
+ */
+function partSignature(
+  planned: PlannedPart,
+  pictures: ReadonlyMap<string, string>,
+): string {
   return createHash("sha256")
     .update(
       JSON.stringify({
         name: planned.name,
         outline: partSvg(planned.part),
         placement: planned.placement,
-        decals: planned.decals,
+        decals: planned.decals.map((decal) =>
+          decal.source.kind === "picture"
+            ? {
+                ...decal,
+                source: {
+                  ...decal.source,
+                  src: pictures.get(decal.source.src) as string,
+                },
+              }
+            : decal,
+        ),
       }),
     )
     .digest("hex");
@@ -334,11 +377,12 @@ function planOf(document: Document, options: BuildOptions): BuildPlan {
     ...each,
     decals: partDecals(document, each, thickness),
   }));
+  const pictures = pictureHashesOf(document);
   return {
     thickness,
     parts,
     planned,
-    signatures: planned.map(partSignature),
+    signatures: planned.map((each) => partSignature(each, pictures)),
     design:
       options.file ?? path.join(options.folder, `${fileName(options.name)}.sc`),
   };
@@ -418,10 +462,13 @@ function onlyBuilt(
   wanted: ReadonlySet<string>,
   kind: string,
 ): void {
-  const names = found.map((each) => each.name);
-  const stray = names.filter(
-    (name, at) => !wanted.has(name) || names.indexOf(name) !== at,
-  );
+  // Each name that isn't wanted, and each again after its first.
+  const seen = new Set<string>();
+  const stray = found.flatMap(({ name }) => {
+    const again = seen.has(name);
+    seen.add(name);
+    return !wanted.has(name) || again ? [name] : [];
+  });
   if (stray.length > 0) {
     throw new Error(
       `SolidCraft has ${kind} that the build didn't make: ${stray.join(", ")}.`,

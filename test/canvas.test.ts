@@ -2424,7 +2424,11 @@ describe("mount", () => {
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
     materials: async () => ({ materials: [], restorable: false }),
-    model3d: async () => packedModel(solidModel(createDocument(), [])),
+    model3d: async () => ({
+      kind: "whole" as const,
+      number: 1,
+      model: packedModel(solidModel(createDocument(), [])),
+    }),
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,

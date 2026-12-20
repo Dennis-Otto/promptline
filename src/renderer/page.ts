@@ -91,7 +91,7 @@ import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
-import type { PackedModel } from "../shared/solid/packed.ts";
+import type { ModelUpdate } from "../shared/solid/model-delta.ts";
 import type { ProductRequest } from "../shared/solid/product.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
@@ -421,8 +421,11 @@ export interface AppApi {
   materials(): Promise<LibraryView>;
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
   solidcraft(): Promise<SolidcraftBuilt>;
-  /** The design of the tab that shows as a 3D model, for the 3D view of the window. */
-  model3d(): Promise<PackedModel>;
+  /**
+   * The design of the tab that shows as a 3D model, for the 3D view of the window: the
+   * parts that changed since the model of the number held, or the whole.
+   */
+  model3d(held: number | null): Promise<ModelUpdate>;
   /** Keeps a material in place of the one of its id; the library after, or why not. */
   saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
   /**
