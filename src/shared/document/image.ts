@@ -371,6 +371,25 @@ export function backgroundEdit(
 }
 
 /**
+ * The step that puts a picture's line drawing in the place of its pixels, engraved
+ * again where it was engraved; null for anything but a picture.
+ */
+export function linesEdit(
+  document: Document,
+  id: Id,
+  drawn: string,
+  engraved: string | null,
+): { label: string; operations: Operation[] } | null {
+  const edit = backgroundEdit(document, id, drawn, engraved);
+  return (
+    edit && {
+      label: `Draw ${document.objects[id]?.name} as lines`,
+      operations: edit.operations,
+    }
+  );
+}
+
+/**
  * The step that puts a picture made larger and sharp in the place of its pixels, its
  * size in mm as it is, engraved again where it was engraved; null for anything but a
  * picture.

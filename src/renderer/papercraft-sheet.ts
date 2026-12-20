@@ -1,5 +1,5 @@
 /**
- * The sheet of papercraft: the model, a shape of a few numbers, a file of STL or OBJ,
+ * The sheet of papercraft: the model, a shape of a few numbers, a file of a model of 3D,
  * SolidCraft's body or the drawing's 3D view, and the paper, its machine, its sheet,
  * its size, its folds and what is printed. It starts with a low-poly ball as large as
  * the C1's mat takes it: one click unfolds it. As plain functions, so that the tests

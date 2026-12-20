@@ -173,9 +173,71 @@ export function isnetSpec(env: NodeJS.ProcessEnv): IsnetSpec {
 /** The words of ISNet where it failed to download. */
 export const ISNET_WORDS: ModelWords = {
   offline: (why) =>
-    `ISNet, the model that cuts the subject out of a photo, didn't download from github.com (${why}). Promptline downloads its 179 MB once, at the first model of a picture whose background isn't clear: check the connection to the internet and try again, give a picture with a clear background, or make the model with method online.`,
+    `ISNet, the model that cuts the subject out of a photo, didn't download from github.com (${why}). Promptline downloads its 179 MB once, the first time it cuts a subject out: check the connection to the internet and try again, or give a picture with a clear background.`,
   mismatch:
-    "The file of ISNet that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, give a picture with a clear background, or make the model with method online.",
+    "The file of ISNet that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, or give a picture with a clear background.",
+};
+
+/**
+ * The ONNX export of the three styles of Informative Drawings, by Caroline Chan, Frédo
+ * Durand and Phillip Isola, under the MIT License, whose card names the weights and the
+ * export that it comes from.
+ */
+export const LINES_CARD =
+  "https://huggingface.co/ipsilondev/informative-drawings-onnx";
+
+/** The model of line drawings has one file, its graph with its weights. */
+export type LinesPart = "model";
+
+/** The model of line drawings: the folder of its file in the folder of models, and the file. */
+export type LinesSpec = LargeSpec<LinesPart>;
+
+/**
+ * The contour style of Informative Drawings as ONNX, 17 MB in 32-bit floats, which
+ * draws a picture as clean lines, on the GPU in a moment and on the processor in some
+ * seconds: from a pinned revision, checked by its SHA-256.
+ */
+export const LINES: LinesSpec = {
+  folder: "lines-ad2afcd1",
+  parts: {
+    model: {
+      url: "https://huggingface.co/ipsilondev/informative-drawings-onnx/resolve/8b82fc0163faed5e4e2c002c51cfa9cdaddee1cc/contour_fp32.onnx",
+      sha256:
+        "ad2afcd1c5df459e2ff8e23dee888fc68b8b7b22dd3752f9e36f94acd19622a4",
+      bytes: 17_185_981,
+      file: "contour_fp32.onnx",
+    },
+  },
+};
+
+/** How large the model of line drawings is, in MB, as the agent reads it. */
+export const LINES_MEGABYTES = Math.round(LINES.parts.model.bytes / 1e6);
+
+/**
+ * The model that the environment names: PROMPTLINE_LINES_MODEL_URL, the address of its
+ * file, and PROMPTLINE_LINES_MODEL_SHA256, its checksum, as the end-to-end test does
+ * with a tiny model of its own; Informative Drawings otherwise.
+ */
+export function linesSpec(env: NodeJS.ProcessEnv): LinesSpec {
+  const url = env.PROMPTLINE_LINES_MODEL_URL;
+  const sum = (env.PROMPTLINE_LINES_MODEL_SHA256 ?? "").toLowerCase();
+  if (!url || !/^[0-9a-f]{64}$/.test(sum)) {
+    return LINES;
+  }
+  return {
+    folder: `lines-${sum.slice(0, 12)}`,
+    parts: {
+      model: { url, sha256: sum, bytes: 0, file: LINES.parts.model.file },
+    },
+  };
+}
+
+/** The words of the model of line drawings where it failed to download. */
+export const LINES_WORDS: ModelWords = {
+  offline: (why) =>
+    `The model of line drawings didn't download from huggingface.co (${why}). Promptline downloads its 17 MB once, at the first line drawing: check the connection to the internet and try again.`,
+  mismatch:
+    "The file of the model of line drawings that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
 };
 
 /** A file that is written as it comes, beside its place first. */
@@ -428,6 +490,18 @@ export class TriposrModel extends LargeModel<TriposrPart> {
     files: LargeFiles = largeDisk,
   ) {
     super(folder, fetch, spec, TRIPOSR_WORDS, files);
+  }
+}
+
+/** The model of line drawings in the folder of models, its file downloaded once it is first asked for. */
+export class LinesModel extends LargeModel<LinesPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => LinesSpec = () => LINES,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, LINES_WORDS, files);
   }
 }
 

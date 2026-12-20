@@ -48,6 +48,8 @@ export async function image3dSteps(
       PROMPTLINE_IMAGE3D_MODEL_SHA256: sums,
       PROMPTLINE_CUTOUT_MODEL_URL: `http://127.0.0.1:${server.address().port}/isnet.onnx`,
       PROMPTLINE_CUTOUT_MODEL_SHA256: sha("isnet.onnx"),
+      PROMPTLINE_LINES_MODEL_URL: `http://127.0.0.1:${server.address().port}/lines.onnx`,
+      PROMPTLINE_LINES_MODEL_SHA256: sha("lines.onnx"),
     },
   );
   const client = await mcpClient(page, "e2e-image3d");
@@ -333,8 +335,50 @@ export async function image3dSteps(
         fox.middle.slice(0, 3).every((value) => value < 20),
       `vectorize_picture answered ${JSON.stringify(traced)}, the silhouette ${JSON.stringify(fox)}.`,
     );
+    // A photo drawn as lines here, by the stand-in of the model of line drawings,
+    // downloaded first, and another prepared so for vectorize_picture.
+    expect(
+      !(await photo("heron-photo", "Heron", 10, true)),
+      "The photo was refused.",
+    );
+    expect(
+      !(await photo("hare-photo", "Hare", 45, true)),
+      "The photo was refused.",
+    );
+    const drawing = Date.now();
+    const lined = await call("draw_as_lines", { id: "Heron" });
+    const byLines = Date.now() - drawing;
+    const heron = await alphaOf("heron-photo");
+    const linedShown = await page.evaluate(() => window.app.document());
+    const lineTitle = await page.evaluate(
+      () => document.querySelector("#depth-look .title")?.textContent ?? "",
+    );
+    expect(
+      lined.id === "heron-photo" &&
+        heron.corner[3] === 255 &&
+        heron.middle[3] === 255 &&
+        heron.middle.slice(0, 3).every((value) => value < 80) &&
+        heron.corner.slice(0, 3).every((value) => value > 150) &&
+        [
+          "Picture drawn as lines",
+          "Bild als Strichzeichnung gezeichnet",
+        ].includes(lineTitle) &&
+        linedShown.objects["heron-photo"]?.src.startsWith("data:image/png"),
+      `draw_as_lines answered ${JSON.stringify(lined)}, the picture ${JSON.stringify(heron)}, the bar ${lineTitle}.`,
+    );
+    const sketched = await call("vectorize_picture", {
+      id: "Hare",
+      prepare: "line-art",
+      keepPicture: true,
+    });
+    const sketchedShown = await page.evaluate(() => window.app.document());
+    expect(
+      sketched.preparedBy === "model of line drawings" &&
+        sketchedShown.objects[sketched.id]?.kind === "path",
+      `vectorize_picture with line-art answered ${JSON.stringify(sketched)}.`,
+    );
     console.log(
-      `A photo became a model of 3D by the button in ${byButton} ms, ISNet and TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms; ISNet cut a subject out in ${byCut} ms.`,
+      `A photo became a model of 3D by the button in ${byButton} ms, ISNet and TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms; ISNet cut a subject out in ${byCut} ms; a photo drawn as lines in ${byLines} ms, its model downloaded first.`,
     );
   } finally {
     await page.evaluate(async (artboard) => {
@@ -353,13 +397,15 @@ export async function image3dSteps(
       delete process.env.PROMPTLINE_IMAGE3D_MODEL_SHA256;
       delete process.env.PROMPTLINE_CUTOUT_MODEL_URL;
       delete process.env.PROMPTLINE_CUTOUT_MODEL_SHA256;
+      delete process.env.PROMPTLINE_LINES_MODEL_URL;
+      delete process.env.PROMPTLINE_LINES_MODEL_SHA256;
     });
     server.close();
   }
 }
 
 /**
- * Stand-ins of TripoSR and ISNet in ONNX, of a few kilobytes, so that no test
+ * Stand-ins of TripoSR, ISNet and the model of line drawings in ONNX, of a few kilobytes, so that no test
  * downloads them. TripoSR's planes hold where each of their cells lies, as x and y in
  * the first two channels of each, whatever the picture, and its decoder gives a
  * density that is TripoSR's threshold on a ball of half its radius round the middle,
@@ -497,10 +543,20 @@ function tinyModels(protoField) {
     protoField(11, valueInfo("input_image", [1, 3, 1024, 1024])),
     protoField(12, valueInfo("output_image", [1, 1, 1024, 1024])),
   );
+  // The stand-in of the model of line drawings: the grey of each pixel, so that the
+  // paper stays white and what is dark becomes a line.
+  const lines = message(
+    protoField(1, node("Conv", ["image", "grey"], "lines")),
+    protoField(2, "lines"),
+    protoField(5, tensor("grey", [1, 3, 1, 1], [1 / 3, 1 / 3, 1 / 3])),
+    protoField(11, valueInfo("image", [1, 3, "height", "width"])),
+    protoField(12, valueInfo("lines", [1, 1, "height", "width"])),
+  );
   return {
     "triplane_q8.onnx": model(planes),
     "triplane_q8.onnx.data": Buffer.from("weights that no node reads"),
     "decoder.onnx": model(decoder),
     "isnet.onnx": model(isnet),
+    "lines.onnx": model(lines),
   };
 }

@@ -274,6 +274,31 @@ describe("the work on pictures, off the page", () => {
       ),
       null,
     );
+    // A line drawing in its place, engraved again where it is engraved.
+    const lines = {
+      width: 2,
+      height: 1,
+      rgba: Uint8Array.of(0, 0, 0, 255, 255, 255, 255, 255),
+    };
+    assert.deepEqual(
+      await pictureWorkDone(
+        { kind: "drawn", picture: clear, pixels: lines, lines: undefined },
+        tools(),
+      ),
+      { src: pixelsUrl(kit, lines), engraved: null },
+    );
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "drawn",
+          picture: clear,
+          pixels: { width: 0, height: 0, rgba: new Uint8Array(0) },
+          lines: undefined,
+        },
+        tools(),
+      ),
+      null,
+    );
     const loops: Point[][] = [
       [
         [30, 40],

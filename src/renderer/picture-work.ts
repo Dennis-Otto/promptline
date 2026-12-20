@@ -107,6 +107,13 @@ export type PictureJob =
       readonly silhouette?: boolean | undefined;
     }
   | {
+      /** Its line drawing, pixels of the model of line drawings, in its place, engraved again where it is engraved. */
+      readonly kind: "drawn";
+      readonly picture: Picture;
+      readonly pixels: Pixels;
+      readonly lines: number | undefined;
+    }
+  | {
       /** Cut to closed outlines in mm on the artboard, engraved again where it is engraved. */
       readonly kind: "clip";
       readonly picture: Picture;
@@ -200,6 +207,7 @@ export interface PictureResults {
   readonly compare: CompareRead | null;
   readonly crop: Remade | null;
   readonly background: Remade | null;
+  readonly drawn: Remade | null;
   readonly clip: Remade | null;
   readonly bleed: ObjectPatch | null;
   readonly trace: string | null;
@@ -400,6 +408,10 @@ async function workDone(
           )
         : clearedPicture(kit, picture, job.tolerance, job.upscale);
       return cleared ? remade(kit, picture, cleared.src, job.lines) : null;
+    }
+    case "drawn": {
+      const src = pixelsUrl(kit, job.pixels);
+      return src ? remade(kit, picture, src, job.lines) : null;
     }
     case "clip": {
       const clipped = clippedPicture(kit, picture, job.loops);

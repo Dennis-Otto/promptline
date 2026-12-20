@@ -274,6 +274,8 @@ import {
 import {
   IsnetModel,
   isnetSpec,
+  LinesModel,
+  linesSpec,
   TriposrModel,
   triposrSpec,
 } from "./image3d-model.ts";
@@ -1209,12 +1211,16 @@ export function startApp(
     // the app's own files otherwise.
     let triposr: TriposrModel | undefined;
     let isnet: IsnetModel | undefined;
+    let lines: LinesModel | undefined;
     protocol.handle(SCHEME, (request) => {
       const relative = modelPathOf(request.url);
       const file =
         relative === null
           ? resolveAppFile(paths.renderer, request.url)
-          : (triposr?.served(relative) ?? isnet?.served(relative) ?? null);
+          : (triposr?.served(relative) ??
+            isnet?.served(relative) ??
+            lines?.served(relative) ??
+            null);
       return file
         ? net.fetch(pathToFileURL(file).toString())
         : new Response("Not found", { status: 404 });
@@ -1899,6 +1905,15 @@ export function startApp(
           () => isnetSpec(environment),
         )
       : undefined;
+    // The model of line drawings, which draws a picture as clean lines, downloaded at
+    // the first line drawing, the same way.
+    lines = modelFolder
+      ? new LinesModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => linesSpec(environment),
+        )
+      : undefined;
     // The window's model of a picture, a GLB, which it says every few seconds that it
     // makes, while the bar shows each stage.
     const askImage3d = askPage<{ src: string }, Uint8Array>(
@@ -1959,6 +1974,26 @@ export function startApp(
           }),
         );
         return isnet.addresses();
+      } catch (error) {
+        return { why: (error as Error).message };
+      }
+    });
+    // The file of the model of line drawings for the window's worker, downloaded where
+    // it isn't there, as the bar shows; why not where it doesn't come.
+    ipcMain.handle("lines-model", async () => {
+      if (!lines) {
+        return { why: "this app keeps no folder of models" };
+      }
+      try {
+        await lines.files((received, total) =>
+          showDepth({
+            kind: "model3d-download",
+            model: "lines",
+            received,
+            total,
+          }),
+        );
+        return lines.addresses();
       } catch (error) {
         return { why: (error as Error).message };
       }

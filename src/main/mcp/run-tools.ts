@@ -50,6 +50,8 @@ export const REFUSED: Readonly<Record<string, string>> = {
   change_picture_region: PICTURES,
   upscale_picture:
     "it makes a picture sharp for minutes, tile by tile: call it on its own",
+  draw_as_lines:
+    "its model may download first and draws for seconds: call it on its own",
   sticker_from_picture:
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",

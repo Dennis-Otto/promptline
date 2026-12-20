@@ -6,10 +6,10 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { MODEL_FORMATS } from "../shared/crystal/mesh.ts";
 import type { Transaction } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { NestLook } from "../shared/nest-look.ts";
-import { MODEL_EXTENSIONS } from "../shared/papercraft/formats.ts";
 import type { Mesh } from "../shared/papercraft/mesh.ts";
 import {
   MAX_FACES,
@@ -236,7 +236,12 @@ export function paperIpc(deps: PaperIpc): void {
     const window = deps.BrowserWindow.fromWebContents(event.sender as never);
     const options = {
       properties: ["openFile"],
-      filters: [{ name: "STL, OBJ", extensions: [...MODEL_EXTENSIONS] }],
+      filters: [
+        {
+          name: "STL, OBJ, PLY, 3MF, AMF, GLB",
+          extensions: [...MODEL_FORMATS],
+        },
+      ],
     };
     const result = await (window
       ? deps.dialog.showOpenDialog(window, options)

@@ -201,6 +201,7 @@ import {
   cropArea,
   cropEdit,
   isWebp,
+  linesEdit,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -726,6 +727,7 @@ import {
   treePartHtml,
   typedLaser,
 } from "./layers.ts";
+import { drawnBy, lineDrawingOf, linesFileOf } from "./line-drawing.ts";
 import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
 import type { LiveAnswer, LiveMessage } from "./live-player.ts";
 import {
@@ -5045,6 +5047,38 @@ async function backgroundStep(
   return cleared
     ? backgroundEdit(shown, id, cleared.made.src, cleared.made.engraved)
     : null;
+}
+/**
+ * The step that puts a picture's line drawing in its place, drawn here by the model of
+ * line drawings and engraved again where it was engraved; why not where it can't.
+ */
+async function linesStep(
+  shown: Document,
+  id: string,
+): Promise<Edit | { readonly unavailable: string } | null> {
+  const picture = shown.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const drawn = await drawnBy({
+    lines: () =>
+      lineDrawingOf(picture.original ?? picture.src, {
+        worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+        model: async () => linesFileOf(await window.app.linesModel()),
+        drawing: (gpu) => showDepthLook({ kind: "lines", gpu }),
+      }),
+    made: (pixels) =>
+      pictureJobs({
+        kind: "drawn",
+        picture,
+        pixels,
+        lines: machineLines(shown),
+      }),
+    shown: showDepthLook,
+  });
+  return "why" in drawn
+    ? { unavailable: drawn.why }
+    : linesEdit(shown, id, drawn.made.src, drawn.made.engraved);
 }
 /**
  * The step that lets the printed pictures of a sticker bleed: their edge pixels carried
@@ -15530,6 +15564,12 @@ async function answerOf(
       return made;
     }
     edit = made;
+  } else if (request.kind === "lines") {
+    const made = await linesStep(asked, request.ids[0] as string);
+    if (made && "unavailable" in made) {
+      return made;
+    }
+    edit = made;
   } else if (request.kind === "trace" && request.colors) {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -16372,21 +16412,25 @@ vectorForm.addEventListener("submit", (event) => {
     refusal.hidden = false;
     return;
   }
-  if (choice.prepare === "silhouette") {
-    // ISNet makes the silhouette here, and the drawing follows in the same step; the
-    // chat's picture model makes it only where ISNet can't.
+  if (choice.prepare !== "none") {
+    // ISNet makes the silhouette here, the model of line drawings the line drawing, and
+    // the drawing follows in the same step; the chat's picture model makes them only
+    // where those can't.
     const id = vectorPicture;
     void pictureStep(
       id,
       async (shown) => {
-        const cut = await backgroundStep(
-          shown,
-          id,
-          BACKGROUND_TOLERANCE,
-          1,
-          "subject",
-          true,
-        );
+        const cut =
+          choice.prepare === "silhouette"
+            ? await backgroundStep(
+                shown,
+                id,
+                BACKGROUND_TOLERANCE,
+                1,
+                "subject",
+                true,
+              )
+            : await linesStep(shown, id);
         if (!cut || "unavailable" in cut) {
           return null;
         }
@@ -16412,13 +16456,6 @@ vectorForm.addEventListener("submit", (event) => {
         void send(vectorizeAsk(picture.name, choice, locale), []);
       },
     );
-    return;
-  }
-  if (choice.prepare !== "none") {
-    // The picture model is the chat's: the assistant prepares and vectorizes it.
-    vectorSheet.close();
-    showPanel("chat");
-    void send(vectorizeAsk(picture.name, choice, locale), []);
     return;
   }
   const id = vectorPicture;

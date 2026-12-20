@@ -8,6 +8,7 @@ import {
   designModel,
   fileModel,
   freeTitle,
+  fromCrystal,
   makePaper,
   PAPER_COLOR,
   type PaperHost,
@@ -22,6 +23,11 @@ import {
 import { solidcraftHost } from "../src/main/solidcraft/build.ts";
 import { bodyMesh } from "../src/main/solidcraft/mesh.ts";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
+import {
+  type Mesh as CrystalMesh,
+  writeModel,
+} from "../src/shared/crystal/mesh.ts";
+import { bytesUrl, MESH_URL } from "../src/shared/crystal/model3d.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -51,6 +57,38 @@ function stlOf(kind: "box" | "pyramid"): Uint8Array {
     });
   });
   return bytes;
+}
+
+/** A box of 10 mm as the crystal's readers give it. */
+function crystalBox(): CrystalMesh {
+  const box = shapeMesh({ kind: "box", width: 10, depth: 10, height: 10 });
+  return {
+    positions: Float32Array.from(box.positions.flat()),
+    triangles: Uint32Array.from(
+      box.triangles.flatMap(({ corners }) => corners),
+    ),
+  };
+}
+
+/** The step that adds a picture of the drawing, with a model of 3D where given. */
+function pictureOf(id: string, name: string, model?: object) {
+  return {
+    type: "add-object",
+    layer: "layer-1",
+    index: 0,
+    object: {
+      id,
+      kind: "image",
+      name,
+      transform: [1, 0, 0, 1, 0, 0],
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      process: null,
+      width: 20,
+      height: 20,
+      src: `data:image/png;base64,${id}`,
+      ...(model ? { model } : {}),
+    },
+  };
 }
 
 /** An OBJ of a box whose sides show a picture of the MTL beside it. */
@@ -193,6 +231,59 @@ describe("the models of papercraft", () => {
       null,
     );
     assert.equal(fileModel("box.obj", obj, beside({})).pictures[0], null);
+  });
+
+  it("reads a PLY, a 3MF, an AMF and a GLB as the crystal reads them", () => {
+    for (const format of ["ply", "3mf", "amf", "glb"] as const) {
+      const read = fileModel(
+        `box.${format}`,
+        writeModel(crystalBox(), format),
+        () => null,
+      );
+      assert.equal(read.mesh.triangles.length, 12, format);
+      assert.equal(read.mesh.positions.length, 8, format);
+      assert.deepEqual(read.pictures, []);
+    }
+    assert.throws(
+      () => fileModel("box.glb", Uint8Array.of(1, 2, 3), () => null),
+      DocumentError,
+    );
+  });
+
+  it("takes a model of the crystal's readers with its triangles, not a cloud or one too large", () => {
+    const box = fromCrystal(crystalBox());
+    assert.deepEqual(box.positions[1], [10, 0, 0]);
+    assert.deepEqual(box.triangles[0], { corners: [0, 3, 2] });
+    assert.throws(
+      () =>
+        fromCrystal({
+          positions: Float32Array.of(0, 0, 0),
+          triangles: new Uint32Array(0),
+        }),
+      /cloud of points, which makes no paper/,
+    );
+    assert.throws(
+      () =>
+        fromCrystal({
+          positions: new Float32Array(3),
+          triangles: new Uint32Array(3 * 500_001),
+        }),
+      /holds 500001 triangles, more than the 500000/,
+    );
+    // An error of another kind than the reader's goes on as it is.
+    assert.throws(
+      () =>
+        fileModel(
+          "box.glb",
+          new Proxy(new Uint8Array(0), {
+            get: () => {
+              throw new TypeError("broken bytes");
+            },
+          }),
+          () => null,
+        ),
+      (error: Error) => error instanceof TypeError,
+    );
   });
 
   it("refuses a file of another kind, or one that holds no model", () => {
@@ -360,6 +451,74 @@ describe("the paper made as one step", () => {
     });
     assert.equal(lid?.name, "Lid");
     assert.equal(Math.max(...(lid?.report.size ?? [])), 50);
+  });
+
+  it("unfolds the model that a picture holds, or one that TripoSR makes of its subject first", async () => {
+    const made: string[] = [];
+    const host = hostOf({
+      image3d: async (src) => {
+        made.push(src);
+        return writeModel(crystalBox(), "glb");
+      },
+    });
+    host.history.commit({
+      label: "Pictures",
+      author: { kind: "user" },
+      operations: [
+        pictureOf("owl", "Owl", {
+          src: bytesUrl(MESH_URL, writeModel(crystalBox(), "glb")),
+        }),
+        pictureOf("fox", "Fox"),
+        pictureOf("pair", "Pair", { solid: { shape: "sphere", r: 5 } }),
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "line",
+            kind: "path",
+            name: "Line",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            d: "M0 0 L10 0",
+          },
+        },
+      ] as never,
+    });
+    const owl = await makePaper(host, {
+      source: { kind: "picture", id: "owl" },
+    });
+    assert.equal(owl?.name, "Owl");
+    assert.deepEqual(made, []);
+    const fox = await makePaper(host, {
+      source: { kind: "picture", id: "fox" },
+    });
+    assert.equal(fox?.name, "Fox");
+    assert.deepEqual(made, ["data:image/png;base64,fox"]);
+    assert.ok(
+      fox?.notes.some((note) =>
+        /TripoSR made the model of Fox here first/.test(note),
+      ),
+    );
+    await assert.rejects(
+      makePaper(host, { source: { kind: "picture", id: "pair" } }),
+      /model of Pair is joined of several/,
+    );
+    await assert.rejects(
+      makePaper(host, { source: { kind: "picture", id: "line" } }),
+      /Line is no picture/,
+    );
+    await assert.rejects(
+      makePaper(host, { source: { kind: "picture", id: "gone" } }),
+      /gone is no picture/,
+    );
+    await assert.rejects(
+      makePaper(hostOf({ history: host.history }), {
+        source: { kind: "picture", id: "fox" },
+      }),
+      /makes no models of pictures/,
+    );
   });
 
   it("names SolidCraft's only body as SolidCraft, and keeps a picture of a file", async () => {
@@ -930,6 +1089,39 @@ describe("unfold_model, the tool of the chat", () => {
       }>;
     return { space, call, looks };
   };
+
+  it("unfolds a picture by its name, its model made here by TripoSR, and says why where no model comes", async () => {
+    const asked: [string, string][] = [];
+    const { space, call } = spaceOf({
+      image3d: async (src, method) => {
+        asked.push([src, method]);
+        return writeModel(crystalBox(), "glb");
+      },
+    });
+    space.history.commit({
+      label: "A photo",
+      author: { kind: "user" },
+      operations: [pictureOf("fox", "Fox")] as never,
+    });
+    const made = await call({ picture: "Fox", size: 60 });
+    assert.equal(made.name, "Fox");
+    assert.deepEqual(asked, [["data:image/png;base64,fox", "local"]]);
+    assert.equal(Math.max(...made.report.size), 60);
+    const without = spaceOf();
+    without.space.history.commit({
+      label: "A photo",
+      author: { kind: "user" },
+      operations: [pictureOf("fox", "Fox")] as never,
+    });
+    await assert.rejects(
+      without.call({ picture: "fox" }),
+      /This client makes no models of pictures/,
+    );
+    await assert.rejects(
+      without.call({ picture: "fox", shape: "box" }),
+      /a shape, a file, a picture, solidcraft or design/,
+    );
+  });
 
   it("unfolds a shape of the numbers given, as a step of the agent shown as it comes", async () => {
     const { space, call, looks } = spaceOf();

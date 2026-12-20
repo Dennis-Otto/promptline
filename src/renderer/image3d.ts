@@ -21,6 +21,7 @@ import {
   type Triposr,
 } from "../shared/crystal/image3d.ts";
 import { writeModel } from "../shared/crystal/mesh.ts";
+import { linesInput, linesPixels } from "../shared/document/lines.ts";
 import type { Pixels } from "../shared/png.ts";
 
 /** The addresses of TripoSR's files, as the app serves them from its folder of models. */
@@ -38,6 +39,7 @@ export interface Image3dFiles {
 export type Image3dMessage =
   | { readonly type: "check"; readonly src: string }
   | { readonly type: "mask"; readonly src: string; readonly cutter: string }
+  | { readonly type: "lines"; readonly src: string; readonly model: string }
   | {
       readonly type: "run";
       readonly src: string;
@@ -53,6 +55,10 @@ export type Image3dReply =
   | { readonly type: "checked"; readonly background: Background }
   /** The share of the subject in each pixel of ISNet's square, CUTOUT_SIZE on each side. */
   | { readonly type: "masked"; readonly mask: Float32Array }
+  /** The model of line drawings is at work, on the GPU or not. */
+  | { readonly type: "drawing"; readonly gpu: boolean }
+  /** The picture as lines, in grey on white, of the size that the worker read it at. */
+  | { readonly type: "drawn"; readonly pixels: Pixels }
   | ({ readonly type: "stage" } & Image3dProgress)
   | {
       readonly type: "done";
@@ -90,10 +96,22 @@ export interface RunningCutter {
   release(): Promise<void>;
 }
 
-/** What the worker needs of its scope: the pixels of a picture, ISNet from its file, and TripoSR from its files. */
+/** The model of line drawings as the worker runs it: the lines of a picture of a size, on the GPU or not, and how its session ends. */
+export interface RunningLiner {
+  readonly gpu: boolean;
+  draw(
+    input: Float32Array,
+    width: number,
+    height: number,
+  ): Promise<Float32Array>;
+  release(): Promise<void>;
+}
+
+/** What the worker needs of its scope: the pixels of a picture, ISNet, the model of line drawings and TripoSR from their files. */
 export interface Image3dWorker {
   readonly pixels: (src: string) => Promise<Pixels>;
   readonly cutter: (file: string) => Promise<RunningCutter>;
+  readonly liner: (file: string) => Promise<RunningLiner>;
   readonly triposr: (files: Image3dFiles) => Promise<RunningTriposr>;
   /** The grids of the field: TripoSR's own, unless a test makes them smaller. */
   readonly steps?: FieldSteps;
@@ -122,6 +140,26 @@ export async function answerImage3d(
         post({ type: "masked", mask: await cutter.cut(cutoutInput(pixels)) });
       } finally {
         await cutter.release();
+      }
+      return;
+    }
+    if (message.type === "lines") {
+      const liner = await worker.liner(message.model);
+      try {
+        post({ type: "drawing", gpu: liner.gpu });
+        const { input, width, height } = linesInput(pixels);
+        const drawn = linesPixels(
+          await liner.draw(input, width, height),
+          width,
+          height,
+          pixels.width,
+          pixels.height,
+        );
+        post({ type: "drawn", pixels: drawn }, [
+          drawn.rgba.buffer as ArrayBuffer,
+        ]);
+      } finally {
+        await liner.release();
       }
       return;
     }

@@ -2363,6 +2363,7 @@ describe("mount", () => {
     image3dProgress: () => {},
     image3dModel: async () => null,
     image3dCutter: async () => null,
+    linesModel: async () => null,
     pictureModel3d: async () => null,
     printPass: async () => null,
     upscaleModel: async () => null,

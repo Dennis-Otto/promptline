@@ -11,7 +11,12 @@ import {
   IsnetModel,
   isnetSpec,
   type LargeFiles,
+  LINES,
+  LINES_MEGABYTES,
+  LINES_WORDS,
+  LinesModel,
   largeDisk,
+  linesSpec,
   TRIPOSR,
   TRIPOSR_PARTS,
   TRIPOSR_WORDS,
@@ -403,6 +408,96 @@ describe("ISNet's file", () => {
       memory(),
     );
     await assert.rejects(other.files(), { message: ISNET_WORDS.mismatch });
+  });
+});
+
+describe("the file of the model of line drawings", () => {
+  const weights = Uint8Array.from({ length: 2000 }, (_, at) => at % 11);
+  const own = () =>
+    linesSpec({
+      PROMPTLINE_LINES_MODEL_URL: "http://models.test/lines/tiny.onnx",
+      PROMPTLINE_LINES_MODEL_SHA256: sha(weights).toUpperCase(),
+    });
+
+  it("is pinned with its checksum, or the one that the environment names", () => {
+    assert.equal(
+      LINES.parts.model.sha256,
+      "ad2afcd1c5df459e2ff8e23dee888fc68b8b7b22dd3752f9e36f94acd19622a4",
+    );
+    assert.equal(LINES.parts.model.bytes, 17_185_981);
+    assert.equal(LINES_MEGABYTES, 17);
+    assert.match(
+      LINES.parts.model.url,
+      /^https:\/\/huggingface\.co\/ipsilondev\/informative-drawings-onnx\/resolve\/[0-9a-f]{40}\/contour_fp32\.onnx$/,
+    );
+    assert.deepEqual(own(), {
+      folder: `lines-${sha(weights).slice(0, 12)}`,
+      parts: {
+        model: {
+          url: "http://models.test/lines/tiny.onnx",
+          sha256: sha(weights),
+          bytes: 0,
+          file: "contour_fp32.onnx",
+        },
+      },
+    });
+    for (const env of [
+      {},
+      { PROMPTLINE_LINES_MODEL_URL: "http://models.test/lines.onnx" },
+      {
+        PROMPTLINE_LINES_MODEL_URL: "http://models.test/lines.onnx",
+        PROMPTLINE_LINES_MODEL_SHA256: "abc",
+      },
+    ]) {
+      assert.equal(linesSpec(env), LINES);
+    }
+    assert.deepEqual(new LinesModel("/models", server([])).addresses(), {
+      model: `app://bundle/models/${LINES.folder}/contour_fp32.onnx`,
+    });
+  });
+
+  it("downloads once, and says why not in its own words", async () => {
+    const asked: string[] = [];
+    const model = new LinesModel(
+      "/models",
+      server(asked, () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => String(weights.length) },
+        body: body(weights),
+      })),
+      own,
+      memory(),
+    );
+    const paths = await model.files();
+    assert.deepEqual(paths, {
+      model: path.join("/models", own().folder, "contour_fp32.onnx"),
+    });
+    await model.files();
+    assert.deepEqual(asked, ["http://models.test/lines/tiny.onnx"]);
+    const offline = new LinesModel(
+      "/models",
+      server([], () => {
+        throw new Error("getaddrinfo ENOTFOUND");
+      }),
+      own,
+      memory(),
+    );
+    await assert.rejects(offline.files(), {
+      message: LINES_WORDS.offline("getaddrinfo ENOTFOUND"),
+    });
+    const other = new LinesModel(
+      "/models",
+      server([], () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: body(Uint8Array.of(1)),
+      })),
+      own,
+      memory(),
+    );
+    await assert.rejects(other.files(), { message: LINES_WORDS.mismatch });
   });
 });
 
