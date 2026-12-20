@@ -763,6 +763,121 @@ export function isFrame(
 }
 
 /**
+ * Darker than this, a calm piece may be the honeycomb in shadow: far from the fill
+ * light, the photo loses most of the light of its walls, and the window of the measure,
+ * which spans a cell, finds it as even as black acrylic.
+ */
+const SHADED = 40;
+/** The squares in mm that the walls of the honeycomb are looked for in, about one cell each. */
+const SHADE_TILE = 10;
+/** A square counts where this share of a whole one is of the piece, as at its edge. */
+const SHADE_TILE_FULL = 0.5;
+/** How far in from its edge in mm a piece is looked at, clear of the honeycomb beside it. */
+const SHADE_INSET = 2;
+/**
+ * A pixel this much lighter than the middle of its square, or this share of it if that
+ * is more, lies on a wall; as much darker, it lies in a dark mark.
+ */
+const WALL_STEP = 7;
+const WALL_SHARE = 0.25;
+/** A square shows walls where this share of its pixels lie on them at least… */
+const WALLED = 0.03;
+/** …this many times as many as lie in dark marks, as walls are light lines on the dark… */
+const WALL_OVER_DARK = 1.5;
+/**
+ * …and its grey spreads this many times as much as the noise of the camera from pixel
+ * to pixel, as the walls fade into the cells smoothly, while the grain of slate or
+ * leather is that noise.
+ */
+const SMOOTH = 2.5;
+/** The noise of a pixel from the middle of the steps between neighbours, as for a normal spread. */
+const STEP_NOISE = 1 / (0.6745 * Math.SQRT2);
+/** The piece is honeycomb where this share of its squares show walls, as they run all through it. */
+const SHADE_SHARE = 0.6;
+
+/** A square of a piece: its pixels in the whole mask and the steps of grey between neighbours in it. */
+interface ShadeSquare {
+  readonly pixels: number[];
+  readonly steps: number[];
+}
+
+/**
+ * Whether a dark piece found is the honeycomb in shadow rather than material: in most
+ * of its squares of the size of a cell, faint light lines run smoothly into darker
+ * cells, the walls that MATERIAL_SCALE and the window of the measure average away.
+ * Black acrylic is even, and white text on it or a gleam lies in a few squares only;
+ * the grain of slate or leather is noise from pixel to pixel; and the grain of wood is
+ * as dark as it is light. A dark sheet engraved all over in thin light lines looks as
+ * the honeycomb in shadow does, and goes with it. `grey` is the photo at MATERIAL_SCALE
+ * in a mask of a width and a height.
+ */
+export function inShade(
+  patch: { readonly pixels: readonly number[]; readonly median: number },
+  grey: Float32Array,
+  width: number,
+  height: number,
+): boolean {
+  if (patch.median > SHADED) {
+    return false;
+  }
+  // Inside the piece, clear of its edge, as its window took the honeycomb beside it.
+  // The part has a margin round the piece, so that no pixel of it lies at the last
+  // column or row, and its neighbours to the right and below lie in the part.
+  const part = partAround(patch.pixels, width, height, 1);
+  const { cells } = shrunk(part, SHADE_INSET * MATERIAL_SCALE);
+  const tile = SHADE_TILE * MATERIAL_SCALE;
+  const across = Math.ceil(part.width / tile);
+  const squares: ShadeSquare[] = Array.from(
+    { length: across * Math.ceil(part.height / tile) },
+    () => ({ pixels: [], steps: [] }),
+  );
+  const greyAt = (at: number) => grey[inWhole(part, width, at)] as number;
+  cells.forEach((on, at) => {
+    if (!on) {
+      return;
+    }
+    const [x, y] = [at % part.width, Math.floor(at / part.width)];
+    const square = squares[
+      Math.floor(y / tile) * across + Math.floor(x / tile)
+    ] as ShadeSquare;
+    square.pixels.push(inWhole(part, width, at));
+    for (const next of [at + 1, at + part.width]) {
+      if (cells[next]) {
+        square.steps.push(Math.abs(greyAt(next) - greyAt(at)));
+      }
+    }
+  });
+  const full = squares.filter(
+    ({ pixels }) => pixels.length >= SHADE_TILE_FULL * tile * tile,
+  );
+  const walled = full.filter((square) => showsWalls(square, grey));
+  return walled.length > 0 && walled.length >= SHADE_SHARE * full.length;
+}
+
+/** Whether a square of a piece shows the walls of the honeycomb in shadow, as `inShade` tells them. */
+function showsWalls(
+  { pixels, steps }: ShadeSquare,
+  grey: Float32Array,
+): boolean {
+  const middle = middleOf(grey, pixels);
+  const values = pixels.map((at) => grey[at] as number);
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const spread = Math.sqrt(
+    values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length,
+  );
+  const sorted = steps.sort((one, two) => one - two);
+  const noise = STEP_NOISE * (sorted[Math.floor(sorted.length / 2)] as number);
+  const step = Math.max(WALL_STEP, WALL_SHARE * middle);
+  const light = values.filter((value) => value > middle + step).length;
+  const dark = values.filter((value) => value < middle - step).length;
+  return (
+    spread >= SMOOTH * noise &&
+    light >= WALLED * values.length &&
+    light >= WALL_OVER_DARK * dark
+  );
+}
+
+/**
  * How near the patches of a list come to each other, in pixels along the sides, up to
  * a reach from each: the gap between each two that come nearer, as the number of
  * pixels between them, keyed "a b" by their places in the list, the smaller first.
@@ -1598,11 +1713,17 @@ export function materialOf(
   let holders: Patch[] = [];
   let marks: Mark[] = [];
   if (options.bed !== false) {
-    // On the bed of the X1: its frame and the edges of its honeycomb are no material,
-    // nor are the clamps, weights and magnets that hold the material down.
+    // On the bed of the X1: its frame, the edges of its honeycomb and the honeycomb in
+    // shadow are no material, nor are the clamps, weights and magnets that hold the
+    // material down.
     const border = edgeDistance({ cells: allowed, width, height });
     const frame = kept.filter((each) => isFrame(each.pixels, width, border));
     kept = kept.filter((each) => !frame.includes(each));
+    // The honeycomb in shadow stays among the pieces until the holders are found, as
+    // a clamp on it stands out against it, and goes then, with no holder of its own.
+    const shaded = new Set(
+      kept.filter((each) => inShade(each, grey, width, height)),
+    );
     const free = even.calm;
     for (const each of [...kept, ...frame]) {
       for (const at of each.pixels) {
@@ -1624,6 +1745,11 @@ export function materialOf(
       holders,
       marks,
     } = holdersAmong(kept, patches, width, height, options.light));
+    kept = kept.filter((each) => !shaded.has(each));
+    holders = holders.filter((each) => !shaded.has(each));
+    marks = marks.filter(
+      ({ patch, piece }) => !shaded.has(patch) && !shaded.has(piece),
+    );
   }
   // The specks of the grain and the marks of colour are the material's, no holes of it.
   const held = new Uint8Array(width * height);
