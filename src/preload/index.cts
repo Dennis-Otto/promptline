@@ -43,6 +43,18 @@ contextBridge.exposeInMainWorld("app", {
     printPass: (ask: unknown): Promise<unknown> =>
         ipcRenderer.invoke("print-pass", ask),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
+    // A model of 3D of a picture, which the page's worker makes for the main process,
+    // TripoSR's files for it, and the model that the button of the inspector asks for.
+    onImage3d: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("image3d", (_event, asked) => listener(asked));
+    },
+    answerImage3d: (id: number, answer: unknown): void =>
+        ipcRenderer.send("image3d-answer", id, answer),
+    image3dProgress: (id: number, stage: unknown): void =>
+        ipcRenderer.send("image3d-progress", id, stage),
+    image3dModel: (): Promise<unknown> => ipcRenderer.invoke("image3d-model"),
+    pictureModel3d: (id: string, method: string): Promise<unknown> =>
+        ipcRenderer.invoke("picture-model3d", { id, method }),
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
     picturePpi: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("picture-ppi", id),

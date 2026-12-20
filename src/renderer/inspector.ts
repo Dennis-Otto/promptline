@@ -1478,6 +1478,8 @@ function crystalLook(
       ? modelDepth(model3dOf(model), first as Picture)
       : FORM_DEPTH[look.form]);
   const pictures = ids.some((id) => document.objects[id]?.kind === "image");
+  // One picture, no model yet, whose subject TripoSR makes a model of.
+  const flatPicture = ids.length === 1 && first.kind === "image" && !model;
   return {
     ...inspection,
     fields: [
@@ -1520,6 +1522,14 @@ function crystalLook(
                   act: "crystal-invert",
                   label: text("inspector.crystalInvert"),
                   pressed: look.invert === true,
+                },
+              ]
+            : []),
+          ...(flatPicture
+            ? [
+                {
+                  act: "crystal-model3d",
+                  label: text("inspector.crystalModel3d"),
                 },
               ]
             : []),

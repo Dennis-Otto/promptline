@@ -158,6 +158,8 @@ export interface McpOptions {
   readonly showDepth?: Workspace["showDepth"];
   /** The model that makes pictures sharp, for upscale_picture. */
   readonly upscaleModel?: Workspace["upscaleModel"];
+  /** Models of 3D of pictures, for add_3d_model. */
+  readonly image3d?: Workspace["image3d"];
   /** The keeper of the pictures at 500 pixels per inch, which exports wait for. */
   readonly ppi?: Workspace["ppi"];
   /** The port; 0 takes a free one. */
@@ -457,6 +459,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       pictureModel: options.pictureModel,
       showDepth: options.showDepth,
       upscaleModel: options.upscaleModel,
+      image3d: options.image3d,
       ppi: options.ppi,
     });
     const transport = new StreamableHTTPServerTransport({

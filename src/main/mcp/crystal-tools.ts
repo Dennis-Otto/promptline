@@ -44,6 +44,7 @@ import {
   isCrystal,
   LOOK_RANGES,
 } from "../../shared/document/crystal.ts";
+import type { Author } from "../../shared/document/history.ts";
 import { boxOfIds } from "../../shared/document/measure.ts";
 import {
   type CrystalLook,
@@ -62,6 +63,7 @@ import { plateOf } from "../../shared/document/plate-objects.ts";
 import { memberIds, objectRef } from "../../shared/document/refs.ts";
 import { placeEdit, reshapeEdit } from "../../shared/document/scale.ts";
 import { type CrystalWanted, crystalRun } from "../crystal-window.ts";
+import { IMAGE3D_METHODS, type Image3dMethod } from "../image3d.ts";
 import { type CrystalMade, inlineWork, type ModelMade } from "../work/jobs.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
@@ -71,18 +73,27 @@ const MODEL_PIXELS = 900;
 /** The most bytes of a model that the chat sends. */
 const MOST_MODEL_BYTES = 60 * 1024 * 1024;
 
+/** The pictures that the chat sends whose subject add_3d_model makes a model of, by their extension. */
+const PICTURE_TYPES: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+};
+
 /** The share of the room inside the margin that a new model takes, so that it never touches the margin. */
 const MODEL_SHARE = 0.8;
 
-/** Commits a step of the agent, as the other tools do. */
+/** Commits a step of the agent, as the other tools do, or of the user where it says. */
 function commit(
   workspace: Workspace,
   label: string,
   operations: Operation[],
+  author: Author = { kind: "agent", client: workspace.client },
 ): Document {
   const document = workspace.history.commit({
     label,
-    author: { kind: "agent", client: workspace.client },
+    author,
     operations,
   });
   workspace.changed(document);
@@ -403,6 +414,48 @@ function modelOperations(
   };
 }
 
+/**
+ * Where the model of a picture of the drawing lies, unless the call says: its middle
+ * that of the picture, as large as fits in the picture's box, as deep as its look
+ * says.
+ */
+function pictureLay(
+  document: Document,
+  id: Id,
+  made: ModelMade,
+  plate: number,
+  args: {
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+    readonly depth?: number | undefined;
+    readonly x?: number | undefined;
+    readonly y?: number | undefined;
+    readonly z?: number | undefined;
+  },
+): { width?: number; x: number; y: number; z?: number } {
+  const picture = document.objects[id] as Picture;
+  const box = boxOfIds(document, [id]) as {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  const [w, h] = made.size as [number, number, number];
+  const sized =
+    args.width !== undefined ||
+    args.height !== undefined ||
+    args.depth !== undefined;
+  const z = args.z ?? picture.crystal?.z;
+  return {
+    ...(sized
+      ? {}
+      : { width: round(w * Math.min(box.width / w, box.height / h)) }),
+    x: args.x ?? round(box.x + box.width / 2 - plateLeft(document, plate)),
+    y: args.y ?? round(box.y + box.height / 2 - plateTop(document, plate)),
+    ...(z !== undefined ? { z } : {}),
+  };
+}
+
 /** The model of a picture that a call names: a DocumentError where it is none. */
 function modelPicture(
   document: Document,
@@ -415,6 +468,189 @@ function modelPicture(
     );
   }
   return object as Picture & { model: ModelOf };
+}
+
+/** What add_3d_model takes. */
+export interface ModelArgs {
+  readonly file?: string | undefined;
+  readonly solid?: SolidNode | undefined;
+  readonly name?: string | undefined;
+  readonly side?: Side | undefined;
+  readonly turn?: [number, number, number] | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly depth?: number | undefined;
+  readonly x?: number | undefined;
+  readonly y?: number | undefined;
+  readonly z?: number | undefined;
+  readonly fill?: "shell" | "volume" | undefined;
+  readonly density?: number | undefined;
+  readonly picture?: string | undefined;
+  readonly method?: Image3dMethod | undefined;
+  readonly keep?: boolean | undefined;
+}
+
+/**
+ * Puts a model into the crystal, as add_3d_model does, and as the button of the
+ * inspector does with a picture, a step of the user then: its entry for the agent.
+ */
+export async function putModel(
+  workspace: Workspace,
+  args: ModelArgs,
+  author: Author = { kind: "agent", client: workspace.client },
+) {
+  const before = crystalDocument(workspace);
+  if (
+    [args.file, args.solid, args.picture].filter((given) => given !== undefined)
+      .length !== 1
+  ) {
+    throw new DocumentError(
+      "Give one of the file of a model or a picture that the user sent, a picture of the drawing, or a solid.",
+    );
+  }
+  const turn =
+    args.turn ??
+    ((args.side ? [...SIDES[args.side]] : undefined) as
+      | [number, number, number]
+      | undefined);
+  const work = workspace.work ?? inlineWork;
+  let model: ModelOf;
+  let made: ModelMade;
+  let name: string;
+  // A picture of the drawing or of the chat, which becomes the model, and where it lay.
+  let from: { id?: Id; src: string; name: string } | null = null;
+  if (args.picture !== undefined) {
+    const object = before.objects[
+      objectRef(before, args.picture)
+    ] as DrawObject;
+    if (object.kind !== "image" || object.model) {
+      throw new DocumentError(
+        `${object.name} is no picture: only a picture's subject becomes a model of 3D.`,
+      );
+    }
+    from = { id: object.id, src: object.src, name: object.name };
+  } else if (args.file !== undefined) {
+    const own = args.file.split(/[\\/]/).pop() as string;
+    const type = PICTURE_TYPES[own.split(".").pop()?.toLowerCase() as string];
+    if (type && workspace.attachment) {
+      from = {
+        src: `data:${type};base64,${Buffer.from(workspace.attachment(args.file)).toString("base64")}`,
+        name: own.replace(/\.[^.]+$/, ""),
+      };
+    }
+  }
+  const method = args.method ?? "local";
+  if (from) {
+    if (!workspace.image3d) {
+      throw new DocumentError(
+        "This client makes no models of pictures: only the chat of Promptline does.",
+      );
+    }
+    const glb = await workspace.image3d(from.src, method);
+    try {
+      made = await work.run("readModel", {
+        bytes: glb,
+        format: "glb",
+        ...(turn ? { turn } : {}),
+        longest: MODEL_PIXELS,
+      });
+    } catch (error) {
+      throw new DocumentError(
+        `The model of ${from.name} can't be read: ${(error as Error).message}`,
+      );
+    }
+    name = args.name ?? from.name;
+    model = {
+      src: made.src as string,
+      file: `${name}.glb`,
+      ...(turn ? { turn } : {}),
+    };
+  } else if (args.file !== undefined) {
+    if (!workspace.attachment) {
+      throw new DocumentError(
+        "This client can place no models: only the chat of Promptline sends them.",
+      );
+    }
+    const own = args.file.split(/[\\/]/).pop() as string;
+    const format = modelFormatOf(own);
+    if (!format) {
+      throw new DocumentError(
+        `${own} is no model that xTool Studio takes and no picture: send an ${MODEL_FORMATS.join(", ").toUpperCase()}, or a ${Object.keys(PICTURE_TYPES).join(", ").toUpperCase()} of one subject.`,
+      );
+    }
+    const bytes = workspace.attachment(args.file);
+    if (bytes.length > MOST_MODEL_BYTES) {
+      throw new DocumentError(
+        `${own} has ${Math.round(bytes.length / 1024 / 1024)} MB, more than ${MOST_MODEL_BYTES / 1024 / 1024} MB.`,
+      );
+    }
+    try {
+      made = await work.run("readModel", {
+        bytes,
+        format,
+        ...(turn ? { turn } : {}),
+        longest: MODEL_PIXELS,
+      });
+    } catch (error) {
+      throw new DocumentError(
+        `${own} can't be read: ${(error as Error).message}`,
+      );
+    }
+    model = {
+      src: made.src as string,
+      file: own,
+      ...(turn ? { turn } : {}),
+    };
+    name = args.name ?? own.replace(/\.[^.]+$/, "");
+  } else {
+    const problem = solidProblem(args.solid);
+    if (problem) {
+      throw new DocumentError(`The solid is wrong: ${problem}.`);
+    }
+    model = { solid: args.solid as SolidNode, ...(turn ? { turn } : {}) };
+    made = await work.run("modelPicture", { model, longest: MODEL_PIXELS });
+    name = args.name ?? "Model";
+  }
+  const document = workspace.history.document;
+  const plate = workspace.shownPlate?.() ?? 0;
+  // A picture that went while its model was made leaves the model in the middle.
+  const there =
+    from?.id !== undefined && document.objects[from.id] !== undefined;
+  const lay = there
+    ? pictureLay(document, from?.id as Id, made, plate, args)
+    : {};
+  const { id, operations, size } = modelOperations(
+    document,
+    plate,
+    model,
+    made,
+    { ...args, ...lay, name },
+  );
+  const replaced = there && args.keep !== true;
+  if (replaced) {
+    operations.push({ type: "remove-object", id: from?.id as Id });
+  }
+  commit(workspace, `Put ${name} into the crystal`, operations, author);
+  return {
+    id,
+    name,
+    size: { width: size[0], height: size[1], depth: size[2] },
+    ...(from
+      ? {
+          made: method === "local" ? "here by TripoSR" : "online by fal.ai",
+          ...(method === "online"
+            ? { uploaded: "the picture went to fal.ai" }
+            : {}),
+          ...(replaced ? { replaced: from.id } : {}),
+        }
+      : {}),
+    ...(made.triangles !== undefined
+      ? made.triangles > 0
+        ? { triangles: made.triangles }
+        : { points: made.vertices }
+      : {}),
+    block: blockEntry(blockOf(document)),
+  };
 }
 
 /** The tools of the crystal. */
@@ -767,18 +1003,35 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
   {
     name: "add_3d_model",
     title: "Put a model of 3D into the crystal",
-    description: `Puts a real model of 3D into the crystal, closed on every side, so that its points show it from all sides: a file that the user sent with the chat, in any format that xTool Studio takes for a crystal (${MODEL_FORMATS.join(", ")}; a PLY without faces is a cloud of points, which comes as it is), or a solid that you build from the user's description. ${SOLID_WORDS} For a subject that shapes can't build, such as a face or an animal, make a picture (generate_pictures), its depth map (make_depth_map) and give the depth map the form solid with place_in_crystal. The model shows its front, as turn or side give it; it is as large as width, height or depth says, keeping its proportions, else as large as ${Math.round(MODEL_SHARE * 100)} % of the room inside the margin allows; its middle at x, y and z in mm from the left, the top and the front of the block, else in the middle. On the canvas it is a picture of its front, which moves and scales as any other; place_in_crystal sets its depth, fill and density, turn_3d_model turns it. One step. Returns its id, its size in mm and how many triangles or points it has.`,
+    description: `Puts a real model of 3D into the crystal, closed on every side, so that its points show it from all sides: a file that the user sent with the chat, in any format that xTool Studio takes for a crystal (${MODEL_FORMATS.join(", ")}; a PLY without faces is a cloud of points, which comes as it is), or a solid that you build from the user's description, or a picture whose subject becomes a model closed on every side: one of the drawing (picture) or one that the user sent (file, a PNG, a JPEG or a WebP). ${SOLID_WORDS} For a subject that shapes can't build, such as an animal, a figure or a thing, make a picture of it whole, seen from a little above, on a clear background (generate_pictures), and make that picture a model; a depth map (make_depth_map) in the form solid suits a face or a relief seen from the front better. A picture becomes a model here on the computer by TripoSR with method local, the default: free and private, seconds on the graphics card, minutes on the processor, its 485 MB downloaded once; its subject has to be alone, on a clear background or one of one colour. Method online makes it by TRELLIS on fal.ai with the user's own key of fal.ai: better with photos and in detail, about 2 cents a model, which fal.ai bills to the user, and the picture is uploaded to fal.ai, so choose it only where the user asked for it or agreed. The model of a picture of the drawing takes its place and its size unless keep, and the picture goes; undo brings it back. The model shows its front, as turn or side give it; it is as large as width, height or depth says, keeping its proportions, else as large as ${Math.round(MODEL_SHARE * 100)} % of the room inside the margin allows; its middle at x, y and z in mm from the left, the top and the front of the block, else in the middle. On the canvas it is a picture of its front, which moves and scales as any other; place_in_crystal sets its depth, fill and density, turn_3d_model turns it. One step. Returns its id, its size in mm, how many triangles or points it has, and how a picture became the model.`,
     input: {
       file: z
         .string()
         .min(1)
         .optional()
         .describe(
-          "The path of a model that the user sent, as the message of the chat names it",
+          "The path of a model or of a picture that the user sent, as the message of the chat names it",
         ),
       solid: solidInput
         .optional()
         .describe("A solid of shapes, in place of a file"),
+      picture: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "A picture of the drawing, by its id or name, whose subject becomes the model",
+        ),
+      method: z
+        .enum(IMAGE3D_METHODS)
+        .optional()
+        .describe(
+          "How a picture becomes the model: local, here on the computer, unless given; online, by fal.ai with the user's key, only where the user agreed",
+        ),
+      keep: z
+        .boolean()
+        .optional()
+        .describe("Whether a picture of the drawing stays beside its model"),
       name: z.string().trim().min(1).max(120).optional(),
       side: z
         .enum(Object.keys(SIDES) as [Side, ...Side[]])
@@ -805,107 +1058,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
         .optional(),
     },
     readOnly: false,
-    run: async (
-      workspace: Workspace,
-      args: {
-        file?: string;
-        solid?: SolidNode;
-        name?: string;
-        side?: Side;
-        turn?: [number, number, number];
-        width?: number;
-        height?: number;
-        depth?: number;
-        x?: number;
-        y?: number;
-        z?: number;
-        fill?: "shell" | "volume";
-        density?: number;
-      },
-    ) => {
-      crystalDocument(workspace);
-      if ((args.file === undefined) === (args.solid === undefined)) {
-        throw new DocumentError(
-          "Give either the file of a model that the user sent, or a solid.",
-        );
-      }
-      const turn =
-        args.turn ??
-        ((args.side ? [...SIDES[args.side]] : undefined) as
-          | [number, number, number]
-          | undefined);
-      const work = workspace.work ?? inlineWork;
-      let model: ModelOf;
-      let made: ModelMade;
-      let name: string;
-      if (args.file !== undefined) {
-        if (!workspace.attachment) {
-          throw new DocumentError(
-            "This client can place no models: only the chat of Promptline sends them.",
-          );
-        }
-        const own = args.file.split(/[\\/]/).pop() as string;
-        const format = modelFormatOf(own);
-        if (!format) {
-          throw new DocumentError(
-            `${own} is no model that xTool Studio takes: send an ${MODEL_FORMATS.join(", ").toUpperCase()}.`,
-          );
-        }
-        const bytes = workspace.attachment(args.file);
-        if (bytes.length > MOST_MODEL_BYTES) {
-          throw new DocumentError(
-            `${own} has ${Math.round(bytes.length / 1024 / 1024)} MB, more than ${MOST_MODEL_BYTES / 1024 / 1024} MB.`,
-          );
-        }
-        try {
-          made = await work.run("readModel", {
-            bytes,
-            format,
-            ...(turn ? { turn } : {}),
-            longest: MODEL_PIXELS,
-          });
-        } catch (error) {
-          throw new DocumentError(
-            `${own} can't be read: ${(error as Error).message}`,
-          );
-        }
-        model = {
-          src: made.src as string,
-          file: own,
-          ...(turn ? { turn } : {}),
-        };
-        name = args.name ?? own.replace(/\.[^.]+$/, "");
-      } else {
-        const problem = solidProblem(args.solid);
-        if (problem) {
-          throw new DocumentError(`The solid is wrong: ${problem}.`);
-        }
-        model = { solid: args.solid as SolidNode, ...(turn ? { turn } : {}) };
-        made = await work.run("modelPicture", { model, longest: MODEL_PIXELS });
-        name = args.name ?? "Model";
-      }
-      const document = workspace.history.document;
-      const plate = workspace.shownPlate?.() ?? 0;
-      const { id, operations, size } = modelOperations(
-        document,
-        plate,
-        model,
-        made,
-        { ...args, name },
-      );
-      commit(workspace, `Put ${name} into the crystal`, operations);
-      return {
-        id,
-        name,
-        size: { width: size[0], height: size[1], depth: size[2] },
-        ...(made.triangles !== undefined
-          ? made.triangles > 0
-            ? { triangles: made.triangles }
-            : { points: made.vertices }
-          : {}),
-        block: blockEntry(blockOf(document)),
-      };
-    },
+    run: (workspace: Workspace, args: ModelArgs) => putModel(workspace, args),
   },
   {
     name: "turn_3d_model",

@@ -106,6 +106,48 @@ export function depthLookText(
         detail: "",
         busy: false,
       };
+    case "model3d-download":
+      return {
+        title: text("model3d.look.download"),
+        detail: text("depth.look.megabytes", {
+          received: megabytes(look.received, locale),
+          total: megabytes(look.total, locale),
+        }),
+        share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
+        busy: true,
+      };
+    case "model3d":
+      return {
+        title: text(`model3d.look.${look.stage}`),
+        detail:
+          look.stage === "starting" || look.stage === "loading"
+            ? ""
+            : text(look.gpu ? "model3d.look.gpu" : "model3d.look.cpu"),
+        ...(look.stage === "shaping" ? { share: look.share } : {}),
+        busy: true,
+      };
+    case "model3d-online":
+      return {
+        title: text("model3d.look.online"),
+        detail: jobTime(now - look.started),
+        busy: true,
+      };
+    case "model3d-done":
+      return {
+        title: text(
+          look.method === "local"
+            ? "model3d.look.done"
+            : "model3d.look.doneOnline",
+        ),
+        detail: "",
+        busy: false,
+      };
+    case "model3d-failed":
+      return {
+        title: text("model3d.look.failed"),
+        detail: look.why,
+        busy: false,
+      };
     case "done":
       return look.method === "local"
         ? {

@@ -51,6 +51,7 @@ import {
   withSession,
 } from "../shared/chat-log.ts";
 import { ChatFeed } from "../shared/chat-patch.ts";
+import { urlBytes } from "../shared/crystal/model3d.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
@@ -231,6 +232,7 @@ import {
   Tabs,
   unpackTabs,
 } from "./document-tabs.ts";
+import { falModel, falQueue } from "./fal.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import {
@@ -259,15 +261,27 @@ import {
   readKeptGuide,
 } from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
+import {
+  FAL_PIXELS,
+  IMAGE3D_LONGEST,
+  IMAGE3D_QUIET,
+  type Image3dHost,
+  type Image3dMethod,
+  image3dOf,
+  model3dLook,
+  stageOf,
+} from "./image3d.ts";
+import { TriposrModel, triposrSpec } from "./image3d-model.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
+import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
 import { livePause } from "./mcp/live-pause.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
-import type { BedLaser } from "./mcp/tools.ts";
+import type { BedLaser, Workspace } from "./mcp/tools.ts";
 import {
   inProcessThread,
   Nesting,
@@ -327,7 +341,13 @@ import {
   type ProjectCommand,
   type XtoolOpened,
 } from "./project.ts";
-import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
+import {
+  isAppUrl,
+  modelPathOf,
+  resolveAppFile,
+  SCHEME,
+  START_URL,
+} from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import {
   type QuoteHost,
@@ -1180,8 +1200,15 @@ export function startApp(
       (_contents, permission, callback) =>
         callback(permission === "fullscreen"),
     );
+    // TripoSR, whose files the window's worker reads once they are checked; the app's
+    // own files otherwise.
+    let triposr: TriposrModel | undefined;
     protocol.handle(SCHEME, (request) => {
-      const file = resolveAppFile(paths.renderer, request.url);
+      const relative = modelPathOf(request.url);
+      const file =
+        relative === null
+          ? resolveAppFile(paths.renderer, request.url)
+          : (triposr?.served(relative) ?? null);
       return file
         ? net.fetch(pathToFileURL(file).toString())
         : new Response("Not found", { status: 404 });
@@ -1847,6 +1874,108 @@ export function startApp(
       );
       return true;
     });
+    // TripoSR, which makes models of 3D of pictures here on the computer, downloaded at
+    // the first one into the folder of models; the window's worker reads its files from
+    // app://bundle/models/ once they are checked.
+    triposr = modelFolder
+      ? new TriposrModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => triposrSpec(environment),
+        )
+      : undefined;
+    // The window's model of a picture, a GLB, which it says every few seconds that it
+    // makes, while the bar shows each stage.
+    const askImage3d = askPage<{ src: string }, Uint8Array>(
+      ipcMain,
+      pageWindow,
+      "image3d",
+      (answer) =>
+        answer instanceof Uint8Array
+          ? answer
+          : {
+              unavailable:
+                typeof answer === "string" ? answer : "it made no model",
+            },
+      IMAGE3D_QUIET,
+      IMAGE3D_LONGEST,
+    );
+    ipcMain.on("image3d-progress", (_event, _id: unknown, sent: unknown) => {
+      const stage = stageOf(sent);
+      if (stage) {
+        showDepth(model3dLook(stage));
+      }
+    });
+    // TripoSR's files for the window's worker, downloaded where they aren't there, as
+    // the bar shows; why not where they don't come.
+    ipcMain.handle("image3d-model", async () => {
+      if (!triposr) {
+        return { why: "this app keeps no folder of models" };
+      }
+      try {
+        await triposr.files((received, total) =>
+          showDepth({ kind: "model3d-download", received, total }),
+        );
+        return triposr.addresses();
+      } catch (error) {
+        showDepth({ kind: "model3d-failed", why: (error as Error).message });
+        return { why: (error as Error).message };
+      }
+    });
+    // Models of 3D of pictures, here by the window or online by fal.ai with the user's key.
+    const image3dHost: Image3dHost = {
+      window: (src) => askImage3d({ src }),
+      falKey: () => keys.get("fal"),
+      online: (key, picture) =>
+        falModel(
+          {
+            fetch: (url, init) => net.fetch(url, init),
+            wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+            now: Date.now,
+            queue: falQueue(environment),
+          },
+          key,
+          picture,
+        ),
+      // The picture goes no larger than TRELLIS sees it.
+      shrink: (picture) => {
+        const small = shrink(urlBytes(picture), FAL_PIXELS);
+        return small
+          ? `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`
+          : picture;
+      },
+      showDepth,
+    };
+    const image3d = (src: string, method: Image3dMethod) =>
+      image3dOf(image3dHost, src, method);
+    // The model of a picture of a crystal, by the button of the inspector, as one step
+    // of the user: its id, or null, as the bar says why.
+    ipcMain.handle("picture-model3d", async (_event, request: unknown) => {
+      const { id, method } = (request ?? {}) as Record<string, unknown>;
+      if (typeof id !== "string" || !(id in history.document.objects)) {
+        return null;
+      }
+      const workspace: Workspace = {
+        history,
+        client: "Promptline",
+        changed,
+        work,
+        image3d,
+        shownPlate: () => opened.plate,
+      };
+      try {
+        const made = await putModel(
+          workspace,
+          { picture: id, method: method === "online" ? "online" : "local" },
+          { kind: "user" },
+        );
+        return made.id;
+      } catch (error) {
+        // The bar says why, as it does for a model that the window or fal.ai made none of.
+        showDepth({ kind: "model3d-failed", why: (error as Error).message });
+        return null;
+      }
+    });
     // The bytes of that model for the worker; null where it isn't there.
     ipcMain.handle("upscale-model", async () => {
       try {
@@ -1991,6 +2120,7 @@ export function startApp(
       pictureModel: depthHost.pictureModel,
       showDepth,
       upscaleModel,
+      image3d,
       ppi,
       fonts,
       rates: () => settings,

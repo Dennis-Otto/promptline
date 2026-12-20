@@ -207,6 +207,29 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// The worker that makes models of 3D of pictures with TripoSR, with ONNX Runtime Web in
+// its build with JSPI, which runs on the GPU through WebGPU as well as in WebAssembly;
+// it loads the glue and the WebAssembly of that build from beside it.
+await build({
+  entryPoints: ["src/renderer/image3d/index.ts"],
+  outfile: "dist/renderer/image3d-worker.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  define: { "import.meta.url": "self.location.href" },
+  minify: true,
+  logLevel: "warning",
+});
+for (const file of [
+  "ort-wasm-simd-threaded.jspi.wasm",
+  "ort-wasm-simd-threaded.jspi.mjs",
+]) {
+  copyFileSync(
+    `node_modules/onnxruntime-web/dist/${file}`,
+    `dist/renderer/${file}`,
+  );
+}
 // The WebAssembly of ONNX Runtime Web, on one thread with SIMD, which the workers load.
 copyFileSync(
   "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",

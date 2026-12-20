@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import fc from "fast-check";
-import { isAppUrl, resolveAppFile, START_URL } from "../src/main/protocol.ts";
+import {
+  isAppUrl,
+  modelPathOf,
+  resolveAppFile,
+  START_URL,
+} from "../src/main/protocol.ts";
 
 const root = path.resolve("dist", "renderer");
 
@@ -63,5 +68,23 @@ describe("isAppUrl", () => {
     assert.equal(isAppUrl("https://example.com/"), false);
     assert.equal(isAppUrl("app://elsewhere/"), false);
     assert.equal(isAppUrl("::"), false);
+  });
+});
+
+describe("modelPathOf", () => {
+  it("is the path of a file of a model that the app serves, and nothing else", () => {
+    assert.equal(
+      modelPathOf("app://bundle/models/triposr-6f63d203/decoder.onnx"),
+      "triposr-6f63d203/decoder.onnx",
+    );
+    assert.equal(modelPathOf("app://bundle/models/a%20b/c.onnx"), "a b/c.onnx");
+    for (const address of [
+      "app://bundle/index.html",
+      "app://other/models/x.onnx",
+      "https://bundle/models/x.onnx",
+      "not an address",
+    ]) {
+      assert.equal(modelPathOf(address), null);
+    }
   });
 });

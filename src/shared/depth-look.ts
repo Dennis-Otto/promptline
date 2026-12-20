@@ -67,6 +67,28 @@ export type DepthLook =
       readonly name: string;
       readonly method: "model" | "local";
     }
+  /** TripoSR, which makes models of 3D of pictures, downloads: how many bytes came of how many. */
+  | {
+      readonly kind: "model3d-download";
+      readonly received: number;
+      readonly total: number;
+    }
+  /**
+   * The window's worker makes a model of 3D of a picture: it starts, TripoSR sees the
+   * picture, or the surface is sampled, a share of it done; on the GPU or not.
+   */
+  | {
+      readonly kind: "model3d";
+      readonly stage: "starting" | "loading" | "seeing" | "shaping";
+      readonly share: number;
+      readonly gpu: boolean;
+    }
+  /** fal.ai makes the model of a picture, since when, in ms since 1970. */
+  | { readonly kind: "model3d-online"; readonly started: number }
+  /** The model of the picture is there, made here or online. */
+  | { readonly kind: "model3d-done"; readonly method: "local" | "online" }
+  /** No model of the picture came, and why, in the words that the agent reads. */
+  | { readonly kind: "model3d-failed"; readonly why: string }
   /** No depth map came, and why; `why` in the words of the picture model where it said. */
   | {
       readonly kind: "failed";

@@ -1,10 +1,10 @@
 /**
- * The providers of pictures whose keys the settings take, as the main process keeps
+ * The providers of pictures and of models of 3D whose keys the settings take, as the main process keeps
  * them in the keychain of the system and the page shows whether one is saved.
  */
 
 /** The providers whose keys the settings take. */
-export const KEY_PROVIDERS = ["openai"] as const;
+export const KEY_PROVIDERS = ["openai", "fal"] as const;
 export type KeyProvider = (typeof KEY_PROVIDERS)[number];
 
 /**
