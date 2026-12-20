@@ -13,6 +13,7 @@ import type {
   Layer,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import type {
   NoView,
@@ -788,6 +789,45 @@ describe("a file for the user to download", () => {
     ]);
     await call("export_file", { format: "png" });
     assert.deepEqual(drawn.at(-1), { dpi: 300, look: false, view: undefined });
+  });
+
+  it("exports the plate that the window shows, alone, of a drawing of several plates", async () => {
+    const drawn: Document[] = [];
+    const offered: string[] = [];
+    const { call, space } = workspace({
+      shownPlate: () => 1,
+      offerFile: async (bytes, name) => {
+        offered.push(new TextDecoder().decode(bytes));
+        return `/chat/${name}`;
+      },
+      picture: async (document) => {
+        drawn.push(document);
+        return new Uint8Array([137, 80, 78, 71]);
+      },
+    });
+    const two = applyAll(space.history.document, [
+      { type: "set-plates", plates: 2 },
+    ]).document;
+    // c goes onto the second plate, at the same place on it.
+    space.history.commit({
+      label: "Plates",
+      author: { kind: "user" },
+      operations: [
+        { type: "set-plates", plates: 2 },
+        ...movedBy(two, ["c"], plateLeft(two, 1), plateTop(two, 1)),
+      ],
+    });
+    await call("export_file", { format: "svg" });
+    assert.match(offered[0] as string, /<rect id="c"/);
+    assert.doesNotMatch(offered[0] as string, /id="a"/);
+    await call("export_file", { format: "png" });
+    // The picture of the second plate alone, c on its artboard where it lies on it.
+    const [plate] = drawn as [Document];
+    assert.deepEqual(Object.keys(plate.objects), ["c"]);
+    assert.deepEqual(plate.objects.c?.transform, [1, 0, 0, 1, 50, 10]);
+    // Objects named go as they are, wherever they lie.
+    await call("export_file", { format: "svg", ids: ["a"] });
+    assert.match(offered[2] as string, /<rect id="a"/);
   });
 
   it("says what it leaves out, and refuses what it can't export", async () => {

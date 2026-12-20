@@ -234,10 +234,20 @@ export function dimensionsOf(document: Document, ids: readonly Id[]): Id[] {
       )
       .flatMap((layer) => layer.objects),
   );
+  // No dimension lines at all, as in most drawings: nothing to look through, which
+  // the inspector asks after every step.
+  if (onLayer.size === 0) {
+    return [];
+  }
   const members = new Map<Id, DrawObject[]>();
   for (const object of Object.values(document.objects)) {
     if (object.group) {
-      members.set(object.group, [...(members.get(object.group) ?? []), object]);
+      const inside = members.get(object.group);
+      if (inside) {
+        inside.push(object);
+      } else {
+        members.set(object.group, [object]);
+      }
     }
   }
   const wanted = new Set(ids);
