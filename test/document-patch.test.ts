@@ -16,6 +16,7 @@ import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
+  type Layer,
 } from "../src/shared/document/model.ts";
 import {
   apply,
@@ -23,11 +24,14 @@ import {
   type Operation,
 } from "../src/shared/document/operations.ts";
 import {
+  changedFields,
   type DocumentMessage,
   documentPatch,
+  idRuns,
   KEPT_TABS,
   KeptDocuments,
   patched,
+  runIds,
   SAME_LEAST,
 } from "../src/shared/document/patch.ts";
 import {
@@ -102,7 +106,8 @@ describe("documentPatch and patched", () => {
     );
     assert.deepEqual(patch.removed, ["c"]);
     assert.equal(patch.order, undefined);
-    assert.deepEqual(Object.keys(patch.fields), ["layers"]);
+    assert.deepEqual(patch.fields, {});
+    assert.deepEqual(changedFields(patch), ["layers"]);
     const made = patched(before, patch);
     assert.deepEqual(made, changed);
     assert.deepEqual(Object.keys(made.objects), Object.keys(changed.objects));
@@ -363,6 +368,269 @@ describe("documentPatch of steps that each run several operations", () => {
         },
       ),
       { numRuns: 400 },
+    );
+  });
+});
+
+/** A layer of its own, empty. */
+function layerNamed(id: string): Layer {
+  return {
+    id,
+    name: id,
+    visible: true,
+    locked: false,
+    process: "none",
+    objects: [],
+  };
+}
+
+describe("the layers of a patch", () => {
+  it("sends a step of one object on a layer of thousands as the runs of that layer, the others by their place", () => {
+    const ids = Array.from({ length: 5000 }, (_, at) => `part-${at}`);
+    const empty = createDocument();
+    const before = {
+      ...empty,
+      layers: [
+        layerNamed("under"),
+        { ...(empty.layers[0] as Layer), objects: ids },
+        layerNamed("top"),
+      ],
+      objects: Object.fromEntries(ids.map((id) => [id, rect(id)])),
+    } as Document;
+    const added = after(before, {
+      type: "add-object",
+      object: rect("new"),
+      layer: "layer-1",
+      index: 2500,
+    });
+    const patch = documentPatch(before, added);
+    assert.deepEqual(patch.fields, {});
+    assert.deepEqual(changedFields(patch), ["layers"]);
+    assert.deepEqual(patch.layers, [
+      0,
+      {
+        from: 1,
+        layer: {
+          ...(added.layers[1] as Layer),
+          objects: [[0, 2500], "new", [2500, 2500]],
+        },
+      },
+      2,
+    ]);
+    // A few hundred bytes, where the layers whole were all 5,000 ids.
+    assert.ok(JSON.stringify(patch).length < 1000);
+    const made = patched(before, structuredClone(patch));
+    assert.deepEqual(made, added);
+    assert.equal(JSON.stringify(made), JSON.stringify(added));
+    // The layers that the step left alone are the very layers that the window has.
+    assert.equal(made.layers[0], before.layers[0]);
+    assert.equal(made.layers[2], before.layers[2]);
+    // One taken away, and the layers moved.
+    const removed = after(added, { type: "remove-object", id: "part-7" });
+    assert.deepEqual(
+      (documentPatch(added, removed).layers?.[1] as { layer: Layer }).layer
+        .objects,
+      [
+        [0, 7],
+        [8, 4993],
+      ],
+    );
+    const moved = after(removed, { type: "move-layer", id: "top", index: 0 });
+    const movedPatch = documentPatch(removed, moved);
+    assert.deepEqual(movedPatch.layers, [2, 0, 1]);
+    assert.equal(patched(removed, movedPatch).layers[1], removed.layers[0]);
+  });
+
+  it("sends a layer whole that is new, or whose runs are no fewer than its ids, and all whole as a field where none was there before", () => {
+    const before = withObjects("a", "b");
+    // A list of the layer anew in another order: no run is longer than one.
+    const turned = {
+      ...before,
+      layers: [
+        { ...(before.layers[0] as Layer), objects: ["b", "a"] },
+        layerNamed("new"),
+      ],
+    } as Document;
+    const patch = documentPatch(before, turned);
+    assert.deepEqual(patch.layers, [
+      { layer: turned.layers[0] },
+      { layer: turned.layers[1] },
+    ]);
+    assert.deepEqual(patched(before, patch), turned);
+    // Every layer new: the field, as a patch always sent it.
+    const others = { ...before, layers: [layerNamed("x")] } as Document;
+    const otherPatch = documentPatch(before, others);
+    assert.equal(otherPatch.layers, undefined);
+    assert.deepEqual(otherPatch.fields, { layers: others.layers });
+    assert.deepEqual(changedFields(otherPatch), ["layers"]);
+    assert.deepEqual(patched(before, otherPatch), others);
+    // A document without its list of layers before, or after.
+    const without = { ...before, layers: undefined } as unknown as Document;
+    assert.deepEqual(documentPatch(without, before).fields, {
+      layers: before.layers,
+    });
+    assert.equal(documentPatch(before, without).layers, undefined);
+  });
+
+  it("gives the ids of any list by its runs on the list before", () => {
+    const ids = fc.uniqueArray(fc.constantFrom(..."abcdefghijklmnop"), {
+      maxLength: 16,
+    });
+    fc.assert(
+      fc.property(ids, ids, (before, later) => {
+        const runs = idRuns(before, later);
+        assert.deepEqual(runIds(runs, before), later);
+        // No two runs that follow each other in the list before.
+        for (let at = 1; at < runs.length; at += 1) {
+          const [one, two] = [runs[at - 1], runs[at]];
+          if (typeof one === "object" && typeof two === "object") {
+            assert.notEqual(one[0] + one[1], two[0]);
+          }
+        }
+      }),
+      { numRuns: 1000 },
+    );
+    assert.deepEqual(idRuns(["a", "b", "c"], ["a", "b", "c"]), [[0, 3]]);
+    assert.deepEqual(idRuns([], []), []);
+    assert.deepEqual(idRuns(["a", "b", "c", "d"], ["a", "d", "b", "c"]), [
+      [0, 1],
+      [3, 1],
+      [1, 2],
+    ]);
+  });
+
+  it("makes the document after any run of steps on objects and layers, as the layers whole made it", () => {
+    const layers = ["layer-1", "two", "three"] as const;
+    const ids = ["a", "b", "c", "d", "e", "f"] as const;
+    const step = fc.record({
+      kind: fc.constantFrom(
+        "add",
+        "remove",
+        "move",
+        "to-layer",
+        "add-layer",
+        "remove-layer",
+        "update-layer",
+        "move-layer",
+      ),
+      id: fc.constantFrom(...ids),
+      layer: fc.constantFrom(...layers),
+      index: fc.nat({ max: 8 }),
+      ends: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 20 }), (steps) => {
+        const before = after(
+          withObjects("a", "b", "c"),
+          { type: "add-layer", layer: layerNamed("two"), index: 1 },
+          {
+            type: "add-object",
+            object: rect("d"),
+            layer: "two",
+            index: 0,
+          },
+        );
+        let document = before;
+        let run: Operation[] = [];
+        const flush = () => {
+          document = applyAll(document, run).document;
+          run = [];
+        };
+        for (const each of steps) {
+          // Each operation on the document so far, where it applies.
+          const now =
+            run.length > 0 ? applyAll(document, run).document : document;
+          const layer = now.layers.find((one) => one.id === each.layer);
+          const holder = now.layers.find((one) =>
+            one.objects.includes(each.id),
+          );
+          let operation: Operation | null = null;
+          if (each.kind === "add" && !holder && layer) {
+            operation = {
+              type: "add-object",
+              object: rect(each.id, each.index),
+              layer: layer.id,
+              index: Math.min(each.index, layer.objects.length),
+            };
+          } else if (each.kind === "remove" && holder) {
+            operation = { type: "remove-object", id: each.id };
+          } else if (each.kind === "move" && holder) {
+            operation = {
+              type: "move-object",
+              id: each.id,
+              layer: holder.id,
+              index: Math.min(each.index, holder.objects.length - 1),
+            };
+          } else if (each.kind === "to-layer" && holder && layer) {
+            operation = {
+              type: "move-object",
+              id: each.id,
+              layer: layer.id,
+              index: Math.min(
+                each.index,
+                layer.objects.length - (layer === holder ? 1 : 0),
+              ),
+            };
+          } else if (each.kind === "add-layer" && !layer) {
+            operation = {
+              type: "add-layer",
+              layer: layerNamed(each.layer),
+              index: Math.min(each.index, now.layers.length),
+            };
+          } else if (
+            each.kind === "remove-layer" &&
+            layer?.objects.length === 0 &&
+            now.layers.length > 1
+          ) {
+            operation = { type: "remove-layer", id: layer.id };
+          } else if (each.kind === "update-layer" && layer) {
+            operation = {
+              type: "update-layer",
+              id: layer.id,
+              patch: { visible: !layer.visible },
+            };
+          } else if (each.kind === "move-layer" && layer) {
+            operation = {
+              type: "move-layer",
+              id: layer.id,
+              index: Math.min(each.index, now.layers.length - 1),
+            };
+          }
+          if (operation) {
+            run.push(operation);
+          }
+          if (each.ends) {
+            flush();
+          }
+        }
+        flush();
+        const patch = documentPatch(before, document);
+        // As the window gets it, a copy of what the main process sent.
+        const made = patched(before, structuredClone(patch));
+        assert.deepEqual(made, document);
+        assert.equal(JSON.stringify(made), JSON.stringify(document));
+        // The patch as it was, with the layers whole, makes the same document.
+        const { layers: _, ...rest } = patch;
+        const whole = patched(before, {
+          ...rest,
+          fields: Object.fromEntries(
+            changedFields(patch).map((key) => [
+              key,
+              (document as unknown as Record<string, unknown>)[key],
+            ]),
+          ),
+        });
+        assert.deepEqual(made, whole);
+        // A layer that the steps left alone is the very layer before.
+        for (const each of made.layers) {
+          const was = before.layers.find((one) => one.id === each.id);
+          const now = document.layers.find((one) => one.id === each.id);
+          if (now === was) {
+            assert.equal(each, was);
+          }
+        }
+      }),
+      { numRuns: 500 },
     );
   });
 });
