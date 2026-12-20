@@ -983,6 +983,37 @@ describe("what the user writes while Claude Code works", () => {
     assert.equal(steering.waiting, 1);
   });
 
+  it("gives a note of Promptline as it is, not as words of the user", async () => {
+    const steering = new Steering();
+    let rows = 0;
+    const made = liveProcess((row) => {
+      rows += 1;
+      return rows === 1
+        ? [INIT, replayOf(row), TOOL]
+        : [TOOL_DONE, replayOf(row), say("Kept."), RESULT];
+    });
+    const chat = new ClaudeChat(() => made.child);
+    for await (const event of chat.turn(
+      "Draw a box",
+      TURN,
+      undefined,
+      undefined,
+      steering,
+    )) {
+      if (event.type === "tool") {
+        steering.add({
+          id: "n1",
+          prompt: "(A note of Promptline)",
+          note: true,
+        });
+      }
+    }
+    assert.deepEqual(made.written.map(said), [
+      "Draw a box",
+      "(A note of Promptline)",
+    ]);
+  });
+
   it("gives it with its files as parts of it, as a message of a turn may come with them", async () => {
     const picture: MessageBlock = {
       type: "image",

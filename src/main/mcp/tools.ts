@@ -661,6 +661,11 @@ import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXtool, XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
+import {
+  MAX_PROGRESS_ITEM,
+  MAX_PROGRESS_ITEMS,
+  type Progress,
+} from "../../shared/limit-stop.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
 import {
@@ -734,6 +739,7 @@ import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
@@ -796,7 +802,10 @@ import {
   MAX_JOINT_NAME,
   MAX_JOINTS,
   MAX_LEFT_REASON,
+  MIN_TILT_AXIS,
   type Placement,
+  tiltedPoint,
+  unitAxis,
   worldBox,
   worldPoint,
 } from "../../shared/document/assembly.ts";
@@ -841,6 +850,29 @@ import {
 } from "../../shared/solid/part-letters.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import {
+  formatKind,
+  MAX_FRAMES as MAX_PRODUCT_FRAMES,
+  MAX_SECONDS as MAX_PRODUCT_SECONDS,
+  MIN_FRAMES as MIN_PRODUCT_FRAMES,
+  MIN_PRODUCT_PIXELS,
+  MIN_SECONDS as MIN_PRODUCT_SECONDS,
+  MOST_PIXELS,
+  PRODUCT_BACKGROUNDS,
+  PRODUCT_FORMATS,
+  PRODUCT_MOTIONS,
+  PRODUCT_SHAPES,
+  productAsk,
+  productDocument,
+  productFileName,
+  productLook,
+  productPlan,
+  productSize,
+  SHOWN_PIXELS,
+  TURN_FRAMES,
+  TURN_SECONDS,
+  VIDEO_FPS,
+} from "../../shared/solid/product.ts";
+import {
   type StillPlan,
   stillOrder,
   stillPlan,
@@ -852,6 +884,7 @@ import {
   MIN_SECONDS,
   MOVE_SECONDS,
   ORBIT_SECONDS,
+  type Pose,
   STEP_SECONDS,
 } from "../../shared/solid/views.ts";
 import {
@@ -859,6 +892,7 @@ import {
   cutterOf,
   type MarksAligned,
 } from "../align-to-marks.ts";
+import type { AtommHost } from "../atomm-project.ts";
 import { type BlankSearcher, traceBlanks } from "../blank-trace.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
@@ -875,6 +909,7 @@ import {
 } from "../o1/series.ts";
 import { LATE } from "../page.ts";
 import { isX1Photo } from "../photo-cut.ts";
+import type { AskProduct } from "../product.ts";
 import type { MarksPlacedNote } from "../project.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
@@ -1021,6 +1056,11 @@ export interface Workspace {
    * client shows none.
    */
   readonly offerModel?: ((title: string) => void) | undefined;
+  /**
+   * Puts where the user's task stands into the chat, which keeps it for the agent that
+   * goes on after a limit of the plan. Without it, the client keeps none.
+   */
+  readonly noteProgress?: ((progress: Progress) => void) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /**
@@ -1117,6 +1157,12 @@ export interface Workspace {
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /**
+   * Atomm, xTool's community of projects, which read_atomm and import_atomm read for a
+   * link that the user gives, with the user's own sign-in there in a window of the app;
+   * without it, the client reads none.
+   */
+  readonly atomm?: AtommHost | undefined;
+  /**
    * Whether the user wrote these words in a message of the chat, for an ask out of the
    * ordinary that an agent gives in the user's words; without it, the client takes none.
    */
@@ -1141,6 +1187,12 @@ export interface Workspace {
    * none.
    */
   readonly stills?: AskStills | undefined;
+  /**
+   * Draws a product picture or an animation of the model in the window, in the colour
+   * of its material and the light of a studio, as render_product asks for it; without
+   * it, the client draws none.
+   */
+  readonly product?: AskProduct | undefined;
   /**
    * A picture made small for the agent to see, a JPEG at most AGENT_PIXELS on its
    * longer side; null for one that can't be read. Without it, the tools show none.
@@ -3226,6 +3278,52 @@ function refusedFor(reasons: readonly string[], lead: string): DocumentError {
 }
 
 /**
+ * The model for 3D pictures by the checks of render_3d and render_product, each reason
+ * at once: the window that draws them (`drawn`), the parts of the model, no layer that
+ * the agent hid, the model whole and moving as the piece does (`what` says whose wait
+ * that is), and `bare` only by the user's words; null without parts.
+ */
+function modelForPictures(
+  workspace: Workspace,
+  drawn: boolean,
+  bare: string | undefined,
+  what: string,
+  document: Document = workspace.history.document,
+  ordered: (order: readonly string[]) => readonly string[] = () => [],
+): {
+  readonly reasons: string[];
+  readonly model: SolidModel | null;
+  readonly order: readonly string[];
+} {
+  const reasons: string[] = [];
+  if (!drawn) {
+    reasons.push(
+      "This client draws no 3D pictures: the window of Promptline does.",
+    );
+  }
+  const model = solidModel(document, libraryOf(workspace));
+  if (model.parts.length === 0) {
+    reasons.push(
+      "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
+    );
+    return { reasons, model: null, order: [] };
+  }
+  const order = stillOrder(
+    model,
+    Object.keys(workspace.history.document.assembly?.parts ?? {}),
+  );
+  reasons.push(...ordered(order));
+  checked(reasons, () => noLayersHiddenForViews(workspace));
+  checked(reasons, () => noModelGaps(workspace, what));
+  if (bare !== undefined && !workspace.said?.(bare)) {
+    reasons.push(
+      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
+    );
+  }
+  return { reasons, model, order };
+}
+
+/**
  * Plans 3D pictures of the model by the checks of render_3d, which a guide asks for the
  * views of its steps as well: the window that draws them, the parts of the model, each
  * focus within the parts shown, no layer that the agent hid, the model whole and moving
@@ -3239,40 +3337,32 @@ function plannedStills(
   bare: string | undefined,
   what: string,
 ): { readonly reasons: string[]; readonly planned: PlannedStills | null } {
-  const reasons: string[] = [];
   const { stills, keep } = workspace;
-  if (!(stills && keep)) {
-    reasons.push(
-      "This client draws no 3D pictures: the window of Promptline does.",
-    );
-  }
   const document = workspace.history.document;
-  const model = solidModel(document, libraryOf(workspace));
-  if (model.parts.length === 0) {
-    reasons.push(
-      "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
-    );
-    return { reasons, planned: null };
-  }
-  const order = stillOrder(model, Object.keys(document.assembly?.parts ?? {}));
-  const beyond = pictures.flatMap(({ label, still }) =>
-    (still.focus ?? [])
-      .filter(
-        (place) => place > Math.min(still.parts ?? order.length, order.length),
-      )
-      .map((place) => `${label} names part ${place}`),
+  const { reasons, model, order } = modelForPictures(
+    workspace,
+    Boolean(stills && keep),
+    bare,
+    what,
+    document,
+    (order) => {
+      const beyond = pictures.flatMap(({ label, still }) =>
+        (still.focus ?? [])
+          .filter(
+            (place) =>
+              place > Math.min(still.parts ?? order.length, order.length),
+          )
+          .map((place) => `${label} names part ${place}`),
+      );
+      return beyond.length > 0
+        ? [
+            `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
+          ]
+        : [];
+    },
   );
-  if (beyond.length > 0) {
-    reasons.push(
-      `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
-    );
-  }
-  checked(reasons, () => noLayersHiddenForViews(workspace));
-  checked(reasons, () => noModelGaps(workspace, what));
-  if (bare !== undefined && !workspace.said?.(bare)) {
-    reasons.push(
-      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
-    );
+  if (!model) {
+    return { reasons, planned: null };
   }
   let plans: StillPlan[] = [];
   checked(reasons, () => {
@@ -3409,6 +3499,230 @@ function crowdedSteps(
         `Step ${crowded.join(", ")} has more than ${GUIDE_LIMITS.pictures} pictures with the picture of its view, which comes first: give it ${GUIDE_LIMITS.pictures - 1} pictures at most beside its view.`,
       ]
     : [];
+}
+
+/** The input of render_product, which the command of the 3D view takes as well. */
+const PRODUCT_INPUT = {
+  title: z
+    .string()
+    .min(1)
+    .max(MAX_VIEW_TITLE)
+    .describe(
+      "What the picture shows, in the user's language, such as the name of the piece; the file takes it as its name",
+    ),
+  motion: z
+    .enum(PRODUCT_MOTIONS)
+    .optional()
+    .describe(
+      "still: a picture, unless given; turntable: the camera goes once round the piece, as it turns on a turntable; assembly: the parts come in one after another, in the order of place_parts, each the way that it goes in, until the piece stands whole",
+    ),
+  format: z
+    .enum(PRODUCT_FORMATS)
+    .optional()
+    .describe(
+      `jpeg or png for a picture, gif, webm or mp4 for an animation (a video at ${VIDEO_FPS} frames a second, mp4 for Instagram); a JPEG unless given, a PNG on a clear background, a GIF for an animation`,
+    ),
+  background: z
+    .enum(PRODUCT_BACKGROUNDS)
+    .optional()
+    .describe(
+      "white (unless given), grey: light grey with a soft gradient, or transparent: clear, for a PNG alone, with the soft shadow kept",
+    ),
+  shape: z
+    .enum(PRODUCT_SHAPES)
+    .optional()
+    .describe(
+      "square (1:1, unless given), portrait (4:5, the tallest post of Instagram), landscape (3:2) or story (9:16, for a story or a reel)",
+    ),
+  pixels: z
+    .number()
+    .int()
+    .min(MIN_PRODUCT_PIXELS)
+    .max(MOST_PIXELS.picture)
+    .optional()
+    .describe(
+      `The pixels of the longer side: a picture ${SHOWN_PIXELS.picture} unless given, ${MOST_PIXELS.picture} at most; a GIF ${SHOWN_PIXELS.gif}, ${MOST_PIXELS.gif} at most; a video ${SHOWN_PIXELS.video}, ${MOST_PIXELS.video} at most`,
+    ),
+  look: z
+    .enum(LOOKS)
+    .optional()
+    .describe(
+      "From where the camera looks, as show_3d; unless given, or turn and tilt, from the front right and a little above, as a product is photographed",
+    ),
+  turn: z
+    .number()
+    .min(-180)
+    .max(180)
+    .optional()
+    .describe(
+      "Degrees round the piece from the front, positive to the right, such as 35 for the front right; for a view of your own instead of look",
+    ),
+  tilt: z
+    .number()
+    .min(-30)
+    .max(90)
+    .optional()
+    .describe(
+      "Degrees from above the floor, 0 level with it, 90 straight from above; 22 unless given",
+    ),
+  parts: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_ASSEMBLY_PARTS)
+    .optional()
+    .describe(
+      "How many parts show, in the order of place_parts; all unless given",
+    ),
+  pose: z
+    .array(jointAt)
+    .max(MAX_JOINTS)
+    .optional()
+    .describe("Where joints stand, such as a lid open; 0 for the others"),
+  apart: z
+    .boolean()
+    .optional()
+    .describe("Whether the parts show apart, as an exploded view"),
+  frames: z
+    .number()
+    .int()
+    .min(MIN_PRODUCT_FRAMES)
+    .max(MAX_PRODUCT_FRAMES)
+    .optional()
+    .describe(
+      `The frames of a GIF: ${TURN_FRAMES} for a turn unless given, about 12 a second for an assembly; more is smoother and larger`,
+    ),
+  seconds: z
+    .number()
+    .min(MIN_PRODUCT_SECONDS)
+    .max(MAX_PRODUCT_SECONDS)
+    .optional()
+    .describe(
+      `How long an animation takes: ${TURN_SECONDS} for a turn unless given, an assembly about 0.6 for each part and a moment at its end`,
+    ),
+  bare: bareWords,
+};
+
+/** What render_product takes. */
+type ProductArgs = z.infer<z.ZodObject<typeof PRODUCT_INPUT>>;
+
+/**
+ * A product picture or an animation of the model, by the checks of render_3d: drawn
+ * in the window, offered in the chat on a card to download and kept as a file of the
+ * chat, with a small JPEG of it for the agent to look at.
+ */
+async function madeProduct(
+  workspace: Workspace,
+  args: ProductArgs,
+): Promise<ToolImage> {
+  const { product, offerFile } = workspace;
+  const document = workspace.history.document;
+  const { reasons, model, order } = modelForPictures(
+    workspace,
+    Boolean(product && offerFile),
+    args.bare,
+    "A product picture",
+    productDocument(document),
+  );
+  let pose: Pose = {};
+  checked(reasons, () => {
+    pose = viewPoses(document, {
+      ...NO_VIEW,
+      pose: Object.fromEntries(
+        (args.pose ?? []).map((each) => [each.joint, each.at]),
+      ),
+    }).pose;
+  });
+  const { ask, reasons: refused } = productAsk(args, pose);
+  reasons.push(...refused);
+  if (
+    ask?.motion === "assembly" &&
+    model &&
+    Math.min(ask.parts ?? order.length, order.length) < 2
+  ) {
+    reasons.push(
+      "An assembly takes 2 parts at least, and the model shows 1: place the parts with place_parts, or take a picture or a turntable.",
+    );
+  }
+  if (reasons.length > 0 || !model || !ask || !product || !offerFile) {
+    throw refusedFor(reasons, "The product picture waits");
+  }
+  const plan = productPlan(model, order, ask);
+  const { width, height } = productSize(ask.shape, ask.format, ask.pixels);
+  const started = Date.now();
+  const made = await product({
+    model: args.bare === undefined ? model : bareModel(model),
+    plan,
+    look: productLook(document),
+    background: ask.background,
+    format: ask.format,
+    width,
+    height,
+  });
+  if ("unavailable" in made) {
+    throw new DocumentError(
+      `The product picture wasn't drawn: ${made.unavailable}.`,
+    );
+  }
+  const took = Date.now() - started;
+  const name = productFileName(args.title, ask.format);
+  const file = await offerFile(made.bytes, name);
+  const moving = formatKind(ask.format) !== "picture";
+  return {
+    image: made.preview,
+    type: "image/jpeg",
+    files: [file],
+    text: JSON.stringify({
+      title: args.title,
+      file,
+      name,
+      format: ask.format,
+      width,
+      height,
+      background: ask.background,
+      ...(moving
+        ? {
+            frames: made.frames,
+            seconds: Math.round((made.frames * plan.delay) / 100) / 10,
+          }
+        : {}),
+      bytes: made.bytes.length,
+      ms: took,
+      note: `The chat shows the ${moving ? "animation" : "picture"} on a card with Download, which saves it where the user chooses: tell the user that it is there. The picture here is a small ${moving ? "frame of it" : "copy of it"} for you to look at; the file is a file of the chat as well.`,
+    }),
+  };
+}
+
+/**
+ * A product picture that the command of the 3D view asks for, with its options, which
+ * render_product checks as it checks the agent's: its file and its name for the window,
+ * or why not.
+ */
+export async function productFromWindow(
+  workspace: Workspace,
+  asked: unknown,
+): Promise<
+  { readonly file: string; readonly name: string } | { readonly error: string }
+> {
+  const parsed = z.object(PRODUCT_INPUT).safeParse(asked);
+  if (!parsed.success) {
+    return {
+      error: "The window asked for a product picture that it can't make.",
+    };
+  }
+  try {
+    const made = await madeProduct(workspace, parsed.data);
+    const { file, name } = JSON.parse(made.text) as {
+      file: string;
+      name: string;
+    };
+    return { file, name };
+  } catch (error) {
+    if (error instanceof DocumentError) {
+      return { error: error.message };
+    }
+    throw error;
+  }
 }
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
@@ -9481,7 +9795,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, the parts left out with why, and marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, the parts left out with why, and marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.`,
     input: {
       parts: z
         .array(
@@ -9502,6 +9816,31 @@ export const TOOLS: readonly Tool[] = [
               .optional()
               .describe(
                 "How far it turns about the way that it faces, in degrees, anticlockwise as one looks at its laser side; 0 unless given",
+              ),
+            tilt: z
+              .object({
+                axis: z
+                  .tuple([z.number(), z.number(), z.number()])
+                  .describe(
+                    "The direction of the line that it turns about, x, y and z, as from `from` to `to` of a hinge; not all 0",
+                  ),
+                degrees: z
+                  .number()
+                  .min(-360)
+                  .max(360)
+                  .describe(
+                    "How far it turns, anticlockwise as one looks from the tip of the axis back along it",
+                  ),
+                through: z
+                  .tuple([z.number(), z.number(), z.number()])
+                  .optional()
+                  .describe(
+                    "A point of the line in mm, such as one of the edge that it leans on; at is then where the corner lies before the tilt. Unless given, the line goes through the corner at, which stays",
+                  ),
+              })
+              .optional()
+              .describe(
+                "How it turns besides about a line, to lie at an angle; none for a part that faces one of the six ways",
               ),
             back: z
               .object({
@@ -9625,12 +9964,32 @@ export const TOOLS: readonly Tool[] = [
         delete kept[part.id];
         left[part.id] = part.why;
       }
+      const flat = parts.filter(
+        (part) =>
+          part.tilt !== undefined &&
+          Math.hypot(...part.tilt.axis) < MIN_TILT_AXIS,
+      );
+      if (flat.length > 0) {
+        throw new DocumentError(
+          `The tilt of ${flat.map((part) => part.id).join(", ")} has no axis: give the direction of the line that the part turns about, not all 0.`,
+        );
+      }
       for (const part of parts) {
         delete left[part.id];
+        const tilt = part.tilt?.degrees
+          ? {
+              axis: unitAxis(part.tilt.axis),
+              degrees: part.tilt.degrees,
+            }
+          : null;
         kept[part.id] = {
-          at: part.at,
+          at:
+            tilt && part.tilt?.through
+              ? tiltedPoint(part.at, part.tilt.through, tilt)
+              : part.at,
           facing: part.facing,
           turn: part.turn ?? 0,
+          ...(tilt ? { tilt } : {}),
           ...(part.back
             ? {
                 back: {
@@ -9710,6 +10069,14 @@ export const TOOLS: readonly Tool[] = [
             id,
             name: (known.get(id) as SolidPart).name,
             box: worldBox(placement, (known.get(id) as SolidPart).box, built),
+            ...(placement.tilt
+              ? {
+                  at: placement.at,
+                  normal: frameOf(placement).normal.map(
+                    (value) => Math.round(value * 1000) / 1000 + 0,
+                  ),
+                }
+              : {}),
           }),
         ),
         left: Object.entries(after.assembly?.left ?? {}).map(([id, why]) => ({
@@ -9990,7 +10357,7 @@ export const TOOLS: readonly Tool[] = [
     name: "assemble_parts",
     title: "Assemble the parts in 3D",
     description:
-      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, the model as offer_3d_view returns it, and marks: what the assembled piece covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.",
+      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, a finger into a gap of an edge, two open slots crossed into each other at any angle, as the treads round a wheel, tilted where they stand between the axes, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, also of plates drawn in another app, with the ribs of a press fit or a little off square. A part goes on where most of its slots and tabs meet at once, copies of a part alike, and comes off again with the parts on it where its slots stay empty. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, the model as offer_3d_view returns it, and marks: what the assembled piece covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.",
     input: {
       on: z
         .array(
@@ -10450,6 +10817,14 @@ export const TOOLS: readonly Tool[] = [
         }),
       };
     },
+  }),
+  tool({
+    name: "render_product",
+    title: "Render product pictures and animations",
+    description: `Renders product pictures and animations of the model in Promptline itself, without SolidCraft, for the user's shop and Instagram before the first cut, as a maker photographs what they sell: the piece in the colour and the fine grain of its material as Promptline knows it (birch plywood where it knows none), its engravings and scores burnt in, its prints in their colours, its cut edges dark, in the soft light of a studio with a soft shadow and a gentle contact shadow where it stands; on white, on light grey with a soft gradient, or clear (a PNG); no arrows, no edges drawn, no colours of a guide. Use it when the user asks for product photos, pictures for a shop, a post or a story, a picture on white, a turntable, a spinning or rotating view, or an animation of the piece coming together; render_3d and the views of a guide make the sober pictures of steps instead. A picture (jpeg or png) takes a moment, up to ${MOST_PIXELS.picture} pixels; a turntable or an assembly as a GIF (or a webm or mp4 video, as Instagram takes it) takes a few seconds to a minute, its frames drawn one after another while the chat shows how far it is. An assembly brings the parts in, one after another, in the order of place_parts, each the way that it goes in; place the parts in the order that one assembles them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. It waits, as render_3d does, until the parts that the laser cuts are placed and those that move have their joints. The window of Promptline draws it, so it takes it open. The chat shows the file on a card with Download, as a guide: tell the user that it is there. Returns a small picture of it to look at (of an assembly its end), its file of the chat, its name, format, size in pixels, the frames and seconds of an animation, its bytes and how long it took.`,
+    input: PRODUCT_INPUT,
+    readOnly: true,
+    run: (workspace, args) => madeProduct(workspace, args),
   }),
   tool({
     name: "offer_3d_view",
@@ -16395,6 +16770,36 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "note_progress",
+    title: "Note where the task stands",
+    description:
+      "Notes where the user's task stands, in a few short items in the user's language: what is done and what is still left. The chat shows it and keeps it, and when a limit of the user's plan stops you, Promptline gives it to you as the task goes on after the reset, or to the other agent that takes over, which knows only what you leave: name what is left so that it can go on without asking. Call it when Promptline asks you to, as a limit runs short, and in a long task after each part that you finished; a new note takes the place of the one before. It changes nothing of the drawing.",
+    input: {
+      done: z
+        .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))
+        .max(MAX_PROGRESS_ITEMS)
+        .optional()
+        .describe("What of the task is done, briefly"),
+      left: z
+        .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))
+        .min(1)
+        .max(MAX_PROGRESS_ITEMS)
+        .describe(
+          "What of the task is still left, in order, each a step that can be done on its own",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, { done = [], left }) => {
+      if (!workspace.noteProgress) {
+        throw new DocumentError(
+          "This client keeps no notes: the chat of Promptline does.",
+        );
+      }
+      workspace.noteProgress({ done, left });
+      return { noted: { done: done.length, left: left.length } };
+    },
+  }),
+  tool({
     name: "list_checkpoints",
     title: "List the checkpoints",
     description:
@@ -16854,6 +17259,8 @@ export const TOOLS: readonly Tool[] = [
   }),
   // The print passes of a picture on the O1 (pass-tools.ts).
   ...PASS_TOOLS,
+  // The projects of Atomm, read and imported (atomm-tools.ts).
+  ...atommTools(() => TOOLS),
 ];
 
 /**

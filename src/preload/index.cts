@@ -97,6 +97,9 @@ contextBridge.exposeInMainWorld("app", {
     warmChat: (files: boolean): void => ipcRenderer.send("chat-warm", files),
     // Ends the try of the turn that hangs, which then sends its message once more.
     retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
+    // The task that a limit stopped no longer goes on by itself once the limit starts anew.
+    cancelChatResume: (): Promise<void> =>
+        ipcRenderer.invoke("chat-limit-cancel"),
     // A message for the turn that runs, with its files, which its agent reads at its next step.
     steerChat: (
         id: string,
@@ -374,6 +377,20 @@ contextBridge.exposeInMainWorld("app", {
     // That the page drew one more of them, so that the main process waits on.
     modelStillsProgress: (id: number): void =>
         ipcRenderer.send("model-stills-progress", id),
+    // The product pictures and animations of render_product, which the page draws.
+    onModelProduct: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("model-product", (_event, asked) => listener(asked));
+    },
+    answerModelProduct: (id: number, answer: unknown): void =>
+        ipcRenderer.send("model-product-answer", id, answer),
+    modelProductProgress: (id: number): void =>
+        ipcRenderer.send("model-product-progress", id),
+    // The pixels of a frame of a GIF, as the page draws it, for the thread that makes it.
+    modelProductFrame: (ticket: number, at: number, pixels: Uint8Array): void =>
+        ipcRenderer.send("model-product-frame", ticket, at, pixels),
+    // A product picture from the command of the 3D view, on a card of the chat.
+    productPicture: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("product-picture", asked),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));

@@ -70,3 +70,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0548](0548-the-project-file-keeps-each-picture-as-an-entry-of-its-own.md) | The project file keeps each picture as an entry of its own, and the document keeps its pictures in memory as data URLs | accepted |
 | [0554](0554-promptline-lite-gets-only-what-changed-and-the-main-process-starts-from-one-file.md) | Promptline Lite gets only what changed, and the main process starts from one file | accepted |
 | [0577](0577-the-work-on-pictures-runs-in-a-worker-of-its-own.md) | The work on pictures runs in a worker of its own, and the model on several tiles at once | accepted |
+| [0587](0587-promptline-reads-atomm-by-its-api-and-downloads-only-with-the-users-own-sign-in.md) | Promptline reads Atomm by its API, and downloads only with the user's own sign-in | accepted |

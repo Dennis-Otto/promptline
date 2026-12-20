@@ -134,6 +134,10 @@ describe("variants side by side", () => {
         ["C", 4],
       ],
     );
+    // Found once for each document, as the canvas asks several times at each step, and
+    // kept as it was found.
+    assert.equal(variantsOf(after), variantsOf(after));
+    assert.ok(Object.isFrozen(variantsOf(after)[0]?.ids));
   });
 
   it("start from the objects named, letting go of a relation to one left out, and a group that measures nothing as it is", () => {

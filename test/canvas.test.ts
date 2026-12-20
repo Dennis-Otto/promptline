@@ -99,6 +99,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
+import { packedModel } from "../src/shared/solid/packed.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -2229,13 +2230,14 @@ describe("gradients on the canvas", () => {
 describe("the selection on the canvas", () => {
   it("measures the bounds of a path with CanvasKit, and none of a path it can't read", () => {
     const fake = fakeKit();
+    // The path stays, for its drawing.
     assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
-    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.deepEqual(fake.calls, []);
     const unread = fakeKit(false).kit;
     assert.equal(pathBounds(unread, "x"), null);
     // Kept for its data: the same data again takes no new path, nor does data unread.
     assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
-    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.deepEqual(fake.calls, []);
     assert.equal(pathBounds(unread, "x"), null);
   });
 
@@ -2422,7 +2424,7 @@ describe("mount", () => {
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
     materials: async () => ({ materials: [], restorable: false }),
-    model3d: async () => solidModel(createDocument(), []),
+    model3d: async () => packedModel(solidModel(createDocument(), [])),
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
@@ -2467,6 +2469,11 @@ describe("mount", () => {
     onModelStills: () => {},
     answerModelStills: () => {},
     modelStillsProgress: () => {},
+    onModelProduct: () => {},
+    answerModelProduct: () => {},
+    modelProductProgress: () => {},
+    modelProductFrame: () => {},
+    productPicture: async () => ({ error: "No window" }),
     onCompare: () => {},
     answerCompare: () => {},
     laser: {
@@ -2682,6 +2689,7 @@ describe("mount", () => {
     stopChat: async () => {},
     warmChat: () => {},
     retryChat: async () => {},
+    cancelChatResume: async () => {},
     downloadFile: async () => "saved" as const,
     openFile: async () => true,
     chatPicture: async () => null,

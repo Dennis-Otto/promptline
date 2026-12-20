@@ -41,6 +41,7 @@ import {
   type PlateMark,
   plateMarks,
 } from "./marks.ts";
+import { packedLines, shapeForm } from "./packed.ts";
 import { materialThickness, type SolidPart, solidParts } from "./parts.ts";
 
 /** The thickness that the model shows where neither the assembly nor the material says one, in mm. */
@@ -71,6 +72,12 @@ export interface ModelPart {
    * change, so that the view keeps what it drew of it.
    */
   readonly key: string;
+  /**
+   * What says the shape of its outline and holes, wherever it lies: the same for the
+   * copies of a wheel, so that the view makes the mesh of each shape once and only
+   * moves it where the part moves (shapeForm of packed.ts).
+   */
+  readonly form: string;
   readonly name: string;
   /** The size of its box on the plate, in mm. */
   readonly width: number;
@@ -128,6 +135,41 @@ const OPPOSITE: Readonly<Record<Facing, Facing>> = {
 /** A point of a part from the top left corner of its box. */
 function local(points: readonly Point[], corner: Point): Point[] {
   return points.map(([x, y]) => [x - corner[0], y - corner[1]]);
+}
+
+/** The outline and holes of a part from the top left corner of its box, and the key of their points. */
+interface LocalLines {
+  readonly outline: readonly Point[];
+  readonly holes: readonly (readonly Point[])[];
+  readonly form: string;
+}
+
+/**
+ * The lines of each part from the corner of its box, by the part, which the parts of the
+ * laser keep while its outline doesn't change: the same arrays however often the part is
+ * made again, as where it moves, so that they are packed for the view once.
+ */
+const localLines = new WeakMap<SolidPart, LocalLines>();
+
+/** The outline and holes of a part from the top left corner of its box. */
+function linesOf(part: SolidPart): LocalLines {
+  let lines = localLines.get(part);
+  if (!lines) {
+    const corner: Point = [part.box.x, part.box.y];
+    const outline = local(part.outline, corner);
+    const holes = part.holeLines.map((hole) => local(hole, corner));
+    lines = {
+      outline,
+      holes,
+      form: shapeForm(
+        packedLines(outline, holes),
+        part.box.width,
+        part.box.height,
+      ),
+    };
+    localLines.set(part, lines);
+  }
+  return lines;
 }
 
 /** The keys of pictures by their data, which an edit elsewhere leaves as they are. */
@@ -221,7 +263,7 @@ function madePart(
   ) {
     return last;
   }
-  const corner: Point = [part.box.x, part.box.y];
+  const lines = linesOf(part);
   const backLayers = back
     ? faceLayers(document, backArea(document, part, back))
     : null;
@@ -232,11 +274,12 @@ function madePart(
     made: {
       id: part.id,
       key: shape,
+      form: lines.form,
       name: part.name,
       width: part.box.width,
       height: part.box.height,
-      outline: local(part.outline, corner),
-      holes: part.holeLines.map((hole) => local(hole, corner)),
+      outline: lines.outline,
+      holes: lines.holes,
       frame: frameOf(placement),
       facing: placement.facing,
       front: faceLayers(document, frontArea(part)),
@@ -331,14 +374,41 @@ export function modelReport(model: SolidModel) {
     ),
     thickness: model.thickness,
     thicknessKnown: model.thicknessKnown,
-    marked: model.parts.flatMap((part) => [
-      ...(part.front
-        ? [{ part: part.name, face: "laser side", facing: part.facing }]
-        : []),
-      ...(part.back
-        ? [{ part: part.name, face: "back", facing: OPPOSITE[part.facing] }]
-        : []),
-    ]),
+    marked: model.parts.flatMap((part) => {
+      // A tilted part faces its way no longer straight: the normal says where it looks.
+      const normal = part.frame.normal;
+      const tilted = normal.some((value) => ![-1, 0, 1].includes(value));
+      const look = (sign: number) =>
+        tilted
+          ? {
+              normal: normal.map(
+                (value) => Math.round(sign * value * 1000) / 1000 + 0,
+              ),
+            }
+          : {};
+      return [
+        ...(part.front
+          ? [
+              {
+                part: part.name,
+                face: "laser side",
+                facing: part.facing,
+                ...look(1),
+              },
+            ]
+          : []),
+        ...(part.back
+          ? [
+              {
+                part: part.name,
+                face: "back",
+                facing: OPPOSITE[part.facing],
+                ...look(-1),
+              },
+            ]
+          : []),
+      ];
+    }),
     joints: model.joints.map((joint) => ({
       name: joint.name,
       kind: joint.kind,

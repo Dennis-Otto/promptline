@@ -44,6 +44,11 @@ export interface Steer {
   readonly images?: readonly string[];
   /** The files that went with it, as parts of the message, which Claude Code sees with it. */
   readonly blocks?: readonly MessageBlock[];
+  /**
+   * A note of Promptline for Claude Code, not a message of the user, such as that a
+   * limit of the plan runs short: it goes as it is, and the chat shows nothing of it.
+   */
+  readonly note?: true;
 }
 
 /** The types of the pictures that go with a message, by their endings. */

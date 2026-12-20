@@ -19,8 +19,11 @@ import {
   type AgentLimits,
   addTokens,
   type KnownLimits,
+  type LimitWindow,
   type TokenCount,
   taskCost,
+  usedAt,
+  WEEK,
 } from "../shared/agent-usage.ts";
 import { guideFileName } from "../shared/assembly-guide.ts";
 import {
@@ -44,6 +47,7 @@ import {
   sessionOf,
   thumbOf,
   withJobPictures,
+  withoutResume,
   withSession,
 } from "../shared/chat-log.ts";
 import { ChatFeed } from "../shared/chat-patch.ts";
@@ -87,6 +91,18 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
+import {
+  drawingState,
+  goOnText,
+  hasQuota,
+  limitAtEnd,
+  limitNote,
+  lowWindow,
+  resumeTime,
+  stepNames,
+  warnKey,
+  warnsOf,
+} from "../shared/limit-stop.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import {
   lookDpi,
@@ -123,6 +139,8 @@ import {
   withSketches,
 } from "../shared/sketch.ts";
 import { solidModel } from "../shared/solid/model.ts";
+import { packedModel } from "../shared/solid/packed.ts";
+import { percentText, resetText } from "../shared/usage-text.ts";
 import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
 import { pageView } from "./agent-view.ts";
 import {
@@ -153,7 +171,7 @@ import {
   codexModels,
 } from "./agents/codex-chat.ts";
 import { CodexRollouts } from "./agents/codex-usage.ts";
-import { readiness } from "./agents/readiness.ts";
+import { agentReadiness, readiness } from "./agents/readiness.ts";
 import {
   isPicture,
   type MessageBlock,
@@ -164,6 +182,7 @@ import {
 } from "./agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { alignMarksHandlers, marksNoteText } from "./align-to-marks.ts";
+import { atommAccount } from "./atomm-account.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -244,7 +263,12 @@ import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { livePause } from "./mcp/run-tools.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import { AGENT_PIXELS, type BedLaser, TOOLS } from "./mcp/tools.ts";
+import {
+  AGENT_PIXELS,
+  type BedLaser,
+  productFromWindow,
+  TOOLS,
+} from "./mcp/tools.ts";
 import {
   inProcessThread,
   Nesting,
@@ -296,6 +320,7 @@ import {
   stepOfPrint,
 } from "./print-passes.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
+import { pageProduct } from "./product.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -391,6 +416,9 @@ export type ElectronApi = Pick<
     PhonePictureCodec &
     CompactCodec;
 };
+
+/** How long the chat asks whether the other agent is ready, where a limit stopped one, in ms. */
+const OTHER_WAIT = 5000;
 
 export interface AppPaths {
   /** The folder of the pages, dist/renderer. */
@@ -997,6 +1025,9 @@ export function startApp(
 
   // The texts of the window in the language of the moment, once the settings are read.
   let windowText: Text = textOf("en");
+  // Atomm, xTool's community of projects, for the agent, with the user's own sign-in
+  // there in a window of its own, which shows only Atomm and the accounts of its sign-in.
+  const atomm = atommAccount(electron, () => windowText("atomm.signIn"));
   const openWindow = (): void => {
     // Maximized the first time, and afterwards as the user left the window.
     const placed: Placement = paths.window
@@ -1128,7 +1159,7 @@ export function startApp(
 
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-navigate", (event, address) => {
-      if (!isAppUrl(address)) {
+      if (!isAppUrl(address) && !atomm.navigates(contents, address)) {
         event.preventDefault();
       }
     });
@@ -1461,6 +1492,12 @@ export function startApp(
       }
       return kept.file;
     };
+    /** A file that the agent or a command made, on a card of the chat as the guide is. */
+    const offerFile = async (bytes: Uint8Array, name: string) =>
+      offered(keptDownload(bytes, name, folders.exports()), name);
+    // The product pictures and animations that the window draws, for render_product
+    // and the command of the 3D view, a GIF made in the thread of the long work.
+    const product = pageProduct(ipcMain, pageWindow, work);
     // The pictures of the chat for the phone, small as the codec of Electron makes them.
     const shrink = shrinker(electron.nativeImage);
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
@@ -1909,6 +1946,12 @@ export function startApp(
       // The raster methods side by side, which the window's sheet Compare shows too.
       compare: pageCompare(ipcMain, pageWindow, GEOMETRY_TIMEOUT, carry),
       attachment: attached.read,
+      // Atomm's projects, whose downloads become files of the chat as the exports do.
+      atomm: {
+        ...atomm.host,
+        keepFile: (bytes, name) =>
+          keptDownload(bytes, name, folders.exports()).file,
+      },
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
@@ -1922,6 +1965,8 @@ export function startApp(
       keep: attached.keep,
       // The 3D pictures of render_3d, which the window draws with shadows.
       stills: pageStills(ipcMain, pageWindow),
+      // The product pictures of render_product, a GIF made in the thread of the long work.
+      product,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
@@ -2104,6 +2149,16 @@ export function startApp(
           window.webContents.send("chat-event", event);
         }
       },
+      // Where the user's task stands, in the chat of each window and of the phone, which
+      // the agent that goes on after a limit of the plan reads.
+      noteProgress: (progress) => {
+        const event = { type: "progress", ...progress } as const;
+        chatLog = logged(chatLog, event);
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", event);
+        }
+        phones?.update();
+      },
       offerGuide: guideInChat,
       // The guides of the chat for edit_assembly_guide, read as the chat's files are.
       guides: {
@@ -2111,8 +2166,7 @@ export function startApp(
         read: (file) => keptGuideOf(file),
       },
       // A file that the agent exported, on a card of the chat as the guide is.
-      offerFile: async (bytes, name) =>
-        offered(keptDownload(bytes, name, folders.exports()), name),
+      offerFile,
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
@@ -2198,6 +2252,12 @@ export function startApp(
     const rollouts = agents?.usage
       ? new CodexRollouts(codexHome(environment))
       : null;
+    // When each window that runs short starts anew, by its agent and its length, for
+    // the chat to warn of it once, not at every message until it starts anew.
+    const warned = new Map<string, number | null>();
+    // Until when a limit stopped each agent, or for good until a turn of it ends well,
+    // so that two stopped agents never hand a task to each other again and again.
+    const limitedUntil = new Map<ChatAgent, number>();
     // Whether they changed since the file was written, which a task writes once at its
     // end, not at each limit that the agent tells while it streams.
     let limitsChanged = false;
@@ -2384,9 +2444,25 @@ export function startApp(
     ipcMain.handle("chat-open", (_event, file: unknown) =>
       openChatFile(electron, file, attached.read),
     );
-    // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md.
+    // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md. Its
+    // outlines packed, which the IPC copies as blocks of memory (packed.ts).
     ipcMain.handle("model3d", () =>
-      solidModel(history.document, materials.list()),
+      packedModel(solidModel(history.document, materials.list())),
+    );
+    // A product picture from the command of the 3D view, as render_product makes it:
+    // on a card of the chat, by the same checks.
+    ipcMain.handle("product-picture", (_event, asked: unknown) =>
+      productFromWindow(
+        {
+          history,
+          client: "Promptline",
+          changed,
+          materials,
+          product,
+          offerFile,
+        },
+        asked,
+      ),
     );
     // A picture of the chat whole, for the sheet of its pictures, which has it small;
     // only one that the chat holds, else none.
@@ -2619,6 +2695,10 @@ export function startApp(
         attempt.stop.abort();
       }
     });
+    // The task that a limit stopped no longer goes on by itself, as the user cancelled it.
+    ipcMain.handle("chat-limit-cancel", () => {
+      chatLog = withoutResume(chatLog, limitAtEnd(chatLog.entries));
+    });
     // The message of the chat that runs: what the user writes meanwhile, which its
     // agent reads at its next step, and how the chat shows each.
     let steering: {
@@ -2807,6 +2887,18 @@ export function startApp(
         const agent: ChatAgent = settings.chatAgent;
         openTurn = null;
         const missed = missedTurns(chatLog, agent);
+        // A task that a limit of the plan stopped goes on with this message: in the same
+        // session, or with the other agent, which reads where it stands.
+        const stopAt = limitAtEnd(chatLog.entries);
+        const goOn =
+          stopAt >= 0
+            ? goOnText(
+                chatLog.entries,
+                stopAt,
+                agent,
+                drawingState(history.document, history.checkpoints),
+              )
+            : "";
         // The pictures sent, by their keys, which the phone loads them by.
         const keys = (Array.isArray(files) ? files : []).map((file) =>
           /\.(png|jpe?g|gif|webp)$/i.test(file.name)
@@ -2822,6 +2914,8 @@ export function startApp(
         let usd: number | null = null;
         let opening: AgentLimits | null = null;
         let closing: AgentLimits | null = null;
+        // That a limit of the plan stopped the agent, and when it starts anew, if it said.
+        let hit: { readonly resets: number | null } | null = null;
         chatLog = logged(chatLog, {
           type: "user",
           agent,
@@ -2863,6 +2957,35 @@ export function startApp(
         const stopping = new AbortController();
         turn = stopping;
         const steers = new Steering();
+        // A window of the limits that runs short, which the chat says once, and the note
+        // that the agent reads of it: to keep its state and note what is left.
+        const warnLow = (window: LimitWindow): string => {
+          warned.set(warnKey(agent, window), window.resets);
+          const now = Date.now();
+          const open = window.resets !== null && window.resets > now;
+          emit({
+            type: "note",
+            text: text(open ? "limit.low" : "limit.lowOpen", {
+              share: percentText(Math.max(0, 100 - usedAt(window, now)), text),
+              window: text(
+                window.minutes === WEEK
+                  ? "limit.window.10080"
+                  : "limit.window.300",
+              ),
+              agent: agent === "codex" ? "Codex" : "Claude Code",
+              time: open ? resetText(window.resets as number, now, text) : "",
+            }),
+          });
+          return limitNote(window, now);
+        };
+        // Those that ran short before the message: the agent reads the note with it.
+        const lowFirst = lowWindow(knownLimits[agent], Date.now());
+        const lowNote =
+          lowFirst && warnsOf(warned, agent, lowFirst)
+            ? `\n\n${warnLow(lowFirst)}`
+            : "";
+        // The notes for Claude Code that it reads while it works, by their ids.
+        let notes = 0;
         const shown = new Map<
           string,
           { prompt: string; chips: LoggedChip[] }
@@ -2916,6 +3039,8 @@ export function startApp(
         const before = history.steps.length;
         const drawn = history.document;
         let done = false;
+        // Whether a turn of the agent ended well, which shows that no limit stops it.
+        let went = false;
         // The model of the message, where the chat leaves it to the message. A click on
         // an answer that only goes on with what is there goes fast, where the process
         // takes another model without a restart: the default of Claude Code has no
@@ -2973,6 +3098,7 @@ export function startApp(
         const sketches = sketchesOf(files, own);
         let message =
           missed +
+          goOn +
           withLinks(
             withSketches(
               withAttachments(
@@ -2990,6 +3116,7 @@ export function startApp(
             links,
             linkPaths,
           ) +
+          lowNote +
           language;
         // The turn, once more with what the user wrote after its end, and once more
         // where Promptline's check finds new problems in it, which the agent fixes or
@@ -3028,6 +3155,26 @@ export function startApp(
                 closing = chat.limits;
               }
               keepLimits(chat.limits);
+              // One that runs short meanwhile: Claude Code reads the note at its next
+              // step; Codex tells its limits only after its turn, for the next message.
+              const low =
+                agent === "claude" && chat.limits.agent === agent
+                  ? lowWindow(chat.limits, Date.now())
+                  : null;
+              if (low && warnsOf(warned, agent, low)) {
+                notes += 1;
+                steers.add({
+                  id: `limit-note-${notes}`,
+                  prompt: warnLow(low),
+                  note: true,
+                });
+              }
+              continue;
+            }
+            // A limit of the plan stopped it: the chat says so once the turn ended.
+            if (chat.type === "limit-hit") {
+              const before = hit as { readonly resets: number | null } | null;
+              hit = { resets: chat.resets ?? before?.resets ?? null };
               continue;
             }
             if (tried.retry) {
@@ -3041,6 +3188,7 @@ export function startApp(
               chatLog = withSession(chatLog, agent, chat.id);
             }
             done ||= chat.type === "done";
+            went ||= chat.type === "done" && chat.ok;
             emit(chat);
           }
           attempt = null;
@@ -3051,7 +3199,13 @@ export function startApp(
             message = retryMessage(message, history.steps.length !== steps);
             continue;
           }
-          const late = steers.take();
+          // A limit of the plan stopped it: no other turn and no check, which the limit
+          // would stop again; what the user wrote meanwhile goes back into the field.
+          if ((hit as { readonly resets: number | null } | null) !== null) {
+            break;
+          }
+          // A note for the agent that it didn't read before its turn ended starts none.
+          const late = steers.take().filter((steer) => !steer.note);
           if (late.length > 0) {
             for (const steer of late) {
               steered(steer.id);
@@ -3134,14 +3288,46 @@ export function startApp(
           emit({ type: "changes", turn: id, count: made.length });
         }
         // A session that the agent no longer has, such as one of a file from another
-        // computer, isn't asked for again: the next message starts a new one.
+        // computer, isn't asked for again: the next message starts a new one. One that a
+        // limit stopped goes on after it.
         if (
           !done &&
           !stopping.signal.aborted &&
+          hit === null &&
           resumed &&
           sessionOf(chatLog, agent) === resumed
         ) {
           chatLog = withSession(chatLog, agent, null);
+        }
+        // The stop at the limit, last under the task: when it goes on, by itself where
+        // the settings say so, and the other agent where it is set up and has quota.
+        const stopped = hit as { readonly resets: number | null } | null;
+        if (went && !stopped) {
+          limitedUntil.delete(agent);
+        }
+        if (stopped && !stopping.signal.aborted) {
+          const now = Date.now();
+          const resets = resumeTime(stopped.resets, knownLimits[agent], now);
+          limitedUntil.set(agent, resets ?? Number.POSITIVE_INFINITY);
+          const other: ChatAgent = agent === "claude" ? "codex" : "claude";
+          const takes =
+            (limitedUntil.get(other) ?? 0) <= now &&
+            hasQuota(knownLimits[other], now) &&
+            (await agentReadiness(
+              other,
+              (args, program) => agents.spawn(args, program),
+              settings.claudeCommand,
+              await pictureHost.program(),
+              OTHER_WAIT,
+            )) === "ready";
+          emit({
+            type: "limit",
+            agent,
+            resets,
+            resume: settings.limitResume && resets !== null,
+            steps: stepNames(made.map((step) => step.label)),
+            ...(takes ? { other } : {}),
+          });
         }
         return unread;
       },

@@ -60,6 +60,7 @@ import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { presetPasses } from "../src/shared/document/print-passes.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
@@ -107,6 +108,21 @@ function fakeElectron(
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
   // The pages of the windows, numbered as Electron numbers them.
   let pages = 0;
+  // The session of the window of Atomm, and what its cookies tell of a change.
+  const partitions: string[] = [];
+  let cookieChanged: Listener | undefined;
+  const atommSession = {
+    cookies: {
+      get: async () => [],
+      on: (_event: string, listener: Listener) => {
+        cookieChanged = listener;
+      },
+      removeListener: () => {},
+    },
+    setPermissionRequestHandler: () => {},
+    setPermissionCheckHandler: () => {},
+    on: () => {},
+  };
 
   class BrowserWindow {
     static getAllWindows = () => windows;
@@ -141,6 +157,7 @@ function fakeElectron(
       once: (event: string, listener: Listener) =>
         this.contentsListeners.set(event, listener),
       removeListener: (event: string) => this.contentsListeners.delete(event),
+      setWindowOpenHandler: () => {},
       isLoading: () => this.loading,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
@@ -268,6 +285,10 @@ function fakeElectron(
           permission = handler;
         },
       },
+      fromPartition: (name: string) => {
+        partitions.push(name);
+        return atommSession;
+      },
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
     nativeTheme,
@@ -373,6 +394,10 @@ function fakeElectron(
     permission: () => permission,
     openHandler: () => openHandler,
     protocolHandler: () => protocolHandler,
+    partitions,
+    /** Atomm's page sets a cookie in the session of its window. */
+    atommCookie: (cookie: Record<string, string>) =>
+      cookieChanged?.(...([{}, cookie, "explicit", false] as never[])),
   };
 }
 
@@ -449,6 +474,48 @@ describe("startApp", () => {
     assert.equal(prevented, 0);
     navigate?.(...([event, "https://example.com/"] as never[]));
     assert.equal(prevented, 1);
+  });
+
+  it("opens Atomm for the user's own sign-in in a window whose pages alone go there, and keeps its downloads with the chat", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
+    await fake.becomeReady();
+    const atomm = fake.served[0]?.atomm;
+    assert.ok(atomm);
+    assert.deepEqual(fake.partitions, []);
+    assert.equal(await atomm.token(), null);
+    assert.deepEqual(fake.partitions, ["persist:atomm"]);
+    const signing = atomm.signIn("https://www.atomm.com/project/1");
+    const window = fake.windows.at(-1);
+    assert.ok(window);
+    assert.equal(window.url, "https://www.atomm.com/project/1");
+    assert.equal(
+      (window.options as { title: string }).title,
+      "Promptline \u2013 sign in at Atomm to download its projects",
+    );
+    fake.appListeners.get("web-contents-created")?.(
+      ...([{}, window.webContents] as never[]),
+    );
+    const navigate = window.contentsListeners.get("will-navigate");
+    let prevented = 0;
+    const event = {
+      preventDefault: () => {
+        prevented += 1;
+      },
+    };
+    navigate?.(...([event, "https://passport.xtool.com/#/login"] as never[]));
+    assert.equal(prevented, 0);
+    navigate?.(...([event, "https://example.com/"] as never[]));
+    assert.equal(prevented, 1);
+    fake.atommCookie({
+      name: "utoken",
+      value: "token-of-a-test",
+      domain: ".atomm.com",
+    });
+    assert.equal(await signing, "token-of-a-test");
+    const kept = atomm.keepFile(new Uint8Array([1, 2]), "Box.xs");
+    assert.equal(path.basename(kept), "Box.xs");
+    assert.deepEqual(readFileSync(kept), Buffer.from([1, 2]));
   });
 
   it("serves the files of its folder and nothing else", async () => {
@@ -2623,6 +2690,287 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("warns as a limit runs short, keeps the task that a limit stopped, and hands it to Codex", async () => {
+    const folder = tempFolder("promptline-limit-");
+    const limitsFile = path.join(folder, "agent-limits.json");
+    const now = Date.now();
+    // What Claude Code told before: the week nearly used up, with no time of its reset.
+    writeFileSync(
+      limitsFile,
+      JSON.stringify({
+        claude: {
+          agent: "claude",
+          at: now - 60_000,
+          windows: [{ minutes: 10_080, used: 92, resets: null }],
+        },
+        codex: {
+          agent: "codex",
+          at: now - 60_000,
+          windows: [{ minutes: 300, used: 95, resets: now + 7_200_000 }],
+        },
+      }),
+    );
+    const resetsAt = Math.round((now + 3_600_000) / 1000);
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const stopped = "You've hit your session limit · resets 3pm";
+    const written: string[] = [];
+    const codexPrompts: string[] = [];
+    let options: McpOptions | undefined;
+    const closing = (output: string) =>
+      ({
+        stdin: {
+          write: () => true,
+          end: (text: string) => codexPrompts.push(text),
+        },
+        stdout: chunks(output),
+        stderr: chunks(""),
+        kill: () => {},
+        on: (event: string, listener: (code: number) => void) => {
+          if (event === "close") setImmediate(() => listener(0));
+        },
+      }) as unknown as AgentProcess;
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: (args) => {
+        // Codex, signed in, which stops at its own limit at once.
+        if (args[0] === "login") {
+          return closing("");
+        }
+        if (args[0] === "exec") {
+          return closing(
+            [
+              { type: "thread.started", thread_id: "thread-9" },
+              { type: "turn.started" },
+              {
+                type: "error",
+                message: "You've hit your usage limit. Try again later.",
+              },
+              {
+                type: "turn.failed",
+                error: {
+                  message: "You've hit your usage limit. Try again later.",
+                },
+              },
+            ]
+              .map(line)
+              .join(""),
+          );
+        }
+        // Claude Code, whose five hours run short while it works, and then stop it.
+        const queue: string[] = [];
+        let wake = () => {};
+        return {
+          stdin: {
+            write: (text: string) => {
+              written.push(text);
+              const row = JSON.parse(text) as Record<string, unknown>;
+              const words = said(text);
+              queue.push(
+                ...(words.startsWith("(A note of Promptline")
+                  ? [
+                      line({ ...row, isReplay: true }),
+                      line({
+                        type: "rate_limit_event",
+                        rate_limit_info: {
+                          status: "rejected",
+                          rateLimitType: "five_hour",
+                          resetsAt,
+                        },
+                      }),
+                      line({
+                        type: "assistant",
+                        error: "rate_limit",
+                        message: { content: [{ type: "text", text: stopped }] },
+                      }),
+                      line({
+                        type: "result",
+                        subtype: "success",
+                        is_error: true,
+                        result: stopped,
+                      }),
+                    ]
+                  : [
+                      line({
+                        type: "system",
+                        subtype: "init",
+                        session_id: "s-1",
+                      }),
+                      line({ ...row, isReplay: true }),
+                      line({
+                        type: "rate_limit_event",
+                        rate_limit_info: {
+                          status: "allowed_warning",
+                          rateLimitType: "five_hour",
+                          utilization: 0.96,
+                          resetsAt,
+                        },
+                      }),
+                    ]),
+              );
+              // The agent makes a step, keeps a checkpoint and notes where the task
+              // stands, as Promptline asked it.
+              if (words.startsWith("(A note of Promptline")) {
+                options?.history.commit({
+                  label: "Add a box",
+                  author: { kind: "agent", client: "Claude Code" },
+                  operations: [
+                    {
+                      type: "add-object",
+                      layer: "layer-1",
+                      index: 0,
+                      object: {
+                        id: "box",
+                        kind: "rect",
+                        name: "Box",
+                        transform: [1, 0, 0, 1, 10, 10],
+                        style: {
+                          fill: null,
+                          stroke: "#000000",
+                          strokeWidth: 0.1,
+                        },
+                        process: null,
+                        width: 20,
+                        height: 10,
+                        cornerRadius: 0,
+                      },
+                    },
+                  ],
+                });
+                options?.history.checkpoint("before limit");
+                options?.noteProgress?.({
+                  done: ["Box"],
+                  left: ["Lid", "Hinge"],
+                });
+              }
+              wake();
+              return true;
+            },
+            end: () => {},
+          },
+          stdout: (async function* () {
+            for (;;) {
+              while (queue.length > 0) {
+                yield queue.shift() as string;
+              }
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          })(),
+          stderr: chunks(""),
+          kill: () => {},
+          on: () => {},
+        } as unknown as AgentProcess;
+      },
+    };
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, limits: limitsFile },
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: folder },
+      agents,
+    );
+    await fake.becomeReady();
+    options = fake.served[0];
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const chat = fake.handlers.get("chat");
+    const log = () => fake.handlers.get("chat-log")?.() as ChatLog;
+    await chat?.(...([event, "Build a box with a lid"] as never[]));
+    // The week ran short before the message: the chat says so, and the agent reads it with it.
+    const notes = log().entries.flatMap((entry) =>
+      entry.type === "note" ? [entry.text] : [],
+    );
+    assert.equal(
+      notes[0],
+      "Only 8 % of the weekly limit of Claude Code is left: Promptline asked it to keep a checkpoint and note what is still left.",
+    );
+    assert.match(
+      said(written[0] as string),
+      /^Build a box with a lid\n\n\(A note of Promptline: only 8 % of the weekly limit/,
+    );
+    // The five hours ran short while it worked: Claude Code reads the note at its next step.
+    assert.match(
+      notes[1] ?? "",
+      /^Only 4 % of the 5-hour limit of Claude Code is left, until \d\d:\d\d: /,
+    );
+    assert.match(
+      said(written[1] as string),
+      /only 4 % of the 5-hour limit of the user's plan is left, which starts anew in about 1 h 0 min/,
+    );
+    assert.equal(notes.length, 2);
+    // No other turn after the stop, which the limit would stop again.
+    assert.equal(written.length, 2);
+    // Where the task stood, and the stop at the limit last under it, with when it goes on.
+    const entries = log().entries;
+    assert.deepEqual(entries.at(-1), {
+      type: "limit",
+      agent: "claude",
+      resets: resetsAt * 1000 + RESUME_MARGIN,
+      resume: true,
+      steps: ["Add a box"],
+      other: "codex",
+    });
+    assert.ok(
+      entries.some(
+        (entry) =>
+          entry.type === "progress" && entry.left.join() === "Lid,Hinge",
+      ),
+    );
+    assert.equal(log().session, "s-1");
+    // The window that stopped it, used up, though Claude Code told no share of it.
+    const told = fake.sent
+      .filter(([channel]) => channel === "agent-limits")
+      .at(-1) as [string, { claude: { windows: { used: number }[] } }];
+    assert.equal(told[1].claude.windows[0]?.used, 100);
+    // Cancelled, it no longer goes on by itself.
+    await fake.handlers.get("chat-limit-cancel")?.();
+    assert.equal((log().entries.at(-1) as { resume: boolean }).resume, false);
+    // Codex takes over: the chat so far, what Claude Code did and noted, the drawing.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    await chat?.(...([event, "Go on with the task."] as never[]));
+    const handover = codexPrompts.at(-1) ?? "";
+    assert.match(
+      handover,
+      /^The chat so far, with another assistant of Promptline/,
+    );
+    assert.match(
+      handover,
+      /Claude Code worked on the task of the chat above until a limit of the user's plan stopped it, and you take over/,
+    );
+    assert.match(
+      handover,
+      /The steps it made in the drawing: Add a box\.\nDone, as noted: Box\.\nStill left, as noted:\n- Lid\n- Hinge\nThe drawing now: 1 object\(s\) on \d+ layer\(s\) \([^)]*\), 1 plate\(s\); checkpoints: before limit\./,
+    );
+    assert.match(
+      handover,
+      /The user's message:\nGo on with the task\.\n\n\(A note of Promptline: only 5 % of the 5-hour limit of the user's plan is left, which starts anew in about 2 h 0 min\./,
+    );
+    // Codex runs short as well, which the chat says once.
+    const codexNotes = log().entries.flatMap((entry) =>
+      entry.type === "note" && entry.text.includes("Codex") ? [entry.text] : [],
+    );
+    assert.equal(codexNotes.length, 1);
+    assert.match(
+      codexNotes[0] ?? "",
+      /^Only 5 % of the 5-hour limit of Codex is left, until \d\d:\d\d: /,
+    );
+    // Codex stopped too, with no time and Claude Code used up: nothing goes on by itself.
+    assert.deepEqual(log().entries.at(-1), {
+      type: "limit",
+      agent: "codex",
+      resets: null,
+      resume: false,
+    });
+    assert.equal(log().codexSession, "thread-9");
+  });
+
   it("says that ChatGPT needs Codex where it isn't installed", async () => {
     const fake = fakeElectron(false);
     const { agents, runs } = host(recording);
@@ -2960,6 +3308,22 @@ describe("the chat of the app", () => {
     // The design as a 3D model for its sheet, and the offer of it in the chat.
     const model = (await call("model3d")) as { parts: unknown[] };
     assert.ok(Array.isArray(model.parts));
+    // A product picture from the command of the 3D view, by the checks of render_product.
+    assert.equal(typeof options?.product, "function");
+    assert.deepEqual(await call("product-picture", { title: 3 }), {
+      error: "The window asked for a product picture that it can't make.",
+    });
+    assert.match(
+      String(
+        (
+          (await call("product-picture", {
+            title: "Shop",
+            format: "gif",
+          })) as { error: string }
+        ).error,
+      ),
+      /A GIF moves/,
+    );
     options?.offerModel?.("The box");
     assert.deepEqual(fake.sent.at(-1), [
       "chat-event",

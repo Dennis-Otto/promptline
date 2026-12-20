@@ -15,6 +15,7 @@ import {
   WEEK,
 } from "../../shared/agent-usage.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
+import { limitHitIn } from "../../shared/limit-stop.ts";
 import {
   type MessageBlock,
   type Steer,
@@ -74,7 +75,12 @@ export type ChatEvent =
       readonly type: "limits";
       readonly limits: AgentLimits;
       readonly start?: boolean;
-    };
+    }
+  /**
+   * A limit of the user's plan stopped the agent: when it starts anew, in ms since
+   * 1970, where the agent said so.
+   */
+  | { readonly type: "limit-hit"; readonly resets: number | null };
 
 /** The name of the MCP server of Promptline in the configuration of the agent. */
 export const SERVER = "promptline";
@@ -139,16 +145,35 @@ const CLAUDE_WINDOWS = [
 ] as const;
 
 /**
- * The limits of a `rate_limit_event` of Claude Code: its windows of five hours and of
- * the week, each used as a share from 0 to 1, with when it starts anew in seconds.
+ * Whether a `rate_limit_event` of Claude Code says that a limit stopped it: rejected,
+ * and no usage beyond the plan that goes on in its place.
  */
-function rateLimits(raw: unknown, now: number): AgentLimits | null {
-  const info = (raw ?? {}) as Record<string, unknown>;
+function stoppedBy(info: Record<string, unknown>): boolean {
+  return (
+    info.status === "rejected" &&
+    info.isUsingOverage !== true &&
+    !["allowed", "allowed_warning"].includes(String(info.overageStatus))
+  );
+}
+
+/**
+ * The limits of a `rate_limit_event` of Claude Code: its windows of five hours and of
+ * the week, each used as a share from 0 to 1, with when it starts anew in seconds; the
+ * one that stopped it used up, where it said no share of it.
+ */
+function rateLimits(
+  info: Record<string, unknown>,
+  now: number,
+): AgentLimits | null {
   const unified = (info.unifiedWindows ?? {}) as Record<string, unknown>;
   const windows = CLAUDE_WINDOWS.flatMap(([name, minutes]): LimitWindow[] => {
-    const window = (unified[name] ??
-      (info.rateLimitType === name ? info : {})) as Record<string, unknown>;
-    const used = numberOf(window.utilization);
+    const named = info.rateLimitType === name;
+    const window = (unified[name] ?? (named ? info : {})) as Record<
+      string,
+      unknown
+    >;
+    const used =
+      numberOf(window.utilization) ?? (named && stoppedBy(info) ? 1 : null);
     const resets = numberOf(window.resetsAt);
     return used === null
       ? []
@@ -248,14 +273,31 @@ export function parseClaudeLine(
       ok: event.is_error !== true && event.subtype === "success",
       text: String(event.result ?? ""),
     };
+    // A turn that a limit of the plan ended says so before it ends.
+    const hit = done.ok ? null : limitHitIn(done.text, now);
+    const ending: ChatEvent[] = hit
+      ? [{ type: "limit-hit", resets: hit.resets }, done]
+      : [done];
     // What it cost, where it says that.
     return tokens || numberOf(event.total_cost_usd) !== null
-      ? [{ type: "usage", tokens, usd: null }, done]
-      : [done];
+      ? [{ type: "usage", tokens, usd: null }, ...ending]
+      : ending;
   }
   if (event.type === "rate_limit_event") {
-    const limits = rateLimits(event.rate_limit_info, now);
-    return limits ? [{ type: "limits", limits }] : [];
+    const info = (event.rate_limit_info ?? {}) as Record<string, unknown>;
+    const limits = rateLimits(info, now);
+    const resets = numberOf(info.resetsAt);
+    return [
+      ...(limits ? [{ type: "limits", limits } as const] : []),
+      ...(stoppedBy(info)
+        ? [
+            {
+              type: "limit-hit",
+              resets: resets === null ? null : resets * 1000,
+            } as const,
+          ]
+        : []),
+    ];
   }
   if (event.type === "stream_event") {
     return streamEvents(event.event as Record<string, unknown> | undefined);
@@ -300,7 +342,15 @@ export function parseClaudeLine(
       });
     }
   }
-  return events;
+  // The message of Claude Code itself that a limit of the plan stopped it.
+  const said = events.flatMap((each) =>
+    each.type === "text" ? each.text : [],
+  );
+  const hit =
+    event.type === "assistant" && event.error === "rate_limit"
+      ? limitHitIn(said.join("\n"), now)
+      : null;
+  return hit ? [...events, { type: "limit-hit", resets: hit.resets }] : events;
 }
 
 /**
@@ -536,9 +586,15 @@ export function userLine(
   })}\n`;
 }
 
-/** A message that the user wrote while Claude Code worked, as a line of its input, with its files. */
+/**
+ * A message that the user wrote while Claude Code worked, as a line of its input, with
+ * its files; a note of Promptline as it is.
+ */
 function steerLine(steer: Steer): string {
-  return userLine(steerPrompt([steer.prompt]), steer.blocks);
+  return userLine(
+    steer.note ? steer.prompt : steerPrompt([steer.prompt]),
+    steer.blocks,
+  );
 }
 
 /** What a message of the chat asks of Claude Code: its process, session, model and pace. */

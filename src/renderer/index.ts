@@ -67,7 +67,7 @@ import {
 } from "../shared/attachments.ts";
 import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
-import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { ChatStream } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
@@ -386,6 +386,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { LimitStop } from "../shared/limit-stop.ts";
 import {
   LIVE_OFF,
   type LiveStatus,
@@ -481,6 +482,7 @@ import {
   forgetPassOverlay,
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
+import { readingFast } from "./canvas/path-commands.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
 import {
   liftedRegion,
@@ -747,7 +749,8 @@ import {
   type MenuState,
 } from "./menu.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
-import type { ModelView } from "./model3d/index.ts";
+import type { ModelProbe, ModelView } from "./model3d/index.ts";
+import type { MeshWorker } from "./model3d/mesher.ts";
 // A project made on several devices: the bar of its steps and the sheet of the offset.
 import {
   type OffsetSheetState,
@@ -775,6 +778,8 @@ import {
   historyForKey,
   jobTime,
   layerRows,
+  limitRowHtml,
+  limitTimeText,
   mount,
   nestLookText,
   offeredReplies,
@@ -1315,8 +1320,9 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kitFile = (file: string) => `./${file}`;
-// CanvasKit through a stand-in, which takes the new one where it is made anew.
-const life = kitLife(await CanvasKitInit({ locateFile: kitFile }));
+// CanvasKit through a stand-in, which takes the new one where it is made anew; each
+// reads path data fast (path-commands.ts).
+const life = kitLife(readingFast(await CanvasKitInit({ locateFile: kitFile })));
 const kit = life.kit;
 // How the page reads a picture and draws it off the page, to write a WebP again.
 const picturePage: PicturePage = {
@@ -1453,7 +1459,7 @@ renewKit = (reason) => {
         // Too late: the window said that it failed.
         return;
       }
-      life.renew(fresh);
+      life.renew(readingFast(fresh));
       // What the drawings kept went with the CanvasKit before.
       forgetKit(kit);
       forgetPassOverlay();
@@ -2882,6 +2888,9 @@ const inspector = document.querySelector("#panel-inspector") as HTMLElement;
 let keepRatio = false;
 /** How many pieces the price in the inspector is reckoned for. */
 let quantity = 1;
+/** What the hidden inspector showed without its price, which it shows once it shows. */
+let priceWaiting: { shown: Document; selected: readonly string[] } | null =
+  null;
 /** The price of each document as reckoned last, with the settings and the quantity it is of. */
 const prices = new WeakMap<
   Document,
@@ -2938,8 +2947,12 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
-  // With nothing selected, the price of the job by the rates of the settings.
-  const price = selected.length === 0 && inspection ? priceNow(shown) : null;
+  // With nothing selected, the price of the job by the rates of the settings, once the
+  // inspector shows: the chat, where an agent makes its steps, hides it, and the price
+  // of a traced picture at 10,000 objects took each step 0.3 s.
+  const priced = selected.length === 0 && inspection !== null;
+  priceWaiting = priced && inspector.hidden ? { shown, selected } : null;
+  const price = priced && !inspector.hidden ? priceNow(shown) : null;
   // One part selected: how many more of it fit, as counted so far.
   const fits = fitsState(shown, selected);
   // A box beside an action, such as Turn parts, stays as the user ticked it while the
@@ -3999,6 +4012,9 @@ function showPanel(panel: Panel) {
   showFeatures();
   if (panel === "layers" && treesWaiting && current) {
     showLayers(current);
+  }
+  if (panel === "inspector" && priceWaiting) {
+    showInspector(priceWaiting.shown, priceWaiting.selected);
   }
 }
 
@@ -6303,6 +6319,8 @@ async function openModelSheet(title: string, flyIn = false) {
       touch: false,
       most: WINDOW_PIXELS,
       assemble: () => void assembleIn3d(),
+      // The meshes of the parts made off the page, as dist/renderer/mesher.js.
+      worker: () => new Worker("mesher.js") as unknown as MeshWorker,
       // Each picture on a face from the window's own drawing, not through the model.
       pictureSource: (layer) => {
         const picture = current?.objects[layer.id];
@@ -6333,6 +6351,79 @@ messages.addEventListener("click", (event) => {
   if (button) {
     void openModelSheet(button.dataset.title ?? "");
   }
+});
+// A product picture of the model from where the view looks now, for a shop or
+// Instagram, as render_product makes it, on a card of the chat: docs/mcp.md.
+const productForm = modelSheet.querySelector(
+  ".model3d-product",
+) as HTMLFormElement;
+const productStatus = productForm.querySelector(
+  ".model3d-product-status",
+) as HTMLElement;
+/** Whether the command waits for its picture, which then says how far it is. */
+let productWaiting = false;
+(
+  modelSheet.querySelector(".model3d-product-open") as HTMLButtonElement
+).addEventListener("click", () => {
+  productForm.hidden = !productForm.hidden;
+});
+productForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (productWaiting) {
+    return;
+  }
+  const asked = new FormData(productForm);
+  const [motion, kind] = String(asked.get("motion")).split(":");
+  const background = String(asked.get("background"));
+  const state = (
+    modelStage as HTMLElement & { model3d?: ModelProbe }
+  ).model3d?.state();
+  const degrees = (radians: number) => (radians * 180) / Math.PI;
+  // A video as Instagram takes it where the window records one, else as WebM.
+  const format =
+    kind === "video"
+      ? MediaRecorder.isTypeSupported("video/mp4;codecs=avc1")
+        ? "mp4"
+        : "webm"
+      : kind === "gif"
+        ? "gif"
+        : background === "transparent"
+          ? "png"
+          : "jpeg";
+  const title =
+    (modelSheet.querySelector("#model-title") as HTMLElement).textContent ||
+    text("model3d.productTitle");
+  productWaiting = true;
+  productStatus.textContent = text("model3d.productMaking");
+  void window.app
+    .productPicture({
+      title,
+      motion,
+      format,
+      background,
+      shape: String(asked.get("shape")),
+      ...(state
+        ? {
+            turn: ((((-degrees(state.yaw) + 180) % 360) + 360) % 360) - 180,
+            tilt: Math.min(90, Math.max(-30, degrees(state.pitch))),
+          }
+        : {}),
+    })
+    .then(
+      (made) => {
+        productStatus.textContent =
+          "error" in made
+            ? made.error
+            : text("model3d.productMade", { name: made.name });
+      },
+      (error: unknown) => {
+        productStatus.textContent =
+          error instanceof Error ? error.message : String(error);
+      },
+    )
+    .finally(() => {
+      productWaiting = false;
+    });
 });
 // The view follows the design as the user or the agent changes it, once it settles.
 window.app.onDocumentChanged(() => {
@@ -7984,6 +8075,11 @@ function showPendingChat() {
   undrawn = null;
   drawnFrom = chatRows.blockStart(chatRows.count);
   messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
+  // A task that a limit stopped, which the chat ends with, goes on as its row says.
+  awaitLimit(
+    chatRows.limit >= 0 ? (log.entries[chatRows.limit] as LimitStop) : null,
+    true,
+  );
   showWholeViews();
   markTurns();
   messages.scrollTop = messages.scrollHeight;
@@ -8000,7 +8096,67 @@ function showPendingChat() {
     ),
   );
 }
-// The time that each job of pictures runs, every second.
+/**
+ * A task that a limit of the plan stopped, as the row that the chat ends with offers it:
+ * the stop, when the task goes on by itself, as counted down, and the other agent that
+ * takes over at once where the settings say so; none once the user writes.
+ */
+let limitStop: LimitStop | null = null;
+let goingOnAt: number | null = null;
+let takingOver: ChatAgent | null = null;
+/**
+ * How long a task waits whose time to go on passed while the app was closed or the
+ * chat of another tab showed, in ms: the user sees the countdown and may cancel it.
+ */
+const LATE_RESUME = 30_000;
+/** Takes up the stop of a chat shown or of a task just ended (`loaded` where shown anew), or none. */
+function awaitLimit(stop: LimitStop | null, loaded: boolean) {
+  limitStop = stop;
+  const now = Date.now();
+  goingOnAt =
+    stop?.resume && stop.resets !== null
+      ? loaded && stop.resets <= now
+        ? now + LATE_RESUME
+        : stop.resets
+      : null;
+  takingOver =
+    !loaded && settings.limitSwitch && stop?.other ? stop.other : null;
+  goOnIfDue();
+}
+/** The row of the stop as the chat shows it once the task went on, or it no longer does by itself. */
+function closeLimit(open = false) {
+  const row = messages.querySelector<HTMLElement>(".limit-row.open");
+  if (row && limitStop) {
+    row.outerHTML = limitRowHtml(limitStop, open, text);
+  }
+  if (!open) {
+    limitStop = null;
+  }
+  goingOnAt = null;
+  takingOver = null;
+}
+/** Goes on with the task once it is time, or with the other agent at once, when no turn runs. */
+function goOnIfDue() {
+  if (document.body.classList.contains("thinking")) {
+    return;
+  }
+  if (takingOver) {
+    void continueWith(takingOver);
+    return;
+  }
+  if (goingOnAt !== null && Date.now() >= goingOnAt) {
+    void send(text("limit.goOn"), []);
+  }
+}
+/** Goes on with the task with an agent: the other one takes over, with what it reads of the chat. */
+async function continueWith(agent: ChatAgent) {
+  closeLimit();
+  if (settings.chatAgent !== agent) {
+    await window.app.setSettings({ chatAgent: agent });
+  }
+  await send(text("limit.goOn"), []);
+}
+// The time that each job of pictures runs, and until a task goes on, every second.
 setInterval(() => {
   for (const time of messages.querySelectorAll<HTMLElement>(
     ".picture-job .job-time",
@@ -8008,9 +8164,24 @@ setInterval(() => {
     const row = time.closest<HTMLElement>(".picture-job");
     time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
   }
+  if (goingOnAt !== null) {
+    const left = messages.querySelector(".limit-row.open .limit-time");
+    if (left) {
+      left.textContent = limitTimeText(goingOnAt - Date.now(), text);
+    }
+    goOnIfDue();
+  }
 }, 1000);
 window.app.onChatEvent((event) => {
   showEntry(event);
+  // A task that a limit stopped: no Try again, which the limit would stop again.
+  if (event.type === "limit") {
+    for (const row of messages.querySelectorAll(".retry-row")) {
+      row.remove();
+    }
+    awaitLimit(event, false);
+    return;
+  }
   // A turn that failed or was stopped may go again, with what went with it.
   if (
     lastMessage &&
@@ -8112,6 +8283,21 @@ messages.addEventListener("click", (event) => {
     void window.app.redoTurn(turn);
     return;
   }
+  // A task that a limit stopped: it no longer goes on by itself, or the other agent
+  // takes over now.
+  if (target.closest(".limit-cancel")) {
+    if (limitStop) {
+      limitStop = { ...limitStop, resume: false };
+    }
+    closeLimit(true);
+    void window.app.cancelChatResume();
+    return;
+  }
+  const other = target.closest<HTMLElement>(".limit-switch")?.dataset.agent;
+  if (other === "claude" || other === "codex") {
+    void continueWith(other);
+    return;
+  }
   // A turn that hangs goes again, or stops.
   if (target.closest(".stall-retry")) {
     target.closest(".stall-row")?.remove();
@@ -8186,6 +8372,8 @@ async function send(
   const items = waiting.filter(
     (item) => "file" in item || referenceOf(item.object.id),
   );
+  // The message goes on with a task that a limit stopped, which no longer waits.
+  closeLimit();
   lastMessage = { prompt, items, choice };
   // The agent likely works on a picture of the drawing, or on one it is sent: the
   // worker of the pictures loads CanvasKit while it thinks.
@@ -8247,6 +8435,8 @@ async function send(
       pending = [...back, ...pending];
       showPending();
     }
+    // A limit that stopped the task: the other agent may take over now.
+    goOnIfDue();
   }
 }
 
@@ -15043,6 +15233,51 @@ window.app.onModelStills(({ id, model, plans, width, height }) => {
         window.app.answerModelStills(
           id,
           `the window couldn't draw the model: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
+});
+
+// The product pictures and animations of render_product, drawn with three.js in the
+// light of a studio, each frame one after another: the row of the tool in the chat and
+// the command of the 3D view say how far it is. The code comes as its chunk the first time.
+window.app.onModelProduct(({ id, ...asked }) => {
+  const rows = () =>
+    [...messages.querySelectorAll<HTMLElement>("li.tool:not([data-ok])")].at(
+      -1,
+    );
+  const progress = (done: number, of: number) => {
+    const line = text("chat.productProgress", { done, of });
+    rows()?.setAttribute("data-progress", line);
+    if (productWaiting) {
+      productStatus.textContent = `${text("model3d.productMaking")} ${line}`;
+    }
+    window.app.modelProductProgress(id);
+  };
+  void import("./product/index.ts")
+    .then((viewer) =>
+      viewer.renderProduct(asked, {
+        text,
+        most: WINDOW_PIXELS,
+        // Each picture on a face from the window's own drawing, as the 3D view takes it.
+        pictureSource: (layer) => {
+          const picture = current?.objects[layer.id];
+          return picture?.kind === "image" ? picture.src : null;
+        },
+        frame: (at, pixels) =>
+          window.app.modelProductFrame(asked.ticket, at, pixels),
+        progress,
+      }),
+    )
+    .then(
+      (drawn) =>
+        window.app.answerModelProduct(id, {
+          bytes: drawn.bytes,
+          preview: drawn.preview,
+        }),
+      (error: unknown) =>
+        window.app.answerModelProduct(
+          id,
+          `the window couldn't draw the product picture: ${error instanceof Error ? error.message : String(error)}`,
         ),
     );
 });

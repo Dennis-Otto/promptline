@@ -472,7 +472,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -4002,13 +4002,41 @@ async function steps(page, app) {
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
-  // drawing as one filled path, selected, as one step that undo takes back.
-  const countBeforeIcon = await page.evaluate(() =>
-    [...document.querySelectorAll("#layers .layer .count")].reduce(
-      (sum, cell) => sum + Number(cell.textContent),
-      0,
-    ),
-  );
+  // drawing as one filled path, selected, as one step that undo takes back. The count
+  // before comes from main, and the layers show it before the "+" is clicked: the steps
+  // before end with two undos, which the page may show a frame after main did them, so
+  // a count read off the page at once may be that of the drawing before the undo.
+  const iconCounts = () =>
+    page.evaluate(async () => ({
+      shown: [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ),
+      kept: (await window.app.document()).layers.reduce(
+        (sum, layer) => sum + layer.objects.length,
+        0,
+      ),
+    }));
+  const iconCountShown = async (count, when) => {
+    try {
+      await page.waitForFunction(
+        (n) =>
+          [...document.querySelectorAll("#layers .layer .count")].reduce(
+            (sum, cell) => sum + Number(cell.textContent),
+            0,
+          ) === n,
+        count,
+        { timeout: 5_000 },
+      );
+    } catch {
+      expect(
+        false,
+        `The layers didn't show ${count} objects ${when}: ${JSON.stringify(await iconCounts())}`,
+      );
+    }
+  };
+  const countBeforeIcon = (await iconCounts()).kept;
+  await iconCountShown(countBeforeIcon, "before the heart");
   await page.click('#tools [data-command="add"]');
   await page.click('#add-menu [data-add="icon"]');
   await page.waitForSelector("#icon-sheet[open] .icon-grid [data-icon]", {
@@ -4023,16 +4051,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await page.click('#icon-form [data-icon="heart"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    countBeforeIcon,
-    { timeout: 5_000 },
-  );
+  await iconCountShown(countBeforeIcon + 1, "with the heart");
   const placedIcon = await page.evaluate(async () => {
     const shown = await window.app.document();
     const id = document.querySelector("#canvas")?.dataset.selected ?? "";
@@ -6176,6 +6195,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await batchSteps(page);
   await streamSteps(page);
   await answerUndoSteps(page, app);
+  await limitSteps(page);
   await materialTestSteps(page, app);
   await photoSteps(page);
   await codesSteps(page, app);
@@ -13329,6 +13349,31 @@ async function multiDeviceSteps(page, app) {
     );
     await page.click("#offset-form [data-offset-close]");
     await page.waitForSelector("#offset-sheet", { state: "hidden" });
+    // While the chat hides the inspector, the price of the job waits for it: a step
+    // made then leaves it out, and it comes as the inspector shows.
+    await page.click('[data-panel="chat"]');
+    const outline = async () => {
+      const shown = await window.app.document();
+      return JSON.stringify([shown.layers, Object.keys(shown.objects)]);
+    };
+    const unpriced = await page.evaluate(outline);
+    await page.evaluate(() => window.app.undo());
+    await waitFor(
+      () => document.querySelector("#panel-inspector .price") === null,
+      null,
+      "The hidden inspector reckoned the price",
+    );
+    await page.evaluate(() => window.app.redo());
+    await waitFor(
+      async (was) => {
+        const shown = await window.app.document();
+        return (
+          JSON.stringify([shown.layers, Object.keys(shown.objects)]) === was
+        );
+      },
+      unpriced,
+      "Undo and redo didn't bring the design back",
+    );
     // The price of a piece: the time of each device and the ink of the O1.
     await page.click('[data-panel="inspector"]');
     await waitFor(
@@ -17340,6 +17385,95 @@ async function model3dSteps(page, app) {
     const windowSpeed = await speed(page, sheet, false);
     console.log(`3D view in the window: ${JSON.stringify(windowSpeed)}`);
     expect(windowSpeed.fps > 0, "The window drew no frame while turning.");
+    // The five boxes are the same: a worker beside the page makes the shape of each of
+    // their panels once, and the view draws every copy with it.
+    const shaped = await state(page, sheet);
+    expect(
+      shaped.offPage &&
+        shaped.meshes > 0 &&
+        shaped.meshes <= 12 &&
+        shaped.shown === 30,
+      `The view made ${shaped.meshes} shapes for 30 parts, off the page: ${shaped.offPage}, and shows ${shaped.shown}.`,
+    );
+    /** Waits for the view to show the design after an edit, and how long it took. */
+    const changed = async (edit) => {
+      const before = await state(page, sheet);
+      const started = Date.now();
+      await edit();
+      await page.waitForFunction(
+        ({ selector, builds }) => {
+          const now = document.querySelector(selector).model3d.state();
+          return now.builds > builds && now.loading === 0;
+        },
+        { selector: sheet, builds: before.builds },
+        { timeout: 20_000 },
+      );
+      await frame(page);
+      return {
+        before,
+        after: await state(page, sheet),
+        ms: Date.now() - started,
+      };
+    };
+    // The camera back where it started, which shows the lids from above.
+    await page.click("#model-sheet [data-reset]");
+    await page.waitForFunction(
+      ({ selector, yaw }) =>
+        Math.abs(document.querySelector(selector).model3d.state().yaw - yaw) <
+        1e-6,
+      { selector: sheet, yaw: first.yaw },
+      { timeout: 5_000 },
+    );
+    // A change of one part makes its shape alone again: the bottom of the third box drawn
+    // smaller on its plate, all else as it was.
+    const smaller = boxes[2].panels[0];
+    const reshaped = await changed(() =>
+      page.evaluate(async (id) => {
+        const shown = await window.app.document();
+        const [a, b, c, d, e, f] = shown.objects[id].transform;
+        return window.app.edit("A smaller bottom", [
+          {
+            type: "update-object",
+            id,
+            patch: { transform: [a * 0.9, b, c, d * 0.9, e, f] },
+          },
+        ]);
+      }, smaller),
+    );
+    console.log(`3D view after a change of one part: ${reshaped.ms} ms`);
+    expect(
+      reshaped.after.meshes === reshaped.before.meshes + 1 &&
+        reshaped.after.shown === 30,
+      `A change of one part made ${reshaped.after.meshes - reshaped.before.meshes} shapes again, and the view shows ${reshaped.after.shown} parts.`,
+    );
+    // A part placed elsewhere keeps its shape and only moves: the plain third lid, lifted.
+    const lifted = await changed(() =>
+      call("place_parts", {
+        parts: [
+          {
+            id: partOf(boxes[2].panels[5]).id,
+            at: [2 * (W + GAP), D, H + 30],
+            facing: "up",
+          },
+        ],
+      }),
+    );
+    const [onLifted] = await sample(page, sheet, [
+      [plainLid[0], plainLid[1], H + 30],
+    ]);
+    expect(
+      lifted.after.meshes === lifted.before.meshes &&
+        lifted.after.shown === 30 &&
+        wood(onLifted),
+      `The lid placed elsewhere made ${lifted.after.meshes - lifted.before.meshes} shapes again and shows ${onLifted} where it went.`,
+    );
+    // Back as it was, the bottom takes the shape of the others again, made already.
+    await changed(() => page.evaluate(() => window.app.undo()));
+    const undone = await changed(() => page.evaluate(() => window.app.undo()));
+    expect(
+      undone.after.meshes === undone.before.meshes && undone.after.shown === 30,
+      `Undone, the view made ${undone.after.meshes - undone.before.meshes} shapes again and shows ${undone.after.shown} parts.`,
+    );
     await page.click('#model-sheet .sheet-buttons [type="submit"]');
     await page.waitForSelector("#model-sheet", { state: "hidden" });
     // The view goes as the sheet's close event comes, a moment after it hides.
@@ -17366,6 +17500,11 @@ async function model3dSteps(page, app) {
         await phoneEntry.locator(".model3d-open").click();
         const phoneStage = "#model3d .model3d-stage";
         await ready(phone, phoneStage);
+        const phoneOpened = await state(phone, phoneStage);
+        expect(
+          phoneOpened.offPage && phoneOpened.meshes <= 12,
+          `On the phone the view made ${phoneOpened.meshes} shapes, off the page: ${phoneOpened.offPage}.`,
+        );
         const scriptAfter = await phone.evaluate(() =>
           performance
             .getEntriesByType("resource")
@@ -24642,6 +24781,147 @@ async function answerUndoSteps(page, app) {
       ...restore,
       selfCheck,
       language,
+    });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
+ * A task that a limit of the plan stops, as the 5-hour limit of a user's plan ends one:
+ * a stand-in for Claude Code says that it hit its session limit, an hour before it
+ * starts anew, and the chat shows a row under the task instead of Try again, which
+ * says when the task goes on by itself and counts down to it, and offers Codex where it
+ * is set up on the computer that runs the test. Don't go on by itself
+ * leaves only when the limit starts anew, and the chat keeps that. A new task that the
+ * limit stops again goes on by itself once its time came, here two hours ahead on the
+ * clock of the page, with Go on with the task., and the agent reads where it stopped.
+ */
+async function limitSteps(page) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "The stop at a limit goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-limit-"));
+  const restore = await useEchoAgent(page, home, "limit-claude");
+  const { language, limitResume } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({ language: "en", limitResume: true }),
+  );
+  const field = '.composer textarea[name="prompt"]';
+  /** The row of the newest stop: its words, its buttons, and whether Try again shows. */
+  const row = () =>
+    page.evaluate(() => {
+      const rows = document.querySelectorAll("#messages .limit-row");
+      const last = rows[rows.length - 1];
+      return {
+        rows: rows.length,
+        open: last?.classList.contains("open") ?? false,
+        said: [".limit-text", ".limit-when", ".limit-time"]
+          .map((part) => last?.querySelector(part)?.textContent ?? "")
+          .join("|"),
+        buttons: [...(last?.querySelectorAll("button") ?? [])].map(
+          (button) => button.textContent,
+        ),
+        retry: document.querySelectorAll("#messages .retry-row").length,
+      };
+    });
+  const stoppedAgain = (count) =>
+    page.waitForFunction(
+      (before) =>
+        document.querySelectorAll("#messages .limit-row").length > before &&
+        document.querySelector("#messages .limit-row.open .limit-cancel") &&
+        !document.body.classList.contains("thinking"),
+      count,
+      { timeout: 20_000 },
+    );
+  try {
+    await page.click('[data-panel="chat"]');
+    const before = (await row()).rows;
+    await page.fill(field, "Build a box with a lid");
+    await page.press(field, "Enter");
+    await stoppedAgain(before);
+    const stopped = await row();
+    expect(
+      stopped.open &&
+        /^Claude Code stopped at a limit of your plan\.\|It goes on by itself at .+\| · in 1 h [01] min$/.test(
+          stopped.said,
+        ) &&
+        // Codex, where it is set up and signed in on this computer, takes over at a click.
+        [
+          "Don't go on by itself",
+          "Don't go on by itself|Continue with Codex",
+        ].includes(stopped.buttons.join("|")) &&
+        stopped.retry === 0,
+      `The stop at the limit shows as ${JSON.stringify(stopped)}.`,
+    );
+    // Cancelled: only when the limit starts anew, which the chat keeps.
+    await page.click("#messages .limit-row.open .limit-cancel");
+    let kept;
+    for (let at = 0; at < 50; at += 1) {
+      kept = await page.evaluate(async () =>
+        (await window.app.chatLog()).entries.at(-1),
+      );
+      if (kept?.resume === false) {
+        break;
+      }
+      await page.waitForTimeout(100);
+    }
+    const cancelled = await row();
+    expect(
+      /^Claude Code stopped at a limit of your plan\.\|The limit starts anew at .+\|$/.test(
+        cancelled.said,
+      ) &&
+        cancelled.buttons.every((button) => button === "Continue with Codex") &&
+        kept?.type === "limit" &&
+        kept.agent === "claude" &&
+        kept.resume === false &&
+        kept.resets > Date.now() + 3_500_000,
+      `The cancelled stop shows as ${JSON.stringify(cancelled)} and is kept as ${JSON.stringify(kept)}.`,
+    );
+    // Stopped again, it goes on by itself once its time came.
+    await page.fill(field, "Build a box with a lid");
+    await page.press(field, "Enter");
+    await stoppedAgain(cancelled.rows);
+    await page.evaluate(() => {
+      const real = Date.now;
+      globalThis.realDateNow = real;
+      Date.now = () => real.call(Date) + 7_200_000;
+    });
+    await agentSays(
+      page,
+      "Heard: Your work on the task stopped at a limit of the user's plan, which started anew",
+    );
+    const after = await page.evaluate(() => ({
+      open: document.querySelectorAll("#messages .limit-row.open").length,
+      user:
+        [...document.querySelectorAll("#messages .message.user")].at(-1)
+          ?.textContent ?? "",
+      heard:
+        [...document.querySelectorAll("#messages .message.agent")].at(-1)
+          ?.textContent ?? "",
+    }));
+    expect(
+      after.open === 0 &&
+        after.user.includes("Go on with the task.") &&
+        after.heard.includes("The user's message:") &&
+        after.heard.includes("Go on with the task."),
+      `The task went on as ${JSON.stringify(after)}.`,
+    );
+  } finally {
+    await page.evaluate(() => {
+      if (globalThis.realDateNow) {
+        Date.now = globalThis.realDateNow;
+        delete globalThis.realDateNow;
+      }
+    });
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      ...restore,
+      language,
+      limitResume,
     });
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }

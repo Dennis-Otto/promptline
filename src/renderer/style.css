@@ -3601,6 +3601,58 @@ body.resizing-sidebar {
   list-style: none;
 }
 
+/* A task that a limit of the plan stopped: when it goes on, counted down, and the
+   buttons that cancel that or go on with the other agent at once. */
+.limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0 4px;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.limit-cancel,
+.limit-switch {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* Where the task stands, as the agent noted it: quiet, as a note of the app is. */
+.progress-row {
+  padding: 0 4px;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.progress-title,
+.progress-done {
+  margin: 0;
+}
+
+.progress-list {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
+.progress-title {
+  font-weight: 600;
+}
+
 .turn-row {
   display: flex;
   flex-wrap: wrap;
@@ -4574,6 +4626,38 @@ body.resizing-sidebar {
   font: inherit;
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* A product picture of the model from where the view looks: what it shows, its
+   background and its shape, and Make; how far it is, then where it went. */
+#model-sheet .model3d-product {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--separator);
+}
+
+#model-sheet .model3d-product[hidden] {
+  display: none;
+}
+
+#model-sheet .model3d-product select {
+  height: 26px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+#model-sheet .model3d-product-status:empty {
+  display: none;
+}
+
+/* A tool that draws frames one after another says how far it is, after its name. */
+.tool[data-progress]:not([data-ok])::after {
+  content: " · " attr(data-progress);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The tempo under an animation, in the chat and large in the sheet of the pictures:

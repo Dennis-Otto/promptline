@@ -6,9 +6,10 @@
  *
  * A part lies by the face that the laser worked on, its laser side: which way that
  * side faces, how far it turns about that direction, and where the top left corner of
- * its box, as the plate shows it, lies on that side. Its material lies behind that
- * side, as thick as the material. Plain functions, so that the window, the chat and
- * the tests place the parts alike.
+ * its box, as the plate shows it, lies on that side. A part that lies at an angle, as a
+ * windscreen leaning on its pillars, turns besides about an axis through that corner,
+ * its tilt. Its material lies behind that side, as thick as the material. Plain
+ * functions, so that the window, the chat and the tests place the parts alike.
  */
 import type { Point } from "./path-data.ts";
 import type { Bounds } from "./region.ts";
@@ -44,6 +45,18 @@ export interface BackSide {
   readonly flip: Flip;
 }
 
+/**
+ * How a part that lies at an angle turns, after its facing and its turn, about an axis
+ * through the corner of its box, which stays where it is: as a hinge turns, set once, so
+ * that a windscreen leans back on its pillars or a roof slopes.
+ */
+export interface Tilt {
+  /** The direction of the axis, which needn't be of length 1, though not of length 0. */
+  readonly axis: Vector;
+  /** How far it turns, in degrees, anticlockwise as one looks from the tip of the axis back along it. */
+  readonly degrees: number;
+}
+
 /** Where a part lies in the world. */
 export interface Placement {
   /** Where the top left corner of its box, as the plate shows it, lies on its laser side. */
@@ -52,6 +65,8 @@ export interface Placement {
   readonly facing: Facing;
   /** How far it turns about that direction, in degrees, anticlockwise as one looks at its laser side. */
   readonly turn: number;
+  /** How it turns besides about an axis through its corner, to lie at an angle; none for a part that faces one of the six ways. */
+  readonly tilt?: Tilt;
   /** Where the engravings of its back are drawn; none for a part engraved on one face. */
   readonly back?: BackSide;
   /**
@@ -143,8 +158,11 @@ export interface Frame {
   readonly normal: Vector;
 }
 
-/** A number without the dust of sines, such as 6e-17 for 0. */
-function clean(value: number): number {
+/**
+ * A number without the dust of sines, such as 6e-17 for 0; worldPoint gives each of its
+ * numbers so, and the 3D view's meshes, which work them out without it, as well.
+ */
+export function clean(value: number): number {
   const rounded = Math.round(value * 1e12) / 1e12;
   return Object.is(rounded, -0) ? 0 : rounded;
 }
@@ -164,29 +182,88 @@ function times([x, y, z]: Vector, factor: number): Vector {
   return [x * factor, y * factor, z * factor];
 }
 
-/** A vector turned by an angle about a unit axis that stands upright on it. */
+function dot(a: Vector, b: Vector): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/** A vector turned by an angle about a unit axis, anticlockwise as one looks from its tip. */
 function turned(vector: Vector, axis: Vector, degrees: number): Vector {
   const angle = (degrees * Math.PI) / 180;
   const [x, y, z] = plus(
     times(vector, Math.cos(angle)),
     times(cross(axis, vector), Math.sin(angle)),
+    times(axis, dot(axis, vector) * (1 - Math.cos(angle))),
+  );
+  return [clean(x), clean(y), clean(z)];
+}
+
+/** A direction of length 1. */
+function unit(vector: Vector): Vector {
+  return times(vector, 1 / Math.hypot(...vector));
+}
+
+/** The shortest axis that a tilt may have, so that its direction is clear. */
+export const MIN_TILT_AXIS = 1e-6;
+
+/** The axis of a tilt as a placement keeps it: of length 1, without the dust of sines. */
+export function unitAxis(axis: Vector): Vector {
+  const [x, y, z] = unit(axis);
+  return [clean(x), clean(y), clean(z)];
+}
+
+/**
+ * Where a point lies after a tilt about an axis through another point: for a part that
+ * leans about an edge, its corner, which the tilt of a placement keeps where it is.
+ */
+export function tiltedPoint(
+  point: Vector,
+  through: Vector,
+  tilt: Tilt,
+): Vector {
+  const [x, y, z] = plus(
+    through,
+    turned(
+      [point[0] - through[0], point[1] - through[1], point[2] - through[2]],
+      unit(tilt.axis),
+      tilt.degrees,
+    ),
   );
   return [clean(x), clean(y), clean(z)];
 }
 
 /**
- * The directions of an image that SolidCraft lays on a face that faces a way, as it
- * reads from outside: its right and its up, as the plate of a part that faces that way
- * without a turn.
+ * How far up or down a face may look and still count as one that looks up or down, for
+ * the way that SolidCraft lays an image on it, as the z of its normal.
+ */
+export const FACE_LEVEL = 0.9;
+
+/**
+ * The directions of an image that SolidCraft lays on a face, as it reads from outside:
+ * its right and its up. On a face that faces a way of the six, as the plate of a part
+ * that faces that way without a turn. On a face that looks up or down more than
+ * FACE_LEVEL, its right runs along x, as on the floor, else level, crosswise to the
+ * face's normal from z: so SolidCraft laid the images on tilted faces in a test.
  */
 export function faceFrame(normal: Vector): { right: Vector; up: Vector } {
   const facing = FACINGS.find((each) =>
     BASES[each][2].every(
-      (value, at) => value === Math.round(normal[at] as number),
+      (value, at) => Math.abs(value - (normal[at] as number)) < 1e-9,
     ),
-  ) as Facing;
-  const [right, [a, b, c]] = BASES[facing];
-  return { right, up: [clean(-a), clean(-b), clean(-c)] };
+  );
+  if (facing) {
+    const [right, [a, b, c]] = BASES[facing];
+    return { right, up: [clean(-a), clean(-b), clean(-c)] };
+  }
+  const n = unit(normal);
+  const level = Math.abs(n[2]) > FACE_LEVEL;
+  const right = unit(
+    level ? plus([1, 0, 0], times(n, -n[0])) : cross([0, 0, 1], n),
+  );
+  const [a, b, c] = cross(n, right);
+  return {
+    right: [clean(right[0]), clean(right[1]), clean(right[2])],
+    up: [clean(a), clean(b), clean(c)],
+  };
 }
 
 /**
@@ -195,20 +272,45 @@ export function faceFrame(normal: Vector): { right: Vector; up: Vector } {
  */
 export function decalAngle(right: Vector, normal: Vector): number {
   const frame = faceFrame(normal);
-  const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   return clean(
     (Math.atan2(dot(right, frame.up), dot(right, frame.right)) * 180) / Math.PI,
   );
 }
 
-/** The frame of a placement. */
+/** The frame of a placement: its facing, turned, and tilted about its corner. */
 export function frameOf(placement: Placement): Frame {
+  let frame = frames.get(placement);
+  if (!frame) {
+    frame = frameFrom(placement);
+    frames.set(placement, frame);
+  }
+  return frame;
+}
+
+/**
+ * The frames of placements, made once for each: a placement is never changed, and the
+ * checks and the search of assemble_parts ask for the frame of one many times.
+ */
+const frames = new WeakMap<Placement, Frame>();
+
+function frameFrom(placement: Placement): Frame {
   const [x, down, normal] = BASES[placement.facing];
-  return {
+  const frame: Frame = {
     origin: placement.at,
     x: turned(x, normal, placement.turn),
     down: turned(down, normal, placement.turn),
     normal,
+  };
+  const tilt = placement.tilt;
+  if (!tilt) {
+    return frame;
+  }
+  const axis = unit(tilt.axis);
+  return {
+    origin: placement.at,
+    x: turned(frame.x, axis, tilt.degrees),
+    down: turned(frame.down, axis, tilt.degrees),
+    normal: turned(frame.normal, axis, tilt.degrees),
   };
 }
 
@@ -217,13 +319,13 @@ export function frameOf(placement: Placement): Frame {
  * corner of the part's box, and how deep in the material, from its laser side.
  */
 export function worldPoint(frame: Frame, [x, y]: Point, depth = 0): Vector {
-  const [a, b, c] = plus(
-    frame.origin,
-    times(frame.x, x),
-    times(frame.down, y),
-    times(frame.normal, -depth),
-  );
-  return [clean(a), clean(b), clean(c)];
+  // In plain numbers: the checks ask this of many thousands of points.
+  const { origin: o, x: a, down: d, normal: n } = frame;
+  return [
+    clean(o[0] + a[0] * x + d[0] * y - n[0] * depth),
+    clean(o[1] + a[1] * x + d[1] * y - n[1] * depth),
+    clean(o[2] + a[2] * x + d[2] * y - n[2] * depth),
+  ];
 }
 
 /** The box in the world of a part of a size, as thick as the material, where it lies. */
@@ -248,6 +350,30 @@ export function worldBox(
     min: [axis(0, Math.min), axis(1, Math.min), axis(2, Math.min)],
     max: [axis(0, Math.max), axis(1, Math.max), axis(2, Math.max)],
   };
+}
+
+/**
+ * The box in the world of the points of a part where it lies, each from the top left
+ * corner of its box, as thick as the material: the box of its outline, which is that of
+ * its box only while it faces one of the six ways, unturned or turned by right angles.
+ */
+export function pointsBox(
+  placement: Placement,
+  points: readonly Point[],
+  thickness: number,
+): { readonly min: Vector; readonly max: Vector } {
+  const frame = frameOf(placement);
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const depth of [0, thickness]) {
+    for (const point of points) {
+      worldPoint(frame, point, depth).forEach((value, axis) => {
+        min[axis] = Math.min(min[axis] as number, value);
+        max[axis] = Math.max(max[axis] as number, value);
+      });
+    }
+  }
+  return { min: min as unknown as Vector, max: max as unknown as Vector };
 }
 
 /**
@@ -290,6 +416,12 @@ export function placementProblem(raw: unknown): string | null {
   if (!isNumber(placement.turn, 360)) {
     return "it turns by a number of degrees from -360 to 360";
   }
+  if (placement.tilt !== undefined) {
+    const problem = tiltProblem(placement.tilt);
+    if (problem) {
+      return problem;
+    }
+  }
   if (
     placement.on !== undefined &&
     !(
@@ -325,6 +457,25 @@ export function gluedRoot(
     seen.add(at);
     at = on;
   }
+}
+
+/** Why the tilt of a part is wrong, or null for one that is right. */
+function tiltProblem(raw: unknown): string | null {
+  const tilt = (raw ?? {}) as Record<string, unknown>;
+  const axis = tilt.axis;
+  if (
+    !(
+      Array.isArray(axis) &&
+      axis.length === 3 &&
+      axis.every((value) => isNumber(value, MAX_REACH)) &&
+      Math.hypot(...(axis as number[])) >= MIN_TILT_AXIS
+    )
+  ) {
+    return "the axis of its tilt is three numbers, x, y and z, not all 0";
+  }
+  return isNumber(tilt.degrees, 360)
+    ? null
+    : "it tilts by a number of degrees from -360 to 360";
 }
 
 /** Why the back of a part is wrong, or null for one that is right. */

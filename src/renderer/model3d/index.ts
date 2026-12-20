@@ -42,7 +42,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import type { Vector } from "../../shared/document/assembly.ts";
+import type { Flip, Vector } from "../../shared/document/assembly.ts";
 import type { Locale, Text } from "../../shared/i18n.ts";
 import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
 import { WOOD } from "../../shared/solid/build.ts";
@@ -51,6 +51,12 @@ import type {
   ModelPart,
   SolidModel,
 } from "../../shared/solid/model.ts";
+import {
+  type PackedModel,
+  type PackedPart,
+  type PackedShape,
+  sameShape,
+} from "../../shared/solid/packed.ts";
 import type { StillPlan } from "../../shared/solid/stills.ts";
 import {
   controlsHtml,
@@ -63,7 +69,8 @@ import {
   svgUrl,
 } from "./controls.ts";
 import { Gestures, wheelGesture } from "./gestures.ts";
-import { partMesh, WALL } from "./mesh.ts";
+import { type PartMesh, partMesh, placedMatrix, worldBounds } from "./mesh.ts";
+import { type MeshShape, type MeshWorker, mesher } from "./mesher.ts";
 import { apartOffsets, flyInApart, poseMatrices } from "./motion.ts";
 import {
   depthRange,
@@ -94,6 +101,8 @@ export interface ModelViewOptions {
    * the phone loads it by its key; null for one that is gone.
    */
   readonly pictureSource: (layer: PictureLayer) => string | null;
+  /** Starts the worker that makes the meshes of the parts; without, the page makes them between its frames. */
+  readonly worker?: () => MeshWorker;
 }
 
 /** What the e2e test and the agent read of the view. */
@@ -106,9 +115,10 @@ export interface ModelProbe {
     readonly pitch: number;
     readonly distance: number;
     readonly apart: number;
-    /** How many parts the view shows moved apart, and how many it draws. */
+    /** How many parts the view shows moved apart, how many it draws, and how many of them it shows already, their shapes made. */
     readonly moved: number;
     readonly drawn: number;
+    readonly shown: number;
     readonly frames: number;
     readonly drawMs: number;
     readonly pictures: number;
@@ -118,13 +128,17 @@ export interface ModelProbe {
     readonly buildMs: number;
     /** The bytes of the pictures of faces on the graphics card, their smaller copies included. */
     readonly textureBytes: number;
+    /** How many meshes of shapes the view made since it opened, how many it is making, and whether a worker makes them. */
+    readonly meshes: number;
+    readonly meshing: number;
+    readonly offPage: boolean;
   };
 }
 
 /** A view of the model in a stage of the page, with its controls. */
 export interface ModelView {
   /** Shows the model as it changed, the camera and the joints where they stand. */
-  update(model: SolidModel): void;
+  update(model: PackedModel): void;
   /** Brings the camera back to show the model whole. */
   reset(): void;
   /** Brings the parts together from apart, as they were just assembled. */
@@ -133,26 +147,56 @@ export interface ModelView {
 }
 
 /**
- * A part as the view draws it: its mesh, or its place in the batch of plain parts, its
- * box at rest, the key of its shape and the faces on it.
+ * A shape that the view makes once, for all the parts of the same points, thickness and
+ * kind, such as the copies of a wheel, wherever they lie: for meshes of their own, or
+ * for the batch of plain parts, in the colours of their corners.
+ */
+interface ShapeMade {
+  readonly key: string;
+  readonly shape: PackedShape;
+  /** The size of the box of its parts, and how their backs were turned over. */
+  readonly width: number;
+  readonly height: number;
+  readonly flip: Flip;
+  readonly coloured: boolean;
+  /** Its geometry for meshes of their own, once made. */
+  geometry: BufferGeometry | null;
+  /** Its geometry in the batch, once made; -1 until then. */
+  batched: number;
+  /** Whether it was made, and whether no part takes it any more. */
+  ready: boolean;
+  gone: boolean;
+  /** The parts that take it. */
+  readonly users: Set<DrawnPart>;
+}
+
+/**
+ * A part as the view draws it: its shape, its mesh or its place in the batch of plain
+ * parts once the shape is made, where it lies and its box there at rest, the key of its
+ * shape where it lies and the faces on it.
  */
 interface DrawnPart {
+  readonly made: ShapeMade;
   /**
    * Its mesh, where a face of it shows marks; null for a part of plain wood, which the
    * batch draws with all the others in one go: thousands of parts lying flat would else
    * take three draws each, and turn at a few frames a second.
    */
-  readonly mesh: Mesh | null;
-  /** Its geometry and its instance in the batch; -1 until it is in it, or for a mesh. */
-  geometry: number;
+  mesh: Mesh | null;
+  /** Its instance in the batch; -1 until it is in it, or for a mesh. */
   instance: number;
-  readonly min: Vector;
-  readonly max: Vector;
-  readonly key: string;
+  readonly marked: boolean;
+  /** Where its shape lies, from its own frame. */
+  readonly placed: Matrix4;
+  min: Vector;
+  max: Vector;
+  key: string;
   /** The materials of its laser side, its back and its walls, which a picture of a face takes. */
   readonly materials: Material[];
   /** The key of the picture on its laser side and on its back; null for plain wood. */
   readonly faces: [string | null, string | null];
+  /** The part that it took the place of, which the view draws until its shape is made. */
+  replaces: DrawnPart | null;
 }
 
 /** A picture loaded and decoded, as an image of the page; null where it doesn't load. */
@@ -745,7 +789,7 @@ export async function renderStills(
 export function mountModel(
   stage: HTMLElement,
   controls: HTMLElement,
-  first: SolidModel,
+  first: PackedModel,
   options: ModelViewOptions,
 ): ModelView {
   const canvas = document.createElement("canvas");
@@ -779,9 +823,17 @@ export function mountModel(
   // The plain parts in one batch, their wood and walls in the colours of their corners:
   // white times those colours, lit as wood and edge are.
   const plain = new MeshLambertMaterial({ vertexColors: true });
-  const [woodColour, edgeColour] = [new Color(WOOD), new Color(EDGE)];
+  const colours = {
+    wood: new Color(WOOD).toArray() as unknown as Vector,
+    edge: new Color(EDGE).toArray() as unknown as Vector,
+  };
   let batch: BatchedMesh | null = null;
-  const placed = new Matrix4();
+  const placing = new Matrix4();
+  const still = new Matrix4();
+  // The shapes made or being made, by their keys: the same points, thickness and kind.
+  const shapes = new Map<string, ShapeMade[]>();
+  const maker = mesher(options.worker ?? null);
+  let meshes = 0;
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   // The pictures of faces by their keys, and the pictures on them decoded at the size
   // that a face shows them, by their keys and that size: a change elsewhere keeps both.
@@ -846,13 +898,14 @@ export function mountModel(
     for (const [id, part] of drawn) {
       const offset = offsets.get(id) as Vector3;
       moved += offset.length() > 0 ? 1 : 0;
-      const matrix = part.mesh?.matrix ?? placed;
+      const matrix = part.mesh?.matrix ?? placing;
       matrix
         .makeTranslation(offset)
-        .multiply(matrices.get(id) ?? new Matrix4());
+        .multiply(matrices.get(id) ?? still)
+        .multiply(part.placed);
       if (part.mesh) {
         part.mesh.matrixWorldNeedsUpdate = true;
-      } else {
+      } else if (part.instance >= 0) {
         batch?.setMatrixAt(part.instance, matrix);
       }
     }
@@ -921,71 +974,36 @@ export function mountModel(
     return made;
   };
 
-  /**
-   * The geometry of a part, as three.js takes it: for the batch with the colour of each
-   * corner, wood on its faces and edge on its walls, in place of the groups of materials.
-   */
-  const geometryOf = (part: SolidModel["parts"][number], coloured: boolean) => {
-    const triangles = partMesh(part, model.thickness);
+  /** The geometry of a shape, as three.js takes it: for the batch with the colour of each corner, else with its groups of materials. */
+  const geometryOf = (mesh: PartMesh) => {
     const geometry = new BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new BufferAttribute(triangles.positions, 3),
-    );
-    geometry.setAttribute("normal", new BufferAttribute(triangles.normals, 3));
-    geometry.setAttribute("uv", new BufferAttribute(triangles.uvs, 2));
-    geometry.setIndex(new BufferAttribute(triangles.indices, 1));
-    if (coloured) {
-      const colours = new Float32Array(triangles.positions.length);
-      for (const group of triangles.groups) {
-        const colour = group.material === WALL ? edgeColour : woodColour;
-        for (let at = group.start; at < group.start + group.count; at += 1) {
-          colour.toArray(colours, (triangles.indices[at] as number) * 3);
-        }
-      }
-      geometry.setAttribute("color", new BufferAttribute(colours, 3));
+    geometry.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+    geometry.setAttribute("normal", new BufferAttribute(mesh.normals, 3));
+    if (mesh.colours) {
+      geometry.setAttribute("color", new BufferAttribute(mesh.colours, 3));
     } else {
-      for (const group of triangles.groups) {
+      geometry.setAttribute("uv", new BufferAttribute(mesh.uvs, 2));
+      for (const group of mesh.groups) {
         geometry.addGroup(group.start, group.count, group.material);
       }
     }
-    return { geometry, min: triangles.min, max: triangles.max };
-  };
-
-  /** Drops a part that the view drew: its mesh or its place in the batch, and the materials of its faces. */
-  const drop = (part: DrawnPart) => {
-    if (!part.mesh) {
-      batch?.deleteGeometry(part.geometry);
-      return;
-    }
-    scene.remove(part.mesh);
-    part.mesh.geometry.dispose();
-    for (const material of part.materials) {
-      if (material !== wood && material !== edge) {
-        material.dispose();
-      }
-    }
+    geometry.setIndex(new BufferAttribute(mesh.indices, 1));
+    return geometry;
   };
 
   /**
-   * Puts plain parts into the batch, which grows where it has no room for them: first by
-   * packing what it holds, then by half again as much as it needs.
+   * The batch of plain parts with room for so many more points, indices and parts, which
+   * grows where it has none: first by packing what it holds, then by half again as much
+   * as it needs.
    */
-  const intoBatch = (
-    parts: readonly { shown: DrawnPart; geometry: BufferGeometry }[],
-  ) => {
-    if (parts.length === 0) {
-      return;
-    }
-    let vertices = 0;
-    let indices = 0;
-    for (const { geometry } of parts) {
-      vertices += geometry.getAttribute("position").count;
-      indices += geometry.getIndex()?.count ?? 0;
-    }
+  const room = (
+    vertices: number,
+    indices: number,
+    instances: number,
+  ): BatchedMesh => {
     if (!batch) {
       batch = new BatchedMesh(
-        Math.ceil(parts.length * 1.5) + 16,
+        Math.ceil(instances * 1.5) + 16,
         Math.ceil(vertices * 1.5) + 1024,
         Math.ceil(indices * 1.5) + 2048,
         plain,
@@ -995,6 +1013,7 @@ export function mountModel(
       // Opaque wood, which needs no order.
       batch.sortObjects = false;
       scene.add(batch);
+      return batch;
     }
     if (
       batch.unusedVertexCount < vertices ||
@@ -1006,30 +1025,173 @@ export function mountModel(
       batch.unusedVertexCount < vertices ||
       batch.unusedIndexCount < indices
     ) {
-      const geometry = batch.geometry;
-      const most = geometry.getAttribute("position").count;
-      const indexed = geometry.getIndex()?.count ?? 0;
+      const kept = batch.geometry;
+      const most = kept.getAttribute("position")?.count ?? 0;
+      const indexed = kept.getIndex()?.count ?? 0;
       batch.setGeometrySize(
         Math.ceil((most + vertices) * 1.5),
         Math.ceil((indexed + indices) * 1.5),
       );
     }
-    if (batch.maxInstanceCount - batch.instanceCount < parts.length) {
+    if (batch.maxInstanceCount - batch.instanceCount < instances) {
       batch.setInstanceCount(
-        Math.ceil((batch.instanceCount + parts.length) * 1.5),
+        Math.ceil((batch.instanceCount + instances) * 1.5),
       );
     }
-    for (const { shown, geometry } of parts) {
-      shown.geometry = batch.addGeometry(geometry);
-      shown.instance = batch.addInstance(shown.geometry);
+    return batch;
+  };
+
+  /** The geometries of the batch that a change lets go, deleted together once it is done; null outside a change. */
+  let releasing: number[] | null = null;
+
+  /** Lets a shape go that no part takes any more. */
+  const release = (made: ShapeMade) => {
+    made.gone = true;
+    const list = shapes.get(made.key) ?? [];
+    list.splice(list.indexOf(made), 1);
+    if (list.length === 0) {
+      shapes.delete(made.key);
+    }
+    made.geometry?.dispose();
+    if (made.batched >= 0) {
+      if (releasing) {
+        releasing.push(made.batched);
+      } else {
+        batch?.deleteGeometry(made.batched);
+      }
+    }
+  };
+
+  /** Drops a part that the view drew: its mesh or its place in the batch, the materials of its faces, and its shape where no other part takes it. */
+  const drop = (part: DrawnPart) => {
+    if (part.replaces) {
+      drop(part.replaces);
+      part.replaces = null;
+    }
+    if (part.mesh) {
+      scene.remove(part.mesh);
+      part.mesh = null;
+    }
+    for (const material of part.materials) {
+      if (material !== wood && material !== edge) {
+        material.dispose();
+      }
+    }
+    if (part.instance >= 0) {
+      batch?.deleteInstance(part.instance);
+      part.instance = -1;
+    }
+    part.made.users.delete(part);
+    if (part.made.users.size === 0) {
+      release(part.made);
+    }
+  };
+
+  /** Shows a part whose shape is made: as a mesh of its own, or in the batch; the part that it replaces goes. */
+  const show = (part: DrawnPart) => {
+    const { made } = part;
+    if (part.marked) {
+      const mesh = new Mesh(made.geometry as BufferGeometry, part.materials);
+      mesh.matrixAutoUpdate = false;
+      scene.add(mesh);
+      part.mesh = mesh;
+    } else {
+      part.instance = room(0, 0, 1).addInstance(made.batched);
+    }
+    if (part.replaces) {
+      drop(part.replaces);
+      part.replaces = null;
+    }
+  };
+
+  /** A shape made: into the batch or as a geometry, and shown on each part that takes it. */
+  const madeNow = (made: ShapeMade, mesh: PartMesh) => {
+    if (disposed || made.gone || made.ready) {
+      return;
+    }
+    meshes += 1;
+    const geometry = geometryOf(mesh);
+    if (made.coloured) {
+      made.batched = room(
+        mesh.positions.length / 3,
+        mesh.indices.length,
+        made.users.size,
+      ).addGeometry(geometry);
       // The batch keeps a copy of it.
       geometry.dispose();
+    } else {
+      made.geometry = geometry;
     }
+    made.ready = true;
+    for (const part of made.users) {
+      show(part);
+    }
+    redraw();
+  };
+
+  /** Makes shapes off the page, each shown as it comes. */
+  const request = (wanted: readonly ShapeMade[]) => {
+    const job = wanted.map(
+      (made): MeshShape => ({
+        shape: made.shape,
+        width: made.width,
+        height: made.height,
+        flip: made.flip,
+        coloured: made.coloured,
+      }),
+    );
+    maker.make(
+      job,
+      model.thickness,
+      colours,
+      (at, mesh) => madeNow(wanted[at] as ShapeMade, mesh),
+      () => undefined,
+    );
+  };
+
+  /**
+   * The shape of a part: one made or being made of the same points, thickness and kind,
+   * else a new one to make.
+   */
+  const shapeOf = (
+    part: PackedPart,
+    marked: boolean,
+    wanted: ShapeMade[],
+  ): ShapeMade => {
+    const flip = part.back?.flip ?? "sideways";
+    const key = marked
+      ? `own|${model.thickness}|${flip}|${part.form}`
+      : `batch|${model.thickness}|${part.form}`;
+    const list = shapes.get(key) ?? [];
+    const found = list.find(
+      (made) => made.shape === part.shape || sameShape(made.shape, part.shape),
+    );
+    if (found) {
+      return found;
+    }
+    const made: ShapeMade = {
+      key,
+      shape: part.shape,
+      width: part.width,
+      height: part.height,
+      flip,
+      coloured: !marked,
+      geometry: null,
+      batched: -1,
+      ready: false,
+      gone: false,
+      users: new Set(),
+    };
+    list.push(made);
+    shapes.set(key, list);
+    wanted.push(made);
+    return made;
   };
 
   /**
    * The parts of the model as the view draws them: a part whose shape and place didn't
-   * change keeps its mesh, and a face whose marks didn't change keeps its picture.
+   * change keeps its mesh, one that only moved keeps its shape, each new shape is made
+   * off the page, and a face whose marks didn't change keeps its picture.
    */
   const build = () => {
     const started = performance.now();
@@ -1037,48 +1199,55 @@ export function mountModel(
     drawn = new Map();
     const used = new Set<string>();
     const pictured = new Set<string>();
-    // The plain parts new to the batch, with their geometry, put in once the parts that
-    // went left their room.
-    const batched: { shown: DrawnPart; geometry: BufferGeometry }[] = [];
+    const wanted: ShapeMade[] = [];
+    let instances = 0;
     for (const part of model.parts) {
       const kept = before.get(part.id);
       const marked = Boolean(part.front?.length || part.back?.layers.length);
+      instances += marked ? 0 : 1;
       let shown: DrawnPart;
-      if (kept && kept.key === part.key && (kept.mesh !== null) === marked) {
+      if (kept && kept.key === part.key && kept.marked === marked) {
         before.delete(part.id);
         shown = kept;
-      } else if (!marked) {
-        const { geometry, min, max } = geometryOf(part, true);
-        shown = {
-          mesh: null,
-          geometry: -1,
-          instance: -1,
-          min,
-          max,
-          key: part.key,
-          materials: [],
-          faces: [null, null],
-        };
-        batched.push({ shown, geometry });
       } else {
-        const { geometry, min, max } = geometryOf(part, false);
-        const materials: Material[] = [wood, wood, edge];
-        const mesh = new Mesh(geometry, materials);
-        mesh.matrixAutoUpdate = false;
-        scene.add(mesh);
-        shown = {
-          mesh,
-          geometry: -1,
-          instance: -1,
-          min,
-          max,
-          key: part.key,
-          materials,
-          faces: [null, null],
-        };
+        const made = shapeOf(part, marked, wanted);
+        const bounds = worldBounds(part.shape, part.frame, model.thickness);
+        if (kept && kept.made === made && kept.marked === marked) {
+          // The same shape elsewhere: it moves.
+          before.delete(part.id);
+          shown = kept;
+          shown.key = part.key;
+          shown.placed.fromArray(placedMatrix(part.frame));
+          shown.min = bounds.min;
+          shown.max = bounds.max;
+        } else {
+          shown = {
+            made,
+            mesh: null,
+            instance: -1,
+            marked,
+            placed: new Matrix4().fromArray(placedMatrix(part.frame)),
+            min: bounds.min,
+            max: bounds.max,
+            key: part.key,
+            materials: marked ? [wood, wood, edge] : [],
+            faces: [null, null],
+            replaces: null,
+          };
+          made.users.add(shown);
+          if (kept) {
+            // The part as it was stays until its new shape is made.
+            before.delete(part.id);
+            shown.replaces = kept;
+          }
+          // A shape that another part has already: shown at once.
+          if (made.ready) {
+            show(shown);
+          }
+        }
       }
       drawn.set(part.id, shown);
-      if (!shown.mesh) {
+      if (!shown.marked) {
         continue;
       }
       const pixels = facePixels(part.width, part.height, options.most);
@@ -1117,25 +1286,60 @@ export function mountModel(
         );
       });
     }
-    // The parts that the model no longer has, or that changed, go. Each that leaves the
-    // batch goes through all of its parts: where most of them go, the batch starts anew.
-    const leaving = [...before.values()].filter((part) => !part.mesh).length;
-    if (batch && leaving > 1000 && leaving * 2 > batch.instanceCount) {
-      scene.remove(batch);
-      batch.dispose();
-      batch = null;
-      const byId = new Map(model.parts.map((part) => [part.id, part]));
-      for (const [id, shown] of drawn) {
-        const part = byId.get(id);
-        if (part && !shown.mesh && shown.geometry >= 0) {
-          batched.push({ shown, geometry: geometryOf(part, true).geometry });
-        }
-      }
-    }
+    // The parts that the model no longer has go, and the shapes that no part takes. Each
+    // shape that leaves the batch goes through all of its parts: where most of them go,
+    // the batch starts anew, and the shapes that stay are made again.
+    releasing = [];
     for (const part of before.values()) {
       drop(part);
     }
-    intoBatch(batched);
+    const leaving = releasing;
+    releasing = null;
+    const inBatch = [...shapes.values()]
+      .flat()
+      .filter((made) => made.coloured && made.batched >= 0).length;
+    if (batch && leaving.length > 1000 && leaving.length > inBatch) {
+      scene.remove(batch);
+      batch.dispose();
+      batch = null;
+      for (const made of [...shapes.values()].flat()) {
+        if (made.coloured && made.ready) {
+          made.ready = false;
+          made.batched = -1;
+          wanted.push(made);
+        }
+      }
+      const parts = [...drawn.values()];
+      for (const part of parts) {
+        let each: DrawnPart | null = part;
+        while (each) {
+          each.instance = -1;
+          each = each.replaces;
+        }
+      }
+    } else {
+      for (const geometry of leaving) {
+        batch?.deleteGeometry(geometry);
+      }
+    }
+    // Room in the batch for the shapes to make and for every plain part, at once.
+    let vertices = 0;
+    let indices = 0;
+    for (const made of wanted) {
+      if (made.coloured) {
+        const points = made.shape.points.length / 2;
+        vertices += points * 6;
+        indices += points * 12 + made.shape.sizes.length * 12;
+      }
+    }
+    if (vertices > 0 || instances > 0) {
+      room(
+        vertices,
+        indices,
+        Math.max(0, instances - (batch?.instanceCount ?? 0)),
+      );
+    }
+    request(wanted);
     // The pictures of faces that the model no longer has go, and the pictures decoded
     // for them alone.
     for (const [key, made] of pictures) {
@@ -1277,6 +1481,17 @@ export function mountModel(
   const resized = new ResizeObserver(redraw);
   resized.observe(stage);
 
+  /** How many shapes are being made. */
+  const meshing = () => {
+    let count = 0;
+    for (const list of shapes.values()) {
+      for (const made of list) {
+        count += made.ready ? 0 : 1;
+      }
+    }
+    return count;
+  };
+
   const probe: ModelProbe = {
     project: (point) => {
       const { width, height } = size();
@@ -1290,13 +1505,19 @@ export function mountModel(
       apart,
       moved,
       drawn: drawn.size,
+      shown: [...drawn.values()].filter(
+        (part) => part.mesh !== null || part.instance >= 0,
+      ).length,
       frames,
       drawMs,
       pictures: pictures.size,
-      loading,
+      loading: loading + meshing(),
       builds,
       buildMs,
       textureBytes,
+      meshes,
+      meshing: meshing(),
+      offPage: maker.offPage,
     }),
   };
   (stage as HTMLElement & { model3d?: ModelProbe }).model3d = probe;
@@ -1349,6 +1570,7 @@ export function mountModel(
       resized.disconnect();
       controls.removeEventListener("input", onInput);
       controls.removeEventListener("click", onClick);
+      maker.dispose();
       for (const part of drawn.values()) {
         drop(part);
       }

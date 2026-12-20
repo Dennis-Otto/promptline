@@ -68,6 +68,7 @@ function plate(
   return {
     id: "plate",
     key: "1|3|{}",
+    form: "plate",
     name: "Plate",
     width: 40,
     height: 20,
