@@ -69,6 +69,7 @@ import {
 } from "../../shared/crystal/render.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
+  boxesOf,
   type Finding,
   checkReport as findingsOf,
   MIN_GAP,
@@ -331,6 +332,15 @@ export interface BlankSearch {
 }
 
 /**
+ * The document of the project that the thread opened last, by the number of the
+ * opening, kept for the boxes of its objects (openedBoxes); none once they were asked.
+ */
+let opened: { readonly opening: number; readonly document: Document } | null =
+  null;
+/** How many projects the thread opened. */
+let openings = 0;
+
+/**
  * The jobs, by their name, each of one argument; a job that says how far it is hears
  * a second, which the main process hears each step by.
  */
@@ -349,6 +359,30 @@ export const JOBS = {
     packTabs(tabs, app),
   /** The document and the chat of a project file; a DocumentError says what is wrong. */
   unpack: (bytes: Uint8Array): Packed => unpackProjectFile(bytes),
+  /**
+   * As unpack, for a project that the user opens: the thread keeps its document for
+   * the boxes of its objects, which the main process asks for next by the number of
+   * the opening.
+   */
+  open: (bytes: Uint8Array): Packed & { readonly opening: number } => {
+    const packed = unpackProjectFile(bytes);
+    openings += 1;
+    opened = { opening: openings, document: packed.document };
+    return { ...packed, opening: openings };
+  },
+  /**
+   * The boxes of the objects of the project opened last (boxesOf), as bytes, which the
+   * main process takes rather than works out itself; null where another was opened
+   * since, or they were asked already.
+   */
+  openedBoxes: (opening: number): Uint8Array | null => {
+    if (opened?.opening !== opening) {
+      return null;
+    }
+    const { document } = opened;
+    opened = null;
+    return new Uint8Array(boxesOf(document).buffer);
+  },
   /** What check_document says of a design, as checkReport. */
   check: ({
     document,

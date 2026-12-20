@@ -20,6 +20,7 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
+  layoutInputs,
   MAX_PLATES,
   ownPlateMachine,
   PLATE_MACHINES,
@@ -34,7 +35,12 @@ import {
   withOnly,
 } from "./model.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
-import { plateObjects, plateOf } from "./plate-objects.ts";
+import {
+  plateCount,
+  plateIndex,
+  plateObjects,
+  plateOf,
+} from "./plate-objects.ts";
 import { isTwoSided, sideJob } from "./sides.ts";
 import { variantsOf } from "./variants.ts";
 
@@ -142,9 +148,67 @@ export function plateDocument(document: Document, at: number): Document {
   if (known) {
     return known;
   }
-  const plate = plateAlone(document, at);
+  // The plate as made for a drawing before, where all that it is made of is the same:
+  // a step changes a plate or two of a drawing of many, and what was worked out of the
+  // others, such as the time of their jobs, stays known for them.
+  const of = isTwoSided(document, at) ? null : plateInputs(document, at);
+  const last = lastPlates.get(at) ?? [];
+  const kept = of ? last.find((one) => same(one.of, of)) : undefined;
+  const plate = kept?.plate ?? plateAlone(document, at);
+  if (of) {
+    // The newest first, the one asked for longest ago going first.
+    lastPlates.set(
+      at,
+      [kept ?? { of, plate }, ...last.filter((one) => one !== kept)].slice(
+        0,
+        KEPT_PLATES,
+      ),
+    );
+  }
   made.set(at, plate);
   return plate;
+}
+
+/**
+ * The plates made last of each plate, the newest first, each with all that it was made
+ * of: the plates of the drawing, and those of the jobs of its steps, which are made of
+ * a part of the drawing.
+ */
+const lastPlates = new Map<
+  number,
+  readonly { readonly of: readonly unknown[]; readonly plate: Document }[]
+>();
+
+/** How many plates made of each plate are kept, the drawing's and its steps' jobs. */
+const KEPT_PLATES = 4;
+
+/** Whether two lists hold the very same things in the same order. */
+function same(one: readonly unknown[], other: readonly unknown[]): boolean {
+  return (
+    one.length === other.length && one.every((each, at) => each === other[at])
+  );
+}
+
+/**
+ * What a plate of one side is made of alone: every field of the drawing but its layers
+ * and objects, which name its machine, its place and its bed; each layer but its
+ * objects, with those of the plate on it; and the objects of the plate in the order of
+ * the drawing's. A plate of two sides takes the other side too, and is made anew.
+ */
+function plateInputs(document: Document, at: number): unknown[] {
+  const index = plateIndex(document);
+  const onLayers = index.layers.get(at);
+  const inputs = layoutInputs(document);
+  document.layers.forEach((_, place) => {
+    const mine = onLayers?.[place] ?? [];
+    inputs.push(mine.length, ...mine);
+  });
+  const keyed = index.keyed.get(at) ?? [];
+  inputs.push(keyed.length);
+  for (const id of keyed) {
+    inputs.push(id, document.objects[id]);
+  }
+  return inputs;
 }
 
 /**
@@ -176,23 +240,28 @@ function movedObject(object: DrawObject, by: number, down: number): DrawObject {
 }
 
 function plateAlone(document: Document, at: number): Document {
-  const ids = plateObjects(document, at);
-  const only = withOnly(document, ids);
+  // The plate's objects alone on their layers, as withOnly keeps them, from the index
+  // of the plates rather than a look at every object of the drawing for each plate.
+  const index = plateIndex(document);
+  const onLayers = index.layers.get(at);
   const by = -plateLeft(document, at);
   const down = -plateTop(document, at);
   // Each object moved as the steps of movedBy would move it, in the same order, without
   // checking it again: the drawing checked it, and a move leaves it as good as it was.
-  const objects: Record<Id, DrawObject> = {};
-  for (const [id, object] of Object.entries(only.objects)) {
-    // An id such as "__proto__" is put as an object, never as the prototype.
-    Object.defineProperty(objects, id, {
-      value: movedObject(object, by, down),
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  }
-  const moved: Document = { ...only, objects };
+  const objects: Record<Id, DrawObject> = Object.fromEntries(
+    (index.keyed.get(at) ?? []).map((id) => [
+      id,
+      movedObject(document.objects[id] as DrawObject, by, down),
+    ]),
+  );
+  const moved: Document = {
+    ...document,
+    layers: document.layers.map((layer, place) => ({
+      ...layer,
+      objects: [...(onLayers?.[place] ?? [])],
+    })),
+    objects,
+  };
   const {
     plates: _plates,
     plateNames: _names,
@@ -246,7 +315,7 @@ export function plateSummaries(document: Document): PlateSummary[] {
         : undefined;
     return {
       at,
-      objects: plateObjects(document, at).length,
+      objects: plateCount(document, at),
       seconds: jobTime(plate).seconds,
       name: plateNameOf(document, at),
       ...(plate.artboard.machine === undefined

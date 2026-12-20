@@ -465,7 +465,6 @@ import {
   type GridSetting,
   gridSpacing,
   minorStrength,
-  realScale,
   rulerTicks,
   snapToGrid,
   type Tick,
@@ -510,6 +509,23 @@ import {
   type View,
   zoom,
 } from "./canvas/view.ts";
+import {
+  choiceAt,
+  freeMiddle,
+  movedChoice,
+  percentOf,
+  scaleOf,
+  steppedZoom,
+  typedZoom,
+  wheelZoom,
+  type ZoomChoice,
+  zoomChoices,
+  zoomChoicesHtml,
+  zoomKey,
+  zoomRange,
+  zoomShown,
+  zoomTyped,
+} from "./canvas/zooming.ts";
 import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
@@ -2336,7 +2352,10 @@ function insets(): Insets {
   };
 }
 
-const zoomOutput = document.querySelector("#zoom") as HTMLOutputElement;
+// The field of the zoom in the status bar, which shows the zoom unless the user typed
+// into it since: the wheel then leaves what they type alone.
+const zoomField = document.querySelector("#zoom") as HTMLInputElement;
+let zoomTypedIn = false;
 const cursorX = document.querySelector("#cursor-x") as HTMLOutputElement;
 const cursorY = document.querySelector("#cursor-y") as HTMLOutputElement;
 
@@ -2713,7 +2732,10 @@ function draw(shown: Document, frame: Frame = "whole") {
     RULER_GUIDE_COLOR,
   );
   canvas.dataset.guides = String(shown.guides?.length ?? 0);
-  zoomOutput.textContent = `${zoomPercent(view.scale, ratio)} %`;
+  const zoomNow = zoomShown(percentOf(view.scale, ratio), locale);
+  if (!zoomTypedIn && zoomField.value !== zoomNow) {
+    zoomField.value = zoomNow;
+  }
   // The mask of the pass being edited, or the prints on the material, over the picture.
   drawPasses(shown, surface.getCanvas(), view);
   const selected = stillThere(shown, selection);
@@ -2920,6 +2942,9 @@ function showInspector(shown: Document, selected: readonly string[]) {
     inspector.contains(document.activeElement)
       ? document.activeElement
       : null;
+  // With nothing selected, the time of the job and the order of the cuts wait while the
+  // chat hides the inspector, as the price does.
+  const resting = selected.length === 0 && inspector.hidden;
   const inspection = withTestView(
     inspect(
       shown,
@@ -2934,6 +2959,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       settings.machines,
       capOf,
       plateShown,
+      !resting,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );
@@ -4133,25 +4159,24 @@ function sayTabbed(shown: Document, ids: readonly string[]) {
 }
 /**
  * The view that a zoom of the title bar, the menu View or the agent goes to from the
- * view `from`: the whole drawing, the real size, a step nearer or farther about the
- * middle, or the box of the selection, which is the whole drawing when nothing is
- * selected.
+ * view `from`: the whole drawing, the real size, the next level nearer or farther
+ * about the middle of the canvas in sight, or the box of the selection, which is the
+ * whole drawing when nothing is selected.
  */
 function zoomedView(shown: Document, from: View, how: Zoom): View {
-  const middle = [canvas.width / 2, canvas.height / 2] as const;
+  const ratio = window.devicePixelRatio;
+  const { least, most } = zoomRange(ratio);
   const fitted = (box: Box) =>
     fitBox(box, canvas.width, canvas.height, insets());
   switch (how) {
     case "actual":
-      return zoom(
-        from,
-        realScale(window.devicePixelRatio) / from.scale,
-        ...middle,
-      );
+      return zoomedTo(from, 100);
     case "in":
-      return zoom(from, 1.25, ...middle);
     case "out":
-      return zoom(from, 0.8, ...middle);
+      return zoomedTo(
+        from,
+        steppedZoom(percentOf(from.scale, ratio), how, least, most),
+      );
     case "selection": {
       const box = frameOf(
         stillThere(shown, selection).flatMap((id) => {
@@ -4164,6 +4189,15 @@ function zoomedView(shown: Document, from: View, how: Zoom): View {
     case "fit":
       return fitted(wholeArea(shown));
   }
+}
+
+/** The view `from` zoomed to a percent of the real size about the middle of the canvas in sight. */
+function zoomedTo(from: View, percent: number): View {
+  return zoom(
+    from,
+    scaleOf(percent, window.devicePixelRatio) / from.scale,
+    ...freeMiddle(canvas.width, canvas.height, insets()),
+  );
 }
 
 /**
@@ -4229,7 +4263,9 @@ window.app.onAgentView((asked) => {
     ? fitBox(asked.region, canvas.width, canvas.height, insets())
     : asked.zoom
       ? zoomedView(shown, from, asked.zoom)
-      : from;
+      : asked.percent
+        ? zoomedTo(from, asked.percent)
+        : from;
   if (target !== from) {
     glide(target);
   }
@@ -5595,25 +5631,34 @@ canvas.addEventListener("pointerup", (event) => {
 });
 canvas.addEventListener("pointerup", finish);
 canvas.addEventListener("pointercancel", finish);
+// The turns of the wheel of one frame draw once, at the next frame: a fast wheel or a
+// pinch sends several, and a large drawing takes its time to draw.
+let wheelFrame = 0;
 canvas.addEventListener(
   "wheel",
   (event) => {
     event.preventDefault();
-    if (!view) {
+    if (!(view && current)) {
       return;
     }
     const ratio = window.devicePixelRatio;
-    // Pinch and Ctrl with the wheel zoom about the pointer; the wheel alone pans.
-    moveView(
-      event.ctrlKey
-        ? zoom(
-            view,
-            Math.exp(-event.deltaY / 300),
-            event.offsetX * ratio,
-            event.offsetY * ratio,
-          )
-        : pan(view, -event.deltaX * ratio, -event.deltaY * ratio),
-    );
+    // Pinch and Ctrl with the wheel zoom about the pointer, a notch by 10 %; the wheel
+    // alone pans. Either ends a glide.
+    gliding += 1;
+    view = event.ctrlKey
+      ? zoom(
+          view,
+          wheelZoom(event),
+          event.offsetX * ratio,
+          event.offsetY * ratio,
+        )
+      : pan(view, -event.deltaX * ratio, -event.deltaY * ratio);
+    if (wheelFrame === 0) {
+      wheelFrame = requestAnimationFrame(() => {
+        wheelFrame = 0;
+        viewFrame();
+      });
+    }
   },
   { passive: false },
 );
@@ -5626,6 +5671,230 @@ canvas.addEventListener("pointerleave", () => {
     drawRulers(view);
   }
 });
+
+// The zoom of the status bar: a percent typed, digits and one decimal mark alone, goes
+// on Enter or on leaving the field; Escape, or nothing that is a zoom, puts back the
+// zoom of the canvas. The arrows step it a level; its list offers fitting and the
+// levels, the keys going through it while the field keeps the focus, as a combobox.
+const zoomOpen = document.querySelector("#zoom-open") as HTMLButtonElement;
+const zoomList = document.querySelector("#zoom-choices") as HTMLElement;
+let zoomListed: ZoomChoice[] = [];
+let zoomActive = -1;
+/** The zoom of the canvas in percent, unrounded. */
+const zoomPercentNow = () =>
+  view ? percentOf(view.scale, window.devicePixelRatio) : 100;
+/** Shows the zoom of the canvas in the field again, over what was typed. */
+function showZoomNow() {
+  zoomTypedIn = false;
+  zoomField.value = zoomShown(zoomPercentNow(), locale);
+}
+/** Glides to a zoom in percent, within the least and the most, as the field shows at once. */
+function zoomToPercent(percent: number) {
+  if (current && view) {
+    const target = zoomedTo(view, percent);
+    zoomTypedIn = false;
+    zoomField.value = zoomShown(
+      percentOf(target.scale, window.devicePixelRatio),
+      locale,
+    );
+    glide(target);
+  } else {
+    showZoomNow();
+  }
+}
+/** Takes the percent typed, if there is one; else shows the zoom again. */
+function takeTypedZoom() {
+  const percent = zoomTypedIn ? typedZoom(zoomField.value) : null;
+  if (percent === null) {
+    showZoomNow();
+  } else {
+    zoomToPercent(percent);
+  }
+}
+function showZoomList() {
+  zoomList.innerHTML = zoomChoicesHtml(
+    zoomListed,
+    zoomActive,
+    zoomPercentNow(),
+    text,
+  );
+  if (zoomActive < 0) {
+    zoomField.removeAttribute("aria-activedescendant");
+    return;
+  }
+  zoomField.setAttribute("aria-activedescendant", `zoom-choice-${zoomActive}`);
+  zoomList
+    .querySelector('[aria-selected="true"]')
+    ?.scrollIntoView({ block: "nearest" });
+}
+function openZoomList() {
+  zoomListed = zoomChoices(
+    current !== undefined && stillThere(current, selection).length > 0,
+  );
+  zoomActive = choiceAt(zoomListed, zoomPercentNow());
+  zoomList.hidden = false;
+  showZoomList();
+  // Over the field, from its left edge.
+  const box = (zoomField.parentElement as HTMLElement).getBoundingClientRect();
+  zoomList.style.left = `${box.left}px`;
+  zoomList.style.bottom = `${innerHeight - box.top + 6}px`;
+  zoomField.setAttribute("aria-expanded", "true");
+  zoomOpen.setAttribute("aria-expanded", "true");
+}
+function closeZoomList() {
+  zoomList.hidden = true;
+  zoomField.removeAttribute("aria-activedescendant");
+  zoomField.setAttribute("aria-expanded", "false");
+  zoomOpen.setAttribute("aria-expanded", "false");
+}
+function chooseZoom(choice: ZoomChoice | undefined) {
+  closeZoomList();
+  if (!choice) {
+    takeTypedZoom();
+  } else if ("level" in choice) {
+    zoomToPercent(choice.level);
+  } else {
+    showZoomNow();
+    if (choice.command === "zoom-fit") {
+      fitArtboard();
+    } else {
+      zoomToSelection();
+    }
+  }
+}
+// A letter typed or pasted alone changes nothing, not even what was chosen; what is
+// left of a paste of more drops all but the digits and one decimal mark.
+zoomField.addEventListener("beforeinput", (event) => {
+  const inserted =
+    event.data ?? event.dataTransfer?.getData("text/plain") ?? null;
+  if (
+    event.inputType.startsWith("insert") &&
+    inserted !== null &&
+    zoomTyped(inserted, 0).text === ""
+  ) {
+    event.preventDefault();
+  }
+});
+zoomField.addEventListener("input", () => {
+  const typed = zoomTyped(
+    zoomField.value,
+    zoomField.selectionStart ?? zoomField.value.length,
+  );
+  if (typed.text !== zoomField.value) {
+    zoomField.value = typed.text;
+    zoomField.setSelectionRange(typed.caret, typed.caret);
+  }
+  zoomTypedIn = true;
+});
+// The whole percent is chosen once the field takes the focus, also by a click, whose
+// release would put the cursor in it otherwise, so that what is typed replaces it.
+let zoomClicked = false;
+zoomField.addEventListener("mousedown", () => {
+  zoomClicked = document.activeElement !== zoomField;
+});
+zoomField.addEventListener("mouseup", (event) => {
+  if (zoomClicked) {
+    event.preventDefault();
+    zoomField.select();
+  }
+  zoomClicked = false;
+});
+zoomField.addEventListener("focus", () => zoomField.select());
+zoomField.addEventListener("blur", () => {
+  closeZoomList();
+  takeTypedZoom();
+});
+// The keys of the field are its own: no shortcut of the canvas sees them.
+zoomField.addEventListener("keydown", (event) => {
+  const action = zoomKey(event.key, event.altKey, !zoomList.hidden);
+  if (!action) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const { least, most } = zoomRange(window.devicePixelRatio);
+  switch (action) {
+    case "in":
+    case "out":
+      zoomToPercent(
+        steppedZoom(
+          (zoomTypedIn && typedZoom(zoomField.value)) || zoomPercentNow(),
+          action,
+          least,
+          most,
+        ),
+      );
+      return;
+    case "open":
+      openZoomList();
+      return;
+    case "close":
+      closeZoomList();
+      return;
+    case "apply":
+      chooseZoom(zoomList.hidden ? undefined : zoomListed[zoomActive]);
+      zoomField.select();
+      return;
+    case "restore":
+      showZoomNow();
+      zoomField.blur();
+      return;
+    default:
+      zoomActive = movedChoice(zoomActive, action, zoomListed.length);
+      showZoomList();
+  }
+});
+// The button and the list leave the focus where it was: a choice by the mouse leaves the
+// keys to the canvas, and one in the field to the field. A click elsewhere, or Escape,
+// closes the list.
+zoomOpen.addEventListener("mousedown", (event) => event.preventDefault());
+zoomList.addEventListener("mousedown", (event) => event.preventDefault());
+zoomOpen.addEventListener("click", () => {
+  if (zoomList.hidden) {
+    openZoomList();
+  } else {
+    closeZoomList();
+  }
+});
+zoomList.addEventListener("click", (event) => {
+  const option = (event.target as Element).closest<HTMLElement>(
+    "[data-zoom-level], [data-zoom-command]",
+  );
+  if (option) {
+    chooseZoom(zoomListed[Number(option.id.slice("zoom-choice-".length))]);
+    if (document.activeElement === zoomField) {
+      zoomField.select();
+    }
+  }
+});
+addEventListener(
+  "pointerdown",
+  (event) => {
+    const target = event.target as Element;
+    if (
+      !(zoomList.hidden || zoomList.contains(target)) &&
+      !(zoomField.parentElement as HTMLElement).contains(target)
+    ) {
+      closeZoomList();
+    }
+  },
+  true,
+);
+addEventListener(
+  "keydown",
+  (event) => {
+    if (
+      event.key === "Escape" &&
+      !zoomList.hidden &&
+      event.target !== zoomField
+    ) {
+      event.stopPropagation();
+      closeZoomList();
+    }
+  },
+  true,
+);
+addEventListener("resize", closeZoomList);
 
 // The grid of the status bar: shown or not, its spacing, and snapping to it.
 const gridButton = document.querySelector("#toggle-grid") as HTMLButtonElement;

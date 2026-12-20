@@ -172,17 +172,42 @@ export interface MarkGroup {
   readonly plate: number;
 }
 
+/**
+ * The groups of alignment marks of each document: the bar of the steps asks for them
+ * after each step, and a look through every object of the drawing for each group took
+ * a drawing of 10,000 objects milliseconds for each.
+ */
+const groupsOfMarks = new WeakMap<Document, readonly MarkGroup[]>();
+
 /** The groups of alignment marks of the document, each with its marks and what they frame. */
 export function markGroups(document: Document): MarkGroup[] {
-  return Object.values(document.groups ?? {}).flatMap((group) => {
-    if (!group.marks) {
-      return [];
+  let known = groupsOfMarks.get(document);
+  if (!known) {
+    known = marksOf(document);
+    groupsOfMarks.set(document, known);
+  }
+  // A copy, as a caller may change the list it gets.
+  return [...known];
+}
+
+function marksOf(document: Document): MarkGroup[] {
+  const marked = Object.values(document.groups ?? {}).filter(
+    (group) => group.marks,
+  );
+  // The objects of each group of marks from the bottom layer up, in one pass.
+  const members = new Map<Id | null | undefined, Id[]>(
+    marked.map((group) => [group.id, []]),
+  );
+  if (marked.length > 0) {
+    for (const layer of document.layers) {
+      for (const id of layer.objects) {
+        members.get((document.objects[id] as DrawObject).group)?.push(id);
+      }
     }
-    const objects = document.layers.flatMap((layer) =>
-      layer.objects.filter(
-        (id) => (document.objects[id] as DrawObject).group === group.id,
-      ),
-    );
+  }
+  return marked.flatMap((group) => {
+    const marks = group.marks as NonNullable<Group["marks"]>;
+    const objects = members.get(group.id) as Id[];
     // Each mark's centre is where the black of its rings stands.
     const rings = objects.filter(
       (id) => (document.objects[id] as DrawObject).kind === "path",
@@ -201,7 +226,7 @@ export function markGroups(document: Document): MarkGroup[] {
         group,
         objects,
         centres,
-        frames: group.marks.frames.filter((id) => document.objects[id]),
+        frames: marks.frames.filter((id) => document.objects[id]),
         plate: plateOf(document, rings[0] as Id),
       },
     ];

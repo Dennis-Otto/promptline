@@ -53,6 +53,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { argumentsOf, EXPONENT, NUMBER, pathTokens } from "./path-tokens.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
 import { deviceName, projectSteps } from "./steps.ts";
@@ -293,20 +294,6 @@ function readPlacedLines(object: DrawObject): readonly Line[] {
   }));
 }
 
-/** The numbers of the commands of path data, and how many numbers each takes. */
-const ARGUMENTS: Record<string, number> = {
-  m: 2,
-  l: 2,
-  h: 1,
-  v: 1,
-  c: 6,
-  s: 4,
-  q: 4,
-  t: 2,
-  a: 7,
-  z: 0,
-};
-
 interface Outline {
   /** The points of the path and its handles, which hold the whole curve between them. */
   readonly points: readonly (readonly [number, number])[];
@@ -319,11 +306,11 @@ interface Outline {
  * each part of it closes; null for data that isn't a path of SVG.
  */
 export function outlineOf(d: string): Outline | null {
-  const tokens =
-    d.match(/[a-zA-Z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/g) ?? [];
+  const { count: length, kinds, values } = pathTokens(d, OUTLINE_READING);
   const points: [number, number][] = [];
   let index = 0;
-  let command = "";
+  // The code of the letter of the command, 0 before the first.
+  let command = 0;
   let x = 0;
   let y = 0;
   let startX = 0;
@@ -331,15 +318,19 @@ export function outlineOf(d: string): Outline | null {
   let parts = 0;
   let closedParts = 0;
   let open = false;
-  while (index < tokens.length) {
-    const token = tokens[index] as string;
-    if (/[a-zA-Z]/.test(token)) {
-      command = token;
+  while (index < length) {
+    const kind = kinds[index] as number;
+    // A number written with an exponent has a letter in it, which a command is told by.
+    if (kind === EXPONENT) {
+      return null;
+    }
+    if (kind !== NUMBER) {
+      command = kind;
       index += 1;
-      if (!(command.toLowerCase() in ARGUMENTS)) {
+      if (argumentsOf(command) < 0) {
         return null;
       }
-      if (command.toLowerCase() === "z") {
+      if ((command | 32) === Z) {
         if (open) {
           closedParts += 1;
           open = false;
@@ -348,33 +339,40 @@ export function outlineOf(d: string): Outline | null {
         y = startY;
         continue;
       }
-    } else if (command === "" || command.toLowerCase() === "z") {
+    } else if (command === 0 || (command | 32) === Z) {
       return null;
     }
-    const lower = command.toLowerCase();
-    const relative = command !== command.toUpperCase();
-    const count = ARGUMENTS[lower] as number;
-    const values = tokens.slice(index, index + count).map(Number);
-    if (values.length < count || values.some(Number.isNaN)) {
+    const lower = command | 32;
+    const relative = command === lower;
+    const count = argumentsOf(command);
+    if (index + count > length) {
       return null;
     }
-    index += count;
-    const at = (px: number, py: number): [number, number] =>
-      relative ? [x + px, y + py] : [px, py];
+    for (let at = index; at < index + count; at += 1) {
+      // A letter among the numbers isn't one.
+      if ((kinds[at] as number) > EXPONENT) {
+        return null;
+      }
+    }
+    // A relative command measures from the current point; an absolute one takes the
+    // numbers as they are, -0 too, which an addition of 0 would make 0.
+    const first = values[index] as number;
     let end: [number, number];
     switch (lower) {
-      case "h":
-        end = [relative ? x + (values[0] as number) : (values[0] as number), y];
+      case H:
+        end = [relative ? x + first : first, y];
         break;
-      case "v":
-        end = [x, relative ? y + (values[0] as number) : (values[0] as number)];
+      case V:
+        end = [x, relative ? y + first : first];
         break;
-      case "a": {
-        end = at(values[5] as number, values[6] as number);
+      case A: {
+        const endX = values[index + 5] as number;
+        const endY = values[index + 6] as number;
+        end = relative ? [x + endX, y + endY] : [endX, endY];
         // The arc stays within its radii of both its ends.
         const radius = Math.max(
-          Math.abs(values[0] as number),
-          Math.abs(values[1] as number),
+          Math.abs(first),
+          Math.abs(values[index + 1] as number),
         );
         points.push(
           [Math.min(x, end[0]) - radius, Math.min(y, end[1]) - radius],
@@ -382,26 +380,39 @@ export function outlineOf(d: string): Outline | null {
         );
         break;
       }
-      default:
-        for (let pair = 0; pair + 2 < count; pair += 2) {
-          points.push(at(values[pair] as number, values[pair + 1] as number));
+      default: {
+        const last = index + count - 2;
+        for (let pair = index; pair < last; pair += 2) {
+          const px = values[pair] as number;
+          const py = values[pair + 1] as number;
+          points.push(relative ? [x + px, y + py] : [px, py]);
         }
-        end = at(values[count - 2] as number, values[count - 1] as number);
+        const endX = values[last] as number;
+        const endY = values[last + 1] as number;
+        end = relative ? [x + endX, y + endY] : [endX, endY];
+      }
     }
-    if (lower === "m") {
+    index += count;
+    if (lower === M) {
       // Each move starts a part, which a close ends.
       open = true;
       startX = end[0];
       startY = end[1];
       parts += 1;
       // More pairs after a move are lines.
-      command = relative ? "l" : "L";
+      command = relative ? L : L & ~32;
     }
     points.push(end);
     [x, y] = end;
   }
   return { points, closed: parts > 0 && closedParts >= parts };
 }
+
+/** How outlineOf reads path data: an exponent with an e alone, and no flags of arcs apart. */
+const OUTLINE_READING = { anyCase: false, arcFlags: false };
+
+/** The codes of the letters of the commands that outlineOf tells apart, in lower case. */
+const [M, L, H, V, A, Z] = [109, 108, 104, 118, 97, 122] as const;
 
 /** A box on the artboard, in mm. */
 type ObjectBox = { x: number; y: number; width: number; height: number };
@@ -421,13 +432,74 @@ const keptBox = keptBy(objectKey, boxAt, KEPT);
 
 /** The box of an object on the artboard, in mm; null for text, which has none yet. */
 export function boxOf(object: DrawObject): ObjectBox | null {
+  const box = boxSeen(object);
+  // A copy, as a caller may change the box it gets.
+  return box && { ...box };
+}
+
+/**
+ * The box of an object as boxOf gives it, kept and never to be changed: for those that
+ * only read it, as the plates and the order of the cuts read the box of every object
+ * of a drawing after each step, without a copy of each.
+ */
+export function boxSeen(object: DrawObject): Readonly<ObjectBox> | null {
   let box = boxes.get(object);
   if (box === undefined) {
     box = object.kind === "image" ? boxAt(object) : keptBox(object);
     boxes.set(object, box);
   }
-  // A copy, as a caller may change the box it gets.
-  return box && { ...box };
+  return box;
+}
+
+/** How many numbers boxesOf gives for each object: whether it has a box, and the box. */
+const BOX_NUMBERS = 5;
+
+/**
+ * The boxes of all objects of a document, in the order of its objects: for each, 1
+ * where it has a box and 0 where not, then the x, the y, the width and the height of
+ * the box. A thread works them out for a document that it opened, and the main process
+ * takes them (seedBoxes): the first question about the plates after opening a drawing
+ * of 10,000 objects took it a fifth of a second for them.
+ */
+export function boxesOf(document: Document): Float64Array {
+  const ids = Object.keys(document.objects);
+  const numbers = new Float64Array(ids.length * BOX_NUMBERS);
+  ids.forEach((id, at) => {
+    const box = boxSeen(document.objects[id] as DrawObject);
+    if (box) {
+      numbers.set([1, box.x, box.y, box.width, box.height], at * BOX_NUMBERS);
+    }
+  });
+  return numbers;
+}
+
+/**
+ * Takes the boxes of the objects of a document as boxesOf gave them for the same one,
+ * for each object whose box isn't known yet; none where their number isn't that of the
+ * objects.
+ */
+export function seedBoxes(document: Document, numbers: Float64Array): void {
+  const ids = Object.keys(document.objects);
+  if (numbers.length !== ids.length * BOX_NUMBERS) {
+    return;
+  }
+  ids.forEach((id, at) => {
+    const object = document.objects[id] as DrawObject;
+    const from = at * BOX_NUMBERS;
+    if (!boxes.has(object)) {
+      boxes.set(
+        object,
+        numbers[from] === 1
+          ? {
+              x: numbers[from + 1] as number,
+              y: numbers[from + 2] as number,
+              width: numbers[from + 3] as number,
+              height: numbers[from + 4] as number,
+            }
+          : null,
+      );
+    }
+  });
 }
 
 function boxAt(object: DrawObject): ObjectBox | null {
@@ -1545,7 +1617,8 @@ function leanPicture(object: Picture): Picture {
  */
 export function leanDocument(document: Document): Document {
   const objects: Record<string, DrawObject> = {};
-  for (const [id, object] of Object.entries(document.objects)) {
+  for (const id of Object.keys(document.objects)) {
+    const object = document.objects[id] as DrawObject;
     objects[id] = object.kind === "image" ? leanPicture(object) : object;
   }
   const { fonts: _fonts, ...rest } = document;

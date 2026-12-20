@@ -1914,25 +1914,34 @@ export function withoutHelpers(document: Document): Document {
 }
 const unhelped = new WeakMap<Document, Document>();
 function helpersGone(document: Document): Document {
-  const helpers = Object.values(document.objects).filter(
-    (object) =>
+  const keys = Object.keys(document.objects);
+  const gone = new Set<Id>();
+  for (const key of keys) {
+    const object = document.objects[key] as DrawObject;
+    if (
       object.helper === true ||
       object.variant === "B" ||
-      object.variant === "C",
-  );
-  if (helpers.length === 0) {
+      object.variant === "C"
+    ) {
+      gone.add(object.id);
+    }
+  }
+  if (gone.size === 0) {
     return document;
   }
-  const gone = new Set(helpers.map((object) => object.id));
+  const kept: [Id, DrawObject][] = [];
+  for (const key of keys) {
+    if (!gone.has(key)) {
+      kept.push([key, document.objects[key] as DrawObject]);
+    }
+  }
   return {
     ...document,
     layers: document.layers.map((layer) => ({
       ...layer,
       objects: layer.objects.filter((id) => !gone.has(id)),
     })),
-    objects: Object.fromEntries(
-      Object.entries(document.objects).filter(([id]) => !gone.has(id)),
-    ),
+    objects: Object.fromEntries(kept),
   };
 }
 
@@ -1945,8 +1954,78 @@ export function withOnly(document: Document, ids: readonly Id[]): Document {
       ...layer,
       objects: layer.objects.filter((id) => kept.has(id)),
     })),
-    objects: Object.fromEntries(
-      Object.entries(document.objects).filter(([id]) => kept.has(id)),
-    ),
+    objects: onlyObjects(document.objects, kept),
   };
+}
+
+/**
+ * The place of each key of the objects of a document, by the record of its objects: a
+ * plate or a step of a large drawing keeps a few of its objects, which are found in
+ * their order without a look at every other one, once for each plate and step.
+ */
+const keyPlaces = new WeakMap<
+  Readonly<Record<Id, DrawObject>>,
+  ReadonlyMap<Id, number>
+>();
+
+/** The place of each key of a record of objects, in the order of its keys. */
+function keyPlacesOf(
+  objects: Readonly<Record<Id, DrawObject>>,
+): ReadonlyMap<Id, number> {
+  let places = keyPlaces.get(objects);
+  if (!places) {
+    const made = new Map<Id, number>();
+    let place = 0;
+    for (const id of Object.keys(objects)) {
+      made.set(id, place);
+      place += 1;
+    }
+    places = made;
+    keyPlaces.set(objects, places);
+  }
+  return places;
+}
+
+/**
+ * The objects of a record whose ids are kept, in the order of the record's keys, as
+ * filtering its entries keeps them, an id such as "__proto__" as an object of its own.
+ */
+export function onlyObjects(
+  objects: Readonly<Record<Id, DrawObject>>,
+  kept: ReadonlySet<Id>,
+): Record<Id, DrawObject> {
+  const places = keyPlacesOf(objects);
+  const ids = [...kept].filter((id) => places.has(id));
+  ids.sort(
+    (one, other) => (places.get(one) as number) - (places.get(other) as number),
+  );
+  return Object.fromEntries(ids.map((id) => [id, objects[id] as DrawObject]));
+}
+
+/** Where each layer begins in the list of layoutInputs. */
+const LAYER_BEGINS = Symbol("layer");
+
+/**
+ * What of a document a job of a part of it depends on beside its objects and which
+ * layer holds them, in a list to compare thing by thing with that of another: every
+ * field of the document but its layers and objects, then of each layer, where it
+ * begins marked, every field but its objects; each field by its key and its value.
+ */
+export function layoutInputs(document: Document): unknown[] {
+  const inputs: unknown[] = [];
+  for (const key of Object.keys(document)) {
+    if (key !== "layers" && key !== "objects") {
+      inputs.push(key, document[key as keyof Document]);
+    }
+  }
+  for (const layer of document.layers) {
+    inputs.push(LAYER_BEGINS);
+    for (const key of Object.keys(layer)) {
+      if (key !== "objects") {
+        inputs.push(key, layer[key as keyof Layer]);
+      }
+    }
+  }
+  inputs.push(LAYER_BEGINS);
+  return inputs;
 }

@@ -54,6 +54,37 @@ interface CutLoop {
   readonly box: readonly [number, number, number, number];
 }
 
+/** A closed outline of a path or a text, as solidParts and clipPart read it. */
+export interface ClosedOutline {
+  /** Its place among the parts of the path that close. */
+  readonly index: number;
+  /** Its path data on the artboard, closed. */
+  readonly d: string;
+  /** Its points on the artboard, as short lines. */
+  readonly points: readonly Point[];
+}
+
+/**
+ * The closed outlines of a path or a text, in mm on the artboard: each part of its data
+ * that closes, by its Z or by ending where it starts, as path data of its own moved by
+ * the object's transform, and its points; none of fewer than three points. solidParts
+ * reads the outlines of the parts so, and clipPart those of one part.
+ */
+export function closedOutlines(object: DrawObject): ClosedOutline[] {
+  const drafts =
+    (object.kind === "path" || object.kind === "text") && object.d
+      ? (parsePath(object.d) ?? [])
+      : [];
+  return drafts.filter(closes).flatMap((draft, index) => {
+    const d = transformedPath(
+      toPathData([{ ...draft, closed: true }]),
+      object.transform,
+    ) as string;
+    const points = outlinesOfData(d, IDENTITY, true).loops[0];
+    return points && points.length > 2 ? [{ index, d, points }] : [];
+  });
+}
+
 /** Whether a part of a path closes: by its Z, or by ending where it starts. */
 function closes(draft: Draft): boolean {
   const first = draft.anchors[0]?.at;
@@ -99,18 +130,7 @@ function readLoops(object: DrawObject): CutLoop[] {
   if (object.kind === "rect" || object.kind === "ellipse") {
     return [loop(null, outlinesOf(object).loops[0] as readonly Point[])];
   }
-  const drafts =
-    (object.kind === "path" || object.kind === "text") && object.d
-      ? (parsePath(object.d) ?? [])
-      : [];
-  return drafts.filter(closes).flatMap((draft, index) => {
-    const d = transformedPath(
-      toPathData([{ ...draft, closed: true }]),
-      object.transform,
-    ) as string;
-    const points = outlinesOfData(d, IDENTITY, true).loops[0];
-    return points && points.length > 2 ? [loop(index, points)] : [];
-  });
+  return closedOutlines(object).map(({ index, points }) => loop(index, points));
 }
 
 /** The closed outlines of each object, kept by the object, which a step elsewhere leaves as it is. */

@@ -2909,22 +2909,22 @@ async function steps(page, app) {
   // Shift+2 zooms to the selection, here the star alone, and Shift+1 back to the
   // artboard, as the steps below expect it.
   await page.keyboard.press("Shift+Digit1");
-  const fitted = await page.textContent("#zoom");
+  const fitted = await page.inputValue("#zoom");
   await page.click('#layers .node[data-object="star"]');
   await page.keyboard.press("Shift+Digit2");
   await page.waitForFunction(
-    (before) => document.querySelector("#zoom").textContent !== before,
+    (before) => document.querySelector("#zoom").value !== before,
     fitted,
     { timeout: 5_000 },
   );
-  const closer = await page.textContent("#zoom");
+  const closer = await page.inputValue("#zoom");
   expect(
     Number.parseInt(closer, 10) > Number.parseInt(fitted, 10),
     `Zoom to the selection went from ${fitted} to ${closer}.`,
   );
   await page.keyboard.press("Shift+Digit1");
   await page.waitForFunction(
-    (before) => document.querySelector("#zoom").textContent === before,
+    (before) => document.querySelector("#zoom").value === before,
     fitted,
     { timeout: 5_000 },
   );
@@ -2939,8 +2939,11 @@ async function steps(page, app) {
   const box = await page.locator("#canvas").boundingBox();
   const x = box.x + box.width * 0.3;
   const y = box.y + box.height * 0.55;
-  const zoom = await page.textContent("#zoom");
-  expect(/^\d+ %$/.test(zoom), `The status bar shows the zoom "${zoom}".`);
+  const zoom = await page.inputValue("#zoom");
+  expect(
+    /^\d+([.,]\d)?$/.test(zoom),
+    `The status bar shows the zoom "${zoom}".`,
+  );
   await page.mouse.move(x, y);
   const readout = await page.textContent("#cursor-x");
   expect(
@@ -5866,15 +5869,16 @@ async function steps(page, app) {
     /\((Ctrl\+=|⌘=)\)$/.test(zoomTitle),
     `The button that zooms in says "${zoomTitle}".`,
   );
-  const zoomBefore = await page.$eval("#zoom", (zoom) => zoom.textContent);
+  const zoomBefore = await page.inputValue("#zoom");
   await page.keyboard.press(
     process.platform === "darwin" ? "Meta+Equal" : "Control+Equal",
   );
   await page.waitForFunction(
-    (before) => document.querySelector("#zoom").textContent !== before,
+    (before) => document.querySelector("#zoom").value !== before,
     zoomBefore,
     { timeout: 5_000 },
   );
+  await zoomFieldSteps(page);
 
   // A copy of a tab has a name of its own.
   const active = (await page.evaluate(() => window.app.tabs())).active;
@@ -10653,6 +10657,108 @@ async function standByPlaceSteps(page) {
 }
 
 /**
+ * The zoom of the status bar, as the user zooms: a notch of the wheel with Ctrl zooms
+ * 10 % about the pointer, the list of the field takes 200 % and offers fitting the
+ * selection while something is selected, a percent typed zooms on Enter with the
+ * letters left out, and Escape puts back the zoom that the canvas shows. The canvas
+ * ends fitted and a step nearer, as the steps before left it.
+ */
+async function zoomFieldSteps(page) {
+  const real = 96 / 25.4;
+  const viewNow = () =>
+    page.$eval("#canvas", (canvas) =>
+      canvas.dataset.view.split(",").map(Number),
+    );
+  const zoomedTo = (percent) =>
+    page.waitForFunction(
+      (scale) =>
+        Math.abs(
+          Number(document.querySelector("#canvas").dataset.view.split(",")[0]) -
+            scale,
+        ) < 1e-6,
+      (percent / 100) * real,
+      { timeout: 5_000 },
+    );
+  const box = await page.locator("#canvas").boundingBox();
+  // On whole pixels, as the wheel names where the pointer is.
+  const at = [
+    Math.round(box.x + box.width * 0.4),
+    Math.round(box.y + box.height * 0.45),
+  ];
+  await page.mouse.move(...at);
+  const before = await viewNow();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await page.waitForFunction(
+    (was) => document.querySelector("#canvas").dataset.view !== was,
+    before.join(","),
+    { timeout: 5_000 },
+  );
+  const after = await viewNow();
+  const under = (view) => [
+    (at[0] - box.x - view[1]) / view[0],
+    (at[1] - box.y - view[2]) / view[0],
+  ];
+  expect(
+    Math.abs(after[0] / before[0] - 1.1) < 1e-6 &&
+      Math.hypot(
+        under(after)[0] - under(before)[0],
+        under(after)[1] - under(before)[1],
+      ) < 1e-3,
+    `A notch of the wheel zoomed by ${after[0] / before[0]}, and the point under the pointer went from ${under(before)} to ${under(after)}.`,
+  );
+
+  // The list: fitting, the selection while something is selected, and the levels.
+  await page.focus("#canvas");
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+KeyA" : "Control+KeyA",
+  );
+  await page.click("#zoom-open");
+  await page.waitForSelector("#zoom-choices:not([hidden])", {
+    timeout: 5_000,
+  });
+  const listed = await page.$$eval("#zoom-choices [role=option]", (all) =>
+    all.map((each) => each.dataset.zoomCommand ?? each.textContent),
+  );
+  expect(
+    listed.join("|") ===
+      "zoom-fit|zoom-selection|10 %|25 %|50 %|75 %|100 %|150 %|200 %|300 %|400 %|800 %",
+    `The list of the zoom offers ${listed.join(", ")}.`,
+  );
+  await page.click('#zoom-choices [data-zoom-level="200"]');
+  await zoomedTo(200);
+  expect(
+    (await page.inputValue("#zoom")) === "200" &&
+      (await page.$eval("#zoom-choices", (list) => list.hidden)) &&
+      (await page.evaluate(() => document.activeElement?.id)) !== "zoom",
+    "Choosing 200 % in the list didn't show 200 %, close the list and leave the keys to the canvas.",
+  );
+  await page.keyboard.press("Escape");
+
+  // A percent typed, the letters left out, on Enter; Escape puts the zoom back.
+  await page.click("#zoom");
+  await page.keyboard.type("1a5b0");
+  const typed = await page.inputValue("#zoom");
+  expect(typed === "150", `The field of the zoom took "${typed}".`);
+  await page.keyboard.press("Enter");
+  await zoomedTo(150);
+  await page.keyboard.type("333");
+  await page.keyboard.press("Escape");
+  const restored = await page.inputValue("#zoom");
+  expect(
+    restored === "150" &&
+      (await page.evaluate(() => document.activeElement?.id)) !== "zoom" &&
+      Math.abs((await viewNow())[0] / real - 1.5) < 1e-6,
+    `Escape left the field at "${restored}".`,
+  );
+  await page.keyboard.press("Shift+Digit1");
+  await page.keyboard.press(
+    process.platform === "darwin" ? "Meta+Equal" : "Control+Equal",
+  );
+}
+
+/**
  * Thin webs and pins that don't fit, as an agent goes over MCP: on a layer that cuts
  * 3 mm birch plywood, a plate of 40 × 20 mm with a hole of 4 mm whose edge lies 1 mm
  * from the plate's edge; check_document names the thin web at its place, and the check
@@ -12298,10 +12404,21 @@ async function agentViewSteps(page) {
     );
     const zoomed = await callTool(client, "set_view", { zoom: "in" });
     await page.waitForTimeout(600);
-    const shownZoom = await page.textContent("#zoom");
+    const shownZoom = await page.inputValue("#zoom");
     expect(
-      zoomed.zoom > before.zoom && shownZoom?.includes(String(zoomed.zoom)),
+      zoomed.zoom > before.zoom && shownZoom === String(zoomed.zoom),
       `The zoom of the agent, ${zoomed.zoom} %, isn't what the status bar shows: ${shownZoom}.`,
+    );
+    // A percent, as the user types it into the field of the status bar.
+    const typedIn = await callTool(client, "set_view", { percent: 250 });
+    await page.waitForFunction(
+      () => document.querySelector("#zoom").value === "250",
+      null,
+      { timeout: 5_000 },
+    );
+    expect(
+      typedIn.zoom === 250,
+      `set_view of 250 % answered ${typedIn.zoom} %.`,
     );
     await callTool(client, "set_view", { zoom: "fit" });
     const all = await callTool(client, "select_objects", { all: true });
@@ -13375,7 +13492,8 @@ async function multiDeviceSteps(page, app) {
       unpriced,
       "Undo and redo didn't bring the design back",
     );
-    // The price of a piece: the time of each device and the ink of the O1.
+    // The price of a piece: the time of each device and the ink of the O1; and the time
+    // of the job, which waited for the inspector too.
     await page.click('[data-panel="inspector"]');
     await waitFor(
       () => {
@@ -13384,11 +13502,14 @@ async function multiDeviceSteps(page, app) {
         return (
           /O1 time \(/.test(price) &&
           /X1 time \(/.test(price) &&
-          /Ink of the O1/.test(price)
+          /Ink of the O1/.test(price) &&
+          /Time of the job/.test(
+            document.querySelector("#panel-inspector")?.textContent ?? "",
+          )
         );
       },
       null,
-      "The price didn't give the time of each device and the ink",
+      "The price didn't give the time of each device and the ink, or the inspector the time of the job",
     );
     // The order: the time of each device.
     await app.evaluate(({ BrowserWindow }) =>

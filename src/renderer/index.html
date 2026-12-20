@@ -69,12 +69,36 @@
         hidden
       ></output>
       <span class="divider"></span>
-      <output
-        id="zoom"
+      <!-- The zoom: a percent to type, and a list of the levels and of fitting. -->
+      <span
+        id="zoom-field"
         title="The zoom, where 100 % is the real size"
         data-i18n-title="status.zoom"
-        >100 %</output
-      >
+        ><input
+          id="zoom"
+          type="text"
+          role="combobox"
+          aria-label="Zoom in percent"
+          data-i18n-label="status.zoomField"
+          aria-autocomplete="none"
+          aria-expanded="false"
+          aria-controls="zoom-choices"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="8"
+          value="100"
+        /><span class="zoom-unit" aria-hidden="true">%</span
+        ><button
+          type="button"
+          id="zoom-open"
+          tabindex="-1"
+          aria-label="Zoom levels"
+          data-i18n-label="status.zoomLevels"
+          aria-controls="zoom-choices"
+          aria-expanded="false"
+        >
+          <i data-lucide="chevron-up"></i></button
+      ></span>
       <span class="divider"></span>
       <button
         type="button"
@@ -195,6 +219,15 @@
         data-i18n-label="plates.title"
       ></div>
     </div>
+    <!-- The list of the zoom of the status bar, over it: fitting, and the levels. -->
+    <div
+      id="zoom-choices"
+      class="glass"
+      role="listbox"
+      aria-label="Zoom levels"
+      data-i18n-label="status.zoomLevels"
+      hidden
+    ></div>
     <!-- The steps of a project made on several devices, in their order, each opening only
          its device's job in xTool Studio, with its state and the box that ticks it done. -->
     <div
