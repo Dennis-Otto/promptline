@@ -117,10 +117,13 @@ describe("the geometry of the window", () => {
     fake.answer(fake.webContents, 1, step);
     assert.deepEqual(await asked, step);
     assert.equal(fake.answers.size, 0);
-    // An answer of another shape counts as nothing to change.
+    // An answer of another shape counts as nothing to change; why not, in the page's words.
     const again = ask(request, document);
     fake.answer(fake.webContents, 2, { label: 3 });
     assert.equal(await again, null);
+    const refused = ask(request, document);
+    fake.answer(fake.webContents, 3, { unavailable: "ISNet didn't come" });
+    assert.deepEqual(await refused, { unavailable: "ISNet didn't come" });
   });
 
   it("says why where there is no window, or it doesn't answer in time", async () => {
@@ -162,6 +165,27 @@ describe("the geometry of the window", () => {
       ],
       [
         { kind: "ppi", ids: ["a"], width: 9, height: 9, method: "local" },
+        "the window didn't make the picture within 0.005 s",
+      ],
+      // ISNet downloads the first time it cuts a subject out.
+      [
+        {
+          kind: "background",
+          ids: ["a"],
+          tolerance: 0.1,
+          upscale: 1,
+          method: "auto",
+        },
+        "the window didn't make the picture within 0.0001 minutes",
+      ],
+      [
+        {
+          kind: "background",
+          ids: ["a"],
+          tolerance: 0.1,
+          upscale: 1,
+          method: "plain",
+        },
         "the window didn't make the picture within 0.005 s",
       ],
     ] as const) {

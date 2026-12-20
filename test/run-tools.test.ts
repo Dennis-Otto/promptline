@@ -580,7 +580,11 @@ describe("run_tools", () => {
           args: { id: "Picture", prepare: "line-art" },
         },
       ],
-      /with prepare, it waits for the picture model/,
+      /with prepare, it waits for a model that prepares the picture/,
+    );
+    await refused(
+      [{ tool: "remove_background", args: { id: "Picture" } }],
+      /unless method is plain, ISNet may download first/,
     );
     await refused(
       [{ tool: "vectorize_picture", args: { id: "Picture", saveSvg: true } }],
@@ -607,6 +611,10 @@ describe("run_tools", () => {
       null,
     );
     assert.equal(refusedWith("cut_scan", { fetch: false }), null);
+    assert.equal(
+      refusedWith("remove_background", { id: "Picture", method: "plain" }),
+      null,
+    );
     assert.equal(
       refusedWith("make_depth_map", { id: "Picture", method: "local" }),
       null,

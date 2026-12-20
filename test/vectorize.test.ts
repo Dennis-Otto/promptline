@@ -539,6 +539,11 @@ describe("vectorizing from the chat", () => {
     drawn += 1;
     return drawingOf(drawn);
   };
+  /** A drawing of each vectorize, and no ISNet to cut the subject out. */
+  const withoutIsnet = (request: GeometryRequest) =>
+    request.kind === "background"
+      ? { unavailable: "ISNet didn't come: offline" }
+      : drawing();
   const drawingOf = (number: number) => ({
     label: "Vectorize Photo (outline)",
     operations: [
@@ -584,9 +589,54 @@ describe("vectorizing from the chat", () => {
     assert.deepEqual(saved, [["path-1"]]);
   });
 
+  it("makes a silhouette here with ISNet, in its own step before the drawing", async () => {
+    let drawnBy = 0;
+    const { call, asked, workspace } = space(
+      (request) =>
+        request.kind === "background"
+          ? {
+              label: "Remove the background of Photo",
+              operations: [
+                {
+                  type: "update-object",
+                  id: "photo",
+                  patch: { src: "data:image/png;base64,black" },
+                },
+              ],
+            }
+          : drawing(),
+      {
+        generate: async () => {
+          drawnBy += 1;
+          return { files: [] };
+        },
+      },
+    );
+    assert.deepEqual(await call({ id: "photo", prepare: "silhouette" }), {
+      id: "path-1",
+      prepared: "silhouette",
+      preparedBy: "ISNet",
+    });
+    assert.equal(drawnBy, 0);
+    assert.deepEqual(asked[0], {
+      kind: "background",
+      ids: ["photo"],
+      tolerance: 0.12,
+      upscale: 1,
+      method: "subject",
+      silhouette: true,
+    });
+    assert.equal(asked[1]?.kind, "vectorize");
+    assert.ok(
+      workspace.history.steps.some(
+        (step) => step.label === "Remove the background of Photo",
+      ),
+    );
+  });
+
   it("has the picture model prepare the picture first", async () => {
     const prompts: string[] = [];
-    const { call, asked, workspace } = space(drawing, {
+    const { call, asked, workspace } = space(withoutIsnet, {
       generate: async (prompt) => {
         prompts.push(prompt);
         return { files: ["/chat/prepared.png"] };
@@ -608,10 +658,15 @@ describe("vectorizing from the chat", () => {
         smoothness: "fine",
         keepPicture: true,
       }),
-      { id: "path-1", prepared: "silhouette" },
+      {
+        id: "path-1",
+        prepared: "silhouette",
+        preparedBy: "picture model",
+      },
     );
     assert.match(prompts[0] as string, /silhouette/);
-    assert.equal(asked[0]?.kind === "vectorize" && asked[0].mode, "centerline");
+    assert.equal(asked[0]?.kind, "background");
+    assert.equal(asked[1]?.kind === "vectorize" && asked[1].mode, "centerline");
     assert.ok(
       workspace.history.steps.some((step) =>
         step.label.startsWith("Replace the picture"),
@@ -733,10 +788,17 @@ describe("vectorizing from the chat", () => {
       refused.call({ id: "photo", prepare: "line-art" }),
       /Codex prepared no picture: the picture model is off/,
     );
-    const empty = space(drawing, { generate: async () => ({ files: [] }) });
+    const empty = space(withoutIsnet, {
+      generate: async () => ({ files: [] }),
+    });
     await assert.rejects(
       empty.call({ id: "photo", prepare: "silhouette" }),
       /none came/,
+    );
+    // Without ISNet and without the picture model, why ISNet didn't come.
+    await assert.rejects(
+      space(withoutIsnet).call({ id: "photo", prepare: "silhouette" }),
+      /ISNet didn't come: offline/,
     );
     // Without the hook, no SVG is saved, and nothing says it was; a drawing is no picture.
     const plain = space(drawing);

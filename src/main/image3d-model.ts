@@ -148,6 +148,9 @@ export const ISNET: IsnetSpec = {
   },
 };
 
+/** How large ISNet is, in MB, as the agent reads it. */
+export const ISNET_MEGABYTES = Math.round(ISNET.parts.model.bytes / 1e6);
+
 /**
  * The model that the environment names: PROMPTLINE_CUTOUT_MODEL_URL, the address of
  * its file, and PROMPTLINE_CUTOUT_MODEL_SHA256, its checksum, as the end-to-end test
