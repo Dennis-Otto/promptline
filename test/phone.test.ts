@@ -749,10 +749,17 @@ describe("the server of the phone", () => {
         JSON.parse(gunzipSync(packed.body).toString()),
         JSON.parse(plain.body.toString()),
       );
-      // The 3D view's own script, which the page loads only when it opens.
+      // The 3D view's own script, which the page loads only when it opens, and its
+      // worker, which makes the meshes of the parts off the page.
       assert.equal(
         (await call(running.port, "GET", "/model3d.js")).body.toString(),
         "<!-- model3d.js -->",
+      );
+      const worker = await call(running.port, "GET", "/mesher.js?v=1");
+      assert.equal(worker.body.toString(), "<!-- mesher.js -->");
+      assert.equal(
+        worker.headers["content-type"],
+        "text/javascript; charset=utf-8",
       );
     } finally {
       await running.close();
