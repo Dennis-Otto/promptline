@@ -860,6 +860,16 @@ describe("the check of an agent's work", () => {
           size: 1,
           places: [{ key: "k", ids: ["far", "gone"], x: 1, y: 2 }],
         }),
+        said({
+          kind: "mark-covered",
+          size: 40,
+          places: [{ key: "k", ids: ["far", "gone", "other"] }],
+        }),
+        said({
+          kind: "mark-upside-down",
+          size: 180,
+          places: [{ key: "k", ids: ["far", "gone"] }],
+        }),
       ],
       [
         "- gone is an open line on a layer that cuts [k]",
@@ -874,6 +884,8 @@ describe("the check of an agent's work", () => {
         "- far (far) lies on the area kept free gone, or nearer to it than 1 mm [k]",
         "- gone lie on each other: the parts overlap [k]",
         "- far (far) and gone lie nearer than 1 mm to each other, too close to cut apart at 1, 2 mm [k]",
+        "- far (far) on gone is 40 % covered by other once the piece is assembled: move the mark to a free place of its face, or move that part [k]",
+        "- far (far) stands on its head on gone, a wall of the assembled piece: turn it half round (transform_objects rotate: 180), or turn the part with place_parts [k]",
       ],
     );
     const many = reviewPrompt(
