@@ -7,8 +7,9 @@
  * falls on an unseen floor, and a gentle contact shadow where the piece stands on it;
  * on white, on light grey with a soft gradient, or clear. No edges drawn, no arrows,
  * no colour of new parts. Each frame is drawn one after another: a picture becomes a
- * JPEG or a PNG, each frame of a GIF goes to the main process as its pixels, and the
- * frames of a video play into a MediaRecorder at their pace. What it computes comes
+ * JPEG or a PNG, each frame of a GIF goes to the main process as its pixels, and each
+ * frame of a video goes to the encoder of the page with its time, whose frames
+ * src/shared/solid/video.ts makes into a WebM or an MP4. What it computes comes
  * from src/shared/solid/product.ts, which the tests take; this file only ties it to
  * the page, as the e2e test covers it.
  */
@@ -55,6 +56,13 @@ import {
   type ProductRequest,
   VIDEO_FPS,
 } from "../../shared/solid/product.ts";
+import {
+  type EncodedFrame,
+  KEY_EVERY,
+  mp4Of,
+  VIDEO_CODECS,
+  webmOf,
+} from "../../shared/solid/video.ts";
 import {
   facePixels,
   type PictureLayer,
@@ -157,98 +165,127 @@ function smaller(canvas: HTMLCanvasElement, most: number): HTMLCanvasElement {
   return small;
 }
 
-/** The kinds of a video that the page records, the best first. */
-const VIDEO_TYPES = {
-  webm: ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"],
-  mp4: ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4"],
-} as const;
-
-/** The kind of a video that this page records in a format; null for none. */
-export function videoType(format: "webm" | "mp4"): string | null {
-  return (
-    VIDEO_TYPES[format].find((type) => MediaRecorder.isTypeSupported(type)) ??
-    null
-  );
+/** Makes a video of the frames of a canvas, one after another, and gives its file. */
+interface VideoMaker {
+  /** Encodes the canvas as the frame of a place, at its time in the video. */
+  readonly add: (canvas: HTMLCanvasElement, at: number) => Promise<void>;
+  /** The file of the video of so many frames, once each is encoded. */
+  readonly done: (frames: number) => Promise<Uint8Array>;
+  /** Lets the encoder go, where the video stopped half way. */
+  readonly close: () => void;
 }
 
-/** Waits until a time of performance.now(). */
-function until(time: number): Promise<void> {
-  return new Promise((resolve) =>
-    setTimeout(resolve, Math.max(0, time - performance.now())),
-  );
-}
+/** How many frames may wait for the encoder, so that a long video doesn't fill the memory. */
+const ENCODE_QUEUE = 4;
 
 /**
- * A video of frames, played at their pace into a MediaRecorder of a canvas: each
- * decoded while the one before shows, then shown for its time, so that the video runs
- * evenly however long a frame took to draw.
+ * The maker of a video in a format, by the first of its codecs that the encoder of this
+ * page takes (WebCodecs); null for none. Each frame carries its time, so that the video
+ * comes out the same however fast the page draws, and whether anybody sees the window:
+ * a MediaRecorder, which takes the frames as they play, got none while nobody was at
+ * the computer, as Windows then hands the page no frames to show.
  */
-async function recorded(
-  frames: readonly Blob[],
+async function videoMaker(
+  format: "webm" | "mp4",
   width: number,
   height: number,
-  type: string,
-  progress: (done: number) => void,
-): Promise<Uint8Array> {
-  const screen = document.createElement("canvas");
-  screen.width = width;
-  screen.height = height;
-  const context = screen.getContext("2d") as CanvasRenderingContext2D;
-  const stream = screen.captureStream(0);
-  const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
-  const recorder = new MediaRecorder(stream, {
-    mimeType: type,
-    videoBitsPerSecond: Math.min(
-      40_000_000,
-      Math.round(width * height * VIDEO_FPS * 0.15),
-    ),
-  });
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (event) => {
-    if (event.data.size > 0) {
-      chunks.push(event.data);
-    }
-  };
-  const stopped = new Promise<void>((resolve) => {
-    recorder.onstop = () => resolve();
-  });
-  const show = async (at: number) => {
-    const bitmap = await createImageBitmap(frames[at] as Blob);
-    return () => {
-      context.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      track.requestFrame();
+): Promise<VideoMaker | null> {
+  if (typeof VideoEncoder === "undefined") {
+    return null;
+  }
+  for (const codec of VIDEO_CODECS[format]) {
+    const config: VideoEncoderConfig = {
+      codec,
+      width,
+      height,
+      bitrate: Math.min(
+        40_000_000,
+        Math.round(width * height * VIDEO_FPS * 0.15),
+      ),
+      framerate: VIDEO_FPS,
+      ...(format === "mp4" ? { avc: { format: "avc" as const } } : {}),
     };
-  };
-  // The first frame shows before the recorder starts and again once it runs, as a
-  // recorder of Chromium starts with the first frame that it gets.
-  const first = await show(0);
-  first();
-  recorder.start();
-  track.requestFrame();
-  const start = performance.now();
-  const each = 1000 / VIDEO_FPS;
-  progress(1);
-  for (let at = 1; at < frames.length; at += 1) {
-    const next = await show(at);
-    await until(start + at * each);
-    next();
-    progress(at + 1);
-  }
-  await until(start + frames.length * each);
-  recorder.stop();
-  await stopped;
-  stream.getTracks().forEach((each) => {
-    each.stop();
-  });
-  const bytes = new Uint8Array(await new Blob(chunks, { type }).arrayBuffer());
-  // A recorder that got no frame leaves only the header of the file.
-  if (bytes.length < 1024) {
-    throw new Error(
-      "the window recorded no frames of the video: keep the window of Promptline open, or take a GIF",
+    const { supported } = await VideoEncoder.isConfigSupported(config).catch(
+      () => ({ supported: false }),
     );
+    if (!supported) {
+      continue;
+    }
+    const frames: EncodedFrame[] = [];
+    // The parameter sets of H.264, which an MP4 keeps apart from the frames.
+    let description: Uint8Array | null = null;
+    const encoder = new VideoEncoder({
+      output: (chunk, metadata) => {
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        frames.push({
+          data,
+          timestamp: chunk.timestamp,
+          key: chunk.type === "key",
+        });
+        const made = metadata?.decoderConfig?.description;
+        if (made) {
+          description = ArrayBuffer.isView(made)
+            ? new Uint8Array(
+                made.buffer,
+                made.byteOffset,
+                made.byteLength,
+              ).slice()
+            : new Uint8Array(made).slice();
+        }
+      },
+      // The error comes again from flush(), which done() waits on.
+      error: () => undefined,
+    });
+    encoder.configure(config);
+    const close = () => {
+      if (encoder.state !== "closed") {
+        encoder.close();
+      }
+    };
+    return {
+      add: async (canvas, at) => {
+        while (encoder.encodeQueueSize > ENCODE_QUEUE) {
+          await new Promise((resolve) =>
+            encoder.addEventListener("dequeue", resolve, { once: true }),
+          );
+        }
+        const frame = new VideoFrame(canvas, {
+          timestamp: Math.round((at * 1e6) / VIDEO_FPS),
+          duration: Math.round(1e6 / VIDEO_FPS),
+        });
+        encoder.encode(frame, { keyFrame: at % KEY_EVERY === 0 });
+        frame.close();
+      },
+      done: async (count) => {
+        await encoder.flush();
+        close();
+        const track = {
+          width,
+          height,
+          duration: Math.round((count * 1e6) / VIDEO_FPS),
+        };
+        if (frames.length !== count) {
+          throw new Error(
+            `the encoder made ${frames.length} of the ${count} frames of the video`,
+          );
+        }
+        if (format === "webm") {
+          return webmOf(
+            frames,
+            codec.startsWith("vp09") ? "vp9" : "vp8",
+            track,
+          );
+        }
+        if (!description) {
+          throw new Error("the encoder gave no parameter sets of the MP4");
+        }
+        return mp4Of(frames, description, track);
+      },
+      close,
+    };
   }
-  return bytes;
+  return null;
 }
 
 /** The tile of the grain of wood as a canvas, to multiply the wood with. */
@@ -343,7 +380,9 @@ export async function renderProduct(
   const { model, plan, look, background, format, width, height } = request;
   const kind = formatKind(format);
   const video =
-    format === "webm" || format === "mp4" ? videoType(format) : null;
+    format === "webm" || format === "mp4"
+      ? await videoMaker(format, width, height)
+      : null;
   if ((format === "webm" || format === "mp4") && !video) {
     throw new Error(
       `this window records no ${format.toUpperCase()}: take ${format === "mp4" ? "webm" : "mp4"} or gif`,
@@ -769,7 +808,6 @@ export async function renderProduct(
   };
 
   const of = plan.frames.length;
-  const videoFrames: Blob[] = [];
   let bytes: Uint8Array | null = null;
   let preview: Uint8Array | null = null;
   // The preview of an assembly is the piece whole, at its end; of the others the first frame.
@@ -835,28 +873,16 @@ export async function renderProduct(
         const pixels = outContext.getImageData(0, 0, width, height).data;
         options.frame(at, new Uint8Array(pixels.buffer));
       } else {
-        videoFrames.push(
-          await new Promise<Blob>((resolve, reject) =>
-            out.toBlob(
-              (blob) =>
-                blob
-                  ? resolve(blob)
-                  : reject(new Error("The page made no frame of the video.")),
-              "image/jpeg",
-              0.95,
-            ),
-          ),
-        );
+        await (video as VideoMaker).add(out, at);
       }
-      options.progress(at + 1, video ? of * 2 : of);
+      options.progress(at + 1, of);
     }
     if (video) {
-      bytes = await recorded(videoFrames, width, height, video, (done) =>
-        options.progress(of + done, of * 2),
-      );
+      bytes = await video.done(of);
     }
     return { bytes, preview: preview as Uint8Array };
   } finally {
+    video?.close();
     for (const made of disposables) {
       made.dispose();
     }

@@ -118,7 +118,8 @@ export function pageProduct(
     const ticket = tickets;
     const { format, width, height, plan } = request;
     frames.set(ticket, []);
-    // A video plays its frames at their pace, which a hidden window would slow down.
+    // A video is drawn and encoded frame after frame in one go, which a hidden window
+    // would slow down.
     const steady = formatKind(format) === "video" ? window() : null;
     steady?.webContents.setBackgroundThrottling(false);
     try {
