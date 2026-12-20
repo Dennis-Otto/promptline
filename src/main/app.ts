@@ -15,6 +15,13 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
+import {
+  type AgentLimits,
+  addTokens,
+  type KnownLimits,
+  type TokenCount,
+  taskCost,
+} from "../shared/agent-usage.ts";
 import { guideFileName } from "../shared/assembly-guide.ts";
 import {
   type Attachment,
@@ -116,6 +123,7 @@ import {
   withSketches,
 } from "../shared/sketch.ts";
 import { solidModel } from "../shared/solid/model.ts";
+import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
 import { pageView } from "./agent-view.ts";
 import {
   autoModel,
@@ -144,6 +152,7 @@ import {
   type CodexModel,
   codexModels,
 } from "./agents/codex-chat.ts";
+import { CodexRollouts } from "./agents/codex-usage.ts";
 import { readiness } from "./agents/readiness.ts";
 import {
   isPicture,
@@ -221,6 +230,7 @@ import {
 } from "./guide-edit.ts";
 import {
   guidePage,
+  guidePdf,
   guidePictureUrl,
   type KeptGuide,
   keptGuide,
@@ -296,6 +306,13 @@ import {
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import {
+  type QuoteHost,
+  quoteAsked,
+  quoteDocument,
+  saveQuotePdf,
+  windowQuote,
+} from "./quote.ts";
+import {
   readRecent,
   recentLabels,
   withoutRecent,
@@ -313,7 +330,9 @@ import {
   type ViewAsk,
 } from "./solidcraft/build.ts";
 import { solidcraftHandlers } from "./solidcraft/ipc.ts";
+import { chatProgress } from "./solidcraft/progress.ts";
 import { keptView } from "./solidcraft/views.ts";
+import { pageStills } from "./stills.ts";
 import {
   firstStyleStep,
   STYLE_PIXELS,
@@ -389,6 +408,8 @@ export interface AppPaths {
   window?: string;
   /** The file of the projects opened last; without it, they stay in memory. */
   recent?: string;
+  /** The file of the limits of the plans of the agents as they told them last; without it, they stay in memory. */
+  limits?: string;
   /** The file of the files written for xTool Studio beside the projects; without it, they stay in memory. */
   written?: string;
   /** The file of the recipes of the chat; without it, they stay in memory. */
@@ -853,6 +874,12 @@ export interface AgentHost {
   configFile(content: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
   attachments(files: readonly Attachment[]): string[];
+  /**
+   * Whether the chat reads what the agents cost and the limits of the user's plan: it
+   * asks Claude Code for them at each turn and reads the files of the sessions of Codex
+   * in its home. The fakes of most tests leave it out, as their agents say nothing of it.
+   */
+  readonly usage?: boolean;
 }
 
 /** Starts the app: one window, with the defaults of Electron's security checklist. */
@@ -912,8 +939,16 @@ export function startApp(
   > &
     Partial<Pick<Printer, "blanks">>,
   // SolidCraft, which builds the design in 3D in its window; none in most tests.
-  solid?: SolidcraftHost,
+  solidcraft?: SolidcraftHost,
 ): void {
+  // Each build in SolidCraft shows in the chat of each window how far it has come.
+  const solid =
+    solidcraft &&
+    chatProgress(solidcraft, (event) => {
+      for (const window of electron.BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+    });
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
   // Each step puts the texts along a curve onto it, in the fonts that the app knows.
@@ -1885,6 +1920,8 @@ export function startApp(
         ),
       // The pictures that the tools show the agent, as files of the chat.
       keep: attached.keep,
+      // The 3D pictures of render_3d, which the window draws with shadows.
+      stills: pageStills(ipcMain, pageWindow),
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
@@ -1912,6 +1949,8 @@ export function startApp(
       ppi,
       fonts,
       rates: () => settings,
+      quoteRates: () => settings,
+      offerQuote: quoteInChat,
       machines: () => settings.machines,
       // The user's own machines, kept in the settings as the inspector keeps them.
       keepMachines: (machines) => {
@@ -1977,6 +2016,9 @@ export function startApp(
                   file: designFile(opened.file),
                   library: materials.list(),
                 }),
+              // What SolidCraft does now, which the chat's calls don't wait behind.
+              busy: () => solid.busy(),
+              idle: () => solid.idle(),
               // A view of the model in the chat of each window and of the phone: kept
               // as a file, by its key, with a small preview, as a slideshow's pictures.
               view: async (document: Document, ask: ViewAsk, title: string) => {
@@ -2150,6 +2192,41 @@ export function startApp(
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
     let chatLog: ChatLog = EMPTY_CHAT;
+    // The limits of the user's plans as the agents told them last, which the chat shows
+    // as it opens, and the files of the sessions of Codex that tell them.
+    let knownLimits: KnownLimits = paths.limits ? readLimits(paths.limits) : {};
+    const rollouts = agents?.usage
+      ? new CodexRollouts(codexHome(environment))
+      : null;
+    // Whether they changed since the file was written, which a task writes once at its
+    // end, not at each limit that the agent tells while it streams.
+    let limitsChanged = false;
+    const keepLimits = (limits: AgentLimits) => {
+      const kept = withLimits(knownLimits, limits);
+      if (kept === knownLimits) {
+        return;
+      }
+      knownLimits = kept;
+      limitsChanged = true;
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("agent-limits", knownLimits);
+      }
+    };
+    const saveLimits = () => {
+      if (limitsChanged && paths.limits) {
+        writeLimits(paths.limits, knownLimits);
+      }
+      limitsChanged = false;
+    };
+    // The limits for the chat as it opens: those of Codex as its newest file ends.
+    ipcMain.handle("agent-limits", async () => {
+      const latest = await rollouts?.latest();
+      if (latest) {
+        keepLimits(latest);
+      }
+      saveLimits();
+      return knownLimits;
+    });
     /**
      * The sketches drawn in the chat among the files of a message, each by the path
      * that the agent reads it at: its note, its size in pixels, and the picture of the
@@ -2337,6 +2414,44 @@ export function startApp(
       }
       return offered(made, name, kept !== undefined);
     }
+    // A quote as a PDF in the chat, on a card of its own as an export is.
+    async function quoteInChat(html: string, name: string): Promise<string> {
+      const bytes = await guidePdf(electron, html, folders.exports());
+      return offered(keptDownload(bytes, name, folders.exports()), name);
+    }
+    // The quote of the open document for its sheet, the time of the newest guide of
+    // the chat for its assembly where the user typed none, and its PDF where the user
+    // chooses.
+    const quoteHost: QuoteHost = {
+      document: () => history.document,
+      library: () => materials.list(),
+      settings: () => settings,
+      guides: () =>
+        chatGuides().map((guide) => ({
+          name: guide.name,
+          time: keptGuideOf(guide.file)?.source.time,
+        })),
+      work,
+    };
+    ipcMain.handle("quote", (_event, asked: unknown) =>
+      windowQuote(quoteHost, quoteAsked(asked)),
+    );
+    ipcMain.handle("quote-pdf", async (_event, asked: unknown) => {
+      const ask = quoteAsked(asked);
+      const { quote } = await windowQuote(quoteHost, ask);
+      const made = quoteDocument(
+        quote,
+        ask.design || text("window.untitled"),
+        localeOf(settings),
+      );
+      const file = await saveQuotePdf(
+        electron,
+        made.html,
+        made.name,
+        folders.exports(),
+      );
+      return file && path.basename(file);
+    });
     /** The guides of the chat that keep what they are made of, the oldest first. */
     function chatGuides(): { file: string; name: string }[] {
       return chatLog.entries.flatMap((entry) =>
@@ -2435,8 +2550,10 @@ export function startApp(
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
     claude = agents
-      ? new ClaudeChat((args, command) =>
-          agents.spawn(args, command, CLAUDE_ENVIRONMENT),
+      ? new ClaudeChat(
+          (args, command) => agents.spawn(args, command, CLAUDE_ENVIRONMENT),
+          undefined,
+          agents.usage === true,
         )
       : null;
     const chatting = claude;
@@ -2698,6 +2815,13 @@ export function startApp(
         );
         // The answers that the agent offered last, which a click sends as they are.
         const offered = offeredReplies(chatLog);
+        // What the task costs, from the message of the user to the end of its last
+        // turn: the tokens and dollars of its turns, and the limits at its start and end.
+        const started = Date.now();
+        let spent: TokenCount | null = null;
+        let usd: number | null = null;
+        let opening: AgentLimits | null = null;
+        let closing: AgentLimits | null = null;
         chatLog = logged(chatLog, {
           type: "user",
           agent,
@@ -2830,6 +2954,7 @@ export function startApp(
                 text,
                 signal,
                 steers,
+                rollouts ?? undefined,
               )
             : (claude as ClaudeChat).turn(
                 message,
@@ -2886,6 +3011,23 @@ export function startApp(
             // user ended says as it ends.
             if (chat.type === "stalled") {
               event.sender.send("chat-event", chat);
+              continue;
+            }
+            // What a turn cost counts for the task, that of a try ended too.
+            if (chat.type === "usage") {
+              spent = addTokens(spent, chat.tokens);
+              usd = chat.usd === null ? usd : (usd ?? 0) + chat.usd;
+              continue;
+            }
+            // The limits before the task are those that the agent told before anything
+            // else of it; those after, the last.
+            if (chat.type === "limits") {
+              if (chat.start && !(opening || closing)) {
+                opening = chat.limits;
+              } else {
+                closing = chat.limits;
+              }
+              keepLimits(chat.limits);
               continue;
             }
             if (tried.retry) {
@@ -2956,6 +3098,23 @@ export function startApp(
         const unread = waiting.map((each) => each.id);
         waiting = [];
         pushTurn();
+        // What the task cost, under its last answer, once, where the agent told any of
+        // it, not after one that didn't start; and the limits for the next start. A fixed
+        // time for the pictures of the README, which come out the same each run.
+        saveLimits();
+        if (spent !== null || usd !== null || closing !== null) {
+          emit({
+            type: "cost",
+            ...taskCost(
+              agent,
+              Number(environment.PROMPTLINE_TASK_MS) || Date.now() - started,
+              spent,
+              usd,
+              opening,
+              closing,
+            ),
+          });
+        }
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
         const made = history.steps

@@ -4,7 +4,8 @@
  * a document that the window doesn't have, as after its page loaded again, asks for
  * the whole one; the patches that come meanwhile are in it already. Where showing a
  * document takes long and the next comes right after it, as the steps of run_tools
- * come, the newest shows with the next frame, once for all that came meanwhile.
+ * come, the newest shows with the next frame, once for all that came meanwhile. A
+ * command or a hand of the user shows it at once, so that it acts on the newest.
  */
 import {
   type CarriedDocument,
@@ -51,6 +52,34 @@ export function framePace(): Pace {
       setTimeout(once, FRAME_LATEST);
     },
   };
+}
+
+/** A key or a pointer of the user, as the page hears it; a pointer has no key. */
+export interface Hand {
+  readonly key?: string | undefined;
+  readonly ctrlKey?: boolean | undefined;
+  readonly metaKey?: boolean | undefined;
+  readonly altKey?: boolean | undefined;
+}
+
+/** The keys that act beyond the field of text that has them: done, on, given up. */
+const LEAVING_KEYS: ReadonlySet<string> = new Set(["Enter", "Tab", "Escape"]);
+
+/**
+ * Whether a key only edits the text of the field that has it, as typing into the chat
+ * while the agent's steps come: the newest document then waits for its frame, as a
+ * large drawing would otherwise be drawn again for each key. Enter, Tab, Escape and the
+ * shortcuts with Ctrl or ⌘, every key outside a field and every pointer may act on the
+ * drawing. AltGr, which types @ on many keyboards, comes as Ctrl and Alt.
+ */
+export function typesInField(hand: Hand, field: boolean): boolean {
+  return (
+    field &&
+    hand.key !== undefined &&
+    !LEAVING_KEYS.has(hand.key) &&
+    !hand.metaKey &&
+    !(hand.ctrlKey && !hand.altKey)
+  );
 }
 
 export class DocumentStream {
@@ -132,6 +161,15 @@ export class DocumentStream {
     patch: DocumentPatch,
   ): Document | null {
     return this.carried({ tab, base, patch });
+  }
+
+  /**
+   * Shows the document that waits for its frame at once, where one waits: a command, a
+   * shortcut, a click or the agent's view acts on the newest document, not on the one
+   * before a step that came a moment ago. Its frame then shows nothing again.
+   */
+  flush(): void {
+    this.#showWaiting();
   }
 
   /** Forgets the document of a tab that closed; a patch of it asks for it whole. */

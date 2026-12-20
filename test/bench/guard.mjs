@@ -26,6 +26,8 @@ import {
   measure,
   removeProbes,
   settled,
+  startFrames,
+  stopFrames,
   typingLatency,
 } from "./measure.mjs";
 import { drawBenchPictures } from "./pictures.mjs";
@@ -52,6 +54,10 @@ export const GUARD_BUDGETS = {
   editMs: 3_000,
   /** What the main process sends the page for that edit: a patch, never the document. */
   editIpcKb: 64,
+  /** Everything selected with the keys, until the canvas and the panels showed it. */
+  selectAllMs: 400,
+  /** A part dragged over the canvas with its group, a move each frame: the 95th percentile of its frames. */
+  dragFrameMs: 100,
   /** run_tools with ten changes, until the agent has its answer. */
   runTools10Ms: 4_000,
   /** run_tools with ten changes, until the window shows the last of them. */
@@ -64,6 +70,8 @@ export const GUARD_BUDGETS = {
   keyMaxMs: 100,
   /** The main process, the page and the GPU together, while nothing happens. */
   idleCores: 0.15,
+  /** One part added by the window beside the one moved, until the canvas drew it, the middle of three. */
+  addMs: 500,
 };
 
 /** What calibrate() took on the machine that measured the budgets, in ms. */
@@ -87,6 +95,78 @@ export function overBudgets(seen, factor) {
       : Math.round(GUARD_BUDGETS[name] * factor);
     return value > budget ? [{ name, value, budget }] : [];
   });
+}
+
+/**
+ * Selecting everything of the drawing, until the canvas drew it, in ms; and a drag of
+ * a part that the canvas shows over 20 frames, the 95th percentile of the time between
+ * its frames, in ms. Nothing stays selected.
+ */
+async function canvasSteps(page, drawing) {
+  const result = {};
+  await page.locator("#canvas").focus();
+  await page.keyboard.press("Escape");
+  await settled(page);
+  let draws = await drawsNow(page);
+  const asked = performance.now();
+  await page.keyboard.press("ControlOrMeta+A");
+  await drawnAfter(page, draws, 120_000);
+  await settled(page);
+  result.selectAllMs = Math.round(performance.now() - asked);
+  await page.keyboard.press("Escape");
+  await settled(page);
+  // The middle of the first part that the canvas shows, where no panel covers it and
+  // the drag stays on the canvas.
+  const middles = Object.values(drawing.objects)
+    .filter((object) => object.id.startsWith("part-"))
+    .slice(0, 400)
+    .map((object) => [
+      object.transform[4] + (object.width ?? 10) / 2,
+      object.transform[5] + (object.height ?? 10) / 2,
+    ]);
+  const from = await page.evaluate((places) => {
+    const canvas = document.querySelector("#canvas");
+    const [scale, offsetX, offsetY] = canvas.dataset.view
+      .split(",")
+      .map(Number);
+    const box = canvas.getBoundingClientRect();
+    for (const [x, y] of places) {
+      const point = [
+        box.left + x * scale + offsetX,
+        box.top + y * scale + offsetY,
+      ];
+      if (
+        document.elementFromPoint(...point) === canvas &&
+        document.elementFromPoint(point[0] + 80, point[1] + 40) === canvas
+      ) {
+        return point;
+      }
+    }
+    return null;
+  }, middles);
+  await page.mouse.click(...(from ?? [0, 0]));
+  await settled(page);
+  if (
+    !from ||
+    (await page.$eval("#canvas", (canvas) => canvas.dataset.selected)) === ""
+  ) {
+    throw new Error("No part of the drawing lies free on the canvas to drag.");
+  }
+  await page.mouse.down();
+  await startFrames(page);
+  for (let step = 1; step <= 20; step += 1) {
+    await page.mouse.move(from[0] + step * 4, from[1] + step * 2);
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(resolve)),
+    );
+  }
+  result.dragFrameMs = (await stopFrames(page)).frameP95Ms;
+  draws = await drawsNow(page);
+  await page.mouse.up();
+  await drawnAfter(page, draws, 120_000);
+  await page.keyboard.press("Escape");
+  await settled(page);
+  return result;
 }
 
 /**
@@ -168,6 +248,36 @@ export async function performanceGuardSteps(page, app, { folder }) {
       edits.push(measured.wallMs);
     }
     seen.editMs = median(edits);
+    // A part added three times beside it, as an agent's step adds one, each until the
+    // canvas drew it: the canvas draws anew only where it comes.
+    const layer = drawing.layers.find((one) => one.objects.includes("part-3"));
+    const adds = [];
+    for (let step = 1; step <= 3; step += 1) {
+      const draws = await drawsNow(page);
+      const measured = await measure(probe, async () => {
+        await page.evaluate(
+          (operation) => window.app.edit("Add a part", [operation]),
+          {
+            type: "add-object",
+            object: {
+              ...drawing.objects["part-3"],
+              id: `guard-part-${step}`,
+              name: `Guard part ${step}`,
+              transform: [a, b, c, d, x + 8 * step, y + 6],
+            },
+            layer: layer.id,
+            index: layer.objects.length + step - 1,
+          },
+        );
+        await drawnAfter(page, draws, 120_000);
+        await settled(page);
+      });
+      adds.push(measured.wallMs);
+    }
+    seen.addMs = median(adds);
+    // Everything selected, until the canvas and the panels showed it; then a part
+    // dragged over the canvas, a pointer move each frame, the slowest frames of it.
+    Object.assign(seen, await canvasSteps(page, drawing));
     // The agent's ten steps at once, and its look at the drawing, the better of two.
     client = await benchMcpClient(page, "Performance guard");
     const calls = Array.from({ length: 10 }, (_, at) => {

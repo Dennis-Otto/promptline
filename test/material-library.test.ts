@@ -14,6 +14,7 @@ import {
   matchingPreset,
   materialFrom,
   materialName,
+  materialPriceFrom,
   newMaterial,
   newMaterialId,
   presetEdit,
@@ -203,6 +204,50 @@ describe("the library of materials", () => {
         thickness: 2,
         laser: {},
       },
+    );
+  });
+
+  it("reads the price of a material by the sheet of its size, the m² or the piece, to a cent", () => {
+    assert.deepEqual(
+      materialPriceFrom({
+        per: "sheet",
+        amount: 12.346,
+        width: 600,
+        height: 300,
+      }),
+      { per: "sheet", amount: 12.35, width: 600, height: 300 },
+    );
+    // A size goes with a sheet alone.
+    assert.deepEqual(materialPriceFrom({ per: "m2", amount: 40, width: 600 }), {
+      per: "m2",
+      amount: 40,
+    });
+    assert.deepEqual(materialPriceFrom({ per: "piece", amount: 2.5 }), {
+      per: "piece",
+      amount: 2.5,
+    });
+    for (const wrong of [
+      null,
+      "6 €",
+      { per: "box", amount: 6 },
+      { per: "m2", amount: 0 },
+      { per: "m2", amount: 100_001 },
+      { per: "m2", amount: "6" },
+      { per: "sheet", amount: 6, width: 600 },
+      { per: "sheet", amount: 6, width: 0, height: 300 },
+      { per: "sheet", amount: 6, width: 600, height: 10_001 },
+    ]) {
+      assert.equal(materialPriceFrom(wrong), null, JSON.stringify(wrong));
+    }
+    // A material keeps its price, and loses a wrong one.
+    const felt = { id: "own-felt", name: "Felt", thickness: 2, laser: {} };
+    assert.deepEqual(
+      materialFrom({ ...felt, price: { per: "m2", amount: 18 } })?.price,
+      { per: "m2", amount: 18 },
+    );
+    assert.equal(
+      materialFrom({ ...felt, price: { per: "m2", amount: -1 } })?.price,
+      undefined,
     );
   });
 

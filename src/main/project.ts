@@ -1247,7 +1247,8 @@ export class Project {
 
   /**
    * Exports the document as SVG for xTool Studio, where the user chooses; says which
-   * objects the file lacks. The project keeps its file and its changes.
+   * objects the file lacks. Of a drawing of several plates, the plate that the window
+   * shows, alone, as xTool Studio opens it. The project keeps its file and its changes.
    */
   async export(only?: readonly string[]): Promise<boolean> {
     const chosen = await this.#dialogs.exportTo(`${this.name}.svg`);
@@ -1255,10 +1256,16 @@ export class Project {
       return false;
     }
     await this.settled();
-    // The objects named alone, such as the selection, or the whole document, without
-    // the objects that only help to draw.
+    // The objects named alone, such as the selection, or the plate that shows, without
+    // the objects that only help to draw: the artboard is the first plate's, and would
+    // give that one whichever shows.
+    const whole = this.#history.document;
     const document = withoutHelpers(
-      only ? withOnly(this.#history.document, only) : this.#history.document,
+      only
+        ? withOnly(whole, only)
+        : platesOf(whole) > 1
+          ? plateDocument(whole, this.plate)
+          : whole,
     );
     // A picture, drawn by the window, where the name says PNG.
     if (/\.png$/i.test(chosen)) {
