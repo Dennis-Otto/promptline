@@ -9,21 +9,20 @@ requests when there is none.
 
 ## [1.41.0](https://github.com/Dennis-Otto/promptline/compare/v1.40.0...v1.41.0) (2026-12-20)
 
-
 ### Features
 
-* **canvas:** zoom finely with the wheel, and choose or type the zoom in the status bar ([#626](https://github.com/Dennis-Otto/promptline/issues/626)) ([ec2b51c](https://github.com/Dennis-Otto/promptline/commit/ec2b51cea3021654d8e665a3c911b1579b1fbb64))
-
+- **Finer zoom, and a zoom field in the status bar.** A notch of the mouse wheel with Ctrl now zooms 10 % about the pointer instead of about 40 %, whatever display scaling Windows uses, and a pinch of the trackpad stays as smooth as before. The zoom buttons and Ctrl with + or − step through the levels 10, 25, 50, 75, 100, 150, 200, 300, 400 and 800 %. The zoom percent in the status bar is now a field: type a number, with a comma or a point, and press Enter, or open its list for fitting the artboard, fitting the selection and the levels; letters are left out, Escape puts the zoom back, and the arrow keys step a level. The chat's agent can set the same percent. Many turns of the wheel within one frame now draw the canvas once, so zooming large projects stays smooth.
 
 ### Bug fixes
 
-* **product:** encode each frame of a video with its time, also unattended ([#620](https://github.com/Dennis-Otto/promptline/issues/620)) ([ae75a99](https://github.com/Dennis-Otto/promptline/commit/ae75a995aa93f7088a2f531d42e01696e543c1ed))
-
+- Product videos (WebM and MP4) no longer fail with "the window recorded no frames" while nobody is at the computer, such as when the chat makes one at night. Promptline now encodes each frame as soon as it is drawn, so a video is ready in a fraction of its length and plays evenly.
 
 ### Performance
 
-* **doc:** make each step of a large drawing cheap, and its first plate question after opening ([#621](https://github.com/Dennis-Otto/promptline/issues/621)) ([9c1a2da](https://github.com/Dennis-Otto/promptline/commit/9c1a2da34e88d9ba8f76432c2caa9cf7c5d410d4))
-* **start:** load the MCP server and its tools after the window opens ([#623](https://github.com/Dennis-Otto/promptline/issues/623)) ([90890a5](https://github.com/Dennis-Otto/promptline/commit/90890a5d3c304b29a5eee19e702da993ca36a456))
+- **Each step of a large design shows two to four times sooner.** In a design of 10,000 parts, a part moved, added or taken away shows in 49 ms instead of 182 to 199 ms while the chat shows, and in 115 to 132 ms instead of 232 to 282 ms with the inspector open. The plates, the steps of the devices and the price keep what a step leaves as it was, and the inspector, while the chat hides it, waits with the time of the job and the order of the cuts too. Every number is the same as before.
+- **The first question about a plate after opening a large project doesn't hold Promptline up.** The boxes of all parts are worked out in the background after opening, so the first open in xTool Studio holds Promptline for 50 ms instead of 306 ms, and the first picture put on a part for 126 ms instead of 325 ms.
+- **Path data reads three times faster** for the boxes, the lengths of the cuts and the check, to the same numbers as before.
+- **Promptline opens its window sooner.** The app now reads its MCP server, with the tools of the chat and their schemas, only once its window is opening, and the link to SolidCraft only when it first talks to SolidCraft: before the window the main process has 3.4 instead of 6 MB of code to read. On a cold start the window opens about 0.07 seconds sooner and the canvas is ready about 0.2 seconds sooner, and the chat's agent finds the MCP server as early as before.
 
 ## [1.40.0](https://github.com/Dennis-Otto/promptline/compare/v1.39.0...v1.40.0) (2026-12-20)
 
