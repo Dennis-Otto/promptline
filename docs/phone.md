@@ -80,7 +80,7 @@ An assembly guide has **Step by Step** on its card, in the chat and in Pictures 
 - the step's pictures large, which zoom with two fingers and a double tap as the viewer does; small buttons under them switch between the pictures of a step;
 - its words, the parts that it takes with their letters and outlines, and its tip or caution;
 - **Back** and **Next**, or a swipe on the picture or the words, and a tick per step; a line such as *Step 4 of 12* with a mark for each step, the ticked ones filled;
-- the parts and the tools one tap away, as the page *What you need* of the PDF lists them.
+- the parts and the tools one tap away, as the page *What you need* of the PDF lists them, with the note that each part carries its letter where `label_parts` scored them on.
 
 Where you are and the ticks stay on the phone for each version of the guide, so it opens again at that step. **Next** on the last step closes it. While the guide shows, the screen stays on, where the browser has the Wake Lock API, as Safari and Chrome do. A guide made before Promptline started again shows only as its PDF.
 
