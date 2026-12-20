@@ -7,6 +7,13 @@
  * chat.
  */
 
+import {
+  type AgentLimits,
+  FIVE_HOURS,
+  type LimitWindow,
+  type TokenCount,
+  WEEK,
+} from "../../shared/agent-usage.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
 import {
   type MessageBlock,
@@ -49,7 +56,25 @@ export type ChatEvent =
    * The agent read a message that the user wrote while it worked: the one of the id,
    * or, as Claude Code says it of each message, empty for the next one it read.
    */
-  | { readonly type: "steered"; readonly id: string };
+  | { readonly type: "steered"; readonly id: string }
+  /**
+   * What a turn of the agent cost, as it told it: its tokens, and the estimate of
+   * Claude Code in US dollars; each null where it told none.
+   */
+  | {
+      readonly type: "usage";
+      readonly tokens: TokenCount | null;
+      readonly usd: number | null;
+    }
+  /**
+   * The limits of the user's plan, as the agent told them; `start` where it told them
+   * before it began the turn, as the limits before the task.
+   */
+  | {
+      readonly type: "limits";
+      readonly limits: AgentLimits;
+      readonly start?: boolean;
+    };
 
 /** The name of the MCP server of Promptline in the configuration of the agent. */
 export const SERVER = "promptline";
@@ -76,11 +101,133 @@ function contentText(content: unknown): string {
   return "";
 }
 
+/** A number that Claude Code gives, or null for anything else. */
+function numberOf(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The tokens of a turn of Claude Code, from the usage of its result: all that went in,
+ * that written to the cache and that read from it included, and all that came out.
+ */
+export function claudeTokens(raw: unknown): TokenCount | null {
+  const usage = (raw ?? {}) as Record<string, unknown>;
+  const input = numberOf(usage.input_tokens);
+  const output = numberOf(usage.output_tokens);
+  if (input === null || output === null) {
+    return null;
+  }
+  const written = numberOf(usage.cache_creation_input_tokens) ?? 0;
+  const cached = numberOf(usage.cache_read_input_tokens) ?? 0;
+  return { input: input + written + cached, cached, output };
+}
+
+/** What the session of Claude Code cost so far, in US dollars, as a line of its result says; null for any other line. */
+export function costSoFar(line: string): number | null {
+  try {
+    const event = JSON.parse(line) as Record<string, unknown>;
+    return event.type === "result" ? numberOf(event.total_cost_usd) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The names of the windows of the limits of Claude Code, with their lengths in minutes. */
+const CLAUDE_WINDOWS = [
+  ["five_hour", FIVE_HOURS],
+  ["seven_day", WEEK],
+] as const;
+
+/**
+ * The limits of a `rate_limit_event` of Claude Code: its windows of five hours and of
+ * the week, each used as a share from 0 to 1, with when it starts anew in seconds.
+ */
+function rateLimits(raw: unknown, now: number): AgentLimits | null {
+  const info = (raw ?? {}) as Record<string, unknown>;
+  const unified = (info.unifiedWindows ?? {}) as Record<string, unknown>;
+  const windows = CLAUDE_WINDOWS.flatMap(([name, minutes]): LimitWindow[] => {
+    const window = (unified[name] ??
+      (info.rateLimitType === name ? info : {})) as Record<string, unknown>;
+    const used = numberOf(window.utilization);
+    const resets = numberOf(window.resetsAt);
+    return used === null
+      ? []
+      : [
+          {
+            minutes,
+            used: Math.round(used * 1000) / 10,
+            resets: resets === null ? null : resets * 1000,
+          },
+        ];
+  });
+  return windows.length > 0 ? { agent: "claude", at: now, windows } : null;
+}
+
+/**
+ * The answer of Claude Code to the request get_usage: the id that it answers, and the
+ * limits of the plan where it read them, each window used in percent, its finer share
+ * first, with when it starts anew as a time of ISO 8601; null for any other line.
+ */
+export function usageAnswer(
+  line: string,
+  now: number = Date.now(),
+): { readonly id: string; readonly limits: AgentLimits | null } | null {
+  let event: Record<string, unknown>;
+  try {
+    event = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const response = (event.response ?? {}) as Record<string, unknown>;
+  const id = response.request_id;
+  if (
+    event.type !== "control_response" ||
+    typeof id !== "string" ||
+    !id.startsWith(USAGE_REQUEST)
+  ) {
+    return null;
+  }
+  const answer = (response.response ?? {}) as Record<string, unknown>;
+  const limits = (answer.rate_limits ?? {}) as Record<string, unknown>;
+  const windows = CLAUDE_WINDOWS.flatMap(([name, minutes]): LimitWindow[] => {
+    const window = (limits[name] ?? {}) as Record<string, unknown>;
+    const used =
+      numberOf(window.utilization_precise) ?? numberOf(window.utilization);
+    const resets =
+      typeof window.resets_at === "string" ? Date.parse(window.resets_at) : NaN;
+    return used === null
+      ? []
+      : [{ minutes, used, resets: Number.isNaN(resets) ? null : resets }];
+  });
+  const plan = answer.subscription_type;
+  return {
+    id,
+    limits:
+      windows.length > 0
+        ? {
+            agent: "claude",
+            at: now,
+            windows,
+            ...(typeof plan === "string" ? { plan } : {}),
+          }
+        : null,
+  };
+}
+
+/** The ids of the requests for the usage start with it, which tells their answers apart. */
+const USAGE_REQUEST = "usage-";
+
 /**
  * The events of the chat in one line of the stream of Claude Code; none for a line
- * that it doesn't know, such as a limit of the plan or a summary, or that is no JSON.
+ * that it doesn't know, such as a summary, or that is no JSON. A result says what the
+ * turn cost before it ends it, where it says that, without the dollars, which
+ * ClaudeChat counts by the session (costSoFar); a limit of the plan says the limits as
+ * of `now`.
  */
-export function parseClaudeLine(line: string): ChatEvent[] {
+export function parseClaudeLine(
+  line: string,
+  now: number = Date.now(),
+): ChatEvent[] {
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(line) as Record<string, unknown>;
@@ -95,13 +242,20 @@ export function parseClaudeLine(line: string): ChatEvent[] {
     return [{ type: "session", id: event.session_id }];
   }
   if (event.type === "result") {
-    return [
-      {
-        type: "done",
-        ok: event.is_error !== true && event.subtype === "success",
-        text: String(event.result ?? ""),
-      },
-    ];
+    const tokens = claudeTokens(event.usage);
+    const done: ChatEvent = {
+      type: "done",
+      ok: event.is_error !== true && event.subtype === "success",
+      text: String(event.result ?? ""),
+    };
+    // What it cost, where it says that.
+    return tokens || numberOf(event.total_cost_usd) !== null
+      ? [{ type: "usage", tokens, usd: null }, done]
+      : [done];
+  }
+  if (event.type === "rate_limit_event") {
+    const limits = rateLimits(event.rate_limit_info, now);
+    return limits ? [{ type: "limits", limits }] : [];
   }
   if (event.type === "stream_event") {
     return streamEvents(event.event as Record<string, unknown> | undefined);
@@ -416,7 +570,39 @@ interface Live {
   turns: number;
   /** Whether it was started ahead of its first message, which it waited for. */
   readonly warm?: boolean;
+  /** Whether it started a session of its own, whose cost starts at nothing. */
+  readonly fresh: boolean;
+  /** The line asked for that came too late for its reader, which the next reader gets. */
+  held: Promise<IteratorResult<string>> | null;
 }
+
+/**
+ * The next line of the process: the one held for it, or the next one; null where none
+ * comes within `ms`, and the line read then goes to the next reader.
+ */
+async function nextLine(
+  live: Live,
+  ms?: number,
+): Promise<IteratorResult<string> | null> {
+  const next = live.held ?? live.lines.next();
+  live.held = null;
+  if (ms === undefined) {
+    return next;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, ms));
+  });
+  const line = await Promise.race([next, late]);
+  clearTimeout(timer);
+  if (line === null) {
+    live.held = next;
+  }
+  return line;
+}
+
+/** How long the chat waits for the limits after a turn, at most, in ms. */
+const LIMITS_WAIT = 3000;
 
 /**
  * The chat with Claude Code through one process that stays: each message is a line of
@@ -429,6 +615,10 @@ interface Live {
 export class ClaudeChat {
   readonly #spawn: (args: readonly string[], command: string) => AgentProcess;
   readonly #wait: number;
+  /** Whether each turn asks Claude Code for the limits of the plan, before it and after it. */
+  readonly #limits: boolean;
+  /** What each session cost so far, in US dollars, as its last result said. */
+  readonly #costs = new Map<string, number>();
   #live: Live | null = null;
   #requests = 0;
   /** Whether Claude Code doesn't know the option of the thoughts, as it said once. */
@@ -438,13 +628,19 @@ export class ClaudeChat {
   /** How many turns run or wait for the one before. */
   #turning = 0;
 
-  /** `wait` is how long a request for another model may take, in ms. */
+  /**
+   * `wait` is how long a request for another model may take, in ms; with `limits`,
+   * each turn asks Claude Code for the limits of the user's plan, by the request
+   * get_usage of its protocol, before its message and after its result.
+   */
   constructor(
     spawn: (args: readonly string[], command: string) => AgentProcess,
     wait = 10_000,
+    limits = false,
   ) {
     this.#spawn = spawn;
     this.#wait = wait;
+    this.#limits = limits;
   }
 
   /** Whether a process of the chat runs. */
@@ -564,6 +760,8 @@ export class ClaudeChat {
       asked.turns += 1;
       const stop = () => asked.child.kill();
       signal?.addEventListener("abort", stop, { once: true });
+      // The limits before the message, which Claude Code answers before it begins.
+      const opening = this.#limits ? this.#askUsage(asked) : null;
       asked.child.stdin.write(userLine(prompt, blocks));
       // A new process gets again what the one before didn't read.
       for (const steer of unread) {
@@ -586,11 +784,23 @@ export class ClaudeChat {
       let said = false;
       try {
         while (!done) {
-          const next = await asked.lines.next();
+          const next = (await nextLine(asked)) as IteratorResult<string>;
           if (next.done) {
             break;
           }
-          for (const event of parseClaudeLine(next.value)) {
+          const answer = usageAnswer(next.value);
+          if (answer) {
+            if (answer.limits) {
+              yield limitsEvent(answer.limits, answer.id === opening);
+            }
+            continue;
+          }
+          for (const parsed of parseClaudeLine(next.value)) {
+            // The dollars of the turn, from what its session cost so far.
+            const event: ChatEvent =
+              parsed.type === "usage"
+                ? { ...parsed, usd: this.#cost(asked, next.value) }
+                : parsed;
             if (event.type === "steered") {
               // The first that it says again is the message of the turn.
               if (replays) {
@@ -621,6 +831,9 @@ export class ClaudeChat {
         signal?.removeEventListener("abort", stop);
       }
       if (done) {
+        if (this.#limits) {
+          yield* this.#closing(asked, opening);
+        }
         return;
       }
       // The process ended before its result: the next message starts a new one.
@@ -642,6 +855,67 @@ export class ClaudeChat {
       yield ended(code, asked.errors, text, signal);
       return;
     }
+  }
+
+  /** Asks the process for the limits of the plan; the id of the request. */
+  #askUsage(live: Live): string {
+    this.#requests += 1;
+    const id = `${USAGE_REQUEST}${this.#requests}`;
+    live.child.stdin.write(
+      `${JSON.stringify({
+        type: "control_request",
+        request_id: id,
+        request: { subtype: "get_usage", skip_behaviors: true },
+      })}\n`,
+    );
+    return id;
+  }
+
+  /**
+   * The limits after a turn: asked for once its result came, and read until Claude Code
+   * answered, at most a few seconds; a line that comes later goes to the next turn.
+   */
+  async *#closing(
+    live: Live,
+    opening: string | null,
+  ): AsyncGenerator<ChatEvent> {
+    if (live.closed) {
+      return;
+    }
+    const id = this.#askUsage(live);
+    const until = Date.now() + Math.min(this.#wait, LIMITS_WAIT);
+    for (;;) {
+      const next = await nextLine(live, until - Date.now());
+      if (next === null || next.done) {
+        return;
+      }
+      const answer = usageAnswer(next.value);
+      if (answer?.limits) {
+        yield limitsEvent(answer.limits, answer.id === opening);
+      }
+      if (answer?.id === id) {
+        return;
+      }
+    }
+  }
+
+  /**
+   * What a turn cost in US dollars, from what its session cost so far and what it cost
+   * at the result before: from nothing in a session that the process started, unknown
+   * at the first result of one it went on with, and all of it after a reset.
+   */
+  #cost(live: Live, line: string): number | null {
+    const total = costSoFar(line);
+    const session = live.session;
+    if (total === null || session === null) {
+      return null;
+    }
+    const last = this.#costs.get(session) ?? (live.fresh ? 0 : null);
+    this.#costs.set(session, total);
+    if (last === null) {
+      return null;
+    }
+    return total >= last ? total - last : total;
   }
 
   /** The process for a message: the one that waits, where it fits, or a new one. */
@@ -680,7 +954,7 @@ export class ClaudeChat {
     });
     const answered = (async () => {
       for (;;) {
-        const next = await live.lines.next();
+        const next = (await nextLine(live)) as IteratorResult<string>;
         if (next.done) {
           return false;
         }
@@ -730,6 +1004,8 @@ export class ClaudeChat {
       closed: false,
       turns: 0,
       ...(warm ? { warm } : {}),
+      fresh: turn.session === null,
+      held: null,
     };
     void (async () => {
       for await (const line of lines(child.stderr)) {
@@ -739,6 +1015,11 @@ export class ClaudeChat {
     this.#live = live;
     return live;
   }
+}
+
+/** The limits as an event of the chat, marked where they are those before the turn. */
+function limitsEvent(limits: AgentLimits, start: boolean): ChatEvent {
+  return start ? { type: "limits", limits, start } : { type: "limits", limits };
 }
 
 /** What a process of Claude Code is started with that only a new process changes. */

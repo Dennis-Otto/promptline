@@ -5,10 +5,12 @@
  * Ends meet within a tolerance, as the numbers of a drawing are seldom exact. As plain
  * functions, so that the tests run them without a page.
  */
+import { kept } from "../kept.ts";
 import {
   type Document,
   type DrawObject,
   type Id,
+  type Matrix,
   newId,
   stacked,
 } from "./model.ts";
@@ -30,6 +32,9 @@ import {
 
 /** How near two ends lie, in mm, that they count as one point. */
 export const JOIN_TOLERANCE = 0.05;
+
+/** How many path data the open parts are kept of: more than a large drawing has. */
+const KEPT_PATHS = 20_000;
 
 function near(a: Point, b: Point, tolerance: number): boolean {
   return Math.hypot(a[0] - b[0], a[1] - b[1]) <= tolerance;
@@ -132,12 +137,17 @@ export function joinParts(
 
 /** The parts of a path on the artboard, its transform applied to each point and handle. */
 export function worldParts(object: DrawObject & { kind: "path" }): Draft[] {
-  const [a, b, c, d, e, f] = object.transform;
+  return placedParts(object.transform, parsePath(object.d) ?? []);
+}
+
+/** Parts in the coordinates of a path, placed on the artboard by its transform. */
+function placedParts(transform: Matrix, parts: readonly Draft[]): Draft[] {
+  const [a, b, c, d, e, f] = transform;
   const place = ([x, y]: Point): Point => [
     a * x + c * y + e,
     b * x + d * y + f,
   ];
-  return (parsePath(object.d) ?? []).map((part) => ({
+  return parts.map((part) => ({
     closed: part.closed,
     anchors: part.anchors.map((anchor) => ({
       at: place(anchor.at),
@@ -157,9 +167,41 @@ function pathsOf(document: Document, ids: readonly Id[]) {
     );
 }
 
+/**
+ * Whether path data is closed in each of its parts, as its letters tell without reading
+ * its numbers: each part begins with its only move and ends with a close.
+ */
+function closedThroughout(d: string): boolean {
+  const parts = d.split(/[Zz]/);
+  return (
+    parts.length > 1 &&
+    (parts.at(-1) as string).trim() === "" &&
+    parts.slice(0, -1).every((part) => /^\s*[Mm][^Mm]*$/.test(part))
+  );
+}
+
+/**
+ * The open parts of path data, in the path's own coordinates, read once for each path
+ * data: a move leaves it as it was, and the closed parts never join, so that a large
+ * selection of outlines asks for nothing more; path data closed throughout isn't read.
+ */
+const openPartsOf = kept(
+  (d) =>
+    closedThroughout(d)
+      ? []
+      : (parsePath(d) ?? []).filter(
+          (part) => !part.closed && part.anchors.length > 1,
+        ),
+  KEPT_PATHS,
+);
+
 /** Whether joining the selected paths changes something: two ends meet, or the end of one its start. */
 export function joinable(document: Document, ids: readonly Id[]): boolean {
-  return joinParts(pathsOf(document, ids).flatMap(worldParts)).joins > 0;
+  const open = pathsOf(document, ids).flatMap((path) => {
+    const parts = openPartsOf(path.d);
+    return parts.length > 0 ? placedParts(path.transform, parts) : [];
+  });
+  return open.length > 0 && joinParts(open).joins > 0;
 }
 
 /**

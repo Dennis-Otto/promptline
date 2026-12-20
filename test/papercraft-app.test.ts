@@ -971,6 +971,37 @@ describe("unfold_model, the tool of the chat", () => {
       "tower",
     );
     assert.equal((await call({ solidcraft: true, body: "Cone" })).name, "Cone");
+    // While SolidCraft builds, its body would wait behind the build: refused at once.
+    const busy = spaceOf({
+      papercraft: {
+        solidcraft: async () => shapeMesh({ kind: "cone" }),
+        model: () => viewOf(true),
+        pixels: () => null,
+      },
+      solidcraft: {
+        build: async () => {
+          throw new Error("no build");
+        },
+        view: async () => {
+          throw new Error("no view");
+        },
+        readBack: async () => {
+          throw new Error("no read");
+        },
+        busy: () => ({
+          kind: "build",
+          started: Date.now(),
+          done: 3,
+          total: 40,
+          part: "Lid",
+          stage: null,
+        }),
+      },
+    });
+    await assert.rejects(
+      busy.call({ solidcraft: true }),
+      /SolidCraft is still busy with something else \(for \d+ s: the build built 3 of 40 parts, the last Lid\)/,
+    );
     // The 3D view of the drawing itself, which has no parts.
     await assert.rejects(call({ design: true }), /place_parts/);
   });
