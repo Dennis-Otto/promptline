@@ -673,6 +673,13 @@ const EN = {
   "chat.tool.update_layer": "Change a layer",
   "chat.tool.set_artboard": "Set the artboard",
   "chat.tool.set_cup": "Lay the artboard round a cup",
+  "chat.tool.set_crystal": "Set the block of crystal",
+  "chat.tool.place_in_crystal": "Place in the crystal",
+  "chat.tool.add_3d_model": "Put a 3D model into the crystal",
+  "chat.tool.turn_3d_model": "Turn the 3D model",
+  "chat.tool.render_crystal": "Look at the crystal",
+  "chat.tool.export_crystal": "Export the crystal for xTool Studio",
+  "chat.tool.show_crystal": "Show the crystal in 3D",
   "chat.tool.list_machines": "List the machines",
   "chat.tool.undo": "Undo",
   "chat.tool.redo": "Redo",
@@ -2172,11 +2179,13 @@ const EN = {
   "crystal.points": "{count} points",
   "crystal.shown": "{count} points, {shown} of them shown",
   "crystal.outside":
-    "{count} points lay too close to a face of the glass and are left out.",
+    "Up to {count} points lay too close to a face of the glass and are left out.",
   "crystal.full":
     "More points than xTool Studio takes in one file: raise the pitch in the inspector.",
   "crystal.thick":
     "Thicker than 50 mm: the X1 engraves it only within 60 mm of the right edge of its bed.",
+  "crystal.hint":
+    "Drag to turn it freely, also over its top; right drag moves it, the wheel zooms, a double click or a view brings it back, the arrow keys turn it by 15°.",
   "crystal.view.angle": "Angle",
   "crystal.view.front": "Front",
   "crystal.view.side": "Side",
@@ -4603,6 +4612,13 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.update_layer": "Ebene ändern",
   "chat.tool.set_artboard": "Zeichenfläche festlegen",
   "chat.tool.set_cup": "Zeichenfläche um einen Becher legen",
+  "chat.tool.set_crystal": "Kristallblock festlegen",
+  "chat.tool.place_in_crystal": "Im Kristall platzieren",
+  "chat.tool.add_3d_model": "3D-Modell in den Kristall setzen",
+  "chat.tool.turn_3d_model": "3D-Modell drehen",
+  "chat.tool.render_crystal": "Kristall ansehen",
+  "chat.tool.export_crystal": "Kristall für xTool Studio exportieren",
+  "chat.tool.show_crystal": "Kristall in 3D zeigen",
   "chat.tool.list_machines": "Maschinen auflisten",
   "chat.tool.undo": "Rückgängig",
   "chat.tool.redo": "Wiederholen",
@@ -6125,11 +6141,13 @@ const DE: Record<MessageKey, string> = {
   "crystal.points": "{count} Punkte",
   "crystal.shown": "{count} Punkte, davon {shown} gezeigt",
   "crystal.outside":
-    "{count} Punkte lagen zu nah an einer Fläche des Glases und bleiben weg.",
+    "Bis zu {count} Punkte lagen zu nah an einer Fläche des Glases und bleiben weg.",
   "crystal.full":
     "Mehr Punkte, als xTool Studio in einer Datei nimmt: Erhöhe im Inspektor den Punktabstand.",
   "crystal.thick":
     "Dicker als 50 mm: Der X1 graviert ihn nur innerhalb von 60 mm vom rechten Rand seiner Arbeitsfläche.",
+  "crystal.hint":
+    "Ziehen dreht ihn frei, auch über Kopf; mit der rechten Maustaste verschieben, mit dem Mausrad zoomen, Doppelklick oder eine Ansicht stellt zurück, die Pfeiltasten drehen um 15°.",
   "crystal.view.angle": "Schräg",
   "crystal.view.front": "Vorne",
   "crystal.view.side": "Seite",

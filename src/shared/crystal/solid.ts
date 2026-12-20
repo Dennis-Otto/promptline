@@ -113,11 +113,16 @@ function smoothMin(a: number, b: number, k: number): number {
   return Math.min(a, b) - (h * h * k) / 4;
 }
 
-/** The distance to a closed polygon in the plane, negative inside. */
+/**
+ * The distance to a closed polygon in the plane, negative inside. Of a profile that is
+ * `turned` round the axis x = 0, the edges along that axis are left out: they only close
+ * the profile, and no surface of the solid lies there.
+ */
 function polygonDistance(
   points: readonly (readonly [number, number])[],
   x: number,
   y: number,
+  turned: boolean,
 ): number {
   let best = Infinity;
   let inside = false;
@@ -128,6 +133,12 @@ function polygonDistance(
   ) {
     const [ax, ay] = points[at] as readonly [number, number];
     const [bx, by] = points[before] as readonly [number, number];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) {
+      inside = !inside;
+    }
+    if (turned && ax === 0 && bx === 0) {
+      continue;
+    }
     const ex = bx - ax;
     const ey = by - ay;
     const wx = x - ax;
@@ -137,9 +148,6 @@ function polygonDistance(
       Math.min(1, (wx * ex + wy * ey) / (ex * ex + ey * ey || 1)),
     );
     best = Math.min(best, Math.hypot(wx - ex * t, wy - ey * t));
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) {
-      inside = !inside;
-    }
   }
   return inside ? -best : best;
 }
@@ -309,7 +317,7 @@ function ownField(node: SolidNode): Field {
       );
     case "extrude":
       return extruded(
-        (x, y) => polygonDistance(node.points, x, y),
+        (x, y) => polygonDistance(node.points, x, y, false),
         node.depth,
         Math.min(node.round ?? 0, node.depth / 2),
       );
@@ -343,7 +351,7 @@ function ownField(node: SolidNode): Field {
 
 /** A profile in the plane of radius and height turned round the axis y. */
 function revolved(points: readonly (readonly [number, number])[]): Field {
-  return (x, y, z) => polygonDistance(points, Math.hypot(x, z), y);
+  return (x, y, z) => polygonDistance(points, Math.hypot(x, z), y, true);
 }
 
 /** The field of a shape where it stands, turned, mirrored and hollowed as it says. */
@@ -529,7 +537,10 @@ export function solidProblem(raw: unknown, depth = 0): string | null {
   if (!SOLID_SHAPES.includes(node.shape as (typeof SOLID_SHAPES)[number])) {
     return `each shape is one of ${SOLID_SHAPES.join(", ")}`;
   }
-  const wrong = (what: string) => `a ${String(node.shape)} has ${what}`;
+  const shape = node.shape as string;
+  // An ellipsoid, an extrude and an intersect, but a union, as each sounds.
+  const wrong = (what: string) =>
+    `${/^[ei]/.test(shape) ? "an" : "a"} ${shape} has ${what}`;
   switch (node.shape) {
     case "sphere":
       if (!positive(node.r)) return wrong("a radius r");

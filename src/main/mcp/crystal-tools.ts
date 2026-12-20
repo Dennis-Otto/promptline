@@ -156,7 +156,7 @@ function pointsEntry(made: CrystalMade) {
     ...(made.outside > 0
       ? {
           leftOut: made.outside,
-          leftOutWhy: `${made.outside} points lay closer than ${made.block.margin} mm to a face of the block, where the glass would crack, and were left out: make those objects smaller, or move them in`,
+          leftOutWhy: `Up to ${made.outside} points (a corner or an overlap counts more than once) lay closer than ${made.block.margin} mm to a face of the block, where the glass would crack, and were left out: make those objects smaller, or move them in`,
         }
       : {}),
     ...(made.full
@@ -276,17 +276,25 @@ const SIDES = {
 
 type Side = keyof typeof SIDES;
 
-/** The layer that a new model goes onto: the first that the laser makes, else a new one. */
-function modelLayer(document: Document): { id: Id; operations: Operation[] } {
+/**
+ * The layer that a new model goes onto, and the place of the model on it, on top: the
+ * first layer that the laser makes, else a new one.
+ */
+function modelLayer(document: Document): {
+  id: Id;
+  index: number;
+  operations: Operation[];
+} {
   const made = document.layers.find(
     (layer) => layer.process !== "none" && !layer.locked,
   );
   if (made) {
-    return { id: made.id, operations: [] };
+    return { id: made.id, index: made.objects.length, operations: [] };
   }
   const id = newId(document, "layer");
   return {
     id,
+    index: 0,
     operations: [
       {
         type: "add-layer",
@@ -388,10 +396,7 @@ function modelOperations(
       {
         type: "add-object",
         layer: layer.id,
-        index:
-          applyAll(document, layer.operations).document.layers.find(
-            (each) => each.id === layer.id,
-          )?.objects.length ?? 0,
+        index: layer.index,
         object,
       },
     ],
@@ -403,10 +408,10 @@ function modelPicture(
   document: Document,
   ref: string,
 ): Picture & { model: ModelOf } {
-  const object = document.objects[objectRef(document, ref)];
-  if (object?.kind !== "image" || !object.model) {
+  const object = document.objects[objectRef(document, ref)] as DrawObject;
+  if (object.kind !== "image" || !object.model) {
     throw new DocumentError(
-      `${object?.name ?? ref} is no model of 3D: only one that add_3d_model placed turns.`,
+      `${object.name} is no model of 3D: only one that add_3d_model placed turns.`,
     );
   }
   return object as Picture & { model: ModelOf };
@@ -531,7 +536,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       .map(([form, mm]) => `${form} ${mm} mm`)
       .join(
         ", ",
-      )} unless given; a model of 3D as deep as it is for its width). fill shell shows only the surface of a solid, volume fills it, fainter but cloudy. A picture shows its light as points, or its dark with invert; even gives each of its points alike. density thins the points, 0.05 to 1. A flat picture takes layers 1 to 5, gap mm apart, for more brightness. cut leaves out the far background of a depth map, 0 to 0.9. Size and place are here too, for objects as one: width, height or scale keep the proportions, x and y set the middle on the front in mm from the left and top of the block, fit makes them as large as the room inside the margin allows, centred. Objects that lie in front of each other share no points: the one above keeps them. Several objects may lie at different depths, such as a text in front of a photo. One step. Returns each object's middle, depth and what it reaches, in mm behind the front.`,
+      )} unless given; a model of 3D as deep as it is for its width). fill shell shows only the surface of a solid, volume fills it, fainter but cloudy. A picture shows its light as points, or its dark with invert; even gives each of its points alike. density thins the points, 0.05 to 1. A flat picture takes layers 1 to 5, gap mm apart, for more brightness. cut leaves out the far background of a depth map, 0 to 0.9. Size and place are here too, for objects as one: width or height alone, or scale, keep the proportions, width and height together stretch them to both, x and y set the middle on the front in mm from the left and top of the block, fit makes them as large as the room inside the margin allows, centred. Objects that lie in front of each other share no points: the one above keeps them. Several objects may lie at different depths, such as a text in front of a photo. One step. Returns each object's middle, depth and what it reaches, in mm behind the front.`,
     input: {
       ids: z
         .array(z.string().min(1))
@@ -967,11 +972,19 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
         round(middle[0] - width / 2),
         round(middle[1] - height / 2),
       ];
-      // A depth that the look gives keeps its mm for each mm of the model.
+      // A depth that the look gives keeps its mm for each mm of the model's depth, as
+      // the width and the height keep theirs; without one, the model is as deep as it
+      // is for its width.
       const look =
         picture.crystal?.depth !== undefined
-          ? { ...picture.crystal, depth: round((made.size[2] as number) * k) }
+          ? {
+              ...picture.crystal,
+              depth: round(
+                ((made.size[2] as number) * picture.crystal.depth) / before[2],
+              ),
+            }
           : picture.crystal;
+      const depth = look?.depth ?? round((made.size[2] as number) * k);
       commit(workspace, `Turn ${picture.name}`, [
         {
           type: "update-object",
@@ -989,7 +1002,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       return {
         id: picture.id,
         turn: model.turn,
-        size: { width, height, depth: round((made.size[2] as number) * k) },
+        size: { width, height, depth },
       };
     },
   },
@@ -1112,18 +1125,15 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       }
       const name = `${args.name ?? "Crystal"}.${format}`;
       const file = await offer(bytes, name);
-      const box = made.box;
+      // Points lie in a box, which a crystal without any has not.
+      const box = made.box as NonNullable<CrystalMade["box"]>;
       return {
         file,
         name,
         bytes: bytes.length,
         ...(meshed ? {} : { points: made.count }),
         block: blockEntry(made.block),
-        ...(box
-          ? {
-              place: `In xTool Studio, choose the X1 with its UV laser and Inner engraving, set the material to the crystal of ${made.block.width} × ${made.block.height} × ${made.block.depth} mm lying front face up, import the file with Keep size, and place it so that its box runs ${box.x[0]} to ${box.x[1]} mm from the left of the crystal, ${round(made.block.height - box.y[1])} to ${round(made.block.height - box.y[0])} mm from its bottom edge (the top of the front lies at the back of the bed), and ${box.z[0]} to ${box.z[1]} mm below its top face.`,
-            }
-          : {}),
+        place: `In xTool Studio, choose the X1 with its UV laser and Inner engraving, set the material to the crystal of ${made.block.width} × ${made.block.height} × ${made.block.depth} mm lying front face up, import the file with Keep size, and place it so that its box runs ${box.x[0]} to ${box.x[1]} mm from the left of the crystal, ${round(made.block.height - box.y[1])} to ${round(made.block.height - box.y[0])} mm from its bottom edge (the top of the front lies at the back of the bed), and ${box.z[0]} to ${box.z[1]} mm below its top face.`,
         note: "The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there.",
       };
     },

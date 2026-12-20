@@ -22,7 +22,10 @@ export interface CrystalPoints {
   /** x, y and z of each point, in mm from the left, the top and the front face of the block. */
   readonly points: Float32Array;
   readonly count: number;
-  /** Points left out as closer to a face than the margin. */
+  /**
+   * Points left out as closer to a face than the margin, at most: a cell of a corner
+   * counts for each of its open sides, and one of objects that overlap for each.
+   */
   readonly outside: number;
   /** Whether more points would have come than MOST_POINTS, which were left out. */
   readonly full: boolean;
@@ -70,9 +73,13 @@ export function heartOutline(width: number, height: number): Point[] {
   ]);
 }
 
+/** How much farther the chamfer of 3 and 4 counts than the straight distance, at most. */
+const CHAMFER_MOST = Math.sqrt(10 / 9);
+
 /**
- * Whether each cell of the front of the block lies far enough from its sides for a
- * point: inside the margin of a cuboid, or of the outline of a heart.
+ * Whether each cell of the front of the block lies wholly inside the margin from its
+ * sides, of a cuboid or of the outline of a heart: so that a point shifted anywhere in
+ * its cell, or of a cloud, never comes closer to a side than the margin.
  */
 function safeFront(block: Block): {
   readonly columns: number;
@@ -91,17 +98,27 @@ function safeFront(block: Block): {
       filled(grid, [heartOutline(block.width, block.height)]),
     );
     for (let cell = 0; cell < cells; cell += 1) {
+      // The distance runs from the middle of the cell to that of the nearest cell
+      // outside: the outline lies half a cell nearer, and a point anywhere in its cell
+      // half a cell more. The chamfer counts up to 5.4 % too far, across.
       safe[cell] =
-        (inside[cell] as number) * block.pitch >= block.margin ? 1 : 0;
+        ((inside[cell] as number) / CHAMFER_MOST - 1) * block.pitch >=
+        block.margin
+          ? 1
+          : 0;
     }
   } else {
+    // The tolerance of a millionth of a mm keeps a cell whose edge lies on the margin.
+    const near = 1e-6;
     for (let row = 0; row < grid.rows; row += 1) {
-      const y = (row + 0.5) * block.pitch;
-      const rowSafe = y >= block.margin && y <= block.height - block.margin;
+      const rowSafe =
+        row * block.pitch >= block.margin - near &&
+        (row + 1) * block.pitch <= block.height - block.margin + near;
       for (let column = 0; column < grid.columns; column += 1) {
-        const x = (column + 0.5) * block.pitch;
         safe[row * grid.columns + column] =
-          rowSafe && x >= block.margin && x <= block.width - block.margin
+          rowSafe &&
+          column * block.pitch >= block.margin - near &&
+          (column + 1) * block.pitch <= block.width - block.margin + near
             ? 1
             : 0;
       }

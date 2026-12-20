@@ -3316,6 +3316,12 @@ describe("the chat of the app", () => {
     assert.ok(whole.kind === "whole" && Array.isArray(whole.model.parts));
     const changed = await model3d(whole.number);
     assert.ok(changed.kind === "changed" && changed.base === whole.number);
+    // The crystal of the plate for its view in 3D and its export: none where the
+    // artboard is no crystal, before any dialog; the chat opens its view in each window.
+    assert.equal(await call("crystal-scene"), null);
+    assert.equal(await call("crystal-export"), null);
+    options?.showCrystal?.("front");
+    assert.deepEqual(fake.sent.at(-1), ["crystal-shown", "front"]);
     // A product picture from the command of the 3D view, by the checks of render_product.
     assert.equal(typeof options?.product, "function");
     assert.deepEqual(await call("product-picture", { title: 3 }), {

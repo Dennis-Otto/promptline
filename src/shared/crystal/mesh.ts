@@ -35,19 +35,70 @@ export class ModelError extends Error {}
 
 const decoder = new TextDecoder();
 
-/** A model of vertices and triangles as they were collected. */
-function meshOf(positions: number[], triangles: number[]): Mesh {
-  if (positions.length / 3 > MOST_VERTICES) {
+/** A ModelError where a model would have more vertices than MOST_VERTICES. */
+function roomFor(vertices: number): void {
+  if (vertices > MOST_VERTICES) {
     throw new ModelError(
       `The model has more than ${MOST_VERTICES.toLocaleString("en")} vertices.`,
     );
   }
-  if (positions.length === 0) {
+}
+
+/**
+ * The most times that a GLB places its nodes, or a 3MF its objects, so that a file whose
+ * parts place each other again and again can't hold the work for hours.
+ */
+export const MOST_PLACES = 100_000;
+
+/** A counter of the places of nodes or objects, a ModelError past MOST_PLACES. */
+function placesOf(what: string): () => void {
+  let places = 0;
+  return () => {
+    places += 1;
+    if (places > MOST_PLACES) {
+      throw new ModelError(
+        `The ${what} places its parts more than ${MOST_PLACES.toLocaleString("en")} times.`,
+      );
+    }
+  };
+}
+
+/**
+ * A model of vertices and triangles as they were collected, without the vertices that a
+ * file left without a number, such as the empty points of a scan, and without the
+ * triangles of those or of vertices that it hasn't.
+ */
+function meshOf(positions: number[], triangles: number[]): Mesh {
+  roomFor(positions.length / 3);
+  const count = positions.length / 3;
+  const kept = new Int32Array(count).fill(-1);
+  const clean: number[] = [];
+  for (let at = 0; at < count; at += 1) {
+    const x = positions[at * 3] as number;
+    const y = positions[at * 3 + 1] as number;
+    const z = positions[at * 3 + 2] as number;
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      kept[at] = clean.length / 3;
+      clean.push(x, y, z);
+    }
+  }
+  if (clean.length === 0) {
     throw new ModelError("The model holds no vertices.");
   }
+  const whole: number[] = [];
+  const corner = (index: number) =>
+    index >= 0 && index < count ? (kept[index] as number) : -1;
+  for (let at = 0; at + 2 < triangles.length; at += 3) {
+    const a = corner(triangles[at] as number);
+    const b = corner(triangles[at + 1] as number);
+    const c = corner(triangles[at + 2] as number);
+    if (a >= 0 && b >= 0 && c >= 0) {
+      whole.push(a, b, c);
+    }
+  }
   return {
-    positions: Float32Array.from(positions),
-    triangles: Uint32Array.from(triangles),
+    positions: Float32Array.from(clean),
+    triangles: Uint32Array.from(whole),
   };
 }
 
@@ -222,6 +273,19 @@ function readPly(bytes: Uint8Array): Mesh {
   if (!vertices || vertices.count > MOST_VERTICES) {
     throw new ModelError("The PLY has no vertices, or too many.");
   }
+  // Each element, as a face, takes a few times as many as the vertices at most.
+  if (
+    elements.some(
+      (element) =>
+        !Number.isInteger(element.count) ||
+        element.count < 0 ||
+        element.count > 4 * MOST_VERTICES,
+    )
+  ) {
+    throw new ModelError(
+      "The PLY names an element a count that it can't have.",
+    );
+  }
   const axes = ["x", "y", "z"].map((name) =>
     vertices.properties.findIndex((property) => property.name === name),
   );
@@ -272,6 +336,9 @@ function readPly(bytes: Uint8Array): Mesh {
       throw new ModelError(
         `The PLY has a property of an unknown type, ${type}.`,
       );
+    }
+    if (start + known[0] > bytes.length) {
+      throw new ModelError("The PLY ends before its data does.");
     }
     const value = known[1](view, start, little);
     start += known[0];
@@ -421,12 +488,15 @@ function read3mf(bytes: Uint8Array): Mesh {
   }
   const positions: number[] = [];
   const triangles: number[] = [];
+  const placed = placesOf("3MF");
   const place = (id: string, matrix: Affine, depth: number) => {
     const object = objects.get(id);
     if (!object || depth > 16) {
       return;
     }
+    placed();
     const base = positions.length / 3;
+    roomFor(base + object.positions.length / 3);
     for (let at = 0; at < object.positions.length; at += 3) {
       positions.push(
         ...moved(
@@ -469,7 +539,12 @@ function matrixOf(transform: string | undefined): Affine {
 function readAmf(bytes: Uint8Array): Mesh {
   let xml: string;
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    const files = unzipSync(bytes);
+    let files: Record<string, Uint8Array>;
+    try {
+      files = unzipSync(bytes);
+    } catch {
+      throw new ModelError("The AMF is no zip.");
+    }
     xml = strFromU8(files[Object.keys(files)[0] as string] as Uint8Array);
   } else {
     xml = decoder.decode(bytes);
@@ -529,14 +604,21 @@ function accessorOf(
     4,
     (view: DataView, at: number) => view.getFloat32(at, true),
   ];
-  const stride = viewOf.byteStride ?? bytes * size;
+  // A stride of 0, which glTF doesn't allow, as none, so that no accessor reads more
+  // numbers than its file holds.
+  const stride = viewOf.byteStride || bytes * size;
   const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
   const start = (viewOf.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
   const values: number[] = [];
-  for (let item = 0; item < accessor.count; item += 1) {
-    for (let at = 0; at < size; at += 1) {
-      values.push(get(view, start + item * stride + at * bytes));
+  try {
+    for (let item = 0; item < accessor.count; item += 1) {
+      for (let at = 0; at < size; at += 1) {
+        values.push(get(view, start + item * stride + at * bytes));
+      }
     }
+  } catch {
+    // An accessor that reaches past the binary chunk, as in a file cut short.
+    throw new ModelError("The GLB names data that it hasn't.");
   }
   return { values, size };
 }
@@ -651,11 +733,13 @@ function readGlb(bytes: Uint8Array): Mesh {
   const gltf = json;
   const positions: number[] = [];
   const triangles: number[] = [];
+  const placed = placesOf("GLB");
   const walk = (index: number, parent: readonly number[], depth: number) => {
     const node = gltf.nodes?.[index];
     if (!node || depth > 32) {
       return;
     }
+    placed();
     const matrix = times(parent, nodeMatrix(node));
     for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
       if (
@@ -665,6 +749,10 @@ function readGlb(bytes: Uint8Array): Mesh {
         continue;
       }
       const base = positions.length / 3;
+      // Before its numbers are read, as many nodes can place one mesh.
+      roomFor(
+        base + (gltf.accessors?.[primitive.attributes.POSITION]?.count ?? 0),
+      );
       const { values } = accessorOf(gltf, bin, primitive.attributes.POSITION);
       for (let at = 0; at < values.length; at += 3) {
         const [x, y, z] = [values[at], values[at + 1], values[at + 2]] as [

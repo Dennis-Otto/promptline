@@ -26,6 +26,7 @@ import {
   PerspectiveCamera,
   Points,
   PointsMaterial,
+  Quaternion,
   Scene,
   Shape,
   Vector3,
@@ -43,7 +44,7 @@ import {
   fitOrbit,
   type Orbit,
   panned,
-  turned,
+  TURN_RATE,
   zoomed,
 } from "../model3d/orbit.ts";
 
@@ -404,6 +405,7 @@ export function mountCrystal(
       </div>
       <p class="crystal3d-facts"><strong>${escapeHtml(sizes)}</strong> · ${escapeHtml(content)} · ${escapeHtml(count)}</p>
       ${warnings.map((warning) => `<p class="crystal3d-warning">${escapeHtml(warning)}</p>`).join("")}
+      <p class="crystal3d-hint">${escapeHtml(text("crystal.hint"))}</p>
       <p class="crystal3d-note" aria-live="polite"></p>`;
   };
 
@@ -431,7 +433,10 @@ export function mountCrystal(
     renderer.render(scene, camera);
     camera.updateMatrixWorld();
     for (const mark of marks) {
-      const at = new Vector3(...mark.at).project(camera);
+      // The measures turn with the crystal; their labels stay upright.
+      const at = new Vector3(...mark.at)
+        .applyMatrix4(world.matrixWorld)
+        .project(camera);
       const hidden = at.z > 1 || at.z < -1;
       mark.element.hidden = hidden;
       mark.element.style.transform = `translate(${((at.x + 1) / 2) * width}px, ${((1 - at.y) / 2) * height}px) translate(-50%, -50%)`;
@@ -442,6 +447,27 @@ export function mountCrystal(
     if (!pending && !disposed) {
       pending = requestAnimationFrame(draw);
     }
+  };
+
+  /**
+   * Turns the crystal freely, as a hand turns a block of glass: a drag to the side
+   * round the upright of the screen, a drag up or down round its horizontal, so that
+   * it turns over its top and its bottom as well.
+   */
+  const turnFreely = (dx: number, dy: number) => {
+    // Turned by hand, it shows none of the views any more.
+    for (const chosen of controls.querySelectorAll(".crystal3d-view.chosen")) {
+      chosen.classList.remove("chosen");
+    }
+    camera.updateMatrixWorld();
+    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const across = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    world.quaternion.premultiply(
+      new Quaternion()
+        .setFromAxisAngle(up, dx * TURN_RATE)
+        .multiply(new Quaternion().setFromAxisAngle(across, dy * TURN_RATE)),
+    );
+    redraw();
   };
 
   const gestures = new Gestures();
@@ -466,12 +492,14 @@ export function mountCrystal(
       event.clientX,
       event.clientY,
     )) {
+      if (gesture.kind === "turn") {
+        turnFreely(gesture.dx, gesture.dy);
+        continue;
+      }
       orbit =
-        gesture.kind === "turn"
-          ? turned(orbit, gesture.dx, gesture.dy)
-          : gesture.kind === "pan"
-            ? panned(orbit, gesture.dx, gesture.dy, height)
-            : zoomed(orbit, gesture.factor);
+        gesture.kind === "pan"
+          ? panned(orbit, gesture.dx, gesture.dy, height)
+          : zoomed(orbit, gesture.factor);
       redraw();
     }
   };
@@ -485,8 +513,24 @@ export function mountCrystal(
     }
   };
   const onMenu = (event: Event) => event.preventDefault();
+  // A double click brings back the view chosen last; the arrow keys turn by 15°.
+  const onDouble = () => look(view);
+  const STEP = (15 * Math.PI) / 180 / TURN_RATE;
+  const onKey = (event: KeyboardEvent) => {
+    const turn = {
+      ArrowLeft: [-STEP, 0],
+      ArrowRight: [STEP, 0],
+      ArrowUp: [0, -STEP],
+      ArrowDown: [0, STEP],
+    }[event.key];
+    if (turn) {
+      event.preventDefault();
+      turnFreely(turn[0] as number, turn[1] as number);
+    }
+  };
   const look = (name: ViewName) => {
     view = name;
+    world.quaternion.identity();
     const { width, height } = size();
     orbit = orbitOf(crystal.block, view, width / height);
     fitted = true;
@@ -518,6 +562,10 @@ export function mountCrystal(
   canvas.addEventListener("pointercancel", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("contextmenu", onMenu);
+  canvas.addEventListener("dblclick", onDouble);
+  canvas.addEventListener("keydown", onKey);
+  canvas.tabIndex = 0;
+  canvas.setAttribute("aria-label", text("crystal.hint"));
   controls.addEventListener("click", onClick);
   const resized = new ResizeObserver(redraw);
   resized.observe(stage);

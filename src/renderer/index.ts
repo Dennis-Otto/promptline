@@ -152,6 +152,7 @@ import {
   smoothed,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
+import { isCrystal } from "../shared/document/crystal.ts";
 import {
   depthEdit,
   depthRasterOf,
@@ -560,7 +561,6 @@ import {
   usedNow,
 } from "./commands.ts";
 import type { TilePlace, TileView } from "./compare-sheet.ts";
-import { isCrystal } from "../shared/document/crystal.ts";
 import type { CrystalView, ViewName } from "./crystal3d/index.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
 import { depthLookText } from "./depth-bar.ts";

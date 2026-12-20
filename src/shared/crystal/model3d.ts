@@ -118,13 +118,13 @@ export interface ModelPlace {
   readonly back: (x: number, y: number) => readonly [number, number];
 }
 
-/** How a model lies in the frame of its picture, at the depth of its look. */
 /** How deep a model reaches where its look gives no depth, in mm: in proportion to the width and the height of its picture. */
 export function modelDepth(model: Model3d, picture: Picture): number {
   const [width, height, deep] = modelSize(model);
   return deep * Math.sqrt((picture.width / width) * (picture.height / height));
 }
 
+/** How a model lies in the frame of its picture, at the depth of its look. */
 export function placeModel(
   model: Model3d,
   picture: Picture,

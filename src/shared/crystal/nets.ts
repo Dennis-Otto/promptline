@@ -86,11 +86,12 @@ function voxelsOf(
           at < (start[cell + 1] as number);
           at += 1
         ) {
-          // Cube k holds the depths from (k - 1) to k cubes; a sheet takes its one.
+          // Cube k holds the depths from (k - 1) to k cubes, so that a span ends with the
+          // cube that its back reaches; a sheet takes its one.
           const first = Math.floor((spans[at * 2] as number) / size) + 1;
           const last = Math.max(
             first,
-            Math.floor((spans[at * 2 + 1] as number) / size) + 1,
+            Math.ceil((spans[at * 2 + 1] as number) / size),
           );
           for (let k = first; k <= last; k += 1) {
             mark(i, j, k);
@@ -153,13 +154,14 @@ export function crystalMesh(
       }
     }
   }
-  // A face of four corners round each edge between a full cube and an empty one.
+  // A face of four corners round each edge between a full cube and an empty one, the
+  // edges from the empty cubes round the grid too; two cubes of that round are both empty.
   const triangles: number[] = [];
   const cellOf = (i: number, j: number, k: number) =>
     corner.get((k * ny + j) * nx + i) as number;
-  for (let k = 1; k < nz - 1; k += 1) {
-    for (let j = 1; j < ny - 1; j += 1) {
-      for (let i = 1; i < nx - 1; i += 1) {
+  for (let k = 0; k < nz - 1; k += 1) {
+    for (let j = 0; j < ny - 1; j += 1) {
+      for (let i = 0; i < nx - 1; i += 1) {
         const here = at(i, j, k);
         for (const axis of [0, 1, 2]) {
           const [di, dj, dk] = [
