@@ -32,7 +32,11 @@ import {
   mosaicPreview,
 } from "../src/shared/camera/mosaic.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
-import { checkDocument } from "../src/shared/document/check.ts";
+import {
+  boxesOf,
+  checkDocument,
+  seedBoxes,
+} from "../src/shared/document/check.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
 import { DEFAULT_MODULES } from "../src/shared/document/materials.ts";
 import {
@@ -129,6 +133,38 @@ describe("the long work of the main process", () => {
       chat: CHAT,
     });
     assert.throws(() => JOBS.unpack(new Uint8Array([1, 2, 3])), DocumentError);
+  });
+
+  it("opens a project and gives the boxes of its objects next, once, for the project opened last", () => {
+    const bytes = JOBS.pack({ document: drawing(), chat: CHAT, app: "0.1.0" });
+    const first = JOBS.open(bytes);
+    assert.deepEqual(
+      { document: first.document, chat: first.chat },
+      { document: drawing(), chat: CHAT },
+    );
+    const second = JOBS.open(bytes);
+    assert.equal(second.opening, first.opening + 1);
+    // The boxes of the first are gone with the second, and those of the second come once.
+    assert.equal(JOBS.openedBoxes(first.opening), null);
+    const boxes = JOBS.openedBoxes(second.opening) as Uint8Array;
+    assert.deepEqual(
+      [...new Float64Array(boxes.buffer)],
+      [...boxesOf(second.document)],
+    );
+    assert.equal(JOBS.openedBoxes(second.opening), null);
+    assert.throws(() => JOBS.open(new Uint8Array([1, 2, 3])), DocumentError);
+    // The main process takes them for the same objects; boxes of another number it leaves.
+    const copy = structuredClone(second.document);
+    seedBoxes(copy, new Float64Array(3).fill(1234));
+    assert.deepEqual(boxesOf(copy), boxesOf(second.document));
+    const seeded = structuredClone(second.document);
+    seedBoxes(seeded, new Float64Array(boxes.buffer));
+    assert.deepEqual(boxesOf(seeded), boxesOf(second.document));
+    // An object that the thread found without a box keeps none.
+    const boxless = structuredClone(second.document);
+    const numbers = Object.keys(boxless.objects).length * 5;
+    seedBoxes(boxless, new Float64Array(numbers));
+    assert.deepEqual([...boxesOf(boxless)], new Array(numbers).fill(0));
   });
 
   it("packs the tabs with changes: one as its file, several stored in an archive", (t) => {

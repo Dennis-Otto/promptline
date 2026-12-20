@@ -6,6 +6,8 @@
  * process alike.
  */
 
+import { argumentsOf, EXPONENT, pathTokens } from "./path-tokens.ts";
+
 export type Point = readonly [number, number];
 
 /** A point of the path, with the handles of a smooth one; in mm on the artboard. */
@@ -23,19 +25,12 @@ export interface Draft {
   readonly closed: boolean;
 }
 
-/** The numbers of the commands of path data, and how many numbers each takes. */
-const ARGUMENTS: Record<string, number> = {
-  m: 2,
-  l: 2,
-  h: 1,
-  v: 1,
-  c: 6,
-  s: 4,
-  q: 4,
-  t: 2,
-  a: 7,
-  z: 0,
-};
+/**
+ * How parsePath reads path data: an exponent with an e or an E, and the two flags of an
+ * arc as one digit each, as the next number may follow a flag without a space, as in a2
+ * 2 0 00-2-2, which Lucide writes.
+ */
+const PATH_READING = { anyCase: true, arcFlags: true };
 
 const near = (a: Point, b: Point) =>
   Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
@@ -119,48 +114,15 @@ export function arcCurves(
 }
 
 /**
- * The letters and numbers of path data. The two flags of an arc are one digit each,
- * and the next number may follow a flag without a space, as in a2 2 0 00-2-2, which
- * Lucide writes; they stand apart here.
- */
-function tokensOf(d: string): string[] {
-  const tokens: string[] = [];
-  let arc = false;
-  let count = 0;
-  for (const each of d.match(
-    /[a-zA-Z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi,
-  ) ?? []) {
-    if (/^[a-zA-Z]$/.test(each)) {
-      arc = each === "a" || each === "A";
-      count = 0;
-      tokens.push(each);
-      continue;
-    }
-    let token = each;
-    while (
-      arc &&
-      (count % 7 === 3 || count % 7 === 4) &&
-      /^[01]./.test(token)
-    ) {
-      tokens.push(token.charAt(0));
-      token = token.slice(1);
-      count += 1;
-    }
-    tokens.push(token);
-    count += 1;
-  }
-  return tokens;
-}
-
-/**
  * The parts of path data as points with handles, absolute in the path's coordinates;
  * quadratic curves and arcs become cubic ones. Null for data that isn't a path.
  */
 export function parsePath(d: string): Draft[] | null {
-  const tokens = tokensOf(d);
+  const { count: length, kinds, values: numbers } = pathTokens(d, PATH_READING);
   const parts: { anchors: Anchor[]; closed: boolean }[] = [];
   let part: { anchors: Anchor[]; closed: boolean } | null = null;
-  let command = "";
+  // The code of the letter of the command, 0 before the first.
+  let command = 0;
   let index = 0;
   let current: Point = [0, 0];
   let start: Point = [0, 0];
@@ -168,9 +130,17 @@ export function parsePath(d: string): Draft[] | null {
   let lastCubic: Point | null = null;
   let lastQuad: Point | null = null;
   const take = (count: number): number[] | null => {
-    const values = tokens.slice(index, index + count).map(Number);
-    if (values.length < count || values.some(Number.isNaN)) {
+    if (index + count > length) {
       return null;
+    }
+    const values: number[] = [];
+    for (let at = index; at < index + count; at += 1) {
+      // A letter among the numbers isn't one, nor the rest of a flag that isn't.
+      const value = numbers[at] as number;
+      if ((kinds[at] as number) > EXPONENT || Number.isNaN(value)) {
+        return null;
+      }
+      values.push(value);
     }
     index += count;
     return values;
@@ -186,19 +156,19 @@ export function parsePath(d: string): Draft[] | null {
     (part as { anchors: Anchor[] }).anchors.push({ at: end });
     current = end;
   };
-  while (index < tokens.length) {
-    const token = tokens[index] as string;
-    if (/^[a-zA-Z]$/.test(token)) {
-      command = token;
+  while (index < length) {
+    const kind = kinds[index] as number;
+    if (kind > EXPONENT) {
+      command = kind;
       index += 1;
-      if (!(command.toLowerCase() in ARGUMENTS)) {
+      if (argumentsOf(command) < 0) {
         return null;
       }
-    } else if (command === "" || command.toLowerCase() === "z") {
+    } else if (command === 0 || (command | 32) === 122) {
       return null;
     }
-    const lower = command.toLowerCase();
-    const relative = command !== command.toUpperCase();
+    const lower = String.fromCharCode(command | 32);
+    const relative = command === (command | 32);
     const abs = (x: number, y: number): Point =>
       relative ? [current[0] + x, current[1] + y] : [x, y];
     if (lower === "z") {
@@ -210,7 +180,7 @@ export function parsePath(d: string): Draft[] | null {
       lastQuad = null;
       continue;
     }
-    const values = take(ARGUMENTS[lower] as number);
+    const values = take(argumentsOf(command));
     if (!values) {
       return null;
     }
@@ -222,7 +192,7 @@ export function parsePath(d: string): Draft[] | null {
       current = at;
       start = at;
       // More pairs after a move are lines.
-      command = relative ? "l" : "L";
+      command = relative ? 108 : 76;
       lastCubic = null;
       lastQuad = null;
       continue;

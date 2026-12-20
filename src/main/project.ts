@@ -9,6 +9,7 @@ import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
 import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
+import { seedBoxes } from "../shared/document/check.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
@@ -1453,16 +1454,39 @@ export class Project {
     file: string,
   ): Promise<{ document: Document; chat: ChatLog } | null> {
     try {
-      return await this.#work.run(
-        "unpack",
+      const opened = await this.#work.run(
+        "open",
         new Uint8Array(await readFile(file)),
       );
+      void this.#seedBoxes(opened);
+      return opened;
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
         (error as Error).message,
       );
       return null;
+    }
+  }
+
+  /**
+   * The boxes of the objects of a document just opened, which the thread that opened
+   * it works out meanwhile: the first question about its plates, such as the check of
+   * open_in_xtool, then finds them. Where the thread can't, they are worked out here as
+   * they are asked, as before.
+   */
+  async #seedBoxes(opened: {
+    readonly document: Document;
+    readonly opening: number;
+  }): Promise<void> {
+    const bytes = await this.#work
+      .run("openedBoxes", opened.opening)
+      .catch(() => null);
+    if (bytes) {
+      seedBoxes(
+        opened.document,
+        new Float64Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 8),
+      );
     }
   }
 

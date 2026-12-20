@@ -13,11 +13,11 @@
  * the chat and the tests take the same parts.
  */
 import { inZone } from "../document/bed.ts";
+import { closedOutlines } from "../document/clip-part.ts";
 import { anchorArea, fewerLines } from "../document/fewer-lines.ts";
 import {
   type Document,
   type DrawObject,
-  IDENTITY,
   type Id,
   type Layer,
   type Process,
@@ -28,14 +28,12 @@ import {
   type Point,
   parsePath,
   toPathData,
-  transformedPath,
 } from "../document/path-data.ts";
 import { plateObjects } from "../document/plate-objects.ts";
 import {
   type Bounds,
   boundsOf,
   outlinesOf,
-  outlinesOfData,
   pieceLoops,
 } from "../document/region.ts";
 import { elementOf, svgNumber } from "../document/svg.ts";
@@ -146,19 +144,6 @@ function centroidOf(
   return [sum(0), sum(1)];
 }
 
-/** Whether a part of a path closes: by its Z, or by ending where it starts. */
-function closes(draft: Draft): boolean {
-  const first = draft.anchors[0]?.at;
-  const last = draft.anchors[draft.anchors.length - 1]?.at;
-  return (
-    draft.closed ||
-    (draft.anchors.length > 2 &&
-      first !== undefined &&
-      last !== undefined &&
-      Math.hypot(last[0] - first[0], last[1] - first[1]) < 1e-6)
-  );
-}
-
 /** The closed outlines that each object cuts, kept by the object, which an edit elsewhere leaves as it is. */
 const cutLoops = new WeakMap<DrawObject, readonly CutLoop[]>();
 
@@ -196,31 +181,17 @@ function readLoops(object: DrawObject): CutLoop[] {
     const element = elementOf(object, "cut") as string;
     return [{ object, index: null, points, element, model: element, grown: 0 }];
   }
-  const drafts =
-    (object.kind === "path" || object.kind === "text") && object.d
-      ? (parsePath(object.d) ?? [])
-      : [];
-  return drafts.filter(closes).flatMap((draft, index) => {
-    const d = transformedPath(
-      toPathData([{ ...draft, closed: true }]),
-      object.transform,
-    ) as string;
-    const points = outlinesOfData(d, IDENTITY, true).loops[0];
-    if (!points || points.length < 3) {
-      return [];
-    }
+  return closedOutlines(object).map(({ index, d, points }) => {
     const [drawn] = parsePath(d) as [Draft];
     const fewer = fewerLines(drawn, MODEL_TOLERANCE);
-    return [
-      {
-        object,
-        index,
-        points,
-        element: `<path d="${d}"/>`,
-        model: `<path d="${toPathData([fewer])}"/>`,
-        grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
-      },
-    ];
+    return {
+      object,
+      index,
+      points,
+      element: `<path d="${d}"/>`,
+      model: `<path d="${toPathData([fewer])}"/>`,
+      grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
+    };
   });
 }
 

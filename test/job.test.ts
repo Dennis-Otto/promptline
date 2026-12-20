@@ -343,6 +343,30 @@ describe("the job of the laser", () => {
     assert.doesNotMatch(done, /cut-order/);
     // Nothing to run, no time.
     assert.equal(inspect(createDocument(), [], bounds).lengths, undefined);
+    // While the inspector is hidden, what it tells of the whole drawing waits; of a
+    // selection, it tells the lengths all the same.
+    const hidden = (ids: readonly string[]) =>
+      inspect(
+        document,
+        ids,
+        bounds,
+        "en",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+      );
+    const waiting = hidden([]);
+    const shown = inspect(document, [], bounds);
+    assert.deepEqual(waiting.lengths, shown.lengths?.slice(0, -1));
+    assert.match(shown.lengths?.at(-1)?.label ?? "", /Time of the job/);
+    assert.equal(waiting.cutOrder, undefined);
+    assert.deepEqual(hidden(["far"]), inspect(document, ["far"], bounds));
   });
 
   it("comes from the chat: the time with the check, and the order of the cuts", async () => {
