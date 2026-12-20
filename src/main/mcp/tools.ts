@@ -895,6 +895,7 @@ import {
 import type { AtommHost } from "../atomm-project.ts";
 import { type BlankSearcher, traceBlanks } from "../blank-trace.ts";
 import type { MatScan } from "../c1/cutter.ts";
+import { AGENT_PIXELS } from "../chat-pictures.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
@@ -3003,8 +3004,7 @@ export interface BedPrinter {
   picture?: ((src: string) => Rgba | null) | undefined;
 }
 
-/** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
-export const AGENT_PIXELS = 384;
+export { AGENT_PIXELS };
 
 /**
  * Pictures of the chat, small, after the answer of a tool, so that the agent sees them

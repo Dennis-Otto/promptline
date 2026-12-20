@@ -18,6 +18,9 @@ export const THUMB_PIXELS = 320;
  */
 export const SLIDE_PIXELS = 480;
 
+/** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
+export const AGENT_PIXELS = 384;
+
 /** The codec of pictures of Electron, nativeImage, as far as the app uses it. */
 export interface PictureCodec {
   createFromBuffer(buffer: Buffer): {

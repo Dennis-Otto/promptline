@@ -195,6 +195,7 @@ import {
 } from "./chat-download.ts";
 import { chatFolders, relocatedChat } from "./chat-files.ts";
 import {
+  AGENT_PIXELS,
   ChatPictures,
   type CompactCodec,
   compacter,
@@ -262,14 +263,10 @@ import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
-import { livePause } from "./mcp/run-tools.ts";
-import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import {
-  AGENT_PIXELS,
-  type BedLaser,
-  productFromWindow,
-  TOOLS,
-} from "./mcp/tools.ts";
+import { lateMcp } from "./mcp/later.ts";
+import { livePause } from "./mcp/live-pause.ts";
+import type { McpOptions, RunningMcp } from "./mcp/server.ts";
+import type { BedLaser } from "./mcp/tools.ts";
 import {
   inProcessThread,
   Nesting,
@@ -917,7 +914,8 @@ export function startApp(
   paths: AppPaths,
   platform: NodeJS.Platform = process.platform,
   history: History = new History(startDocument()),
-  mcp: (options: McpOptions) => Promise<RunningMcp> = startMcp,
+  // The MCP server with its tools, which load only once the window opens (mcp/later.ts).
+  mcp: (options: McpOptions) => Promise<RunningMcp> = lateMcp,
   environment: NodeJS.ProcessEnv = process.env,
   agents?: AgentHost,
   every: (run: () => void, ms: number) => void = (run, ms) => {
@@ -2398,6 +2396,7 @@ export function startApp(
         // A picture drawn for a part goes onto that part, cut to its outline.
         const frame = attached.origin(file)?.frame;
         if (place === true && frame) {
+          const { TOOLS } = await import("./mcp/tools.ts");
           const tool = TOOLS.find(
             (each) => each.name === "put_picture_on_part",
           ) as (typeof TOOLS)[number];
@@ -2422,6 +2421,7 @@ export function startApp(
         const spot =
           place === true ? pickedPlace(bytes, history.document.artboard) : null;
         if (spot) {
+          const { TOOLS } = await import("./mcp/tools.ts");
           const tool = TOOLS.find((each) => each.name === "add_picture");
           await tool?.run(
             {
@@ -2459,8 +2459,8 @@ export function startApp(
     );
     // A product picture from the command of the 3D view, as render_product makes it:
     // on a card of the chat, by the same checks.
-    ipcMain.handle("product-picture", (_event, asked: unknown) =>
-      productFromWindow(
+    ipcMain.handle("product-picture", async (_event, asked: unknown) =>
+      (await import("./mcp/tools.ts")).productFromWindow(
         {
           history,
           client: "Promptline",
