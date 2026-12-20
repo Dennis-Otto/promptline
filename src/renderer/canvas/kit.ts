@@ -124,6 +124,8 @@ export interface Kit {
   RRectXY(rect: Value, rx: number, ry: number): Value;
   Path: {
     MakeFromSVGString(d: string): Path | null;
+    /** A path of commands, as path-commands.ts reads them from path data. */
+    MakeFromCmds(commands: Float32Array): Path | null;
     /** A new path of two combined by an operation, or null where that fails. */
     MakeFromOp(one: Path, two: Path, op: Value): Path | null;
   };

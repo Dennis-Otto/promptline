@@ -2229,13 +2229,14 @@ describe("gradients on the canvas", () => {
 describe("the selection on the canvas", () => {
   it("measures the bounds of a path with CanvasKit, and none of a path it can't read", () => {
     const fake = fakeKit();
+    // The path stays, for its drawing.
     assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
-    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.deepEqual(fake.calls, []);
     const unread = fakeKit(false).kit;
     assert.equal(pathBounds(unread, "x"), null);
     // Kept for its data: the same data again takes no new path, nor does data unread.
     assert.deepEqual(pathBounds(fake.kit, "M1 2 L3 4"), [1, 2, 3, 4]);
-    assert.deepEqual(fake.calls, ["path.delete"]);
+    assert.deepEqual(fake.calls, []);
     assert.equal(pathBounds(unread, "x"), null);
   });
 
