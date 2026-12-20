@@ -1841,10 +1841,10 @@ function helpersGone(document: Document): Document {
   if (gone.size === 0) {
     return document;
   }
-  const objects: Record<Id, DrawObject> = {};
+  const kept: [Id, DrawObject][] = [];
   for (const key of keys) {
     if (!gone.has(key)) {
-      putObject(objects, key, document.objects[key] as DrawObject);
+      kept.push([key, document.objects[key] as DrawObject]);
     }
   }
   return {
@@ -1853,7 +1853,7 @@ function helpersGone(document: Document): Document {
       ...layer,
       objects: layer.objects.filter((id) => !gone.has(id)),
     })),
-    objects,
+    objects: Object.fromEntries(kept),
   };
 }
 
@@ -1911,11 +1911,7 @@ export function onlyObjects(
   ids.sort(
     (one, other) => (places.get(one) as number) - (places.get(other) as number),
   );
-  const only: Record<Id, DrawObject> = {};
-  for (const id of ids) {
-    putObject(only, id, objects[id] as DrawObject);
-  }
-  return only;
+  return Object.fromEntries(ids.map((id) => [id, objects[id] as DrawObject]));
 }
 
 /** Where each layer begins in the list of layoutInputs. */
@@ -1944,26 +1940,4 @@ export function layoutInputs(document: Document): unknown[] {
   }
   inputs.push(LAYER_BEGINS);
   return inputs;
-}
-
-/**
- * Puts an object into a record of objects under its id, as an entry of its own, as
- * Object.fromEntries puts it: "__proto__" too, which an assignment would make the
- * record's prototype.
- */
-export function putObject(
-  objects: Record<Id, DrawObject>,
-  id: Id,
-  object: DrawObject,
-): void {
-  if (id === "__proto__") {
-    Object.defineProperty(objects, id, {
-      value: object,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  } else {
-    objects[id] = object;
-  }
 }

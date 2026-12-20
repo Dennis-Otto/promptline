@@ -31,7 +31,6 @@ import {
   plateSlot,
   platesOf,
   plateTop,
-  putObject,
   tidyPlateName,
   withOnly,
 } from "./model.ts";
@@ -249,14 +248,12 @@ function plateAlone(document: Document, at: number): Document {
   const down = -plateTop(document, at);
   // Each object moved as the steps of movedBy would move it, in the same order, without
   // checking it again: the drawing checked it, and a move leaves it as good as it was.
-  const objects: Record<Id, DrawObject> = {};
-  for (const id of index.keyed.get(at) ?? []) {
-    putObject(
-      objects,
+  const objects: Record<Id, DrawObject> = Object.fromEntries(
+    (index.keyed.get(at) ?? []).map((id) => [
       id,
       movedObject(document.objects[id] as DrawObject, by, down),
-    );
-  }
+    ]),
+  );
   const moved: Document = {
     ...document,
     layers: document.layers.map((layer, place) => ({
