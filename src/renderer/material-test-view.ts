@@ -3,9 +3,12 @@
  * grid: the cell last clicked, with its values, and Save as Preset…, which keeps them as
  * a preset of the material that the grid tests. Of a kerf test: the number of each slot
  * as a button that keeps it as the kerf of the material, the kerf it has now pressed;
- * a slot of no kerf keeps none.
+ * a slot of no kerf keeps none. Once the kerf is measured, the design of that material
+ * takes it at a click as well: Apply to the design.
  * The material is the test's, else the drawing's. Plain functions, for the tests.
  */
+import { type KerfPlan, kerfPlan } from "../shared/document/kerf-apply.ts";
+import { documentMaterial } from "../shared/document/look.ts";
 import { chosenMaterial } from "../shared/document/material-library.ts";
 import type { MaterialTest } from "../shared/document/material-test.ts";
 import type { Material } from "../shared/document/materials.ts";
@@ -34,6 +37,66 @@ export function testMaterial(
   }
   const chosen = chosenMaterial(document, materials, locale);
   return { material: chosen?.material ?? null, name: chosen?.name ?? null };
+}
+
+/** What the window offers of a measured kerf: the step, the name of its button and what it changes. */
+export interface KerfOffer {
+  readonly plan: KerfPlan;
+  readonly kerf: string;
+  readonly label: string;
+  readonly detail: string;
+}
+
+/**
+ * The offer to bring the design to the measured kerf of a material: the boxes, the kits
+ * and the layers to cut of the drawing, where it is of that material, each change from
+ * its kerf to the new one and what stays; null where nobody measured the kerf, the
+ * drawing is of another material, or nothing changes.
+ */
+export function kerfOffer(
+  document: Document,
+  material: Material,
+  locale: Locale = "en",
+): KerfOffer | null {
+  if (!material.kerfMeasured || documentMaterial(document) !== material.id) {
+    return null;
+  }
+  const plan = kerfPlan(document, material.kerf ?? 0);
+  if (plan.changes.length === 0) {
+    return null;
+  }
+  // The parts are the boxes and the kits; the layers and the parameters only follow.
+  const count = plan.changes.filter(
+    (change) => change.kind === "box" || change.kind === "mechanism",
+  ).length;
+  const text = textOf(locale);
+  const mm = (kerf: number) => `${formatNumber(locale, kerf)} mm`;
+  const changes = plan.changes.map((change) =>
+    text(
+      change.kind === "layer" || change.kind === "parameter"
+        ? `kerfApply.${change.kind}`
+        : "kerfApply.group",
+      { name: change.name, from: mm(change.from), to: mm(change.to) },
+    ),
+  );
+  const left = plan.left.map((each) =>
+    text(`kerfApply.${each.reason}`, { name: each.name }),
+  );
+  return {
+    plan,
+    kerf: mm(plan.kerf),
+    label:
+      count === 0
+        ? text("test.applyKerfLayers")
+        : count === 1
+          ? text("test.applyKerfOne")
+          : text("test.applyKerf", { count }),
+    detail: [
+      text("kerfApply.detail", { changes: changes.join("; ") }),
+      ...left,
+      text("kerfApply.undo"),
+    ].join(" "),
+  };
 }
 
 /** What the inspector says of a selected test, and the buttons that keep its result. */
@@ -79,6 +142,7 @@ export function testView(
   const named = material.name[locale];
   if (test.kind === "kerf") {
     const mm = (kerf: number) => `${formatNumber(locale, kerf)} mm`;
+    const offer = kerfOffer(document, material, locale);
     return {
       title,
       detail,
@@ -87,12 +151,18 @@ export function testView(
         (material.kerf
           ? ` ${text("test.kerfNow", { kerf: mm(material.kerf) })}`
           : ""),
-      actions: (test.kerfs ?? []).map((kerf) => ({
-        act: `test:kerf:${kerf}`,
-        label: mm(kerf),
-        pressed: (material.kerf ?? 0) === kerf,
-        hint: text("test.kerfKeep", { kerf: mm(kerf), material: named }),
-      })),
+      actions: [
+        ...(test.kerfs ?? []).map((kerf) => ({
+          act: `test:kerf:${kerf}`,
+          label: mm(kerf),
+          pressed: (material.kerf ?? 0) === kerf,
+          hint: text("test.kerfKeep", { kerf: mm(kerf), material: named }),
+        })),
+        // The design of the material, brought to the kerf as one step.
+        ...(offer
+          ? [{ act: "test:apply-kerf", label: offer.label, hint: offer.detail }]
+          : []),
+      ],
     };
   }
   const cell = testCellOf(document, picked);
