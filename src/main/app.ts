@@ -212,6 +212,7 @@ import {
   writeClipboard,
 } from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
+import { crystalShown, exportCrystal } from "./crystal-window.ts";
 import { makeDepthMap } from "./depth-maps.ts";
 import { DepthModel, depthModelSpec, diskFiles } from "./depth-model.ts";
 import {
@@ -2140,6 +2141,12 @@ export function startApp(
         }
         return files ? files.length : null;
       },
+      // The crystal in 3D in each window, which the user turns, from a view.
+      showCrystal: (view) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("crystal-shown", view);
+        }
+      },
       // The 3D model in the chat of each window and of the phone, which the user turns.
       offerModel: (title) => {
         const event = { type: "model", title } as const;
@@ -2455,6 +2462,20 @@ export function startApp(
         event.sender,
         packedModel(solidModel(history.document, materials.list())),
         held,
+      ),
+    );
+    // The crystal of the plate that shows, in 3D for the view of the window, and saved
+    // for xTool Studio where the user chooses: crystal-window.ts.
+    ipcMain.handle("crystal-scene", () =>
+      crystalShown(history.document, opened.plate, work, opened.decodePicture),
+    );
+    ipcMain.handle("crystal-export", () =>
+      exportCrystal(
+        electron,
+        history.document,
+        opened.plate,
+        work,
+        opened.decodePicture,
       ),
     );
     // A product picture from the command of the 3D view, as render_product makes it:

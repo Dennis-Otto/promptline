@@ -12,6 +12,7 @@ import {
   newOwnMachine,
   O1_PROCESSES,
   ownMachines,
+  sizesItself,
 } from "../src/shared/document/machines.ts";
 
 const shop = {
@@ -33,6 +34,7 @@ describe("the machines that a design is made for", () => {
         ["o1", 330, 420],
         ["o1-small", 330, 122],
         ["o1-rotary", 314.16, 150],
+        ["x1-crystal", 50, 80],
       ],
     );
     const [x1, c1, o1, small, rotary] = MACHINES;
@@ -49,9 +51,17 @@ describe("the machines that a design is made for", () => {
     );
     assert.deepEqual(
       MACHINES.map((each) => isO1(each.id)),
-      [false, false, true, true, true],
+      [false, false, true, true, true, false],
     );
     assert.equal(isO1(undefined), false);
+    // Inside a crystal, the X1 makes points with its UV laser, the artboard the front of
+    // the block, which sizes itself as round a cup.
+    const crystal = MACHINES.at(-1);
+    assert.equal(crystal?.crystal, true);
+    assert.deepEqual(crystal?.processes, ["engrave-vector", "engrave-raster"]);
+    assert.equal(sizesItself(crystal as never), true);
+    assert.equal(sizesItself(x1 as never), false);
+    assert.equal(sizesItself(rotary as never), true);
   });
 
   it("tells a right id of a machine from a wrong one", () => {
@@ -110,11 +120,11 @@ describe("the machines that a design is made for", () => {
     const [own] = ownMachines([shop]) ?? [];
     assert.deepEqual(
       allMachines([own as never]).map((each) => each.id),
-      ["x1", "c1", "o1", "o1-small", "o1-rotary", "own-1"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary", "x1-crystal", "own-1"],
     );
     assert.deepEqual(
       allMachines().map((each) => each.id),
-      ["x1", "c1", "o1", "o1-small", "o1-rotary"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary", "x1-crystal"],
     );
     assert.equal(
       machineOf({ width: 615, height: 320 })?.id,
@@ -127,6 +137,13 @@ describe("the machines that a design is made for", () => {
     assert.equal(machineOf({ width: 330, height: 420 })?.id, "o1");
     assert.equal(machineOf({ width: 330, height: 122 })?.id, "o1-small");
     assert.equal(machineOf({ width: 314, height: 150 }), undefined);
+    // A crystal by its name alone, as its block gives the size: one of 50 × 80 mm is no
+    // X1 of its own.
+    assert.equal(machineOf({ width: 50, height: 80 }), undefined);
+    assert.equal(
+      machineOf({ width: 60, height: 60, machine: "x1-crystal" })?.id,
+      "x1-crystal",
+    );
     assert.equal(
       machineOf({ width: 251.3, height: 95, machine: "o1-rotary" })?.id,
       "o1-rotary",

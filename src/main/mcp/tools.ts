@@ -741,6 +741,7 @@ import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
 import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
+import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
 import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
   ANSWER_CHARS,
@@ -1057,6 +1058,11 @@ export interface Workspace {
    * client shows none.
    */
   readonly offerModel?: ((title: string) => void) | undefined;
+  /**
+   * Opens the window's view of the crystal in 3D from a view, which follows every
+   * change. Without it, the client shows none.
+   */
+  readonly showCrystal?: ((view: string) => void) | undefined;
   /**
    * Puts where the user's task stands into the chat, which keeps it for the agent that
    * goes on after a limit of the plan. Without it, the client keeps none.
@@ -16601,7 +16607,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_artboard",
     title: "Set the artboard",
     description:
-      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), c1 (the C1, its mat of 304.8 × 304.8 mm), o1 (the O1 printer on its large board, 330 × 420 mm), o1-small (the O1 on its small board, 330 × 122 mm), o1-rotary (the O1 round a cup on its rotary attachment, which set_cup sizes), or one of the user's own that list_machines names. The O1 prints and cuts nothing: a layer of print-and-cut, engrave-vector or engrave-raster prints in colour, with white under it; cut and score stay out of its job. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
+      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), c1 (the C1, its mat of 304.8 × 304.8 mm), o1 (the O1 printer on its large board, 330 × 420 mm), o1-small (the O1 on its small board, 330 × 122 mm), o1-rotary (the O1 round a cup on its rotary attachment, which set_cup sizes), x1-crystal (the X1 with its UV laser inside a block of crystal, the artboard its front, which set_crystal sizes with its depth), or one of the user's own that list_machines names. The O1 prints and cuts nothing: a layer of print-and-cut, engrave-vector or engrave-raster prints in colour, with white under it; cut and score stay out of its job. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
     input: {
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
@@ -16630,7 +16636,15 @@ export const TOOLS: readonly Tool[] = [
           "Give the width and the height of the artboard, or a machine, or both.",
         );
       }
-      const artboard = { ...size, ...(named ? { machine: named.id } : {}) };
+      // A crystal stays as deep, with its margin and its points, as its front changes.
+      const was = workspace.history.document.artboard;
+      const crystal =
+        named?.crystal && was.crystal ? { crystal: was.crystal } : {};
+      const artboard = {
+        ...size,
+        ...(named ? { machine: named.id } : {}),
+        ...crystal,
+      };
       step(workspace, "Set the artboard", [{ type: "set-artboard", artboard }]);
       return { artboard };
     },
@@ -17239,7 +17253,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -17272,6 +17286,7 @@ export const TOOLS: readonly Tool[] = [
   }),
   // The print passes of a picture on the O1 (pass-tools.ts).
   ...PASS_TOOLS,
+  ...CRYSTAL_TOOLS,
   // The projects of Atomm, read and imported (atomm-tools.ts).
   ...atommTools(() => TOOLS),
 ];

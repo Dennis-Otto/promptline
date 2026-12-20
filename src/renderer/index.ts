@@ -152,6 +152,7 @@ import {
   smoothed,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
+import { isCrystal } from "../shared/document/crystal.ts";
 import {
   depthEdit,
   depthRasterOf,
@@ -576,6 +577,7 @@ import {
   usedNow,
 } from "./commands.ts";
 import type { TilePlace, TileView } from "./compare-sheet.ts";
+import type { CrystalView, ViewName } from "./crystal3d/index.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
 import { depthLookText } from "./depth-bar.ts";
 import {
@@ -629,6 +631,7 @@ import {
   actionEdit,
   boxActionEdit,
   colorPickerHtml,
+  crystalActEdit,
   DEFAULT_REPEAT,
   type FieldKey,
   fieldEdit,
@@ -3856,6 +3859,16 @@ const documents = new DocumentStream(
     if (switched) {
       enterTab(message.tab as number, changed);
     }
+    // An artboard that becomes the front of a crystal, or of a crystal of another size,
+    // shows whole, as small as a block of glass is.
+    const before = current?.artboard;
+    const refit =
+      !switched &&
+      before !== undefined &&
+      isCrystal(changed.artboard) &&
+      (!isCrystal(before) ||
+        before.width !== changed.artboard.width ||
+        before.height !== changed.artboard.height);
     // The lists first, so that they show the document whether the canvas can draw or not.
     showLayers(changed, true);
     void showHistory();
@@ -3868,6 +3881,9 @@ const documents = new DocumentStream(
     hidePicture();
     if (!picture) {
       paint(changed);
+      if (refit) {
+        fitArtboard();
+      }
       return;
     }
     // The picture itself goes above the canvas, as a layer that lets the pointer through.
@@ -6708,6 +6724,86 @@ window.app.onDocumentChanged(() => {
   modelTimer = setTimeout(() => {
     void modelRead.read().then((model) => modelView?.update(model));
   }, 150);
+});
+// The crystal in 3D: the block of glass and the points that the laser makes inside it,
+// with its sizes to measure, which the user turns and which follows each change, as
+// show_crystal opens it: docs/xtool-devices.md.
+const crystalSheet = document.querySelector(
+  "#crystal-sheet",
+) as HTMLDialogElement;
+const crystalStage = crystalSheet.querySelector(
+  ".crystal3d-stage",
+) as HTMLElement;
+const crystalControls = crystalSheet.querySelector(
+  ".crystal3d-controls",
+) as HTMLElement;
+let crystalView: CrystalView | null = null;
+let crystalOpening = 0;
+let crystalTimer: ReturnType<typeof setTimeout> | undefined;
+async function openCrystalSheet(view: ViewName = "angle") {
+  crystalOpening += 1;
+  const mine = crystalOpening;
+  if (crystalView) {
+    crystalView.look(view);
+  } else {
+    crystalControls.innerHTML = `<p class="crystal3d-note">${escapeHtml(text("crystal.loading"))}</p>`;
+  }
+  if (!crystalSheet.open) {
+    crystalSheet.showModal();
+  }
+  try {
+    const [viewer, scene] = await Promise.all([
+      import("./crystal3d/index.ts"),
+      window.app.crystalScene(),
+    ]);
+    if (mine !== crystalOpening || !crystalSheet.open) {
+      return;
+    }
+    if (!scene) {
+      crystalView?.dispose();
+      crystalView = null;
+      crystalControls.innerHTML = `<p class="crystal3d-note">${escapeHtml(text("crystal.none"))}</p>`;
+      return;
+    }
+    if (crystalView) {
+      crystalView.update(scene);
+      return;
+    }
+    crystalView = viewer.mountCrystal(crystalStage, crystalControls, scene, {
+      text,
+      locale,
+      exportFile: () => window.app.exportCrystal(),
+    });
+    crystalView.look(view);
+  } catch (error) {
+    if (mine === crystalOpening) {
+      crystalControls.innerHTML = `<p class="crystal3d-note">${escapeHtml(text("crystal.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
+    }
+  }
+}
+crystalSheet.addEventListener("close", () => {
+  crystalOpening += 1;
+  clearTimeout(crystalTimer);
+  crystalView?.dispose();
+  crystalView = null;
+  crystalStage.replaceChildren();
+});
+window.app.onCrystalShown((view) => {
+  void openCrystalSheet(view as ViewName);
+});
+window.app.onDocumentChanged(() => {
+  if (!crystalSheet.open) {
+    return;
+  }
+  clearTimeout(crystalTimer);
+  crystalTimer = setTimeout(() => {
+    const mine = crystalOpening;
+    void window.app.crystalScene().then((scene) => {
+      if (mine === crystalOpening && scene) {
+        crystalView?.update(scene);
+      }
+    });
+  }, 300);
 });
 /**
  * The views of the 3D model in the chat whole, as their files are: the chat keeps a small
@@ -9939,6 +10035,9 @@ async function run(command: MenuCommand) {
     case "model3d":
       void openModelSheet("");
       return;
+    case "crystal3d":
+      void openCrystalSheet();
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -11014,6 +11113,11 @@ inspector.addEventListener("click", (event) => {
           { type: "update-object", id, patch: { centres: undefined } },
         ],
       });
+    } else if (what === "crystal-show") {
+      void openCrystalSheet();
+    } else if (what.startsWith("crystal-")) {
+      // The block of the crystal, or how the selection lies inside it.
+      void commit(crystalActEdit(current, selection, what));
     } else if (what === "helper") {
       // Every selected object only helps to draw, or none does any more, nor keeps an
       // area free.

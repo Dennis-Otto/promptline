@@ -13,7 +13,8 @@ import { type SketchNote, sketchNoteOf } from "./sketch.ts";
 /**
  * The endings of the files that go with a message: what the Read tool of Claude Code
  * reads, the projects of xTool Studio and xTool Creative Space, which import_xs reads,
- * and the files of Illustrator, whose PDF inside import_pdf reads.
+ * the files of Illustrator, whose PDF inside import_pdf reads, and the models of 3D
+ * that xTool Studio engraves inside a crystal, which add_3d_model reads.
  */
 export const ATTACHMENT_TYPES = [
   "png",
@@ -31,6 +32,12 @@ export const ATTACHMENT_TYPES = [
   "dxf",
   "xs",
   "xcs",
+  "stl",
+  "obj",
+  "ply",
+  "3mf",
+  "amf",
+  "glb",
 ] as const;
 
 /**

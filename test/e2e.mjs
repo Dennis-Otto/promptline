@@ -472,7 +472,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -4497,8 +4497,8 @@ async function steps(page, app) {
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "321.5 × 320 mm",
   );
-  // Only the working areas of the X1, the C1 and the O1's boards and cup stand as
-  // buttons, no sizes of paper.
+  // Only the working areas of the X1, the C1 and the O1's boards and cup, and the X1
+  // inside a crystal, stand as buttons, no sizes of paper.
   const artboardActions = await page.evaluate(() =>
     [...document.querySelectorAll("#panel-inspector [data-act]")]
       .map((button) => button.dataset.act)
@@ -4506,7 +4506,7 @@ async function steps(page, app) {
   );
   expect(
     artboardActions.join() ===
-      "machine:x1,machine:c1,machine:o1,machine:o1-small,machine:o1-rotary",
+      "machine:x1,machine:c1,machine:o1,machine:o1-small,machine:o1-rotary,machine:x1-crystal",
     `The artboard offers ${artboardActions.join()}`,
   );
   // The working area of the xTool C1, then of the X1, which the artboard then names;
@@ -6190,6 +6190,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await chatPictureSteps(page, app);
   await gifTempoSteps(page, app);
   await model3dSteps(page, app);
+  await crystalSteps(page);
   await incrementalSolidcraftSteps(page, app);
   await generatorSteps(page, app, { expect, mcpClient, callTool, recordMenus });
   await papercraftSteps(page, app, { expect, mcpClient, callTool });
@@ -17106,6 +17107,110 @@ async function phoneGuideSteps(page, app) {
  * model, its code loaded only then; a finger turns, two zoom, the slider takes it apart.
  * Both measure how fast it turns, the phone also with a CPU four times as slow.
  */
+/**
+ * A block of K9 crystal in the window: the chat makes the artboard its front, puts a
+ * ring into it as a body, and shows it in 3D, where the sheet says the size of the
+ * block and its points, a drag turns it freely, a double click brings back its view and
+ * an arrow key turns it; the file for xTool Studio holds the points.
+ */
+async function crystalSteps(page) {
+  const client = await mcpClient(page, "e2e-crystal");
+  if (!client) {
+    return;
+  }
+  const call = (name, input) => callTool(client, name, input);
+  const before = await page.evaluate(() => window.app.document());
+  try {
+    await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit(
+        "Empty for the crystal",
+        Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+      );
+    });
+    const set = await call("set_crystal", { block: "rectangle-50x80" });
+    expect(
+      set.block.width === 50 &&
+        set.block.height === 80 &&
+        set.block.depth === 50,
+      `set_crystal made ${JSON.stringify(set.block)}.`,
+    );
+    const ring = await call("add_shape", {
+      kind: "ellipse",
+      x: 25,
+      y: 40,
+      radiusX: 10,
+      radiusY: 10,
+    });
+    const placed = await call("place_in_crystal", {
+      ids: [ring.id],
+      form: "solid",
+      fill: "shell",
+    });
+    expect(
+      placed.objects?.[0]?.form === "solid",
+      `place_in_crystal answered ${JSON.stringify(placed).slice(0, 300)}.`,
+    );
+    await call("show_crystal", { view: "angle" });
+    const stage = "#crystal-sheet .crystal3d-stage";
+    await page.waitForSelector("#crystal-sheet[open] .crystal3d-facts", {
+      timeout: 30_000,
+    });
+    const facts = await page.textContent("#crystal-sheet .crystal3d-facts");
+    expect(
+      /50 × 80 × 50 mm/.test(facts) &&
+        /[1-9][\d.,]* (points|Punkte)/.test(facts),
+      `The sheet of the crystal says ${facts}.`,
+    );
+    const chosen = () =>
+      page.locator("#crystal-sheet .crystal3d-view.chosen").count();
+    expect((await chosen()) === 1, "The sheet shows the crystal from a view.");
+    // A drag turns it freely, and no view is chosen any more.
+    const box = await page.locator(stage).boundingBox();
+    const middle = [box.x + box.width / 2, box.y + box.height / 2];
+    const shot = () => page.locator(stage).screenshot();
+    const first = await shot();
+    await page.mouse.move(middle[0], middle[1] - 60);
+    await page.mouse.down();
+    await page.mouse.move(middle[0] + 80, middle[1] + 90, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    const turned = await shot();
+    expect(
+      !first.equals(turned) && (await chosen()) === 0,
+      "A drag turns the crystal freely.",
+    );
+    // A double click brings its view back; an arrow key turns it by 15°.
+    await page.mouse.dblclick(middle[0], middle[1]);
+    await page.waitForTimeout(200);
+    expect((await chosen()) === 1, "A double click brings back the view.");
+    await page.locator(`${stage} canvas`).focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForTimeout(200);
+    expect(!(await shot()).equals(first), "An arrow key turns the crystal.");
+    // The file for xTool Studio holds the points that the sheet shows.
+    const file = await call("export_crystal", {});
+    expect(
+      file.points > 0 && /Keep size/.test(file.place),
+      `export_crystal answered ${JSON.stringify(file).slice(0, 300)}.`,
+    );
+    await page.click("#crystal-sheet .sheet-buttons button");
+    await page.waitForSelector("#crystal-sheet", { state: "hidden" });
+  } finally {
+    await page.evaluate(async (artboard) => {
+      const shown = await window.app.document();
+      return window.app.edit("Back from the crystal", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        { type: "set-artboard", artboard },
+      ]);
+    }, before.artboard);
+    await client.close();
+  }
+}
+
 async function model3dSteps(page, app) {
   const client = await mcpClient(page, "e2e-3d");
   if (!client) {

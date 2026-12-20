@@ -1069,6 +1069,7 @@ class Draft {
         key !== "reserved" &&
         key !== "variant" &&
         key !== "tabs" &&
+        key !== "crystal" &&
         key !== "formulas" &&
         key !== "follows" &&
         key !== "centres" &&
@@ -1083,7 +1084,8 @@ class Draft {
             key === "clip" ||
             key === "passes" ||
             key === "unscaled" ||
-            key === "bleed") &&
+            key === "bleed" ||
+            key === "model") &&
           object.kind === "image"
         ) &&
         !(

@@ -5,6 +5,7 @@
  * operations.ts makes a new one.
  */
 
+import type { SolidNode } from "../crystal/solid.ts";
 import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
@@ -16,6 +17,7 @@ import {
 } from "./c1-tools.ts";
 import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
+import { crystalProblem, lookProblem, modelProblem } from "./crystal.ts";
 import { cupProblem } from "./cup.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
@@ -113,6 +115,8 @@ interface Common {
   readonly traced?: boolean | undefined;
   /** Gaps in the cut of its closed outlines, which keep it in the material. */
   readonly tabs?: Tabs | undefined;
+  /** How the object becomes points inside a crystal, where the artboard is one; flat in its middle where none. */
+  readonly crystal?: CrystalLook | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
   readonly formulas?: Readonly<Record<string, string>>;
   /** A side of a path whose point the object keeps its centre on, as the history moves it. */
@@ -385,6 +389,24 @@ export interface Picture extends Common {
    * its print reaches beyond the line that cuts it (bleed.ts).
    */
   readonly bleed?: number;
+  /**
+   * Where the picture is the front of a model of 3D for a crystal (crystal/model3d.ts):
+   * the model, which the crystal takes in place of the picture's pixels.
+   */
+  readonly model?: ModelOf;
+}
+
+/**
+ * A model of 3D: a mesh as a GLB, or a cloud of points as a PLY, in a data URL, or a
+ * solid that the chat described, and how it is turned.
+ */
+export interface ModelOf {
+  readonly src?: string;
+  readonly solid?: SolidNode;
+  /** The name of the file that it came from. */
+  readonly file?: string;
+  /** How it is turned round its middle, in degrees round x, then y, then z. */
+  readonly turn?: readonly [number, number, number];
 }
 
 /** The longest name of what a picture is cut to. */
@@ -577,6 +599,48 @@ export interface Cup {
   readonly handle: number;
 }
 
+/**
+ * A block of crystal that the laser engraves inside, whose front face the artboard is,
+ * as crystal.ts says: its shape, how deep it is, how far its points keep from its
+ * faces and how far apart they lie, in mm.
+ */
+export interface Crystal {
+  /** A cuboid where none; a heart whose front is a heart. */
+  readonly shape?: "block" | "heart";
+  readonly depth: number;
+  readonly margin: number;
+  /** The distance of the points side by side. */
+  readonly pitch: number;
+  /** The distance of the points in depth. */
+  readonly layer: number;
+}
+
+/**
+ * How an object becomes points inside a crystal, as crystal.ts says: flat at a depth,
+ * extruded to a solid, a relief or a solid by the depth of a picture, each where and
+ * how deep, in mm from the front face of the block.
+ */
+export interface CrystalLook {
+  readonly form: "flat" | "extrude" | "relief" | "solid";
+  /** The depth of its middle behind the front face; the middle of the block where none. */
+  readonly z?: number;
+  /** How deep it reaches: the thickness of an extrusion, the depth of a relief or a solid. */
+  readonly depth?: number;
+  /** Whether a solid shows only its surface, as where none, or is filled throughout. */
+  readonly fill?: "shell" | "volume";
+  /** Whether the dark of a picture becomes points rather than its light. */
+  readonly invert?: boolean;
+  /** Whether a picture takes points everywhere alike rather than by its light. */
+  readonly even?: boolean;
+  /** The share of its points that it keeps, from 0.05 to 1, to make it fainter. */
+  readonly density?: number;
+  /** How many layers a flat object takes, and how far apart they lie. */
+  readonly layers?: number;
+  readonly gap?: number;
+  /** The nearness of a depth map under which a picture's pixels are background, left out. */
+  readonly cut?: number;
+}
+
 export interface Artboard {
   readonly width: number;
   readonly height: number;
@@ -587,6 +651,8 @@ export interface Artboard {
   readonly machine?: string | undefined;
   /** The cup that the artboard is the surface of, unrolled, on the O1's rotary attachment. */
   readonly cup?: Cup | undefined;
+  /** The block of crystal that the artboard is the front face of, on the X1 that engraves inside it. */
+  readonly crystal?: Crystal | undefined;
 }
 
 export interface Document {
@@ -1428,6 +1494,14 @@ export function checkArtboard(artboard: Artboard): void {
       throw new DocumentError(`The cup of the artboard is wrong: ${problem}.`);
     }
   }
+  if (artboard.crystal !== undefined) {
+    const problem = crystalProblem(artboard.crystal);
+    if (problem) {
+      throw new DocumentError(
+        `The crystal of the artboard is wrong: ${problem}.`,
+      );
+    }
+  }
 }
 
 function checkStyle(style: Style, what: string): void {
@@ -1595,6 +1669,14 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
       throw new DocumentError(`The tabs of ${what} are wrong: ${problem}.`);
     }
   }
+  if (object.crystal !== undefined) {
+    const problem = lookProblem(object.crystal);
+    if (problem) {
+      throw new DocumentError(
+        `The look of ${what} in the crystal is wrong: ${problem}.`,
+      );
+    }
+  }
   switch (object.kind) {
     case "rect":
       checkLength(object.width, `The width of ${what}`, { positive: true });
@@ -1682,6 +1764,12 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
           throw new DocumentError(
             `What ${what} is cut to is wrong: ${problem}.`,
           );
+        }
+      }
+      if (object.model !== undefined) {
+        const problem = modelProblem(object.model);
+        if (problem) {
+          throw new DocumentError(`The model of ${what} is wrong: ${problem}.`);
         }
       }
       if (object.passes !== undefined) {

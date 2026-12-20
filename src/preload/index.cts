@@ -216,6 +216,13 @@ contextBridge.exposeInMainWorld("app", {
     solidcraft: (): Promise<unknown> => ipcRenderer.invoke("solidcraft-build"),
     model3d: (held: unknown): Promise<unknown> =>
         ipcRenderer.invoke("model3d", held),
+    // The crystal of the plate that shows, in 3D, and saved for xTool Studio; the chat
+    // that opens its view.
+    crystalScene: (): Promise<unknown> => ipcRenderer.invoke("crystal-scene"),
+    exportCrystal: (): Promise<unknown> => ipcRenderer.invoke("crystal-export"),
+    onCrystalShown: (listener: (view: unknown) => void): void => {
+        ipcRenderer.on("crystal-shown", (_event, view) => listener(view));
+    },
     saveMaterial: (material: unknown): Promise<unknown> =>
         ipcRenderer.invoke("material-save", material),
     addMaterial: (name: string, from: string): Promise<unknown> =>

@@ -293,6 +293,7 @@ describe("a value typed into the inspector", () => {
         ["machine:o1", false],
         ["machine:o1-small", false],
         ["machine:o1-rotary", false],
+        ["machine:x1-crystal", false],
         ["save-machine", undefined],
         ["swap", undefined],
         ["fit", undefined],
@@ -463,6 +464,7 @@ describe("a value typed into the inspector", () => {
         ["machine:o1", false],
         ["machine:o1-small", false],
         ["machine:o1-rotary", false],
+        ["machine:x1-crystal", false],
       ],
     );
     assert.ok(!shown.actions?.some((action) => action.act === "save-machine"));
@@ -507,6 +509,7 @@ describe("a value typed into the inspector", () => {
         ["machine:o1", false],
         ["machine:o1-small", false],
         ["machine:o1-rotary", false],
+        ["machine:x1-crystal", false],
         ["machine:own-1", true],
         ["remove-machine", undefined],
         ["swap", undefined],

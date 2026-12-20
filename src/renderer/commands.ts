@@ -487,6 +487,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.model3d",
   }),
+  menu("crystal3d", "crystal.menu", "laser", {
+    always: true,
+    words: "words.crystal3d",
+  }),
   menu("assemble", "menu.assemble", "laser", {
     always: true,
     words: "words.assemble",

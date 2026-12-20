@@ -256,7 +256,7 @@ describe("the tools", () => {
     assert.equal(call("list_machines").artboard, "x1");
     assert.throws(
       () => call("set_artboard", { machine: "own-1" }),
-      /There is no machine own-1; list_machines names those there are: x1, c1, o1, o1-small, o1-rotary[.]/,
+      /There is no machine own-1; list_machines names those there are: x1, c1, o1, o1-small, o1-rotary, x1-crystal[.]/,
     );
     assert.throws(
       () => call("set_artboard", { width: 100 }),
@@ -283,7 +283,7 @@ describe("the tools", () => {
     };
     assert.deepEqual(
       listed.machines.map((each) => each.id),
-      ["x1", "c1", "o1", "o1-small", "o1-rotary", "own-1"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary", "x1-crystal", "own-1"],
     );
     assert.equal(listed.artboard, "own-1");
     // The welcome engraves, which the user's own machine here doesn't offer.
