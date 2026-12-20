@@ -37,6 +37,7 @@ import { generatorSteps } from "./e2e-generators.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
+import { stillsSteps } from "./e2e-stills.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
@@ -469,7 +470,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -5074,9 +5075,9 @@ async function steps(page, app) {
     drawnShapes,
     { timeout: 5_000 },
   );
-  // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
-  // 10 per mm, made by the worker off the page, which undo takes back to the picture
-  // as it came.
+  // Selected, the picture is engraved off the page, by the worker of the pictures with
+  // CanvasKit of its own: Atkinson's dots at 10 per mm, which undo takes back to the
+  // picture as it came.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -5089,7 +5090,9 @@ async function steps(page, app) {
     { state: "attached", timeout: 5_000 },
   );
   expect(
-    page.workers().some((worker) => worker.url().endsWith("/dither.js")),
+    page
+      .workers()
+      .some((worker) => worker.url().endsWith("/picture-worker.js")),
     `The dots came from no worker: ${page.workers().map((worker) => worker.url())}.`,
   );
   await page.evaluate(() => window.app.undo());
@@ -15704,15 +15707,15 @@ async function backgroundSteps(page, app) {
       "remove-background",
     ),
   );
-  await page.waitForFunction(
-    async (before) =>
-      (await window.app.document()).objects.sticker?.src !== before,
-    src,
-    { timeout: 5_000 },
-  );
-  const cleared = await page.evaluate(
-    async () => (await window.app.document()).objects.sticker?.src,
-  );
+  // The worker of the pictures clears it off the page; the test waits, as the page doesn't.
+  const cleared = (
+    await documentWhen(
+      page,
+      (shown) => shown.objects.sticker?.src !== src,
+      5_000,
+      "the background of the sticker to go",
+    )
+  ).objects.sticker?.src;
   // A corner, the ring, and the white inside the ring.
   const points = [
     [0.02, 0.03],
@@ -15819,13 +15822,13 @@ async function contourHolesSteps(page, app) {
     (await page.evaluate(() => window.app.document())).objects,
   );
   await page.click('#panel-inspector [data-act="contour:out"]');
-  await page.waitForFunction(
-    async (count) =>
-      Object.keys((await window.app.document()).objects).length > count,
-    before.length,
-    { timeout: 10_000 },
+  // The picture is traced off the page first; the test waits, as the page doesn't.
+  const shown = await documentWhen(
+    page,
+    (shown) => Object.keys(shown.objects).length > before.length,
+    10_000,
+    "the contour of the picture",
   );
-  const shown = await page.evaluate(() => window.app.document());
   const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
   // The box stays ticked while the inspector draws anew, as the next contour reads it.
   const ticked = await page.evaluate(
@@ -17092,6 +17095,8 @@ async function model3dSteps(page, app) {
     const webgl = await page.evaluate(() =>
       Boolean(document.createElement("canvas").getContext("webgl2")),
     );
+    // The pictures of a guide, which the window draws itself, with shadows.
+    await stillsSteps(page, { client, expect, webgl });
     if (!webgl) {
       await page.waitForFunction(
         () =>
@@ -18512,9 +18517,63 @@ async function canvasSteps(page, app) {
     );
     await sharp();
     const dragged = await pictures();
+    // After the step, a drawing of the same shows its picture as it was.
+    const afterDrag = dragged.slice(dragged.indexOf("under"));
     expect(
-      dragged.includes("under") && dragged.at(-1) === "",
-      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then all anew.`,
+      dragged.includes("under") &&
+        afterDrag.includes("stepped") &&
+        !afterDrag.includes(""),
+      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then the step drawn anew where it changed.`,
+    );
+    // Drawn anew only where the star was and is, exactly as the whole drawn anew: the
+    // outline view on and off again.
+    const stepped = await stars();
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "true",
+    );
+    await command("outline-view");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.outline === "false" &&
+        document.querySelector("#canvas").dataset.picture === "",
+    );
+    await sharp();
+    // The GPU may smooth the edge of a line a shade otherwise inside a part drawn
+    // anew: a few pixels, where an object left out or drawn twice would be hundreds.
+    const otherPixels = await page.evaluate(
+      async ([a, b]) => {
+        // The page may fetch no data URL: the bytes, decoded as a PNG.
+        const pixelsOf = async (png) => {
+          const bytes = Uint8Array.from(atob(png), (character) =>
+            character.charCodeAt(0),
+          );
+          const image = await createImageBitmap(
+            new Blob([bytes], { type: "image/png" }),
+          );
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        };
+        const [one, two] = await Promise.all([pixelsOf(a), pixelsOf(b)]);
+        let other = one.length === two.length ? 0 : Number.POSITIVE_INFINITY;
+        for (let at = 0; at < one.length && other < 1e9; at += 4) {
+          if (
+            Math.abs(one[at] - two[at]) > 2 ||
+            Math.abs(one[at + 1] - two[at + 1]) > 2 ||
+            Math.abs(one[at + 2] - two[at + 2]) > 2
+          ) {
+            other += 1;
+          }
+        }
+        return other;
+      },
+      [stepped.toString("base64"), (await stars()).toString("base64")],
+    );
+    expect(
+      otherPixels <= 16,
+      `The drawing after the drag of a star differs from the same drawn anew in ${otherPixels} pixels.`,
     );
     await page.evaluate(() => window.app.undo());
     await page.waitForFunction(
@@ -18676,14 +18735,31 @@ async function historySteps(page) {
       back.drawn < 10_000,
     `Back to the large tab: ${JSON.stringify(back)}.`,
   );
-  // The panel of the layers lists the objects once it shows.
+  // The panel of the layers lists the objects once it shows: the rows near the view,
+  // the others as placeholders as high as their rows, which come as it scrolls.
   await page.click('[data-panel="layers"]');
   await page.waitForFunction(
-    () =>
-      document.querySelectorAll("#layers .node[data-object]").length === 1500,
+    () => {
+      const rows = document.querySelectorAll("#layers .node[data-object]");
+      const rest = [...document.querySelectorAll("#layers .tree-rest")].reduce(
+        (sum, each) => sum + Number(each.dataset.rows),
+        0,
+      );
+      return (
+        rows.length > 0 && rows.length < 1500 && rows.length + rest === 1500
+      );
+    },
     null,
     { timeout: 20_000 },
   );
+  await page.evaluate(() => {
+    const panel = document.querySelector("#panel-layers");
+    panel.scrollTop = panel.scrollHeight;
+  });
+  // The topmost object is listed first, so the bottom of the list is the first added.
+  await page.waitForSelector('#layers .node[data-object="Probe 0"]', {
+    timeout: 20_000,
+  });
   await page.click('[data-panel="chat"]');
   // The two tabs go again; the large one asks about its changes, which go.
   await page.evaluate((id) => window.app.closeTab(id), other);
@@ -21100,6 +21176,23 @@ async function chatPictureSteps(page, app) {
   }
 }
 
+/**
+ * The drawing once `check` holds for it, asked again and again from the test: a
+ * predicate of waitForFunction that returns a promise holds at once.
+ */
+async function documentWhen(page, check, ms, what) {
+  let shown = null;
+  await until(
+    async () => {
+      shown = await page.evaluate(() => window.app.document());
+      return check(shown);
+    },
+    ms,
+    what,
+  );
+  return shown;
+}
+
 /** Waits in the test, not in the page, until `check` holds, or fails after `ms`. */
 async function until(check, ms, what) {
   const end = Date.now() + ms;
@@ -21901,6 +21994,65 @@ async function upscaleSteps(page, app) {
         otherSize.width === 192 &&
         otherSize.height === 128,
       `upscale_picture without the model answered ${JSON.stringify(local)} and made ${otherSize.width} × ${otherSize.height}.`,
+    );
+    // Off the page: a photo of 900 × 600 made four times larger by Lanczos, engraved
+    // again, while the window keeps drawing. On the page it stood still for seconds.
+    const big = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 900;
+      canvas.height = 600;
+      const context = canvas.getContext("2d");
+      const shade = context.createLinearGradient(0, 0, 900, 600);
+      shade.addColorStop(0, "#202020");
+      shade.addColorStop(1, "#e0e0e0");
+      context.fillStyle = shade;
+      context.fillRect(0, 0, 900, 600);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    });
+    await put([{ ...placed("coarse-big", "Gross", 70), src: big }], false);
+    await page.evaluate(() => {
+      // The longest that a timer of 5 ms waited: how long the window stood still.
+      globalThis.e2eStill = { worst: 0, last: performance.now() };
+      globalThis.e2eStillTimer = setInterval(() => {
+        const now = performance.now();
+        globalThis.e2eStill.worst = Math.max(
+          globalThis.e2eStill.worst,
+          now - globalThis.e2eStill.last,
+        );
+        globalThis.e2eStill.last = now;
+      }, 5);
+    });
+    const bigStarted = Date.now();
+    const bigMade = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "upscale_picture",
+          arguments: { id: "Gross", factor: 4 },
+        }),
+      ),
+    );
+    const bigTook = Date.now() - bigStarted;
+    const still = await page.evaluate(() => {
+      clearInterval(globalThis.e2eStillTimer);
+      return Math.round(globalThis.e2eStill.worst);
+    });
+    const bigSize = await rgbaAt(
+      page,
+      await page.evaluate(
+        async () => (await window.app.document()).objects["coarse-big"].src,
+      ),
+      [[0.5, 0.5]],
+    );
+    // A shared runner is slower, and its page waits for the main process at times.
+    expect(
+      bigMade.factor === 4 &&
+        bigSize.width === 3600 &&
+        bigSize.height === 2400 &&
+        still < 1_000,
+      `Four times larger, the photo is ${bigSize.width} × ${bigSize.height} (${JSON.stringify(bigMade)}), and the window stood still for ${still} ms.`,
+    );
+    console.log(
+      `A photo of 900 × 600 made four times larger in ${bigTook} ms; the window stood still ${still} ms at most.`,
     );
     // A photo sharp enough keeps its own pixels, its pixels per inch beside the button
     // that keeps it at 500: smaller then, by Lanczos alone.

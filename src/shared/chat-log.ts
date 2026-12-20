@@ -5,6 +5,7 @@
  * of Claude Code and of Codex to go on with. What a file says is taken leniently: an entry that is
  * no entry goes, and the oldest go past the most that a chat keeps.
  */
+import { type TaskCost, taskCostFrom } from "./agent-usage.ts";
 import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
 import { repliesFrom } from "./replies.ts";
 
@@ -141,7 +142,12 @@ export type ChatEntry =
    * The 3D model offered to turn in Promptline's own 3D view, with what it shows: it
    * opens the model as the design is then, live.
    */
-  | { readonly type: "model"; readonly title: string };
+  | { readonly type: "model"; readonly title: string }
+  /**
+   * What a task of the agent cost, under its last answer: how long it took, its tokens
+   * and what it used of the limits of the user's plan.
+   */
+  | ({ readonly type: "cost" } & TaskCost);
 
 /** The longest title of views of the 3D model. */
 export const MAX_VIEW_TITLE = 200;
@@ -401,6 +407,10 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       return typeof entry.title === "string" && entry.title.trim() !== ""
         ? { type: "model", title: entry.title.slice(0, MAX_VIEW_TITLE) }
         : null;
+    case "cost": {
+      const cost = taskCostFrom(entry);
+      return cost ? { type: "cost", ...cost } : null;
+    }
     default:
       return null;
   }

@@ -78,6 +78,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   build_in_solidcraft: MACHINE,
   show_3d: MACHINE,
   read_from_solidcraft: MACHINE,
+  wait_for_solidcraft: MACHINE,
   add_material: LIBRARY,
   update_material: LIBRARY,
   remove_material: LIBRARY,

@@ -341,6 +341,7 @@ startApp(
     settings: path.join(app.getPath("userData"), "settings.json"),
     window: path.join(app.getPath("userData"), "window.json"),
     recent: path.join(app.getPath("userData"), "recent.json"),
+    limits: path.join(app.getPath("userData"), "agent-limits.json"),
     written: path.join(app.getPath("userData"), "xtool-files.json"),
     recipes: path.join(app.getPath("userData"), "recipes.json"),
     templates: path.join(app.getPath("userData"), "templates"),
@@ -360,7 +361,7 @@ startApp(
   undefined,
   undefined,
   undefined,
-  { spawn: spawnClaude, configFile, attachments },
+  { spawn: spawnClaude, configFile, attachments, usage: true },
   undefined,
   laser,
   new ProviderKeys(

@@ -25,6 +25,115 @@ function marks(box: Box, axis: "x" | "y"): number[] {
 }
 
 /**
+ * The marks of the boxes that a moved box lines up with, on one axis, sorted: their
+ * places, and for each the box and the order in which the boxes and their marks come,
+ * which decides between two marks as near.
+ */
+interface AxisMarks {
+  readonly at: Float64Array;
+  readonly box: Int32Array;
+  readonly order: Int32Array;
+}
+
+/** The marks of the boxes on both axes, and the boxes, the artboard last. */
+interface Marks {
+  readonly targets: readonly Box[];
+  readonly x: AxisMarks;
+  readonly y: AxisMarks;
+}
+
+function axisMarks(targets: readonly Box[], axis: "x" | "y"): AxisMarks {
+  const at = targets.flatMap((target) => marks(target, axis));
+  const sorted = [...at.keys()].sort(
+    (one, other) => (at[one] as number) - (at[other] as number) || one - other,
+  );
+  return {
+    at: Float64Array.from(sorted, (index) => at[index] as number),
+    box: Int32Array.from(sorted, (index) => Math.floor(index / 3)),
+    order: Int32Array.from(sorted),
+  };
+}
+
+/**
+ * The marks of the others with the artboard, by the list of the others, which a drag
+ * keeps while it lasts: each frame of it finds the nearest among thousands at once.
+ */
+const marksKept = new WeakMap<
+  readonly Box[],
+  {
+    artboard: { readonly width: number; readonly height: number };
+    marks: Marks;
+  }
+>();
+
+function marksOf(
+  others: readonly Box[],
+  artboard: { readonly width: number; readonly height: number },
+): Marks {
+  const kept = marksKept.get(others);
+  if (kept?.artboard === artboard) {
+    return kept.marks;
+  }
+  const targets: Box[] = [
+    ...others,
+    { x: 0, y: 0, width: artboard.width, height: artboard.height },
+  ];
+  const marks = {
+    targets,
+    x: axisMarks(targets, "x"),
+    y: axisMarks(targets, "y"),
+  };
+  marksKept.set(others, { artboard, marks });
+  return marks;
+}
+
+/** The first index of the sorted marks at or after a place. */
+function firstFrom(at: Float64Array, place: number): number {
+  let low = 0;
+  let high = at.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((at[middle] as number) < place) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/**
+ * The nearest mark to a place, as the offset to it, and the order of the first of the
+ * marks at that offset; null for none.
+ */
+function nearestMark(
+  axis: AxisMarks,
+  place: number,
+): { offset: number; order: number } | null {
+  const after = firstFrom(axis.at, place);
+  let found: { offset: number; order: number } | null = null;
+  // The last mark before the place, the first of its kind: those at one place come
+  // by their order.
+  if (after > 0) {
+    const value = axis.at[after - 1] as number;
+    const first = firstFrom(axis.at, value);
+    found = { offset: value - place, order: axis.order[first] as number };
+  }
+  if (after < axis.at.length) {
+    const offset = (axis.at[after] as number) - place;
+    const order = axis.order[after] as number;
+    if (
+      found === null ||
+      Math.abs(offset) < Math.abs(found.offset) ||
+      (Math.abs(offset) === Math.abs(found.offset) && order < found.order)
+    ) {
+      found = { offset, order };
+    }
+  }
+  return found;
+}
+
+/**
  * How far the moved box goes on to line up, on each axis, and the guides that show
  * with what; 0 and none on an axis with nothing within the tolerance, in mm.
  */
@@ -34,26 +143,21 @@ export function smartSnap(
   artboard: { readonly width: number; readonly height: number },
   tolerance: number,
 ): { dx: number; dy: number; guides: Guide[] } {
-  const targets: Box[] = [
-    ...others,
-    { x: 0, y: 0, width: artboard.width, height: artboard.height },
-  ];
+  const found = marksOf(others, artboard);
   const guides: Guide[] = [];
   const shift = { x: 0, y: 0 };
   for (const axis of ["x", "y"] as const) {
-    // The nearest of every mark of the box to every mark of the others.
+    // The nearest of every mark of the box to every mark of the others: the first
+    // mark of the box that comes nearest, and of the others the first in their order.
     let best: number | null = null;
     for (const mine of marks(moved, axis)) {
-      for (const target of targets) {
-        for (const theirs of marks(target, axis)) {
-          const offset = theirs - mine;
-          if (
-            Math.abs(offset) <= tolerance &&
-            (best === null || Math.abs(offset) < Math.abs(best))
-          ) {
-            best = offset;
-          }
-        }
+      const nearest = nearestMark(found[axis], mine);
+      if (
+        nearest &&
+        Math.abs(nearest.offset) <= tolerance &&
+        (best === null || Math.abs(nearest.offset) < Math.abs(best))
+      ) {
+        best = nearest.offset;
       }
     }
     if (best === null) {
@@ -66,6 +170,7 @@ export function smartSnap(
         ? { ...moved, x: moved.x + best }
         : { ...moved, y: moved.y + best };
     const across = axis === "x" ? "y" : "x";
+    const sorted = found[axis];
     for (const mine of marks(placed, axis)) {
       // A point has one line, not three.
       if (
@@ -75,13 +180,23 @@ export function smartSnap(
       ) {
         continue;
       }
-      const sharing = targets.filter((target) =>
-        marks(target, axis).some((theirs) => Math.abs(theirs - mine) < 1e-6),
-      );
-      if (sharing.length === 0) {
+      const sharing = new Set<number>();
+      for (
+        let at = firstFrom(sorted.at, mine - 1e-6);
+        at < sorted.at.length && (sorted.at[at] as number) <= mine + 1e-6;
+        at += 1
+      ) {
+        if (Math.abs((sorted.at[at] as number) - mine) < 1e-6) {
+          sharing.add(sorted.box[at] as number);
+        }
+      }
+      if (sharing.size === 0) {
         continue;
       }
-      const spans = [placed, ...sharing].map((box) => marks(box, across));
+      const spans = [
+        placed,
+        ...[...sharing].map((index) => found.targets[index] as Box),
+      ].map((box) => marks(box, across));
       guides.push({
         axis,
         at: mine,
@@ -207,12 +322,15 @@ function neighbours(
   const [low, high] = span(moved, across);
   let before: number | null = null;
   let after: number | null = null;
+  // Read without a list for each of thousands, in each frame of a drag.
   for (const other of others) {
-    const [otherLow, otherHigh] = span(other, across);
+    const otherLow = axis === "x" ? other.y : other.x;
+    const otherHigh = otherLow + (axis === "x" ? other.height : other.width);
     if (Math.min(high, otherHigh) - Math.max(low, otherLow) <= 0) {
       continue;
     }
-    const [otherStart, otherEnd] = span(other, axis);
+    const otherStart = axis === "x" ? other.x : other.y;
+    const otherEnd = otherStart + (axis === "x" ? other.width : other.height);
     if (otherEnd <= start + 1e-9 && (before === null || otherEnd > before)) {
       before = otherEnd;
     }

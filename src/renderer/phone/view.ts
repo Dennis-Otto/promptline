@@ -30,6 +30,7 @@ import {
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import type { SketchFrame } from "../../shared/sketch.ts";
+import { costRowHtml } from "../../shared/usage-text.ts";
 import { escapeHtml } from "../html.ts";
 import {
   fileLine,
@@ -353,6 +354,9 @@ export function phoneChatRows(
         break;
       case "download":
         push(downloadCardHtml(entry, text));
+        break;
+      case "cost":
+        push(costRowHtml(entry, text));
         break;
       case "changes":
         push(
