@@ -614,8 +614,8 @@ describe("the plate that the window shows, from the chat", () => {
       y: plateTop(document, 2),
       width: 100,
       height: 100,
-      objects: [],
       seconds: 0,
+      objectCount: 0,
       plates: 3,
     });
     assert.deepEqual(shows, [2]);
