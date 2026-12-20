@@ -410,8 +410,10 @@ async function clockAndSample(page, sync, suffix) {
     await still(page, "material-test", suffix);
     await page.keyboard.press("Escape");
   }
-  // The command palette over the sample.
+  // The command palette over the sample, all of it selected: the search lists only the
+  // commands that run on the selection, and with nothing selected none of nesting.
   if (want("palette")) {
+    await page.keyboard.press("Control+A");
     await page.keyboard.press("Control+K");
     await page.keyboard.type("nest");
     await still(page, "palette", suffix);
