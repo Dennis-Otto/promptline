@@ -43,6 +43,12 @@ describe("the checks of the settings", () => {
       whiteInkPrice: 36,
       flexibleWhiteInkPrice: 37,
       varnishInkPrice: 24,
+      machineRate: "30,5",
+      labourRate: 22,
+      jobMinutes: "15",
+      quoteMargin: 40,
+      vatRate: 0,
+      currency: " chf ",
       deviceOffsets: { "o1>x1": { x: 0.25, y: -0.5 } },
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
@@ -51,6 +57,8 @@ describe("the checks of the settings", () => {
       pictureClear: true,
       chatEffort: "low",
       selfCheck: false,
+      limitResume: false,
+      limitSwitch: true,
       startMachine: "own-1",
       welcomed: true,
       cutModule: "55@co2",
@@ -92,6 +100,12 @@ describe("the checks of the settings", () => {
       whiteInkPrice: 36,
       flexibleWhiteInkPrice: 37,
       varnishInkPrice: 24,
+      machineRate: 30.5,
+      labourRate: 22,
+      jobMinutes: 15,
+      quoteMargin: 40,
+      vatRate: 0,
+      currency: "CHF",
       deviceOffsets: { "o1>x1": { x: 0.25, y: -0.5 } },
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
@@ -100,6 +114,8 @@ describe("the checks of the settings", () => {
       pictureClear: true,
       chatEffort: "low",
       selfCheck: false,
+      limitResume: false,
+      limitSwitch: true,
       machines: [
         {
           id: "own-1",
@@ -170,6 +186,57 @@ describe("the checks of the settings", () => {
       assert.equal(check({ claudeCommand: command }).refused.length, 1);
     }
     assert.equal(check({ nudge: Number.NaN }).refused.length, 1);
+  });
+
+  it("start the figures of a quote empty, take them back to empty, and refuse what doesn't fit", () => {
+    // No figure of the business pretends to be the user's: each is empty until given.
+    assert.deepEqual(
+      [
+        DEFAULT_SETTINGS.machineRate,
+        DEFAULT_SETTINGS.labourRate,
+        DEFAULT_SETTINGS.jobMinutes,
+        DEFAULT_SETTINGS.quoteMargin,
+        DEFAULT_SETTINGS.vatRate,
+        DEFAULT_SETTINGS.currency,
+      ],
+      [null, null, null, null, null, "EUR"],
+    );
+    const given = check({
+      machineRate: 40,
+      labourRate: 25,
+      jobMinutes: 20,
+      quoteMargin: 30,
+      vatRate: 19,
+    }).settings;
+    // A field left empty, or null from an agent, empties it again.
+    const emptied = checkSettings(given, {
+      machineRate: "",
+      labourRate: "  ",
+      jobMinutes: null,
+      quoteMargin: "",
+      vatRate: null,
+    });
+    assert.deepEqual(emptied, { settings: DEFAULT_SETTINGS, refused: [] });
+    // A setting that may not be empty refuses it.
+    assert.deepEqual(check({ hourlyRate: null }).refused, ["hourlyRate"]);
+    assert.deepEqual(check({ currency: "" }).refused, ["currency"]);
+    for (const [key, value] of [
+      ["machineRate", -1],
+      ["labourRate", 10_001],
+      ["jobMinutes", 2.5],
+      ["jobMinutes", 1441],
+      ["quoteMargin", "much"],
+      ["vatRate", 101],
+      ["currency", "EURO"],
+      ["currency", "€"],
+      ["currency", 978],
+    ] as const) {
+      assert.deepEqual(
+        check({ [key]: value }).refused,
+        [key],
+        `${key} ${value}`,
+      );
+    }
   });
 
   it("take any style of new pictures or one of the list, a clear background or not, and refuse the rest", () => {

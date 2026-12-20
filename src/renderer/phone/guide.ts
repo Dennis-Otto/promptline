@@ -158,7 +158,7 @@ export function thumbsHtml(
 /**
  * What the user needs, as the page of the PDF shows it: the tools and material to
  * tick off, then the parts, each with its letter, its outline, its name, how many
- * and its size in mm.
+ * and its size in mm, saying where the letters are scored on the parts.
  */
 export function needHtml(guide: PhoneGuide, key: string, text: Text): string {
   const mm = (value: number) =>
@@ -173,5 +173,8 @@ export function needHtml(guide: PhoneGuide, key: string, text: Text): string {
         `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${mm(part.width)} × ${mm(part.height)} mm</small></li>`,
     )
     .join("");
-  return `${tools}<h4 class="guide-need-heading">${escapeHtml(text("guide.parts"))}</h4><ul class="guide-need-parts">${parts}</ul>`;
+  const lettered = guide.lettered
+    ? `<p class="guide-lettered">${escapeHtml(text("guide.lettered"))}</p>`
+    : "";
+  return `${tools}<h4 class="guide-need-heading">${escapeHtml(text("guide.parts"))}</h4>${lettered}<ul class="guide-need-parts">${parts}</ul>`;
 }

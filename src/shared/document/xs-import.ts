@@ -1,12 +1,13 @@
 /**
- * A project of xTool Studio, a file .xs, read into a document of Promptline: the
- * objects of its canvas in mm, each where xTool Studio draws it, the paths, lines,
- * rectangles, circles, pictures and the outlines of its texts; a layer for each process
- * with the power, the speed and the passes that the project gives it; its groups, and
- * each component as a group of its parts; and the working area of its machine. What
- * it can't read, it names, such as the models of a canvas in 3D. The reverse of
- * documentXs, as far as xTool Studio writes what Promptline knows. Plain functions,
- * for the main process and the tests.
+ * A project of xTool Studio, a file .xs, read into a document of Promptline: each
+ * canvas, a tab of xTool Studio, on a plate of its own with its name, and its objects
+ * in mm, each where xTool Studio draws it, the paths, lines, rectangles, circles,
+ * pictures and the outlines of its texts; a layer for each process with the power,
+ * the speed and the passes that the project gives it; its groups, and each component
+ * as a group of its parts; and the working area of its machine. What it can't read,
+ * it names, such as the models of a canvas in 3D. The reverse of documentXs, as far
+ * as xTool Studio writes what Promptline knows. Plain functions, for the main process
+ * and the tests.
  */
 import { strFromU8, unzipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
@@ -31,13 +32,21 @@ import {
   type DrawObject,
   type Group,
   type Id,
+  MAX_PLATES,
   type Matrix,
+  PLATE_MACHINES,
   type Process,
+  plateCornerOf,
+  plateNameOf,
+  platesOf,
   type Style,
+  tidyPlateName,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { transformedPath } from "./path-data.ts";
+import { plateOf } from "./plate-objects.ts";
 import { multiply } from "./transform.ts";
+import { variantsOf } from "./variants.ts";
 import { evenOdd } from "./winding.ts";
 import { type XsMachine, xsMachineFrom } from "./xs.ts";
 
@@ -411,8 +420,8 @@ interface Holder {
 }
 
 /**
- * Reads a project of xTool Studio, its active canvas, into a document of Promptline;
- * a DocumentError for a file that is none.
+ * Reads a project of xTool Studio, each canvas onto a plate of its own, into a
+ * document of Promptline; a DocumentError for a file that is none.
  */
 export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
   return readXsFiles(unzipped(bytes), names);
@@ -438,44 +447,135 @@ function vectorsOf(files: Record<string, Uint8Array>): Map<string, string> {
   return vectors;
 }
 
+/** The file of a display chunk of a canvas, with the id of its canvas and its number. */
+const CHUNK = /^canvases\/([^/]+)\/displays-(\d+)\.json$/;
+
 /**
- * Reads the files of a project of xTool Studio, as its zip holds them, its active
- * canvas, into a document of Promptline; a DocumentError for a project that is none.
+ * The ids of the canvases of a project that hold displays, in the order of the tabs of
+ * xTool Studio, as the project lists them, then any other in the order of the files.
+ */
+function canvasIds(files: Record<string, Uint8Array>, project: Json): string[] {
+  const found = [
+    ...new Set(
+      Object.keys(files).flatMap((name) => {
+        const id = CHUNK.exec(name)?.[1];
+        return id === undefined ? [] : [id];
+      }),
+    ),
+  ];
+  const listed = list(record(project.modules).canvases).map(String);
+  return [
+    ...new Set([
+      ...listed.filter((id) => found.includes(id)),
+      ...found.filter((id) => !listed.includes(id)),
+    ]),
+  ];
+}
+
+/**
+ * The name of a canvas as the name of its plate: the title that the user gave it;
+ * none for the title that xTool Studio gives a new canvas, such as {panel}2, which
+ * the number of the plate says as well.
+ */
+function canvasName(canvas: Json): string {
+  const title = typeof canvas.title === "string" ? canvas.title : "";
+  return /^\s*\{panel\}\s*\d*\s*$/i.test(title) ? "" : tidyPlateName(title);
+}
+
+/** How what is left out names a canvas that no plate took: by its name, where it has one. */
+function canvasWords(name: string): string {
+  return name ? `CANVAS "${name}"` : "CANVAS";
+}
+
+/** What was left out, each kind once, with its count where it is more than one. */
+function counted(kinds: readonly string[]): string[] {
+  return [...new Set(kinds)].map((kind) => {
+    const count = kinds.filter((each) => each === kind).length;
+    return count > 1 ? `${count} × ${kind}` : kind;
+  });
+}
+
+/** A canvas of a project read: the objects of its displays, before their ids and layers. */
+interface CanvasRead {
+  readonly reads: readonly Read[];
+  readonly skipped: readonly string[];
+  /** The name of each group by its tag, which begins with the plate of the canvas. */
+  readonly groupNames: ReadonlyMap<string, string | undefined>;
+  /** The machine of its mode, such as the O1 on its small board. */
+  readonly machine: XsMachine | undefined;
+  /** The data of its mode, with the frame round a cup. */
+  readonly data: Json;
+}
+
+/**
+ * Reads the files of a project of xTool Studio, as its zip holds them, into a document
+ * of Promptline, each canvas that brings objects onto a plate of its own, in the order
+ * of the tabs of xTool Studio and named as the canvas is; a DocumentError for a
+ * project that is none.
  */
 export function readXsFiles(
   files: Record<string, Uint8Array>,
   names: XsNames = XS_NAMES,
 ): XsRead {
   const project = read(files, "project.json") ?? {};
-  const chunks = (id: string) =>
-    Object.keys(files)
-      .map((name) => ({
-        name,
-        at: new RegExp(
-          `^canvases/${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/displays-(\\d+)\\.json$`,
-        ).exec(name)?.[1],
-      }))
-      .filter((each) => each.at !== undefined)
-      .sort((one, two) => Number(one.at) - Number(two.at))
-      .map((each) => each.name);
-  // The active canvas, or the first one where it names none that the file has.
-  const named = text(project.activeCanvasId);
-  const canvasId =
-    named && chunks(named).length > 0
-      ? named
-      : /^canvases\/([^/]+)\/displays-\d+\.json$/.exec(
-          Object.keys(files).find((name) =>
-            /^canvases\/[^/]+\/displays-\d+\.json$/.test(name),
-          ) ?? "",
-        )?.[1];
-  if (!canvasId) {
+  const ids = canvasIds(files, project);
+  if (ids.length === 0) {
     throw new DocumentError(
       "This is no project of xTool Studio that Promptline reads: it has no canvas.",
     );
   }
-  const canvas = read(files, `canvases/${canvasId}.json`) ?? {};
-  // A display whose path xTool Studio keeps apart gets it back, and so do those in it.
+  // The machine of the project, by its device.
+  const deviceName =
+    `devices/device-${String(project.activeDeviceId)}.json` in files
+      ? `devices/device-${String(project.activeDeviceId)}.json`
+      : Object.keys(files).find((name) =>
+          /^devices\/device-.+\.json$/.test(name),
+        );
+  const device = (deviceName && read(files, deviceName)) || {};
   const vectors = vectorsOf(files);
+  const plates: (CanvasRead & { name: string })[] = [];
+  const skipped: string[] = [];
+  for (const canvasId of ids) {
+    const canvas = read(files, `canvases/${canvasId}.json`) ?? {};
+    const name = canvasName(canvas);
+    const made = readCanvas(
+      files,
+      canvasId,
+      canvas,
+      device,
+      vectors,
+      plates.length,
+    );
+    if (made.reads.length === 0) {
+      // A canvas without objects that Promptline reads takes no plate.
+      skipped.push(...made.skipped);
+    } else if (plates.length === MAX_PLATES) {
+      skipped.push(canvasWords(name));
+    } else {
+      skipped.push(...made.skipped);
+      plates.push({ ...made, name });
+    }
+  }
+  return {
+    document: documentOf(plates, names),
+    skipped: counted(skipped),
+  };
+}
+
+/**
+ * Reads a canvas of a project of xTool Studio, the objects of its displays where xTool
+ * Studio draws them on it, each with its process and the values of its laser; the tags
+ * of its groups begin with `plate`, so that those of two canvases stay apart.
+ */
+function readCanvas(
+  files: Record<string, Uint8Array>,
+  canvasId: string,
+  canvas: Json,
+  device: Json,
+  vectors: ReadonlyMap<string, string>,
+  plate: number,
+): CanvasRead {
+  // A display whose path xTool Studio keeps apart gets it back, and so do those in it.
   const whole = (display: Json): Json => {
     const d = vectors.get(String(record(display.vectorRef).vectorHash));
     return {
@@ -484,8 +584,11 @@ export function readXsFiles(
       children: list(display.children).map((child) => whole(record(child))),
     };
   };
-  const displays = chunks(canvasId)
-    .flatMap((name) => list(read(files, name)?.displays))
+  const displays = Object.keys(files)
+    .map((name) => ({ name, match: CHUNK.exec(name) }))
+    .filter((each) => each.match?.[1] === canvasId)
+    .sort((one, two) => Number(one.match?.[2]) - Number(two.match?.[2]))
+    .flatMap((each) => list(read(files, each.name)?.displays))
     .map(record)
     .map(whole)
     .map((display, at) => ({ display, at }))
@@ -495,14 +598,6 @@ export function readXsFiles(
           number(two.display.zOrder, two.at) || one.at - two.at,
     )
     .map(({ display }) => display);
-  // The machine of the project, by its device.
-  const deviceName =
-    `devices/device-${String(project.activeDeviceId)}.json` in files
-      ? `devices/device-${String(project.activeDeviceId)}.json`
-      : Object.keys(files).find((name) =>
-          /^devices\/device-.+\.json$/.test(name),
-        );
-  const device = (deviceName && read(files, deviceName)) || {};
   // The mode of the canvas, which says the board of the O1 or its rotary attachment.
   const processing = record(record(device.processing)[canvasId]);
   const data = record(
@@ -641,11 +736,15 @@ export function readXsFiles(
     take(display, { ids: [] });
   }
   return {
-    document: documentOf(reads, groupNames, machine, names, data),
-    skipped: [...new Set(skipped)].map((kind) => {
-      const count = skipped.filter((each) => each === kind).length;
-      return count > 1 ? `${count} × ${kind}` : kind;
-    }),
+    reads: reads.map((each) =>
+      each.tag === undefined ? each : { ...each, tag: `${plate} ${each.tag}` },
+    ),
+    skipped,
+    groupNames: new Map(
+      [...groupNames].map(([tag, name]) => [`${plate} ${tag}`, name]),
+    ),
+    machine,
+    data,
   };
 }
 
@@ -782,20 +881,29 @@ function objectOf(
 }
 
 /**
- * The document of the objects read: a layer for each process with its values, from
- * the bottom up in the order that the objects come; the groups; the artboard of the
- * machine, or one around the objects.
+ * The document of the canvases read, each on a plate of its own with its name: a layer
+ * for each process with its values, from the bottom up in the order that the objects
+ * come; the groups; the artboard of the machine of the first canvas, or one around the
+ * objects of them all, and the machine of each other canvas made on another machine
+ * than that, such as the O1 on its small board.
  */
 function documentOf(
-  reads: readonly Read[],
-  // The name of each group by its key, where it has one.
-  groupNames: ReadonlyMap<string, string | undefined>,
-  machine: XsMachine | undefined,
+  plates: readonly (CanvasRead & { name: string })[],
   names: XsNames,
-  // The data of the mode of the canvas, with the frame round a cup.
-  frame: Json,
 ): Document {
+  const first = plates[0];
+  const machine = first?.machine;
+  // The name of each group by its key, where it has one.
+  const groupNames = new Map(plates.flatMap((each) => [...each.groupNames]));
+  const plateOfRead = new Map<Read, number>();
+  plates.forEach((each, at) => {
+    for (const one of each.reads) {
+      plateOfRead.set(one, at);
+    }
+  });
+  const reads = plates.flatMap((each) => each.reads);
   const objects: Record<Id, DrawObject> = {};
+  const objectPlates = new Map<Id, number>();
   const layers: {
     key: string;
     process: Process;
@@ -811,7 +919,8 @@ function documentOf(
     counts.set(prefix, count);
     return `${prefix}-${count}`;
   };
-  for (const { object, process, laser, module, tag } of reads) {
+  for (const each of reads) {
+    const { object, process, laser, module, tag } = each;
     const key = `${process} ${laserKey(laser)} ${module ?? ""}`;
     let layer = layers.find((each) => each.key === key);
     if (!layer) {
@@ -843,6 +952,7 @@ function documentOf(
       name: object.name || id,
       ...(group ? { group } : {}),
     } as DrawObject;
+    objectPlates.set(id, plateOfRead.get(each) as number);
     layer.objects.push(id);
   }
   // Each process by its name, numbered where several layers have it.
@@ -865,6 +975,8 @@ function documentOf(
       objects: layer.objects,
     };
   });
+  // The data of the mode of the first canvas, with the frame round a cup.
+  const frame = first?.data ?? {};
   let artboard: Artboard;
   if (machine) {
     // Round a cup, the frame that xTool Studio measured it as.
@@ -890,25 +1002,118 @@ function documentOf(
     };
   }
   const empty = createDocument(artboard);
-  return {
+  // Each canvas after the first on a machine of its own where its mode names another
+  // that a plate can be made on, such as the O1 on its small board.
+  const machines = plates.map((each, at) =>
+    at > 0 &&
+    each.machine &&
+    each.machine.machine !== artboard.machine &&
+    (PLATE_MACHINES as readonly string[]).includes(each.machine.machine)
+      ? each.machine.machine
+      : "",
+  );
+  const plateNames = plates.map((each) => each.name);
+  const shell: Document = {
     ...empty,
+    ...(plates.length > 1 ? { plates: plates.length } : {}),
+    ...(plateNames.some(Boolean) ? { plateNames: trimmed(plateNames) } : {}),
+    ...(machines.some(Boolean) ? { plateMachines: trimmed(machines) } : {}),
+  };
+  // Each object from the corner of the canvas to that of its plate.
+  for (const [id, at] of objectPlates) {
+    const [dx, dy] = plateCornerOf(shell, at);
+    if (dx !== 0 || dy !== 0) {
+      const object = objects[id] as DrawObject;
+      const [a, b, c, d, e, f] = object.transform;
+      objects[id] = {
+        ...object,
+        transform: [a, b, c, d, moved(e, dx), moved(f, dy)],
+      };
+    }
+  }
+  return {
+    ...shell,
     layers: documentLayers.length > 0 ? documentLayers : empty.layers,
     objects,
     ...(Object.keys(groups).length > 0 ? { groups } : {}),
   };
 }
 
+/** A list of the plates without the "" after the last that has a value, as a document keeps it. */
+function trimmed(values: readonly string[]): string[] {
+  const kept = [...values];
+  while (kept.at(-1) === "") {
+    kept.pop();
+  }
+  return kept;
+}
+
+/** A length moved by a distance, without the noise of adding. */
+function moved(at: number, by: number): number {
+  return Math.round((at + by) * 10_000) / 10_000 + 0;
+}
+
+/** A plate that a canvas of a project came onto. */
+export interface XsPlate {
+  /** The plate, counted from 1. */
+  readonly plate: number;
+  /** The name of the canvas; "" for one without. */
+  readonly canvas: string;
+  /** How many objects came onto it. */
+  readonly objects: number;
+}
+
+/** The step of an import of a project of xTool Studio into a document. */
+export interface XsImport {
+  readonly label: string;
+  readonly operations: Operation[];
+  /** The ids of the new layers. */
+  readonly layers: Id[];
+  /** The plates that the canvases came onto. */
+  readonly plates: XsPlate[];
+  /** The canvases that no plate took, as what was left out names them. */
+  readonly left: string[];
+}
+
 /**
  * The step that puts the layers, the groups and the objects of a project read into
  * another document, each with an id of its own, the layers on top, named after the
  * project where it has several; into a document without objects, the project takes
- * its place with its artboard, as opening it does.
+ * its place with its artboard and its plates, as opening it does. Into a drawing, the
+ * first canvas comes onto the first plate and each further one onto a new plate after
+ * the last, with its name, as far as MAX_PLATES goes and none beside variants, whose
+ * drafts lie where the plates would.
  */
 export function xsImportEdit(
   target: Document,
   project: Document,
   title: string,
-): { label: string; operations: Operation[]; layers: Id[] } {
+): XsImport {
+  const empty = Object.keys(target.objects).length === 0;
+  const count = platesOf(project);
+  const before = platesOf(target);
+  const room = empty
+    ? count
+    : variantsOf(target).length > 0
+      ? 1
+      : 1 + MAX_PLATES - before;
+  // The plate of the drawing that each plate of the project comes onto, counted from 0,
+  // and how far its objects move to get there.
+  const onto = (at: number) => (empty || at === 0 ? at : before + at - 1);
+  const shift = (at: number): readonly [number, number] => {
+    if (empty) {
+      return [0, 0];
+    }
+    const [x, y] = plateCornerOf(target, onto(at));
+    const [px, py] = plateCornerOf(project, at);
+    return [x - px, y - py];
+  };
+  const plateOfObject = new Map(
+    project.layers
+      .flatMap((layer) => layer.objects)
+      .map((id) => [id, plateOf(project, id)] as const),
+  );
+  const kept = (id: Id) => (plateOfObject.get(id) as number) < room;
   const taken = new Set([
     ...Object.keys(target.objects),
     ...Object.keys(target.groups ?? {}),
@@ -923,60 +1128,121 @@ export function xsImportEdit(
     taken.add(`${prefix}-${count}`);
     return `${prefix}-${count}`;
   };
-  const empty = Object.keys(target.objects).length === 0;
-  const groups = new Map(
-    Object.keys(project.groups ?? {}).map((id) => [id, fresh(id)]),
+  // The groups of the objects that come.
+  const used = new Set(
+    [...plateOfObject.keys()]
+      .filter(kept)
+      .map((id) => (project.objects[id] as DrawObject).group),
   );
-  const operations: Operation[] = [
-    ...Object.values(project.groups ?? {}).map(
+  const groups = new Map(
+    Object.keys(project.groups ?? {})
+      .filter((id) => used.has(id))
+      .map((id) => [id, fresh(id)]),
+  );
+  const operations: Operation[] = Object.values(project.groups ?? {})
+    .filter((group) => groups.has(group.id))
+    .map(
       (group): Operation => ({
         type: "add-group",
         group: { ...group, id: groups.get(group.id) as Id },
       }),
-    ),
-  ];
-  const layers: Id[] = [];
-  project.layers.forEach((layer, at) => {
-    const id = fresh(layer.id);
-    layers.push(id);
+    );
+  // The plates for the canvases after the first, named as they are.
+  const plates = Math.min(count, room);
+  if (!empty && plates > 1) {
+    const added = Array.from({ length: plates - 1 }, (_, at) =>
+      plateNameOf(project, at + 1),
+    );
     operations.push({
-      type: "add-layer",
-      layer: {
-        ...layer,
-        id,
-        // Into a document of its own, as the project has them; else after the project.
-        name: empty
-          ? layer.name
-          : project.layers.length === 1
-            ? title
-            : `${title} – ${layer.name}`,
-        objects: [],
-      },
-      index: target.layers.length + at,
+      type: "set-plates",
+      plates: before + plates - 1,
+      ...(added.some(Boolean)
+        ? {
+            names: [
+              ...Array.from({ length: before }, (_, at) =>
+                plateNameOf(target, at),
+              ),
+              ...added,
+            ],
+          }
+        : {}),
     });
-    layer.objects.forEach((objectId, index) => {
-      const object = project.objects[objectId] as DrawObject;
-      const group = object.group && groups.get(object.group);
+  }
+  const layers: Id[] = [];
+  const counts = new Map<number, number>();
+  project.layers
+    .filter((layer) => layer.objects.length === 0 || layer.objects.some(kept))
+    .forEach((layer, at, all) => {
+      const id = fresh(layer.id);
+      layers.push(id);
       operations.push({
-        type: "add-object",
-        layer: id,
-        index,
-        object: {
-          ...object,
-          id: fresh(object.id),
-          ...(group ? { group } : {}),
+        type: "add-layer",
+        layer: {
+          ...layer,
+          id,
+          // Into a document of its own, as the project has them; else after the project.
+          name: empty
+            ? layer.name
+            : all.length === 1
+              ? title
+              : `${title} – ${layer.name}`,
+          objects: [],
         },
+        index: target.layers.length + at,
+      });
+      layer.objects.filter(kept).forEach((objectId, index) => {
+        const object = project.objects[objectId] as DrawObject;
+        const group = object.group && groups.get(object.group);
+        const plate = plateOfObject.get(objectId) as number;
+        counts.set(plate, (counts.get(plate) ?? 0) + 1);
+        const [dx, dy] = shift(plate);
+        const [a, b, c, d, e, f] = object.transform;
+        operations.push({
+          type: "add-object",
+          layer: id,
+          index,
+          object: {
+            ...object,
+            id: fresh(object.id),
+            ...(dx === 0 && dy === 0
+              ? {}
+              : {
+                  transform: [a, b, c, d, moved(e, dx), moved(f, dy)],
+                }),
+            ...(group ? { group } : {}),
+          },
+        });
       });
     });
-  });
   if (empty) {
-    // The layers of the empty document go, the project's working area comes.
+    // The layers of the empty document go, the project's working area and plates come.
     operations.push(
       ...target.layers.map(
         (layer): Operation => ({ type: "remove-layer", id: layer.id }),
       ),
       { type: "set-artboard", artboard: project.artboard },
+      {
+        type: "set-plates",
+        plates: count,
+        names: project.plateNames ?? [],
+        machines: project.plateMachines ?? [],
+        backs: [],
+      },
     );
   }
-  return { label: `Import ${title}`, operations, layers };
+  return {
+    label: `Import ${title}`,
+    operations,
+    layers,
+    plates: Array.from({ length: plates }, (_, at) => ({
+      plate: onto(at) + 1,
+      canvas: plateNameOf(project, at),
+      objects: counts.get(at) ?? 0,
+    })),
+    left: counted(
+      Array.from({ length: count - plates }, (_, at) =>
+        canvasWords(plateNameOf(project, plates + at)),
+      ),
+    ),
+  };
 }

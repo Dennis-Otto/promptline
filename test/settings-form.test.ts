@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   controlValue,
+  currencySign,
   SETTINGS_GROUPS,
   settingsHtml,
 } from "../src/renderer/settings-form.ts";
@@ -39,6 +40,7 @@ describe("the sheet of the settings", () => {
         "settings.chat",
         "settings.laser",
         "settings.pricing",
+        "settings.quote",
         "settings.other",
       ],
     );
@@ -91,7 +93,40 @@ describe("the sheet of the settings", () => {
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
     assert.match(html, /<option value="x1" selected>xTool X1<\/option>/);
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 27);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 35);
+  });
+
+  it("shows the figures of a quote empty until given, money in the sign of the currency", () => {
+    const empty = settingsHtml(DEFAULT_SETTINGS, "de");
+    assert.match(empty, /<h3>Angebot<\/h3>/);
+    assert.match(
+      empty,
+      /name="machineRate" id="setting-machineRate" inputmode="decimal" placeholder="–" value=""><span class="unit">€\/h<\/span>/,
+    );
+    assert.match(
+      empty,
+      /name="jobMinutes" id="setting-jobMinutes" inputmode="decimal" placeholder="–" value=""><span class="unit">min<\/span>/,
+    );
+    assert.match(
+      empty,
+      /name="currency" id="setting-currency"[^>]*value="EUR"/,
+    );
+    const given = settingsHtml(
+      {
+        ...DEFAULT_SETTINGS,
+        labourRate: 22.5,
+        vatRate: 0,
+        currency: "CHF",
+      },
+      "de",
+    );
+    assert.match(
+      given,
+      /name="labourRate" id="setting-labourRate" inputmode="decimal" placeholder="–" value="22,5"><span class="unit">CHF\/h<\/span>/,
+    );
+    assert.match(given, /name="vatRate" id="setting-vatRate"[^>]*value="0">/);
+    assert.equal(currencySign("EUR"), "€");
+    assert.equal(currencySign("USD"), "$");
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

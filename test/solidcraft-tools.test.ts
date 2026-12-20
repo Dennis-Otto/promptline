@@ -14,12 +14,14 @@ import type {
   ViewAsk,
 } from "../src/main/solidcraft/build.ts";
 import type { CapturedView } from "../src/main/solidcraft/views.ts";
+import type { Placement } from "../src/shared/document/assembly.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   type Document,
   type DrawObject,
 } from "../src/shared/document/model.ts";
+import type { Operation } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { type BuildProblem, problemText } from "../src/shared/solid/check.ts";
 import {
@@ -145,37 +147,36 @@ describe("the parts to build in 3D, from the chat", () => {
     });
     const listed = (await call("list_parts")) as {
       thickness: number;
+      plateNames: Record<string, string>;
       parts: Record<string, unknown>[];
     };
     assert.equal(listed.thickness, 3);
+    // The name of each plate once, by its number, of the plates that have one.
+    assert.deepEqual(listed.plateNames, { 1: "Box outside" });
     assert.deepEqual(
-      listed.parts.map((part) => [part.id, part.plate, part.plateName]),
+      listed.parts.map((part) => [part.id, part.plate]),
       [
-        ["bottom", 1, "Box outside"],
-        ["lid", 1, "Box outside"],
-        ["front", 1, "Box outside"],
-        ["shelf", 2, undefined],
+        ["bottom", 1],
+        ["lid", 1],
+        ["front", 1],
+        ["shelf", 2],
       ],
     );
     const [bottom, lid, , shelf] = listed.parts;
+    // Without holes, no boxes of them.
     assert.deepEqual(bottom, {
       id: "bottom",
       name: "Bottom",
       plate: 1,
-      plateName: "Box outside",
       x: 10,
       y: 10,
       width: 100,
       height: 60,
       area: 6000,
       holes: 0,
-      holeBoxes: [],
     });
-    // On its own plate, from that plate's left edge; no name, as the plate has none.
-    assert.deepEqual(
-      [shelf?.x, shelf?.y, "plateName" in (shelf ?? {})],
-      [10, 20, false],
-    );
+    // On its own plate, from that plate's left edge.
+    assert.deepEqual([shelf?.x, shelf?.y], [10, 20]);
     // The lid's two holes, each with its middle half through the placed lid.
     const holes = lid?.holeBoxes as {
       x: number;
@@ -270,6 +271,90 @@ describe("the parts to build in 3D, from the chat", () => {
     assert.equal(next.parts.length, 10);
     assert.equal(next.more, undefined);
     assert.equal(next.total, LISTED_PARTS + 10);
+    // A part named by its id says it once, and a drawing without names of plates has
+    // none to list.
+    assert.equal("name" in (next.parts[0] as object), false);
+    assert.equal("plateNames" in next, false);
+  });
+
+  it("lists only the parts whose entry changed since a version, and those that went", async () => {
+    const { call, byHand } = (() => {
+      const made = workspace(twoPlates());
+      return {
+        ...made,
+        byHand: (operations: Operation[]) =>
+          made.space.history.commit({
+            label: "By hand",
+            author: { kind: "user" },
+            operations,
+          }),
+      };
+    })();
+    const first = (await call("list_parts")) as {
+      version: string;
+      parts: { id: string }[];
+    };
+    assert.equal(first.parts.length, 4);
+    const same = await call("list_parts", { since: first.version });
+    assert.deepEqual(same, {
+      version: first.version,
+      since: first.version,
+      thickness: 3,
+      parts: [],
+    });
+    // The agent places the lid, and the user takes the shelf away in the window.
+    await call("place_parts", {
+      parts: [{ id: "lid", at: [0, 60, 46], facing: "up" }],
+    });
+    byHand([{ type: "remove-object", id: "shelf" }]);
+    const changed = (await call("list_parts", { since: first.version })) as {
+      version: string;
+      plateNames: Record<string, string>;
+      parts: { id: string; placed?: unknown }[];
+      removed: string[];
+    };
+    assert.notEqual(changed.version, first.version);
+    assert.deepEqual(
+      changed.parts.map((part) => [part.id, "placed" in part]),
+      [["lid", true]],
+    );
+    assert.deepEqual(changed.removed, ["shelf"]);
+    assert.deepEqual(changed.plateNames, { 1: "Box outside" });
+    // A version unknown lists them all, and says why.
+    const whole = (await call("list_parts", { since: "elsewhere.1" })) as {
+      sinceUnknown: string;
+      parts: unknown[];
+    };
+    assert.match(whole.sinceUnknown, /isn't known/);
+    assert.equal(whole.parts.length, 3);
+  });
+
+  it("gives where a part lies to a thousandth, its back too", async () => {
+    const { call } = workspace({
+      ...twoPlates(),
+      assembly: {
+        parts: {
+          lid: {
+            at: [0.1 + 0.2, 60, 46],
+            facing: "up",
+            turn: 0,
+            back: { plate: 1, at: [1.1 + 2.2, 5], flip: "sideways" },
+          },
+          bottom: { at: [-28.729999999999997, 60, 3], facing: "up", turn: 0 },
+        },
+      },
+    });
+    const { parts } = (await call("list_parts")) as {
+      parts: {
+        id: string;
+        placed?: { at: number[]; back?: { at: number[] } };
+      }[];
+    };
+    const placed = (id: string) => parts.find((part) => part.id === id)?.placed;
+    assert.deepEqual(placed("lid")?.at, [0.3, 60, 46]);
+    assert.deepEqual(placed("lid")?.back?.at, [3.3, 5]);
+    assert.deepEqual(placed("bottom")?.at, [-28.73, 60, 3]);
+    assert.equal("back" in (placed("bottom") ?? {}), false);
   });
 
   it("places a part without a thickness flat on its face, as thick as nothing", async () => {
@@ -293,6 +378,41 @@ describe("the parts to build in 3D, from the chat", () => {
       min: [0, 0, 46],
       max: [100, 60, 46],
     });
+  });
+
+  it("says which marks the assembled piece covers, as place_parts and the 3D view answer", async () => {
+    const offered: string[] = [];
+    const { call } = workspace(boxDocument(), null, {
+      offerModel: (title) => offered.push(title),
+    });
+    const placed = await call("place_parts", {
+      parts: [
+        { id: "bottom", at: [0, 60, 3], facing: "up" },
+        { id: "front", at: [0, 0, 43], facing: "front" },
+        // The lid stands just in front of the front, over its marks.
+        { id: "lid", at: [0, -5, 43], facing: "front" },
+      ],
+    });
+    const covered = (mark: string) =>
+      `${mark} on Front (front) is 100 % covered by Lid (lid) once the piece is assembled: move the mark to a free place of its face, or move that part`;
+    const marks = [
+      covered("Mark (mark)"),
+      covered("photo (photo)"),
+      covered("snap (snap)"),
+      covered("odd (odd)"),
+    ];
+    assert.deepEqual(placed.marks, marks);
+    const view = await call("offer_3d_view", { title: "Box" });
+    assert.deepEqual(view.marks, marks);
+    // On top of the box, the lid covers none of them.
+    const closed = await call("place_parts", {
+      parts: [{ id: "lid", at: [0, 60, 46], facing: "up" }],
+    });
+    assert.equal(closed.marks, undefined);
+    assert.equal(
+      (await call("offer_3d_view", { title: "Box" })).marks,
+      undefined,
+    );
   });
 
   it("places parts, one step each, turned over where another plate holds their back", async () => {
@@ -355,6 +475,86 @@ describe("the parts to build in 3D, from the chat", () => {
       ["bottom", "lid"],
     );
     assert.equal(space.history.document.assembly?.thickness, 4);
+  });
+
+  it("tilts a part about a line through its corner or through a point given, and says where it lies and looks", async () => {
+    const { space, call } = workspace();
+    // The front leans back by 30 degrees about its bottom edge, along x at the floor.
+    const placed = await call("place_parts", {
+      parts: [
+        {
+          id: "front",
+          at: [0, 0, 43],
+          facing: "front",
+          tilt: { axis: [2, 0, 0], degrees: -30, through: [50, 0, 0] },
+        },
+        // About its own corner, which stays; a tilt of 0 degrees is none.
+        {
+          id: "lid",
+          at: [0, 60, 46],
+          facing: "up",
+          tilt: { axis: [0, 1, 0], degrees: 90 },
+        },
+        {
+          id: "bottom",
+          at: [0, 60, 3],
+          facing: "up",
+          tilt: { axis: [0, 0, 1], degrees: 0, through: [9, 9, 9] },
+        },
+      ],
+      thickness: 3,
+    });
+    const parts = space.history.document.assembly?.parts ?? {};
+    const front = parts.front as Placement;
+    assert.deepEqual(front.tilt, { axis: [1, 0, 0], degrees: -30 });
+    assert.equal(front.at[0], 0);
+    assert.ok(Math.abs(front.at[1] - 21.5) < 1e-9);
+    assert.ok(Math.abs(front.at[2] - 43 * Math.cos(Math.PI / 6)) < 1e-9);
+    assert.deepEqual(parts.lid, {
+      at: [0, 60, 46],
+      facing: "up",
+      turn: 0,
+      tilt: { axis: [0, 1, 0], degrees: 90 },
+    });
+    assert.deepEqual(parts.bottom, BOX_PARTS.bottom);
+    const reply = placed.placed as {
+      id: string;
+      at?: number[];
+      normal?: number[];
+    }[];
+    // A tilted part with its corner after the tilt and the way its laser side looks.
+    assert.deepEqual(
+      reply.find((part) => part.id === "front")?.normal,
+      [0, -0.866, 0.5],
+    );
+    assert.deepEqual(reply.find((part) => part.id === "front")?.at, front.at);
+    assert.deepEqual(
+      reply.find((part) => part.id === "lid")?.normal,
+      [1, 0, 0],
+    );
+    assert.equal(
+      "normal" in (reply.find((part) => part.id === "bottom") ?? {}),
+      false,
+    );
+    // A line without a direction tilts about nothing.
+    assert.throws(
+      () =>
+        call("place_parts", {
+          parts: [
+            {
+              id: "front",
+              at: [0, 0, 43],
+              facing: "front",
+              tilt: { axis: [0, 0, 0], degrees: 10 },
+            },
+          ],
+        }),
+      {
+        name: "DocumentError",
+        message:
+          "The tilt of front has no axis: give the direction of the line that the part turns about, not all 0.",
+      },
+    );
   });
 
   it("clears the placed parts, and the assembly with them where no thickness stays", async () => {

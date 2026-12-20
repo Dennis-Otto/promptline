@@ -67,7 +67,7 @@ import {
 } from "../shared/attachments.ts";
 import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
-import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { ChatStream } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
@@ -386,6 +386,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { LimitStop } from "../shared/limit-stop.ts";
 import {
   LIVE_OFF,
   type LiveStatus,
@@ -444,8 +445,10 @@ import {
   type PointsOverlay,
   pathBounds,
   pictureBytes,
+  pictureFailed,
   ROTATE_GAP,
   RULER_GUIDE_COLOR,
+  type Shown,
 } from "./canvas/draw.ts";
 import {
   type Compared,
@@ -481,9 +484,16 @@ import {
 } from "./canvas/pass-overlay.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
 import {
+  liftedRegion,
+  objectsWithin,
+  picturesRegion,
+  redrawnObjects,
+  redrawRegion,
+} from "./canvas/redraw.ts";
+import {
   drawScene,
-  PANELS_GAP,
   panelsDue,
+  panelsWait,
   REST,
   Scenes,
   sameView,
@@ -681,6 +691,8 @@ import {
   moveLayerEdit,
   PRESET_ACTIONS,
   removeLayerEdit,
+  type TreeParts,
+  treePartHtml,
   typedLaser,
 } from "./layers.ts";
 import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
@@ -711,7 +723,12 @@ import {
   materialOptionsHtml,
   pickerChoiceOf,
 } from "./material-picker.ts";
-import { testMaterial, testView, withTestView } from "./material-test-view.ts";
+import {
+  kerfOffer,
+  testMaterial,
+  testView,
+  withTestView,
+} from "./material-test-view.ts";
 import {
   materialDetailHtml,
   materialListHtml,
@@ -760,6 +777,8 @@ import {
   historyForKey,
   jobTime,
   layerRows,
+  limitRowHtml,
+  limitTimeText,
   mount,
   nestLookText,
   offeredReplies,
@@ -826,6 +845,11 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import {
+  assemblyPlaceholder,
+  quoteFieldsAsk,
+  quoteSheetHtml,
+} from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
@@ -1373,14 +1397,29 @@ const decoder = resizeRunner(
   () => new Worker("resize-worker.js") as unknown as ResizeWorker,
 );
 let decodedSoon = false;
+// The data of the pictures that came together, and whether each decoded; the next
+// drawing draws anew where they lie, over the picture of the drawing.
+let decodedSrcs = new Set<string>();
+let decodedWell = true;
+let picturesCame: ReadonlySet<string> | null = null;
 decodeOffPage({
   decode: (src, width, height) => decoder.decode(src, width, height),
-  decoded: () => {
+  decoded: (src, fine) => {
+    decodedSrcs.add(src);
+    decodedWell &&= fine;
     if (!decodedSoon) {
       decodedSoon = true;
       setTimeout(() => {
         decodedSoon = false;
-        scenes.forget();
+        // During a drag, or where one decoded not, the whole is drawn anew.
+        if (decodedWell && !gesture) {
+          picturesCame = decodedSrcs;
+          scenes.forgetOther();
+        } else {
+          scenes.forget();
+        }
+        decodedSrcs = new Set();
+        decodedWell = true;
         liveRedraw();
       }, DECODED_DRAW);
     }
@@ -2395,6 +2434,37 @@ let lastFlush = 0;
 /** Whether the canvas shows the picture of a drawing, scaled, until it draws it sharp. */
 let blurred = false;
 
+/**
+ * The objects that the canvas shows of a document, where it shows a part of it only,
+ * as one plate of many or zoomed in: the drawing leaves out the others, which would
+ * draw nothing on it. Null where it shows the whole, as after opening, which needs no
+ * box of every object; and made of its material, where an object may look larger.
+ */
+function shownOnly(document: Document, shown: View): Shown | null {
+  const area = wholeArea(document);
+  const left = -shown.offsetX / shown.scale;
+  const top = -shown.offsetY / shown.scale;
+  if (
+    materialView ||
+    (area.x >= left &&
+      area.y >= top &&
+      area.x + area.width <= left + canvas.width / shown.scale &&
+      area.y + area.height <= top + canvas.height / shown.scale)
+  ) {
+    return null;
+  }
+  return {
+    within: objectsWithin(
+      document,
+      { x: 0, y: 0, width: canvas.width, height: canvas.height },
+      shown,
+      measuredBox,
+      LINE_PIXELS * window.devicePixelRatio,
+    ),
+    drawable: (object) => measuredBox(object) !== null,
+  };
+}
+
 /** Draws a document, the current one or a preview of a step, and marks the canvas. */
 function draw(shown: Document, frame: Frame = "whole") {
   const ratio = window.devicePixelRatio;
@@ -2431,8 +2501,13 @@ function draw(shown: Document, frame: Frame = "whole") {
     hole,
   ];
   // The picture of the last drawing, where it shows the same: scaled for a moving view,
-  // as it was where only what lies over it changes, such as the selection.
-  const scene = scenes.usable(surface, shows, frame === "view" ? null : view);
+  // as it was where only what lies over it changes, such as the selection; not where
+  // pictures came decoded since, which are drawn anew over it where they lie.
+  const came = picturesCame;
+  picturesCame = null;
+  const scene = came
+    ? null
+    : scenes.usable(surface, shows, frame === "view" ? null : view);
   const drawOf = (document: Document, part: DrawPart | null = null) =>
     drawDocument(
       kit,
@@ -2454,6 +2529,7 @@ function draw(shown: Document, frame: Frame = "whole") {
       hole,
       // No line thinner than 1.5 pixels of the screen, as the phone draws them.
       LINE_PIXELS * ratio,
+      part && !("skip" in part) ? null : shownOnly(document, view as View),
     );
   // A frame of a drag of a slow drawing: the objects it moves over the picture of the
   // others, which the first frame takes.
@@ -2461,6 +2537,40 @@ function draw(shown: Document, frame: Frame = "whole") {
     !scene && gesture && current && scenes.slow()
       ? changedObjects(current, shown)
       : null;
+  // A frame of a step of a slow drawing, such as a move of an object, a nudge or an
+  // agent's: the picture of the drawing before it, and the part of the canvas that it
+  // changes.
+  const before =
+    !scene && !moved && frame !== "view"
+      ? came
+        ? scenes.shown(surface, shows, view)
+        : scenes.before(surface, shows, view)
+      : null;
+  const region =
+    before &&
+    (came
+      ? picturesRegion(
+          shown,
+          came,
+          view,
+          measuredBox,
+          LINE_PIXELS * ratio,
+          canvas.width,
+          canvas.height,
+        )
+      : redrawRegion(
+          before.shows[0] as Document,
+          shown,
+          view,
+          measuredBox,
+          LINE_PIXELS * ratio,
+          canvas.width,
+          canvas.height,
+          pictureFailed,
+          before.drawn,
+          materialView ? lookOf(documentMaterial(shown)) : null,
+        ));
+  const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
   if (scene) {
     drawScene(kit, surface.getCanvas(), scene, view, colors.background, hole);
@@ -2468,8 +2578,49 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
     let under = scenes.under(surface, rest);
+    // The first frame: the picture of the drawing as the drag began, drawn anew where
+    // the objects that it moves lay, without them; or all but them, drawn anew.
+    const start = under
+      ? null
+      : scenes.shown(surface, [current, ...shows.slice(1)], view);
+    const lifting =
+      start &&
+      liftedRegion(
+        current,
+        moved,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+        canvas.width,
+        canvas.height,
+      );
+    // The others count as in the drawing as it began, less what the moved ones count.
+    const others = { objects: 0, skipped: 0 };
     if (under) {
       drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
+    } else if (start && lifting) {
+      drawScene(kit, surface.getCanvas(), start, view, colors.background, hole);
+      surface.getCanvas().save();
+      surface
+        .getCanvas()
+        .clipRect(
+          kit.XYWHRect(lifting.x, lifting.y, lifting.width, lifting.height),
+          kit.ClipOp.Intersect,
+          false,
+        );
+      const within = objectsWithin(
+        current,
+        lifting,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+      );
+      for (const id of moved) {
+        within.delete(id);
+      }
+      drawOf(current, { redraw: within });
+      surface.getCanvas().restore();
+      under = scenes.drewUnder(surface, view, others, rest);
     } else {
       under = scenes.drewUnder(
         surface,
@@ -2479,26 +2630,59 @@ function draw(shown: Document, frame: Frame = "whole") {
       );
     }
     const over = drawOf(shown, { only: moved });
+    if (start && lifting) {
+      others.objects = start.drawn.objects - over.objects;
+      others.skipped = start.drawn.skipped - over.skipped;
+    }
     drawn = {
       objects: under.drawn.objects + over.objects,
       skipped: under.drawn.skipped + over.skipped,
     };
+  } else if (stepped) {
+    // A step that changed a few objects of a slow drawing: the picture of the drawing
+    // before it, and anew only where they were and are; or where pictures came.
+    const [before, region] = stepped;
+    drawScene(kit, surface.getCanvas(), before, view, colors.background, hole);
+    surface.getCanvas().save();
+    surface
+      .getCanvas()
+      .clipRect(
+        kit.XYWHRect(region.x, region.y, region.width, region.height),
+        kit.ClipOp.Intersect,
+        false,
+      );
+    const parts = redrawnObjects(
+      shown,
+      region,
+      view,
+      measuredBox,
+      LINE_PIXELS * ratio,
+      () => shownOnly(shown, view as View) !== null,
+    );
+    const redrawn = drawOf(shown, { redraw: parts.redraw });
+    surface.getCanvas().restore();
+    // It counts each object as the drawing before did, but those it counts anew.
+    drawn = parts.counted(before.drawn, redrawn);
+    scenes.redrew(surface, shows, drawn);
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
-    // Before the guides and the selection come over it, the picture of a slow drawing.
+    // Before the guides and the selection come over it, the picture of a slow drawing,
+    // of this tab.
     scenes.drew(
       surface,
       view,
       drawn,
       shows,
       performance.now() - started + lastFlush,
+      shownTab,
     );
   }
   blurred = scene !== null && !sameView(scene.view, view);
   // Which picture the canvas shows: of the last drawing, scaled or as it was; of all
-  // but what a drag moves, under it; or none, drawn anew.
-  const picture = scene ? "kept" : moved ? "under" : "";
+  // but what a drag moves, under it; of the drawing before a step, drawn anew where
+  // the step changed it; or none, drawn anew.
+  const picture = scene ? "kept" : moved ? "under" : stepped ? "stepped" : "";
   canvas.dataset.picture = blurred ? "scaled" : picture;
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
@@ -2647,7 +2831,7 @@ function showPanels(shown: Document, selected: readonly string[]) {
   if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
     panelsLater = setTimeout(
       () => showPanels(shown, selected),
-      PANELS_GAP - (now - panelsAt),
+      panelsWait(now, panelsAt, panelsTook),
     );
     return;
   }
@@ -2702,6 +2886,25 @@ const inspector = document.querySelector("#panel-inspector") as HTMLElement;
 let keepRatio = false;
 /** How many pieces the price in the inspector is reckoned for. */
 let quantity = 1;
+/** The price of each document as reckoned last, with the settings and the quantity it is of. */
+const prices = new WeakMap<
+  Document,
+  { settings: Settings; quantity: number; price: ReturnType<typeof priceOf> }
+>();
+/**
+ * The price of the job of a document, reckoned once for it: the inspector shows again
+ * for each frame of a marquee, a hover or a sheet over the same document, and for a
+ * tab chosen again, and the price takes each step of each device of each plate.
+ */
+function priceNow(shown: Document) {
+  const kept = prices.get(shown);
+  if (kept?.settings === settings && kept.quantity === quantity) {
+    return kept.price;
+  }
+  const price = priceOf(shown, settings, quantity);
+  prices.set(shown, { settings, quantity, price });
+  return price;
+}
 function showInspector(shown: Document, selected: readonly string[]) {
   const focused =
     document.activeElement instanceof HTMLInputElement &&
@@ -2740,10 +2943,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
     selectedStop = null;
   }
   // With nothing selected, the price of the job by the rates of the settings.
-  const price =
-    selected.length === 0 && inspection
-      ? priceOf(shown, settings, quantity)
-      : null;
+  const price = selected.length === 0 && inspection ? priceNow(shown) : null;
   // One part selected: how many more of it fit, as counted so far.
   const fits = fitsState(shown, selected);
   // A box beside an action, such as Turn parts, stays as the user ticked it while the
@@ -2864,6 +3064,8 @@ function fitsState(
   const job = fitting as NonNullable<typeof fitting>;
   return { count: job.count, done: job.done, capped: job.capped };
 }
+/** How long the steps rest before the count of how many more fit begins, in ms. */
+const FITS_LATER = 250;
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
@@ -2881,28 +3083,36 @@ function startFitting(start: Document, part: string[], key: string) {
       row.outerHTML = fitsHtml(job, locale);
     }
   };
-  void countFits(
-    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
-    (count) => {
-      if (fitting === job) {
-        job.count = count;
-        shown();
-      }
-    },
-  ).then((made) => {
+  // The count begins once the steps rest a moment: the worker takes a copy of the
+  // whole drawing, a tenth of a second at 10,000 objects, which each step of a drag,
+  // a nudge or an agent would pay otherwise.
+  setTimeout(() => {
     if (fitting !== job) {
       return;
     }
-    if (!made) {
-      fitOnPage(job);
-      return;
-    }
-    job.count = made.count;
-    job.capped = made.capped;
-    job.matrices = made.matrices;
-    job.done = true;
-    shown();
-  });
+    void countFits(
+      { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+      (count) => {
+        if (fitting === job) {
+          job.count = count;
+          shown();
+        }
+      },
+    ).then((made) => {
+      if (fitting !== job) {
+        return;
+      }
+      if (!made) {
+        fitOnPage(job);
+        return;
+      }
+      job.count = made.count;
+      job.capped = made.capped;
+      job.matrices = made.matrices;
+      job.done = true;
+      shown();
+    });
+  }, FITS_LATER);
 }
 /** The count on the page, a few copies a frame, where no worker counts. */
 function fitOnPage(job: NonNullable<typeof fitting>) {
@@ -3135,8 +3345,11 @@ const tabViews = new Map<
   { view: View | undefined; selection: string[] }
 >();
 let shownTab: number | null = null;
+// The name of the tab that is worked on, as its tab shows it, which a quote names.
+let activeTabName = "";
 function showTabs(list: TabList) {
   docTabs.innerHTML = tabsHtml(list, locale);
+  activeTabName = list.tabs.find((tab) => tab.id === list.active)?.name ?? "";
   // A tab that wasn't there before grows in, after the first that the page shows.
   for (const tab of list.tabs) {
     if (knownTabs.size > 0 && !knownTabs.has(tab.id)) {
@@ -7777,6 +7990,11 @@ function showPendingChat() {
   undrawn = null;
   drawnFrom = chatRows.blockStart(chatRows.count);
   messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
+  // A task that a limit stopped, which the chat ends with, goes on as its row says.
+  awaitLimit(
+    chatRows.limit >= 0 ? (log.entries[chatRows.limit] as LimitStop) : null,
+    true,
+  );
   showWholeViews();
   markTurns();
   messages.scrollTop = messages.scrollHeight;
@@ -7793,7 +8011,67 @@ function showPendingChat() {
     ),
   );
 }
-// The time that each job of pictures runs, every second.
+/**
+ * A task that a limit of the plan stopped, as the row that the chat ends with offers it:
+ * the stop, when the task goes on by itself, as counted down, and the other agent that
+ * takes over at once where the settings say so; none once the user writes.
+ */
+let limitStop: LimitStop | null = null;
+let goingOnAt: number | null = null;
+let takingOver: ChatAgent | null = null;
+/**
+ * How long a task waits whose time to go on passed while the app was closed or the
+ * chat of another tab showed, in ms: the user sees the countdown and may cancel it.
+ */
+const LATE_RESUME = 30_000;
+/** Takes up the stop of a chat shown or of a task just ended (`loaded` where shown anew), or none. */
+function awaitLimit(stop: LimitStop | null, loaded: boolean) {
+  limitStop = stop;
+  const now = Date.now();
+  goingOnAt =
+    stop?.resume && stop.resets !== null
+      ? loaded && stop.resets <= now
+        ? now + LATE_RESUME
+        : stop.resets
+      : null;
+  takingOver =
+    !loaded && settings.limitSwitch && stop?.other ? stop.other : null;
+  goOnIfDue();
+}
+/** The row of the stop as the chat shows it once the task went on, or it no longer does by itself. */
+function closeLimit(open = false) {
+  const row = messages.querySelector<HTMLElement>(".limit-row.open");
+  if (row && limitStop) {
+    row.outerHTML = limitRowHtml(limitStop, open, text);
+  }
+  if (!open) {
+    limitStop = null;
+  }
+  goingOnAt = null;
+  takingOver = null;
+}
+/** Goes on with the task once it is time, or with the other agent at once, when no turn runs. */
+function goOnIfDue() {
+  if (document.body.classList.contains("thinking")) {
+    return;
+  }
+  if (takingOver) {
+    void continueWith(takingOver);
+    return;
+  }
+  if (goingOnAt !== null && Date.now() >= goingOnAt) {
+    void send(text("limit.goOn"), []);
+  }
+}
+/** Goes on with the task with an agent: the other one takes over, with what it reads of the chat. */
+async function continueWith(agent: ChatAgent) {
+  closeLimit();
+  if (settings.chatAgent !== agent) {
+    await window.app.setSettings({ chatAgent: agent });
+  }
+  await send(text("limit.goOn"), []);
+}
+// The time that each job of pictures runs, and until a task goes on, every second.
 setInterval(() => {
   for (const time of messages.querySelectorAll<HTMLElement>(
     ".picture-job .job-time",
@@ -7801,9 +8079,24 @@ setInterval(() => {
     const row = time.closest<HTMLElement>(".picture-job");
     time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
   }
+  if (goingOnAt !== null) {
+    const left = messages.querySelector(".limit-row.open .limit-time");
+    if (left) {
+      left.textContent = limitTimeText(goingOnAt - Date.now(), text);
+    }
+    goOnIfDue();
+  }
 }, 1000);
 window.app.onChatEvent((event) => {
   showEntry(event);
+  // A task that a limit stopped: no Try again, which the limit would stop again.
+  if (event.type === "limit") {
+    for (const row of messages.querySelectorAll(".retry-row")) {
+      row.remove();
+    }
+    awaitLimit(event, false);
+    return;
+  }
   // A turn that failed or was stopped may go again, with what went with it.
   if (
     lastMessage &&
@@ -7905,6 +8198,21 @@ messages.addEventListener("click", (event) => {
     void window.app.redoTurn(turn);
     return;
   }
+  // A task that a limit stopped: it no longer goes on by itself, or the other agent
+  // takes over now.
+  if (target.closest(".limit-cancel")) {
+    if (limitStop) {
+      limitStop = { ...limitStop, resume: false };
+    }
+    closeLimit(true);
+    void window.app.cancelChatResume();
+    return;
+  }
+  const other = target.closest<HTMLElement>(".limit-switch")?.dataset.agent;
+  if (other === "claude" || other === "codex") {
+    void continueWith(other);
+    return;
+  }
   // A turn that hangs goes again, or stops.
   if (target.closest(".stall-retry")) {
     target.closest(".stall-row")?.remove();
@@ -7979,6 +8287,8 @@ async function send(
   const items = waiting.filter(
     (item) => "file" in item || referenceOf(item.object.id),
   );
+  // The message goes on with a task that a limit stopped, which no longer waits.
+  closeLimit();
   lastMessage = { prompt, items, choice };
   // The agent likely works on a picture of the drawing, or on one it is sent: the
   // worker of the pictures loads CanvasKit while it thinks.
@@ -8040,6 +8350,8 @@ async function send(
       pending = [...back, ...pending];
       showPending();
     }
+    // A limit that stopped the task: the other agent may take over now.
+    goOnIfDue();
   }
 }
 
@@ -9238,6 +9550,9 @@ async function run(command: MenuCommand) {
     case "prepare-order":
       openOrderSheet();
       return;
+    case "quote":
+      openQuoteSheet();
+      return;
     case "device-offset":
       openOffsetSheet();
       return;
@@ -9327,6 +9642,10 @@ async function run(command: MenuCommand) {
     case "kerf-test":
       // A sheet asks which material, and the kerfs that the slots stand for.
       openKerfSheet();
+      return;
+    case "apply-kerf":
+      // The measured kerf of the drawing's material, to the design, once asked.
+      void applyMaterialKerf("drawing");
       return;
     case "save-cell-preset":
       // The cell of a material test that was clicked, its values kept as a preset.
@@ -10145,6 +10464,8 @@ inspector.addEventListener("click", (event) => {
       openCellPresetSheet();
     } else if (what.startsWith("test:kerf:")) {
       void keepTestKerf(Number(what.slice("test:kerf:".length)));
+    } else if (what === "test:apply-kerf") {
+      void applyMaterialKerf("test");
     } else if (what === "mechanism:edit") {
       // The sheet of the hinge or the lock with its numbers, which Make draws anew.
       const group = current.objects[selection[0] as string]?.group;
@@ -11482,19 +11803,186 @@ function showLayers(shown: Document, stepped = false) {
       text,
       { selection: stepped ? [] : selection, collapsed: collapsedGroups },
       library.materials,
-      shows,
+      shows && treePartsShown,
       modulesOf(settings),
     );
-    if (!stepped || rows !== shownRows) {
+    if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
       layerList.innerHTML = rows;
       treeWritten += 1;
+      placeTreeRests();
     }
   }
 }
-/** What the material picker and the list of the layers show, as written last. */
+/**
+ * What the material picker and the list of the layers show, as written last; the rows
+ * null since a part of a tree opened or closed, until a step asks for them.
+ */
 let shownPicker = "";
-let shownRows = "";
+let shownRows: string | null = "";
+/** The document whose rows the list of the layers shows. */
+let rowsDocument: Document | undefined;
+/**
+ * The rows that the list of the layers shows: worked out where a part of a tree opened
+ * or closed since they were written, once a step compares them, not each time a part
+ * scrolls into view.
+ */
+function rowsShown(): string {
+  if (shownRows === null) {
+    shownRows = rowsDocument
+      ? layerRows(
+          rowsDocument,
+          text,
+          { selection: [], collapsed: collapsedGroups },
+          library.materials,
+          treePartsShown,
+          modulesOf(settings),
+        )
+      : "";
+  }
+  return shownRows;
+}
+/**
+ * The parts of the large trees that show in full, by layer: the first of each, and
+ * those that scrolled near the view. The others wait as placeholders as high as their
+ * rows, so that a drawing of ten thousand objects puts a few hundred rows in the page.
+ */
+const treePartsOpen = new Map<string, Set<number>>();
+const treePartsShown: TreeParts = (layer, part) =>
+  part === 0 || (treePartsOpen.get(layer)?.has(part) ?? false);
+/** How high a row of the tree is, in pixels of the page, as a placeholder reckons it. */
+const TREE_ROW = 26;
+/** How far beyond the panel's view a part of a tree shows, and goes again, in pixels. */
+const TREE_NEAR = 600;
+const treeRests = new IntersectionObserver(
+  (entries) => {
+    let opened = false;
+    for (const entry of entries) {
+      if (entry.isIntersecting && entry.target.isConnected) {
+        opened = openTreePart(entry.target as HTMLElement) || opened;
+      }
+    }
+    // The selection is marked once for all the parts that came near together.
+    if (opened) {
+      treeWrittenAgain();
+    }
+  },
+  { root: layersPanel, rootMargin: `${TREE_NEAR}px 0px` },
+);
+/** Gives each placeholder of the trees its height, and shows its part once it comes near. */
+function placeTreeRests() {
+  treeRests.disconnect();
+  for (const rest of layerList.querySelectorAll<HTMLElement>(".tree-rest")) {
+    rest.style.height = `${Number(rest.dataset.rows) * TREE_ROW}px`;
+    treeRests.observe(rest);
+  }
+}
+/** The list of the layers as written, with the parts of the trees that show now. */
+function treeWrittenAgain() {
+  shownRows = null;
+  rowsDocument = current;
+  treeWritten += 1;
+  if (current) {
+    markTree(stillThere(current, selection));
+  }
+}
+/** Shows a part of a tree in the place of its placeholder, with its selection marked. */
+function openTreePart(rest: HTMLElement): boolean {
+  const layerId = rest.closest<HTMLElement>("ul.tree")?.dataset.layer;
+  const layer = current?.layers.find((each) => each.id === layerId);
+  if (!(current && layer && layerId)) {
+    return false;
+  }
+  const part = Number(rest.dataset.part);
+  treeRests.unobserve(rest);
+  rest.insertAdjacentHTML(
+    "afterend",
+    treePartHtml(
+      current,
+      layer,
+      part,
+      { selection: [], collapsed: collapsedGroups },
+      text,
+    ),
+  );
+  rest.remove();
+  const open = treePartsOpen.get(layerId) ?? new Set<number>();
+  open.add(part);
+  treePartsOpen.set(layerId, open);
+  return true;
+}
+/**
+ * Puts the parts of the trees that scrolled far out of the panel's view back into
+ * their placeholders, each as high as it was, so that the page keeps a few hundred
+ * rows however far the user scrolls.
+ */
+function closeFarTreeParts() {
+  const view = layersPanel.getBoundingClientRect();
+  let closed = false;
+  // Where each part lies, all measured before any closes, so that the page lays the
+  // panel out once rather than once for each part that it closes.
+  const parts = [
+    ...layerList.querySelectorAll<HTMLElement>(
+      "ul.tree > li[data-part]:not(.tree-rest)",
+    ),
+  ].flatMap((first) => {
+    const part = Number(first.dataset.part);
+    if (part === 0) {
+      return [];
+    }
+    // The rows of the part, up to where the next part begins.
+    const rows: HTMLElement[] = [first];
+    for (
+      let next = first.nextElementSibling as HTMLElement | null;
+      next && next.dataset.part === undefined;
+      next = next.nextElementSibling as HTMLElement | null
+    ) {
+      rows.push(next);
+    }
+    const top = first.getBoundingClientRect().top;
+    const bottom = (rows.at(-1) as HTMLElement).getBoundingClientRect().bottom;
+    return [{ first, part, rows, top, bottom }];
+  });
+  for (const { first, part, rows, top, bottom } of parts) {
+    const layerId = (first.parentElement as HTMLElement).dataset
+      .layer as string;
+    if (
+      bottom < view.top - 2 * TREE_NEAR ||
+      top > view.bottom + 2 * TREE_NEAR
+    ) {
+      const rest = document.createElement("li");
+      rest.className = "tree-rest";
+      rest.dataset.part = String(part);
+      rest.dataset.rows = String(
+        rows.reduce(
+          (sum, row) =>
+            sum +
+            (row.classList.contains("members")
+              ? row.querySelectorAll(".node").length
+              : 1),
+          0,
+        ),
+      );
+      rest.setAttribute("aria-hidden", "true");
+      rest.style.height = `${bottom - top}px`;
+      first.before(rest);
+      for (const row of rows) {
+        row.remove();
+      }
+      treePartsOpen.get(layerId)?.delete(part);
+      treeRests.observe(rest);
+      closed = true;
+    }
+  }
+  if (closed) {
+    treeWrittenAgain();
+  }
+}
+let treeScrolled = 0;
+layersPanel.addEventListener("scroll", () => {
+  cancelAnimationFrame(treeScrolled);
+  treeScrolled = requestAnimationFrame(closeFarTreeParts);
+});
 /** Marks the selection in the tree of the objects, without drawing it again. */
 function markTree(selected: readonly string[]) {
   // The same selection in the same rows is marked already.
@@ -12182,6 +12670,76 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
+// The quote of the design: what it costs to make and what to charge for a count of
+// pieces, reckoned by the main process from the open document, the library and the
+// settings, the minutes of assembly from the newest guide of the chat unless typed;
+// its button saves it as a PDF where the user chooses.
+const quoteSheet = document.querySelector("#quote-sheet") as HTMLDialogElement;
+const quoteForm = document.querySelector("#quote-form") as HTMLFormElement;
+const quoteBody = quoteForm.querySelector("#quote-body") as HTMLElement;
+const quoteSaved = quoteForm.querySelector(".quote-saved") as HTMLElement;
+const quoteSave = quoteForm.querySelector(
+  '[type="submit"]',
+) as HTMLButtonElement;
+// Each ask of the sheet, counted, so that only the answer to the last one shows.
+let quoteAsks = 0;
+/** What the fields of the sheet ask. */
+function quoteAsk() {
+  const field = (name: string) =>
+    (quoteForm.elements.namedItem(name) as HTMLInputElement).value;
+  return quoteFieldsAsk({ count: field("count"), assembly: field("assembly") });
+}
+/** The quote of the fields as they are, once the main process reckoned it. */
+async function showQuote() {
+  const asked = ++quoteAsks;
+  const ask = quoteAsk();
+  try {
+    const shown = await window.app.quote(ask);
+    if (asked !== quoteAsks) {
+      return;
+    }
+    (quoteForm.elements.namedItem("assembly") as HTMLInputElement).placeholder =
+      assemblyPlaceholder(shown.guide);
+    quoteBody.innerHTML = quoteSheetHtml(
+      shown,
+      ask.assemblyMinutes !== null,
+      locale,
+    );
+  } catch (error) {
+    keepProblem(error);
+  }
+}
+function openQuoteSheet() {
+  quoteSaved.hidden = true;
+  quoteBody.textContent = text("quote.wait");
+  quoteSheet.showModal();
+  void showQuote();
+}
+quoteForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => quoteSheet.close());
+quoteForm.addEventListener("input", () => {
+  quoteSaved.hidden = true;
+  void showQuote();
+});
+quoteForm.addEventListener("submit", (event) => {
+  // The sheet stays open, and says where the PDF went.
+  event.preventDefault();
+  quoteSave.disabled = true;
+  quoteSaved.hidden = true;
+  void window.app
+    .quotePdf({ ...quoteAsk(), design: activeTabName })
+    .then((saved) => {
+      if (saved) {
+        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.hidden = false;
+      }
+    })
+    .catch(keepProblem)
+    .finally(() => {
+      quoteSave.disabled = false;
+    });
+});
 /**
  * Makes a material of the library the drawing's, as both pickers of the drawing's
  * material do, the layers panel and the sheet of the xTool devices: what the laser does
@@ -12477,18 +13035,82 @@ async function keepTestKerf(kerf: number) {
   if (!material) {
     return;
   }
-  // Where the slot of no kerf fits, the cut is too fine to make up for: the material keeps none.
+  // Where the slot of no kerf fits, the cut is too fine to make up for: the material
+  // keeps none. Either way the kerf is measured now.
   const { kerf: _before, ...rest } = material;
-  if (
-    await keepMaterial(
-      window.app.saveMaterial(kerf > 0 ? { ...rest, kerf } : rest),
-    )
-  ) {
+  const kept = await keepMaterial(
+    window.app.saveMaterial({
+      ...rest,
+      ...(kerf > 0 ? { kerf } : {}),
+      kerfMeasured: true,
+    }),
+  );
+  if (kept) {
     canvasStatus.textContent = text("test.kerfKept", {
       material: material.name[locale],
       kerf: `${formatNumber(locale, kerf)} mm`,
     });
     repaint();
+    // The design of the material offered the kerf at once, as the test was cut for it.
+    const saved = kept.materials.find((each) => each.id === material.id);
+    if (saved) {
+      await applyKerf(saved, true);
+    }
+  }
+}
+/**
+ * Brings the design to the measured kerf of a material as one step that undo takes
+ * back, its boxes, kits and layers to cut, after a question that shows each change
+ * where `ask`; whether it did.
+ */
+async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
+  const offer = current ? kerfOffer(current, material, locale) : null;
+  if (
+    !offer ||
+    (ask &&
+      !(await askPage(
+        text("kerfApply.title", { kerf: offer.kerf }),
+        offer.detail,
+        offer.label,
+      )))
+  ) {
+    return false;
+  }
+  const done = await commit({
+    label: offer.plan.label,
+    operations: offer.plan.operations,
+  });
+  if (done) {
+    canvasStatus.textContent = text("kerfApply.done", { kerf: offer.kerf });
+  }
+  return done;
+}
+/**
+ * Apply to the design: the measured kerf of the material that the selected kerf test
+ * tests, at once as its button says it; or, from the commands, that of the drawing's
+ * material after the question, and why nothing changes where nothing does.
+ */
+async function applyMaterialKerf(from: "test" | "drawing") {
+  if (!current) {
+    return;
+  }
+  const selected =
+    from === "test"
+      ? selectedTest(current, stillThere(current, selection))
+      : null;
+  const material =
+    from === "drawing"
+      ? (chosenMaterial(current, library.materials, locale)?.material ?? null)
+      : selected
+        ? testMaterial(current, selected.test, library.materials, locale)
+            .material
+        : null;
+  if (from === "drawing" && !(material && kerfOffer(current, material))) {
+    tell(text("kerfApply.none"), text("kerfApply.noneDetail"));
+    return;
+  }
+  if (material) {
+    await applyKerf(material, from === "drawing");
   }
 }
 /**
@@ -12617,9 +13239,9 @@ function showMaterialsSheet() {
 /** The fields of the details by their names. */
 function detailValues(): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
-    ".materials-detail input[name]",
-  )) {
+  for (const input of materialsForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >(".materials-detail :is(input, select)[name]")) {
     values[input.name] = input.value;
   }
   return values;
@@ -12943,18 +13565,32 @@ function frameOf(boxes: readonly Box[]): Box | null {
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x, y, width: right - x, height: bottom - y };
 }
-/** The frame of the selection in the document of now, or null without one. */
+/** The frame of the selection as worked out last, for the document and the selection it is of. */
+let frameKept: {
+  document: Document;
+  selection: readonly string[];
+  frame: Box | null;
+} | null = null;
+/**
+ * The frame of the selection in the document of now, or null without one; kept while
+ * both stay the same, as each move of the pointer over the canvas asks for it.
+ */
 function selectionFrame(): Box | null {
   if (!current) {
     return null;
   }
   const shown = current;
-  return frameOf(
+  if (frameKept?.document === shown && frameKept.selection === selection) {
+    return frameKept.frame;
+  }
+  const frame = frameOf(
     stillThere(shown, selection).flatMap((id) => {
       const box = boundsOf(shown.objects[id] as DrawObject, measure);
       return box ? [box] : [];
     }),
   );
+  frameKept = { document: shown, selection, frame };
+  return frame;
 }
 /** The handle of the frame under the point, within 5 pixels at every zoom. */
 function handleOf(frame: Box, point: [number, number], shown: View) {
@@ -19491,15 +20127,28 @@ canvas.addEventListener("pointerup", () => {
 // opening only its device's job in xTool Studio, ticked done by the user; and the sheet
 // that measures the offset between two devices once.
 // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+/**
+ * What the step bar was written of last; none before the first, which the page asks
+ * for as it starts, before it comes to this line.
+ */
+let stepsAsked: readonly unknown[] | undefined;
 /** The bar of the steps as the drawing and the offsets kept have it, hidden for a drawing of one device. */
 function showSteps() {
   const bar = document.querySelector<HTMLElement>("#step-bar");
   if (!bar) {
     return;
   }
-  const html = current
-    ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
-    : "";
+  // Written anew where the drawing, its offsets, the language or what the bar said
+  // changed: every paint asks, and the bar reckons the price of each step.
+  const asked = [current, settings.deviceOffsets, locale, stepSaid];
+  const html =
+    stepsAsked?.length === asked.length &&
+    stepsAsked.every((each, at) => each === asked[at])
+      ? (bar.dataset.shown ?? "")
+      : current
+        ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
+        : "";
+  stepsAsked = asked;
   if (bar.dataset.shown !== html) {
     bar.innerHTML = html;
     bar.dataset.shown = html;

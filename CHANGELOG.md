@@ -7,6 +7,102 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.38.0](https://github.com/Dennis-Otto/promptline/compare/v1.37.1...v1.38.0) (2026-12-20)
+
+### Features
+
+- A part can lie at an angle in 3D: `place_parts` tilts it about a line through its corner or through a point of the edge that it leans on, such as a windscreen leaning on its pillars, a sloping roof or a tread in a slot of a wheel. The 3D view, the build in SolidCraft and the check follow the tilt, and a picture on a tilted face reads as on its plate.
+- **Projects of Atomm in the chat.** Paste the link of a project of Atomm, xTool's community,
+  and the agent reads it: what it is, its machine, its material, the power and speed of each
+  step, the newest comments and its license, and looks at its pictures. Ask for it, and the
+  agent imports its file of xTool Studio onto the canvas, downloaded with your own sign-in at
+  Atomm, which you make in a window of Atomm itself; Promptline never sees your password.
+- **Test the fit before the big cut, and the whole design fits.** A click on the slot of a
+  kerf test that fits now asks whether to bring the design to that kerf, and lists each
+  change, such as *Box 1 0.1 mm → 0.2 mm*: every box with finger joints and every hinge,
+  latch or lock that makes up for a kerf of its own is drawn again with it, each part where
+  nesting put it, together with the layers to cut and a parameter named `kerf`, as one
+  step that undo takes back. The press fits of pins and axles follow on their own. *Apply to
+  the design* in the inspector of the test, or *Apply the Material's Kerf to the Design* in
+  the search of the commands, does it later; a box or kit changed by hand stays as it is.
+- **The agent offers a kerf test before the first big cut.** Where the kerf of the material
+  is still an estimate and a box, a kit or a press fit depends on it, the agent offers a kerf
+  test to cut first, and brings the design to the kerf that fits with the new tool
+  `apply_kerf`; where you don't want one, it goes on.
+- **A quote for each job.** *Quote…* reckons what a design costs to make and what to charge for it, for one piece and for the count you type: each plate with its material and the time and cost of each machine, the assembly from the time of the newest assembly guide or as you type it, the extra work once per order, and the markup, net price, VAT and total, saved as a PDF on A4. Your machine and labour rates, extra minutes, markup, VAT and currency go under *Quote* in the settings, and each material of the library can have a price per sheet, per m² or per piece. Where a figure is missing, the quote says which instead of making one up. Ask the chat what a design costs or what you should charge, and it answers with the same quote.
+
+### Bug fixes
+
+- *Assemble in 3D* puts kits drawn in another app together by their slots: crossed slots at any angle, as the treads round a wheel, fingers in the gaps of an edge, and slots with the ribs of a press fit or a little off square. A model car of 158 parts now goes together in seconds, its four wheels with all their treads, where most of its parts stayed loose and some went on wrongly; a part whose slots stay empty comes off again instead of lying wrong.
+- **A project of xTool Studio of several canvases comes in whole.** Opening or importing a
+  project `.xs`, or an older one of xTool Creative Space `.xcs`, or sending it in the chat,
+  brought only the canvas that was open in xTool Studio. Now each canvas comes onto a plate of
+  its own, in the order of the tabs and with the canvas's name, such as *Plate 2 · Lid*;
+  a canvas on the other board of the O1 comes onto a plate of that machine, and an empty canvas
+  takes no plate. Imported into a drawing, the further canvases come onto new plates after the
+  last.
+- **Hinges, latches and locks with a kerf of their own fit after the export.** The SVG and
+  DXF of a layer with a kerf no longer make up for the kerf of their parts a second time, as
+  they already left out the panels of a box.
+
+### Performance
+
+- **Adding or removing a part of a large design sends the window a few bytes.** Each such step sent the window the ids of every object on every layer again, 110 KB for a design of 10,000 parts; now it sends only what changed in the layers, less than a kilobyte. The window shows the very same design.
+- **The agent reads a large drawing and its print passes again sooner.** The boxes of the objects and the share each print pass covers are kept while the object or the picture stays the same, so a second `get_document` or `list_print_passes` doesn't work them all out again.
+- **Tracing a photo in colours no longer holds up Promptline.** The check for the steps of the pixels in the traced drawings runs beside the app instead of in it, which held everything up for half a second with a large photo. The drawings and the warning are exactly as before.
+- **The check of a large drawing and of each turn of the agent is much quicker.** The check
+  keeps what it worked out for each object and each part and finds it again for those that
+  stayed as they were, and its searches for lines that meet, double or run too close go
+  faster. In a large project, the list of the check comes in about 0.15 s instead of about
+  1.7 s after a change elsewhere, and the problems that the agent hears of after its turn in
+  about 0.5 s instead of about 3 s. It finds exactly the same as before.
+
+## [1.37.1](https://github.com/Dennis-Otto/promptline/compare/v1.37.0...v1.37.1) (2026-12-20)
+
+### Performance
+
+- **Adding and removing parts in a large drawing is quicker.** In a drawing of 10,000 paths and 45 pictures, a part that you or an agent adds or removes shows after about 0.2 to 0.3 seconds instead of 0.3 to 0.5, and the window's longest pause during it drops from about 0.28 to 0.18 seconds: the canvas now draws anew only where the part comes or goes, as it already did for a move, instead of drawing the whole drawing again. In a drawing of 2,000 paths it shows after about 0.06 seconds instead of 0.1, without a pause. Everything looks as it did.
+
+## [1.37.0](https://github.com/Dennis-Otto/promptline/compare/v1.36.0...v1.37.0) (2026-12-20)
+
+### Features
+
+- **The check finds engravings that the assembled piece hides or shows the wrong way.** Once the parts are placed in 3D, Promptline looks at every engraving, score and picture on its own model of the piece, without SolidCraft: one that another part covers, with how much and which part; one on the side of a part that faces into the piece while its other side shows; a text on a wall that stands on its head or lies on its side; and a text on a floor or a seat that reads from a side the other parts hide, or across the texts of the other lying faces. Each finding names the mark, its part and what to do, such as how far to turn it. The agent hears of them as soon as it places or assembles the parts, and after its turn, so that you no longer have to find them yourself. Marks to build by, such as glue lines and part numbers, and the digits of Promptline's own locks are left out.
+- **Assembly guides with their 3D pictures in one go.** The chat now makes a guide and the 3D pictures of all its steps in a single step: each step names the parts that it adds, and Promptline draws the pictures itself as it makes the PDF, the parts so far with the new ones in blue and arrows to where they go. A step can still show a photo or a generated picture beside its 3D picture, and asking for a new picture of one step, such as *show step 2 from above*, draws only that one again. Guides come faster and take much less of your quota.
+- **Each part carries the letter of the assembly guide, where it won't show.** Ask the chat to letter the parts, and it scores A, B, C and so on onto each part that it placed in 3D, small, in a single-line font, on a layer of its own at low power: on a face that looks into the finished piece or lies under another part, clear of holes, slots, fingers and other engravings. Copies of one part share a letter, and the assembly guide takes the same letters, so that a kit of a hundred parts goes together by its guide, and says in its list of parts that the letters are scored on them. Where a part has no hidden face, its letter goes small to the corner where it shows least, and the chat tells you, and what engraving it on the back would take. The letters come off again as one step that undo takes back, and the check of the engravings leaves them alone.
+
+### Bug fixes
+
+- **Mirrored pictures land in xTool Studio where Promptline shows them.** A picture flipped for the back of a plate that is turned over, or turned and flipped, opened in xTool Studio upside down and above its place, so that parts of a design seemed to be missing or to stand apart. Promptline now writes such a picture the way xTool Studio keeps a flipped one itself.
+- **Export takes the plate that you see.** With several plates, File > Export and a file that the chat makes for you to download, such as a PNG, gave the first plate whichever plate the window showed. They now take the plate on the screen, alone, as Open in xTool Studio does; a selection or the objects that the chat names are exported as before.
+
+### Performance
+
+- **The agent uses far less of your quota on a large drawing.** It read the whole drawing again
+  and again, a dozen times and more in one answer, and in one project that took all of the
+  hours of its model. Now each answer of `get_document`, `list_parts` and `read_bed` carries
+  the version of the drawing, and the agent reads again only what changed since, by it or by
+  you in the window, as its instructions tell it. With the calls of two real chats, the answers
+  of the tools that read took about two thirds fewer tokens: 1.15 and 1.01 million before, 0.38
+  and 0.33 million now.
+- **Shorter answers of the tools besides.** The list of the parts names a plate once and leaves
+  out what a part doesn't have, the zone on the bed comes straight within half a millimetre
+  instead of in the steps of the pixels of its photo (half the size), the check lists the first
+  30 objects of a finding and counts the rest, and switching a plate answers in a line rather
+  than with the ids of all its objects.
+- **A picture goes onto a part without holding up the app.** Putting a picture on a part from the chat, or making a picture for a part, looked at every part of the whole design first, which held up Promptline for seconds in a large design or one with many traced outlines. It now looks at the part and the outlines round it alone. The picture lies, fits and is cut exactly as before.
+
+## [1.36.0](https://github.com/Dennis-Otto/promptline/compare/v1.35.0...v1.36.0) (2026-12-19)
+
+### Features
+
+- **Pictures for assembly guides in a blink, with shadows.** The chat draws the 3D pictures of every step of a guide in Promptline itself, without SolidCraft, in well under a second: lit from above with soft shadows, so that boxes, slots and fingers show their depth instead of looking flat, with the edges drawn and the engravings on their faces. The new parts of each step show in a muted blue, lifted out of their place with slim arrows to where they go, in the sober style of a technical manual, and the camera comes close to them. Before, the chat drew such pictures with shapes of its own, which took it hundreds of steps and a good part of your quota for each guide.
+
+### Performance
+
+- **Drags, nudges, tabs, select all and new pictures of a large drawing are quicker.** In a drawing of 10,000 paths and 45 pictures, a drag of a group of parts takes about 0.4 seconds instead of 0.7, its slowest frames 70 ms instead of 150 to 200, and a nudge shows in 0.16 seconds instead of 0.22: the first frame of a drag lifts the moved parts off the picture of the drawing instead of drawing all others again, and after each step the inspector no longer looks through the whole drawing for a cake topper, dimension lines or helpers that aren't there. Select all shows in 0.12 seconds instead of 0.25, as outlines that are closed throughout aren't read to tell whether they could be joined. The first switch back to a tab after a project opened in another shows at once, in 0.07 to 0.1 seconds instead of 0.27, as the parts of the opening project no longer push out the picture of the tab before. A new picture, as an agent's comes, shows without the whole drawing drawn again: its step and, once it is decoded, its sharp picture draw anew only where it lies, so that the window is busy for 0.5 seconds instead of 1. The count of how many more of a part fit begins once the steps rest, the bar of the steps of several devices is written anew only where it changed, and the layers panel measures the parts of a long list before it puts far ones away.
+- **Working on the canvas of a large drawing is quick.** In a drawing of 10,000 paths and 45 pictures, a move of a part showed after 4.5 seconds and now after about half a second: a step such as a move, a nudge or an agent's draws anew only where the objects were and are, and a view that shows part of the drawing, as one plate of many, draws only what it shows. Selecting everything took 5 seconds and takes 0.7, the layers panel opens in a fraction of a second instead of 9 (it lists the rows near where you look), dragging everything takes 4 seconds instead of 24, and moving the pointer over a large selection, snapping while you drag and switching plates and tabs no longer work everything out again. Everything looks as it did.
+
 ## [1.35.0](https://github.com/Dennis-Otto/promptline/compare/v1.34.5...v1.35.0) (2026-12-19)
 
 ### Features

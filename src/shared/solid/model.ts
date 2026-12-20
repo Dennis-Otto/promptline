@@ -374,14 +374,41 @@ export function modelReport(model: SolidModel) {
     ),
     thickness: model.thickness,
     thicknessKnown: model.thicknessKnown,
-    marked: model.parts.flatMap((part) => [
-      ...(part.front
-        ? [{ part: part.name, face: "laser side", facing: part.facing }]
-        : []),
-      ...(part.back
-        ? [{ part: part.name, face: "back", facing: OPPOSITE[part.facing] }]
-        : []),
-    ]),
+    marked: model.parts.flatMap((part) => {
+      // A tilted part faces its way no longer straight: the normal says where it looks.
+      const normal = part.frame.normal;
+      const tilted = normal.some((value) => ![-1, 0, 1].includes(value));
+      const look = (sign: number) =>
+        tilted
+          ? {
+              normal: normal.map(
+                (value) => Math.round(sign * value * 1000) / 1000 + 0,
+              ),
+            }
+          : {};
+      return [
+        ...(part.front
+          ? [
+              {
+                part: part.name,
+                face: "laser side",
+                facing: part.facing,
+                ...look(1),
+              },
+            ]
+          : []),
+        ...(part.back
+          ? [
+              {
+                part: part.name,
+                face: "back",
+                facing: OPPOSITE[part.facing],
+                ...look(-1),
+              },
+            ]
+          : []),
+      ];
+    }),
     joints: model.joints.map((joint) => ({
       name: joint.name,
       kind: joint.kind,

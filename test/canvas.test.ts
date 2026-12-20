@@ -31,6 +31,7 @@ import {
   PROCESS_LINES,
   pathBounds,
   pictureBytes,
+  pictureFailed,
   picturesReady,
   RESERVED_TINT,
   ROTATE_GAP,
@@ -1372,9 +1373,11 @@ describe("drawDocument", () => {
         object: bare as DrawObject,
       },
     ]).document;
+    // It says which it skipped.
     assert.deepEqual(drawDocument(fakeKit().kit, fakeKit().canvas, old, view), {
       objects: 3,
       skipped: 1,
+      skips: new Set(["title"]),
     });
     assert.equal(fake.calls[0], `clear ${JSON.stringify(LIGHT.background)}`);
     assert.ok(
@@ -1457,6 +1460,86 @@ describe("drawDocument", () => {
     );
   });
 
+  it("draws anew a part of the canvas: the artboard under it and the objects that reach into it", () => {
+    const part = fakeKit();
+    assert.deepEqual(
+      drawDocument(
+        part.kit,
+        part.canvas,
+        welcomeDocument(),
+        view,
+        undefined,
+        null,
+        false,
+        null,
+        false,
+        1,
+        { redraw: new Set(["star"]) },
+      ),
+      { objects: 1, skipped: 0 },
+    );
+    // The canvas and the artboard under it, as a whole drawing, and only the star.
+    assert.equal(part.calls[0]?.startsWith("clear "), true);
+    assert.equal(
+      part.calls.some((call) => call.startsWith("rect ")),
+      true,
+    );
+    const whole = fakeKit();
+    drawDocument(whole.kit, whole.canvas, welcomeDocument(), view);
+    const paths = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("path "));
+    assert.equal(paths(part.calls).length, 1);
+    assert.ok(paths(whole.calls).includes(paths(part.calls)[0] as string));
+  });
+
+  it("draws only the objects that the canvas shows, and counts the others as drawn", () => {
+    const whole = fakeKit();
+    const all = drawDocument(whole.kit, whole.canvas, welcomeDocument(), view);
+    const shown = fakeKit();
+    const drawn = drawDocument(
+      shown.kit,
+      shown.canvas,
+      welcomeDocument(),
+      view,
+      undefined,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      null,
+      0,
+      { within: new Set(["star"]), drawable: () => true },
+    );
+    assert.deepEqual(drawn, all);
+    const paths = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("path "));
+    assert.equal(paths(shown.calls).length, 1);
+    // One that the drawing wouldn't draw counts as left out.
+    const none = drawDocument(
+      fakeKit().kit,
+      fakeKit().canvas,
+      welcomeDocument(),
+      view,
+      undefined,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      null,
+      0,
+      { within: new Set(), drawable: (object) => object.id !== "title" },
+    );
+    assert.deepEqual(none, {
+      objects: all.objects - 1,
+      skipped: all.skipped + 1,
+      skips: new Set(["title"]),
+    });
+  });
+
   it("leaves out a hidden layer and an object whose path doesn't parse", () => {
     let document: Document = welcomeDocument();
     document = apply(document, {
@@ -1471,7 +1554,7 @@ describe("drawDocument", () => {
     const broken = fakeKit(false);
     assert.deepEqual(
       drawDocument(broken.kit, broken.canvas, welcomeDocument(), view),
-      { objects: 2, skipped: 2 },
+      { objects: 2, skipped: 2, skips: new Set(["star", "title"]) },
     );
   });
 
@@ -1628,6 +1711,7 @@ describe("the outlines that a laser cuts", () => {
     assert.deepEqual(drawDocument(broken.kit, broken.canvas, document, view), {
       objects: 0,
       skipped: 1,
+      skips: new Set(["p"]),
     });
   });
 });
@@ -1660,6 +1744,7 @@ describe("pictures on the canvas", () => {
     assert.deepEqual(drawDocument(fake.kit, fake.canvas, document, view), {
       objects: 1,
       skipped: 1,
+      skips: new Set(["broken"]),
     });
     assert.ok(fake.calls.includes("image [0,0,2,1] [0,0,20,10]"));
     // Drawn again, it stays decoded; with more pixels than are kept, the oldest goes.
@@ -1755,6 +1840,7 @@ describe("pictures on the canvas", () => {
       delete: () => made.push(`delete ${name}`),
     });
     let takes = true;
+    let decodes = true;
     const kit = {
       ...fake.kit,
       ColorType: { RGBA_8888: "rgba" },
@@ -1762,7 +1848,7 @@ describe("pictures on the canvas", () => {
       ColorSpace: { SRGB: "srgb" },
       MakeImageFromEncoded: (bytes: Uint8Array) => {
         made.push(`decoded here ${bytes.length}`);
-        return image("here", 6000, 3000);
+        return decodes ? image("here", 6000, 3000) : null;
       },
       MakeImage: (info: { width: number; height: number }) => {
         if (!takes) {
@@ -1785,13 +1871,15 @@ describe("pictures on the canvas", () => {
     const asked: string[] = [];
     const answers: ((pixels: unknown) => void)[] = [];
     let redrawn = 0;
+    const told: string[] = [];
     decodeOffPage({
       decode: (src, width, height) => {
         asked.push(`${src.length} ${width} × ${height}`);
         return new Promise((resolve) => answers.push(resolve as never));
       },
-      decoded: () => {
+      decoded: (src, fine) => {
         redrawn += 1;
+        told.push(`${src.length} ${fine}`);
       },
     });
     const pixels = (width: number, height: number) => ({
@@ -1935,6 +2023,27 @@ describe("pictures on the canvas", () => {
         offsetX: 0,
         offsetY: 0,
       });
+      // The canvas is told which picture came, and whether it decoded: one that
+      // neither the worker nor the page decodes draws nothing, and counts as skipped.
+      assert.deepEqual(told, [
+        `${first.length} true`,
+        `${first.length} true`,
+        `${second.length} true`,
+        `${fourth.length} true`,
+      ]);
+      const broken = large(6000, 6);
+      place(broken, 1);
+      decodes = false;
+      await answer(4, null);
+      decodes = true;
+      assert.equal(told.at(-1), `${broken.length} false`);
+      assert.deepEqual(place(broken, 1).drawn, {
+        objects: 0,
+        skipped: 1,
+        skips: new Set(["big"]),
+      });
+      assert.equal(pictureFailed(broken), true);
+      assert.equal(pictureFailed(first), false);
       // Without the worker, a picture decodes here; a preview decodes nothing before,
       // and its drawing frees each picture once drawn.
       decodeOffPage(null);
@@ -1951,7 +2060,7 @@ describe("pictures on the canvas", () => {
         "delete here",
         "delete here with mipmaps",
       ]);
-      assert.equal(asked.length, 4);
+      assert.equal(asked.length, 5);
       // After CanvasKit was made anew, nothing of the one before is kept or freed.
       made.length = 0;
       forgetKit(kit);
@@ -2293,6 +2402,10 @@ describe("mount", () => {
     problemReport: async () => "No errors were recorded.",
     openIssue: async () => {},
     orderFiles: async () => null,
+    quote: async () => {
+      throw new Error("no quote in this test");
+    },
+    quotePdf: async () => null,
     plate: async () => 0,
     onPlateShown: () => {},
     recentFiles: async () => [],
@@ -2570,6 +2683,7 @@ describe("mount", () => {
     stopChat: async () => {},
     warmChat: () => {},
     retryChat: async () => {},
+    cancelChatResume: async () => {},
     downloadFile: async () => "saved" as const,
     openFile: async () => true,
     chatPicture: async () => null,

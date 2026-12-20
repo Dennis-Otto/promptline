@@ -17,6 +17,7 @@ import {
   withSource,
 } from "../src/shared/document/acknowledge.ts";
 import {
+  boxOf,
   checkDocument,
   checkReport,
   type Finding,
@@ -296,6 +297,71 @@ describe("the places of the check", () => {
   });
 });
 
+describe("what the check keeps from one check to the next", () => {
+  /** Two squares that share a side, a strip finer than the kerf and two that cross. */
+  const drawing = (x: number) =>
+    design({
+      cut: [
+        rect("left", 10, 10, 20, 20),
+        rect("right", x, 10, 20, 20),
+        path("strip", "M100 10 H130 V10.05 H100 Z"),
+        rect("one", 10, 100, 20, 20),
+        rect("two", 20, 110, 20, 20),
+      ],
+    });
+
+  it("finds the same in a copy, as a worker gets it, though the last answer was changed", () => {
+    const first = placesOf(drawing(30));
+    assert.deepEqual(
+      first.map(([kind]) => kind),
+      ["double-line", "crossing", "too-fine", "tiny"],
+    );
+    // What a check gives is its own: changing it changes nothing that the next finds.
+    for (const finding of checkReport(drawing(30)).findings) {
+      for (const place of finding.places) {
+        (place as { x: number }).x = -1;
+      }
+      (finding.ids as string[]).push("changed");
+    }
+    assert.deepEqual(placesOf(structuredClone(drawing(30))), first);
+  });
+
+  it("gives a copy of an object the box of the object, and a moved one its own, each a box of its own", () => {
+    const plate = rect("plate", 10, 10, 40, 30);
+    const box = boxOf(plate);
+    assert.deepEqual(box, { x: 10, y: 10, width: 40, height: 30 });
+    // Each gets a box of its own, which it may change.
+    (box as { x: number }).x = -1;
+    assert.deepEqual(boxOf(structuredClone(plate)), {
+      x: 10,
+      y: 10,
+      width: 40,
+      height: 30,
+    });
+    assert.deepEqual(boxOf({ ...plate, transform: [1, 0, 0, 1, 15, 10] }), {
+      x: 15,
+      y: 10,
+      width: 40,
+      height: 30,
+    });
+  });
+
+  it("finds anew where the drawing changed, and again after other drawings", () => {
+    const first = placesOf(drawing(30));
+    // The right square moved away: its side is no longer shared.
+    const apart = placesOf(drawing(60));
+    assert.deepEqual(
+      apart.map(([kind]) => kind),
+      ["crossing", "too-fine", "tiny"],
+    );
+    // More drawings than the check keeps the answers of, then the first again.
+    for (const x of [61, 62, 63, 64, 65]) {
+      placesOf(drawing(x));
+    }
+    assert.deepEqual(placesOf(drawing(30)), first);
+  });
+});
+
 describe("the areas kept free", () => {
   const area = rect("clamp", 0, 0, 30, 30, { helper: true, reserved: true });
 
@@ -345,6 +411,28 @@ describe("the areas kept free", () => {
     assert.deepEqual(
       reservedOutlines(document).map((line) => [line.id, line.part]),
       [["clamp", "clamp"]],
+    );
+    // A text kept free without the outlines of its letters keeps nothing free yet.
+    assert.deepEqual(
+      reservedOutlines({
+        ...document,
+        objects: {
+          words: {
+            id: "words",
+            name: "words",
+            kind: "text",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: DEFAULT_STYLE,
+            process: null,
+            helper: true,
+            reserved: true,
+            text: "Probe",
+            fontFamily: "Inter",
+            fontSize: 12,
+          },
+        },
+      }),
+      [],
     );
   });
 
@@ -860,6 +948,16 @@ describe("the check of an agent's work", () => {
           size: 1,
           places: [{ key: "k", ids: ["far", "gone"], x: 1, y: 2 }],
         }),
+        said({
+          kind: "mark-covered",
+          size: 40,
+          places: [{ key: "k", ids: ["far", "gone", "other"] }],
+        }),
+        said({
+          kind: "mark-upside-down",
+          size: 180,
+          places: [{ key: "k", ids: ["far", "gone"] }],
+        }),
       ],
       [
         "- gone is an open line on a layer that cuts [k]",
@@ -874,6 +972,8 @@ describe("the check of an agent's work", () => {
         "- far (far) lies on the area kept free gone, or nearer to it than 1 mm [k]",
         "- gone lie on each other: the parts overlap [k]",
         "- far (far) and gone lie nearer than 1 mm to each other, too close to cut apart at 1, 2 mm [k]",
+        "- far (far) on gone is 40 % covered by other once the piece is assembled: move the mark to a free place of its face, or move that part [k]",
+        "- far (far) stands on its head on gone, a wall of the assembled piece: turn it half round (transform_objects rotate: 180), or turn the part with place_parts [k]",
       ],
     );
     const many = reviewPrompt(
@@ -1198,11 +1298,19 @@ describe("the tools of the check", () => {
     });
     const [many] = (
       (await workspace(crowd).call("check_document")) as {
-        findings: { places: unknown[]; morePlaces: number }[];
+        findings: {
+          ids: unknown[];
+          places: unknown[];
+          morePlaces: number;
+          moreIds: number;
+        }[];
       }
     ).findings;
     assert.equal(many?.places.length, 30);
     assert.equal(many?.morePlaces, 5);
+    // And many ids too, which acknowledge_findings takes by the kind.
+    assert.equal(many?.ids.length, 30);
+    assert.equal(many?.moreIds, 5);
   });
 
   it("let findings stand by key, kind or object, and show them again", () => {

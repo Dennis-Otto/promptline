@@ -246,3 +246,25 @@ describe("the addresses in the prompt", () => {
     );
   });
 });
+
+describe("a link of a project of Atomm", () => {
+  it("isn't loaded as a page: the agent reads it with read_atomm", async () => {
+    const fetcher = fetchOf({});
+    const url = "https://www.atomm.com/project/4321-a-test-box";
+    const loaded = await loadLink(url, fetcher);
+    assert.deepEqual(loaded, {
+      url,
+      atomm: {
+        kind: "project",
+        id: 4321,
+        page: "https://www.atomm.com/project/4321",
+      },
+    });
+    assert.deepEqual(fetcher.calls, []);
+    assert.equal(
+      withLinks("Make this", [loaded], new Map()),
+      "Make this\n\nPromptline loaded the addresses of the user's message for you, as you have no web of your own:\n" +
+        `- ${url}: a project of Atomm, xTool's community, which read_atomm reads for you with its pictures, steps, settings, comments and files; import_atomm imports its file`,
+    );
+  });
+});

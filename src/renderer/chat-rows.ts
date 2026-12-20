@@ -52,6 +52,11 @@ export class ChatRows {
     return this.entries.length;
   }
 
+  /** The place of the stop at a limit that the chat ends with, whose row offers to go on; -1 for none. */
+  get limit(): number {
+    return this.#context.limit;
+  }
+
   /**
    * The rows of the entries from one place to another, as HTML, each marked with the
    * place of its entry in data-entry.

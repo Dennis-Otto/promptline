@@ -97,6 +97,9 @@ contextBridge.exposeInMainWorld("app", {
     warmChat: (files: boolean): void => ipcRenderer.send("chat-warm", files),
     // Ends the try of the turn that hangs, which then sends its message once more.
     retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
+    // The task that a limit stopped no longer goes on by itself once the limit starts anew.
+    cancelChatResume: (): Promise<void> =>
+        ipcRenderer.invoke("chat-limit-cancel"),
     // A message for the turn that runs, with its files, which its agent reads at its next step.
     steerChat: (
         id: string,
@@ -258,6 +261,11 @@ contextBridge.exposeInMainWorld("app", {
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
     orderFiles: (plates: unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("order-files", plates),
+    // The quote of the open document, and its PDF saved where the user chooses.
+    quote: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("quote", asked),
+    quotePdf: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("quote-pdf", asked),
     // The plate that the window shows, which xTool Studio opens.
     plate: (at?: number): Promise<unknown> => ipcRenderer.invoke("plate", at),
     // A plate that the agent shows, as a click on it does, which the window glides to.

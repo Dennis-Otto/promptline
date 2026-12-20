@@ -29,6 +29,7 @@ import { zoneTest } from "../document/bed.ts";
 import type { Document, Id } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
 import { KERF_WIDEST } from "../document/web.ts";
+import { contentKey } from "../kept.ts";
 import type { ChosenPart } from "./build.ts";
 import { glueGroups, holeShape } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
@@ -106,39 +107,30 @@ function material(chosen: ChosenPart, point: Point): boolean {
   return test(point);
 }
 
-/** Where a point of the world lies on a placed part's plate, and how deep in it. */
-function onPlate(
-  chosen: ChosenPart,
-  frame: Frame,
-  point: Vector,
-): { at: Point; depth: number } {
-  const offset: Vector = [
-    point[0] - frame.origin[0],
-    point[1] - frame.origin[1],
-    point[2] - frame.origin[2],
-  ];
-  const along = (direction: Vector) =>
-    offset[0] * direction[0] +
-    offset[1] * direction[1] +
-    offset[2] * direction[2];
-  return {
-    at: [
-      along(frame.x) + chosen.part.box.x,
-      along(frame.down) + chosen.part.box.y,
-    ],
-    depth: -along(frame.normal),
-  };
-}
-
-/** Whether a point of the world lies in the material of a placed part. */
+/**
+ * Whether a point of the world lies in the material of a placed part: deep enough in
+ * it, and on its plate inside its outline and in none of its holes. In plain numbers,
+ * its depth first, as the check asks it for hundreds of thousands of points.
+ */
 export function within(
   chosen: ChosenPart,
   frame: Frame,
   thickness: number,
   point: Vector,
 ): boolean {
-  const { at, depth } = onPlate(chosen, frame, point);
-  return depth > 0.01 && depth < thickness - 0.01 && material(chosen, at);
+  const { origin, x, down, normal } = frame;
+  const dx = point[0] - origin[0];
+  const dy = point[1] - origin[1];
+  const dz = point[2] - origin[2];
+  const depth = -(dx * normal[0] + dy * normal[1] + dz * normal[2]);
+  return (
+    depth > 0.01 &&
+    depth < thickness - 0.01 &&
+    material(chosen, [
+      dx * x[0] + dy * x[1] + dz * x[2] + chosen.part.box.x,
+      dx * down[0] + dy * down[1] + dz * down[2] + chosen.part.box.y,
+    ])
+  );
 }
 
 /**
@@ -286,17 +278,24 @@ export function boxesHolding(
   };
 }
 
-/** How the placed parts fit: each with its slots, the empty ones, the fingers inside others. */
+/**
+ * How the placed parts fit: each with its slots, the empty ones, the fingers inside
+ * others; with `only`, the part at that place alone, among the others, as the search
+ * of assemble_parts asks of each way that it tries.
+ */
 export function partFits(
   placed: readonly ChosenPart[],
   thickness: number,
+  only?: number,
 ): PartFit[] {
   const frames = placed.map((each) => frameOf(each.placement));
   const boxes = placed.map((each) =>
     worldBox(each.placement, each.part.box, thickness),
   );
   const holding = boxesHolding(boxes);
-  return placed.map((chosen, index) => {
+  const indices = only === undefined ? placed.map((_, index) => index) : [only];
+  return indices.map((index) => {
+    const chosen = placed[index] as ChosenPart;
     const frame = frames[index] as Frame;
     const box = boxes[index] as { min: Vector; max: Vector };
     // Whether another part's material holds a point: of those whose box holds it.
@@ -488,7 +487,12 @@ export function holeFits(
         ((boxes[two] as { min: Vector }).min[axis] as number) <=
           ((boxes[one] as { max: Vector }).max[axis] as number),
     );
+  // Where each part lies, as a key.
+  const places = placed.map((each) => contentKey(each.placement));
   return placed.flatMap((base, index) => {
+    if (base.part.holeLines.length === 0) {
+      return [];
+    }
     const frame = frames[index] as Frame;
     const world = ([x, y]: Point): Vector =>
       worldPoint(
@@ -499,85 +503,157 @@ export function holeFits(
     // Only a part whose box meets that of this one may pass through its holes.
     const others = placed.flatMap((other, at) =>
       at !== index && meet(index, at)
-        ? [{ other, frame: frames[at] as Frame, box: boxes[at] as WorldBox }]
+        ? [
+            {
+              other,
+              frame: frames[at] as Frame,
+              box: boxes[at] as WorldBox,
+              place: places[at] as string,
+            },
+          ]
         : [],
     );
-    return base.part.holeLines.flatMap((hole, number): HoleFit[] => {
-      const box = lineBox(hole);
-      const inHole = zoneTest([hole]);
-      const samples = Array.from(
-        { length: HOLE_GRID ** 2 },
-        (_, at): Point => [
-          box.left + (((at % HOLE_GRID) + 0.5) * box.width) / HOLE_GRID,
-          box.top +
-            ((Math.floor(at / HOLE_GRID) + 0.5) * box.height) / HOLE_GRID,
-        ],
-      ).filter(inHole);
-      const points = samples.map(world);
-      // Only a part whose box meets that of the points of the hole may fill it, a few
-      // of the many round a large part: a point in its material lies in its box, and a
-      // hair round the points keeps one that the rounding of the world moves.
-      const hair = 1e-6;
-      const spans = ([0, 1, 2] as const).map((axis) => {
-        let [least, most] = [Infinity, -Infinity];
-        for (const point of points) {
-          least = Math.min(least, point[axis]);
-          most = Math.max(most, point[axis]);
-        }
-        return [least - hair, most + hair] as const;
-      });
-      const near = others.filter(({ box }) =>
-        spans.every(
-          ([least, most], axis) =>
-            least <= (box.max[axis] as number) &&
-            (box.min[axis] as number) <= most,
-        ),
-      );
-      // How many of the points each other part holds, and how many any of them does.
-      const held = near.map(() => 0);
-      let filled = 0;
-      for (const point of points) {
-        let any = false;
-        near.forEach((each, at) => {
-          if (within(each.other, each.frame, thickness, point)) {
-            held[at] = (held[at] as number) + 1;
-            any = true;
-          }
-        });
-        filled += any ? 1 : 0;
-      }
-      const most = Math.max(0, ...held);
-      if (most === 0 || most < PIN_LEAST * samples.length) {
-        return [];
-      }
-      const pins = near.filter((_, at) => (held[at] as number) > 0);
-      // Out from each point of the edge, as far as a pin holds the material around it.
-      const holds = (point: Point) =>
-        pins.some((each) =>
-          within(each.other, each.frame, thickness, world(point)),
-        ) && material(base, point);
-      // It ends at the edge of the part at the latest, where its material ends.
-      let reach = 0;
-      for (const { at, out } of edgeOut(hole)) {
-        let length = REACH_STEP;
-        while (holds([at[0] + out[0] * length, at[1] + out[1] * length])) {
-          reach = Math.max(reach, length);
-          length += REACH_STEP;
-        }
-      }
-      return [
-        {
-          part: base,
-          hole: number,
-          pin: (near[held.indexOf(most)] as { other: ChosenPart }).other,
-          filled: filled / samples.length,
-          reach: Math.round(reach * 100) / 100,
-          slot: holeShape(hole)?.kind === "slot",
-          at: [box.left + box.width / 2, box.top + box.height / 2],
-        },
-      ];
-    });
+    // The same part, where it lay, as thick, among the same parts where they lay, has
+    // the same fits as last time.
+    const key = `${contentKey(thickness)}|${places[index]}|${others
+      .map(({ other, place }) => `${partNumber(other.part)}:${place}`)
+      .join("|")}`;
+    const known = keptFits.get(base.part);
+    const fits =
+      known?.key === key
+        ? known.fits
+        : fitsOfHoles(base, others, thickness, world);
+    keptFits.set(base.part, { key, fits });
+    return fits.map(
+      (fit): HoleFit => ({
+        part: base,
+        hole: fit.hole,
+        pin: (others[fit.pin] as { other: ChosenPart }).other,
+        filled: fit.filled,
+        reach: fit.reach,
+        slot: fit.slot,
+        at: [...fit.at],
+      }),
+    );
   });
+}
+
+/**
+ * The fits of the holes of a placed part among the parts near it, each pin by its
+ * place among them; world puts a point of its plate halfway through it in the world.
+ */
+function fitsOfHoles(
+  base: ChosenPart,
+  others: readonly {
+    readonly other: ChosenPart;
+    readonly frame: Frame;
+    readonly box: WorldBox;
+  }[],
+  thickness: number,
+  world: (point: Point) => Vector,
+): KeptFit[] {
+  return base.part.holeLines.flatMap((hole, number): KeptFit[] => {
+    const box = lineBox(hole);
+    const inHole = zoneTest([hole]);
+    const samples = Array.from(
+      { length: HOLE_GRID ** 2 },
+      (_, at): Point => [
+        box.left + (((at % HOLE_GRID) + 0.5) * box.width) / HOLE_GRID,
+        box.top + ((Math.floor(at / HOLE_GRID) + 0.5) * box.height) / HOLE_GRID,
+      ],
+    ).filter(inHole);
+    const points = samples.map(world);
+    // Only a part whose box meets that of the points of the hole may fill it, a few
+    // of the many round a large part: a point in its material lies in its box, and a
+    // hair round the points keeps one that the rounding of the world moves.
+    const hair = 1e-6;
+    const spans = ([0, 1, 2] as const).map((axis) => {
+      let [least, most] = [Infinity, -Infinity];
+      for (const point of points) {
+        least = Math.min(least, point[axis]);
+        most = Math.max(most, point[axis]);
+      }
+      return [least - hair, most + hair] as const;
+    });
+    const near = others.filter(({ box }) =>
+      spans.every(
+        ([least, most], axis) =>
+          least <= (box.max[axis] as number) &&
+          (box.min[axis] as number) <= most,
+      ),
+    );
+    // How many of the points each other part holds, and how many any of them does.
+    const held = near.map(() => 0);
+    let filled = 0;
+    for (const point of points) {
+      let any = false;
+      near.forEach((each, at) => {
+        if (within(each.other, each.frame, thickness, point)) {
+          held[at] = (held[at] as number) + 1;
+          any = true;
+        }
+      });
+      filled += any ? 1 : 0;
+    }
+    const most = Math.max(0, ...held);
+    if (most === 0 || most < PIN_LEAST * samples.length) {
+      return [];
+    }
+    const pins = near.filter((_, at) => (held[at] as number) > 0);
+    // Out from each point of the edge, as far as a pin holds the material around it.
+    const holds = (point: Point) =>
+      pins.some((each) =>
+        within(each.other, each.frame, thickness, world(point)),
+      ) && material(base, point);
+    // It ends at the edge of the part at the latest, where its material ends.
+    let reach = 0;
+    for (const { at, out } of edgeOut(hole)) {
+      let length = REACH_STEP;
+      while (holds([at[0] + out[0] * length, at[1] + out[1] * length])) {
+        reach = Math.max(reach, length);
+        length += REACH_STEP;
+      }
+    }
+    return [
+      {
+        hole: number,
+        pin: others.indexOf(near[held.indexOf(most)] as (typeof others)[0]),
+        filled: filled / samples.length,
+        reach: Math.round(reach * 100) / 100,
+        slot: holeShape(hole)?.kind === "slot",
+        at: [box.left + box.width / 2, box.top + box.height / 2],
+      },
+    ];
+  });
+}
+
+/** A fit of a hole as kept for its part: its pin by its place among the parts near it. */
+type KeptFit = Omit<HoleFit, "part" | "pin"> & { readonly pin: number };
+
+/**
+ * The fits of the holes of each part as last worked out, with the key of all that they
+ * come from: where it lies, how thick it is, and the parts near it, where they lie. A
+ * part is the same object while its drawing stays as it is, also in the copy of a
+ * document that a worker checks, so an edit elsewhere leaves its fits as they are.
+ */
+const keptFits = new WeakMap<
+  SolidPart,
+  { readonly key: string; readonly fits: readonly KeptFit[] }
+>();
+
+/** A number of each part, given once, by which the key of the fits of a part names a part near it. */
+const partNumbers = new WeakMap<SolidPart, number>();
+
+let numbered = 0;
+
+function partNumber(part: SolidPart): number {
+  let number = partNumbers.get(part);
+  if (number === undefined) {
+    number = numbered;
+    numbered += 1;
+    partNumbers.set(part, number);
+  }
+  return number;
 }
 
 /**

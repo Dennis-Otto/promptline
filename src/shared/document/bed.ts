@@ -476,18 +476,37 @@ export function zoneTest(
     const band = bands[bandOf(y)] as number[];
     let inside = false;
     for (let at = 0; at < band.length; at += 4) {
-      const [x0, y0, x1, y1] = [
-        band[at] as number,
-        band[at + 1] as number,
-        band[at + 2] as number,
-        band[at + 3] as number,
-      ];
+      const x0 = band[at] as number;
+      const y0 = band[at + 1] as number;
+      const x1 = band[at + 2] as number;
+      const y1 = band[at + 3] as number;
       if (y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1) {
         inside = !inside;
       }
     }
     return inside;
   };
+}
+
+/** The zoneTest of each zone, made once for it: a zone is never changed, only replaced. */
+const zoneTests = new WeakMap<
+  readonly (readonly Point[])[],
+  (point: Point) => boolean
+>();
+
+/**
+ * The zoneTest of a zone, kept with it, for the checks that ask the same zone about
+ * many points, as the check of each object on the material that the camera found.
+ */
+export function zoneTestOf(
+  zone: readonly (readonly Point[])[],
+): (point: Point) => boolean {
+  let test = zoneTests.get(zone);
+  if (!test) {
+    test = zoneTest(zone);
+    zoneTests.set(zone, test);
+  }
+  return test;
 }
 
 /** The area of a zone in mm², holes taken away. */

@@ -250,8 +250,8 @@ function xcsFiles(project: Json): Record<string, Uint8Array> {
 }
 
 /**
- * Reads a project of xTool Creative Space, its active canvas, into a document of
- * Promptline; a DocumentError for a file that is none.
+ * Reads a project of xTool Creative Space, each canvas onto a plate of its own, into
+ * a document of Promptline; a DocumentError for a file that is none.
  */
 export function readXcs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
   let project: unknown;

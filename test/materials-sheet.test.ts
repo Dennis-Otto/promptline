@@ -356,6 +356,69 @@ describe("the fields of the details", () => {
     return values;
   }
 
+  it("take a price per sheet with its size, per m² or per piece, or none", () => {
+    const priced = (values: Record<string, string>, material = PLYWOOD) =>
+      sheetMaterial(material, { ...fields(material, "de"), ...values }, "de");
+    assert.deepEqual(
+      priced({
+        "price-per": "sheet",
+        "price-amount": "12,5",
+        "price-width": "600",
+        "price-height": "300",
+      }),
+      {
+        material: {
+          ...PLYWOOD,
+          price: { per: "sheet", amount: 12.5, width: 600, height: 300 },
+        },
+      },
+    );
+    assert.deepEqual(priced({ "price-per": "m2", "price-amount": "40" }), {
+      material: { ...PLYWOOD, price: { per: "m2", amount: 40 } },
+    });
+    const slate: Material = {
+      ...PLYWOOD,
+      price: { per: "piece", amount: 2.5 },
+    };
+    // None takes the price away; a price that came after the fields were drawn stays.
+    assert.deepEqual(priced({ "price-per": "" }, slate), { material: PLYWOOD });
+    assert.deepEqual(priced({}, slate), { material: slate });
+    assert.deepEqual(priced({ "price-per": "m2", "price-amount": "" }), {
+      refused: "materials.refused.price",
+      field: "price-amount",
+    });
+    assert.deepEqual(
+      priced({ "price-per": "sheet", "price-amount": "9", "price-width": "" }),
+      { refused: "materials.refused.price", field: "price-width" },
+    );
+  });
+
+  it("show the price of a material in its fields", () => {
+    const html = materialDetailHtml(
+      listed({
+        ...PLYWOOD,
+        price: { per: "sheet", amount: 12.5, width: 600, height: 300 },
+      }),
+      "de",
+      false,
+    );
+    assert.match(html, /name="price-amount" value="12,5"/);
+    assert.match(html, /<option value="sheet" selected>Je Platte<\/option>/);
+    assert.match(html, /name="price-width" value="600"/);
+    assert.match(html, /name="price-height" value="300"/);
+    const none = materialDetailHtml(listed(PLYWOOD), "en", false);
+    assert.match(none, /<option value="" selected>No price<\/option>/);
+    assert.match(none, /name="price-amount" value=""/);
+    assert.match(none, /name="price-width" value=""/);
+    const m2 = materialDetailHtml(
+      listed({ ...PLYWOOD, price: { per: "m2", amount: 40 } }),
+      "en",
+      false,
+    );
+    assert.match(m2, /<option value="m2" selected>Per m²<\/option>/);
+    assert.match(m2, /name="price-width" value=""/);
+  });
+
   it("give the material back as it was where nothing changed", () => {
     assert.deepEqual(sheetMaterial(WITH_DARK, fields(WITH_DARK), "en"), {
       material: WITH_DARK,
@@ -375,6 +438,36 @@ describe("the fields of the details", () => {
     assert.deepEqual(read.material.name, { en: "Oak", de: "Oak" });
     assert.equal(read.material.thickness, 4.5);
     assert.equal("kerf" in read.material, false);
+    // A kerf typed in is the user's, no longer an estimate; one that stays is as it was.
+    assert.equal(read.material.kerfMeasured, true);
+    const typed = sheetMaterial(
+      WITH_DARK,
+      { ...fields(WITH_DARK), kerf: "0,12" },
+      "en",
+    );
+    assert.ok("material" in typed);
+    assert.deepEqual(
+      [typed.material.kerf, typed.material.kerfMeasured],
+      [0.12, true],
+    );
+    assert.equal(
+      "kerfMeasured" in
+        (
+          sheetMaterial(WITH_DARK, fields(WITH_DARK), "en") as never as {
+            material: object;
+          }
+        ).material,
+      false,
+    );
+    const measured = { ...WITH_DARK, kerfMeasured: true as const };
+    assert.deepEqual(sheetMaterial(measured, fields(measured), "en"), {
+      material: measured,
+    });
+    // A material without a kerf keeps none, as nothing was typed.
+    const { kerf: _none, ...uncut } = WITH_DARK;
+    assert.deepEqual(sheetMaterial(uncut, fields(uncut), "en"), {
+      material: uncut,
+    });
   });
 
   it("take values of a process, the speed and the passes as a layer takes them", () => {

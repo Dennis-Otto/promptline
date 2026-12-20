@@ -224,6 +224,38 @@ describe("how lines of a design meet", () => {
       "open lines, and an object's own parts, don't count",
     );
   });
+
+  it("finds the same in a drawing hundreds of metres wide, whose cells are too many for small keys", () => {
+    // 400 m apart either way, the cells between are more than a map keys as small
+    // integers from the first: the same places, keyed as large numbers.
+    const far = 400_000;
+    const pairs = (x: number, y: number, tag: string): Line[] => [
+      square(`${tag}a`, x, y, 10),
+      square(`${tag}b`, x + 10, y, 10),
+      square(`${tag}c`, x + 5, y + 25, 10),
+      square(`${tag}d`, x + 10, y + 30, 10),
+      box(`${tag}web`, x + 40, y, 30, 0.05),
+    ];
+    const near = [
+      ...pairs(0, 0, "n"),
+      ...pairs(0, 0, "o").map((line) => ({
+        ...line,
+        points: line.points.map(([x, y]): Point => [x + 1000, y + 1000]),
+      })),
+    ];
+    const wide = [...pairs(0, 0, "n"), ...pairs(far, far, "o")];
+    for (const lines of [near, wide]) {
+      assert.deepEqual(doubleLines(lines), [
+        ["na", "nb"],
+        ["oa", "ob"],
+      ]);
+      assert.deepEqual(crossings(lines), [
+        ["nc", "nd"],
+        ["oc", "od"],
+      ]);
+      assert.deepEqual(finerThan(lines, 0.1), ["nweb", "oweb"]);
+    }
+  });
 });
 
 describe("details finer than the kerf", () => {
