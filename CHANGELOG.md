@@ -7,6 +7,35 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.37.0](https://github.com/Dennis-Otto/promptline/compare/v1.36.0...v1.37.0) (2026-12-20)
+
+### Features
+
+- **The check finds engravings that the assembled piece hides or shows the wrong way.** Once the parts are placed in 3D, Promptline looks at every engraving, score and picture on its own model of the piece, without SolidCraft: one that another part covers, with how much and which part; one on the side of a part that faces into the piece while its other side shows; a text on a wall that stands on its head or lies on its side; and a text on a floor or a seat that reads from a side the other parts hide, or across the texts of the other lying faces. Each finding names the mark, its part and what to do, such as how far to turn it. The agent hears of them as soon as it places or assembles the parts, and after its turn, so that you no longer have to find them yourself. Marks to build by, such as glue lines and part numbers, and the digits of Promptline's own locks are left out.
+- **Assembly guides with their 3D pictures in one go.** The chat now makes a guide and the 3D pictures of all its steps in a single step: each step names the parts that it adds, and Promptline draws the pictures itself as it makes the PDF, the parts so far with the new ones in blue and arrows to where they go. A step can still show a photo or a generated picture beside its 3D picture, and asking for a new picture of one step, such as *show step 2 from above*, draws only that one again. Guides come faster and take much less of your quota.
+- **Each part carries the letter of the assembly guide, where it won't show.** Ask the chat to letter the parts, and it scores A, B, C and so on onto each part that it placed in 3D, small, in a single-line font, on a layer of its own at low power: on a face that looks into the finished piece or lies under another part, clear of holes, slots, fingers and other engravings. Copies of one part share a letter, and the assembly guide takes the same letters, so that a kit of a hundred parts goes together by its guide, and says in its list of parts that the letters are scored on them. Where a part has no hidden face, its letter goes small to the corner where it shows least, and the chat tells you, and what engraving it on the back would take. The letters come off again as one step that undo takes back, and the check of the engravings leaves them alone.
+
+### Bug fixes
+
+- **Mirrored pictures land in xTool Studio where Promptline shows them.** A picture flipped for the back of a plate that is turned over, or turned and flipped, opened in xTool Studio upside down and above its place, so that parts of a design seemed to be missing or to stand apart. Promptline now writes such a picture the way xTool Studio keeps a flipped one itself.
+- **Export takes the plate that you see.** With several plates, File > Export and a file that the chat makes for you to download, such as a PNG, gave the first plate whichever plate the window showed. They now take the plate on the screen, alone, as Open in xTool Studio does; a selection or the objects that the chat names are exported as before.
+
+### Performance
+
+- **The agent uses far less of your quota on a large drawing.** It read the whole drawing again
+  and again, a dozen times and more in one answer, and in one project that took all of the
+  hours of its model. Now each answer of `get_document`, `list_parts` and `read_bed` carries
+  the version of the drawing, and the agent reads again only what changed since, by it or by
+  you in the window, as its instructions tell it. With the calls of two real chats, the answers
+  of the tools that read took about two thirds fewer tokens: 1.15 and 1.01 million before, 0.38
+  and 0.33 million now.
+- **Shorter answers of the tools besides.** The list of the parts names a plate once and leaves
+  out what a part doesn't have, the zone on the bed comes straight within half a millimetre
+  instead of in the steps of the pixels of its photo (half the size), the check lists the first
+  30 objects of a finding and counts the rest, and switching a plate answers in a line rather
+  than with the ids of all its objects.
+- **A picture goes onto a part without holding up the app.** Putting a picture on a part from the chat, or making a picture for a part, looked at every part of the whole design first, which held up Promptline for seconds in a large design or one with many traced outlines. It now looks at the part and the outlines round it alone. The picture lies, fits and is cut exactly as before.
+
 ## [1.36.0](https://github.com/Dennis-Otto/promptline/compare/v1.35.0...v1.36.0) (2026-12-19)
 
 ### Features
