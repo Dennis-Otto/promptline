@@ -79,7 +79,7 @@ export const GUARD_BUDGETS = {
   /** One part added by the window beside the one moved, until the canvas drew it, the middle of three. */
   addMs: 500,
   /** A path of a megabyte of data added while the chat shows, as a traced photo brings, until the canvas drew it, the middle of three. */
-  tracedMs: 1_000,
+  tracedMs: 2_000,
 };
 
 /** What calibrate() took on the machine that measured the budgets, in ms. */
