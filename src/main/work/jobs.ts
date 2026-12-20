@@ -44,12 +44,16 @@ import {
   checkReport as findingsOf,
   MIN_GAP,
 } from "../../shared/document/check.ts";
+import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
-import type { ProcessModules } from "../../shared/document/materials.ts";
+import type {
+  Material,
+  ProcessModules,
+} from "../../shared/document/materials.ts";
 import type { Document, DrawObject } from "../../shared/document/model.ts";
 import {
   BOARD_GREY,
@@ -79,6 +83,7 @@ import type {
   PassInk,
   PassMask,
 } from "../../shared/document/print-passes.ts";
+import { quoteJob } from "../../shared/document/quote.ts";
 import { drawingStairs } from "../../shared/document/smooth-path.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import {
@@ -341,6 +346,16 @@ export const JOBS = {
     rates: Rates;
     quantity: number;
   }) => priceOf(document, rates, quantity),
+  /** What a design takes for a quote, plate by plate, as quoteJob. */
+  quoteJob: ({
+    document,
+    library,
+    inks,
+  }: {
+    document: Document;
+    library: readonly Material[];
+    inks: InkPrices;
+  }) => quoteJob(document, library, inks),
   /**
    * What becomes of each name of a series before anything is made, as personalPlan
    * says it, in the fonts that the main process read for it.

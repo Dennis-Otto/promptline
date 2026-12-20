@@ -169,6 +169,7 @@ import {
   selectAll,
   selectSame,
 } from "../../shared/document/copies.ts";
+import type { InkPrices } from "../../shared/document/device-cost.ts";
 // A project made on several devices: its steps and the offset between them.
 import {
   GROUPS,
@@ -324,11 +325,14 @@ import {
   chosenMaterial,
   MATERIAL_PROCESSES,
   MAX_MATERIAL_NAME,
+  MAX_MATERIAL_PRICE,
   MAX_PRESET_NAME,
+  MAX_SHEET_SIDE,
   MAX_THICKNESS,
   type MaterialProcess,
   matchingPreset,
   materialLabel,
+  materialPriceFrom,
   modulesEdit,
   presetEdit,
   presetNamed,
@@ -346,6 +350,7 @@ import {
   type Laser,
   MATERIALS,
   type Material,
+  type MaterialPrice,
   MODULE_KINDS,
   materialOf,
   moduleOf,
@@ -495,6 +500,15 @@ import {
   PUZZLE_LIMITS,
   puzzleEdit,
 } from "../../shared/document/puzzle.ts";
+import {
+  type GuideTime,
+  MAX_ASSEMBLY_MINUTES,
+  newestGuideTime,
+  type Quote,
+  type QuoteRates,
+  type QuoteTotals,
+  quoteOf,
+} from "../../shared/document/quote.ts";
 import {
   emptiedGroups,
   memberIds,
@@ -670,8 +684,14 @@ import {
 import { canvasPictureKey } from "../../shared/phone.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
+import {
+  needText,
+  quoteDate,
+  quoteFileName,
+  quotePage,
+} from "../../shared/quote-page.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
-import { GRID_CHOICES } from "../../shared/settings.ts";
+import { DEFAULT_SETTINGS, GRID_CHOICES } from "../../shared/settings.ts";
 import { traceLook } from "../../shared/trace-look.ts";
 import {
   type NoView,
@@ -1002,6 +1022,18 @@ export interface Workspace {
   readonly offerModel?: ((title: string) => void) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
+  /**
+   * The figures of the business that a quote reckons with, as the settings keep them,
+   * and the prices of the inks of the O1; none given and those of xTool Studio without it.
+   */
+  readonly quoteRates?: (() => QuoteRates & InkPrices) | undefined;
+  /**
+   * Prints the page of a quote as a PDF, which the chat offers to download under its
+   * name; its file. Without it, the client makes none.
+   */
+  readonly offerQuote?:
+    | ((html: string, name: string) => Promise<string>)
+    | undefined;
   /**
    * SolidCraft, which builds the design in 3D in its window, part by part, as the user
    * watches. Without it, the client builds nothing.
@@ -1748,6 +1780,138 @@ function materialEntry(material: Material) {
     // The standard values for the other modules than the CO2, where it has them.
     ...(material.modules ? { modules: material.modules } : {}),
     samples: material.samples?.length ?? 0,
+    // What the user pays for it, which quote_price reckons with; null for none given.
+    price: material.price ?? null,
+  };
+}
+
+/** The price of a material as a call gives it: by the sheet of a size, the m² or the piece; null takes it away. */
+const priceInput = z
+  .union([
+    z.object({
+      per: z.literal("sheet"),
+      amount: z
+        .number()
+        .min(0.01)
+        .max(MAX_MATERIAL_PRICE)
+        .describe("What a sheet costs, in the currency of the quote"),
+      width: z
+        .number()
+        .min(1)
+        .max(MAX_SHEET_SIDE)
+        .describe("The width of the sheet in mm"),
+      height: z
+        .number()
+        .min(1)
+        .max(MAX_SHEET_SIDE)
+        .describe("The height of the sheet in mm"),
+    }),
+    z.object({
+      per: z.enum(["m2", "piece"]),
+      amount: z
+        .number()
+        .min(0.01)
+        .max(MAX_MATERIAL_PRICE)
+        .describe("What a m² or a piece costs, in the currency of the quote"),
+    }),
+    z.null(),
+  ])
+  .describe(
+    "What the user pays for the material, which quote_price reckons with: per sheet with its width and height in mm, per m², or per piece for a blank bought one at a time, such as a slate coaster or a tumbler; null takes the price away",
+  );
+
+/** The time of the newest assembly guide of the chat that names one, in minutes, with the guide and its words. */
+function guideTime(workspace: Workspace): GuideTime | null {
+  const guides = workspace.guides;
+  return guides
+    ? newestGuideTime(
+        guides.list().map((guide) => ({
+          name: guide.name,
+          time: guides.read(guide.file)?.source.time,
+        })),
+      )
+    : null;
+}
+
+/** An amount in cents in the currency, as quote_price gives it; null for one not known. */
+const inCurrency = (cents: number | null) =>
+  cents === null ? null : cents / 100;
+
+/** The totals of a quote in the currency, as quote_price gives them. */
+function totalsEntry(totals: QuoteTotals | null) {
+  return (
+    totals && {
+      count: totals.count,
+      costs: totals.costs / 100,
+      margin: totals.margin / 100,
+      net: totals.net / 100,
+      vat: totals.vat / 100,
+      total: totals.gross / 100,
+      each: totals.each / 100,
+    }
+  );
+}
+
+/**
+ * A quote as quote_price gives it: each amount in the currency, the plates counted
+ * from 1, where the minutes of assembly came from, and what it needs in words.
+ */
+function quoteEntry(
+  quote: Quote,
+  given: number | undefined,
+  guide: GuideTime | null,
+) {
+  return {
+    currency: quote.currency,
+    count: quote.count,
+    material: quote.material && {
+      id: quote.material.id,
+      name: quote.material.name.en,
+      price: quote.material.price,
+    },
+    plates: quote.plates.map((plate) => ({
+      plate: plate.plate + 1,
+      ...(plate.name ? { name: plate.name } : {}),
+      // The rectangle of material with its waste, and how much of the material it takes.
+      width: Math.round(plate.width * 10) / 10,
+      height: Math.round(plate.height * 10) / 10,
+      material: plate.use && {
+        per: plate.use.per,
+        amount: Math.round(plate.use.amount * 1000) / 1000,
+        cost: inCurrency(plate.use.cost),
+      },
+      machines: plate.machines.map((machine) => ({
+        device: machine.device,
+        seconds: Math.round(machine.seconds),
+        cost: inCurrency(machine.cost),
+        ...(machine.ink > 0 ? { ink: machine.ink / 100 } : {}),
+      })),
+    })),
+    seconds: Math.round(quote.seconds),
+    piece: {
+      material: inCurrency(quote.piece.material),
+      machines: inCurrency(quote.piece.machines),
+      ink: quote.piece.ink / 100,
+      assemblyMinutes: quote.piece.assemblyMinutes,
+      assembly: inCurrency(quote.piece.assembly),
+      total: inCurrency(quote.piece.total),
+    },
+    // Where the minutes of assembly came from: the call, a guide of the chat, or nowhere.
+    assemblyFrom:
+      given !== undefined
+        ? "given"
+        : guide
+          ? { guide: guide.guide, time: guide.time }
+          : "none",
+    setup: {
+      minutes: quote.setup.minutes,
+      cost: inCurrency(quote.setup.cost),
+    },
+    margin: quote.margin,
+    vat: quote.vat,
+    one: totalsEntry(quote.one),
+    all: totalsEntry(quote.all),
+    needs: quote.needs.map((need) => needText(need, quote, "en")),
   };
 }
 
@@ -5700,9 +5864,10 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe("The id of a material whose values it starts from"),
+      price: priceInput.optional(),
     },
     readOnly: false,
-    run: (workspace, { name, thickness, kerf, laser, from }) => {
+    run: (workspace, { name, thickness, kerf, laser, from, price }) => {
       const library = changingLibrary(workspace);
       const base = from ? materialById(workspace, from) : null;
       const values = patchedLaser(base?.laser ?? {}, laser);
@@ -5717,6 +5882,12 @@ export const TOOLS: readonly Tool[] = [
         laser: values,
         ...(given ? { kerf: given } : {}),
       });
+      if (price) {
+        library.save({
+          ...made,
+          price: materialPriceFrom(price) as MaterialPrice,
+        });
+      }
       return { id: made.id, name: made.name.en };
     },
   }),
@@ -5724,7 +5895,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_material",
     title: "Change a material",
     description:
-      "Changes a material of the library: its name, its thickness, its kerf, or the standard values of its processes, null taking a process away. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
     input: {
       id: z.string(),
       name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
@@ -5734,20 +5905,28 @@ export const TOOLS: readonly Tool[] = [
         .max(2)
         .optional(),
       laser: processValues.optional(),
+      price: priceInput.optional(),
     },
     readOnly: false,
-    run: (workspace, { id, name, thickness, kerf, laser }) => {
+    run: (workspace, { id, name, thickness, kerf, laser, price }) => {
       const library = changingLibrary(workspace);
-      const { kerf: before, ...material } = materialById(workspace, id);
+      const {
+        kerf: before,
+        price: had,
+        ...material
+      } = materialById(workspace, id);
       const next = kerf === undefined ? before : kerf || undefined;
+      const priced = price === undefined ? had : materialPriceFrom(price);
       library.save({
         ...material,
         ...(name === undefined ? {} : { name: { en: name, de: name } }),
         ...(thickness === undefined ? {} : { thickness }),
         ...(next === undefined ? {} : { kerf: next }),
         laser: patchedLaser(material.laser, laser),
+        ...(priced ? { price: priced } : {}),
       });
-      return { id };
+      // The price in the answer only where the call changed it.
+      return price === undefined ? { id } : { id, price: priced ?? null };
     },
   }),
   tool({
@@ -6975,6 +7154,80 @@ export const TOOLS: readonly Tool[] = [
         each: cents(price.each),
         total: cents(price.total),
       };
+    },
+  }),
+  tool({
+    name: "quote_price",
+    title: "Quote the price of the job",
+    description:
+      "A quote of the design, for what to charge the user's customer, by the figures of the business in the settings of Promptline (under Quote: the machine rate and the labour rate per hour, the extra minutes once per order for setting up, sanding and packing, the margin and the VAT in percent, the currency) and the price of the drawing's material in the library (per sheet of a size, per m² or per piece, which update_material sets). Per plate: the material that its parts take, the rectangle around them with 5 mm all round, by the sheet its share of a sheet (never more than one where they fit on one), by the m² that area, by the piece one for each blank traced or scanned on it, else one; and each machine that makes something on it, its time at the machine rate, and the ink of the O1. Per piece: the assembly at the labour rate, its minutes as given, else from the time of the newest assembly guide of the chat, else none. Then the totals of one piece and of the count, the extra minutes once: costs, margin, net, VAT and the total with it, and per piece; every amount in the currency, each line rounded to a cent. A figure that the settings or the library lack is never made up: needs says what the quote still needs, and its totals are null until then; ask the user for those figures, and set the price of a material with update_material, not the settings, which only the user sets. With pdf, the chat also gets the quote as a sober PDF to download, in the language given: tell the user that it is there. Returns the quote.",
+    input: {
+      count: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_QUANTITY)
+        .optional()
+        .describe("How many pieces the order has, 1 unless given"),
+      assemblyMinutes: z
+        .number()
+        .min(0)
+        .max(MAX_ASSEMBLY_MINUTES)
+        .optional()
+        .describe(
+          "The minutes of assembly and finishing of a piece, 0 for none; else the time of the newest assembly guide of the chat",
+        ),
+      pdf: z
+        .boolean()
+        .optional()
+        .describe("Whether the chat also gets the quote as a PDF"),
+      language: z
+        .enum(["en", "de"])
+        .optional()
+        .describe("The language of the PDF, English unless given"),
+      design: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("The name of the design on the PDF, such as Clock kit"),
+    },
+    readOnly: true,
+    run: async (
+      workspace,
+      { count, assemblyMinutes, pdf, language, design },
+    ) => {
+      const rates = workspace.quoteRates?.() ?? DEFAULT_SETTINGS;
+      // Off the main process: the time of the job of a large design takes long.
+      const job = await (workspace.work ?? inlineWork).run("quoteJob", {
+        document: leanDocument(workspace.history.document),
+        library: [...libraryOf(workspace)],
+        inks: inkPrices(rates),
+      });
+      const guide = assemblyMinutes === undefined ? guideTime(workspace) : null;
+      const quote = quoteOf(job, rates, {
+        count: count ?? 1,
+        assemblyMinutes: assemblyMinutes ?? guide?.minutes ?? null,
+      });
+      if (!pdf) {
+        return quoteEntry(quote, assemblyMinutes, guide);
+      }
+      if (!workspace.offerQuote) {
+        throw new DocumentError(
+          "This client offers no PDF: only the chat of Promptline does. Give the quote in the chat instead.",
+        );
+      }
+      const locale = language ?? "en";
+      const name = design ?? textOf(locale)("window.untitled");
+      const file = await workspace.offerQuote(
+        quotePage(
+          quote,
+          { design: name, date: quoteDate(new Date(), locale) },
+          locale,
+        ),
+        quoteFileName(name, locale),
+      );
+      return { ...quoteEntry(quote, assemblyMinutes, guide), pdf: file };
     },
   }),
   tool({
@@ -16497,7 +16750,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

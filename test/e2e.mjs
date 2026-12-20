@@ -470,7 +470,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -6117,6 +6117,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
+  await quoteSteps(page, app, orderFolder);
   await platesSteps(page, app);
   await xtoolAgainSteps(page, app);
   await c1ToolsSteps(page, app);
@@ -13471,6 +13472,97 @@ async function multiDeviceSteps(page, app) {
     );
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * The quote of the design: without the figures of the settings it says what it needs;
+ * with them, it reckons the order of the count typed, with the minutes of assembly
+ * typed, and saves a PDF where the user chooses, which the dialog answers here.
+ */
+async function quoteSteps(page, app, folder) {
+  const before = await page.evaluate(() => window.app.settings());
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", "quote"),
+  );
+  await page.waitForSelector("#quote-sheet[open]");
+  await page.waitForSelector("#quote-body .quote-needs li");
+  const needs = await page.textContent("#quote-body .quote-needs");
+  expect(
+    needs.includes("the machine rate in the settings, under Quote"),
+    `The quote without its figures says "${needs}".`,
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({
+      machineRate: 30,
+      labourRate: 20,
+      jobMinutes: 10,
+      quoteMargin: 25,
+      vatRate: 19,
+    }),
+  );
+  await page.fill('#quote-form input[name="count"]', "3");
+  await page.fill('#quote-form input[name="assembly"]', "12");
+  // The material and its price are all that it may still need then.
+  await page
+    .waitForFunction(
+      () => {
+        const body = document.querySelector("#quote-body");
+        return (
+          body?.querySelector("thead")?.textContent?.includes("3 pieces") &&
+          body.textContent?.includes("12 min") &&
+          ![...body.querySelectorAll(".quote-needs li")].some((need) =>
+            need.textContent?.includes("in the settings"),
+          )
+        );
+      },
+      null,
+      { timeout: 20_000 },
+    )
+    .catch(async (error) => {
+      throw new Error(
+        `${error.message}
+The quote shows: ${await page.textContent("#quote-body")}`,
+      );
+    });
+  const target = await app.evaluate(({ dialog }, chosen) => {
+    const file = process
+      .getBuiltinModule("node:path")
+      .join(chosen, "Quote.pdf");
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    return file;
+  }, folder);
+  await page.click('#quote-form [type="submit"]');
+  await page.waitForSelector("#quote-form .quote-saved:not([hidden])", {
+    timeout: 60_000,
+  });
+  const head = await app.evaluate(
+    (_electron, file) =>
+      process
+        .getBuiltinModule("node:fs")
+        .readFileSync(file)
+        .subarray(0, 5)
+        .toString(),
+    target,
+  );
+  expect(head === "%PDF-", `The quote saved a file that starts "${head}".`);
+  expect(
+    (await page.textContent("#quote-form .quote-saved")) ===
+      "Saved as Quote.pdf.",
+    "The sheet of the quote doesn't say where the PDF went.",
+  );
+  await page.click('#quote-form [value="cancel"]');
+  await page.waitForSelector("#quote-sheet", { state: "hidden" });
+  await page.evaluate(
+    (settings) =>
+      window.app.setSettings({
+        machineRate: settings.machineRate,
+        labourRate: settings.labourRate,
+        jobMinutes: settings.jobMinutes,
+        quoteMargin: settings.quoteMargin,
+        vatRate: settings.vatRate,
+      }),
+    before,
+  );
 }
 
 async function platesSteps(page, app) {

@@ -252,6 +252,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
   "command:model3d": ["offer_3d_view"],
   "command:prepare-order": ORDER,
+  // The quote of the design, and its PDF.
+  "command:quote": ["quote_price"],
   "command:undo": ["undo"],
   "command:redo": ["redo"],
   "command:cut": ["duplicate_objects", "remove_objects"],
@@ -507,6 +509,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:layered-sheet": ["make_layered_picture"],
   "sheet:inlay-sheet": ["make_inlay"],
   "sheet:order-sheet": ORDER,
+  "sheet:quote-sheet": ["quote_price"],
   "sheet:series-sheet": ["make_series"],
   "sheet:box-sheet": ["add_finger_box", "update_box"],
   // The editor of a guide, and the swap of a picture of one of its steps.
