@@ -7,6 +7,19 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.39.0](https://github.com/Dennis-Otto/promptline/compare/v1.38.0...v1.39.0) (2026-12-20)
+
+
+### Features
+
+* **chat:** go on with a task after a limit of the plan, or with the other agent ([#597](https://github.com/Dennis-Otto/promptline/issues/597)) ([ea59e00](https://github.com/Dennis-Otto/promptline/commit/ea59e009484417cb8161a305d12eff238730185f))
+
+
+### Performance
+
+* **canvas:** read new path data once and fast, and price the job when the inspector shows ([#612](https://github.com/Dennis-Otto/promptline/issues/612)) ([390ec2b](https://github.com/Dennis-Otto/promptline/commit/390ec2bd492b40afa6443a859bfdb8f081facb85))
+* **model3d:** make the shapes of the 3D view in a worker, each once ([#599](https://github.com/Dennis-Otto/promptline/issues/599)) ([b67f151](https://github.com/Dennis-Otto/promptline/commit/b67f1516629b5d5de2543ae8c9022edda8b1b238))
+
 ## [1.38.0](https://github.com/Dennis-Otto/promptline/compare/v1.37.1...v1.38.0) (2026-12-20)
 
 ### Features
