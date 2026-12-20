@@ -282,6 +282,19 @@ export function staircaseOf(
   };
 }
 
+/**
+ * How many steps of stairs drawings traced from a picture have, all their parts on the
+ * artboard together, as staircaseOf counts them; a job of the thread of the work, as
+ * the 1.7 MB of path data of a photo traced in colours held up the main process for
+ * half a second.
+ */
+export function drawingStairs(
+  drawings: readonly (DrawObject & { kind: "path" })[],
+  longest: number,
+): number {
+  return staircaseOf(drawings.flatMap(worldParts), longest).steps;
+}
+
 /** The steps of stairs in path data, as staircaseOf counts them; none in data that isn't a path. */
 export function staircaseSteps(d: string, longest: number): number {
   return staircaseOf(parsePath(d) ?? [], longest).steps;

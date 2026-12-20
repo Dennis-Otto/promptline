@@ -278,7 +278,7 @@ import {
 import { JIG_CLEARANCE, JIG_WEB } from "../../shared/document/jig.ts";
 import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
-import { joinEdit, worldParts } from "../../shared/document/join.ts";
+import { joinEdit } from "../../shared/document/join.ts";
 import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
 import {
   kerfTestEdit,
@@ -548,7 +548,6 @@ import {
 import {
   SMOOTH_LIMITS,
   smoothEdit,
-  staircaseOf,
 } from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
@@ -2062,22 +2061,26 @@ const STAIRS_WARNING = 3;
  * pixels, as short bends back and forth of up to one and a half of its pixels, with
  * what helps; none where they are smooth.
  */
-function stairsWarning(
+async function stairsWarning(
   workspace: Workspace,
   picture: DrawObject & { kind: "image" },
   ids: readonly string[],
-): string | undefined {
+): Promise<string | undefined> {
   const own = pictureSize(dataBytes(picture.original ?? picture.src));
   // A pixel of the picture in mm; a picture that can't be read, as fine as a drawing.
   const pixel = own
     ? Math.max(picture.width / own.width, picture.height / own.height)
     : 0.1;
   const document = workspace.history.document;
-  const parts = ids.flatMap((id) => {
+  const drawings = ids.flatMap((id) => {
     const drawing = document.objects[id];
-    return drawing?.kind === "path" ? worldParts(drawing) : [];
+    return drawing?.kind === "path" ? [drawing] : [];
   });
-  const { steps } = staircaseOf(parts, 1.5 * pixel);
+  // In the thread of the work: for a photo traced in colours, half a second.
+  const steps = await (workspace.work ?? inlineWork).run("stairs", {
+    drawings,
+    longest: 1.5 * pixel,
+  });
   return steps >= STAIRS_WARNING
     ? `The drawing still has ${steps} steps of the pixels of ${picture.name}, a pixel being ${Math.round(pixel * 100) / 100} mm: smooth_path on it smooths them, or a picture with more pixels traces finer.`
     : undefined;
@@ -13088,7 +13091,7 @@ export const TOOLS: readonly Tool[] = [
           ? `Nothing in ${picture.name} shows but white paper to trace.`
           : `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
-      const warning = stairsWarning(workspace, picture, added);
+      const warning = await stairsWarning(workspace, picture, added);
       return {
         ...(colors ? { id: added[0], ids: added } : { id: added[0] }),
         ...(warning ? { warning } : {}),
@@ -14133,7 +14136,7 @@ export const TOOLS: readonly Tool[] = [
         sized === undefined
           ? null
           : boxOfIds(workspace.history.document, [drawing]);
-      const warning = stairsWarning(workspace, picture, added);
+      const warning = await stairsWarning(workspace, picture, added);
       return {
         id: drawing,
         ...(warning ? { warning } : {}),
