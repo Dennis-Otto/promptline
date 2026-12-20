@@ -17401,8 +17401,41 @@ async function image3dSteps(page, app) {
         ),
       `render_crystal answered ${JSON.stringify(rendered).slice(0, 300)}.`,
     );
+    // The model of TripoSR joined with a base of shapes into one body, in its place.
+    const joining = Date.now();
+    const joined = await call("add_3d_model", {
+      solid: {
+        shape: "union",
+        smooth: 1,
+        of: [
+          { shape: "model", model: answer.id },
+          {
+            shape: "cylinder",
+            r: 10,
+            h: 3,
+            round: 0.5,
+            at: [0, -answer.size.height / 2, 0],
+          },
+        ],
+      },
+    });
+    const byJoin = Date.now() - joining;
+    const after = await page.evaluate(() => window.app.document());
+    expect(
+      joined.joined?.[0] === answer.name &&
+        joined.removed?.[0] === answer.id &&
+        after.objects[answer.id] === undefined &&
+        after.objects[joined.id]?.model?.meshes?.length === 1 &&
+        joined.size.height > answer.size.height,
+      `add_3d_model joined ${JSON.stringify(joined).slice(0, 300)}.`,
+    );
+    const both = await call("render_crystal", { views: ["angle"] });
+    expect(
+      both.objects?.some((each) => each.id === joined.id && each.points > 0),
+      `render_crystal of the joined model answered ${JSON.stringify(both).slice(0, 300)}.`,
+    );
     console.log(
-      `A photo became a model of 3D by the button in ${byButton} ms, TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles.`,
+      `A photo became a model of 3D by the button in ${byButton} ms, TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms.`,
     );
   } finally {
     await page.evaluate(async (artboard) => {

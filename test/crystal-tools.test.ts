@@ -956,6 +956,165 @@ describe("the tool add_3d_model", () => {
   });
 });
 
+describe("the tool add_3d_model joining models", () => {
+  /** A workspace with the model of a file, a cuboid of 6 × 8 × 4 mm, its middle where asked. */
+  async function withDog(
+    place: Record<string, unknown> = {
+      x: 10,
+      y: 12,
+      z: 14,
+      fill: "volume",
+      density: 0.5,
+    },
+    chat: Partial<Workspace> = {},
+  ) {
+    const made = workspaceOf(documentOf(), chat);
+    made.files.set("/chat/Dog.stl", writeModel(cuboid(6, 8, 4), "stl"));
+    await call(made.space, "add_3d_model", {
+      file: "/chat/Dog.stl",
+      height: 8,
+      ...place,
+    });
+    return made;
+  }
+
+  /** The model on a bar of 10 × 2 × 4 mm under it. */
+  const ON_A_BAR = {
+    shape: "union",
+    of: [
+      { shape: "model", model: "Dog" },
+      { shape: "box", size: [10, 2, 4], at: [0, -5, 0] },
+    ],
+  };
+
+  it("joins a model of the drawing with shapes into one body where the model lay, and takes its place", async () => {
+    const { space } = await withDog();
+    const dog = objectOf(space, "image-1") as Picture;
+    assert.deepEqual(dog.transform, [1, 0, 0, 1, 7, 8]);
+    const answer = await call(space, "add_3d_model", { solid: ON_A_BAR });
+    assert.deepEqual(answer, {
+      id: "image-2",
+      name: "Dog",
+      size: { width: 10, height: 10, depth: 4 },
+      joined: ["Dog"],
+      removed: ["image-1"],
+      block: BLOCK_ENTRY,
+    });
+    const document = space.history.document;
+    assert.equal(document.objects["image-1"], undefined);
+    const joined = document.objects["image-2"] as Picture;
+    // The model where it was, its top at 8 mm, the bar under it; as deep, as filled.
+    assert.deepEqual(joined.transform, [1, 0, 0, 1, 5, 8]);
+    assert.deepEqual(joined.crystal, {
+      form: "solid",
+      z: 14,
+      fill: "volume",
+      density: 0.5,
+    });
+    assert.deepEqual(joined.model, {
+      solid: {
+        shape: "union",
+        of: [
+          { shape: "model", size: [6, 8, 4], mesh: 0 },
+          { shape: "box", size: [10, 2, 4], at: [0, -5, 0] },
+        ],
+      },
+      meshes: [dog.model?.src],
+    });
+    assert.equal(space.history.steps.at(-1)?.label, "Put Dog into the crystal");
+    // Its points lie in the model and in the bar alike.
+    const rendered = saidOf(
+      (await call<ToolImage>(space, "render_crystal", {
+        views: ["front"],
+      })) as ToolImage,
+    );
+    assert.ok(rendered.points > 0);
+    assert.deepEqual(rendered.box?.y.map(Math.round), [8, 18]);
+  });
+
+  it("keeps the models where keep says, and lies as large and where the call says", async () => {
+    const { space } = await withDog({});
+    const answer = await call(space, "add_3d_model", {
+      solid: ON_A_BAR,
+      keep: true,
+      width: 20,
+      x: 9,
+      name: "Dog on a bar",
+    });
+    assert.deepEqual(answer.joined, ["Dog"]);
+    assert.equal(answer.removed, undefined);
+    assert.ok(objectOf(space, "image-1"));
+    const joined = objectOf(space, "image-2") as Picture;
+    assert.equal(joined.name, "Dog on a bar");
+    // Twice as large: the model's middle a mm higher twice over, in the crystal's middle depth.
+    assert.deepEqual(joined.transform, [1, 0, 0, 1, -1, 7]);
+    assert.deepEqual(joined.crystal, { form: "solid", z: 15 });
+    for (const [given, size] of [
+      [{ height: 5 }, { width: 5, height: 5, depth: 2 }],
+      [{ depth: 8 }, { width: 20, height: 20, depth: 8 }],
+    ] as const) {
+      const sized = await call(space, "add_3d_model", {
+        solid: ON_A_BAR,
+        keep: true,
+        y: 10,
+        z: 9,
+        name: "Sized",
+        ...given,
+      });
+      assert.deepEqual(sized.size, size);
+      const placed = objectOf(space, sized.id as string) as Picture;
+      assert.equal(placed.transform[5], 10 - size.height / 2);
+      assert.equal(placed.crystal?.z, 9);
+    }
+    // Seen from the top, the bar lies behind the model, which stays where it was.
+    const top = await call(space, "add_3d_model", {
+      solid: ON_A_BAR,
+      keep: true,
+      side: "top",
+      name: "From the top",
+    });
+    assert.deepEqual(top.size, { width: 10, height: 4, depth: 10 });
+    const seen = objectOf(space, top.id as string) as Picture;
+    assert.deepEqual(seen.transform, [1, 0, 0, 1, 10, 13]);
+    assert.equal(seen.crystal?.z, 16);
+  });
+
+  it("lies in the middle where the models went while it was made, and refuses a solid that is wrong once joined", async () => {
+    const { space } = await withDog(
+      {},
+      {
+        work: {
+          run: (job, input, progress) => {
+            if (job === "modelPicture") {
+              space.history.commit({
+                label: "Delete",
+                author: { kind: "user" },
+                operations: [{ type: "remove-object", id: "image-1" }],
+              });
+            }
+            return inlineWork.run(job, input, progress);
+          },
+        },
+      },
+    );
+    const answer = await call(space, "add_3d_model", { solid: ON_A_BAR });
+    assert.deepEqual(answer.joined, ["Dog"]);
+    assert.equal(answer.removed, undefined);
+    assert.deepEqual(
+      (objectOf(space, answer.id as string) as Picture).transform,
+      // As a solid of shapes alone: in the middle, as large as most of the room allows.
+      [1, 0, 0, 1, 4.6, 4.6],
+    );
+    const { space: other } = await withDog({});
+    await assert.rejects(
+      call(other, "add_3d_model", {
+        solid: { shape: "model", model: "Dog", size: [0, 1, 1] },
+      }),
+      /^DocumentError: The solid is wrong: a model has a size of three positive mm\.$/,
+    );
+  });
+});
+
 describe("the tool turn_3d_model", () => {
   it("turns a model round its middle to a turn, keeping its mm for each mm of the model", async () => {
     const { space } = workspaceOf(documentOf());

@@ -1,6 +1,7 @@
 /**
  * A model of 3D in the crystal: a mesh that the user brought, as STL, OBJ, PLY, 3MF,
- * AMF or GLB, a cloud of points of a PLY, or a solid that the chat described. On the
+ * AMF or GLB, a cloud of points of a PLY, or a solid that the chat described, which
+ * may join meshes with its shapes. On the
  * artboard it is a picture of its front, whose frame says where it lies and how large
  * it is; its depth follows the frame, as large as the model is deep for its width,
  * unless its look says another depth. In the crystal, a ray along the depth through
@@ -12,8 +13,16 @@ import type { CrystalLook, ModelOf, Picture } from "../document/model.ts";
 import type { Pixels } from "../png.ts";
 import type { Block, Columns } from "./columns.ts";
 import { type Mesh, meshBox, readModel } from "./mesh.ts";
+import { meshField } from "./mesh-field.ts";
 import type { Grid } from "./raster.ts";
-import { type Box3, boxOf, type Field, fieldOf, rotation } from "./solid.ts";
+import {
+  type Box3,
+  boxOf,
+  type Field,
+  fieldOf,
+  type ModelField,
+  rotation,
+} from "./solid.ts";
 
 /** The start of the data URL of a mesh, a GLB. */
 export const MESH_URL = "data:model/gltf-binary;base64,";
@@ -67,6 +76,23 @@ function meshOfUrl(url: string): Mesh {
   return mesh;
 }
 
+/** The fields of the meshes that solids join, by their data URL, made last. */
+const fields = new Map<string, ModelField>();
+
+/** The field of a mesh of a data URL, made once while it is among the last few. */
+function meshFieldOfUrl(url: string): ModelField {
+  const kept = fields.get(url);
+  if (kept) {
+    return kept;
+  }
+  const made = meshField(meshOfUrl(url));
+  fields.set(url, made);
+  if (fields.size > 4) {
+    fields.delete(fields.keys().next().value as string);
+  }
+  return made;
+}
+
 /** A model as it lies, turned round its middle as it says. */
 export function model3dOf(model: ModelOf): Model3d {
   const turn = model.turn ?? [0, 0, 0];
@@ -74,7 +100,11 @@ export function model3dOf(model: ModelOf): Model3d {
     const node = turn.some((degrees) => degrees !== 0)
       ? { shape: "union" as const, of: [model.solid], turn }
       : model.solid;
-    return { field: fieldOf(node), box: boxOf(node) };
+    const meshes = model.meshes ?? [];
+    return {
+      field: fieldOf(node, (mesh) => meshFieldOfUrl(meshes[mesh] as string)),
+      box: boxOf(node),
+    };
   }
   const mesh = meshOfUrl(model.src as string);
   const { min, max } = meshBox(mesh);

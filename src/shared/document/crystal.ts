@@ -8,7 +8,7 @@
  * open, and lie `pitch` apart side by side and `layer` apart in depth.
  */
 import { CLOUD_URL, MESH_URL } from "../crystal/model3d.ts";
-import { solidProblem } from "../crystal/solid.ts";
+import { MOST_MESHES, solidProblem } from "../crystal/solid.ts";
 import type { Artboard, Crystal, CrystalLook } from "./model.ts";
 
 /**
@@ -213,8 +213,21 @@ export function modelProblem(raw: unknown): string | null {
   if (mesh === (model.solid !== undefined)) {
     return "it is either a mesh or a cloud of points in a data URL, or a solid";
   }
+  const meshes = model.meshes;
+  if (
+    meshes !== undefined &&
+    !(
+      model.solid !== undefined &&
+      Array.isArray(meshes) &&
+      meshes.length > 0 &&
+      meshes.length <= MOST_MESHES &&
+      meshes.every((url) => typeof url === "string" && url.startsWith(MESH_URL))
+    )
+  ) {
+    return `the meshes that its solid joins are 1 to ${MOST_MESHES} meshes in data URLs`;
+  }
   if (model.solid !== undefined) {
-    const problem = solidProblem(model.solid);
+    const problem = solidProblem(model.solid, meshes?.length ?? 0);
     if (problem) {
       return problem;
     }

@@ -2,9 +2,10 @@
  * Solids that the chat builds from a description, as a tree of shapes: spheres,
  * boxes, cylinders, cones, rings, capsules, hearts, outlines extruded and profiles
  * turned round an axis, each where it stands and turned as it lies, joined, cut from
- * each other or overlapped, sharp or smooth, mirrored, hollow. Each is a field of the
- * distance to its surface, negative inside, which is always closed: so a solid is a
- * real body of 3D, whose every side the crystal shows. In mm, x to the right, y up
+ * each other or overlapped, sharp or smooth, mirrored, hollow, and models of 3D that
+ * the user brought or that a picture became, joined with the rest. Each is a field of
+ * the distance to its surface, negative inside, which is always closed: so a solid is
+ * a real body of 3D, whose every side the crystal shows. In mm, x to the right, y up
  * and z towards the eye. Plain functions, for the thread of the work and the tests.
  */
 
@@ -55,6 +56,16 @@ export type SolidNode = (
       readonly of: readonly SolidNode[];
       readonly smooth?: number;
     }
+  | {
+      /**
+       * A model of 3D, as large as `size` about its middle: a mesh of the model that
+       * joins it, by its number among that model's meshes, or a solid of shapes.
+       */
+      readonly shape: "model";
+      readonly size: Triple;
+      readonly mesh?: number;
+      readonly solid?: SolidNode;
+    }
 ) & {
   /** Where its middle stands. */
   readonly at?: Triple;
@@ -75,6 +86,23 @@ export interface Box3 {
   readonly max: Triple;
 }
 
+/** The field of a mesh that a solid joins, about the middle of its box, and that box. */
+export interface ModelField {
+  readonly field: Field;
+  readonly box: Box3;
+}
+
+/** The fields of the meshes that a solid joins, by their number. */
+export type ModelFields = (mesh: number) => ModelField;
+
+/** The most meshes that one solid joins, so that a drawing stays of a size to keep. */
+export const MOST_MESHES = 8;
+
+/** The fields of a solid that joins no meshes. */
+const noMeshes: ModelFields = (mesh) => {
+  throw new Error(`The solid joins mesh ${mesh}, which it was given none of.`);
+};
+
 /** The most shapes in one solid, so that a field stays quick to reckon. */
 export const MOST_SHAPES = 200;
 
@@ -93,13 +121,16 @@ export const SOLID_SHAPES = [
   "union",
   "subtract",
   "intersect",
+  "model",
 ] as const;
 
 /** How many shapes a solid has, all of its groups counted. */
 export function shapeCount(node: SolidNode): number {
   return "of" in node
     ? 1 + node.of.reduce((sum, each) => sum + shapeCount(each), 0)
-    : 1;
+    : node.shape === "model" && node.solid
+      ? 1 + shapeCount(node.solid)
+      : 1;
 }
 
 const length2 = (x: number, y: number) => Math.hypot(x, y);
@@ -233,7 +264,7 @@ export function rotation(turn: Triple): {
 }
 
 /** The field of a shape in its own place, before it is moved, turned, mirrored or hollowed. */
-function ownField(node: SolidNode): Field {
+function ownField(node: SolidNode, meshes: ModelFields): Field {
   switch (node.shape) {
     case "sphere":
       return (x, y, z) => Math.hypot(x, y, z) - node.r;
@@ -323,10 +354,12 @@ function ownField(node: SolidNode): Field {
       );
     case "revolve":
       return revolved(node.points);
+    case "model":
+      return modelField(node, meshes);
     case "union":
     case "subtract":
     case "intersect": {
-      const parts = node.of.map(fieldOf);
+      const parts = node.of.map((part) => fieldOf(part, meshes));
       const k = node.smooth ?? 0;
       if (node.shape === "union") {
         return (x, y, z) =>
@@ -349,14 +382,68 @@ function ownField(node: SolidNode): Field {
   }
 }
 
+/**
+ * The field of a model as large as its size: its mesh's, or its solid's, moved to its
+ * middle and stretched to the size. Where it is stretched more along one axis than
+ * another, the distance is that of the least stretch, so that it is never more than
+ * the real one. Its mesh's field, which takes a while, comes where it is first asked.
+ */
+function modelField(
+  node: Extract<SolidNode, { shape: "model" }>,
+  meshes: ModelFields,
+): Field {
+  let made: {
+    field: Field;
+    middle: Triple;
+    scale: Triple;
+    least: number;
+  } | null = null;
+  const make = () => {
+    const source = node.solid
+      ? { field: fieldOf(node.solid, meshes), box: boxOf(node.solid) }
+      : meshes(node.mesh as number);
+    const { min, max } = source.box;
+    const scale = node.size.map(
+      (side, axis) =>
+        side / Math.max((max[axis] as number) - (min[axis] as number), 1e-6),
+    ) as unknown as Triple;
+    made = {
+      field: source.field,
+      middle: min.map(
+        (value, axis) => (value + (max[axis] as number)) / 2,
+      ) as unknown as Triple,
+      scale,
+      least: Math.min(...scale),
+    };
+    return made;
+  };
+  return (x, y, z) => {
+    const { field, middle, scale, least } = made ?? make();
+    return (
+      least *
+      field(
+        middle[0] + x / scale[0],
+        middle[1] + y / scale[1],
+        middle[2] + z / scale[2],
+      )
+    );
+  };
+}
+
 /** A profile in the plane of radius and height turned round the axis y. */
 function revolved(points: readonly (readonly [number, number])[]): Field {
   return (x, y, z) => polygonDistance(points, Math.hypot(x, z), y, true);
 }
 
-/** The field of a shape where it stands, turned, mirrored and hollowed as it says. */
-export function fieldOf(node: SolidNode): Field {
-  let field = ownField(node);
+/**
+ * The field of a shape where it stands, turned, mirrored and hollowed as it says, with
+ * the fields of the meshes that it joins.
+ */
+export function fieldOf(
+  node: SolidNode,
+  meshes: ModelFields = noMeshes,
+): Field {
+  let field = ownField(node, meshes);
   if (node.hollow !== undefined && node.hollow > 0) {
     const inner = field;
     const half = node.hollow / 2;
@@ -424,6 +511,8 @@ function ownBox(node: SolidNode): Box3 {
       };
     case "heart":
       return centred(node.size * 0.6, node.size * 0.6, node.depth / 2);
+    case "model":
+      return centred(node.size[0] / 2, node.size[1] / 2, node.size[2] / 2);
     case "extrude": {
       const xs = node.points.map(([x]) => Math.abs(x));
       const ys = node.points.map(([, y]) => Math.abs(y));
@@ -528,8 +617,12 @@ const outline = (value: unknown) =>
       point.every((each) => finite(each)),
   );
 
-/** Why a shape of a solid is wrong, or null where it is right. */
-export function solidProblem(raw: unknown, depth = 0): string | null {
+/** Why a shape of a solid is wrong, or null where it is right; `meshes` is how many meshes it may join. */
+export function solidProblem(
+  raw: unknown,
+  meshes = 0,
+  depth = 0,
+): string | null {
   const node = (raw ?? {}) as Record<string, unknown>;
   if (depth > 24) {
     return "its groups lie more than 24 deep";
@@ -583,6 +676,33 @@ export function solidProblem(raw: unknown, depth = 0): string | null {
       if (!outline(node.points))
         return wrong("points of its profile, radius and height");
       break;
+    case "model": {
+      if (!triple(node.size, positive))
+        return wrong("a size of three positive mm");
+      if ((node.mesh === undefined) === (node.solid === undefined)) {
+        return wrong("either the number of a mesh or a solid");
+      }
+      if (
+        node.mesh !== undefined &&
+        !(
+          Number.isInteger(node.mesh) &&
+          (node.mesh as number) >= 0 &&
+          (node.mesh as number) < meshes
+        )
+      ) {
+        return wrong(
+          `the number of one of the ${meshes} meshes that it may join`,
+        );
+      }
+      const problem =
+        node.solid === undefined
+          ? null
+          : solidProblem(node.solid, meshes, depth + 1);
+      if (problem) {
+        return problem;
+      }
+      break;
+    }
     default: {
       if (
         !Array.isArray(node.of) ||
@@ -592,7 +712,7 @@ export function solidProblem(raw: unknown, depth = 0): string | null {
         return wrong(`1 to ${MOST_SHAPES} shapes of`);
       }
       for (const each of node.of) {
-        const problem = solidProblem(each, depth + 1);
+        const problem = solidProblem(each, meshes, depth + 1);
         if (problem) {
           return problem;
         }

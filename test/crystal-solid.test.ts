@@ -404,6 +404,79 @@ describe("a shape moved, turned, mirrored and hollow", () => {
   });
 });
 
+describe("a model joined with the shapes", () => {
+  it("is the solid of a model as large as its size, about the solid's middle", () => {
+    const brick: SolidNode = { shape: "box", size: [4, 2, 2], at: [5, 5, 5] };
+    const large = fieldOf({ shape: "model", size: [20, 10, 10], solid: brick });
+    // Five times as large about the brick's middle, so five times as far.
+    near(large(0, 0, 0), -5);
+    near(large(10.5, 0, 0), 0.5);
+    near(large(0, 0, -6), 1);
+    // Stretched along x alone: never farther than the least stretch says.
+    const long = fieldOf({ shape: "model", size: [20, 2, 2], solid: brick });
+    near(long(10.5, 0, 0), 0.1);
+    near(long(0, 1.5, 0), 0.5);
+    lies(
+      { shape: "model", size: [20, 2, 2], solid: brick, at: [0, 0, 10] },
+      [[9, 0, 10]],
+      [
+        [11, 0, 10],
+        [0, 0, 0],
+      ],
+    );
+  });
+
+  it("takes the field of its mesh about the mesh's middle, asked for once and only once the field is", () => {
+    const asked: number[] = [];
+    const ball = {
+      field: (x: number, y: number, z: number) => Math.hypot(x - 1, y, z) - 1,
+      box: {
+        min: [0, -1, -1] as const,
+        max: [2, 1, 1] as const,
+      },
+    };
+    const field = fieldOf(
+      { shape: "union", of: [{ shape: "model", size: [4, 4, 4], mesh: 1 }] },
+      (mesh) => {
+        asked.push(mesh);
+        return ball;
+      },
+    );
+    assert.deepEqual(asked, []);
+    near(field(0, 0, 0), -2);
+    near(field(3, 0, 0), 1);
+    assert.deepEqual(asked, [1]);
+  });
+
+  it("fails where a solid joins a mesh that it was given none of", () => {
+    const field = fieldOf({ shape: "model", size: [1, 1, 1], mesh: 0 });
+    assert.throws(
+      () => field(0, 0, 0),
+      /The solid joins mesh 0, which it was given none of\./,
+    );
+  });
+
+  it("counts the shapes of a model's solid with the model", () => {
+    assert.equal(
+      shapeCount({
+        shape: "model",
+        size: [1, 1, 1],
+        solid: { shape: "union", of: [{ shape: "sphere", r: 1 }, VASE] },
+      }),
+      4,
+    );
+    assert.equal(shapeCount({ shape: "model", size: [1, 1, 1], mesh: 0 }), 1);
+  });
+
+  it("has the box of its size about its middle", () => {
+    sameBox(
+      boxOf({ shape: "model", size: [4, 6, 8], mesh: 0, at: [1, 0, 0] }),
+      [-1, -3, -4],
+      [3, 3, 4],
+    );
+  });
+});
+
 describe("the box of a solid", () => {
   it("holds each shape where it stands", () => {
     sameBox(boxOf({ shape: "sphere", r: 5 }), [-5, -5, -5], [5, 5, 5]);
@@ -521,6 +594,12 @@ describe("the box of a solid", () => {
         ],
         smooth: 2,
       },
+      {
+        shape: "model",
+        size: [6, 4, 2],
+        solid: { shape: "sphere", r: 3, at: [5, 5, 5] },
+        at: [1, 0, 0],
+      },
     ];
     for (const shape of shapes) {
       const field = fieldOf(shape);
@@ -596,6 +675,12 @@ describe("why a solid is wrong", () => {
         ],
       },
       intersect: { shape: "intersect", of: [{ shape: "sphere", r: 1 }] },
+      model: {
+        shape: "model",
+        size: [2, 2, 2],
+        solid: { shape: "sphere", r: 1 },
+        turn: [0, 90, 0],
+      },
     };
     assert.deepEqual(Object.keys(each), [...SOLID_SHAPES]);
     for (const shape of Object.values(each)) {
@@ -723,9 +808,54 @@ describe("why a solid is wrong", () => {
         "a sphere has a turn of three degrees",
       ],
       [{ ...ball, mirror: "w" }, "a sphere has a mirror of x, y or z"],
+      [
+        { shape: "model", size: [1, 1], solid: ball },
+        "a model has a size of three positive mm",
+      ],
+      [
+        { shape: "model", size: [1, 1, 1] },
+        "a model has either the number of a mesh or a solid",
+      ],
+      [
+        { shape: "model", size: [1, 1, 1], mesh: 0, solid: ball },
+        "a model has either the number of a mesh or a solid",
+      ],
+      [
+        { shape: "model", size: [1, 1, 1], mesh: 0 },
+        "a model has the number of one of the 0 meshes that it may join",
+      ],
+      // A model says what is wrong with its solid.
+      [
+        { shape: "model", size: [1, 1, 1], solid: { shape: "sphere", r: -1 } },
+        "a sphere has a radius r",
+      ],
     ];
     for (const [raw, problem] of refusals) {
       assert.equal(solidProblem(raw), problem, JSON.stringify(raw));
+    }
+  });
+
+  it("takes a model of a mesh by the number of one of the meshes that the solid joins", () => {
+    const model = (mesh: unknown) => ({
+      shape: "model",
+      size: [1, 1, 1],
+      mesh,
+    });
+    assert.equal(solidProblem(model(1), 2), null);
+    assert.equal(
+      solidProblem({ shape: "union", of: [ball, model(0)] }, 2),
+      null,
+    );
+    assert.equal(
+      solidProblem({ shape: "model", size: [2, 2, 2], solid: model(1) }, 2),
+      null,
+    );
+    for (const wrong of [2, -1, 0.5, "0"]) {
+      assert.equal(
+        solidProblem(model(wrong), 2),
+        "a model has the number of one of the 2 meshes that it may join",
+        String(wrong),
+      );
     }
   });
 

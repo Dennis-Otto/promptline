@@ -255,6 +255,29 @@ describe("the model of 3D that a picture is the front of", () => {
       modelProblem({ solid: { shape: "sphere", r: 5 }, turn: [10, 0, 0] }),
       null,
     );
+    assert.equal(
+      modelProblem({
+        solid: { shape: "model", size: [1, 1, 1], mesh: 1 },
+        meshes: [mesh, mesh],
+      }),
+      null,
+    );
+    const joins =
+      "the meshes that its solid joins are 1 to 8 meshes in data URLs";
+    for (const wrong of [
+      { src: mesh, meshes: [mesh] },
+      { solid: { shape: "sphere", r: 5 }, meshes: [] },
+      { solid: { shape: "sphere", r: 5 }, meshes: mesh },
+      { solid: { shape: "sphere", r: 5 }, meshes: [cloud] },
+      { solid: { shape: "sphere", r: 5 }, meshes: [7] },
+      { solid: { shape: "sphere", r: 5 }, meshes: Array(9).fill(mesh) },
+    ]) {
+      assert.equal(modelProblem(wrong), joins, JSON.stringify(wrong));
+    }
+    assert.equal(
+      modelProblem({ solid: { shape: "model", size: [1, 1, 1], mesh: 1 } }),
+      "a model has the number of one of the 0 meshes that it may join",
+    );
     const either =
       "it is either a mesh or a cloud of points in a data URL, or a solid";
     assert.equal(modelProblem(undefined), either);
