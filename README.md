@@ -177,6 +177,7 @@ A project that you saved, a file `.promptline`, opens with a double click, as th
 
 The latest releases brought, among much else:
 
+- **[1.42](https://github.com/Dennis-Otto/promptline/releases/tag/v1.42.0):** engraving inside K9 crystal with the X1, with models of 3D from a file, a description or a photo, cut out by ISNet and made by TripoSR here or by fal.ai online, and joined with shapes into one body.
 - **[1.41](https://github.com/Dennis-Otto/promptline/releases/tag/v1.41.0):** a finer zoom, and a field of the zoom in the status bar.
 - **[1.40](https://github.com/Dennis-Otto/promptline/releases/tag/v1.40.0):** product pictures of the piece before you cut it, as a picture, a turn round it or its parts coming together.
 - **[1.39](https://github.com/Dennis-Otto/promptline/releases/tag/v1.39.0):** a task that a limit of your plan stops goes on by itself once the limit starts anew, or with the other agent.
