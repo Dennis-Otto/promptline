@@ -50,6 +50,8 @@ export type LaserProblem =
   | "no-material"
   /** The device started a scan that failed, such as where it found no board. */
   | "scan-failed"
+  /** The O1 didn't go home, the first move of a scan, so that it scanned nothing. */
+  | "home-failed"
   /** Promptline itself failed, not the device: an error of its own. */
   | "failed";
 

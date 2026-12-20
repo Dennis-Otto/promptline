@@ -1,0 +1,4 @@
+### Bug fixes
+
+- **Print on a board is no longer taken for a holder.** On the photo of a board printed all over, such as by the O1, the parts of the print, a stripe, a pale part of a model plane or the corner of a frame, were found as dozens of clamps, and their areas kept free stopped the plate from opening in xTool Studio. Now a holder at the edge of the material has to reach over it onto the bed, and one on the material has the shape of a magnet; print within the outline of the board belongs to the board.
+- **A scan of the O1 that can't start says why.** Where the O1 couldn't go home, the first move of its scan, Promptline said only *couldn't finish /v1/project/control/home: 1*. Now the sheet and the chat say that nothing was scanned, what to check before starting again, and that *Fetch last scan* takes a scan made in xTool Studio instead.

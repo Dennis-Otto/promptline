@@ -394,6 +394,7 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   "wrong-board": "laser.problemWrongBoard",
   "no-material": "laser.problemNoMaterial",
   "scan-failed": "laser.problemScanFailed",
+  "home-failed": "laser.problemHomeFailed",
   failed: "laser.problemFailed",
 };
 

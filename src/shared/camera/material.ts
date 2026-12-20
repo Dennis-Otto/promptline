@@ -15,7 +15,7 @@
  * Plain functions on pixels in RGBA, so that the tests run them without a window.
  */
 import { zoneCells } from "../document/bed.ts";
-import { leastBox } from "../document/region.ts";
+import { hullOf, leastBox, type TurnedBox } from "../document/region.ts";
 import { loopsOf, simplified } from "../document/trace.ts";
 import type { Point, Rgba } from "./lens.ts";
 
@@ -987,6 +987,33 @@ const HOLDER_SHARE = 1 / 3;
 const HOLDER_NEAR = 8;
 /** How far apart in RGB the colours of a holder and of its piece lie at least. */
 const HOLDER_COLOUR = 40;
+/**
+ * How far round a holder its rim reaches, in mm, beyond its outline: where the holder
+ * reaches over the edge of the material, as a clamp does, the rim shows the bed…
+ */
+const HOLDER_RIM = 2;
+/** …along this share of it at least. */
+const RIM_SHARE = 0.2;
+/**
+ * A holder over the edge is at most this many times as long as it is wide, as clamps
+ * and weights are: a longer one is a band of the frame.
+ */
+const HOLDER_LENGTH = 3;
+/**
+ * A piece darker than this may be the honeycomb in shade or the shadow of a holder,
+ * whose walls the photo loses: it outlines no material that a holder sticks out of.
+ */
+const SHADE = 40;
+/**
+ * What lies wholly on the material holds it down only as a magnet or a weight does,
+ * lighter than the material round it and as round or as square as one: no longer than
+ * this in mm…
+ */
+const MAGNET_SIZE = 40;
+/** …at most this many times as long as it is wide… */
+const MAGNET_LENGTH = 1.5;
+/** …and filling this share of the least rectangle round it at least, as a disc (π/4) does. */
+const MAGNET_FILL = 0.7;
 
 /** A patch found on the photo: its pixels, their grey and colour, and what of its holes lies where. */
 interface Patch {
@@ -1015,6 +1042,56 @@ function inHole(
   );
 }
 
+/**
+ * The corners of the pixels at the ends of each row of some pixels of a mask of a
+ * width, which are all that their hull and the least rectangle round them need.
+ */
+function rowEnds(pixels: readonly number[], width: number): Point[] {
+  const ends = new Map<number, [number, number]>();
+  for (const at of pixels) {
+    const [x, y] = [at % width, Math.floor(at / width)];
+    const row = ends.get(y);
+    ends.set(y, row ? [Math.min(row[0], x), Math.max(row[1], x)] : [x, x]);
+  }
+  const corners: Point[] = [];
+  for (const [y, [left, right]] of ends) {
+    corners.push([left, y], [right + 1, y], [left, y + 1], [right + 1, y + 1]);
+  }
+  return corners;
+}
+
+/** The least rectangle round pixels of a mask of a width, turned as they lie, in pixels. */
+function leastBoxOf(pixels: readonly number[], width: number): TurnedBox {
+  return leastBox(rowEnds(pixels, width));
+}
+
+/**
+ * Whether a point lies within a hull of 3 points or more, as hullOf turns it, or no
+ * further outside it than a slack.
+ */
+export function inHull(
+  hull: readonly Point[],
+  [x, y]: Point,
+  slack = 0,
+): boolean {
+  return hull.every(([x0, y0], at) => {
+    const [x1, y1] = hull[(at + 1) % hull.length] as Point;
+    const [dx, dy] = [x1 - x0, y1 - y0];
+    return dx * (y - y0) - dy * (x - x0) >= -slack * Math.hypot(dx, dy);
+  });
+}
+
+/** Whether a point lies within a turned box, or no further outside it than a slack. */
+export function inBox(box: TurnedBox, [x, y]: Point, slack = 0): boolean {
+  const turn = (box.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const [dx, dy] = [x - box.centre[0], y - box.centre[1]];
+  return (
+    Math.abs(dx * cos + dy * sin) <= box.width / 2 + slack &&
+    Math.abs(-dx * sin + dy * cos) <= box.height / 2 + slack
+  );
+}
+
 /** How far beyond the box of a piece a mark at its edge may reach, in mm, as its pixels round it. */
 const BOX_SLACK = 1;
 /** The share of a patch at least that lies within the box of a piece, for it to be a mark at its edge. */
@@ -1026,31 +1103,18 @@ const BOX_SHARE = 0.9;
  * over its edge sticks out of it.
  */
 function inBoxOf(piece: Patch, patch: Patch, width: number): boolean {
-  // The ends of each row of the piece, as corners of its pixels, are all its hull needs.
-  const ends = new Map<number, [number, number]>();
-  for (const at of piece.pixels) {
-    const [x, y] = [at % width, Math.floor(at / width)];
-    const row = ends.get(y);
-    ends.set(y, row ? [Math.min(row[0], x), Math.max(row[1], x)] : [x, x]);
-  }
-  const corners: Point[] = [];
-  for (const [y, [left, right]] of ends) {
-    corners.push([left, y], [right + 1, y], [left, y + 1], [right + 1, y + 1]);
-  }
-  const box = leastBox(corners);
-  const turn = (box.angle * Math.PI) / 180;
-  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-  const slack = BOX_SLACK * MATERIAL_SCALE;
-  const inside = patch.pixels.filter((at) => {
-    const dx = (at % width) + 0.5 - box.centre[0];
-    const dy = Math.floor(at / width) + 0.5 - box.centre[1];
-    return (
-      Math.abs(dx * cos + dy * sin) <= box.width / 2 + slack &&
-      Math.abs(-dx * sin + dy * cos) <= box.height / 2 + slack
-    );
-  }).length;
+  const box = leastBoxOf(piece.pixels, width);
+  const inside = patch.pixels.filter((at) =>
+    inBox(box, middleOfPixel(at, width), BOX_SLACK * MATERIAL_SCALE),
+  ).length;
   return inside >= BOX_SHARE * patch.pixels.length;
 }
+
+/** The middle of a pixel of a mask of a width, in pixels. */
+const middleOfPixel = (at: number, width: number): Point => [
+  (at % width) + 0.5,
+  Math.floor(at / width) + 0.5,
+];
 
 /** A mark found among the patches: print on a piece or at its edge, and the piece. */
 interface Mark {
@@ -1058,6 +1122,129 @@ interface Mark {
   readonly piece: Patch;
   /** Whether it lies at the edge of the piece rather than in a hole of it. */
   readonly edge: boolean;
+}
+
+/**
+ * What the material covers on a photo, made of its pieces and its calm patches, out to
+ * the edges that the window of the measure took from the calm patches, and with all
+ * that they surround: 1 where it does.
+ */
+function coveredBy(
+  all: readonly Patch[],
+  width: number,
+  height: number,
+): Uint8Array {
+  const calm = new Uint8Array(width * height);
+  for (const { pixels, whole } of all) {
+    for (const at of whole ? [] : pixels) {
+      calm[at] = 1;
+    }
+  }
+  const { cells } = squareGrown({ cells: calm, width, height }, REACH);
+  for (const { pixels, whole } of all) {
+    for (const at of whole ? pixels : []) {
+      cells[at] = 1;
+    }
+  }
+  const holes = holesOf({ cells, width, height });
+  for (let at = 0; at < cells.length; at += 1) {
+    cells[at] = (cells[at] as number) | (holes[at] as number);
+  }
+  return cells;
+}
+
+/**
+ * The test whether a patch of a photo that looks as a holder does, by its place among
+ * all its pieces and patches, holds the material down. Reaching over the edge of the
+ * material, where the rim round it shows the bed and it sticks out of the hull of the
+ * pieces near it, as print at the edge of a board doesn't, it is a clamp or a weight,
+ * unless it is a band of the frame by its shape; of those pieces, the ones darker than
+ * it and than SHADE may be its shadow or the honeycomb in shade, which outline no
+ * material. On the material, at its edge too, it is a magnet or a weight only where it
+ * is lighter than each piece near it and as round or as square as one.
+ * Else it is the material's own: print, or a part printed or cut in it. `near` tells
+ * which of all lie near each other.
+ */
+function holdTest(
+  pieces: readonly Patch[],
+  all: readonly Patch[],
+  width: number,
+  height: number,
+  near: (one: number, two: number) => boolean,
+): (patch: Patch, index: number) => boolean {
+  let covered: Uint8Array | null = null;
+  const hulls = new Map<Patch, Point[]>();
+  /** Whether the bed shows along RIM_SHARE of the rim round pixels at least. */
+  const overEdge = (pixels: readonly number[]): boolean => {
+    if (covered === null) {
+      covered = coveredBy(all, width, height);
+    }
+    const material = covered;
+    const reach = HOLDER_RIM * MATERIAL_SCALE;
+    const part = partAround(pixels, width, height, reach + 1);
+    const { cells } = squareGrown(part, reach);
+    let [rim, bed] = [0, 0];
+    cells.forEach((on, at) => {
+      if (on && !part.cells[at]) {
+        rim += 1;
+        bed += 1 - (material[inWhole(part, width, at)] as number);
+      }
+    });
+    return bed >= RIM_SHARE * rim;
+  };
+  /** The hull of a piece, in pixels, once for each. */
+  const hullOfPiece = (piece: Patch): Point[] => {
+    const known = hulls.get(piece);
+    if (known) {
+      return known;
+    }
+    const hull = hullOf(rowEnds(piece.pixels, width));
+    hulls.set(piece, hull);
+    return hull;
+  };
+  /**
+   * Whether more than a slack of pixels sticks out of pieces: out of their hull, and out
+   * of the least rectangle round them, whose straight sides go on where print takes a
+   * corner of a board. Out of no pieces at all, they stick out.
+   */
+  const sticksOut = (pixels: readonly number[], of: readonly Patch[]) => {
+    if (of.length === 0) {
+      return true;
+    }
+    const hull = hullOf(of.flatMap(hullOfPiece));
+    const box = leastBox(hull);
+    const slack = BOX_SLACK * MATERIAL_SCALE;
+    const outside = pixels.filter((at) => {
+      const point = middleOfPixel(at, width);
+      return !inHull(hull, point, slack) && !inBox(box, point, slack);
+    }).length;
+    return outside > (1 - BOX_SHARE) * pixels.length;
+  };
+  return (patch, index) => {
+    const solid = patch.whole
+      ? patch.pixels
+      : solidPixels(patch, width, height);
+    const box = leastBoxOf(solid, width);
+    const long = Math.max(box.width, box.height);
+    const short = Math.min(box.width, box.height);
+    // The pieces near it, those at least as light as it or out of the shade: the
+    // material that it would hold, and the print on it.
+    const around = pieces.filter(
+      (piece, at) =>
+        at !== index &&
+        near(at, index) &&
+        piece.median >= Math.min(patch.median, SHADE),
+    );
+    if (overEdge(solid) && sticksOut(solid, around)) {
+      return long <= HOLDER_LENGTH * short;
+    }
+    return (
+      around.every((piece) => piece.median < patch.median) &&
+      long <= MAGNET_SIZE * MATERIAL_SCALE &&
+      long <= MAGNET_LENGTH * short &&
+      solid.length >= MAGNET_FILL * long * short
+    );
+  };
 }
 
 /**
@@ -1095,6 +1282,15 @@ function holdersAmong(
     HOLDER_NEAR * MATERIAL_SCALE;
   const holders: Patch[] = [];
   const marks: Mark[] = [];
+  const holds = holdTest(pieces, all, width, height, near);
+  /** A holder where it holds the material down, else a mark of the piece beside it. */
+  const hold = (patch: Patch, index: number, piece: Patch, edge: boolean) => {
+    if (holds(patch, index)) {
+      holders.push(patch);
+    } else {
+      marks.push({ patch, piece, edge });
+    }
+  };
   all.forEach((patch, index) => {
     if (patch.pixels.length > MAX_HOLDER * MATERIAL_SCALE * MATERIAL_SCALE) {
       return;
@@ -1118,7 +1314,7 @@ function holdersAmong(
         // A darker mark inside is the material's, as before.
         if (patch.median > piece.median) {
           if (holderLike(piece)) {
-            holders.push(patch);
+            hold(patch, index, piece, false);
           } else {
             marks.push({ patch, piece, edge: false });
           }
@@ -1129,7 +1325,7 @@ function holdersAmong(
       if (!holderLike(piece) && inBoxOf(piece, patch, width)) {
         marks.push({ patch, piece, edge: true });
       } else {
-        holders.push(patch);
+        hold(patch, index, piece, true);
       }
       return;
     }
