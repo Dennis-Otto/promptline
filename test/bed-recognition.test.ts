@@ -5,6 +5,7 @@ import {
   edgeDistance,
   gapsOf,
   grownFrom,
+  inShade,
   isFrame,
   MATERIAL_SCALE,
   materialOf,
@@ -18,6 +19,7 @@ import {
   disc,
   FRAME,
   hexagon,
+  inShadow,
   PHOTO_SCALE,
   POPLAR,
   rectangle,
@@ -161,6 +163,45 @@ describe("several pieces on a photo of the bed", () => {
     assert.equal(at(8, 120), 0);
     assert.equal(at(180, 224), 0);
     assert.equal(at(180, 120), 1);
+  });
+
+  it("never takes the honeycomb in shadow for a piece, and keeps black acrylic and slate", () => {
+    // The camera took the honeycomb far from its fill light, where the photo loses
+    // most of the light of its walls, for dark pieces of material.
+    const found = materialOf(
+      inShadow(
+        bedPhoto(240, 140, [
+          { shape: rectangle(20, 30, 80, 70), colour: POPLAR },
+          // Black acrylic, and black slate with its grain, in the light.
+          { shape: rectangle(110, 15, 45, 50), colour: [30, 30, 32] },
+          {
+            shape: rectangle(110, 75, 45, 50),
+            colour: [36, 36, 38],
+            texture: 12,
+            mottle: 8,
+          },
+        ]),
+        170,
+        20,
+        0.08,
+        16,
+      ),
+      PHOTO_SCALE,
+    );
+    const [poplar, acrylic, slate] = byLeft(found.pieces).sort(
+      (one, two) =>
+        (one[0] as number) - (two[0] as number) ||
+        (one[1] as number) - (two[1] as number),
+    );
+    assert.equal(found.pieces.length, 3);
+    assert.ok(near(poplar as number[], [20, 30, 80, 70]), `${poplar}`);
+    assert.ok(near(acrylic as number[], [110, 15, 45, 50]), `${acrylic}`);
+    assert.ok(near(slate as number[], [110, 75, 45, 50], 3), `${slate}`);
+    const { cells, width } = found.mask;
+    assert.equal(
+      cells[Math.floor(70 * MATERIAL_SCALE) * width + 215 * MATERIAL_SCALE],
+      0,
+    );
   });
 
   it("keeps the frame as material on a scan, which shows none", () => {
@@ -450,6 +491,60 @@ describe("the measures of the recognition", () => {
     assert.equal(isFrame(block(60, 60, 40, 40), width, border), false);
     // A large square along the border is material.
     assert.equal(isFrame(block(0, 0, 120, 120), width, border), false);
+  });
+
+  it("tells the honeycomb in shadow by its faint walls, that run all through it", () => {
+    // Grey at MATERIAL_SCALE of 120 × 80 pixels, 60 × 40 mm, and a piece of all of it
+    // but a margin.
+    const [width, height] = [120, 80];
+    let state = 3;
+    const random = () => {
+      state = (state * 16_807) % 2_147_483_647;
+      return state / 2_147_483_647 - 0.5;
+    };
+    const greyOf = (value: (x: number, y: number) => number) =>
+      Float32Array.from({ length: width * height }, (_, at) =>
+        value(at % width, Math.floor(at / width)),
+      );
+    const pixels = (left: number, top: number, right: number, bottom: number) =>
+      Array.from({ length: width * height }, (_, at) => at).filter((at) => {
+        const [x, y] = [at % width, Math.floor(at / width)];
+        return x >= left && x < right && y >= top && y < bottom;
+      });
+    const piece = { pixels: pixels(2, 2, 118, 78), median: 20 };
+    // Walls of a pixel or two every 12 pixels, a cell of 6 mm, as faint as in shadow,
+    // fading into the dark cells.
+    const wall = (x: number, y: number) =>
+      Math.max(0, 12 - 5 * Math.min(x % 12, y % 12));
+    const walls = greyOf((x, y) => 18 + wall(x, y) + random());
+    assert.ok(inShade(piece, walls, width, height));
+    // Lighter than the shadow, or too small for a square of the size of a cell, it is
+    // material whatever it shows.
+    assert.ok(!inShade({ ...piece, median: 60 }, walls, width, height));
+    assert.ok(
+      !inShade(
+        { pixels: pixels(10, 10, 26, 26), median: 20 },
+        walls,
+        width,
+        height,
+      ),
+    );
+    // The grain of black slate, noise from pixel to pixel as strong as the walls.
+    const grain = greyOf(() => 20 + 24 * random());
+    assert.ok(!inShade(piece, grain, width, height));
+    // Walls too faint to stand out of the cells, and waves as dark as they are light,
+    // as the grain of wood is.
+    const faint = greyOf((x, y) => 18 + wall(x, y) / 3 + random());
+    assert.ok(!inShade(piece, faint, width, height));
+    const waves = greyOf(
+      (x, y) => 20 + 10 * Math.sin(x / 2) * Math.cos(y / 3) + random(),
+    );
+    assert.ok(!inShade(piece, waves, width, height));
+    // White text on black acrylic, in a few squares at its corner only.
+    const text = greyOf(
+      (x, y) => 20 + (x < 30 && y < 30 ? wall(x, y) : 0) + random(),
+    );
+    assert.ok(!inShade(piece, text, width, height));
   });
 
   it("measures the gaps between patches up to a reach", () => {

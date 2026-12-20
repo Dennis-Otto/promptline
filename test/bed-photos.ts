@@ -99,3 +99,28 @@ export function bedPhoto(
   }
   return { data, width: columns, height: rows };
 }
+
+/**
+ * A photo darker to the right of a line in mm, as the bed is far from the fill light of
+ * the camera: there, each pixel keeps a share of its light above the black of the
+ * camera, `floor`, that falls from all of it over `over` mm to `least`. The walls of the
+ * honeycomb fade into faint lines on the cells, as a real photo shows them.
+ */
+export function inShadow(
+  photo: Rgba,
+  from: number,
+  over: number,
+  least: number,
+  floor: number,
+): Rgba {
+  const data = new Uint8ClampedArray(photo.data);
+  for (let at = 0; at < data.length; at += 4) {
+    const x = ((at / 4) % photo.width) / PHOTO_SCALE;
+    const kept = Math.max(least, 1 - Math.max(0, x - from) / over);
+    for (let channel = 0; channel < 3; channel += 1) {
+      data[at + channel] =
+        floor + kept * ((data[at + channel] as number) - floor);
+    }
+  }
+  return { ...photo, data };
+}
