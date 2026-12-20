@@ -738,6 +738,31 @@ describe("the tool place_in_crystal", () => {
 });
 
 describe("the tool add_3d_model", () => {
+  it("puts a model onto the first layer that engraves, past one that cuts, which a crystal can't", async () => {
+    const { space } = workspaceOf(
+      applyAll(documentOf(), [
+        { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+        {
+          type: "add-layer",
+          layer: {
+            id: "lines",
+            name: "Lines",
+            visible: true,
+            locked: false,
+            process: "engrave-vector",
+            objects: [],
+          },
+          index: 1,
+        },
+      ]).document,
+    );
+    await call(space, "add_3d_model", { solid: BAR });
+    assert.deepEqual(
+      space.history.document.layers.map((layer) => layer.objects),
+      [[], ["image-1"]],
+    );
+  });
+
   it("puts a solid into the crystal as large as most of the room allows, onto a new layer that engraves", async () => {
     const { space } = workspaceOf(documentOf([], BLOCK, "none"));
     const answer = await call(space, "add_3d_model", { solid: BAR });
