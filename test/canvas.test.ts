@@ -2469,6 +2469,11 @@ describe("mount", () => {
     onModelStills: () => {},
     answerModelStills: () => {},
     modelStillsProgress: () => {},
+    onModelProduct: () => {},
+    answerModelProduct: () => {},
+    modelProductProgress: () => {},
+    modelProductFrame: () => {},
+    productPicture: async () => ({ error: "No window" }),
     onCompare: () => {},
     answerCompare: () => {},
     laser: {

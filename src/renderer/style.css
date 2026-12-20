@@ -4628,6 +4628,38 @@ body.resizing-sidebar {
   white-space: nowrap;
 }
 
+/* A product picture of the model from where the view looks: what it shows, its
+   background and its shape, and Make; how far it is, then where it went. */
+#model-sheet .model3d-product {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--separator);
+}
+
+#model-sheet .model3d-product[hidden] {
+  display: none;
+}
+
+#model-sheet .model3d-product select {
+  height: 26px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
+#model-sheet .model3d-product-status:empty {
+  display: none;
+}
+
+/* A tool that draws frames one after another says how far it is, after its name. */
+.tool[data-progress]:not([data-ok])::after {
+  content: " · " attr(data-progress);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The tempo under an animation, in the chat and large in the sheet of the pictures:
    Play or Pause, the slider from ¼× to 4×, and the tempo it plays at. */
 .gif-tempo {

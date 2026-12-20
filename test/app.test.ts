@@ -3308,6 +3308,22 @@ describe("the chat of the app", () => {
     // The design as a 3D model for its sheet, and the offer of it in the chat.
     const model = (await call("model3d")) as { parts: unknown[] };
     assert.ok(Array.isArray(model.parts));
+    // A product picture from the command of the 3D view, by the checks of render_product.
+    assert.equal(typeof options?.product, "function");
+    assert.deepEqual(await call("product-picture", { title: 3 }), {
+      error: "The window asked for a product picture that it can't make.",
+    });
+    assert.match(
+      String(
+        (
+          (await call("product-picture", {
+            title: "Shop",
+            format: "gif",
+          })) as { error: string }
+        ).error,
+      ),
+      /A GIF moves/,
+    );
     options?.offerModel?.("The box");
     assert.deepEqual(fake.sent.at(-1), [
       "chat-event",

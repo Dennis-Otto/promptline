@@ -56,6 +56,8 @@ export interface McpOptions {
   /** A picture engraved in each raster method by the window, for compare_engraving. */
   readonly compare?: Workspace["compare"];
   readonly stills?: Workspace["stills"];
+  /** The product pictures and animations of render_product, which the window draws. */
+  readonly product?: Workspace["product"];
   /** The bytes of a file sent with the chat, for the tools of files, such as import_svg and read_svg; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** Atomm, for read_atomm and import_atomm, with the user's own sign-in there. */
@@ -190,6 +192,7 @@ export const INSTRUCTIONS = [
   "To put parts together in 3D, call assemble_parts first: it assembles boxes, the hinges, latches and locks of add_mechanism and plates with slots and tabs by their joints in one step, and offers the view. Place only the parts that it leaves loose with place_parts. For a hinge, a latch or a number lock, use add_mechanism rather than drawing one.",
   "For a paper model to cut, fold and glue (papercraft) of a shape, a file of STL or OBJ, SolidCraft's body or the 3D view, call unfold_model rather than drawing a net; tell the user what its notes say.",
   "Once you placed the parts with place_parts or built them, offer the model with offer_3d_view: the user turns it in the chat, in the window and on the phone, takes it apart and moves its joints, without SolidCraft. Say in a sentence what it shows, as its answer says.",
+  "For product photos of the piece before it is cut, for a shop or Instagram, call render_product: a picture in the colour and grain of the material on white, light grey or clear, a turntable or the parts coming together as a GIF or a video, in square, portrait or story shape; the chat offers the file to download.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   'The length of a word, a name or a line of letters is its width, as one reads along it: "the name 10 cm long" means 100 mm wide. Where a size could mean either side, say in your first sentence which side you took.',
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
@@ -398,6 +401,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       compact: options.compact,
       compare: options.compare,
       stills: options.stills,
+      product: options.product,
       attachment: options.attachment,
       atomm: options.atomm,
       said: options.said,
