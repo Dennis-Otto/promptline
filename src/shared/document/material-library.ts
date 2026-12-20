@@ -20,10 +20,12 @@ import {
   laserProblem,
   MATERIALS,
   type Material,
+  type MaterialPrice,
   type ModuleKind,
   materialLaser,
   moduleKind,
   moduleOf,
+  PRICE_UNITS,
   type Preset,
   type ProcessModules,
   type Sample,
@@ -59,6 +61,10 @@ export const MAX_MATERIAL_NAME = 60;
 export const MAX_PRESET_NAME = 40;
 /** The thickest material, in mm. */
 export const MAX_THICKNESS = 60;
+/** The most that a material costs, a sheet, a m² or a piece of it, in the currency of the quote. */
+export const MAX_MATERIAL_PRICE = 100_000;
+/** The largest sheet that a price is given for, on each side, in mm. */
+export const MAX_SHEET_SIDE = 10_000;
 /** The longest small picture of an example photo, as a data URL. */
 export const MAX_THUMBNAIL = 60_000;
 /** The id of the standard values of a process, which a list of presets shows first. */
@@ -239,6 +245,29 @@ function distinct<T extends { readonly id: string }>(
 }
 
 /**
+ * The price of a material as a file, a call or the sheet gives it: an amount above 0,
+ * rounded to a cent, per sheet of a size in mm, per m² or per piece; null where it is
+ * wrong or missing.
+ */
+export function materialPriceFrom(raw: unknown): MaterialPrice | null {
+  const price = (raw ?? {}) as Record<string, unknown>;
+  const { per, amount, width, height } = price;
+  if (
+    !PRICE_UNITS.includes(per as MaterialPrice["per"]) ||
+    !within(amount, 0.01, MAX_MATERIAL_PRICE)
+  ) {
+    return null;
+  }
+  const cents = Math.round(amount * 100) / 100;
+  if (per !== "sheet") {
+    return { per: per as "m2" | "piece", amount: cents };
+  }
+  return within(width, 1, MAX_SHEET_SIDE) && within(height, 1, MAX_SHEET_SIDE)
+    ? { per, amount: cents, width, height }
+    : null;
+}
+
+/**
  * A material as a file or a call gives it, its wrong parts left out: a laser, a preset
  * or an example photo that is wrong goes; null where its id, its name or its thickness
  * is wrong. A name may be one for both languages.
@@ -303,6 +332,7 @@ export function materialFrom(raw: unknown): Material | null {
     }
   }
   const samples = distinct(material.samples, sampleFrom, MAX_SAMPLES);
+  const price = materialPriceFrom(material.price);
   return {
     id,
     name,
@@ -313,6 +343,7 @@ export function materialFrom(raw: unknown): Material | null {
     ...(material.kerfMeasured === true ? { kerfMeasured: true } : {}),
     ...(Object.keys(presets).length > 0 ? { presets } : {}),
     ...(samples.length > 0 ? { samples } : {}),
+    ...(price ? { price } : {}),
   };
 }
 

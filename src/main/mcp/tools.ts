@@ -169,6 +169,7 @@ import {
   selectAll,
   selectSame,
 } from "../../shared/document/copies.ts";
+import type { InkPrices } from "../../shared/document/device-cost.ts";
 // A project made on several devices: its steps and the offset between them.
 import {
   GROUPS,
@@ -278,7 +279,7 @@ import {
 import { JIG_CLEARANCE, JIG_WEB } from "../../shared/document/jig.ts";
 import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
-import { joinEdit, worldParts } from "../../shared/document/join.ts";
+import { joinEdit } from "../../shared/document/join.ts";
 import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
 import { kerfPlan, kerfTestHint } from "../../shared/document/kerf-apply.ts";
 import {
@@ -325,11 +326,14 @@ import {
   chosenMaterial,
   MATERIAL_PROCESSES,
   MAX_MATERIAL_NAME,
+  MAX_MATERIAL_PRICE,
   MAX_PRESET_NAME,
+  MAX_SHEET_SIDE,
   MAX_THICKNESS,
   type MaterialProcess,
   matchingPreset,
   materialLabel,
+  materialPriceFrom,
   modulesEdit,
   presetEdit,
   presetNamed,
@@ -347,6 +351,7 @@ import {
   type Laser,
   MATERIALS,
   type Material,
+  type MaterialPrice,
   MODULE_KINDS,
   materialOf,
   moduleOf,
@@ -497,6 +502,15 @@ import {
   puzzleEdit,
 } from "../../shared/document/puzzle.ts";
 import {
+  type GuideTime,
+  MAX_ASSEMBLY_MINUTES,
+  newestGuideTime,
+  type Quote,
+  type QuoteRates,
+  type QuoteTotals,
+  quoteOf,
+} from "../../shared/document/quote.ts";
+import {
   emptiedGroups,
   memberIds,
   membersOf,
@@ -549,7 +563,6 @@ import {
 import {
   SMOOTH_LIMITS,
   smoothEdit,
-  staircaseOf,
 } from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
@@ -672,8 +685,14 @@ import {
 import { canvasPictureKey } from "../../shared/phone.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
+import {
+  needText,
+  quoteDate,
+  quoteFileName,
+  quotePage,
+} from "../../shared/quote-page.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
-import { GRID_CHOICES } from "../../shared/settings.ts";
+import { DEFAULT_SETTINGS, GRID_CHOICES } from "../../shared/settings.ts";
 import { traceLook } from "../../shared/trace-look.ts";
 import {
   type NoView,
@@ -725,8 +744,10 @@ import {
   objectBox,
   PAGE,
   picturePpi,
+  readChanges,
   readDocument,
   SUMMARY_OBJECTS,
+  versionOf,
 } from "./reading.ts";
 import { KEPT_ITEMS, MAX_CALLS, MAX_RESULT, runTools } from "./run-tools.ts";
 
@@ -763,6 +784,7 @@ import {
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import { MAX_VIEW_TITLE } from "../../shared/chat-log.ts";
 import {
+  type BackSide,
   FACINGS,
   FLIPS,
   frameOf,
@@ -807,8 +829,22 @@ import {
   solidModel,
 } from "../../shared/solid/model.ts";
 import { moveProblems } from "../../shared/solid/moves.ts";
+import {
+  guideLettering,
+  LEAST_MARGIN,
+  LETTER_FONT,
+  LETTER_LAYER,
+  LETTER_SIZE,
+  type LetterMismatch,
+  type LetterPlace,
+  letterEdit,
+} from "../../shared/solid/part-letters.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
-import { stillOrder, stillPlan } from "../../shared/solid/stills.ts";
+import {
+  type StillPlan,
+  stillOrder,
+  stillPlan,
+} from "../../shared/solid/stills.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
 import {
   LOOKS,
@@ -988,6 +1024,18 @@ export interface Workspace {
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /**
+   * The figures of the business that a quote reckons with, as the settings keep them,
+   * and the prices of the inks of the O1; none given and those of xTool Studio without it.
+   */
+  readonly quoteRates?: (() => QuoteRates & InkPrices) | undefined;
+  /**
+   * Prints the page of a quote as a PDF, which the chat offers to download under its
+   * name; its file. Without it, the client makes none.
+   */
+  readonly offerQuote?:
+    | ((html: string, name: string) => Promise<string>)
+    | undefined;
+  /**
    * SolidCraft, which builds the design in 3D in its window, part by part, as the user
    * watches. Without it, the client builds nothing.
    */
@@ -1088,8 +1136,9 @@ export interface Workspace {
    */
   readonly keep?: ((bytes: Uint8Array, type: string) => string) | undefined;
   /**
-   * Draws 3D pictures of the model in the window, lit with shadows, as render_3d asks
-   * for them, without SolidCraft; without it, the client draws none.
+   * Draws 3D pictures of the model in the window, lit with shadows, as render_3d and
+   * the views of a guide ask for them, without SolidCraft; without it, the client draws
+   * none.
    */
   readonly stills?: AskStills | undefined;
   /**
@@ -1517,6 +1566,16 @@ function plateEntry(document: Document, plate: PlateSummary, all = false) {
 }
 
 /**
+ * A plate as a tool that changes the plates answers it: how many objects it holds, not
+ * their ids, which list_plates gives; the ids of hundreds made each switch of the plate
+ * 2 kB of an answer.
+ */
+function plateBrief(document: Document, plate: PlateSummary) {
+  const { objects, ...entry } = plateEntry(document, plate, true);
+  return { ...entry, objectCount: objects.length };
+}
+
+/**
  * A plate of two sides as set_plate_back gives it back: the front and the back plate,
  * counted from 1, where each lies, how the blank turns over and is found, the blank in
  * mm from the corner of the front's plate, the line that it turns over about, and the
@@ -1724,6 +1783,138 @@ function materialEntry(material: Material) {
     // The standard values for the other modules than the CO2, where it has them.
     ...(material.modules ? { modules: material.modules } : {}),
     samples: material.samples?.length ?? 0,
+    // What the user pays for it, which quote_price reckons with; null for none given.
+    price: material.price ?? null,
+  };
+}
+
+/** The price of a material as a call gives it: by the sheet of a size, the m² or the piece; null takes it away. */
+const priceInput = z
+  .union([
+    z.object({
+      per: z.literal("sheet"),
+      amount: z
+        .number()
+        .min(0.01)
+        .max(MAX_MATERIAL_PRICE)
+        .describe("What a sheet costs, in the currency of the quote"),
+      width: z
+        .number()
+        .min(1)
+        .max(MAX_SHEET_SIDE)
+        .describe("The width of the sheet in mm"),
+      height: z
+        .number()
+        .min(1)
+        .max(MAX_SHEET_SIDE)
+        .describe("The height of the sheet in mm"),
+    }),
+    z.object({
+      per: z.enum(["m2", "piece"]),
+      amount: z
+        .number()
+        .min(0.01)
+        .max(MAX_MATERIAL_PRICE)
+        .describe("What a m² or a piece costs, in the currency of the quote"),
+    }),
+    z.null(),
+  ])
+  .describe(
+    "What the user pays for the material, which quote_price reckons with: per sheet with its width and height in mm, per m², or per piece for a blank bought one at a time, such as a slate coaster or a tumbler; null takes the price away",
+  );
+
+/** The time of the newest assembly guide of the chat that names one, in minutes, with the guide and its words. */
+function guideTime(workspace: Workspace): GuideTime | null {
+  const guides = workspace.guides;
+  return guides
+    ? newestGuideTime(
+        guides.list().map((guide) => ({
+          name: guide.name,
+          time: guides.read(guide.file)?.source.time,
+        })),
+      )
+    : null;
+}
+
+/** An amount in cents in the currency, as quote_price gives it; null for one not known. */
+const inCurrency = (cents: number | null) =>
+  cents === null ? null : cents / 100;
+
+/** The totals of a quote in the currency, as quote_price gives them. */
+function totalsEntry(totals: QuoteTotals | null) {
+  return (
+    totals && {
+      count: totals.count,
+      costs: totals.costs / 100,
+      margin: totals.margin / 100,
+      net: totals.net / 100,
+      vat: totals.vat / 100,
+      total: totals.gross / 100,
+      each: totals.each / 100,
+    }
+  );
+}
+
+/**
+ * A quote as quote_price gives it: each amount in the currency, the plates counted
+ * from 1, where the minutes of assembly came from, and what it needs in words.
+ */
+function quoteEntry(
+  quote: Quote,
+  given: number | undefined,
+  guide: GuideTime | null,
+) {
+  return {
+    currency: quote.currency,
+    count: quote.count,
+    material: quote.material && {
+      id: quote.material.id,
+      name: quote.material.name.en,
+      price: quote.material.price,
+    },
+    plates: quote.plates.map((plate) => ({
+      plate: plate.plate + 1,
+      ...(plate.name ? { name: plate.name } : {}),
+      // The rectangle of material with its waste, and how much of the material it takes.
+      width: Math.round(plate.width * 10) / 10,
+      height: Math.round(plate.height * 10) / 10,
+      material: plate.use && {
+        per: plate.use.per,
+        amount: Math.round(plate.use.amount * 1000) / 1000,
+        cost: inCurrency(plate.use.cost),
+      },
+      machines: plate.machines.map((machine) => ({
+        device: machine.device,
+        seconds: Math.round(machine.seconds),
+        cost: inCurrency(machine.cost),
+        ...(machine.ink > 0 ? { ink: machine.ink / 100 } : {}),
+      })),
+    })),
+    seconds: Math.round(quote.seconds),
+    piece: {
+      material: inCurrency(quote.piece.material),
+      machines: inCurrency(quote.piece.machines),
+      ink: quote.piece.ink / 100,
+      assemblyMinutes: quote.piece.assemblyMinutes,
+      assembly: inCurrency(quote.piece.assembly),
+      total: inCurrency(quote.piece.total),
+    },
+    // Where the minutes of assembly came from: the call, a guide of the chat, or nowhere.
+    assemblyFrom:
+      given !== undefined
+        ? "given"
+        : guide
+          ? { guide: guide.guide, time: guide.time }
+          : "none",
+    setup: {
+      minutes: quote.setup.minutes,
+      cost: inCurrency(quote.setup.cost),
+    },
+    margin: quote.margin,
+    vat: quote.vat,
+    one: totalsEntry(quote.one),
+    all: totalsEntry(quote.all),
+    needs: quote.needs.map((need) => needText(need, quote, "en")),
   };
 }
 
@@ -2037,22 +2228,26 @@ const STAIRS_WARNING = 3;
  * pixels, as short bends back and forth of up to one and a half of its pixels, with
  * what helps; none where they are smooth.
  */
-function stairsWarning(
+async function stairsWarning(
   workspace: Workspace,
   picture: DrawObject & { kind: "image" },
   ids: readonly string[],
-): string | undefined {
+): Promise<string | undefined> {
   const own = pictureSize(dataBytes(picture.original ?? picture.src));
   // A pixel of the picture in mm; a picture that can't be read, as fine as a drawing.
   const pixel = own
     ? Math.max(picture.width / own.width, picture.height / own.height)
     : 0.1;
   const document = workspace.history.document;
-  const parts = ids.flatMap((id) => {
+  const drawings = ids.flatMap((id) => {
     const drawing = document.objects[id];
-    return drawing?.kind === "path" ? worldParts(drawing) : [];
+    return drawing?.kind === "path" ? [drawing] : [];
   });
-  const { steps } = staircaseOf(parts, 1.5 * pixel);
+  // In the thread of the work: for a photo traced in colours, half a second.
+  const steps = await (workspace.work ?? inlineWork).run("stairs", {
+    drawings,
+    longest: 1.5 * pixel,
+  });
   return steps >= STAIRS_WARNING
     ? `The drawing still has ${steps} steps of the pixels of ${picture.name}, a pixel being ${Math.round(pixel * 100) / 100} mm: smooth_path on it smooths them, or a picture with more pixels traces finer.`
     : undefined;
@@ -2088,8 +2283,10 @@ function shapeSummary(shape: BedShape, index: number) {
  * keeps it, its zone, the pieces of material found on the photo, and the holders,
  * each whether an area kept free covers it.
  */
-function bedSummary(workspace: Workspace) {
-  const document = workspace.history.document;
+function bedSummary(
+  workspace: Workspace,
+  document: Document = workspace.history.document,
+) {
   // In mm on the canvas, as the objects are, under the plate that the photo lies under.
   const bed = canvasBed(document);
   const photo = bed?.photo;
@@ -2112,11 +2309,15 @@ function bedSummary(workspace: Workspace) {
     found: bedFound(bed) && view.found,
     kept: bed?.kept ?? false,
     plate: bedPlate(document) + 1,
+    // Straight within half a mm, as the pieces: the steps of the pixels of a zone found
+    // on a photo made its outlines 56 kB of an answer.
     zone: bed?.zone
       ? {
           area: Math.round(zoneArea(bed.zone)),
           outlines: bed.zone.map((loop) =>
-            loop.map(([x, y]) => [tenth(x), tenth(y)]),
+            simplified([...loop, loop[0] as BedPoint], 0.5)
+              .slice(0, -1)
+              .map(([x, y]) => [tenth(x), tenth(y)]),
           ),
         }
       : null,
@@ -2528,10 +2729,31 @@ function guideRefusalText(refusal: GuideRefusal): string {
     case "letters":
       return `The steps name parts that the guide hasn't: ${refusal.letters.join(", ")}; its parts are ${refusal.known.join(", ") || "none"}.`;
     case "bare":
-      return `Step ${refusal.steps.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`;
+      return `Step ${refusal.steps.join(", ")} has no picture, and the user wants one or more in every step: give it a view, the 3D picture of the parts so far that the guide draws, with the new parts of the step as focus, or a photo or a generated picture of the chat.`;
     case "borrowed":
-      return `Step ${refusal.steps.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`;
+      return `Step ${refusal.steps.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: give it a view of the model as it stands at the step, with the new parts of the step as focus, or a photo of the chat that shows the step; two steps with the same view show the same picture.`;
   }
+}
+
+/**
+ * Why the parts of a guide don't match the letters that label_parts scored on them: each
+ * part with its letter and the guide's, and what mends it.
+ */
+function letterMismatchText(
+  mismatches: readonly LetterMismatch[],
+  asked: boolean,
+): string {
+  const each = mismatches
+    .map(
+      ({ part, engraved, guide }) =>
+        `${part.name} (${part.id}) carries ${engraved}, ${guide === null ? "which no part of the guide names" : `the guide gives it ${guide}`}`,
+    )
+    .join("; ");
+  return `The letters scored on the parts aren't those of the guide: ${each}. ${
+    asked
+      ? "Give the parts in the order of their letters, or score the guide's letters with label_parts, these parts as its guide."
+      : "Score them anew with label_parts, which takes the letters in the order of place_parts, or give the parts as their letters have them."
+  }`;
 }
 
 /**
@@ -2783,6 +3005,95 @@ const LISTED_HOLES = 24;
  */
 export const LISTED_PARTS = 150;
 
+/** A value of the world in mm to a thousandth, as the boxes of list_parts give them. */
+const thousandth = (value: number) => Math.round(value * 1000) / 1000 + 0;
+
+/**
+ * A placement of place_parts as list_parts gives it: its corner and that of its back to
+ * a thousandth, where sums of the agent's had left the likes of -28.729999999999997.
+ */
+function placementEntry(placement: Placement): Placement {
+  return {
+    ...placement,
+    at: placement.at.map(thousandth) as unknown as Placement["at"],
+    ...(placement.back
+      ? {
+          back: {
+            ...placement.back,
+            at: placement.back.at.map(thousandth) as unknown as BackSide["at"],
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * The parts of a document as list_parts lists them, of one plate where it names one,
+ * and the thickness that a build takes: each part with its id, its name where it isn't
+ * the id, its plate, its box on the plate, its area, its holes with their boxes where it
+ * has any, where place_parts placed it and why it left it out, where it did.
+ */
+function partEntries(
+  workspace: Workspace,
+  document: Document,
+  plate: number | undefined,
+) {
+  const thickness = buildThickness(document, libraryOf(workspace));
+  const placed = document.assembly?.parts ?? {};
+  const left = document.assembly?.left ?? {};
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const parts = solidParts(document)
+    .filter((part) => plate === undefined || part.plate === plate - 1)
+    .map((part) => {
+      const placement = placed[part.id];
+      // Each hole's box on the plate, and its middle in the world, half through the
+      // material, where a hinge's axis goes through it.
+      const holeBoxes = part.holeLines.slice(0, LISTED_HOLES).map((line) => {
+        const xs = line.map((point) => point[0]);
+        const ys = line.map((point) => point[1]);
+        const [x, y] = [Math.min(...xs), Math.min(...ys)];
+        const [width, height] = [Math.max(...xs) - x, Math.max(...ys) - y];
+        return {
+          x: round(x - plateLeft(document, part.plate)),
+          y: round(y - plateTop(document, part.plate)),
+          width: round(width),
+          height: round(height),
+          ...(placement
+            ? {
+                middle: worldPoint(
+                  frameOf(placement),
+                  [x + width / 2 - part.box.x, y + height / 2 - part.box.y],
+                  (thickness ?? 0) / 2,
+                ).map(round),
+              }
+            : {}),
+        };
+      });
+      return {
+        id: part.id,
+        ...(part.name === part.id ? {} : { name: part.name }),
+        plate: part.plate + 1,
+        x: round(part.box.x - plateLeft(document, part.plate)),
+        y: round(part.box.y - plateTop(document, part.plate)),
+        width: round(part.box.width),
+        height: round(part.box.height),
+        area: Math.round(part.area),
+        holes: part.holes,
+        ...(holeBoxes.length > 0 ? { holeBoxes } : {}),
+        ...(placement
+          ? {
+              placed: {
+                ...placementEntry(placement),
+                box: worldBox(placement, part.box, thickness ?? 0),
+              },
+            }
+          : {}),
+        ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
+      };
+    });
+  return { thickness, parts };
+}
+
 /** Where a joint stands in a view of show_3d. */
 const jointAt = z.object({
   joint: z.string().describe("The name of a joint of set_joints"),
@@ -2819,6 +3130,285 @@ export function bareModel(model: SolidModel): SolidModel {
     ...model,
     parts: model.parts.map((part) => ({ ...part, front: null, back: null })),
   };
+}
+
+/**
+ * The input of a 3D picture of the model, as render_3d takes each picture and a step of
+ * a guide its view, with `parts` as the tool says what it is unless given.
+ */
+function stillShape(parts: string) {
+  return z.object({
+    parts: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_ASSEMBLY_PARTS)
+      .optional()
+      .describe(parts),
+    focus: z
+      .array(z.number().int().min(1).max(MAX_ASSEMBLY_PARTS))
+      .max(MAX_ASSEMBLY_PARTS)
+      .optional()
+      .describe(
+        "The parts that the step adds, by their places from 1 in the order of place_parts, such as [3] or [5, 6], within parts",
+      ),
+    look: z
+      .enum(LOOKS)
+      .optional()
+      .describe(
+        "From where the camera looks; where it shows the focus best unless given, front-right without focus",
+      ),
+    pose: z
+      .array(jointAt)
+      .max(MAX_JOINTS)
+      .optional()
+      .describe("Where joints stand; 0 for the others"),
+    apart: z
+      .boolean()
+      .optional()
+      .describe("Whether the parts show apart, as an exploded view"),
+    lift: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the new parts show lifted out of their place with an arrow to it; true unless given",
+      ),
+  });
+}
+
+/** A 3D picture of the model, as render_3d and the view of a step of a guide ask for it. */
+type StillInput = z.infer<ReturnType<typeof stillShape>>;
+
+/** The input of the words of the user that ask for 3D pictures without the marks on the parts. */
+const bareWords = z
+  .string()
+  .min(8)
+  .max(300)
+  .optional()
+  .describe(
+    "Only where the user asked in so many words for pictures without the engravings and pictures on the parts: the words of that ask, as the user wrote them in the chat",
+  );
+
+/** 3D pictures planned, ready to draw: the model as they show it, the plan of each, and where they go. */
+interface PlannedStills {
+  readonly model: SolidModel;
+  readonly plans: readonly StillPlan[];
+  readonly stills: AskStills;
+  readonly keep: (bytes: Uint8Array, type: string) => string;
+}
+
+/**
+ * Runs a check of a tool that names every reason at once: the reason of a DocumentError
+ * goes into `reasons`, and any other error stops the tool, as a disk that is gone.
+ */
+function checked(reasons: string[], test: () => void): void {
+  try {
+    test();
+  } catch (error) {
+    if (!(error instanceof DocumentError)) {
+      throw error;
+    }
+    reasons.push(error.message);
+  }
+}
+
+/**
+ * The refusal of a tool for its reasons, each once: the reason alone, or all of them
+ * numbered after `lead`, such as "The guide waits".
+ */
+function refusedFor(reasons: readonly string[], lead: string): DocumentError {
+  const each = [...new Set(reasons)];
+  return new DocumentError(
+    each.length === 1
+      ? (each[0] as string)
+      : `${lead} for ${each.length} things, which all need mending before you call it again: ${each.map((reason, at) => `(${at + 1}) ${reason}`).join(" ")}`,
+  );
+}
+
+/**
+ * Plans 3D pictures of the model by the checks of render_3d, which a guide asks for the
+ * views of its steps as well: the window that draws them, the parts of the model, each
+ * focus within the parts shown, no layer that the agent hid, the model whole and moving
+ * as the piece does (`what` says whose wait that is), and `bare` only by the user's
+ * words. Each reason at once, the plans only without one; each picture with its label
+ * for a refusal, such as "picture 2" or "step 3".
+ */
+function plannedStills(
+  workspace: Workspace,
+  pictures: readonly { readonly label: string; readonly still: StillInput }[],
+  bare: string | undefined,
+  what: string,
+): { readonly reasons: string[]; readonly planned: PlannedStills | null } {
+  const reasons: string[] = [];
+  const { stills, keep } = workspace;
+  if (!(stills && keep)) {
+    reasons.push(
+      "This client draws no 3D pictures: the window of Promptline does.",
+    );
+  }
+  const document = workspace.history.document;
+  const model = solidModel(document, libraryOf(workspace));
+  if (model.parts.length === 0) {
+    reasons.push(
+      "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
+    );
+    return { reasons, planned: null };
+  }
+  const order = stillOrder(model, Object.keys(document.assembly?.parts ?? {}));
+  const beyond = pictures.flatMap(({ label, still }) =>
+    (still.focus ?? [])
+      .filter(
+        (place) => place > Math.min(still.parts ?? order.length, order.length),
+      )
+      .map((place) => `${label} names part ${place}`),
+  );
+  if (beyond.length > 0) {
+    reasons.push(
+      `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
+    );
+  }
+  checked(reasons, () => noLayersHiddenForViews(workspace));
+  checked(reasons, () => noModelGaps(workspace, what));
+  if (bare !== undefined && !workspace.said?.(bare)) {
+    reasons.push(
+      `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
+    );
+  }
+  let plans: StillPlan[] = [];
+  checked(reasons, () => {
+    plans = pictures.map(({ still }) =>
+      stillPlan(model, order, {
+        parts: still.parts ?? null,
+        focus: still.focus ?? [],
+        look: still.look ?? null,
+        pose: viewPoses(document, {
+          ...NO_VIEW,
+          pose: Object.fromEntries(
+            (still.pose ?? []).map((each) => [each.joint, each.at]),
+          ),
+        }).pose,
+        apart: still.apart ?? false,
+        lift: still.lift ?? true,
+      }),
+    );
+  });
+  return {
+    reasons,
+    planned:
+      stills && keep && reasons.length === 0
+        ? {
+            model: bare === undefined ? model : bareModel(model),
+            plans,
+            stills,
+            keep,
+          }
+        : null,
+  };
+}
+
+/**
+ * Draws the pictures planned in the window, each kept as a file of the chat, and what
+ * each shows for the agent: its file, how many parts, the new ones and those that show
+ * see-through by their names; a refusal that says why where the window drew none.
+ */
+async function drawnStills(
+  planned: PlannedStills,
+  width: number,
+): Promise<{
+  readonly pictures: readonly Uint8Array[];
+  readonly sheet: Uint8Array;
+  readonly files: readonly string[];
+  readonly shown: readonly {
+    readonly file: string;
+    readonly parts: number;
+    readonly new?: readonly string[];
+    readonly seeThrough?: readonly string[];
+  }[];
+}> {
+  const drawn = await planned.stills({
+    model: planned.model,
+    plans: planned.plans,
+    width,
+    height: Math.round((width * 3) / 4),
+  });
+  if ("unavailable" in drawn) {
+    throw new DocumentError(
+      `The 3D pictures weren't drawn: ${drawn.unavailable}.`,
+    );
+  }
+  const names = new Map(
+    planned.model.parts.map((part) => [part.id, part.name]),
+  );
+  const named = (ids: readonly string[]) =>
+    ids.map((id) => names.get(id) as string);
+  const files = drawn.pictures.map((bytes) =>
+    planned.keep(bytes, "image/jpeg"),
+  );
+  return {
+    pictures: drawn.pictures,
+    sheet: drawn.sheet,
+    files,
+    shown: planned.plans.map((plan, at) => ({
+      file: files[at] as string,
+      parts: plan.shown.length,
+      ...(plan.focus.length > 0 ? { new: named(plan.focus) } : {}),
+      ...(plan.through.length > 0 ? { seeThrough: named(plan.through) } : {}),
+    })),
+  };
+}
+
+/** The pictures that drawnStills drew, kept, and what each shows. */
+type DrawnStills = Awaited<ReturnType<typeof drawnStills>>;
+
+/**
+ * The answer of a guide whose steps have views: what it made, with the sheet of their
+ * pictures for the agent to look at, each with whose it is, such as its step.
+ */
+function viewsSheet(
+  made: Readonly<Record<string, unknown>>,
+  drawn: DrawnStills,
+  whose: readonly Readonly<Record<string, number>>[],
+): ToolImage {
+  const count = drawn.files.length;
+  return {
+    image: drawn.sheet,
+    type: "image/jpeg",
+    files: drawn.files,
+    text: JSON.stringify({
+      ...made,
+      pictures: drawn.shown.map((shown, at) => ({ ...whose[at], ...shown })),
+      note: `The sheet shows the ${count === 1 ? "picture of the view" : `${count} pictures of the views`} small, numbered in their order; each is in the guide, and its file a picture of the chat as well.`,
+    }),
+  };
+}
+
+/**
+ * The view of a step of a guide as a picture of render_3d: unless it gives parts, the
+ * parts placed up to the last part of its focus, in the order of place_parts, which is
+ * the parts so far; all without focus.
+ */
+function guideStill(view: StillInput): StillInput {
+  const last = Math.max(0, ...(view.focus ?? []));
+  return { ...view, parts: view.parts ?? (last > 0 ? last : undefined) };
+}
+
+/** The name of the picture of a view of a guide before it is drawn: the same view, the same name. */
+function viewName(view: StillInput): string {
+  return `view:${JSON.stringify(view)}`;
+}
+
+/** The steps, counted from 1, with more pictures than a step of a guide has room for; a reason, or none. */
+function crowdedSteps(
+  steps: readonly { readonly pictures: readonly string[] }[],
+): string[] {
+  const crowded = steps.flatMap((step, at) =>
+    step.pictures.length > GUIDE_LIMITS.pictures ? [at + 1] : [],
+  );
+  return crowded.length > 0
+    ? [
+        `Step ${crowded.join(", ")} has more than ${GUIDE_LIMITS.pictures} pictures with the picture of its view, which comes first: give it ${GUIDE_LIMITS.pictures - 1} pictures at most beside its view.`,
+      ]
+    : [];
 }
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
@@ -3018,17 +3608,31 @@ const process = z
   );
 
 /**
- * A short view of the document: the artboard, how many plates it takes and, where
- * several, the plate that the window shows (shown, counted from 0), and each layer
- * with its objects, each with its plate where there are several.
+ * The short view of a document without its layers and groups: what an answer of
+ * get_document with since compares, to give only the values that changed.
  */
-export function summary(document: Document, shown: number) {
+export function summaryBase(document: Document, shown: number) {
   const plates = platesOf(document);
   return {
     units: document.units,
     artboard: document.artboard,
     plates,
     ...(plates > 1 ? { shownPlate: shown + 1 } : {}),
+    parameters: parameterList(document),
+    guides: document.guides ?? [],
+  };
+}
+
+/**
+ * A short view of the document: the artboard, how many plates it takes and, where
+ * several, the plate that the window shows (shown, counted from 0), and each layer
+ * with its objects, each with its plate where there are several.
+ */
+export function summary(document: Document, shown: number) {
+  const { parameters, guides, ...head } = summaryBase(document, shown);
+  const { plates } = head;
+  return {
+    ...head,
     layers: [...document.layers].reverse().map((layer) => ({
       id: layer.id,
       name: layer.name,
@@ -3053,8 +3657,8 @@ export function summary(document: Document, shown: number) {
       id: group.id,
       name: group.name,
     })),
-    parameters: parameterList(document),
-    guides: document.guides ?? [],
+    parameters,
+    guides,
   };
 }
 
@@ -4023,7 +4627,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description: `The open document, kept short: no answer is longer than about ${ANSWER_CHARS} characters unless one object alone is. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides. From ${SUMMARY_OBJECTS} objects, where that would be longer, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects, name a layer, a group or ids, or ask for detail: get_document lists them a page at a time (offset, limit; next says where the next page starts, and a page stops early where it would be longer, which cut says), each with its layer, group and box, with detail every property in mm, with fields only those named, such as transform or style of many objects at once. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. summary false gives the whole document at once, with detail every property of every object, however long. Read only what the next step needs.`,
+    description: `The open document, kept short: no answer is longer than about ${ANSWER_CHARS} characters unless one object alone is. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides. From ${SUMMARY_OBJECTS} objects, where that would be longer, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects, name a layer, a group or ids, or ask for detail: get_document lists them a page at a time (offset, limit; next says where the next page starts, and a page stops early where it would be longer, which cut says), each with its layer, group and box, with detail every property in mm, with fields only those named, such as transform or style of many objects at once. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. summary false gives the whole document at once, with detail every property of every object, however long. Read only what the next step needs. Each answer carries the version of the drawing that it read: to read again what you read before, give that version as since, and the answer holds only what changed after it, by you or by the user in the window. Of a layer, a group, ids or a page, that is the objects of it that were added or changed, a page at a time as without since, and the ids of those that went (removed). Of the whole drawing, it is the values of the short view that changed, such as the artboard or the plates, the layers and groups added or changed (removedLayers, removedGroups, layerOrder where the order changed), the objects added or changed, each with its layer, group, plate and box, the ids of those that went, and in also the names of other fields that changed, such as assembly (list_parts reads it), bed (read_bed) or check; unchanged where nothing did. A version that is too old or unknown gives the whole answer, with sinceUnknown. Never read the whole drawing again in a turn: read it once, then with since.`,
     input: {
       detail: z
         .boolean()
@@ -4072,15 +4676,38 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Only these properties of each object listed, such as transform, style, d, width, process; also layer, group, plate and box (on the artboard, in mm)",
         ),
+      since: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          "The version that an earlier answer of get_document, list_parts or read_bed gave: only what changed after it",
+        ),
     },
     readOnly: true,
-    run: (workspace, request) =>
-      readDocument(
-        workspace.history.document,
-        request,
-        (document) => summary(document, shownPlate(workspace)),
-        idsOf,
-      ),
+    run: (workspace, { since, ...request }) => {
+      const document = workspace.history.document;
+      const shown = shownPlate(workspace);
+      const { before, said } = versionOf(document, since);
+      return {
+        ...said,
+        ...(before
+          ? readChanges(
+              before,
+              document,
+              request,
+              (each) => summaryBase(each, shown),
+              idsOf,
+            )
+          : readDocument(
+              document,
+              request,
+              (each) => summary(each, shown),
+              idsOf,
+            )),
+      };
+    },
   }),
   tool({
     name: "get_feature_tree",
@@ -5247,9 +5874,10 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe("The id of a material whose values it starts from"),
+      price: priceInput.optional(),
     },
     readOnly: false,
-    run: (workspace, { name, thickness, kerf, laser, from }) => {
+    run: (workspace, { name, thickness, kerf, laser, from, price }) => {
       const library = changingLibrary(workspace);
       const base = from ? materialById(workspace, from) : null;
       const values = patchedLaser(base?.laser ?? {}, laser);
@@ -5264,6 +5892,12 @@ export const TOOLS: readonly Tool[] = [
         laser: values,
         ...(given ? { kerf: given } : {}),
       });
+      if (price) {
+        library.save({
+          ...made,
+          price: materialPriceFrom(price) as MaterialPrice,
+        });
+      }
       return { id: made.id, name: made.name.en };
     },
   }),
@@ -5271,7 +5905,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_material",
     title: "Change a material",
     description:
-      "Changes a material of the library: its name, its thickness, its kerf, or the standard values of its processes, null taking a process away. A kerf given counts as measured (kerfMeasured), as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them; where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A kerf given counts as measured (kerfMeasured), as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them; where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
     input: {
       id: z.string(),
       name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
@@ -5281,16 +5915,19 @@ export const TOOLS: readonly Tool[] = [
         .max(2)
         .optional(),
       laser: processValues.optional(),
+      price: priceInput.optional(),
     },
     readOnly: false,
-    run: (workspace, { id, name, thickness, kerf, laser }) => {
+    run: (workspace, { id, name, thickness, kerf, laser, price }) => {
       const library = changingLibrary(workspace);
       const {
         kerf: before,
         kerfMeasured,
+        price: had,
         ...material
       } = materialById(workspace, id);
       const next = kerf === undefined ? before : kerf || undefined;
+      const priced = price === undefined ? had : materialPriceFrom(price);
       library.save({
         ...material,
         ...(name === undefined ? {} : { name: { en: name, de: name } }),
@@ -5298,6 +5935,7 @@ export const TOOLS: readonly Tool[] = [
         ...(next === undefined ? {} : { kerf: next }),
         ...(kerf !== undefined || kerfMeasured ? { kerfMeasured: true } : {}),
         laser: patchedLaser(material.laser, laser),
+        ...(priced ? { price: priced } : {}),
       });
       // What of the drawing of this material would take the new kerf.
       const document = workspace.history.document;
@@ -5308,6 +5946,8 @@ export const TOOLS: readonly Tool[] = [
           : null;
       return {
         id,
+        // The price in the answer only where the call changed it.
+        ...(price === undefined ? {} : { price: priced ?? null }),
         ...(plan && plan.changes.length > 0
           ? {
               design: {
@@ -6547,6 +7187,80 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "quote_price",
+    title: "Quote the price of the job",
+    description:
+      "A quote of the design, for what to charge the user's customer, by the figures of the business in the settings of Promptline (under Quote: the machine rate and the labour rate per hour, the extra minutes once per order for setting up, sanding and packing, the margin and the VAT in percent, the currency) and the price of the drawing's material in the library (per sheet of a size, per m² or per piece, which update_material sets). Per plate: the material that its parts take, the rectangle around them with 5 mm all round, by the sheet its share of a sheet (never more than one where they fit on one), by the m² that area, by the piece one for each blank traced or scanned on it, else one; and each machine that makes something on it, its time at the machine rate, and the ink of the O1. Per piece: the assembly at the labour rate, its minutes as given, else from the time of the newest assembly guide of the chat, else none. Then the totals of one piece and of the count, the extra minutes once: costs, margin, net, VAT and the total with it, and per piece; every amount in the currency, each line rounded to a cent. A figure that the settings or the library lack is never made up: needs says what the quote still needs, and its totals are null until then; ask the user for those figures, and set the price of a material with update_material, not the settings, which only the user sets. With pdf, the chat also gets the quote as a sober PDF to download, in the language given: tell the user that it is there. Returns the quote.",
+    input: {
+      count: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_QUANTITY)
+        .optional()
+        .describe("How many pieces the order has, 1 unless given"),
+      assemblyMinutes: z
+        .number()
+        .min(0)
+        .max(MAX_ASSEMBLY_MINUTES)
+        .optional()
+        .describe(
+          "The minutes of assembly and finishing of a piece, 0 for none; else the time of the newest assembly guide of the chat",
+        ),
+      pdf: z
+        .boolean()
+        .optional()
+        .describe("Whether the chat also gets the quote as a PDF"),
+      language: z
+        .enum(["en", "de"])
+        .optional()
+        .describe("The language of the PDF, English unless given"),
+      design: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("The name of the design on the PDF, such as Clock kit"),
+    },
+    readOnly: true,
+    run: async (
+      workspace,
+      { count, assemblyMinutes, pdf, language, design },
+    ) => {
+      const rates = workspace.quoteRates?.() ?? DEFAULT_SETTINGS;
+      // Off the main process: the time of the job of a large design takes long.
+      const job = await (workspace.work ?? inlineWork).run("quoteJob", {
+        document: leanDocument(workspace.history.document),
+        library: [...libraryOf(workspace)],
+        inks: inkPrices(rates),
+      });
+      const guide = assemblyMinutes === undefined ? guideTime(workspace) : null;
+      const quote = quoteOf(job, rates, {
+        count: count ?? 1,
+        assemblyMinutes: assemblyMinutes ?? guide?.minutes ?? null,
+      });
+      if (!pdf) {
+        return quoteEntry(quote, assemblyMinutes, guide);
+      }
+      if (!workspace.offerQuote) {
+        throw new DocumentError(
+          "This client offers no PDF: only the chat of Promptline does. Give the quote in the chat instead.",
+        );
+      }
+      const locale = language ?? "en";
+      const name = design ?? textOf(locale)("window.untitled");
+      const file = await workspace.offerQuote(
+        quotePage(
+          quote,
+          { design: name, date: quoteDate(new Date(), locale) },
+          locale,
+        ),
+        quoteFileName(name, locale),
+      );
+      return { ...quoteEntry(quote, assemblyMinutes, guide), pdf: file };
+    },
+  }),
+  tool({
     name: "update_shape",
     title: "Change the numbers of a shape",
     description:
@@ -7568,7 +8282,7 @@ export const TOOLS: readonly Tool[] = [
     name: "show_plate",
     title: "Show a plate",
     description:
-      "Shows a plate of the drawing, as the user's click on it in the bar of the plates does, so that the user watches where you work: the window glides to it and marks it, the phone too, and the photo of the bed moves under it, as the material for it lies in the laser. It becomes the plate that the tools take where they name none: capture_bed and the scans lay their photo under it, open_in_xtool opens it, render_preview shows it and add_icon puts its icon into its middle. Name the plate by its number, counted from 1, or by its name, as the user or name_plate gave it. Show a plate when the user asks for one, and on your own before you work on a plate other than the one shown, such as before you put parts on it, look at it, photograph its material or open it in xTool Studio; list_plates and get_document say which plate shows. A plate that the drawing doesn't take is refused with the plates that it does; add_plate adds one, and the drafts of variants are no plates. Returns the plate, with its name where it has one, x and y of its top left corner on the canvas in mm, the ids of its objects and how long the laser runs it, and how many plates the drawing takes.",
+      "Shows a plate of the drawing, as the user's click on it in the bar of the plates does, so that the user watches where you work: the window glides to it and marks it, the phone too, and the photo of the bed moves under it, as the material for it lies in the laser. It becomes the plate that the tools take where they name none: capture_bed and the scans lay their photo under it, open_in_xtool opens it, render_preview shows it and add_icon puts its icon into its middle. Name the plate by its number, counted from 1, or by its name, as the user or name_plate gave it. Show a plate when the user asks for one, and on your own before you work on a plate other than the one shown, such as before you put parts on it, look at it, photograph its material or open it in xTool Studio; list_plates and get_document say which plate shows. A plate that the drawing doesn't take is refused with the plates that it does; add_plate adds one, and the drafts of variants are no plates. Returns the plate, with its name where it has one, x and y of its top left corner on the canvas in mm, how many objects it holds (objectCount; list_plates with the plate lists their ids) and how long the laser runs it, and how many plates the drawing takes.",
     input: {
       plate: z
         .union([
@@ -7591,7 +8305,7 @@ export const TOOLS: readonly Tool[] = [
       showPlateIn(workspace, at);
       const document = workspace.history.document;
       return {
-        ...plateEntry(document, plateSummaries(document)[at] as PlateSummary),
+        ...plateBrief(document, plateSummaries(document)[at] as PlateSummary),
         plates: platesOf(document),
       };
     },
@@ -7725,7 +8439,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_plate_machine",
     title: "Make a plate on another machine",
     description:
-      "Makes a plate after the first on a machine of its own, as each plate is a job of its own: x1 (the X1, 615 × 320 mm), c1 (the C1, 304.8 × 304.8 mm), o1 (the O1, 330 × 420 mm) or o1-small (the O1 on its small board, 330 × 122 mm); \"\" makes it on the artboard's machine again, which set_artboard chooses and which every plate without one of its own follows, the first plate always. So one project holds the parts that the X1 cuts and the prints of the O1 together, such as a box of wood and its printed lid. The plate takes the working area of its machine: the check, the processes that it offers, the nesting, the file for xTool Studio and open_in_xtool go by it, and the window shows it so. Where a machine makes the places of the plates larger or smaller, every plate moves with what lies on it, as one step; the photo of the bed under the plate goes where it came from another device. A back is made on its front's machine, which you choose instead; the O1 engraves no plate of two sides. Use it when the user wants parts of one project on another machine, rather than a second project. Returns the plates, each with its machine and size.",
+      "Makes a plate after the first on a machine of its own, as each plate is a job of its own: x1 (the X1, 615 × 320 mm), c1 (the C1, 304.8 × 304.8 mm), o1 (the O1, 330 × 420 mm) or o1-small (the O1 on its small board, 330 × 122 mm); \"\" makes it on the artboard's machine again, which set_artboard chooses and which every plate without one of its own follows, the first plate always. So one project holds the parts that the X1 cuts and the prints of the O1 together, such as a box of wood and its printed lid. The plate takes the working area of its machine: the check, the processes that it offers, the nesting, the file for xTool Studio and open_in_xtool go by it, and the window shows it so. Where a machine makes the places of the plates larger or smaller, every plate moves with what lies on it, as one step; the photo of the bed under the plate goes where it came from another device. A back is made on its front's machine, which you choose instead; the O1 engraves no plate of two sides. Use it when the user wants parts of one project on another machine, rather than a second project. Returns the plates, each with its machine, its size and how many objects it holds (objectCount; list_plates lists their ids).",
     input: {
       plate: z
         .union([
@@ -7753,7 +8467,7 @@ export const TOOLS: readonly Tool[] = [
       return {
         changed: edit !== null,
         plates: plateSummaries(document).map((each) =>
-          plateEntry(document, each),
+          plateBrief(document, each),
         ),
       };
     },
@@ -8197,7 +8911,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from render_3d, which draws all the steps in one call in seconds, with parts and the new parts of the step as focus, lifted with an arrow to where they go, or the still of show_3d, a photo or a generated picture, and a tip or a caution. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures, which every step has, and a tip or a caution. The 3D pictures of the steps come in this same call: give each step that puts parts together a view, and the guide draws the views of all its steps at once in the window of Promptline, in seconds, as render_3d draws them: lit with soft shadows, the parts placed so far, the new parts of the step in a muted blue, lifted out of their place with arrows to where they go, the camera aimed at them. Place the parts with place_parts in the order that one assembles them, and give a view only focus, the parts that the step adds by their places in that order, such as [3] or [5, 6]: it shows the parts placed up to them. Give a view parts, how many show, only where its step shows other parts than those, such as one that adds none or closes a part placed before the last; apart lays the parts out, pose stands the joints of set_joints. A view's picture comes first among the step's pictures; pictures adds pictures of the chat after it, such as a photo or a generated picture, and a step without a view needs one or more of them, such as the still of show_3d. Take the pictures of a guide this way, not with render_3d first. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut; where label_parts scored the letters onto the parts, the parts are those of the letters, in their order, each with its copies, given parts must give each part the letter that it carries, and the list of the parts says that the letters are scored on them. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Its views refuse as render_3d does: while layers that you hid yourself stay hidden, until the parts that the laser cuts are placed and those that move have their joints, and without the engravings only by the user's words in bare. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, how many steps turn a blank over (turns), and where steps have views a sheet of their pictures, numbered, to look at, with for each its step as the guide counts it, its file of the chat, and the parts that it shows new and see-through.",
     input: {
       title: z
         .string()
@@ -8241,10 +8955,10 @@ export const TOOLS: readonly Tool[] = [
             count: z.number().int().min(1).max(999).optional(),
           }),
         )
-        .max(52)
+        .max(GUIDE_LIMITS.parts)
         .optional()
         .describe(
-          "The parts in the order of their letters A, B, C…; each group of the design, else each object cut, unless given",
+          "The parts in the order of their letters A, B, C…; those of the letters that label_parts scored on the parts, else each group of the design, else each object cut, unless given",
         ),
       steps: z
         .array(
@@ -8255,12 +8969,20 @@ export const TOOLS: readonly Tool[] = [
               .max(26)
               .optional()
               .describe("The letters of the parts that the step takes"),
+            view: stillShape(
+              "How many parts show, in the order of place_parts; unless given, the parts placed up to the last part of focus, all without focus",
+            )
+              .optional()
+              .describe(
+                "The 3D picture of the step, which the guide draws in this call and puts first among its pictures: focus the parts that the step adds, as a picture of render_3d",
+              ),
             pictures: z
               .array(z.string().min(1))
               .min(1)
-              .max(4)
+              .max(GUIDE_LIMITS.pictures)
+              .optional()
               .describe(
-                "The paths of one or more pictures of the chat that show the step, which every step has, one at least of its own that no other step shows: a 3D picture of the parts so far from render_3d or show_3d, a photo or a generated picture",
+                `The paths of pictures of the chat that show the step, after the picture of its view: one or more where the step has no view, one at least of its own that no other step shows, such as a photo, a generated picture or the still of show_3d; ${GUIDE_LIMITS.pictures - 1} at most beside a view`,
               ),
             tip: z.string().max(500).optional(),
             warning: z.string().max(500).optional(),
@@ -8274,6 +8996,7 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("What to do when it is done, such as how to care for it"),
       said: saidPictures,
+      bare: bareWords,
     },
     readOnly: true,
     run: async (workspace, args) => {
@@ -8283,19 +9006,22 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const parts = guideParts(document, args.parts);
+      // The parts by the letters that label_parts scored on them, where it did.
+      const lettering = guideLettering(
+        document,
+        buildThickness(document, libraryOf(workspace)) ??
+          checkThickness(document),
+        args.parts,
+      );
+      const parts = guideParts(document, lettering.parts);
       // Each reason at once: the agent tried seven times, mending one reason a time.
       const reasons: string[] = [];
-      const check = (test: () => void) => {
-        try {
-          test();
-        } catch (error) {
-          if (!(error instanceof DocumentError)) {
-            throw error;
-          }
-          reasons.push(error.message);
-        }
-      };
+      if (lettering.mismatches.length > 0) {
+        reasons.push(
+          letterMismatchText(lettering.mismatches, args.parts !== undefined),
+        );
+      }
+      const check = (test: () => void) => checked(reasons, test);
       const empty = (args.parts ?? []).filter(
         (part) => !boxOfIds(document, memberIds(document, part.ids)),
       );
@@ -8305,42 +9031,52 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const letters = parts.map((part) => part.letter);
+      // The views of the steps, drawn in one call once nothing refuses the guide: each
+      // picture first among those of its step, by a name of its view until it is drawn.
+      const views = args.steps.flatMap((step, at) =>
+        step.view === undefined
+          ? []
+          : [{ at, label: `step ${at + 1}`, still: guideStill(step.view) }],
+      );
+      const viewed = new Map(views.map((view) => [view.at, view]));
+      const own = (at: number) => {
+        const view = viewed.get(at);
+        return view ? [viewName(view.still)] : [];
+      };
+      const paths = args.steps.map((step, at) => ({
+        parts: step.parts ?? [],
+        pictures: [...own(at), ...(step.pictures ?? [])],
+      }));
       // The letters and the steps without a picture by the paths given; the pictures
       // borrowed from other steps once they are read, by what they show.
-      for (const refusal of guideRefusals(
-        args.steps.map((step) => ({
-          parts: step.parts ?? [],
-          pictures: step.pictures ?? [],
-        })),
-        letters,
-      )) {
+      for (const refusal of guideRefusals(paths, letters)) {
         if (refusal.kind !== "borrowed") {
           reasons.push(guideRefusalText(refusal));
         }
       }
+      reasons.push(...crowdedSteps(paths));
+      let planned: PlannedStills | null = null;
+      if (views.length > 0) {
+        const stills = plannedStills(workspace, views, args.bare, "The guide");
+        reasons.push(...stills.reasons);
+        planned = stills.planned;
+      }
       check(() => noModelGaps(workspace, "The guide"));
-      check(() =>
-        noLackingViews([
-          args.picture,
-          ...args.steps.flatMap((step) => step.pictures ?? []),
-        ]),
-      );
-      check(() =>
-        noUnchosenPictures(
-          workspace,
-          [args.picture, ...args.steps.flatMap((step) => step.pictures)],
-          args.said,
-        ),
-      );
+      const given = [
+        args.picture,
+        ...args.steps.flatMap((step) => step.pictures ?? []),
+      ];
+      check(() => noLackingViews(given));
+      check(() => noUnchosenPictures(workspace, given, args.said));
       // A picture by what it shows, so that the same one under two names counts once.
       const pictures = new Map<string, Uint8Array>();
       const named = (file: string) => guidePictureIn(workspace, file, pictures);
       let steps: GuideStepSource[] = [];
       check(() => {
-        steps = args.steps.map((step) => ({
+        steps = args.steps.map((step, at) => ({
           text: step.text,
           parts: step.parts ?? [],
-          pictures: (step.pictures ?? []).map(named),
+          pictures: [...own(at), ...(step.pictures ?? []).map(named)],
           ...(step.tip === undefined ? {} : { tip: step.tip }),
           ...(step.warning === undefined ? {} : { warning: step.warning }),
         }));
@@ -8352,11 +9088,24 @@ export const TOOLS: readonly Tool[] = [
         }
       }
       if (reasons.length > 0) {
-        throw new DocumentError(
-          reasons.length === 1
-            ? (reasons[0] as string)
-            : `The guide waits for ${reasons.length} things, which all need mending before you call it again: ${reasons.map((reason, at) => `(${at + 1}) ${reason}`).join(" ")}`,
+        throw refusedFor(reasons, "The guide waits");
+      }
+      const drawn = planned && (await drawnStills(planned, STILL_PIXELS));
+      if (drawn) {
+        const drawnAt = new Map(
+          views.map((view, index) => {
+            const bytes = drawn.pictures[index] as Uint8Array;
+            const name = guidePictureName(bytes, "jpeg");
+            pictures.set(name, bytes);
+            return [view.at, name];
+          }),
         );
+        steps = steps.map((step, at) => {
+          const name = drawnAt.get(at);
+          return name === undefined
+            ? step
+            : { ...step, pictures: [name, ...step.pictures.slice(1)] };
+        });
       }
       const design = partsPicture(document, Object.keys(document.objects));
       // Each plate of two sides first turns its blank over, between its two jobs.
@@ -8381,6 +9130,7 @@ export const TOOLS: readonly Tool[] = [
         language,
         time: args.time,
         difficulty: args.difficulty,
+        ...(lettering.lettered ? { lettered: true } : {}),
         tools: args.tools ?? [],
         cover: args.picture ? named(args.picture) : null,
         design: design?.svg ?? null,
@@ -8394,19 +9144,26 @@ export const TOOLS: readonly Tool[] = [
         guideFileName(args.title),
         kept,
       );
-      return {
+      const made = {
         file,
         parts: parts.length,
         steps: turns.length + args.steps.length,
         ...(turns.length > 0 ? { turns: turns.length } : {}),
       };
+      return drawn
+        ? viewsSheet(
+            made,
+            drawn,
+            views.map((view) => ({ step: turns.length + view.at + 1 })),
+          )
+        : made;
     },
   }),
   tool({
     name: "edit_assembly_guide",
     title: "Edit an assembly guide",
     description:
-      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. It keeps every rule of make_assembly_guide: each step has one or more pictures of the chat, one at least of its own that no other step shows, and names only parts that the guide has, and of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has.',
+      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, view, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. A view draws the 3D picture of the step anew in this call, as make_assembly_guide draws it, with the same fields: in place of the step\'s first picture, which is the picture of its view where it had one, its other pictures staying; with pictures, those follow it in place of all the others. It keeps every rule of make_assembly_guide: each step has one or more pictures, one at least of its own that no other step shows, and names only parts that the guide has, and of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2" (a view from another side), rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has, and where changes have views a sheet of their pictures, numbered, to look at, with for each its change, its file of the chat and the parts that it shows new and see-through.',
     input: {
       guide: z
         .string()
@@ -8481,13 +9238,20 @@ export const TOOLS: readonly Tool[] = [
               .max(GUIDE_LIMITS.stepParts)
               .optional()
               .describe("All letters of the parts that the step takes"),
+            view: stillShape(
+              "How many parts show, in the order of place_parts; unless given, the parts placed up to the last part of focus, all without focus",
+            )
+              .optional()
+              .describe(
+                "The 3D picture of the step, which the guide draws anew in this call: in place of the step's first picture, or first before pictures where given",
+              ),
             pictures: z
               .array(z.string().min(1))
               .min(1)
               .max(GUIDE_LIMITS.pictures)
               .optional()
               .describe(
-                "All pictures of the step, the paths of pictures of the chat, one at least of its own that no other step shows",
+                "All pictures of the step, or all after the picture of its view, the paths of pictures of the chat, one at least of its own that no other step shows",
               ),
             tip: z
               .string()
@@ -8505,6 +9269,7 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("The changes of the steps, one after another"),
       said: saidPictures,
+      bare: bareWords,
     },
     readOnly: true,
     run: async (workspace, args) => {
@@ -8515,7 +9280,10 @@ export const TOOLS: readonly Tool[] = [
       }
       const changes = Object.entries(args).filter(
         ([key, value]) =>
-          key !== "guide" && key !== "said" && value !== undefined,
+          key !== "guide" &&
+          key !== "said" &&
+          key !== "bare" &&
+          value !== undefined,
       );
       if (changes.length === 0) {
         throw new DocumentError(
@@ -8554,8 +9322,36 @@ export const TOOLS: readonly Tool[] = [
       noUnchosenPictures(workspace, given, args.said);
       const pictures = new Map<string, Uint8Array>();
       const named = (file: string) => guidePictureIn(workspace, file, pictures);
-      const edits: GuideStepEdit[] = (args.steps ?? []).map((edit) => ({
+      // The views of the changes, drawn in one call before the steps change, so that a
+      // step that shows only what another shows is found by the picture itself.
+      const views = (args.steps ?? []).flatMap((edit, at) =>
+        edit.view === undefined
+          ? []
+          : [{ at, label: `change ${at + 1}`, still: guideStill(edit.view) }],
+      );
+      let drawn: DrawnStills | null = null;
+      const drawnAt = new Map<number, string>();
+      if (views.length > 0) {
+        const { reasons, planned } = plannedStills(
+          workspace,
+          views,
+          args.bare,
+          "The guide",
+        );
+        if (!planned) {
+          throw refusedFor(reasons, "The views wait");
+        }
+        drawn = await drawnStills(planned, STILL_PIXELS);
+        for (const [index, view] of views.entries()) {
+          const bytes = drawn.pictures[index] as Uint8Array;
+          const name = guidePictureName(bytes, "jpeg");
+          pictures.set(name, bytes);
+          drawnAt.set(view.at, name);
+        }
+      }
+      const edits: GuideStepEdit[] = (args.steps ?? []).map((edit, at) => ({
         ...edit,
+        view: drawnAt.get(at),
         pictures: edit.pictures?.map(named),
       }));
       const steps = editedSteps(old.steps, edits);
@@ -8564,12 +9360,15 @@ export const TOOLS: readonly Tool[] = [
           `A guide has 1 to ${GUIDE_LIMITS.steps} steps; the changes leave ${steps.length}.`,
         );
       }
-      const refusals = guideRefusals(
-        steps,
-        old.parts.map((part) => part.letter),
-      );
+      const refusals = [
+        ...guideRefusals(
+          steps,
+          old.parts.map((part) => part.letter),
+        ).map(guideRefusalText),
+        ...crowdedSteps(steps),
+      ];
       if (refusals.length > 0) {
-        throw new DocumentError(refusals.map(guideRefusalText).join(" "));
+        throw new DocumentError(refusals.join(" "));
       }
       const cover =
         args.picture === undefined
@@ -8596,13 +9395,20 @@ export const TOOLS: readonly Tool[] = [
         guideFileName(source.title),
         kept,
       );
-      return { file, from: chosen.file, steps: steps.length };
+      const made = { file, from: chosen.file, steps: steps.length };
+      return drawn
+        ? viewsSheet(
+            made,
+            drawn,
+            views.map((view) => ({ change: view.at + 1 })),
+          )
+        : made;
     },
   }),
   tool({
     name: "list_parts",
     title: "List the parts to build in 3D",
-    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next.`,
+    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name where it isn't its id, its plate counted from 1, whose name plateNames gives by its number where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate in holeBoxes (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next. Each answer carries the version of the drawing that it read: with that version as since, list_parts lists only the parts whose entry changed after it, by you or by the user, and the ids of those that went (removed), the same call otherwise; a version too old or unknown lists them all, with sinceUnknown. Read the parts once, then with since.`,
     input: {
       plate: z
         .number()
@@ -8618,19 +9424,47 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           `How many parts to pass over, for those after the first ${LISTED_PARTS}`,
         ),
+      since: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          "The version that an earlier answer of list_parts, get_document or read_bed gave: only the parts that changed after it",
+        ),
     },
     readOnly: true,
-    run: (workspace, { plate, offset = 0 }) => {
+    run: (workspace, { plate, offset = 0, since }) => {
       const document = workspace.history.document;
-      const thickness = buildThickness(document, libraryOf(workspace));
-      const placed = document.assembly?.parts ?? {};
-      const left = document.assembly?.left ?? {};
-      const round = (value: number) => Math.round(value * 100) / 100;
-      const ofPlate = (part: SolidPart) =>
-        plate === undefined || part.plate === plate - 1;
-      const count = solidParts(document).filter(ofPlate).length;
+      const { before, said } = versionOf(document, since);
+      const { thickness, parts } = partEntries(workspace, document, plate);
+      let listed = parts;
+      let removed: string[] = [];
+      // Since a version: the parts whose entry is another now, and those that went.
+      if (before) {
+        const was = new Map(
+          partEntries(workspace, before, plate).parts.map((part) => [
+            part.id,
+            JSON.stringify(part),
+          ]),
+        );
+        listed = parts.filter(
+          (part) => was.get(part.id) !== JSON.stringify(part),
+        );
+        const now = new Set(parts.map((part) => part.id));
+        removed = [...was.keys()].filter((id) => !now.has(id));
+      }
+      const count = listed.length;
       const after = count - offset - LISTED_PARTS;
+      const page = listed.slice(offset, offset + LISTED_PARTS);
+      const named = [...new Set(page.map((part) => part.plate))].flatMap(
+        (number) => {
+          const name = document.plateNames?.[number - 1];
+          return name ? [[String(number), name] as const] : [];
+        },
+      );
       return {
+        ...said,
         thickness,
         ...(count > LISTED_PARTS || offset > 0 ? { total: count, offset } : {}),
         ...(after > 0
@@ -8638,63 +9472,9 @@ export const TOOLS: readonly Tool[] = [
               more: `${after} more part(s): list_parts with offset ${offset + LISTED_PARTS}, or with a plate`,
             }
           : {}),
-        parts: solidParts(document)
-          .filter(ofPlate)
-          .slice(offset, offset + LISTED_PARTS)
-          .map((part) => {
-            const placement = placed[part.id];
-            const plateName = document.plateNames?.[part.plate];
-            return {
-              id: part.id,
-              name: part.name,
-              plate: part.plate + 1,
-              ...(plateName ? { plateName } : {}),
-              x: round(part.box.x - plateLeft(document, part.plate)),
-              y: round(part.box.y - plateTop(document, part.plate)),
-              width: round(part.box.width),
-              height: round(part.box.height),
-              area: Math.round(part.area),
-              holes: part.holes,
-              // Each hole's box on the plate, and its middle in the world, half
-              // through the material, where a hinge's axis goes through it.
-              holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
-                const xs = line.map((point) => point[0]);
-                const ys = line.map((point) => point[1]);
-                const [left, top] = [Math.min(...xs), Math.min(...ys)];
-                const [width, height] = [
-                  Math.max(...xs) - left,
-                  Math.max(...ys) - top,
-                ];
-                return {
-                  x: round(left - plateLeft(document, part.plate)),
-                  y: round(top - plateTop(document, part.plate)),
-                  width: round(width),
-                  height: round(height),
-                  ...(placement
-                    ? {
-                        middle: worldPoint(
-                          frameOf(placement),
-                          [
-                            left + width / 2 - part.box.x,
-                            top + height / 2 - part.box.y,
-                          ],
-                          (thickness ?? 0) / 2,
-                        ).map(round),
-                      }
-                    : {}),
-                };
-              }),
-              ...(placement
-                ? {
-                    placed: {
-                      ...placement,
-                      box: worldBox(placement, part.box, thickness ?? 0),
-                    },
-                  }
-                : {}),
-              ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
-            };
-          }),
+        ...(named.length > 0 ? { plateNames: Object.fromEntries(named) } : {}),
+        parts: page,
+        ...(removed.length > 0 ? { removed } : {}),
       };
     },
   }),
@@ -8938,6 +9718,147 @@ export const TOOLS: readonly Tool[] = [
           why,
         })),
         ...marked,
+      };
+    },
+  }),
+  tool({
+    name: "label_parts",
+    title: "Score the letters of the parts",
+    description: `Scores the letter of each part onto it as a fine mark where the assembled piece hides it, so that a kit of many parts goes together by its assembly guide: each part that place_parts placed takes A to Z, then AA, AB and so on, in the order that place_parts placed them, copies of one outline, however turned, the same letter, as make_assembly_guide then counts them; with guide, the letters of the parts of a guide, given as make_assembly_guide takes them. Each letter is a text in the single-line font ${LETTER_FONT}, its capitals ${LETTER_SIZE.least} to ${LETTER_SIZE.most} mm high by the size of its part unless size gives them, on the layer ${LETTER_LAYER}, a new one that scores, at low power, unless layer names another. It goes on a face that Promptline's own 3D model shows hidden once the piece is assembled, as it looks into the piece or lies under another part, at a place with room for it, clear of holes, slots, fingers and other marks by margin (the thickness of the material, 1.5 to 3 mm, unless given): the laser side first, else the back where place_parts gave one, which the job of the back engraves anyway; upright on a wall, read from the front on a lying face; smaller where its part has no room for more, down to ${LETTER_SIZE.smallest} mm and a margin of ${LEAST_MARGIN} mm. A part with no hidden place takes its letter ${LETTER_SIZE.shown} mm high at the edge where it shows least, and shows names it with why, and what engraving it on the back takes where that looks into the piece: a back that place_parts gives it, on a plate of two sides of set_plate_back, whose second job engraves it. The check of the marks leaves the letters alone, as marks to build by, and make_assembly_guide then takes the parts by their letters, and says in its list of the parts that the letters are scored on them. parts letters only those, the others keeping theirs; a part lettered again loses its letter of before; remove takes the letters of the parts away, all of them without parts. One step of the history, which undo takes back. Returns the layer, each part with its letter, its face, its plate counted from 1, the height of the letter, its box on the canvas and how it hides; the parts that show their letter, with why; those without room; and those that the parts of guide don't name.`,
+    input: {
+      guide: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(80),
+            ids: z.array(z.string()).min(1).describe(GROUPED),
+            count: z.number().int().min(1).max(999).optional(),
+          }),
+        )
+        .max(GUIDE_LIMITS.parts)
+        .optional()
+        .describe(
+          "The parts of an assembly guide in the order of their letters, as make_assembly_guide takes them, whose letters the placed parts of their objects take; in the order of place_parts unless given",
+        ),
+      parts: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The ids of the placed parts to letter, or whose letters go, as list_parts gives them; all unless given",
+        ),
+      size: mm(
+        "How high the capitals of each letter are; by the size of its part unless given",
+      )
+        .min(1)
+        .max(10)
+        .optional(),
+      margin: mm(
+        "How far each letter keeps from the edge, from holes and from other marks; the thickness of the material, 1.5 to 3, unless given",
+      )
+        .min(0)
+        .max(20)
+        .optional(),
+      layer: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          `The layer of the letters, by its id or its name; ${LETTER_LAYER} unless given, a new one that scores where none has the name`,
+        ),
+      remove: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the letters of the parts go instead, all of them without parts",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      const thickness =
+        buildThickness(document, libraryOf(workspace)) ??
+        checkThickness(document);
+      const edit = letterEdit(document, thickness, args);
+      const named = (part: SolidPart) => `${part.name} (${part.id})`;
+      const roomless = edit.places.filter((place) => !place.spot);
+      if (edit.operations.length === 0) {
+        throw new DocumentError(
+          [
+            ...(edit.unlettered.length > 0
+              ? [
+                  `The parts of guide name none of these placed parts: ${edit.unlettered.map(named).join(", ")}.`,
+                ]
+              : []),
+            ...(roomless.length > 0
+              ? [
+                  `These parts have no room for a letter ${LETTER_SIZE.smallest} mm high with a margin of ${LEAST_MARGIN} mm: ${roomless.map((place) => named(place.part)).join(", ")}.`,
+                ]
+              : []),
+          ].join(" "),
+        );
+      }
+      const lettered = edit.places.filter((place) => place.spot);
+      step(
+        workspace,
+        args.remove
+          ? `Take away ${edit.removed} part letter${edit.removed === 1 ? "" : "s"}`
+          : `Score the letters of ${lettered.length} part${lettered.length === 1 ? "" : "s"}`,
+        edit.operations,
+      );
+      if (args.remove) {
+        return { removed: edit.removed };
+      }
+      const spotOf = (place: LetterPlace) =>
+        place.spot as NonNullable<LetterPlace["spot"]>;
+      const shows = lettered.filter(
+        (place) => spotOf(place).hiding.kind === "shows",
+      );
+      return {
+        layer: edit.layer,
+        letters: lettered.map((place) => {
+          const spot = spotOf(place);
+          return {
+            id: place.part.id,
+            name: place.part.name,
+            letter: place.letter,
+            face: spot.face === "laser" ? "laser side" : "back",
+            plate: spot.plate + 1,
+            size: spot.size,
+            box: boxReport(spot.box),
+            hides:
+              spot.hiding.kind === "inside"
+                ? "faces into the piece"
+                : spot.hiding.kind === "covered"
+                  ? `under ${named(spot.hiding.by)}`
+                  : "shows",
+          };
+        }),
+        ...(edit.removed > 0 ? { replaced: edit.removed } : {}),
+        ...(shows.length > 0
+          ? {
+              shows: shows.map((place) => {
+                const spot = spotOf(place);
+                const plate = place.part.plate + 1;
+                const back = place.hiddenBack
+                  ? place.hiddenBack.twoSided
+                    ? ` Its back looks into the piece, which the job of the back of plate ${plate} engraves: give the part its back with place_parts, where list_plates shows it turned over, and letter it again.`
+                    : ` Its back looks into the piece, but the laser reaches it only in a second job: set_plate_back makes plate ${plate} one of two sides, place_parts gives the part its back there, and lettered again it goes on the back.`
+                  : "";
+                return `${named(place.part)} has no face that the assembled piece hides with room for its letter, so ${place.letter} is ${spot.size} mm high at an edge of its ${spot.face === "laser" ? "laser side" : "back"}, where it shows least.${back}`;
+              }),
+            }
+          : {}),
+        ...(roomless.length > 0
+          ? { noRoom: roomless.map((place) => named(place.part)) }
+          : {}),
+        ...(edit.unlettered.length > 0
+          ? { unlettered: edit.unlettered.map(named) }
+          : {}),
+        ...((workspace.guides?.list().length ?? 0) > 0
+          ? {
+              guide:
+                "The chat has a guide made before the letters: make it anew with make_assembly_guide, which takes the parts by their letters and says that they are scored on them.",
+            }
+          : {}),
       };
     },
   }),
@@ -9269,7 +10190,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. A view that takes longer than five minutes, as one whose build is of a hundred parts and more, answers running with how far it came: tell the user, and wait_for_solidcraft waits for it; while SolidCraft is busy with something else, it fails at once and says what runs. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For the pictures of an assembly guide, render_3d is quicker: it draws all the steps in one call in Promptline itself, without a build. Where the user asks for pictures of SolidCraft, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. A view that takes longer than five minutes, as one whose build is of a hundred parts and more, answers running with how far it came: tell the user, and wait_for_solidcraft waits for it; while SolidCraft is busy with something else, it fails at once and says what runs. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For the pictures of an assembly guide, the views of its steps are quicker: make_assembly_guide draws them all in its own call in Promptline itself, without a build. Where the user asks for pictures of SolidCraft, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
     input: {
       title: z
         .string()
@@ -9479,7 +10400,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "render_3d",
     title: "Render 3D pictures of the model",
-    description: `Renders 3D pictures of the model in Promptline itself, without SolidCraft, in well under a second: the parts of list_parts where place_parts placed them, each as thick as the material, with what is engraved, scored or printed on its faces, on a white floor, lit from above with soft shadows so that the depth of the piece shows, their edges drawn in a fine line. It is the way to the pictures of an assembly guide, as clear as a guide to assembling furniture: one call for all the steps, each picture with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look. The new parts then show in a muted blue, lifted out of their place along the way that they go in, with slim arrows to where they go, in the sober style of a technical manual; the camera aims at them from where they show best and comes close to them with what lies round them, and the parts that hide them show see-through. Give make_assembly_guide each file as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Other pictures: apart for an exploded view, pose for the joints of set_joints, look for a camera of its own. Never draw a guide's pictures yourself with shapes and render_preview: this tool draws them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. The window of Promptline draws them, so it takes it open. Returns a sheet of all the pictures, numbered, to look at, and for each its file, which make_assembly_guide and the tools of pictures take, with the parts that it shows new and those that it shows see-through.`,
+    description: `Renders 3D pictures of the model in Promptline itself, without SolidCraft, in well under a second: the parts of list_parts where place_parts placed them, each as thick as the material, with what is engraved, scored or printed on its faces, on a white floor, lit from above with soft shadows so that the depth of the piece shows, their edges drawn in a fine line. It is for single pictures and previews, such as a step or the piece apart to show the user, or a view to look at before a guide takes it: the pictures of an assembly guide come with the guide itself, as make_assembly_guide draws the view of each step in the same call, by the same fields, so never take them here one by one or all first. Each picture with parts (how many show, in the order of place_parts: 2 for the first two placed, and so on; all unless given) and focus (the parts that a step adds), without a look, is as clear as a guide to assembling furniture: the new parts show in a muted blue, lifted out of their place along the way that they go in, with slim arrows to where they go, in the sober style of a technical manual; the camera aims at them from where they show best and comes close to them with what lies round them, and the parts that hide them show see-through. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Other pictures: apart for an exploded view, pose for the joints of set_joints, look for a camera of its own. Never draw such pictures yourself with shapes and render_preview: this tool and the views of a guide draw them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. The window of Promptline draws them, so it takes it open. Returns a sheet of all the pictures, numbered, to look at, and for each its file, which make_assembly_guide and the tools of pictures take, with the parts that it shows new and those that it shows see-through.`,
     input: {
       title: z
         .string()
@@ -9488,45 +10409,9 @@ export const TOOLS: readonly Tool[] = [
         .describe("What the pictures show, in the user's language"),
       pictures: z
         .array(
-          z.object({
-            parts: z
-              .number()
-              .int()
-              .min(1)
-              .max(MAX_ASSEMBLY_PARTS)
-              .optional()
-              .describe(
-                "How many parts show, in the order that place_parts placed them; all unless given",
-              ),
-            focus: z
-              .array(z.number().int().min(1).max(MAX_ASSEMBLY_PARTS))
-              .max(MAX_ASSEMBLY_PARTS)
-              .optional()
-              .describe(
-                "The parts that the step adds, by their places from 1 in that order, such as [3] or [5, 6], within parts",
-              ),
-            look: z
-              .enum(LOOKS)
-              .optional()
-              .describe(
-                "From where the camera looks; where it shows the focus best unless given, front-right without focus",
-              ),
-            pose: z
-              .array(jointAt)
-              .max(MAX_JOINTS)
-              .optional()
-              .describe("Where joints stand; 0 for the others"),
-            apart: z
-              .boolean()
-              .optional()
-              .describe("Whether the parts show apart, as an exploded view"),
-            lift: z
-              .boolean()
-              .optional()
-              .describe(
-                "Whether the new parts show lifted out of their place with an arrow to it; true unless given",
-              ),
-          }),
+          stillShape(
+            "How many parts show, in the order that place_parts placed them; all unless given",
+          ),
         )
         .min(1)
         .max(MAX_STILLS),
@@ -9539,97 +10424,29 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           `The width of each picture in pixels, its height three quarters of it; ${STILL_PIXELS} unless given`,
         ),
-      bare: z
-        .string()
-        .min(8)
-        .max(300)
-        .optional()
-        .describe(
-          "Only where the user asked in so many words for pictures without the engravings and pictures on the parts: the words of that ask, as the user wrote them in the chat",
-        ),
+      bare: bareWords,
     },
     readOnly: true,
     run: async (workspace, { title, pictures, pixels, bare }) => {
-      if (!(workspace.stills && workspace.keep)) {
-        throw new DocumentError(
-          "This client draws no 3D pictures: the window of Promptline does.",
-        );
-      }
-      const document = workspace.history.document;
-      const model = solidModel(document, libraryOf(workspace));
-      if (model.parts.length === 0) {
-        throw new DocumentError(
-          "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
-        );
-      }
-      const order = stillOrder(
-        model,
-        Object.keys(document.assembly?.parts ?? {}),
+      const { reasons, planned } = plannedStills(
+        workspace,
+        pictures.map((still, at) => ({ label: `picture ${at + 1}`, still })),
+        bare,
+        "A picture",
       );
-      const beyond = pictures.flatMap((picture, at) =>
-        (picture.focus ?? [])
-          .filter((place) => place > (picture.parts ?? order.length))
-          .map((place) => `picture ${at + 1} names part ${place}`),
-      );
-      if (beyond.length > 0) {
-        throw new DocumentError(
-          `The focus lies beyond the parts shown: ${beyond.join(", ")}, which it doesn't show. Give parts at least as many as the last part of focus; the model has ${order.length}.`,
-        );
+      if (!planned) {
+        throw refusedFor(reasons, "The pictures wait");
       }
-      noLayersHiddenForViews(workspace);
-      noModelGaps(workspace, "A picture");
-      if (bare !== undefined && !workspace.said?.(bare)) {
-        throw new DocumentError(
-          `The user didn't write "${bare}" in the chat. Pictures show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for pictures without them: leave them in.`,
-        );
-      }
-      const plans = pictures.map((picture) =>
-        stillPlan(model, order, {
-          parts: picture.parts ?? null,
-          focus: picture.focus ?? [],
-          look: picture.look ?? null,
-          pose: viewPoses(document, {
-            ...NO_VIEW,
-            pose: Object.fromEntries(
-              (picture.pose ?? []).map((each) => [each.joint, each.at]),
-            ),
-          }).pose,
-          apart: picture.apart ?? false,
-          lift: picture.lift ?? true,
-        }),
-      );
       const width = pixels ?? STILL_PIXELS;
-      const drawn = await workspace.stills({
-        model: bare === undefined ? model : bareModel(model),
-        plans,
-        width,
-        height: Math.round((width * 3) / 4),
-      });
-      if ("unavailable" in drawn) {
-        throw new DocumentError(
-          `The 3D pictures weren't drawn: ${drawn.unavailable}.`,
-        );
-      }
-      const keep = workspace.keep;
-      const names = new Map(model.parts.map((part) => [part.id, part.name]));
-      const named = (ids: readonly string[]) =>
-        ids.map((id) => names.get(id) as string);
-      const files = drawn.pictures.map((bytes) => keep(bytes, "image/jpeg"));
+      const drawn = await drawnStills(planned, width);
       return {
         image: drawn.sheet,
         type: "image/jpeg",
-        files,
+        files: drawn.files,
         text: JSON.stringify({
           title,
-          pictures: plans.map((plan, at) => ({
-            file: files[at],
-            parts: plan.shown.length,
-            ...(plan.focus.length > 0 ? { new: named(plan.focus) } : {}),
-            ...(plan.through.length > 0
-              ? { seeThrough: named(plan.through) }
-              : {}),
-          })),
-          note: `The sheet shows the ${files.length === 1 ? "picture" : `${files.length} pictures`} small, numbered; each file is the picture at ${width} pixels, which make_assembly_guide takes for its step.`,
+          pictures: drawn.shown,
+          note: `The sheet shows the ${drawn.files.length === 1 ? "picture" : `${drawn.files.length} pictures`} small, numbered; each file is the picture at ${width} pixels, which make_assembly_guide and the tools of pictures take.`,
         }),
       };
     },
@@ -10629,19 +11446,48 @@ export const TOOLS: readonly Tool[] = [
     name: "read_bed",
     title: "Read the bed",
     description:
-      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near, scan or board, time, thickness, place), whether the canvas shows it (shown) and what was found on it (found), as the toggles Photo/Scan and Material detection of the status bar, and whether the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
+      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near, scan or board, time, thickness, place), whether the canvas shows it (shown) and what was found on it (found), as the toggles Photo/Scan and Material detection of the status bar, and whether the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree); the outlines straight within half a mm. With photo, the photo itself too. Also whether an X1 and a C1 are paired. Each answer carries the version of the drawing that it read: with that version as since, it gives the toggles and the pairs and of the rest only what changed after it, unchanged where nothing did; a version too old or unknown gives all, with sinceUnknown.",
     input: {
       photo: z.boolean().optional().describe("Also the photo, to look at"),
+      since: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          "The version that an earlier answer of read_bed, get_document or list_parts gave: only what changed after it",
+        ),
     },
     readOnly: true,
-    run: (workspace, { photo }) => {
-      const bed = workspace.history.document.bed;
-      const summary = {
-        ...bedSummary(workspace),
+    run: (workspace, { photo, since }) => {
+      const document = workspace.history.document;
+      const { before, said } = versionOf(document, since);
+      const bed = document.bed;
+      const found = bedSummary(workspace, document);
+      const status = {
+        shown: found.shown,
+        found: found.found,
         paired: workspace.laser?.status().paired ?? false,
         c1Paired: workspace.cutter?.status().paired ?? false,
         o1Paired: workspace.printer?.status().paired ?? false,
       };
+      let summary: Record<string, unknown> = { ...said, ...found, ...status };
+      // Since a version: the toggles and the pairs, which are no part of the drawing,
+      // and of the rest only what changed.
+      if (before) {
+        const was = bedSummary(workspace, before) as Record<string, unknown>;
+        const changed = Object.entries(found).filter(
+          ([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]),
+        );
+        summary = {
+          ...said,
+          ...status,
+          ...Object.fromEntries(changed),
+          ...(changed.length === 0
+            ? { unchanged: "The bed is as it was at that version." }
+            : {}),
+        };
+      }
       if (photo && bed?.photo) {
         const { src } = bed.photo;
         return {
@@ -11819,7 +12665,7 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or of a drawing of several plates the whole plate that the window shows (show_plate), or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
+      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or of a drawing of several plates the whole plate that the window shows (show_plate), or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters: a picture costs tokens by its pixels, about 800 at 768 and 1,500 from about 1,100 on, the most that a model takes, whatever the JPEG; a region of a few hundred pixels shows a detail for less. Returns the picture and what it shows.",
     input: {
       ids: z
         .array(z.string())
@@ -12564,7 +13410,7 @@ export const TOOLS: readonly Tool[] = [
           ? `Nothing in ${picture.name} shows but white paper to trace.`
           : `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
-      const warning = stairsWarning(workspace, picture, added);
+      const warning = await stairsWarning(workspace, picture, added);
       return {
         ...(colors ? { id: added[0], ids: added } : { id: added[0] }),
         ...(warning ? { warning } : {}),
@@ -13609,7 +14455,7 @@ export const TOOLS: readonly Tool[] = [
         sized === undefined
           ? null
           : boxOfIds(workspace.history.document, [drawing]);
-      const warning = stairsWarning(workspace, picture, added);
+      const warning = await stairsWarning(workspace, picture, added);
       return {
         id: drawing,
         ...(warning ? { warning } : {}),
@@ -15970,7 +16816,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

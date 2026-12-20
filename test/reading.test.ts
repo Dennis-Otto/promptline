@@ -469,7 +469,11 @@ describe("a long answer of get_document", () => {
 describe("a document of few parts as get_document reads it", () => {
   it("lists a document without groups, and sums up an empty group and a text not drawn", () => {
     const plain = workspace(createDocument());
-    assert.deepEqual(plain.call("get_document", { layer: "layer-1" }), {
+    const { version, ...page } = plain.call("get_document", {
+      layer: "layer-1",
+    });
+    assert.match(String(version), /^\w+\.\d+$/);
+    assert.deepEqual(page, {
       total: 0,
       offset: 0,
       limit: PAGE,
@@ -603,6 +607,17 @@ describe("the parts that get_document reads", () => {
       fontSize: 5,
     } as DrawObject;
     assert.equal(objectBox(text), null);
+    assert.equal(objectBox(text), null);
+    // Kept for the same object, and a copy each time.
+    const ellipse = {
+      ...rect("k", 0),
+      kind: "ellipse",
+      radiusX: 1,
+      radiusY: 1,
+    } as DrawObject;
+    const box = objectBox(ellipse) as { x: number };
+    box.x = 99;
+    assert.equal(objectBox(ellipse)?.x, -1);
     assert.deepEqual(objectBox(large().objects.photo as DrawObject), {
       x: 5,
       y: 5,

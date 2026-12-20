@@ -86,6 +86,17 @@ A print of the O1 lies a little off in the X1 or the C1 however carefully you la
 
 A second test starts from the offset kept, so it measures what is left and makes it finer. Where a group at the end matched, the offset may be larger still: make the test again. The bar of the steps shows the offset kept, and *Forget* forgets it. Promptline starts no job and contacts no device: each part only opens in xTool Studio. The chat does the same with `measure_device_offset`.
 
+## A quote for a job
+
+*Quote…*, in the search of the commands and under *More…*, reckons what a design costs to make and what to charge for it, for one piece and for the count you type. The chat does the same when asked what a design costs or what to charge for it, with `quote_price`. The quick price of the inspector stays as it was, with its own rates under *Prices*.
+
+- **Per plate and machine.** Each plate with the material it takes, and the time and cost of each device that works on it: the laser time of the X1, the time and ink of the O1, the blade of the C1.
+- **The material.** A material of the library has a price per sheet with its size, per m² or per piece, in its details or with `update_material`. A plate takes the rectangle around its parts with 5 mm all round for the cut edge. By the sheet, that is its share of a sheet, never more than a whole one where the parts fit on one, either way round; by the m², that area; by the piece, one blank for each outline traced from a blank or found by the scan of the O1's board under the plate, else one.
+- **Assembly.** The minutes of a piece come from the time of the newest assembly guide of the chat, the upper end of a range such as *30–45 min*, unless you type them.
+- **The totals.** The costs of a piece, the extra work once per order, the markup on all of it as a share of the costs, the net price, the VAT and the total, for one piece and for the count, with the price of each. Money is reckoned in cents, each line rounded half up.
+- **Your figures, under *Quote* in the settings:** the machine rate and the labour rate per hour, the extra minutes per order for setup, sanding and packing, the markup on the costs, such as 30 for 30 %, the VAT (0 for a small business, else such as 19) and the currency, EUR unless you choose another. None of them has a figure of its own until you give it, and the quote names each figure that it still needs, such as a material without a price, instead of making one up.
+- **As a PDF.** *Save as PDF…* saves the quote on A4 where you choose, sober in black and grey, with the design, the date and the count. The chat offers it as a file with `quote_price` and `pdf`, in English or German.
+
 ## X1
 
 The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which Promptline checks against xTool's root and pins at the pairing ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md)). The sheet of the laser takes a photo with the fill light on, finds the material and the zone where objects belong, and aligns the camera with a test cross. Before the photo the camera measures the light that went on, as long as xTool Studio lets it: 3 s when the light goes on in the dark, 2 s when it gets brighter. A photo that still comes out more than 3 % blown to white is taken again, a second later, up to three times, and the least bright of them is kept.
