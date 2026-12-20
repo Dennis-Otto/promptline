@@ -223,6 +223,7 @@ const EN = {
   "region.empty": "Mark the spot that changes first.",
   "chat.tool.generate_pictures": "Make pictures with Codex",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
+  "chat.tool.wait_for_solidcraft": "Wait for SolidCraft",
   "chat.tool.cancel_pictures": "Cancel pictures",
   "chat.tool.set_style_reference": "Set the style of the project",
   "chat.tool.change_picture_region": "Change one spot of a picture",
@@ -246,6 +247,7 @@ const EN = {
   "chat.tool.add_sticker_sheet": "Fill a sticker sheet",
   "chat.tool.add_peel_tabs": "Add peel tabs",
   "chat.tool.estimate_price": "Estimate the price",
+  "chat.tool.quote_price": "Make a quote",
   "chat.tool.list_steps": "List the steps of the devices",
   "chat.tool.set_step": "Set a step",
   "chat.tool.open_step_in_xtool": "Open a step in xTool Studio",
@@ -256,6 +258,7 @@ const EN = {
   "chat.tool.measure": "Measure",
   "chat.tool.make_material_test": "Make a material test",
   "chat.tool.make_kerf_test": "Make a kerf test",
+  "chat.tool.apply_kerf": "Bring the design to the kerf",
   "chat.tool.move_layer": "Move a layer",
   "chat.tool.remove_layer": "Remove a layer",
   "chat.tool.align_objects": "Align objects",
@@ -324,9 +327,11 @@ const EN = {
   "chat.tool.preview_print_passes": "Show the prints on the material",
   "chat.tool.list_parts": "List the parts",
   "chat.tool.place_parts": "Place parts in 3D",
+  "chat.tool.label_parts": "Score the part letters",
   "chat.tool.build_in_solidcraft": "Build in SolidCraft",
   "chat.tool.set_joints": "Set the joints in 3D",
   "chat.tool.show_3d": "Show in 3D",
+  "chat.tool.render_3d": "Render 3D pictures",
   "chat.tool.offer_3d_view": "Offer the 3D model to turn",
   "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
@@ -383,6 +388,8 @@ const EN = {
   "guide.need": "What you need",
   "guide.tools": "Tools and material",
   "guide.parts": "Parts",
+  "guide.lettered":
+    "Each part has its letter scored on it, on a face that won't show once the piece is put together.",
   "guide.steps": "Steps",
   "guide.step": "Step {n}",
   "guide.time": "Time",
@@ -449,6 +456,31 @@ const EN = {
   "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
+  // What a task of the chat cost, and what is left of the limits of the plan.
+  "usage.decimal": "{whole}.{tenth}",
+  "usage.seconds": "{s} s",
+  "usage.minutes": "{m} min {s} s",
+  "usage.hours": "{h} h {m} min",
+  "usage.thousand": "{n}k",
+  "usage.million": "{n}M",
+  "usage.tokens": "{n} tokens",
+  "usage.cached": "{tokens}, {share} from the cache",
+  "usage.percent": "{n} %",
+  "usage.underOne": "< 1 %",
+  "usage.fiveHours": "{share} of the 5-hour limit",
+  "usage.week": "{share} of the weekly limit",
+  "usage.usd": "≈ {whole}.{cents} USD",
+  "usage.costHint":
+    "What the task cost: how long it took, its tokens, and how much of the limits of your plan was used meanwhile, by your other chats with the agent too",
+  "usage.leftFiveHours": "5 h: {share} left",
+  "usage.leftWeek": "Week: {share} left",
+  "usage.until": "{left} until {time}",
+  "usage.time": "{hours}:{minutes}",
+  "usage.date": "{day}/{month}",
+  "usage.hintClaude":
+    "What is left of the limits of your Claude plan, as Claude Code told it at {time}",
+  "usage.hintCodex":
+    "What is left of the limits of your ChatGPT plan, as Codex wrote it at {time}",
   "chat.keep": "Keep",
   "chat.before": "Before",
   "chat.beforeHint": "Hold to see the drawing as it was before this answer",
@@ -465,6 +497,12 @@ const EN = {
   "chat.stallRetry": "Try again",
   "chat.stallStop": "Stop",
   "chat.pictureJob": "Pictures in the making: {count}",
+  "chat.solidcraft.build": "SolidCraft starts the build",
+  "chat.solidcraft.view": "SolidCraft takes the view",
+  "chat.solidcraft.parts": "SolidCraft builds: {done} of {total} parts",
+  "chat.solidcraft.check": "SolidCraft checks the model: {total} parts built",
+  "chat.solidcraft.joints": "SolidCraft moves the joints: {total} parts built",
+  "chat.solidcraft.picture": "SolidCraft takes the picture of the model",
   "chat.pictureJobFailed": "No pictures: {why}",
   "chat.pictureJobReady": "Pictures in the making: {ready} of {count} there",
   "chat.pictureJobCancel": "Cancel",
@@ -866,6 +904,18 @@ const EN = {
     "{count} hole(s) are smaller than the part through them, which reaches {size} mm into the material: it doesn't go in or splits the part.",
   "check.pin-loose":
     "{count} hole(s) are only {size} % filled by the part through them: it turns loose or doesn't grip.",
+  "check.mark-covered":
+    "{count} mark(s) are {size} % covered by another part once the piece is assembled: move the mark to a free place of its face, or the part.",
+  "check.mark-facing-in":
+    "{count} mark(s) lie on the side of their part that faces into the assembled piece, while its other side shows: turn the part over, or put the marks on its back.",
+  "check.mark-upside-down":
+    "{count} text(s) or picture(s) stand on their heads on a wall of the assembled piece: turn them half round.",
+  "check.mark-sideways":
+    "{count} text(s) or picture(s) lie on their sides on a wall of the assembled piece: turn them upright.",
+  "check.mark-unreadable":
+    "{count} text(s) or picture(s) on a lying face of the assembled piece read from a side where the parts round them hide them: turn them to read from where they show.",
+  "check.mark-across":
+    "{count} text(s) or picture(s) on a lying face of the assembled piece read across the others: turn them to read as those do.",
   "check.reserved":
     "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
   "check.overlap": "{count} part(s) lie on each other.",
@@ -1246,6 +1296,22 @@ const EN = {
   "test.kerfNow": "The kerf is {kerf} now.",
   "test.kerfKeep": "Keep {kerf} as the kerf of {material}",
   "test.kerfKept": "The kerf of {material} is {kerf} now.",
+  "test.applyKerfLayers": "Apply to the design",
+  "test.applyKerfOne": "Apply to the design: 1 part",
+  "test.applyKerf": "Apply to the design: {count} parts",
+  "kerfApply.title": "Apply {kerf} to the design?",
+  "kerfApply.group": "{name} {from} → {to}",
+  "kerfApply.layer": "the layer {name} {from} → {to}",
+  "kerfApply.parameter": "the parameter {name} {from} → {to}",
+  "kerfApply.detail": "Each takes it where it lies: {changes}.",
+  "kerfApply.changed": "{name} stays as it is: its parts were changed by hand.",
+  "kerfApply.refused":
+    "{name} stays as it is: its numbers don't take this kerf.",
+  "kerfApply.undo": "Undo takes it back.",
+  "kerfApply.done": "The design takes the kerf of {kerf} now.",
+  "kerfApply.none": "Nothing to bring to the kerf",
+  "kerfApply.noneDetail":
+    "Once the kerf of the drawing's material is measured, by the slot of a kerf test that fits or typed in under Materials…, the boxes, hinges, latches and locks with a kerf of their own and the layers to cut with a kerf take it here. Nothing of this design waits for a measured kerf now.",
   "test.missing": "{material} isn't in the library on this computer.",
   "test.chooseMaterial":
     "Choose the material of the drawing first, to keep what the test shows.",
@@ -1325,6 +1391,7 @@ const EN = {
   "menu.puzzle": "Jigsaw Puzzle",
   "menu.gear": "Gear",
   "menu.kerfTest": "Kerf Test…",
+  "menu.applyKerf": "Apply the Material's Kerf to the Design",
   "menu.savePreset": "Save as Preset…",
   "menu.dovetail": "Dovetail Joint",
   "menu.tslot": "T-Slot for a Screw",
@@ -2776,6 +2843,27 @@ const EN = {
   "settings.materialPrice.hint":
     "Of the box around the parts. The inspector reckons the price with nothing selected.",
   "settings.margin": "Markup",
+  "settings.quote": "Quote",
+  "settings.machineRate": "Machine rate",
+  "settings.machineRate.hint":
+    "An hour of a machine. The figures of the quote start empty, so that a quote never pretends to know them: it says which it needs.",
+  "settings.labourRate": "Labour rate",
+  "settings.labourRate.hint": "An hour of your own work.",
+  "settings.jobMinutes": "Extra minutes per order",
+  "settings.jobMinutes.hint":
+    "Setting up, sanding and packing, once per order however many pieces.",
+  "settings.quoteMargin": "Markup",
+  "settings.vatRate": "VAT",
+  "settings.vatRate.hint":
+    "0 for a small business that charges none (§ 19 UStG), 19 for the standard rate in Germany.",
+  "settings.currency": "Currency",
+  "settings.currency.hint": "As ISO 4217 names it, such as EUR, CHF or USD.",
+  "takes.machineRate": "Takes an amount from 0 to 10000, or nothing.",
+  "takes.labourRate": "Takes an amount from 0 to 10000, or nothing.",
+  "takes.jobMinutes": "Takes whole minutes from 0 to 1440, or nothing.",
+  "takes.quoteMargin": "Takes a markup from 0 to 1000 %, or nothing.",
+  "takes.vatRate": "Takes a rate from 0 to 100 %, or nothing.",
+  "takes.currency": "Takes a code of three letters, such as EUR.",
   "settings.machines": "Own machines",
   "takes.machines":
     "Takes up to 20 machines, each with a name and its sizes within their ranges.",
@@ -2790,6 +2878,63 @@ const EN = {
   // checks and their price (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
   "price.device": "{device} time ({time})",
   "price.ink": "Ink of the O1",
+  // The quote of a job: its sheet, its PDF and the figures of the business that it needs.
+  "quote.menu": "Quote…",
+  "quote.title": "Quote",
+  "quote.hint":
+    "What the design costs to make and what to charge for it, by the figures of the settings and the prices of the library of materials.",
+  "quote.count": "Pieces",
+  "quote.assemblyField": "Assembly per piece",
+  "quote.assemblyHint":
+    "Minutes of assembly and finishing of each piece; 0 where the customer assembles it.",
+  "quote.fromGuide": "From the guide {guide}: {time}",
+  "quote.date": "Date",
+  "quote.plates": "Plates and machines",
+  "quote.material": "Material: {name}",
+  "quote.noMaterial": "No material chosen",
+  "quote.useSheet": "{share} of a sheet ({size})",
+  "quote.useM2": "{area} m² ({size})",
+  "quote.usePiece": "{count} × blank",
+  "quote.laser": "Laser",
+  "quote.perPiece": "One piece",
+  "quote.materials": "Material",
+  "quote.machines": "Machine time",
+  "quote.assembly": "Assembly",
+  "quote.minutes": "{minutes} min",
+  "quote.pieceCost": "Cost of a piece",
+  "quote.setup": "Extra work once per order",
+  "quote.totals": "Price",
+  "quote.one": "1 piece",
+  "quote.many": "{count} pieces",
+  "quote.costs": "Costs",
+  "quote.margin": "Markup ({rate} %)",
+  "quote.net": "Net",
+  "quote.vat": "VAT ({rate} %)",
+  "quote.gross": "Total incl. VAT",
+  "quote.total": "Total",
+  "quote.each": "Per piece",
+  "quote.ruleMaterial":
+    "Material: the rectangle around the parts of each plate with {margin} mm all round for the cut edge; by the sheet its share of a sheet, never more than a whole one where the parts fit on one; by the piece one blank for each traced or scanned blank.",
+  "quote.ruleTime":
+    "Times as Promptline reckons them from the design; xTool Studio may say a little more or less.",
+  "quote.smallBusiness": "No VAT is charged: small business under § 19 UStG.",
+  "quote.needs": "The quote still needs:",
+  "quote.need.parts": "a design with a part that a machine makes",
+  "quote.need.material": "a material for the drawing, chosen in Materials",
+  "quote.need.materialPrice":
+    "the price of {material} in the library of materials",
+  "quote.need.machineRate": "the machine rate in the settings, under Quote",
+  "quote.need.labourRate": "the labour rate in the settings, under Quote",
+  "quote.need.jobMinutes":
+    "the extra minutes per order in the settings, under Quote (0 for none)",
+  "quote.need.quoteMargin":
+    "the markup in the settings, under Quote (0 for none)",
+  "quote.need.vatRate":
+    "the VAT in the settings, under Quote: 0 for a small business, else such as 19",
+  "quote.pdf": "Save as PDF…",
+  "quote.saved": "Saved as {name}.",
+  "quote.close": "Close",
+  "quote.wait": "Reckoning…",
   "order.timeDevices": "Time",
   "steps.title": "Steps",
   "steps.print": "{device} prints",
@@ -2992,6 +3137,7 @@ const EN = {
   "words.folding-box": "carton, gift box, packaging",
   "words.test-grid": "power, speed, settings, test",
   "words.kerf-test": "kerf, fit, tolerance, gap",
+  "words.apply-kerf": "kerf, fit, tolerance, measured, joints, finger joints",
   "words.registration": "print and cut, marks, camera",
   "words.icon": "symbol, clipart, heart, tree",
   "words.template": "my designs, saved, pattern",
@@ -3036,6 +3182,8 @@ const EN = {
     "3D, SolidCraft, CAD, assembly, assemble, model, hinge, mechanism",
   "words.model3d": "3D, model, turn, rotate, exploded, apart, assembly",
   "words.prepare-order": "order, csv, plates, quantity",
+  "words.quote":
+    "price, cost, charge, offer, calculation, estimate, invoice, VAT",
   "words.duplicate": "copy",
   "words.delete": "remove, erase",
   "words.refer": "chat, reference",
@@ -3293,6 +3441,16 @@ const EN = {
   "materials.refused.name": "Give the material a name.",
   "materials.refused.thickness": "The thickness is above 0 and at most 60 mm.",
   "materials.refused.kerf": "The kerf is 0 to 2 mm.",
+  "materials.refused.price":
+    "A price is an amount above 0, and a sheet has a width and a height of 1 to 10000 mm.",
+  "materials.price": "Price",
+  "materials.priceHint":
+    "What you pay for it, which the quote reckons with: a sheet of its size, a m², or a piece such as a blank.",
+  "materials.pricePer.none": "No price",
+  "materials.pricePer.sheet": "Per sheet",
+  "materials.pricePer.m2": "Per m²",
+  "materials.pricePer.piece": "Per piece",
+  "materials.priceSheet": "Sheet",
   "materials.refused.presetName":
     "Give each preset of a process a name of its own, other than Standard.",
   "presets.of": "Preset of {name}",
@@ -3879,6 +4037,7 @@ const DE: Record<MessageKey, string> = {
   "region.empty": "Markiere zuerst die Stelle, die sich ändert.",
   "chat.tool.generate_pictures": "Bilder mit Codex erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
+  "chat.tool.wait_for_solidcraft": "Auf SolidCraft warten",
   "chat.tool.cancel_pictures": "Bilder abbrechen",
   "chat.tool.set_style_reference": "Stil des Projekts festlegen",
   "chat.tool.change_picture_region": "Eine Stelle im Bild ändern",
@@ -3902,6 +4061,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.add_sticker_sheet": "Stickerbogen füllen",
   "chat.tool.add_peel_tabs": "Abziehlaschen hinzufügen",
   "chat.tool.estimate_price": "Preis berechnen",
+  "chat.tool.quote_price": "Angebot erstellen",
   "chat.tool.list_steps": "Schritte der Geräte auflisten",
   "chat.tool.set_step": "Schritt setzen",
   "chat.tool.open_step_in_xtool": "Schritt in xTool Studio öffnen",
@@ -3912,6 +4072,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.measure": "Messen",
   "chat.tool.make_material_test": "Materialtest anlegen",
   "chat.tool.make_kerf_test": "Fugentest anlegen",
+  "chat.tool.apply_kerf": "Entwurf auf die Fuge bringen",
   "chat.tool.move_layer": "Ebene verschieben",
   "chat.tool.remove_layer": "Ebene entfernen",
   "chat.tool.align_objects": "Objekte ausrichten",
@@ -3980,9 +4141,11 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.preview_print_passes": "Drucke auf dem Material zeigen",
   "chat.tool.list_parts": "Teile auflisten",
   "chat.tool.place_parts": "Teile in 3D platzieren",
+  "chat.tool.label_parts": "Teilebuchstaben ritzen",
   "chat.tool.build_in_solidcraft": "In SolidCraft bauen",
   "chat.tool.set_joints": "Gelenke in 3D festlegen",
   "chat.tool.show_3d": "In 3D zeigen",
+  "chat.tool.render_3d": "3D-Bilder rendern",
   "chat.tool.offer_3d_view": "3D-Modell zum Drehen anbieten",
   "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
@@ -4040,6 +4203,8 @@ const DE: Record<MessageKey, string> = {
   "guide.need": "Was du brauchst",
   "guide.tools": "Werkzeug und Material",
   "guide.parts": "Teile",
+  "guide.lettered":
+    "Jedes Teil trägt seinen Buchstaben fein geritzt, auf einer Seite, die nach dem Zusammenbau nicht zu sehen ist.",
   "guide.steps": "Schritte",
   "guide.step": "Schritt {n}",
   "guide.time": "Dauer",
@@ -4108,6 +4273,31 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
+  // Was eine Aufgabe des Chats gekostet hat, und was von den Limits des Plans übrig ist.
+  "usage.decimal": "{whole},{tenth}",
+  "usage.seconds": "{s} s",
+  "usage.minutes": "{m} Min. {s} s",
+  "usage.hours": "{h} Std. {m} Min.",
+  "usage.thousand": "{n} Tsd.",
+  "usage.million": "{n} Mio.",
+  "usage.tokens": "{n} Tokens",
+  "usage.cached": "{tokens}, {share} aus dem Cache",
+  "usage.percent": "{n} %",
+  "usage.underOne": "< 1 %",
+  "usage.fiveHours": "{share} des 5-Stunden-Limits",
+  "usage.week": "{share} des Wochenlimits",
+  "usage.usd": "≈ {whole},{cents} USD",
+  "usage.costHint":
+    "Was die Aufgabe gekostet hat: wie lange sie gedauert hat, ihre Tokens und wie viel der Limits deines Plans in der Zeit verbraucht wurde, auch durch deine anderen Chats mit dem Agenten",
+  "usage.leftFiveHours": "5 Std.: {share} übrig",
+  "usage.leftWeek": "Woche: {share} übrig",
+  "usage.until": "{left} bis {time}",
+  "usage.time": "{hours}:{minutes}",
+  "usage.date": "{day}.{month}.",
+  "usage.hintClaude":
+    "Was von den Limits deines Claude-Plans übrig ist, wie Claude Code es um {time} gesagt hat",
+  "usage.hintCodex":
+    "Was von den Limits deines ChatGPT-Plans übrig ist, wie Codex es um {time} geschrieben hat",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
   "chat.beforeHint":
@@ -4125,6 +4315,13 @@ const DE: Record<MessageKey, string> = {
   "chat.stallRetry": "Erneut versuchen",
   "chat.stallStop": "Abbrechen",
   "chat.pictureJob": "Bilder in Arbeit: {count}",
+  "chat.solidcraft.build": "SolidCraft beginnt den Bau",
+  "chat.solidcraft.view": "SolidCraft nimmt die Ansicht auf",
+  "chat.solidcraft.parts": "SolidCraft baut: {done} von {total} Teilen",
+  "chat.solidcraft.check": "SolidCraft prüft das Modell: {total} Teile gebaut",
+  "chat.solidcraft.joints":
+    "SolidCraft bewegt die Gelenke: {total} Teile gebaut",
+  "chat.solidcraft.picture": "SolidCraft macht das Bild des Modells",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
   "chat.pictureJobReady": "Bilder in Arbeit: {ready} von {count} da",
   "chat.pictureJobCancel": "Abbrechen",
@@ -4523,6 +4720,18 @@ const DE: Record<MessageKey, string> = {
     "{count} Bohrung(en) sind kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
   "check.pin-loose":
     "{count} Bohrung(en) füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+  "check.mark-covered":
+    "{count} Markierung(en) sind im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
+  "check.mark-facing-in":
+    "{count} Markierung(en) liegen auf der Seite ihres Teils, die ins zusammengebaute Stück zeigt, während man seine andere Seite sieht: Dreh das Teil um oder setz die Markierungen auf seine Rückseite.",
+  "check.mark-upside-down":
+    "{count} Text(e) oder Bild(er) stehen an einer Wand des zusammengebauten Stücks auf dem Kopf: Dreh sie um 180°.",
+  "check.mark-sideways":
+    "{count} Text(e) oder Bild(er) liegen an einer Wand des zusammengebauten Stücks auf der Seite: Richte sie auf.",
+  "check.mark-unreadable":
+    "{count} Text(e) oder Bild(er) auf einer liegenden Fläche des zusammengebauten Stücks liest man von einer Seite, die die Teile ringsum verdecken: Dreh sie so, dass man sie von dort liest, wo man sie sieht.",
+  "check.mark-across":
+    "{count} Text(e) oder Bild(er) auf einer liegenden Fläche des zusammengebauten Stücks liest man quer zu den übrigen: Dreh sie so, dass man sie wie die anderen liest.",
   "check.reserved":
     "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
   "check.overlap": "{count} Teil(e) liegen übereinander.",
@@ -4915,6 +5124,23 @@ const DE: Record<MessageKey, string> = {
   "test.kerfNow": "Die Fuge ist jetzt {kerf}.",
   "test.kerfKeep": "{kerf} als Fuge von {material} speichern",
   "test.kerfKept": "Die Fuge von {material} ist jetzt {kerf}.",
+  "test.applyKerfLayers": "Auf den Entwurf anwenden",
+  "test.applyKerfOne": "Auf den Entwurf anwenden: 1 Teil",
+  "test.applyKerf": "Auf den Entwurf anwenden: {count} Teile",
+  "kerfApply.title": "{kerf} auf den Entwurf anwenden?",
+  "kerfApply.group": "{name} {from} → {to}",
+  "kerfApply.layer": "die Ebene {name} {from} → {to}",
+  "kerfApply.parameter": "der Parameter {name} {from} → {to}",
+  "kerfApply.detail": "Jedes nimmt sie dort, wo es liegt: {changes}.",
+  "kerfApply.changed":
+    "{name} bleibt, wie es ist: Seine Teile wurden von Hand geändert.",
+  "kerfApply.refused":
+    "{name} bleibt, wie es ist: Seine Maße nehmen diese Fuge nicht.",
+  "kerfApply.undo": "Rückgängig nimmt es zurück.",
+  "kerfApply.done": "Der Entwurf hat jetzt die Fuge von {kerf}.",
+  "kerfApply.none": "Nichts auf die Fuge zu bringen",
+  "kerfApply.noneDetail":
+    "Sobald die Fuge des Materials der Zeichnung gemessen ist, mit dem passenden Schlitz eines Fugentests oder unter „Materialien …“ eingetippt, nehmen die Boxen, Scharniere, Riegel und Schlösser mit eigener Fuge und die Ebenen zum Schneiden mit Fuge sie hier. Nichts an diesem Entwurf wartet gerade auf eine gemessene Fuge.",
   "test.missing":
     "{material} ist nicht in der Materialbibliothek dieses Computers.",
   "test.chooseMaterial":
@@ -4996,6 +5222,7 @@ const DE: Record<MessageKey, string> = {
   "menu.puzzle": "Puzzle",
   "menu.gear": "Zahnrad",
   "menu.kerfTest": "Fugentest …",
+  "menu.applyKerf": "Fuge des Materials auf den Entwurf anwenden",
   "menu.savePreset": "Als Preset speichern …",
   "menu.dovetail": "Schwalbenschwanz-Verbindung",
   "menu.tslot": "T-Nut für Schraube",
@@ -6469,6 +6696,28 @@ const DE: Record<MessageKey, string> = {
   "settings.materialPrice.hint":
     "Für das Rechteck um alle Teile. Der Inspektor rechnet den Preis, wenn nichts ausgewählt ist.",
   "settings.margin": "Aufschlag",
+  "settings.quote": "Angebot",
+  "settings.machineRate": "Maschinenstundensatz",
+  "settings.machineRate.hint":
+    "Eine Stunde einer Maschine. Die Zahlen des Angebots sind zuerst leer, damit kein Angebot sie nur vorgibt: Es sagt, welche fehlen.",
+  "settings.labourRate": "Stundensatz Arbeit",
+  "settings.labourRate.hint": "Eine Stunde deiner eigenen Arbeit.",
+  "settings.jobMinutes": "Zusätzliche Minuten je Auftrag",
+  "settings.jobMinutes.hint":
+    "Einrichten, Schleifen und Verpacken, einmal je Auftrag, wie viele Stücke es auch sind.",
+  "settings.quoteMargin": "Aufschlag",
+  "settings.vatRate": "Umsatzsteuer",
+  "settings.vatRate.hint":
+    "0 als Kleinunternehmer ohne Umsatzsteuer (§ 19 UStG), 19 für den Regelsatz in Deutschland.",
+  "settings.currency": "Währung",
+  "settings.currency.hint": "Wie ISO 4217 sie nennt, etwa EUR, CHF oder USD.",
+  "takes.machineRate": "Erlaubt ist ein Betrag von 0 bis 10000 oder nichts.",
+  "takes.labourRate": "Erlaubt ist ein Betrag von 0 bis 10000 oder nichts.",
+  "takes.jobMinutes": "Erlaubt sind ganze Minuten von 0 bis 1440 oder nichts.",
+  "takes.quoteMargin":
+    "Erlaubt ist ein Aufschlag von 0 bis 1000 % oder nichts.",
+  "takes.vatRate": "Erlaubt ist ein Satz von 0 bis 100 % oder nichts.",
+  "takes.currency": "Erlaubt ist ein Code aus drei Buchstaben, etwa EUR.",
   "settings.machines": "Eigene Maschinen",
   "takes.machines":
     "Erlaubt sind bis zu 20 Maschinen, jede mit Namen und Maßen in ihren Bereichen.",
@@ -6483,6 +6732,66 @@ const DE: Record<MessageKey, string> = {
   // checks and their price (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
   "price.device": "Zeit {device} ({time})",
   "price.ink": "Tinte des O1",
+  // The quote of a job: its sheet, its PDF and the figures of the business that it needs.
+  "quote.menu": "Angebot …",
+  "quote.title": "Angebot",
+  "quote.hint":
+    "Was der Entwurf in der Herstellung kostet und was du dafür verlangst, nach den Zahlen der Einstellungen und den Preisen der Materialbibliothek.",
+  "quote.count": "Stückzahl",
+  "quote.assemblyField": "Montage je Stück",
+  "quote.assemblyHint":
+    "Minuten für Zusammenbau und Nacharbeit je Stück; 0, wo der Kunde selbst baut.",
+  "quote.fromGuide": "Aus der Anleitung {guide}: {time}",
+  "quote.date": "Datum",
+  "quote.plates": "Platten und Maschinen",
+  "quote.material": "Material: {name}",
+  "quote.noMaterial": "Kein Material gewählt",
+  "quote.useSheet": "{share} einer Platte ({size})",
+  "quote.useM2": "{area} m² ({size})",
+  "quote.usePiece": "{count} × Rohling",
+  "quote.laser": "Laser",
+  "quote.perPiece": "Je Stück",
+  "quote.materials": "Material",
+  "quote.machines": "Maschinenzeit",
+  "quote.assembly": "Montage",
+  "quote.minutes": "{minutes} Min.",
+  "quote.pieceCost": "Kosten je Stück",
+  "quote.setup": "Zusatzarbeit einmal je Auftrag",
+  "quote.totals": "Preis",
+  "quote.one": "1 Stück",
+  "quote.many": "{count} Stück",
+  "quote.costs": "Kosten",
+  "quote.margin": "Aufschlag ({rate} %)",
+  "quote.net": "Netto",
+  "quote.vat": "USt. ({rate} %)",
+  "quote.gross": "Gesamt inkl. USt.",
+  "quote.total": "Gesamt",
+  "quote.each": "Je Stück",
+  "quote.ruleMaterial":
+    "Material: das Rechteck um die Teile jeder Platte mit {margin} mm rundum für die Schnittkante; je Platte sein Anteil an einer Platte, nie mehr als eine ganze, wo die Teile auf eine passen; je Stück ein Rohling für jeden nachgezeichneten oder gescannten Rohling.",
+  "quote.ruleTime":
+    "Zeiten, wie Promptline sie aus dem Entwurf rechnet; xTool Studio kann etwas mehr oder weniger angeben.",
+  "quote.smallBusiness": "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
+  "quote.needs": "Für das Angebot fehlt noch:",
+  "quote.need.parts": "ein Entwurf mit einem Teil, das eine Maschine fertigt",
+  "quote.need.material":
+    "ein Material für die Zeichnung, gewählt unter Materialien",
+  "quote.need.materialPrice":
+    "der Preis von {material} in der Materialbibliothek",
+  "quote.need.machineRate":
+    "der Maschinenstundensatz in den Einstellungen unter Angebot",
+  "quote.need.labourRate":
+    "der Stundensatz für Arbeit in den Einstellungen unter Angebot",
+  "quote.need.jobMinutes":
+    "die zusätzlichen Minuten je Auftrag in den Einstellungen unter Angebot (0 für keine)",
+  "quote.need.quoteMargin":
+    "den Aufschlag in den Einstellungen unter Angebot (0 für keinen)",
+  "quote.need.vatRate":
+    "die Umsatzsteuer in den Einstellungen unter Angebot: 0 als Kleinunternehmer, sonst etwa 19",
+  "quote.pdf": "Als PDF sichern …",
+  "quote.saved": "Gesichert als {name}.",
+  "quote.close": "Schließen",
+  "quote.wait": "Wird gerechnet …",
   "order.timeDevices": "Zeit",
   "steps.title": "Schritte",
   "steps.print": "{device} drucken",
@@ -6686,6 +6995,8 @@ const DE: Record<MessageKey, string> = {
   "words.folding-box": "Karton, Geschenkbox, Verpackung",
   "words.test-grid": "Leistung, Geschwindigkeit, Einstellungen, Test",
   "words.kerf-test": "Kerf, Schnittbreite, Passung, Toleranz",
+  "words.apply-kerf":
+    "Fuge, Kerf, Schnittbreite, Passung, Toleranz, gemessen, Fingerzinken",
   "words.registration": "Drucken und schneiden, Marken, Kamera",
   "words.icon": "Symbol, Clipart, Herz, Baum",
   "words.template": "Muster, gespeichert, eigene Designs",
@@ -6731,6 +7042,8 @@ const DE: Record<MessageKey, string> = {
   "words.model3d":
     "3D, Modell, drehen, Explosionsansicht, auseinander, Zusammenbau",
   "words.prepare-order": "Bestellung, CSV, Platten, Menge",
+  "words.quote":
+    "Preis, Kosten, verlangen, Kalkulation, Schätzung, Rechnung, Umsatzsteuer",
   "words.duplicate": "kopieren, verdoppeln",
   "words.delete": "entfernen, löschen",
   "words.refer": "Chat, Verweis",
@@ -6995,6 +7308,16 @@ const DE: Record<MessageKey, string> = {
   "materials.refused.name": "Gib dem Material einen Namen.",
   "materials.refused.thickness": "Die Dicke liegt über 0 und bis 60 mm.",
   "materials.refused.kerf": "Die Fuge ist 0 bis 2 mm breit.",
+  "materials.refused.price":
+    "Ein Preis ist ein Betrag über 0, und eine Platte hat eine Breite und Höhe von 1 bis 10000 mm.",
+  "materials.price": "Preis",
+  "materials.priceHint":
+    "Was du dafür zahlst, womit das Angebot rechnet: eine Platte ihrer Größe, ein m² oder ein Stück wie ein Rohling.",
+  "materials.pricePer.none": "Kein Preis",
+  "materials.pricePer.sheet": "Je Platte",
+  "materials.pricePer.m2": "Je m²",
+  "materials.pricePer.piece": "Je Stück",
+  "materials.priceSheet": "Platte",
   "materials.refused.presetName":
     "Gib jedem Preset eines Prozesses einen eigenen Namen, nicht „Standard“.",
   "presets.of": "Preset von {name}",

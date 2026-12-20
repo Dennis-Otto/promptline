@@ -92,6 +92,11 @@ export interface Drawn {
   /** The objects drawn, and those that the canvas can't draw yet, such as text. */
   readonly objects: number;
   readonly skipped: number;
+  /**
+   * The ids of the objects skipped, where any are: a step that takes one away from a
+   * drawing drawn by parts counts it as the drawing counted it.
+   */
+  readonly skips?: ReadonlySet<Id>;
 }
 
 /** CanvasKit takes a 3×3 matrix in rows. */
@@ -185,8 +190,12 @@ export const LAST_SHOWN = 256;
 export interface OffPage {
   /** The pixels of the picture at that size; null where the worker failed. */
   decode(src: string, width: number, height: number): Promise<Pixels | null>;
-  /** A picture was decoded: the canvas draws again. */
-  decoded(): void;
+  /**
+   * A picture was decoded, by its data: the canvas draws again where it lies; `fine`
+   * false where neither the worker nor the page could decode it, so that it now draws
+   * nothing, and the canvas draws the whole anew, which counts it as skipped.
+   */
+  decoded(src: string, fine: boolean): void;
 }
 
 /**
@@ -329,6 +338,7 @@ function asked(kit: Kit, src: string, level: number): Promise<void> {
     return Promise.resolve();
   }
   const want = levelSize(size.width, size.height, level);
+  let fine = true;
   const made = worker
     .decode(src, want.width, want.height)
     .then((pixels) => {
@@ -338,7 +348,7 @@ function asked(kit: Kit, src: string, level: number): Promise<void> {
       } else if (!pictures.has(src, 0)) {
         // The worker failed: the page decodes it whole once, which the drawings
         // after take at every size, with its mipmaps.
-        decodedHere(kit, src, true);
+        fine = decodedHere(kit, src, true) !== null;
       }
     })
     .finally(() => {
@@ -347,7 +357,7 @@ function asked(kit: Kit, src: string, level: number): Promise<void> {
       if (left.size === 0) {
         decoding.delete(src);
       }
-      worker.decoded();
+      worker.decoded(src, fine);
     });
   const levels = decoding.get(src) ?? new Map<number, Promise<void>>();
   levels.set(level, made);
@@ -369,6 +379,11 @@ export function forgetKit(kit: Kit): void {
   pictures.forget();
   parsedPaths.delete(kit);
   measuredBounds.delete(kit);
+}
+
+/** Whether the data of a picture is known not to decode, so that the canvas skips it. */
+export function pictureFailed(src: string): boolean {
+  return pictures.failed(src);
 }
 
 /** How many bytes the decoded pictures take now, in CanvasKit's memory. */
@@ -771,18 +786,32 @@ export const PROCESS_LINES: Record<Process, string> = {
 };
 
 /**
- * A part of the objects of a drawing: all but some, which a drag moves, for the picture
- * that its frames keep under them; or only those, which each frame draws over it.
- */
-/**
  * The thinnest that a line of the drawing shows in the window, in pixels of the screen,
  * as the phone shows them: a cut of 0.1 mm stays a clear line.
  */
 export const LINE_PIXELS = 1.5;
 
+/**
+ * A part of the objects of a drawing: all but some, which a drag moves, for the picture
+ * that its frames keep under them; or only those, which each frame draws over it; or,
+ * on the artboard, only those that reach into the part of the canvas that a step
+ * draws anew over the picture of the drawing before it.
+ */
 export type DrawPart =
   | { readonly skip: ReadonlySet<Id> }
-  | { readonly only: ReadonlySet<Id> };
+  | { readonly only: ReadonlySet<Id> }
+  | { readonly redraw: ReadonlySet<Id> };
+
+/**
+ * The objects that the canvas shows, of a drawing in which most lie beyond it, as on
+ * another plate or zoomed in: the others draw nothing on it, so the drawing counts
+ * them, as drawn where they would be drawn, and goes on.
+ */
+export interface Shown {
+  readonly within: ReadonlySet<Id>;
+  /** Whether the drawing draws an object at all, as a path whose data reads. */
+  readonly drawable: (object: DrawObject) => boolean;
+}
 
 /**
  * Draws the document in the view onto the canvas, and says what it drew; in the outline
@@ -791,7 +820,8 @@ export type DrawPart =
  * the artboard under them, over the picture of the rest. With the bed, its photo and
  * what was found on it under the drawing, or as the toggles show them. With a line width, in pixels
  * of the canvas, no line shows thinner, as on the phone: a cut of 0.1 mm stays a clear
- * line at any zoom; made of its material, a line keeps its own width.
+ * line at any zoom; made of its material, a line keeps its own width. With the objects
+ * that the canvas shows, only those.
  */
 export function drawDocument(
   kit: Kit,
@@ -807,10 +837,15 @@ export function drawDocument(
   part: DrawPart | null = null,
   hole: Hole | null = null,
   lineWidth = 0,
+  shown: Shown | null = null,
 ): Drawn {
   const toScreen = viewMatrix(view);
-  // A new drawing: the pictures that the one before showed may go from now on.
-  pictures.drawing();
+  const redraw = part && "redraw" in part ? part.redraw : null;
+  // A new drawing: the pictures that the one before showed may go from now on. Not
+  // for a part drawn anew, whose picture of the rest still shows those beyond it.
+  if (!redraw) {
+    pictures.drawing();
+  }
   const thinnest = look ? 0 : lineWidth;
   // The width of a line of an object in its own mm, at least the thinnest on the
   // screen, by the scale of the view and of the object itself.
@@ -821,6 +856,9 @@ export function drawDocument(
   };
   const only = part && "only" in part ? part.only : null;
   const skip = part && "skip" in part ? part.skip : null;
+  // Drawn anew where the canvas clips it, the backdrop and of the objects those that
+  // reach into it.
+  const drawsOnly = only ?? redraw;
   if (!only) {
     drawBackdrop(kit, canvas, document, view, colors, grid, look, bed, plates);
     if (hole) {
@@ -830,12 +868,21 @@ export function drawDocument(
 
   let objects = 0;
   let skipped = 0;
+  /** The ids of the objects skipped. */
+  const skips = new Set<Id>();
+  const skipOne = (id: Id) => {
+    skipped += 1;
+    skips.add(id);
+  };
   /** Where the canvas draws, in its pixels, read at the first picture. */
   let clip: ArrayLike<number> | undefined;
   // The outlines that a laser cuts or scores come last, over every fill: whatever the
   // order of the layers, a fill never hides a line that the machine will cut.
-  const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
-    [];
+  const outlines: {
+    id: Id;
+    object: Exclude<DrawObject, Picture>;
+    drawn: boolean;
+  }[] = [];
   // A shape with tabs strokes its outline with their gaps.
   const tabbed = (
     object: Exclude<DrawObject, Picture>,
@@ -874,7 +921,7 @@ export function drawDocument(
     }
     for (const id of layer.objects) {
       const own = document.objects[id];
-      if (!own || (only ? !only.has(id) : skip?.has(id))) {
+      if (!own || (drawsOnly ? !drawsOnly.has(id) : skip?.has(id))) {
         continue;
       }
       // Made of its material: in the colours of the burn, and only what is made.
@@ -882,6 +929,14 @@ export function drawDocument(
         ? lookedObject(own, own.process ?? layer.process, look)
         : own;
       if (!object) {
+        continue;
+      }
+      if (shown && !shown.within.has(id)) {
+        if (shown.drawable(object)) {
+          objects += 1;
+        } else {
+          skipOne(id);
+        }
         continue;
       }
       // The outline view: each shape as the hairline of its outline, a picture as its
@@ -916,7 +971,7 @@ export function drawDocument(
         if (shown) {
           objects += 1;
         } else {
-          skipped += 1;
+          skipOne(id);
         }
         continue;
       }
@@ -954,7 +1009,7 @@ export function drawDocument(
         if (shown) {
           objects += 1;
         } else {
-          skipped += 1;
+          skipOne(id);
         }
         continue;
       }
@@ -970,7 +1025,7 @@ export function drawDocument(
         drawn = draw(object, paintOf(object.style.fill, "fill"));
       }
       if (object.style.stroke && cuts) {
-        outlines.push({ object, drawn });
+        outlines.push({ id, object, drawn });
         continue;
       }
       if (object.style.stroke) {
@@ -985,11 +1040,11 @@ export function drawDocument(
       if (drawn) {
         objects += 1;
       } else {
-        skipped += 1;
+        skipOne(id);
       }
     }
   }
-  for (const { object, drawn } of outlines) {
+  for (const { id, object, drawn } of outlines) {
     const stroke = paintOf(
       object.style.stroke as string,
       "stroke",
@@ -998,13 +1053,13 @@ export function drawDocument(
     if (draw(tabbed(object), stroke) && drawn) {
       objects += 1;
     } else {
-      skipped += 1;
+      skipOne(id);
     }
   }
   for (const each of paints.values()) {
     each.delete();
   }
-  return { objects, skipped };
+  return skips.size > 0 ? { objects, skipped, skips } : { objects, skipped };
 }
 
 /**

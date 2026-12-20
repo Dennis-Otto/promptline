@@ -23,9 +23,12 @@ import type { Mesh } from "../../shared/papercraft/mesh.ts";
 import { apartMoves } from "../../shared/solid/apart.ts";
 import {
   buildParts,
+  type DecalPlan,
+  faceStep,
   type PartBuild,
   partDecals,
   partSteps,
+  pictureSteps,
 } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
@@ -91,6 +94,8 @@ export interface BuildOptions {
   readonly progress?:
     | ((done: number, total: number, part: string) => void)
     | undefined;
+  /** Told as the build goes on to what it does after its parts. */
+  readonly stage?: ((stage: BuildStage) => void) | undefined;
   /**
    * The last build of a design in this session, with the tab that SolidCraft has it in,
    * which the build changes in place where that is surely the same design; none for a
@@ -134,6 +139,12 @@ export interface EarlierBuild {
 export interface RecordedBuild extends BuildResult {
   readonly record: BuildRecord;
 }
+
+/**
+ * What a build does after its parts: reads them back and checks them against the
+ * plates (check), sweeps its joints (joints), takes the picture of the model (picture).
+ */
+export type BuildStage = "check" | "joints" | "picture";
 
 /** What a build made. */
 export interface BuildResult {
@@ -501,16 +512,16 @@ async function built(
     });
     const build: PartBuild = { ...each, outline, decals: files };
     try {
-      await link.call("batch", {
-        commands: partSteps(build, thickness),
-        verbose: false,
-      });
+      await buildPart(link, build, thickness);
     } catch (error) {
       refused.push({ part: each.name, why: (error as Error).message });
     }
     options.progress?.(done + 1, building.length, each.name);
   }
+  options.stage?.("check");
   const refusedNames = new Set(refused.map((each) => each.part));
+  // Only the parts that SolidCraft made are grounded, glued and joined: one that it
+  // refused has no placement to name, which would fail the steps of all the others.
   const made = planned.filter((each) => !refusedNames.has(each.name));
   // Read back what SolidCraft made: each picture's middle goes where the plate has it,
   // then the bodies and the pictures are checked against the plates.
@@ -533,10 +544,10 @@ async function built(
   // and each joint holding its part as built.
   const assembled = Object.keys(document.assembly?.parts ?? {}).length > 0;
   const glued = assembled
-    ? buildGlues(planned)
+    ? buildGlues(made)
     : { built: [], left: [] as { name: string }[] };
   const { built: joints, left } = assembled
-    ? buildJoints(document.assembly?.joints ?? {}, planned, glued.built)
+    ? buildJoints(document.assembly?.joints ?? {}, made, glued.built)
     : { built: [], left: [] };
   const jointProblems: BuildProblem[] = [...glued.left, ...left].map(
     ({ name }) => ({ kind: "joint-left", joint: name }),
@@ -545,7 +556,7 @@ async function built(
   const moving: typeof joints = [];
   if (joints.length > 0 || glued.built.length > 0) {
     await link.call("batch", {
-      commands: groundSteps(planned, joints, glued.built),
+      commands: groundSteps(made, joints, glued.built),
       verbose: false,
     });
     for (const glue of glued.built) {
@@ -595,7 +606,10 @@ async function built(
       [],
   });
   // The mechanism: how far each joint moves each way before its part runs into another.
-  const names = planned.map((each) => each.name);
+  const names = made.map((each) => each.name);
+  if (moving.length > 0) {
+    options.stage?.("joints");
+  }
   for (const joint of moving) {
     for (const { side, step } of sweepSteps(joint, names)) {
       const swept = await link
@@ -648,6 +662,9 @@ async function built(
         ...(apart ? { apart } : {}),
       };
     });
+  if (options.codec) {
+    options.stage?.("picture");
+  }
   const picture = options.codec
     ? await captureView(link, options.codec, STILL, views)
         .then((view) => view.still)
@@ -695,6 +712,56 @@ async function built(
       saved: fileHash(options.read, design),
     },
   };
+}
+
+/**
+ * Builds one part in its component: its body, then its pictures on the faces of its
+ * body. A picture lies on the face that SolidCraft gives for its side, by its index in
+ * the body: a pick by its point alone is refused where the face of another part lies on
+ * the same place, as the layers of parts glued on each other do. A part whose pictures
+ * fail is taken away again, so that SolidCraft has each part whole or not at all.
+ */
+async function buildPart(
+  link: Pick<Solidcraft, "call" | "command">,
+  build: PartBuild,
+  thickness: number,
+): Promise<void> {
+  if (build.decals.length === 0) {
+    await link.call("batch", {
+      commands: partSteps(build, thickness),
+      verbose: false,
+    });
+    return;
+  }
+  await link.call("batch", {
+    commands: partSteps({ ...build, decals: [] }, thickness),
+    verbose: false,
+  });
+  try {
+    const faces = new Map<DecalPlan["side"], number>();
+    for (const side of new Set(build.decals.map((decal) => decal.side))) {
+      const step = faceStep(build, side);
+      const found = await link
+        .command(step.command, step.params)
+        .catch(() => null);
+      // A SolidCraft that finds no one face picks the face at the point, as before.
+      const [face] =
+        (found?.data as { matches?: { index?: unknown }[] } | null)?.matches ??
+        [];
+      if (typeof face?.index === "number") {
+        faces.set(side, face.index);
+      }
+    }
+    await link.call("batch", {
+      commands: pictureSteps(build, faces),
+      verbose: false,
+    });
+  } catch (error) {
+    await link
+      .command("selection.delete", { components: [build.name] })
+      .catch(() => undefined);
+    throw error;
+  }
 }
 
 /** Where a joint stands in a view: degrees or mm, or as far as it goes either way. */
@@ -803,12 +870,35 @@ async function shownDesign(
   return { dirty: open.dirty };
 }
 
+/**
+ * What SolidCraft as the app uses it does now: a build, a view, a reading back or the
+ * model of a body, since when, and how far its build has come.
+ */
+export interface SolidcraftWork {
+  readonly kind: "build" | "view" | "read" | "mesh";
+  /** When it started, in milliseconds since 1970. */
+  readonly started: number;
+  /** How many parts its build built so far, of how many, and the last of them; 0 of 0 and null before the first. */
+  readonly done: number;
+  readonly total: number;
+  readonly part: string | null;
+  /** What its build does after its parts; null while it builds them, or builds nothing. */
+  readonly stage: BuildStage | null;
+}
+
 /** SolidCraft as the app uses it: whether it is there, a build of a design, and views of it. */
 export interface SolidcraftHost {
   status(): Promise<{ installed: boolean; running: boolean }>;
+  /** What it does now, which the next work waits for; null while it does nothing. */
+  busy(): SolidcraftWork | null;
+  /** Done once it has done all that it was asked so far. */
+  idle(): Promise<void>;
   build(
     document: Document,
-    project: Pick<BuildOptions, "name" | "file" | "library" | "progress">,
+    project: Pick<
+      BuildOptions,
+      "name" | "file" | "library" | "progress" | "stage"
+    >,
   ): Promise<BuildResult>;
   /**
    * A view of the design as it is: of its last build where the design didn't change
@@ -816,7 +906,10 @@ export interface SolidcraftHost {
    */
   view(
     document: Document,
-    project: Pick<BuildOptions, "name" | "file" | "library" | "progress">,
+    project: Pick<
+      BuildOptions,
+      "name" | "file" | "library" | "progress" | "stage"
+    >,
     ask: ViewAsk,
   ): Promise<{
     readonly view: CapturedView;
@@ -866,8 +959,27 @@ export function solidcraftHost(
   gif?: GifMaker,
 ): SolidcraftHost {
   let queue: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const done = queue.then(work);
+  // What SolidCraft does now, for the chat to know while it waits.
+  let current: SolidcraftWork | null = null;
+  const inTurn = <T>(
+    kind: SolidcraftWork["kind"],
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    const done = queue.then(async () => {
+      current = {
+        kind,
+        started: Date.now(),
+        done: 0,
+        total: 0,
+        part: null,
+        stage: null,
+      };
+      try {
+        return await work();
+      } finally {
+        current = null;
+      }
+    });
     queue = done.catch(() => undefined);
     return done;
   };
@@ -881,6 +993,14 @@ export function solidcraftHost(
       folder,
       ...files,
       earlier: kept?.id ? { tab: kept.id, record: kept.record } : null,
+      progress: (done, total, part) => {
+        current = { ...(current as SolidcraftWork), done, total, part };
+        project.progress?.(done, total, part);
+      },
+      stage: (stage) => {
+        current = { ...(current as SolidcraftWork), stage };
+        project.stage?.(stage);
+      },
     });
     last = {
       document,
@@ -893,8 +1013,11 @@ export function solidcraftHost(
   };
   return {
     status: () => link.status(),
-    build: (document, project) => inTurn(() => build(document, project)),
-    mesh: (body) => inTurn(() => bodyMesh(link, body)),
+    busy: () => current,
+    idle: () => queue.then(() => undefined),
+    build: (document, project) =>
+      inTurn("build", () => build(document, project)),
+    mesh: (body) => inTurn("mesh", () => bodyMesh(link, body)),
     view: async (document, project, ask) => {
       const codec = files.codec;
       if (!codec) {
@@ -902,7 +1025,7 @@ export function solidcraftHost(
           "This takes the window of Promptline, which draws the views.",
         );
       }
-      const { taken, built } = await inTurn(async () => {
+      const { taken, built } = await inTurn("view", async () => {
         const { pose, moves } = viewPoses(document, ask);
         const kept = last as LastBuild | null;
         const open =
@@ -958,7 +1081,7 @@ export function solidcraftHost(
       return { view: await madeView(codec, taken, gif), built };
     },
     readBack: (document, project) =>
-      inTurn(async () => {
+      inTurn("read", async () => {
         const kept = last as LastBuild | null;
         const saved = project.file ?? null;
         const shown =

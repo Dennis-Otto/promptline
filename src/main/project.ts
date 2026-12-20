@@ -75,6 +75,7 @@ import {
 } from "./print-passes.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
+import { SIDE_THREADS } from "./work/thread.ts";
 import { memoryWritten, type WrittenFiles } from "./written-files.ts";
 import { zipFiles } from "./zip-pack.ts";
 
@@ -116,6 +117,13 @@ export type ProjectName = "sample" | { readonly title: string } | null;
 
 /** The density of an exported picture, in dots per inch, as raster engraving takes it. */
 export const PICTURE_DPI = 300;
+
+/**
+ * How many plates a save for xTool Studio makes and zips at once: one for each thread
+ * side by side, as the file of a plate that holds its pictures deflates on one, 0.3 to
+ * 0.5 s for a plate of a large project, which plate by plate took 3 to 5 s.
+ */
+export const PLATES_AT_ONCE = SIDE_THREADS;
 
 /** The commands of the menu File, which the page sends too. */
 /** What opens a file in xTool Studio: null where it did, else why not. */
@@ -677,7 +685,7 @@ export class Project {
       operations: withSource(this.#history.document, edit.operations),
     });
     this.#changed(this.#history.document);
-    await this.#leftOut(name, read.skipped);
+    await this.#leftOut(name, [...read.skipped, ...edit.left]);
     return true;
   }
 
@@ -839,13 +847,10 @@ export class Project {
     document: Document,
     only?: number,
     saving = false,
+    made?: ReturnType<typeof passPrints>,
   ): Promise<readonly PassPrint[] | null> {
-    const prints = await passPrints(
-      document,
-      this.#work,
-      this.decodePicture,
-      only,
-    );
+    const prints = await (made ??
+      passPrints(document, this.#work, this.decodePicture, only));
     if ("unreadable" in prints) {
       const why = this.#text("pass.unreadable", { name: prints.unreadable });
       if (saving) {
@@ -1064,7 +1069,8 @@ export class Project {
       return null;
     };
     // The kerf of every plate first, which may ask the window, then each plate made in
-    // the thread of the work while the one before it is zipped and written.
+    // the thread of the work and zipped by the threads side by side, a few plates at
+    // once, and written in their order.
     const ready: { document: Document; name: string; inks?: PassInks }[] = [];
     for (const { document: plate, name, inks } of plates) {
       const document = await this.#madeUpForKerf(
@@ -1079,36 +1085,30 @@ export class Project {
     const made = (at: number) => {
       const { document, name, inks } = ready[at] as (typeof ready)[number];
       const now = Date.now();
-      return {
+      const job = this.#work.run("xs", {
+        document,
         name,
         now,
-        job: this.#work.run("xs", {
-          document,
-          name,
-          now,
-          modules: this.modules(),
-          inks,
-        }),
-      };
+        modules: this.modules(),
+        inks,
+      });
+      const zipped = job.then(({ files }) => zipFiles(files, now, this.#work));
+      // A plate that wasn't made says so where it is awaited, not here as well.
+      zipped.catch(() => {});
+      return { name, job, zipped };
     };
-    // A folder is asked for only where there are plates, so there is a first.
-    let next: ReturnType<typeof made> | null = made(0);
-    for (let at = 0; next; at += 1) {
-      const { name, now, job } = next;
-      const { files: unzipped, skipped } = await job;
-      next = at + 1 < ready.length ? made(at + 1) : null;
-      left.push(...skipped);
+    const going: ReturnType<typeof made>[] = [];
+    for (let at = 0; at < ready.length; at += 1) {
+      while (going.length < Math.min(ready.length, at + PLATES_AT_ONCE)) {
+        going.push(made(going.length));
+      }
+      const { name, job, zipped } = going[at] as ReturnType<typeof made>;
+      left.push(...(await job).skipped);
       try {
-        files.push(
-          await this.#written(
-            folder,
-            name,
-            await zipFiles(unzipped, now, this.#work),
-          ),
-        );
+        files.push(await this.#written(folder, name, await zipped));
       } catch (error) {
-        // The next plate, made meanwhile, is not written.
-        await Promise.allSettled([next?.job]);
+        // The plates after it, made meanwhile, are not written.
+        await Promise.allSettled(going.map((each) => each.zipped));
         await this.#dialogs.failed(
           this.#text("order.notSaved"),
           (error as Error).message,
@@ -1149,19 +1149,38 @@ export class Project {
         ? full.map((at) => plateDocument(document, at))
         : [document];
     const files: { document: Document; name: string; inks?: PassInks }[] = [];
+    // The prints of every plate of the O1 with print passes made side by side, once
+    // the pictures are at their density.
+    const printed = plates.map((plate) => printsInPasses(plate));
+    if (printed.includes(true)) {
+      await this.settled();
+    }
+    const made = plates.map((plate, at) => {
+      if (!printed[at]) {
+        return null;
+      }
+      const prints = passPrints(plate, this.#work, this.decodePicture);
+      // The prints of the plates after one that can't be made are not awaited.
+      prints.catch(() => {});
+      return prints;
+    });
     for (const [at, plate] of plates.entries()) {
       const name = this.#plateName(
         at,
         plates.length,
         names?.[full[at] as number] ?? "",
       );
-      if (!printsInPasses(plate)) {
+      if (!printed[at]) {
         files.push({ document: plate, name });
         continue;
       }
       // A plate of the O1 with print passes a file for each print.
-      await this.settled();
-      const prints = await this.#prints(plate, undefined, true);
+      const prints = await this.#prints(
+        plate,
+        undefined,
+        true,
+        made[at] as ReturnType<typeof passPrints>,
+      );
       if (!prints) {
         return null;
       }
@@ -1228,7 +1247,8 @@ export class Project {
 
   /**
    * Exports the document as SVG for xTool Studio, where the user chooses; says which
-   * objects the file lacks. The project keeps its file and its changes.
+   * objects the file lacks. Of a drawing of several plates, the plate that the window
+   * shows, alone, as xTool Studio opens it. The project keeps its file and its changes.
    */
   async export(only?: readonly string[]): Promise<boolean> {
     const chosen = await this.#dialogs.exportTo(`${this.name}.svg`);
@@ -1236,10 +1256,16 @@ export class Project {
       return false;
     }
     await this.settled();
-    // The objects named alone, such as the selection, or the whole document, without
-    // the objects that only help to draw.
+    // The objects named alone, such as the selection, or the plate that shows, without
+    // the objects that only help to draw: the artboard is the first plate's, and would
+    // give that one whichever shows.
+    const whole = this.#history.document;
     const document = withoutHelpers(
-      only ? withOnly(this.#history.document, only) : this.#history.document,
+      only
+        ? withOnly(whole, only)
+        : platesOf(whole) > 1
+          ? plateDocument(whole, this.plate)
+          : whole,
     );
     // A picture, drawn by the window, where the name says PNG.
     if (/\.png$/i.test(chosen)) {

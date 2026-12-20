@@ -498,4 +498,64 @@ describe("the order of the cuts of many objects", () => {
     // From the origin to the nearest, then down the rows, which lie nearer than the columns.
     assert.deepEqual(order.slice(0, 3), ["Probe 0", "Probe 200", "Probe 400"]);
   });
+
+  it("moves each object to its place, as moving them all in a list for each would", () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.integer({ min: 0, max: 380 }),
+            fc.integer({ min: 0, max: 280 }),
+            fc.boolean(),
+          ),
+          { minLength: 1, maxLength: 24 },
+        ),
+        (spots) => {
+          const document = made([
+            {
+              layer: {},
+              objects: spots.map(([x, y, wide], at) =>
+                rect(`r${at}`, x, y, wide ? 12 : 4, 4),
+              ),
+            },
+          ]);
+          const layer = document.layers[0] as Layer;
+          const order = cutOrder(document, layer.objects);
+          // The moves as worked out before: in a list, moved for each object.
+          const now = [...layer.objects];
+          const moves = order.flatMap((id, index) => {
+            if (now[index] === id) {
+              return [];
+            }
+            now.splice(now.indexOf(id), 1);
+            now.splice(index, 0, id);
+            return [{ type: "move-object", id, layer: layer.id, index }];
+          });
+          const operations = cutOrderEdit(document)?.operations ?? [];
+          assert.deepEqual(operations, moves);
+          assert.deepEqual(
+            applyAll(document, operations).document.layers[0]?.objects,
+            order,
+          );
+        },
+      ),
+    );
+  });
+
+  it("works out the moves of a layer of thousands in one pass", () => {
+    const document = made([
+      {
+        layer: {},
+        objects: Array.from({ length: 6000 }, (_, at) =>
+          rect(`r${at}`, (at * 37) % 390, (at * 53) % 290, 3, 3),
+        ),
+      },
+    ]);
+    const started = performance.now();
+    const edit = cutOrderEdit(document);
+    const took = performance.now() - started;
+    assert.ok(edit && edit.operations.length > 0);
+    // Moving thousands in a list for each took seconds, a large drawing for each step.
+    assert.ok(took < 3000, `the order took ${took} ms`);
+  });
 });

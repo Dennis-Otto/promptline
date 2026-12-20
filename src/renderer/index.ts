@@ -58,6 +58,7 @@ import type {
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
+import type { KnownLimits } from "../shared/agent-usage.ts";
 import {
   type Attachment,
   admitted,
@@ -107,10 +108,7 @@ import {
   pieceOutlinesEdit,
 } from "../shared/document/bed-shapes.ts";
 import {
-  bledPatch,
   bleedEdit,
-  bleedPixels,
-  bleedReach,
   bleeds,
   DEFAULT_BLEED,
   stickerGap,
@@ -173,6 +171,7 @@ import {
   DOTS_PER_MM,
   engravingRaster,
   linesOf,
+  MAX_RASTER_PIXELS,
   type Raster,
   type RasterMode,
   rasterProblem,
@@ -198,7 +197,6 @@ import {
   cropArea,
   cropEdit,
   isWebp,
-  pictureSize,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -248,6 +246,7 @@ import type {
   DrawObject,
   Id,
   Matrix,
+  Picture,
   Process,
   RulerGuide,
 } from "../shared/document/model.ts";
@@ -266,7 +265,7 @@ import {
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
-import type { Operation } from "../shared/document/operations.ts";
+import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
@@ -308,12 +307,7 @@ import {
   platesOf,
   removePlateEdit,
 } from "../shared/document/plates.ts";
-import {
-  encodedUrl,
-  modelWorth,
-  ppiEdit,
-  ppiPixels,
-} from "../shared/document/ppi.ts";
+import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -323,12 +317,6 @@ import {
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
-import {
-  modelUpscale,
-  sharperUpscale,
-  upscaleFactor,
-} from "../shared/document/sharp-upscale.ts";
-import { srcPixels } from "../shared/document/sharpness.ts";
 import { sidedNames } from "../shared/document/sides.ts";
 import {
   isSingleLine,
@@ -427,6 +415,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { limitsText } from "../shared/usage-text.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
@@ -455,25 +444,15 @@ import {
   type PointsOverlay,
   pathBounds,
   pictureBytes,
+  pictureFailed,
   ROTATE_GAP,
   RULER_GUIDE_COLOR,
+  type Shown,
 } from "./canvas/draw.ts";
 import {
   type Compared,
-  clearedPicture,
-  clippedPicture,
-  compareEngravings,
-  croppedPicture,
-  depthMade,
-  engravePicture,
-  engravePictureBy,
-  ownPixels,
-  pictureColors,
-  pictureDrawing,
-  pictureLayers,
-  pictureOutline,
-  pictureVectorized,
-  pixelsUrl,
+  compareDithered,
+  DRAW_TRACE_PER_MM,
   pngOf,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -504,9 +483,16 @@ import {
 } from "./canvas/pass-overlay.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
 import {
+  liftedRegion,
+  objectsWithin,
+  picturesRegion,
+  redrawnObjects,
+  redrawRegion,
+} from "./canvas/redraw.ts";
+import {
   drawScene,
-  PANELS_GAP,
   panelsDue,
+  panelsWait,
   REST,
   Scenes,
   sameView,
@@ -580,7 +566,7 @@ import {
   tabMenu,
   tabsHtml,
 } from "./doc-tabs.ts";
-import { DocumentStream, framePace } from "./document-stream.ts";
+import { DocumentStream, framePace, typesInField } from "./document-stream.ts";
 import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
@@ -704,6 +690,8 @@ import {
   moveLayerEdit,
   PRESET_ACTIONS,
   removeLayerEdit,
+  type TreeParts,
+  treePartHtml,
   typedLaser,
 } from "./layers.ts";
 import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
@@ -734,7 +722,12 @@ import {
   materialOptionsHtml,
   pickerChoiceOf,
 } from "./material-picker.ts";
-import { testMaterial, testView, withTestView } from "./material-test-view.ts";
+import {
+  kerfOffer,
+  testMaterial,
+  testView,
+  withTestView,
+} from "./material-test-view.ts";
 import {
   materialDetailHtml,
   materialListHtml,
@@ -826,6 +819,12 @@ import {
   pictureType,
 } from "./phone-sheet.ts";
 import {
+  type PictureHere,
+  type PictureWorker,
+  pictureWork,
+  pictureWorkDone,
+} from "./picture-work.ts";
+import {
   plateBarHtml,
   plateBox,
   plateEdges,
@@ -842,6 +841,12 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import {
+  assemblyPlaceholder,
+  quoteFieldsAsk,
+  quoteSheetHtml,
+} from "./quote-sheet.ts";
+import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -994,7 +999,6 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
-import { tileRunner, type UpscaleWorker } from "./upscale-runner.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
@@ -1335,17 +1339,38 @@ const estimateDepth = depthEstimator(
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
 );
-// The tiles of pictures made sharp, by a worker of its own with Real-ESRGAN, which the
-// main process downloads once; it gives its memory back a while after the last tile.
-const runTile = tileRunner(
-  () => new Worker("depth-worker.js") as unknown as UpscaleWorker,
-  () => window.app.upscaleModel(),
-  (why) => console.warn("The worker that makes pictures sharp failed:", why),
-);
-// Pictures made another size and encoded off the page, by a worker of its own, for the
-// pictures kept at 500 pixels per inch.
+// Pictures made another size and encoded off the page, by a worker of its own, where
+// the page does the work on a picture itself.
 const resizer = resizeRunner(
   () => new Worker("resize-worker.js") as unknown as ResizeWorker,
+);
+/**
+ * The work on a picture done by the page itself, where no worker does it: with the
+ * page's CanvasKit, decoded, made another size and encoded by the workers of the
+ * canvas, without the model.
+ */
+const pictureHere: PictureHere = (job, progress) =>
+  pictureWorkDone(job, {
+    kit,
+    decode: (src, width, height) => decoder.decode(src, width, height),
+    resize: resizer.resize,
+    encode: (pixels) => resizer.encode(pixels),
+    progress,
+  });
+// The work on pictures off the page, by workers of their own with CanvasKit, so that
+// the canvas and the chat never wait for a picture: one for the steps of the window
+// and of the chat, such as an engraving, a trace or a crop, and one for the pictures
+// made larger and sharp, which the model takes tile by tile for minutes, with
+// Real-ESRGAN, which the main process downloads once. Each gives its memory back a
+// while after its last piece.
+const pictureJobs = pictureWork(
+  () => new Worker("picture-worker.js") as unknown as PictureWorker,
+  pictureHere,
+);
+const sharpening = pictureWork(
+  () => new Worker("picture-worker.js") as unknown as PictureWorker,
+  pictureHere,
+  () => window.app.upscaleModel(),
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -1368,14 +1393,29 @@ const decoder = resizeRunner(
   () => new Worker("resize-worker.js") as unknown as ResizeWorker,
 );
 let decodedSoon = false;
+// The data of the pictures that came together, and whether each decoded; the next
+// drawing draws anew where they lie, over the picture of the drawing.
+let decodedSrcs = new Set<string>();
+let decodedWell = true;
+let picturesCame: ReadonlySet<string> | null = null;
 decodeOffPage({
   decode: (src, width, height) => decoder.decode(src, width, height),
-  decoded: () => {
+  decoded: (src, fine) => {
+    decodedSrcs.add(src);
+    decodedWell &&= fine;
     if (!decodedSoon) {
       decodedSoon = true;
       setTimeout(() => {
         decodedSoon = false;
-        scenes.forget();
+        // During a drag, or where one decoded not, the whole is drawn anew.
+        if (decodedWell && !gesture) {
+          picturesCame = decodedSrcs;
+          scenes.forgetOther();
+        } else {
+          scenes.forget();
+        }
+        decodedSrcs = new Set();
+        decodedWell = true;
         liveRedraw();
       }, DECODED_DRAW);
     }
@@ -2390,6 +2430,37 @@ let lastFlush = 0;
 /** Whether the canvas shows the picture of a drawing, scaled, until it draws it sharp. */
 let blurred = false;
 
+/**
+ * The objects that the canvas shows of a document, where it shows a part of it only,
+ * as one plate of many or zoomed in: the drawing leaves out the others, which would
+ * draw nothing on it. Null where it shows the whole, as after opening, which needs no
+ * box of every object; and made of its material, where an object may look larger.
+ */
+function shownOnly(document: Document, shown: View): Shown | null {
+  const area = wholeArea(document);
+  const left = -shown.offsetX / shown.scale;
+  const top = -shown.offsetY / shown.scale;
+  if (
+    materialView ||
+    (area.x >= left &&
+      area.y >= top &&
+      area.x + area.width <= left + canvas.width / shown.scale &&
+      area.y + area.height <= top + canvas.height / shown.scale)
+  ) {
+    return null;
+  }
+  return {
+    within: objectsWithin(
+      document,
+      { x: 0, y: 0, width: canvas.width, height: canvas.height },
+      shown,
+      measuredBox,
+      LINE_PIXELS * window.devicePixelRatio,
+    ),
+    drawable: (object) => measuredBox(object) !== null,
+  };
+}
+
 /** Draws a document, the current one or a preview of a step, and marks the canvas. */
 function draw(shown: Document, frame: Frame = "whole") {
   const ratio = window.devicePixelRatio;
@@ -2426,8 +2497,13 @@ function draw(shown: Document, frame: Frame = "whole") {
     hole,
   ];
   // The picture of the last drawing, where it shows the same: scaled for a moving view,
-  // as it was where only what lies over it changes, such as the selection.
-  const scene = scenes.usable(surface, shows, frame === "view" ? null : view);
+  // as it was where only what lies over it changes, such as the selection; not where
+  // pictures came decoded since, which are drawn anew over it where they lie.
+  const came = picturesCame;
+  picturesCame = null;
+  const scene = came
+    ? null
+    : scenes.usable(surface, shows, frame === "view" ? null : view);
   const drawOf = (document: Document, part: DrawPart | null = null) =>
     drawDocument(
       kit,
@@ -2449,6 +2525,7 @@ function draw(shown: Document, frame: Frame = "whole") {
       hole,
       // No line thinner than 1.5 pixels of the screen, as the phone draws them.
       LINE_PIXELS * ratio,
+      part && !("skip" in part) ? null : shownOnly(document, view as View),
     );
   // A frame of a drag of a slow drawing: the objects it moves over the picture of the
   // others, which the first frame takes.
@@ -2456,6 +2533,40 @@ function draw(shown: Document, frame: Frame = "whole") {
     !scene && gesture && current && scenes.slow()
       ? changedObjects(current, shown)
       : null;
+  // A frame of a step of a slow drawing, such as a move of an object, a nudge or an
+  // agent's: the picture of the drawing before it, and the part of the canvas that it
+  // changes.
+  const before =
+    !scene && !moved && frame !== "view"
+      ? came
+        ? scenes.shown(surface, shows, view)
+        : scenes.before(surface, shows, view)
+      : null;
+  const region =
+    before &&
+    (came
+      ? picturesRegion(
+          shown,
+          came,
+          view,
+          measuredBox,
+          LINE_PIXELS * ratio,
+          canvas.width,
+          canvas.height,
+        )
+      : redrawRegion(
+          before.shows[0] as Document,
+          shown,
+          view,
+          measuredBox,
+          LINE_PIXELS * ratio,
+          canvas.width,
+          canvas.height,
+          pictureFailed,
+          before.drawn,
+          materialView ? lookOf(documentMaterial(shown)) : null,
+        ));
+  const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
   if (scene) {
     drawScene(kit, surface.getCanvas(), scene, view, colors.background, hole);
@@ -2463,8 +2574,49 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
     let under = scenes.under(surface, rest);
+    // The first frame: the picture of the drawing as the drag began, drawn anew where
+    // the objects that it moves lay, without them; or all but them, drawn anew.
+    const start = under
+      ? null
+      : scenes.shown(surface, [current, ...shows.slice(1)], view);
+    const lifting =
+      start &&
+      liftedRegion(
+        current,
+        moved,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+        canvas.width,
+        canvas.height,
+      );
+    // The others count as in the drawing as it began, less what the moved ones count.
+    const others = { objects: 0, skipped: 0 };
     if (under) {
       drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
+    } else if (start && lifting) {
+      drawScene(kit, surface.getCanvas(), start, view, colors.background, hole);
+      surface.getCanvas().save();
+      surface
+        .getCanvas()
+        .clipRect(
+          kit.XYWHRect(lifting.x, lifting.y, lifting.width, lifting.height),
+          kit.ClipOp.Intersect,
+          false,
+        );
+      const within = objectsWithin(
+        current,
+        lifting,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+      );
+      for (const id of moved) {
+        within.delete(id);
+      }
+      drawOf(current, { redraw: within });
+      surface.getCanvas().restore();
+      under = scenes.drewUnder(surface, view, others, rest);
     } else {
       under = scenes.drewUnder(
         surface,
@@ -2474,26 +2626,59 @@ function draw(shown: Document, frame: Frame = "whole") {
       );
     }
     const over = drawOf(shown, { only: moved });
+    if (start && lifting) {
+      others.objects = start.drawn.objects - over.objects;
+      others.skipped = start.drawn.skipped - over.skipped;
+    }
     drawn = {
       objects: under.drawn.objects + over.objects,
       skipped: under.drawn.skipped + over.skipped,
     };
+  } else if (stepped) {
+    // A step that changed a few objects of a slow drawing: the picture of the drawing
+    // before it, and anew only where they were and are; or where pictures came.
+    const [before, region] = stepped;
+    drawScene(kit, surface.getCanvas(), before, view, colors.background, hole);
+    surface.getCanvas().save();
+    surface
+      .getCanvas()
+      .clipRect(
+        kit.XYWHRect(region.x, region.y, region.width, region.height),
+        kit.ClipOp.Intersect,
+        false,
+      );
+    const parts = redrawnObjects(
+      shown,
+      region,
+      view,
+      measuredBox,
+      LINE_PIXELS * ratio,
+      () => shownOnly(shown, view as View) !== null,
+    );
+    const redrawn = drawOf(shown, { redraw: parts.redraw });
+    surface.getCanvas().restore();
+    // It counts each object as the drawing before did, but those it counts anew.
+    drawn = parts.counted(before.drawn, redrawn);
+    scenes.redrew(surface, shows, drawn);
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
-    // Before the guides and the selection come over it, the picture of a slow drawing.
+    // Before the guides and the selection come over it, the picture of a slow drawing,
+    // of this tab.
     scenes.drew(
       surface,
       view,
       drawn,
       shows,
       performance.now() - started + lastFlush,
+      shownTab,
     );
   }
   blurred = scene !== null && !sameView(scene.view, view);
   // Which picture the canvas shows: of the last drawing, scaled or as it was; of all
-  // but what a drag moves, under it; or none, drawn anew.
-  const picture = scene ? "kept" : moved ? "under" : "";
+  // but what a drag moves, under it; of the drawing before a step, drawn anew where
+  // the step changed it; or none, drawn anew.
+  const picture = scene ? "kept" : moved ? "under" : stepped ? "stepped" : "";
   canvas.dataset.picture = blurred ? "scaled" : picture;
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
@@ -2642,7 +2827,7 @@ function showPanels(shown: Document, selected: readonly string[]) {
   if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
     panelsLater = setTimeout(
       () => showPanels(shown, selected),
-      PANELS_GAP - (now - panelsAt),
+      panelsWait(now, panelsAt, panelsTook),
     );
     return;
   }
@@ -2697,6 +2882,25 @@ const inspector = document.querySelector("#panel-inspector") as HTMLElement;
 let keepRatio = false;
 /** How many pieces the price in the inspector is reckoned for. */
 let quantity = 1;
+/** The price of each document as reckoned last, with the settings and the quantity it is of. */
+const prices = new WeakMap<
+  Document,
+  { settings: Settings; quantity: number; price: ReturnType<typeof priceOf> }
+>();
+/**
+ * The price of the job of a document, reckoned once for it: the inspector shows again
+ * for each frame of a marquee, a hover or a sheet over the same document, and for a
+ * tab chosen again, and the price takes each step of each device of each plate.
+ */
+function priceNow(shown: Document) {
+  const kept = prices.get(shown);
+  if (kept?.settings === settings && kept.quantity === quantity) {
+    return kept.price;
+  }
+  const price = priceOf(shown, settings, quantity);
+  prices.set(shown, { settings, quantity, price });
+  return price;
+}
 function showInspector(shown: Document, selected: readonly string[]) {
   const focused =
     document.activeElement instanceof HTMLInputElement &&
@@ -2724,16 +2928,18 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (inspection.font) {
     void fontFor(inspection.font);
   }
+  // A selected picture is likely engraved, cropped or traced next: the worker of the
+  // pictures loads CanvasKit meanwhile.
+  if (selected.some((id) => shown.objects[id]?.kind === "image")) {
+    pictureJobs.warm();
+  }
   // A marker of a gradient that is gone is no longer selected.
   const stops = inspection.gradient?.value?.stops.length ?? 0;
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
   // With nothing selected, the price of the job by the rates of the settings.
-  const price =
-    selected.length === 0 && inspection
-      ? priceOf(shown, settings, quantity)
-      : null;
+  const price = selected.length === 0 && inspection ? priceNow(shown) : null;
   // One part selected: how many more of it fit, as counted so far.
   const fits = fitsState(shown, selected);
   // A box beside an action, such as Turn parts, stays as the user ticked it while the
@@ -2854,6 +3060,8 @@ function fitsState(
   const job = fitting as NonNullable<typeof fitting>;
   return { count: job.count, done: job.done, capped: job.capped };
 }
+/** How long the steps rest before the count of how many more fit begins, in ms. */
+const FITS_LATER = 250;
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
@@ -2871,28 +3079,36 @@ function startFitting(start: Document, part: string[], key: string) {
       row.outerHTML = fitsHtml(job, locale);
     }
   };
-  void countFits(
-    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
-    (count) => {
-      if (fitting === job) {
-        job.count = count;
-        shown();
-      }
-    },
-  ).then((made) => {
+  // The count begins once the steps rest a moment: the worker takes a copy of the
+  // whole drawing, a tenth of a second at 10,000 objects, which each step of a drag,
+  // a nudge or an agent would pay otherwise.
+  setTimeout(() => {
     if (fitting !== job) {
       return;
     }
-    if (!made) {
-      fitOnPage(job);
-      return;
-    }
-    job.count = made.count;
-    job.capped = made.capped;
-    job.matrices = made.matrices;
-    job.done = true;
-    shown();
-  });
+    void countFits(
+      { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+      (count) => {
+        if (fitting === job) {
+          job.count = count;
+          shown();
+        }
+      },
+    ).then((made) => {
+      if (fitting !== job) {
+        return;
+      }
+      if (!made) {
+        fitOnPage(job);
+        return;
+      }
+      job.count = made.count;
+      job.capped = made.capped;
+      job.matrices = made.matrices;
+      job.done = true;
+      shown();
+    });
+  }, FITS_LATER);
 }
 /** The count on the page, a few copies a frame, where no worker counts. */
 function fitOnPage(job: NonNullable<typeof fitting>) {
@@ -3125,8 +3341,11 @@ const tabViews = new Map<
   { view: View | undefined; selection: string[] }
 >();
 let shownTab: number | null = null;
+// The name of the tab that is worked on, as its tab shows it, which a quote names.
+let activeTabName = "";
 function showTabs(list: TabList) {
   docTabs.innerHTML = tabsHtml(list, locale);
+  activeTabName = list.tabs.find((tab) => tab.id === list.active)?.name ?? "";
   // A tab that wasn't there before grows in, after the first that the page shows.
   for (const tab of list.tabs) {
     if (knownTabs.size > 0 && !knownTabs.has(tab.id)) {
@@ -3637,6 +3856,19 @@ const documents = new DocumentStream(
   framePace(),
 );
 window.app.onDocumentChanged((message) => documents.take(message));
+// A shortcut, a click or a drag acts on the newest document, not on one that waits for
+// its frame; a key that only types into a field leaves it to its frame.
+for (const type of ["keydown", "pointerdown", "pointerup"]) {
+  addEventListener(
+    type,
+    (event) => {
+      if (!typesInField(event as KeyboardEvent, typesText(event.target))) {
+        documents.flush();
+      }
+    },
+    { capture: true },
+  );
+}
 
 // The feature tree, while its panel shows: a click on an object selects it.
 const featureList = document.querySelector("#features") as HTMLUListElement;
@@ -3924,6 +4156,8 @@ function zoomToSelection() {
 // the selection, a zoom and the switches of the status bar, so that the user watches
 // it happen, and answers how the view stands then.
 window.app.onAgentView((asked) => {
+  // As the user's clicks, on the newest step, also one that came a moment ago.
+  documents.flush();
   if (!current) {
     window.app.answerAgentView(asked.id, "the window shows no drawing yet");
     return;
@@ -4616,126 +4850,139 @@ function setCropping(id: string | null) {
   }
   repaint();
 }
-/** The step that cuts a picture to a part in its own mm, engraved again where it was engraved; null where CanvasKit can't. */
-function cropStep(shown: Document, id: string, area: CropArea): Edit | null {
-  const picture = shown.objects[id];
-  const cropped =
-    picture?.kind === "image" ? croppedPicture(kit, picture, area) : null;
-  if (!(picture?.kind === "image" && cropped)) {
+/**
+ * A step of a picture of the window whose pixels a worker works on, off the page: made
+ * from the drawing as it is now, and taken where the picture is still as it was once
+ * the work is done; `made` hears of it before, `none` where nothing came of it. The
+ * step once taken, null where none was.
+ */
+async function pictureStep<Made extends Edit>(
+  id: string,
+  make: (shown: Document, picture: Picture) => Promise<Made | null>,
+  made: (step: Made) => void,
+  none: () => void,
+): Promise<Made | null> {
+  const shown = current;
+  const picture = shown?.objects[id];
+  const step =
+    shown && picture?.kind === "image" ? await make(shown, picture) : null;
+  if (!step) {
+    none();
     return null;
   }
+  if (current?.objects[id] !== picture) {
+    return null;
+  }
+  made(step);
+  await commit(step);
+  return step;
+}
+/** The step that cuts a picture to a part in its own mm, engraved again where it was engraved, off the page; null where CanvasKit can't. */
+async function cropStep(
+  shown: Document,
+  id: string,
+  area: CropArea,
+): Promise<Edit | null> {
+  const picture = shown.objects[id];
   // An engraved picture is engraved again from its part as it came.
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({
-          ...rest,
-          src: cropped,
-          width: area.width,
-          height: area.height,
-        }))(picture),
-        picture.raster,
-        machineLines(shown),
-      )
+  const cropped =
+    picture?.kind === "image"
+      ? await pictureJobs({
+          kind: "crop",
+          picture,
+          area,
+          lines: machineLines(shown),
+        })
+      : null;
+  return cropped
+    ? cropEdit(shown, id, area, cropped.src, cropped.engraved)
     : null;
-  return cropEdit(shown, id, area, cropped, engraved);
 }
 /**
  * The step that makes the plain background of a picture clear, made larger first where
- * asked, engraved again where it was engraved; null where it has none or CanvasKit can't.
+ * asked, engraved again where it was engraved, off the page; null where it has none or
+ * CanvasKit can't.
  */
-function backgroundStep(
+async function backgroundStep(
   shown: Document,
   id: string,
   tolerance: number,
   upscale: number,
-): Edit | null {
+): Promise<Edit | null> {
   const picture = shown.objects[id];
   const cleared =
     picture?.kind === "image"
-      ? clearedPicture(kit, picture, tolerance, upscale)
-      : null;
-  if (!(picture?.kind === "image" && cleared)) {
-    return null;
-  }
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({ ...rest, src: cleared.src }))(
+      ? await pictureJobs({
+          kind: "background",
           picture,
-        ),
-        picture.raster,
-        machineLines(shown),
-      )
+          tolerance,
+          upscale,
+          lines: machineLines(shown),
+        })
+      : null;
+  return cleared
+    ? backgroundEdit(shown, id, cleared.src, cleared.engraved)
     : null;
-  return backgroundEdit(shown, id, cleared.src, engraved);
 }
 /**
  * The step that lets the printed pictures of a sticker bleed: their edge pixels carried
  * outward by the reach in mm, beyond what each shows, on pictures grown by as much;
  * null where none takes a bleed, or CanvasKit can't read one.
  */
-function bleedStep(
+async function bleedStep(
   shown: Document,
   ids: readonly string[],
   reach: number,
-): Edit | null {
-  const patches = new Map<string, ReturnType<typeof bledPatch>>();
+): Promise<Edit | null> {
+  const patches = new Map<string, ObjectPatch>();
   for (const id of ids) {
     const picture = shown.objects[id];
-    const own =
+    // Its edge pixels carried outward off the page.
+    const patch =
       picture?.kind === "image" && bleeds(picture)
-        ? ownPixels(kit, picture)
+        ? await pictureJobs({ kind: "bleed", picture, reach })
         : null;
-    if (picture?.kind === "image" && own) {
-      const pixels = bleedReach(picture, own.width, reach);
-      const src = pixelsUrl(
-        kit,
-        bleedPixels(own.rgba, own.width, own.height, pixels),
-      );
-      if (src) {
-        patches.set(id, bledPatch(picture, own, pixels, src));
-      }
+    if (patch) {
+      patches.set(id, patch);
     }
   }
   return bleedEdit(shown, patches);
 }
 /**
  * The step that cuts a picture to the outlines of a part or a shape, engraved again
- * where it was engraved; null where nothing of it would be left, or CanvasKit can't.
+ * where it was engraved, off the page; null where nothing of it would be left, or
+ * CanvasKit can't.
  */
-function clipStep(
+async function clipStep(
   shown: Document,
   request: Extract<GeometryRequest, { kind: "clip" }>,
-): Edit | null {
+): Promise<Edit | null> {
   const id = request.ids[0] as string;
   const picture = shown.objects[id];
   const clipped =
     picture?.kind === "image"
-      ? clippedPicture(kit, picture, request.loops)
-      : null;
-  if (!(picture?.kind === "image" && clipped && clipped.shown > 0)) {
-    return null;
-  }
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({ ...rest, src: clipped.src }))(
+      ? await pictureJobs({
+          kind: "clip",
           picture,
-        ),
-        picture.raster,
-        machineLines(shown),
-      )
+          loops: request.loops,
+          lines: machineLines(shown),
+        })
+      : null;
+  return clipped
+    ? clipEdit(shown, id, request, clipped.src, clipped.engraved)
     : null;
-  return clipEdit(shown, id, request, clipped.src, engraved);
 }
-function cropTo(from: [number, number], to: [number, number]) {
-  const picture = current && cropping ? current.objects[cropping] : undefined;
+async function cropTo(from: [number, number], to: [number, number]) {
+  const shown = current;
+  const id = cropping;
+  const picture = shown && id ? shown.objects[id] : undefined;
   const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
-  const edit =
-    current && cropping && area ? cropStep(current, cropping, area) : null;
   setCropping(null);
-  void commit(edit);
+  const edit = shown && id && area ? await cropStep(shown, id, area) : null;
+  // Nothing where the picture changed while it was cut.
+  await commit(
+    edit && current?.objects[id as string] === picture ? edit : null,
+  );
 }
 
 // The guides of the rulers: a drag out of the top ruler places a horizontal one, out
@@ -5278,7 +5525,7 @@ const finish = async (event: PointerEvent) => {
     canvas.releasePointerCapture(event.pointerId);
   }
   if (done?.kind === "crop") {
-    cropTo(done.from, done.to);
+    void cropTo(done.from, done.to);
     return;
   }
   if (done?.kind === "marquee") {
@@ -7669,8 +7916,9 @@ function showEntry(entry: ChatEntry | ChatEvent) {
       ?.setAttribute("data-ok", String(entry.ok));
     return;
   }
-  // Each event of a job of pictures takes the place of the one before.
-  if (entry.type === "picture-job") {
+  // Each event of a job of pictures, or of a build in SolidCraft, takes the place of
+  // the one before.
+  if (entry.type === "picture-job" || entry.type === "solidcraft-job") {
     messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
   }
   // The new pictures of a job whose slideshow shows already join it, which grows as
@@ -7939,6 +8187,16 @@ async function send(
     (item) => "file" in item || referenceOf(item.object.id),
   );
   lastMessage = { prompt, items, choice };
+  // The agent likely works on a picture of the drawing, or on one it is sent: the
+  // worker of the pictures loads CanvasKit while it thinks.
+  if (
+    items.some((item) => "file" in item) ||
+    Object.values(current?.objects ?? {}).some(
+      (object) => object.kind === "image",
+    )
+  ) {
+    pictureJobs.warm();
+  }
   const chips = items.map(chipOf);
   const references = items.flatMap((item, at) =>
     "object" in item
@@ -8915,6 +9173,8 @@ let copied: Copied[] = [];
 /** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
 let lastCopied: string | null = null;
 async function run(command: MenuCommand) {
+  // A command acts on the newest document, also right after a step of the agent.
+  documents.flush();
   if (!current) {
     return;
   }
@@ -9115,11 +9375,18 @@ async function run(command: MenuCommand) {
     }
     case "remove-background": {
       const only = stillThere(current, selection);
+      const picture = current.objects[only[0] as string];
       const made =
         only.length === 1
-          ? backgroundStep(current, only[0] as string, BACKGROUND_TOLERANCE, 1)
+          ? await backgroundStep(
+              current,
+              only[0] as string,
+              BACKGROUND_TOLERANCE,
+              1,
+            )
           : null;
-      if (made) {
+      // Nothing where the picture changed while its background went.
+      if (made && current?.objects[only[0] as string] === picture) {
         await commit(made);
       }
       return;
@@ -9177,6 +9444,9 @@ async function run(command: MenuCommand) {
       return;
     case "prepare-order":
       openOrderSheet();
+      return;
+    case "quote":
+      openQuoteSheet();
       return;
     case "device-offset":
       openOffsetSheet();
@@ -9267,6 +9537,10 @@ async function run(command: MenuCommand) {
     case "kerf-test":
       // A sheet asks which material, and the kerfs that the slots stand for.
       openKerfSheet();
+      return;
+    case "apply-kerf":
+      // The measured kerf of the drawing's material, to the design, once asked.
+      void applyMaterialKerf("drawing");
       return;
     case "save-cell-preset":
       // The cell of a material test that was clicked, its values kept as a preset.
@@ -10085,6 +10359,8 @@ inspector.addEventListener("click", (event) => {
       openCellPresetSheet();
     } else if (what.startsWith("test:kerf:")) {
       void keepTestKerf(Number(what.slice("test:kerf:".length)));
+    } else if (what === "test:apply-kerf") {
+      void applyMaterialKerf("test");
     } else if (what === "mechanism:edit") {
       // The sheet of the hinge or the lock with its numbers, which Make draws anew.
       const group = current.objects[selection[0] as string]?.group;
@@ -10460,23 +10736,23 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "trace:colors") {
       // The picture in six colours, each a drawing above it, as a color cutter takes them.
       const id = stillThere(current, selection)[0] as string;
-      const picture = current.objects[id];
-      const made =
-        picture?.kind === "image"
-          ? colorTracedEdit(
-              current,
-              id,
-              pictureColors(kit, picture, 6),
-              text("inspector.tracedOf", { name: picture.name }),
-            )
-          : null;
-      if (!made) {
-        act.title = text("inspector.traceColorsNothing");
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      selection = made.ids;
-      void commit(made);
+      void pictureStep(
+        id,
+        async (shown, picture) =>
+          colorTracedEdit(
+            shown,
+            id,
+            await pictureJobs({ kind: "colors", picture, count: 6 }),
+            text("inspector.tracedOf", { name: picture.name }),
+          ),
+        (made) => {
+          selection = made.ids;
+        },
+        () => {
+          act.title = text("inspector.traceColorsNothing");
+          act.setAttribute("aria-invalid", "true");
+        },
+      );
     } else if (what === "depth" || what === "depth:local") {
       void makeDepth("local");
     } else if (what === "depth:picture-model") {
@@ -10490,13 +10766,15 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
-      const made = backgroundStep(current, id, BACKGROUND_TOLERANCE, 1);
-      if (!made) {
-        act.title = text("inspector.removeBackgroundNothing");
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      void commit(made);
+      void pictureStep(
+        id,
+        (shown) => backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1),
+        () => {},
+        () => {
+          act.title = text("inspector.removeBackgroundNothing");
+          act.setAttribute("aria-invalid", "true");
+        },
+      );
     } else if (what === "layered") {
       const id = stillThere(current, selection)[0] as string;
       if (current.objects[id]?.kind === "image") {
@@ -10511,27 +10789,31 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;
-      const picture = current.objects[id];
-      const d =
-        picture?.kind === "image"
-          ? pictureDrawing(kit, picture, picture.raster?.threshold ?? 128)
-          : null;
-      const made =
-        d && picture
-          ? tracedEdit(
-              current,
-              id,
-              d,
-              text("inspector.tracedOf", { name: picture.name }),
-            )
-          : null;
-      if (!made) {
-        act.title = text("inspector.traceNothing");
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      selection = [made.id];
-      void commit(made);
+      void pictureStep(
+        id,
+        async (shown, picture) => {
+          const d = await pictureJobs({
+            kind: "trace",
+            picture,
+            threshold: picture.raster?.threshold ?? 128,
+          });
+          return d
+            ? tracedEdit(
+                shown,
+                id,
+                d,
+                text("inspector.tracedOf", { name: picture.name }),
+              )
+            : null;
+        },
+        (made) => {
+          selection = [made.id];
+        },
+        () => {
+          act.title = text("inspector.traceNothing");
+          act.setAttribute("aria-invalid", "true");
+        },
+      );
     } else if (what === "raster:compare") {
       // Each method side by side, as it engraves; a click on one takes it.
       openCompare(stillThere(current, selection)[0] as string);
@@ -10593,29 +10875,41 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
-      const made = stickerEdit(
-        current,
-        ids,
-        offsetEdit(
-          current,
+      const shown = current;
+      const holes = contourHoles();
+      void tracingOf(shown, ids, holes).then(async (tracing) => {
+        // Nothing where the drawing changed while its pictures were traced.
+        if (current !== shown) {
+          return;
+        }
+        const made = stickerEdit(
+          shown,
           ids,
-          typed,
-          tracing,
-          (name) => text("inspector.contourOf", { name }),
-          contourHoles(),
-        ),
-        text("sticker.layer"),
-      );
-      // Its pictures bleed beyond the cut, in the same step.
-      const bled = made && bleedStep(current, ids, typed + DEFAULT_BLEED);
-      void commit(
-        made && bled
-          ? {
-              label: made.label,
-              operations: [...bled.operations, ...made.operations],
-            }
-          : made,
-      );
+          offsetEdit(
+            shown,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            holes,
+          ),
+          text("sticker.layer"),
+        );
+        // Its pictures bleed beyond the cut, in the same step.
+        const bled =
+          made && (await bleedStep(shown, ids, typed + DEFAULT_BLEED));
+        if (current !== shown) {
+          return;
+        }
+        await commit(
+          made && bled
+            ? {
+                label: made.label,
+                operations: [...bled.operations, ...made.operations],
+              }
+            : made,
+        );
+      });
     } else if (what.startsWith("contour:")) {
       const typed = parseMm(contourDistance);
       if (typed === null || typed <= 0) {
@@ -10624,16 +10918,23 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
-      // A picture's contour follows what it shows, traced from its pixels.
-      void commit(
-        offsetEdit(
-          current,
-          stillThere(current, selection),
-          what === "contour:in" ? -typed : typed,
-          tracing,
-          (name) => text("inspector.contourOf", { name }),
-          contourHoles(),
-        ),
+      // A picture's contour follows what it shows, traced from its pixels off the page.
+      const shown = current;
+      const ids = stillThere(shown, selection);
+      const holes = contourHoles();
+      void tracingOf(shown, ids, holes).then((tracing) =>
+        current === shown
+          ? commit(
+              offsetEdit(
+                shown,
+                ids,
+                what === "contour:in" ? -typed : typed,
+                tracing,
+                (name) => text("inspector.contourOf", { name }),
+                holes,
+              ),
+            )
+          : undefined,
       );
     } else if (what === "save-machine" || what === "remove-machine") {
       const mm = (value: number) => formatNumber(locale, formatMm(value));
@@ -10947,6 +11248,31 @@ const styleReferenceButton = document.querySelector(
 ) as HTMLButtonElement;
 const styleMenu = document.querySelector("#style-menu") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
+// What is left of the limits of the plan of the agent chosen, under the models, as the
+// agents told them last: anew after each turn, and from the files of Codex as it opens.
+const chatLimits = document.querySelector("#chat-limits") as HTMLElement;
+let agentLimits: KnownLimits = {};
+function showLimits() {
+  const limits = agentLimits[settings.chatAgent];
+  const shown = limits ? limitsText(limits, Date.now(), text) : null;
+  chatLimits.hidden = shown === null;
+  chatLimits.textContent = shown?.line ?? "";
+  chatLimits.title = shown?.hint ?? "";
+  chatLimits.classList.toggle("short", shown?.short === true);
+}
+function readLimits() {
+  void window.app.agentLimits().then((limits) => {
+    agentLimits = limits;
+    showLimits();
+  });
+}
+window.app.onAgentLimits((limits) => {
+  agentLimits = limits;
+  showLimits();
+});
+readLimits();
+// A window that starts anew shows all of it left, once its time came.
+setInterval(showLimits, 60_000);
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
@@ -10967,11 +11293,12 @@ function showChatModels() {
   if (working) {
     working.textContent = workingText(settings, locale);
   }
+  showLimits();
 }
 chatModelSelect.addEventListener("change", () => {
   const changes = chatModelChanges(chatModelSelect.value);
   if (changes) {
-    void window.app.setSettings(changes);
+    void window.app.setSettings(changes).then(readLimits);
   }
 });
 pictureModelSelect.addEventListener("change", () => {
@@ -11371,19 +11698,186 @@ function showLayers(shown: Document, stepped = false) {
       text,
       { selection: stepped ? [] : selection, collapsed: collapsedGroups },
       library.materials,
-      shows,
+      shows && treePartsShown,
       modulesOf(settings),
     );
-    if (!stepped || rows !== shownRows) {
+    if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
       layerList.innerHTML = rows;
       treeWritten += 1;
+      placeTreeRests();
     }
   }
 }
-/** What the material picker and the list of the layers show, as written last. */
+/**
+ * What the material picker and the list of the layers show, as written last; the rows
+ * null since a part of a tree opened or closed, until a step asks for them.
+ */
 let shownPicker = "";
-let shownRows = "";
+let shownRows: string | null = "";
+/** The document whose rows the list of the layers shows. */
+let rowsDocument: Document | undefined;
+/**
+ * The rows that the list of the layers shows: worked out where a part of a tree opened
+ * or closed since they were written, once a step compares them, not each time a part
+ * scrolls into view.
+ */
+function rowsShown(): string {
+  if (shownRows === null) {
+    shownRows = rowsDocument
+      ? layerRows(
+          rowsDocument,
+          text,
+          { selection: [], collapsed: collapsedGroups },
+          library.materials,
+          treePartsShown,
+          modulesOf(settings),
+        )
+      : "";
+  }
+  return shownRows;
+}
+/**
+ * The parts of the large trees that show in full, by layer: the first of each, and
+ * those that scrolled near the view. The others wait as placeholders as high as their
+ * rows, so that a drawing of ten thousand objects puts a few hundred rows in the page.
+ */
+const treePartsOpen = new Map<string, Set<number>>();
+const treePartsShown: TreeParts = (layer, part) =>
+  part === 0 || (treePartsOpen.get(layer)?.has(part) ?? false);
+/** How high a row of the tree is, in pixels of the page, as a placeholder reckons it. */
+const TREE_ROW = 26;
+/** How far beyond the panel's view a part of a tree shows, and goes again, in pixels. */
+const TREE_NEAR = 600;
+const treeRests = new IntersectionObserver(
+  (entries) => {
+    let opened = false;
+    for (const entry of entries) {
+      if (entry.isIntersecting && entry.target.isConnected) {
+        opened = openTreePart(entry.target as HTMLElement) || opened;
+      }
+    }
+    // The selection is marked once for all the parts that came near together.
+    if (opened) {
+      treeWrittenAgain();
+    }
+  },
+  { root: layersPanel, rootMargin: `${TREE_NEAR}px 0px` },
+);
+/** Gives each placeholder of the trees its height, and shows its part once it comes near. */
+function placeTreeRests() {
+  treeRests.disconnect();
+  for (const rest of layerList.querySelectorAll<HTMLElement>(".tree-rest")) {
+    rest.style.height = `${Number(rest.dataset.rows) * TREE_ROW}px`;
+    treeRests.observe(rest);
+  }
+}
+/** The list of the layers as written, with the parts of the trees that show now. */
+function treeWrittenAgain() {
+  shownRows = null;
+  rowsDocument = current;
+  treeWritten += 1;
+  if (current) {
+    markTree(stillThere(current, selection));
+  }
+}
+/** Shows a part of a tree in the place of its placeholder, with its selection marked. */
+function openTreePart(rest: HTMLElement): boolean {
+  const layerId = rest.closest<HTMLElement>("ul.tree")?.dataset.layer;
+  const layer = current?.layers.find((each) => each.id === layerId);
+  if (!(current && layer && layerId)) {
+    return false;
+  }
+  const part = Number(rest.dataset.part);
+  treeRests.unobserve(rest);
+  rest.insertAdjacentHTML(
+    "afterend",
+    treePartHtml(
+      current,
+      layer,
+      part,
+      { selection: [], collapsed: collapsedGroups },
+      text,
+    ),
+  );
+  rest.remove();
+  const open = treePartsOpen.get(layerId) ?? new Set<number>();
+  open.add(part);
+  treePartsOpen.set(layerId, open);
+  return true;
+}
+/**
+ * Puts the parts of the trees that scrolled far out of the panel's view back into
+ * their placeholders, each as high as it was, so that the page keeps a few hundred
+ * rows however far the user scrolls.
+ */
+function closeFarTreeParts() {
+  const view = layersPanel.getBoundingClientRect();
+  let closed = false;
+  // Where each part lies, all measured before any closes, so that the page lays the
+  // panel out once rather than once for each part that it closes.
+  const parts = [
+    ...layerList.querySelectorAll<HTMLElement>(
+      "ul.tree > li[data-part]:not(.tree-rest)",
+    ),
+  ].flatMap((first) => {
+    const part = Number(first.dataset.part);
+    if (part === 0) {
+      return [];
+    }
+    // The rows of the part, up to where the next part begins.
+    const rows: HTMLElement[] = [first];
+    for (
+      let next = first.nextElementSibling as HTMLElement | null;
+      next && next.dataset.part === undefined;
+      next = next.nextElementSibling as HTMLElement | null
+    ) {
+      rows.push(next);
+    }
+    const top = first.getBoundingClientRect().top;
+    const bottom = (rows.at(-1) as HTMLElement).getBoundingClientRect().bottom;
+    return [{ first, part, rows, top, bottom }];
+  });
+  for (const { first, part, rows, top, bottom } of parts) {
+    const layerId = (first.parentElement as HTMLElement).dataset
+      .layer as string;
+    if (
+      bottom < view.top - 2 * TREE_NEAR ||
+      top > view.bottom + 2 * TREE_NEAR
+    ) {
+      const rest = document.createElement("li");
+      rest.className = "tree-rest";
+      rest.dataset.part = String(part);
+      rest.dataset.rows = String(
+        rows.reduce(
+          (sum, row) =>
+            sum +
+            (row.classList.contains("members")
+              ? row.querySelectorAll(".node").length
+              : 1),
+          0,
+        ),
+      );
+      rest.setAttribute("aria-hidden", "true");
+      rest.style.height = `${bottom - top}px`;
+      first.before(rest);
+      for (const row of rows) {
+        row.remove();
+      }
+      treePartsOpen.get(layerId)?.delete(part);
+      treeRests.observe(rest);
+      closed = true;
+    }
+  }
+  if (closed) {
+    treeWrittenAgain();
+  }
+}
+let treeScrolled = 0;
+layersPanel.addEventListener("scroll", () => {
+  cancelAnimationFrame(treeScrolled);
+  treeScrolled = requestAnimationFrame(closeFarTreeParts);
+});
 /** Marks the selection in the tree of the objects, without drawing it again. */
 function markTree(selected: readonly string[]) {
   // The same selection in the same rows is marked already.
@@ -12071,6 +12565,76 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
+// The quote of the design: what it costs to make and what to charge for a count of
+// pieces, reckoned by the main process from the open document, the library and the
+// settings, the minutes of assembly from the newest guide of the chat unless typed;
+// its button saves it as a PDF where the user chooses.
+const quoteSheet = document.querySelector("#quote-sheet") as HTMLDialogElement;
+const quoteForm = document.querySelector("#quote-form") as HTMLFormElement;
+const quoteBody = quoteForm.querySelector("#quote-body") as HTMLElement;
+const quoteSaved = quoteForm.querySelector(".quote-saved") as HTMLElement;
+const quoteSave = quoteForm.querySelector(
+  '[type="submit"]',
+) as HTMLButtonElement;
+// Each ask of the sheet, counted, so that only the answer to the last one shows.
+let quoteAsks = 0;
+/** What the fields of the sheet ask. */
+function quoteAsk() {
+  const field = (name: string) =>
+    (quoteForm.elements.namedItem(name) as HTMLInputElement).value;
+  return quoteFieldsAsk({ count: field("count"), assembly: field("assembly") });
+}
+/** The quote of the fields as they are, once the main process reckoned it. */
+async function showQuote() {
+  const asked = ++quoteAsks;
+  const ask = quoteAsk();
+  try {
+    const shown = await window.app.quote(ask);
+    if (asked !== quoteAsks) {
+      return;
+    }
+    (quoteForm.elements.namedItem("assembly") as HTMLInputElement).placeholder =
+      assemblyPlaceholder(shown.guide);
+    quoteBody.innerHTML = quoteSheetHtml(
+      shown,
+      ask.assemblyMinutes !== null,
+      locale,
+    );
+  } catch (error) {
+    keepProblem(error);
+  }
+}
+function openQuoteSheet() {
+  quoteSaved.hidden = true;
+  quoteBody.textContent = text("quote.wait");
+  quoteSheet.showModal();
+  void showQuote();
+}
+quoteForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => quoteSheet.close());
+quoteForm.addEventListener("input", () => {
+  quoteSaved.hidden = true;
+  void showQuote();
+});
+quoteForm.addEventListener("submit", (event) => {
+  // The sheet stays open, and says where the PDF went.
+  event.preventDefault();
+  quoteSave.disabled = true;
+  quoteSaved.hidden = true;
+  void window.app
+    .quotePdf({ ...quoteAsk(), design: activeTabName })
+    .then((saved) => {
+      if (saved) {
+        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.hidden = false;
+      }
+    })
+    .catch(keepProblem)
+    .finally(() => {
+      quoteSave.disabled = false;
+    });
+});
 /**
  * Makes a material of the library the drawing's, as both pickers of the drawing's
  * material do, the layers panel and the sheet of the xTool devices: what the laser does
@@ -12366,18 +12930,82 @@ async function keepTestKerf(kerf: number) {
   if (!material) {
     return;
   }
-  // Where the slot of no kerf fits, the cut is too fine to make up for: the material keeps none.
+  // Where the slot of no kerf fits, the cut is too fine to make up for: the material
+  // keeps none. Either way the kerf is measured now.
   const { kerf: _before, ...rest } = material;
-  if (
-    await keepMaterial(
-      window.app.saveMaterial(kerf > 0 ? { ...rest, kerf } : rest),
-    )
-  ) {
+  const kept = await keepMaterial(
+    window.app.saveMaterial({
+      ...rest,
+      ...(kerf > 0 ? { kerf } : {}),
+      kerfMeasured: true,
+    }),
+  );
+  if (kept) {
     canvasStatus.textContent = text("test.kerfKept", {
       material: material.name[locale],
       kerf: `${formatNumber(locale, kerf)} mm`,
     });
     repaint();
+    // The design of the material offered the kerf at once, as the test was cut for it.
+    const saved = kept.materials.find((each) => each.id === material.id);
+    if (saved) {
+      await applyKerf(saved, true);
+    }
+  }
+}
+/**
+ * Brings the design to the measured kerf of a material as one step that undo takes
+ * back, its boxes, kits and layers to cut, after a question that shows each change
+ * where `ask`; whether it did.
+ */
+async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
+  const offer = current ? kerfOffer(current, material, locale) : null;
+  if (
+    !offer ||
+    (ask &&
+      !(await askPage(
+        text("kerfApply.title", { kerf: offer.kerf }),
+        offer.detail,
+        offer.label,
+      )))
+  ) {
+    return false;
+  }
+  const done = await commit({
+    label: offer.plan.label,
+    operations: offer.plan.operations,
+  });
+  if (done) {
+    canvasStatus.textContent = text("kerfApply.done", { kerf: offer.kerf });
+  }
+  return done;
+}
+/**
+ * Apply to the design: the measured kerf of the material that the selected kerf test
+ * tests, at once as its button says it; or, from the commands, that of the drawing's
+ * material after the question, and why nothing changes where nothing does.
+ */
+async function applyMaterialKerf(from: "test" | "drawing") {
+  if (!current) {
+    return;
+  }
+  const selected =
+    from === "test"
+      ? selectedTest(current, stillThere(current, selection))
+      : null;
+  const material =
+    from === "drawing"
+      ? (chosenMaterial(current, library.materials, locale)?.material ?? null)
+      : selected
+        ? testMaterial(current, selected.test, library.materials, locale)
+            .material
+        : null;
+  if (from === "drawing" && !(material && kerfOffer(current, material))) {
+    tell(text("kerfApply.none"), text("kerfApply.noneDetail"));
+    return;
+  }
+  if (material) {
+    await applyKerf(material, from === "drawing");
   }
 }
 /**
@@ -12506,9 +13134,9 @@ function showMaterialsSheet() {
 /** The fields of the details by their names. */
 function detailValues(): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
-    ".materials-detail input[name]",
-  )) {
+  for (const input of materialsForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >(".materials-detail :is(input, select)[name]")) {
     values[input.name] = input.value;
   }
   return values;
@@ -12832,18 +13460,32 @@ function frameOf(boxes: readonly Box[]): Box | null {
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x, y, width: right - x, height: bottom - y };
 }
-/** The frame of the selection in the document of now, or null without one. */
+/** The frame of the selection as worked out last, for the document and the selection it is of. */
+let frameKept: {
+  document: Document;
+  selection: readonly string[];
+  frame: Box | null;
+} | null = null;
+/**
+ * The frame of the selection in the document of now, or null without one; kept while
+ * both stay the same, as each move of the pointer over the canvas asks for it.
+ */
 function selectionFrame(): Box | null {
   if (!current) {
     return null;
   }
   const shown = current;
-  return frameOf(
+  if (frameKept?.document === shown && frameKept.selection === selection) {
+    return frameKept.frame;
+  }
+  const frame = frameOf(
     stillThere(shown, selection).flatMap((id) => {
       const box = boundsOf(shown.objects[id] as DrawObject, measure);
       return box ? [box] : [];
     }),
   );
+  frameKept = { document: shown, selection, frame };
+  return frame;
 }
 /** The handle of the frame under the point, within 5 pixels at every zoom. */
 function handleOf(frame: Box, point: [number, number], shown: View) {
@@ -12906,13 +13548,13 @@ async function engraveAs(
   const picture = current.objects[id];
   const src =
     raster && picture?.kind === "image"
-      ? await engravePictureBy(
-          dither,
-          kit,
+      ? await pictureJobs({
+          kind: "engrave",
           picture,
           raster,
-          machineLines(current),
-        )
+          lines: machineLines(current),
+          most: MAX_RASTER_PIXELS,
+        })
       : null;
   const edit =
     current?.objects[id] === picture
@@ -12973,14 +13615,13 @@ async function showAdjusted(id: string, raster: Raster) {
     const picture = current.objects[next.id];
     const src =
       picture?.kind === "image"
-        ? await engravePictureBy(
-            dither,
-            kit,
+        ? await pictureJobs({
+            kind: "engrave",
             picture,
-            next.raster,
-            machineLines(current),
-            ADJUSTING_PIXELS,
-          )
+            raster: next.raster,
+            lines: machineLines(current),
+            most: ADJUSTING_PIXELS,
+          })
         : null;
     if (src && adjusting && current?.objects[next.id] === picture) {
       draw(
@@ -13006,14 +13647,34 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
-const tracing: Geometry = {
-  ...geometry,
-  outline: (object, holes) =>
-    object.kind === "image"
-      ? pictureOutline(kit, object, holes)
-      : geometry.outline(object),
-};
+/**
+ * The geometry in which a picture's outline is what it shows, traced from its pixels
+ * off the page, with its holes where asked: the outlines of the pictures among `ids`
+ * traced first, as a contour asks them.
+ */
+async function tracingOf(
+  document: Document,
+  ids: readonly Id[],
+  holes: boolean | undefined,
+): Promise<Geometry> {
+  const outlines = new Map<Id, string | null>();
+  for (const id of ids) {
+    const picture = document.objects[id];
+    if (picture?.kind === "image") {
+      outlines.set(
+        id,
+        await pictureJobs({ kind: "outline", picture, holes: holes === true }),
+      );
+    }
+  }
+  return {
+    ...geometry,
+    outline: (object) =>
+      object.kind === "image"
+        ? (outlines.get(object.id) ?? null)
+        : geometry.outline(object),
+  };
+}
 // The shapes of a large combination, outlined and combined by workers off the page,
 // each with CanvasKit of its own, so that the window stays to be used meanwhile.
 const combining = combiners(
@@ -13941,9 +14602,10 @@ function selectedPointHtml(shown: Document): string {
 
 /**
  * The step that makes a picture into a drawing for the laser, on a layer that lasers
- * it as it is, named in the language of the window; null where nothing is dark.
+ * it as it is, named in the language of the window, traced off the page; null where
+ * nothing is dark.
  */
-function vectorizeStep(
+async function vectorizeStep(
   asked: Document,
   id: string,
   options: {
@@ -13955,7 +14617,17 @@ function vectorizeStep(
 ) {
   const picture = asked.objects[id];
   const d =
-    picture?.kind === "image" ? pictureVectorized(kit, picture, options) : null;
+    picture?.kind === "image"
+      ? await pictureJobs({
+          kind: "vectorize",
+          picture,
+          options: {
+            mode: options.mode,
+            threshold: options.threshold,
+            smoothness: options.smoothness,
+          },
+        })
+      : null;
   return d && picture
     ? vectorizedEdit(asked, id, d, {
         mode: options.mode,
@@ -13972,12 +14644,28 @@ function vectorizeStep(
 
 /**
  * The step that makes a picture into sheets of plywood to stack, side by side below
- * it, named in the language of the window; null where the picture has one tone only.
+ * it, named in the language of the window, traced off the page; null where the
+ * picture has one tone only.
  */
-function layeredStep(asked: Document, id: string, options: LayeredOptions) {
+async function layeredStep(
+  asked: Document,
+  id: string,
+  options: LayeredOptions,
+) {
   const picture = asked.objects[id];
   const outlines =
-    picture?.kind === "image" ? pictureLayers(kit, picture, options) : null;
+    picture?.kind === "image"
+      ? await pictureJobs({
+          kind: "layers",
+          picture,
+          options: {
+            count: options.count,
+            mode: options.mode,
+            frame: options.frame,
+          },
+          perMm: DRAW_TRACE_PER_MM,
+        })
+      : null;
   return outlines
     ? layeredEdit(asked, id, outlines, options.frame, {
         sheet: (number) => text("layered.sheet", { number }),
@@ -14016,15 +14704,33 @@ async function depthStep(
   if (picture?.kind !== "image") {
     return null;
   }
-  const made = await depthMade(
-    dither,
-    kit,
-    picture,
-    request,
-    estimateDepth,
-    depthRasterOf(asked, request.replace),
-    machineLines(asked),
-  );
+  // Read and drawn off the page, estimated by the worker of depth maps between.
+  const ask = {
+    method: request.method,
+    invert: request.invert,
+    drawn: request.drawn,
+  };
+  const input = await pictureJobs({ kind: "depth-input", picture, ask });
+  const map =
+    input &&
+    ("map" in input
+      ? input.map
+      : await estimateDepth(
+          input.pixels.rgba,
+          input.pixels.width,
+          input.pixels.height,
+          ask.invert,
+        ));
+  const made = map
+    ? await pictureJobs({
+        kind: "depth",
+        picture,
+        map,
+        ask,
+        raster: depthRasterOf(asked, request.replace),
+        lines: machineLines(asked),
+      })
+    : null;
   if (!made) {
     return null;
   }
@@ -14039,7 +14745,8 @@ let upscaledLocally: string | null = null;
 /**
  * The step that makes a picture larger and sharp: by the model, tile by tile, as the
  * bar above the canvas shows, or by Lanczos where the main process has no model;
- * engraved again where it was engraved. Null where CanvasKit can't read the picture.
+ * engraved again where it was engraved; all of it off the page. Null where CanvasKit
+ * can't read the picture.
  */
 async function upscaleStep(
   asked: Document,
@@ -14047,35 +14754,24 @@ async function upscaleStep(
 ): Promise<Edit | null> {
   const id = request.ids[0] as string;
   const picture = asked.objects[id];
-  const pixels = picture?.kind === "image" ? ownPixels(kit, picture) : null;
-  if (!(picture?.kind === "image" && pixels)) {
+  if (picture?.kind !== "image") {
     return null;
   }
-  const factor = upscaleFactor(pixels.width, pixels.height, request.factor);
-  if (factor < 2) {
+  const made = await sharpening(
+    {
+      kind: "upscale",
+      picture,
+      factor: request.factor,
+      model: request.method === "model",
+      lines: machineLines(asked),
+    },
+    (done, total) => showDepthLook({ kind: "upscaling", done, total }),
+  );
+  if (!made) {
     return null;
   }
-  const made =
-    request.method === "model"
-      ? await modelUpscale(pixels, factor, runTile, (done, total) =>
-          showDepthLook({ kind: "upscaling", done, total }),
-        )
-      : null;
-  upscaledLocally = request.method === "model" && !made ? id : null;
-  const larger = made ?? sharperUpscale(pixels, factor);
-  const src = pixelsUrl(kit, larger);
-  if (!src) {
-    return null;
-  }
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({ ...rest, src }))(picture),
-        picture.raster,
-        machineLines(asked),
-      )
-    : null;
-  return upscaleEdit(asked, id, src, engraved);
+  upscaledLocally = request.method === "model" && made.local ? id : null;
+  return upscaleEdit(asked, id, made.src, made.engraved);
 }
 /**
  * What the model made four times larger of the pictures that came last, by the picture
@@ -14088,8 +14784,8 @@ const ppiLarger = new Map<string, Pixels>();
  * The step that brings a picture to 500 pixels per inch of its size, from the picture
  * that it came as: by Lanczos where the main process asks it so, or what the model made
  * of it before; by the model tile by tile where it asks that; as the bar above the
- * canvas shows. Made another size and encoded in a worker, and engraved again where it
- * is engraved. Null where CanvasKit can't read the picture.
+ * canvas shows. Decoded, made another size, encoded and engraved again where it is
+ * engraved, all of it off the page. Null where the picture can't be read.
  */
 async function ppiStep(
   asked: Document,
@@ -14101,45 +14797,34 @@ async function ppiStep(
     return null;
   }
   const unscaled = picture.unscaled;
-  const { original: _original, ...rest } = picture;
-  // Its pixels decoded by the worker off the page, not by CanvasKit in its memory.
-  const size = srcPixels(unscaled, pictureSize);
-  const pixels =
-    (size && (await decoder.decode(unscaled, size.width, size.height))) ??
-    ownPixels(kit, { ...rest, src: unscaled });
-  if (!pixels) {
-    return null;
-  }
-  const look = (done: number, total: number) =>
-    showDepthLook({ kind: "ppi", name: picture.name, done, total });
-  look(0, 0);
-  const made = await ppiPixels(
-    pixels,
-    { width: request.width, height: request.height },
+  // What the model made of it before moves to the worker, and back with the answer.
+  const larger = ppiLarger.get(unscaled);
+  ppiLarger.delete(unscaled);
+  const made = await sharpening(
     {
-      resize: resizer.resize,
+      kind: "ppi",
+      // Made from what it came as: its pixels now and before an engraving stay here.
+      picture: (({ original: _original, ...rest }) => ({
+        ...rest,
+        src: unscaled,
+      }))(picture),
+      width: request.width,
+      height: request.height,
       // The model not for a picture that prints no colour, as varnish alone.
-      run:
-        request.method === "model" && modelWorth(picture) ? runTile : undefined,
-      larger: ppiLarger.get(unscaled),
-      progress: look,
+      model: request.method === "model" && modelWorth(picture),
+      larger,
+      lines: machineLines(asked),
     },
+    (done, total) =>
+      showDepthLook({ kind: "ppi", name: picture.name, done, total }),
   );
-  if (made.larger && !ppiLarger.has(unscaled)) {
+  if (made?.larger) {
     ppiLarger.set(unscaled, made.larger);
     for (const old of [...ppiLarger.keys()].slice(0, -2)) {
       ppiLarger.delete(old);
     }
   }
-  const encoded = await resizer.encode(made.pixels);
-  if (!encoded) {
-    return null;
-  }
-  const src = encodedUrl(encoded.bytes, encoded.type);
-  const engraved = picture.raster
-    ? engravePicture(kit, { ...rest, src }, picture.raster, machineLines(asked))
-    : null;
-  return ppiEdit(asked, id, src, engraved, made.method === "model");
+  return made ? ppiEdit(asked, id, made.src, made.engraved, made.sharp) : null;
 }
 
 /**
@@ -14155,13 +14840,13 @@ async function answerOf(
   if (request.kind === "combine") {
     edit = await combineShown(asked, request.ids, request.op, true, alive);
   } else if (request.kind === "bleed") {
-    edit = bleedStep(asked, request.ids, request.reach);
+    edit = await bleedStep(asked, request.ids, request.reach);
   } else if (request.kind === "contour") {
     edit = offsetEdit(
       asked,
       request.ids,
       request.distance,
-      tracing,
+      await tracingOf(asked, request.ids, request.holes),
       (name) => text("inspector.contourOf", { name }),
       request.holes,
     );
@@ -14191,11 +14876,11 @@ async function answerOf(
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
-    edit = cropStep(asked, request.ids[0] as string, request.area);
+    edit = await cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "clip") {
-    edit = clipStep(asked, request);
+    edit = await clipStep(asked, request);
   } else if (request.kind === "background") {
-    edit = backgroundStep(
+    edit = await backgroundStep(
       asked,
       request.ids[0] as string,
       request.tolerance,
@@ -14209,15 +14894,19 @@ async function answerOf(
         ? colorTracedEdit(
             asked,
             id,
-            pictureColors(kit, picture, request.colors),
+            await pictureJobs({
+              kind: "colors",
+              picture,
+              count: request.colors,
+            }),
             text("inspector.tracedOf", { name: picture.name }),
           )
         : null;
   } else if (request.kind === "vectorize") {
-    edit = vectorizeStep(asked, request.ids[0] as string, request);
+    edit = await vectorizeStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "layered") {
     await sheetsLoaded();
-    edit = layeredStep(asked, request.ids[0] as string, request);
+    edit = await layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
   } else if (request.kind === "upscale") {
@@ -14239,7 +14928,11 @@ async function answerOf(
     const picture = asked.objects[id];
     const d =
       picture?.kind === "image"
-        ? pictureDrawing(kit, picture, request.threshold)
+        ? await pictureJobs({
+            kind: "trace",
+            picture,
+            threshold: request.threshold,
+          })
         : null;
     edit =
       d && picture
@@ -14254,18 +14947,40 @@ async function answerOf(
     const picture = asked.objects[request.ids[0] as string];
     const src =
       request.raster && picture?.kind === "image"
-        ? await engravePictureBy(
-            dither,
-            kit,
+        ? await pictureJobs({
+            kind: "engrave",
             picture,
-            request.raster,
-            machineLines(asked),
-          )
+            raster: request.raster,
+            lines: machineLines(asked),
+            most: MAX_RASTER_PIXELS,
+          })
         : null;
     edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
   }
   return edit ? { label: edit.label, operations: edit.operations } : null;
 }
+
+// The pictures of the artboard for an export, drawn and encoded by a worker with
+// CanvasKit of its own, byte for byte as the page draws them, so that the window
+// stays to be used meanwhile; the page draws the others, and those where it failed.
+const drawOffPage = rasterer(
+  () => new Worker("raster.js") as unknown as RasterWorker,
+  (why) => console.warn("The worker that draws pictures failed:", why),
+);
+const exportPicture = async (
+  asked: Document,
+  dpi: number,
+  look: boolean | undefined,
+  view: Parameters<typeof drawOffPage>[2],
+) =>
+  (drawsOffPage(look, view) ? await drawOffPage(asked, dpi, view) : null) ??
+  rasterizeReady(
+    kit,
+    asked,
+    dpi,
+    look ? lookOf(documentMaterial(asked)) : null,
+    view,
+  );
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
 // pictures whole for an export, and at the size that it shows them, decoded off the
@@ -14279,13 +14994,7 @@ window.app.onPicture((carried) => {
     window.app.answerPicture(id, MISSED_BASE);
     return;
   }
-  void rasterizeReady(
-    kit,
-    asked,
-    dpi,
-    look ? lookOf(documentMaterial(asked)) : null,
-    view,
-  ).then(
+  void exportPicture(asked, dpi, look, view).then(
     (answer) => window.app.answerPicture(id, answer),
     (why: unknown) => {
       // A trap of CanvasKit here starts the canvas again too.
@@ -14304,6 +15013,38 @@ window.app.onWebp(({ id, bytes, type }) => {
   void webpAs(bytes, type, picturePage).then((answer) =>
     window.app.answerWebp(id, answer),
   );
+});
+
+// The 3D pictures of render_3d, drawn with three.js as the 3D view draws the model, lit
+// with shadows; the code of the view comes as its chunk the first time.
+window.app.onModelStills(({ id, model, plans, width, height }) => {
+  void import("./model3d/index.ts")
+    .then((viewer) =>
+      viewer.renderStills(model, plans, {
+        text,
+        width,
+        height,
+        most: WINDOW_PIXELS,
+        // Each picture on a face from the window's own drawing, as the 3D view takes it.
+        pictureSource: (layer) => {
+          const picture = current?.objects[layer.id];
+          return picture?.kind === "image" ? picture.src : null;
+        },
+        progress: () => window.app.modelStillsProgress(id),
+      }),
+    )
+    .then(
+      (drawn) =>
+        window.app.answerModelStills(id, {
+          pictures: [...drawn.pictures],
+          sheet: drawn.sheet,
+        }),
+      (error: unknown) =>
+        window.app.answerModelStills(
+          id,
+          `the window couldn't draw the model: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
 });
 
 // The text tool: a click writes a text there, which the inspector then changes; its
@@ -14949,16 +15690,20 @@ vectorForm.addEventListener("submit", (event) => {
     void send(vectorizeAsk(picture.name, choice, locale), []);
     return;
   }
-  const made = vectorizeStep(current, vectorPicture, choice);
-  if (!made) {
-    refusal.textContent = text("vectorize.nothing");
-    refusal.hidden = false;
-    return;
-  }
-  vectorSheet.close();
-  selection = [made.id];
-  void commit(made).then(() =>
-    choice.svg ? window.app.exportSelection([made.id]) : undefined,
+  const id = vectorPicture;
+  void pictureStep(
+    id,
+    (shown) => vectorizeStep(shown, id, choice),
+    (made) => {
+      vectorSheet.close();
+      selection = [made.id];
+    },
+    () => {
+      refusal.textContent = text("vectorize.nothing");
+      refusal.hidden = false;
+    },
+  ).then((made) =>
+    made && choice.svg ? window.app.exportSelection([made.id]) : undefined,
   );
 });
 
@@ -15050,23 +15795,30 @@ async function openCompare(
   if (!compareSheet.open) {
     compareSheet.showModal();
   }
-  const compared = await compareEngravings(
-    dither,
-    kit,
+  // Read off the page, then each method engraved by the worker of the dithering.
+  const read = await pictureJobs({
+    kind: "compare",
     picture,
     raster,
-    modes,
-    tint,
-    (mode, pixels) => {
-      tiles.set(mode, pixels);
-      if (comparing?.run === run) {
-        placeTiles(mode);
-        showCompareStatus();
-      }
-    },
-    machine,
-    () => compareRuns !== run || !(forChat || compareSheet.open),
-  );
+    lines: machine,
+  });
+  const compared =
+    read &&
+    (await compareDithered(
+      dither,
+      read,
+      raster,
+      modes,
+      tint,
+      (mode, pixels) => {
+        tiles.set(mode, pixels);
+        if (comparing?.run === run) {
+          placeTiles(mode);
+          showCompareStatus();
+        }
+      },
+      () => compareRuns !== run || !(forChat || compareSheet.open),
+    ));
   if (!compared) {
     if (comparing?.run === run) {
       const status = compareForm.querySelector(".compare-count");
@@ -15287,15 +16039,27 @@ function layeredChoice(): LayeredOptions | string {
   }
   return readLayeredSheet(values, locale);
 }
-function showLayeredPreview() {
+/** The preview that the sheet shows now, so that one made for numbers before shows not. */
+let layeredShown = 0;
+async function showLayeredPreview() {
   const picture = current?.objects[layeredPicture];
   const choice = layeredChoice();
   const refusal = layeredForm.querySelector(".refusal") as HTMLElement;
   const preview = layeredForm.querySelector(".layered-preview") as HTMLElement;
+  layeredShown += 1;
+  const shown = layeredShown;
   const outlines =
     picture?.kind === "image" && typeof choice !== "string"
-      ? pictureLayers(kit, picture, choice, PREVIEW_PER_MM)
+      ? await pictureJobs({
+          kind: "layers",
+          picture,
+          options: choice,
+          perMm: PREVIEW_PER_MM,
+        })
       : null;
+  if (shown !== layeredShown) {
+    return;
+  }
   refusal.hidden = outlines !== null;
   refusal.textContent =
     typeof choice === "string" ? choice : text("layered.oneTone");
@@ -15314,9 +16078,9 @@ async function openLayeredSheet(id: string) {
   layeredPicture = id;
   layeredForm.innerHTML = layeredSheetHtml(LAYERED_DEFAULTS, locale);
   layeredSheet.showModal();
-  showLayeredPreview();
+  await showLayeredPreview();
 }
-layeredForm.addEventListener("change", showLayeredPreview);
+layeredForm.addEventListener("change", () => void showLayeredPreview());
 layeredForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[value="cancel"]')) {
     layeredSheet.close();
@@ -15325,19 +16089,22 @@ layeredForm.addEventListener("click", (event) => {
 layeredForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const choice = layeredChoice();
-  const made =
-    current && typeof choice !== "string"
-      ? layeredStep(current, layeredPicture, choice)
-      : null;
-  if (!made) {
-    showLayeredPreview();
+  const id = layeredPicture;
+  if (typeof choice === "string") {
+    void showLayeredPreview();
     return;
   }
-  layeredSheet.close();
-  selection = made.operations.flatMap((operation) =>
-    operation.type === "add-object" ? [operation.object.id] : [],
+  void pictureStep(
+    id,
+    (shown) => layeredStep(shown, id, choice),
+    (made) => {
+      layeredSheet.close();
+      selection = made.operations.flatMap((operation) =>
+        operation.type === "add-object" ? [operation.object.id] : [],
+      );
+    },
+    () => void showLayeredPreview(),
   );
-  void commit(made);
 });
 
 // The live preview of a sheet that makes something: what its numbers make, drawn on
@@ -17538,12 +18305,12 @@ stickerSheetForm.addEventListener("click", (event) => {
 let stickerBled: {
   readonly document: Document;
   readonly ids: string;
-  readonly edit: Edit | null;
+  readonly edit: Promise<Edit | null>;
 } | null = null;
 function stickerBleed(
   shown: Document,
   sticker: { readonly objects: string[]; readonly contours: string[] },
-): Edit | null {
+): Promise<Edit | null> {
   const ids = sticker.objects.join(" ");
   if (stickerBled?.document !== shown || stickerBled.ids !== ids) {
     stickerBled = {
@@ -17559,8 +18326,11 @@ function stickerBleed(
   return stickerBled.edit;
 }
 /** The sticker sheet that the sheet makes, or why it can't. */
-function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
-  if (!current) {
+async function stickerMade(): Promise<
+  ReturnType<typeof stickerSheetEdit> | string | null
+> {
+  const shown = current;
+  if (!shown) {
     return null;
   }
   const marks = (
@@ -17572,12 +18342,12 @@ function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
     if (typeof sheet === "string") {
       made = sheet;
     } else {
-      const ids = stillThere(current, selection);
+      const ids = stillThere(shown, selection);
       // A peel border is the contour at its distance, which CanvasKit computes.
       const borders = new Map<string, string>();
       if (sheet.cut === "through" && sheet.peel === "border") {
-        for (const id of stickerOf(current, ids).contours) {
-          const outline = geometry.outline(current.objects[id] as DrawObject);
+        for (const id of stickerOf(shown, ids).contours) {
+          const outline = geometry.outline(shown.objects[id] as DrawObject);
           const d = outline ? geometry.offset(outline, sheet.border) : null;
           if (d) {
             borders.set(id, d);
@@ -17585,9 +18355,9 @@ function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
         }
       }
       // The pictures of the sticker bleed beyond its cut first, where they don't yet.
-      const bled = stickerBleed(current, stickerOf(current, ids));
+      const bled = await stickerBleed(shown, stickerOf(shown, ids));
       const sheetMade = stickerSheetEdit(
-        bled ? applyAll(current, bled.operations).document : current,
+        bled ? applyAll(shown, bled.operations).document : shown,
         ids,
         sheet,
         {
@@ -17622,19 +18392,21 @@ stickerSheetForm.addEventListener("submit", (event) => {
     stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
   ).checked;
   const sheet = readStickerSheet(stickerSheetValues(), marks, locale);
-  if (
-    sheetDone(
-      stickerSheetDialog,
-      stickerSheetForm,
-      stickerMade(),
-      (made) => made.ids,
-    ) &&
-    typeof sheet !== "string"
-  ) {
-    // The sheet starts with these numbers the next time.
-    const { marks: _marks, ...kept } = sheet;
-    localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
-  }
+  void stickerMade().then((made) => {
+    if (
+      sheetDone(
+        stickerSheetDialog,
+        stickerSheetForm,
+        made,
+        (each) => each.ids,
+      ) &&
+      typeof sheet !== "string"
+    ) {
+      // The sheet starts with these numbers the next time.
+      const { marks: _marks, ...kept } = sheet;
+      localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
+    }
+  });
 });
 
 // The sheet that makes an inlay of the selected shapes: the materials of the base and
@@ -19250,15 +20022,28 @@ canvas.addEventListener("pointerup", () => {
 // opening only its device's job in xTool Studio, ticked done by the user; and the sheet
 // that measures the offset between two devices once.
 // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+/**
+ * What the step bar was written of last; none before the first, which the page asks
+ * for as it starts, before it comes to this line.
+ */
+let stepsAsked: readonly unknown[] | undefined;
 /** The bar of the steps as the drawing and the offsets kept have it, hidden for a drawing of one device. */
 function showSteps() {
   const bar = document.querySelector<HTMLElement>("#step-bar");
   if (!bar) {
     return;
   }
-  const html = current
-    ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
-    : "";
+  // Written anew where the drawing, its offsets, the language or what the bar said
+  // changed: every paint asks, and the bar reckons the price of each step.
+  const asked = [current, settings.deviceOffsets, locale, stepSaid];
+  const html =
+    stepsAsked?.length === asked.length &&
+    stepsAsked.every((each, at) => each === asked[at])
+      ? (bar.dataset.shown ?? "")
+      : current
+        ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
+        : "";
+  stepsAsked = asked;
   if (bar.dataset.shown !== html) {
     bar.innerHTML = html;
     bar.dataset.shown = html;

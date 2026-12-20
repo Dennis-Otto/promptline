@@ -86,6 +86,11 @@ contextBridge.exposeInMainWorld("app", {
     onTurnsChanged: (listener: (turns: unknown) => void): void => {
         ipcRenderer.on("turns-changed", (_event, turns) => listener(turns));
     },
+    // The limits of the user's plans as the agents told them last, and as they tell them anew.
+    agentLimits: (): Promise<unknown> => ipcRenderer.invoke("agent-limits"),
+    onAgentLimits: (listener: (limits: unknown) => void): void => {
+        ipcRenderer.on("agent-limits", (_event, limits) => listener(limits));
+    },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // Starts the agent for the message that the user starts to write, with files or not.
@@ -253,6 +258,11 @@ contextBridge.exposeInMainWorld("app", {
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
     orderFiles: (plates: unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("order-files", plates),
+    // The quote of the open document, and its PDF saved where the user chooses.
+    quote: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("quote", asked),
+    quotePdf: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("quote-pdf", asked),
     // The plate that the window shows, which xTool Studio opens.
     plate: (at?: number): Promise<unknown> => ipcRenderer.invoke("plate", at),
     // A plate that the agent shows, as a click on it does, which the window glides to.
@@ -355,6 +365,15 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerWebp: (id: number, answer: unknown): void =>
         ipcRenderer.send("webp-answer", id, answer),
+    // The 3D pictures of render_3d, which the page draws with three.js and shadows.
+    onModelStills: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("model-stills", (_event, asked) => listener(asked));
+    },
+    answerModelStills: (id: number, answer: unknown): void =>
+        ipcRenderer.send("model-stills-answer", id, answer),
+    // That the page drew one more of them, so that the main process waits on.
+    modelStillsProgress: (id: number): void =>
+        ipcRenderer.send("model-stills-progress", id),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));
