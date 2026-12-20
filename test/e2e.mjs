@@ -4319,9 +4319,19 @@ async function steps(page, app) {
   );
   const half = await arcOf();
   expect(half > 0, `The text bent up has the arc ${half}.`);
-  const slider = await page
-    .locator('#panel-inspector input[name="bend-angle"]')
-    .boundingBox();
+  // The inspector draws its panel anew once the text is bent, and the slider of the
+  // panel it replaces has no box: it is measured again until the new one stands.
+  const bendSlider = page.locator('#panel-inspector input[name="bend-angle"]');
+  await bendSlider.waitFor({ state: "visible", timeout: 5_000 });
+  let slider = await bendSlider.boundingBox();
+  for (let tries = 0; slider === null && tries < 50; tries += 1) {
+    await page.waitForTimeout(100);
+    slider = await bendSlider.boundingBox();
+  }
+  expect(
+    slider !== null,
+    "The slider of the bend never stood in the inspector.",
+  );
   const sliderAt = (degrees) =>
     slider.x + 8 + ((degrees + 360) / 720) * (slider.width - 16);
   await page.mouse.move(sliderAt(180), slider.y + slider.height / 2);
