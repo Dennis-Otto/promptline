@@ -289,7 +289,8 @@ type Side = keyof typeof SIDES;
 
 /**
  * The layer that a new model goes onto, and the place of the model on it, on top: the
- * first layer that the laser makes, else a new one.
+ * first layer that engraves, as the laser only engraves inside a crystal and never
+ * cuts, else a new one.
  */
 function modelLayer(document: Document): {
   id: Id;
@@ -297,7 +298,10 @@ function modelLayer(document: Document): {
   operations: Operation[];
 } {
   const made = document.layers.find(
-    (layer) => layer.process !== "none" && !layer.locked,
+    (layer) =>
+      !layer.locked &&
+      (layer.process === "engrave-raster" ||
+        layer.process === "engrave-vector"),
   );
   if (made) {
     return { id: made.id, index: made.objects.length, operations: [] };

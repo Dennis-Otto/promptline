@@ -258,6 +258,35 @@ function toolServer(workspace: Workspace | null): McpServer {
   return server;
 }
 
+/**
+ * A schema of JSON as JSON Schema 2020-12 takes it, the draft that Claude Code checks the
+ * schema of each tool by, leaving out a tool whose schema fails. Zod writes a tuple as
+ * draft-07 does, its items a list with additionalItems, which 2020-12 refuses: a tuple of
+ * one kind, such as a point [x, y], becomes an array of that kind with its count, which
+ * every draft reads alike, and another its prefixItems.
+ */
+export function schema2020(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map(schema2020);
+  }
+  if (schema === null || typeof schema !== "object") {
+    return schema;
+  }
+  const { items, ...rest } = schema as Record<string, unknown>;
+  if (!Array.isArray(items)) {
+    return Object.fromEntries(
+      Object.entries(schema).map(([key, value]) => [key, schema2020(value)]),
+    );
+  }
+  const { additionalItems: _more, ...others } = rest;
+  const plain = schema2020(others) as Record<string, unknown>;
+  const each = items.map(schema2020);
+  const [first] = each;
+  return each.every((item) => JSON.stringify(item) === JSON.stringify(first))
+    ? { ...plain, items: first }
+    : { ...plain, prefixItems: each };
+}
+
 /** The list of the tools, as the server answers it, once it was made. */
 let listed: Promise<ListToolsResult> | null = null;
 
@@ -265,7 +294,8 @@ let listed: Promise<ListToolsResult> | null = null;
  * The list of the tools as the SDK makes it from their schemas, made once for all the
  * servers: making it took 130 to 350 ms each time, and every start of an agent asks for
  * it before its first message can go out. Without the `$schema` that each tool's schema
- * repeated, 9 KB of every request of the agent that says nothing to the model.
+ * repeated, 9 KB of every request of the agent that says nothing to the model, and so in
+ * JSON Schema 2020-12, which a schema without `$schema` is read as.
  */
 export function toolList(): Promise<ListToolsResult> {
   listed ??= (async () => {
@@ -282,7 +312,10 @@ export function toolList(): Promise<ListToolsResult> {
       ...answer.result,
       tools: answer.result.tools.map(({ inputSchema, ...tool }) => {
         const { $schema: _said, ...schema } = inputSchema;
-        return { ...tool, inputSchema: schema as typeof inputSchema };
+        return {
+          ...tool,
+          inputSchema: schema2020(schema) as typeof inputSchema,
+        };
       }),
     };
   })();
