@@ -13,6 +13,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { movedBy, plateLeft } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -181,5 +182,45 @@ describe("the export of DXF", () => {
     );
     assert.equal(await withPhoto.export(), true);
     assert.match(asked.at(-1) ?? "", /Plate\.dxf lacks 1/);
+  });
+
+  it("takes the plate that the window shows, alone, of a drawing of several plates", async () => {
+    const folder = tempFolder("promptline-plates-");
+    let file = "";
+    const dialogs = {
+      exportTo: async () => file,
+      warned: async () => {},
+      failed: async () => {},
+    } as unknown as Dialogs;
+    const moved = Object.keys(welcome.objects)[0] as string;
+    // Two plates, the second holding one object of the welcome.
+    const drawing = applyAll(welcome, [
+      { type: "set-plates", plates: 2 },
+      ...movedBy(welcome, [moved], plateLeft(welcome, 1), 0),
+    ]).document;
+    const project = new Project(
+      new History(drawing),
+      dialogs,
+      "0.1.0",
+      () => {},
+    );
+    const exported = async (name: string) => {
+      file = path.join(folder, name);
+      assert.equal(await project.export(), true);
+      return readFileSync(file, "utf8");
+    };
+    const first = await exported("First.svg");
+    // The objects that the first plate's file holds, its layers aside.
+    const ids = [...first.matchAll(/ id="([^"]+)"/g)]
+      .map((match) => match[1] as string)
+      .filter((id) => id in welcome.objects);
+    assert.ok(ids.length > 0);
+    assert.ok(!ids.includes(moved));
+    project.plate = 1;
+    const second = await exported("Second.svg");
+    assert.match(second, new RegExp(` id="${moved}"`));
+    for (const id of ids) {
+      assert.doesNotMatch(second, new RegExp(` id="${id}"`));
+    }
   });
 });

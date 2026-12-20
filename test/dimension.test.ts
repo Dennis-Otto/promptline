@@ -150,6 +150,18 @@ describe("dimension lines", () => {
   it("are taken away again by a second click, older ones too", () => {
     const welcome = welcomeDocument();
     assert.deepEqual(dimensionsOf(welcome, []), []);
+    // A drawing without dimension lines has none of anything selected, nor one whose
+    // layer of dimensions holds objects of no group.
+    assert.deepEqual(dimensionsOf(welcome, ["frame"]), []);
+    const { groups: _groups, ...plain } = welcome;
+    const ungrouped = {
+      ...plain,
+      layers: welcome.layers.map((layer) => ({
+        ...layer,
+        name: "Dimensions",
+      })),
+    };
+    assert.deepEqual(dimensionsOf(ungrouped, ["frame"]), []);
     const made = dimensionEdit(welcome, ["frame"], outline, figure);
     const done = applyAll(welcome, made.operations).document;
     assert.deepEqual(done.groups?.[made.group]?.measures, ["frame"]);

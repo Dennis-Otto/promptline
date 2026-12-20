@@ -7,6 +7,17 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.36.0](https://github.com/Dennis-Otto/promptline/compare/v1.35.0...v1.36.0) (2026-12-19)
+
+### Features
+
+- **Pictures for assembly guides in a blink, with shadows.** The chat draws the 3D pictures of every step of a guide in Promptline itself, without SolidCraft, in well under a second: lit from above with soft shadows, so that boxes, slots and fingers show their depth instead of looking flat, with the edges drawn and the engravings on their faces. The new parts of each step show in a muted blue, lifted out of their place with slim arrows to where they go, in the sober style of a technical manual, and the camera comes close to them. Before, the chat drew such pictures with shapes of its own, which took it hundreds of steps and a good part of your quota for each guide.
+
+### Performance
+
+- **Drags, nudges, tabs, select all and new pictures of a large drawing are quicker.** In a drawing of 10,000 paths and 45 pictures, a drag of a group of parts takes about 0.4 seconds instead of 0.7, its slowest frames 70 ms instead of 150 to 200, and a nudge shows in 0.16 seconds instead of 0.22: the first frame of a drag lifts the moved parts off the picture of the drawing instead of drawing all others again, and after each step the inspector no longer looks through the whole drawing for a cake topper, dimension lines or helpers that aren't there. Select all shows in 0.12 seconds instead of 0.25, as outlines that are closed throughout aren't read to tell whether they could be joined. The first switch back to a tab after a project opened in another shows at once, in 0.07 to 0.1 seconds instead of 0.27, as the parts of the opening project no longer push out the picture of the tab before. A new picture, as an agent's comes, shows without the whole drawing drawn again: its step and, once it is decoded, its sharp picture draw anew only where it lies, so that the window is busy for 0.5 seconds instead of 1. The count of how many more of a part fit begins once the steps rest, the bar of the steps of several devices is written anew only where it changed, and the layers panel measures the parts of a long list before it puts far ones away.
+- **Working on the canvas of a large drawing is quick.** In a drawing of 10,000 paths and 45 pictures, a move of a part showed after 4.5 seconds and now after about half a second: a step such as a move, a nudge or an agent's draws anew only where the objects were and are, and a view that shows part of the drawing, as one plate of many, draws only what it shows. Selecting everything took 5 seconds and takes 0.7, the layers panel opens in a fraction of a second instead of 9 (it lists the rows near where you look), dragging everything takes 4 seconds instead of 24, and moving the pointer over a large selection, snapping while you drag and switching plates and tabs no longer work everything out again. Everything looks as it did.
+
 ## [1.35.0](https://github.com/Dennis-Otto/promptline/compare/v1.34.5...v1.35.0) (2026-12-19)
 
 ### Features
