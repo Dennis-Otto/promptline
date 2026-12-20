@@ -218,7 +218,8 @@ describe("the product pictures that the window draws", () => {
   it("says why where the page drew nothing, answered otherwise, took too long or isn't there", async () => {
     const page = fakePage();
     const { work } = fakeWork();
-    const ask = pageProduct(page.ipc, page.window, work, 5, 20);
+    // Room enough that a slow runner answers in time where the page answers at once.
+    const ask = pageProduct(page.ipc, page.window, work, 250, 800);
     page.answering(({ id }) =>
       page.reply(id, "the window couldn't draw the product picture: no WebGL"),
     );
@@ -244,15 +245,15 @@ describe("the product pictures that the window draws", () => {
     page.answering(() => {});
     assert.deepEqual(await ask(request("jpeg")), {
       unavailable:
-        "the window drew no frame within 0.005 s: ask for fewer pixels",
+        "the window drew no frame within 0.25 s: ask for fewer pixels",
     });
     page.answering(({ id }) => {
-      const going = setInterval(() => page.progress(id), 2);
-      setTimeout(() => clearInterval(going), 40);
+      const going = setInterval(() => page.progress(id), 25);
+      setTimeout(() => clearInterval(going), 1200);
     });
     assert.deepEqual(await ask(request("jpeg")), {
       unavailable:
-        "the window was still drawing after 0.02 s: ask for fewer frames or fewer pixels",
+        "the window was still drawing after 0.8 s: ask for fewer frames or fewer pixels",
     });
     const gone = fakePage();
     gone.answering(({ id }) => {
