@@ -127,6 +127,18 @@ describe("the export of DXF", () => {
     assert.ok(shape);
     assert.equal(lean.objects[shape], heavy.objects[shape]);
     assert.equal(withoutPixels(welcome).bed, undefined);
+    // An id such as "__proto__" stays an object of its own, never the prototype.
+    const objects = { ...welcome.objects };
+    Object.defineProperty(objects, "__proto__", {
+      value: object("frame"),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const odd = withoutPixels({ ...welcome, objects });
+    assert.ok(Object.hasOwn(odd.objects, "__proto__"));
+    assert.equal(Object.getPrototypeOf(odd.objects), Object.prototype);
+    assert.deepEqual(Object.keys(odd.objects), Object.keys(objects));
     const hidden = applyAll(welcome, [
       { type: "update-layer", id: "engrave", patch: { visible: false } },
     ]).document;

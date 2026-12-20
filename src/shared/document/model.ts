@@ -1414,7 +1414,11 @@ export function layerOf(document: Document, id: Id): Layer {
 
 /** The object with the id, or an error that names it. */
 export function objectOf(document: Document, id: Id): DrawObject {
-  const object = document.objects[id];
+  // An own key alone: an id such as "constructor" or "__proto__" names no object of
+  // Object.prototype.
+  const object = Object.hasOwn(document.objects, id)
+    ? document.objects[id]
+    : undefined;
   if (!object) {
     throw new DocumentError(`The document has no object ${id}.`);
   }

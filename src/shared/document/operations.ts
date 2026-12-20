@@ -208,7 +208,10 @@ function previous(current: object, patch: object): Record<string, unknown> {
 
 /** The group of the id; a DocumentError where the document has none. */
 function groupOf(document: Document, id: Id): Group {
-  const group = document.groups?.[id];
+  // An own key alone: an id such as "constructor" or "__proto__" names no group of
+  // Object.prototype.
+  const groups = document.groups ?? {};
+  const group = Object.hasOwn(groups, id) ? groups[id] : undefined;
   if (!group) {
     throw new DocumentError(`The document has no group ${id}.`);
   }
@@ -713,7 +716,10 @@ function applyWhole(
       ) {
         throw new DocumentError(`The group ${id} measures no list of objects.`);
       }
-      if (document.groups?.[id] || document.objects[id]) {
+      if (
+        Object.hasOwn(document.groups ?? {}, id) ||
+        Object.hasOwn(document.objects, id)
+      ) {
         throw new DocumentError(
           `The document has a group or object ${id} already.`,
         );
@@ -1018,7 +1024,7 @@ class Draft {
     const { object } = operation;
     checkObject(object);
     checkGroupOf(this.#document, object);
-    if (this.#document.objects[object.id]) {
+    if (Object.hasOwn(this.#document.objects, object.id)) {
       throw new DocumentError(
         `The document has an object ${object.id} already.`,
       );
