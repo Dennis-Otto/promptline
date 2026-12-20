@@ -70,6 +70,8 @@ export const GUARD_BUDGETS = {
   keyMaxMs: 100,
   /** The main process, the page and the GPU together, while nothing happens. */
   idleCores: 0.15,
+  /** One part added by the window beside the one moved, until the canvas drew it, the middle of three. */
+  addMs: 500,
 };
 
 /** What calibrate() took on the machine that measured the budgets, in ms. */
@@ -246,6 +248,33 @@ export async function performanceGuardSteps(page, app, { folder }) {
       edits.push(measured.wallMs);
     }
     seen.editMs = median(edits);
+    // A part added three times beside it, as an agent's step adds one, each until the
+    // canvas drew it: the canvas draws anew only where it comes.
+    const layer = drawing.layers.find((one) => one.objects.includes("part-3"));
+    const adds = [];
+    for (let step = 1; step <= 3; step += 1) {
+      const draws = await drawsNow(page);
+      const measured = await measure(probe, async () => {
+        await page.evaluate(
+          (operation) => window.app.edit("Add a part", [operation]),
+          {
+            type: "add-object",
+            object: {
+              ...drawing.objects["part-3"],
+              id: `guard-part-${step}`,
+              name: `Guard part ${step}`,
+              transform: [a, b, c, d, x + 8 * step, y + 6],
+            },
+            layer: layer.id,
+            index: layer.objects.length + step - 1,
+          },
+        );
+        await drawnAfter(page, draws, 120_000);
+        await settled(page);
+      });
+      adds.push(measured.wallMs);
+    }
+    seen.addMs = median(adds);
     // Everything selected, until the canvas and the panels showed it; then a part
     // dragged over the canvas, a pointer move each frame, the slowest frames of it.
     Object.assign(seen, await canvasSteps(page, drawing));

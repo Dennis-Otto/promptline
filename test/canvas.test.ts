@@ -1372,9 +1372,11 @@ describe("drawDocument", () => {
         object: bare as DrawObject,
       },
     ]).document;
+    // It says which it skipped.
     assert.deepEqual(drawDocument(fakeKit().kit, fakeKit().canvas, old, view), {
       objects: 3,
       skipped: 1,
+      skips: new Set(["title"]),
     });
     assert.equal(fake.calls[0], `clear ${JSON.stringify(LIGHT.background)}`);
     assert.ok(
@@ -1533,6 +1535,7 @@ describe("drawDocument", () => {
     assert.deepEqual(none, {
       objects: all.objects - 1,
       skipped: all.skipped + 1,
+      skips: new Set(["title"]),
     });
   });
 
@@ -1550,7 +1553,7 @@ describe("drawDocument", () => {
     const broken = fakeKit(false);
     assert.deepEqual(
       drawDocument(broken.kit, broken.canvas, welcomeDocument(), view),
-      { objects: 2, skipped: 2 },
+      { objects: 2, skipped: 2, skips: new Set(["star", "title"]) },
     );
   });
 
@@ -1707,6 +1710,7 @@ describe("the outlines that a laser cuts", () => {
     assert.deepEqual(drawDocument(broken.kit, broken.canvas, document, view), {
       objects: 0,
       skipped: 1,
+      skips: new Set(["p"]),
     });
   });
 });
@@ -1739,6 +1743,7 @@ describe("pictures on the canvas", () => {
     assert.deepEqual(drawDocument(fake.kit, fake.canvas, document, view), {
       objects: 1,
       skipped: 1,
+      skips: new Set(["broken"]),
     });
     assert.ok(fake.calls.includes("image [0,0,2,1] [0,0,20,10]"));
     // Drawn again, it stays decoded; with more pixels than are kept, the oldest goes.
@@ -2031,7 +2036,11 @@ describe("pictures on the canvas", () => {
       await answer(4, null);
       decodes = true;
       assert.equal(told.at(-1), `${broken.length} false`);
-      assert.deepEqual(place(broken, 1).drawn, { objects: 0, skipped: 1 });
+      assert.deepEqual(place(broken, 1).drawn, {
+        objects: 0,
+        skipped: 1,
+        skips: new Set(["big"]),
+      });
       assert.equal(pictureFailed(broken), true);
       assert.equal(pictureFailed(first), false);
       // Without the worker, a picture decodes here; a preview decodes nothing before,
