@@ -139,6 +139,7 @@ import {
   withSketches,
 } from "../shared/sketch.ts";
 import { solidModel } from "../shared/solid/model.ts";
+import { modelSender } from "../shared/solid/model-delta.ts";
 import { packedModel } from "../shared/solid/packed.ts";
 import { percentText, resetText } from "../shared/usage-text.ts";
 import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
@@ -2445,9 +2446,16 @@ export function startApp(
       openChatFile(electron, file, attached.read),
     );
     // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md. Its
-    // outlines packed, which the IPC copies as blocks of memory (packed.ts).
-    ipcMain.handle("model3d", () =>
-      packedModel(solidModel(history.document, materials.list())),
+    // outlines packed, which the IPC copies as blocks of memory (packed.ts), after the
+    // first time only the parts that changed since the model the window holds
+    // (model-delta.ts).
+    const sendModel = modelSender();
+    ipcMain.handle("model3d", (event, held: unknown) =>
+      sendModel(
+        event.sender,
+        packedModel(solidModel(history.document, materials.list())),
+        held,
+      ),
     );
     // A product picture from the command of the 3D view, as render_product makes it:
     // on a card of the chat, by the same checks.

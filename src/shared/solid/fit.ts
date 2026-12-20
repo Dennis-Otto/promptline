@@ -32,6 +32,7 @@ import { KERF_WIDEST } from "../document/web.ts";
 import { contentKey } from "../kept.ts";
 import type { ChosenPart } from "./build.ts";
 import { glueGroups, holeShape } from "./moves.ts";
+import { nearBoxes } from "./near.ts";
 import type { SolidPart } from "./parts.ts";
 
 /** How far apart the points along an edge lie, in mm. */
@@ -279,6 +280,27 @@ export function boxesHolding(
 }
 
 /**
+ * How far round a part's box the parts lie whose material its fit looks at, in mm, by
+ * the thickness: the points along its edges, half the thickness in from them, which a
+ * part thinner than that has outside its box, those beside them past a press fit, and
+ * the parts that it touches, with room to spare.
+ */
+function fitReach(thickness: number): number {
+  return thickness / 2 + FIT_PRESS + 0.5;
+}
+
+/**
+ * The fit of each part as last worked out, but its name, with the key of all that it
+ * comes from: where it lies, how thick it is, and the parts near it, where they lie. A
+ * part is the same object while its drawing stays as it is, so that a build again, after
+ * an edit elsewhere, works out the fit only of the parts that moved and those round them.
+ */
+const keptPartFits = new WeakMap<
+  SolidPart,
+  { readonly key: string; readonly fit: Omit<PartFit, "name"> }
+>();
+
+/**
  * How the placed parts fit: each with its slots, the empty ones, the fingers inside
  * others; with `only`, the part at that place alone, among the others, as the search
  * of assemble_parts asks of each way that it tries.
@@ -293,84 +315,126 @@ export function partFits(
     worldBox(each.placement, each.part.box, thickness),
   );
   const holding = boxesHolding(boxes);
+  const near = nearBoxes(boxes);
+  const places: (string | undefined)[] = [];
+  const placeOf = (at: number) => {
+    places[at] ??= contentKey((placed[at] as ChosenPart).placement);
+    return places[at];
+  };
+  const reach = fitReach(thickness);
   const indices = only === undefined ? placed.map((_, index) => index) : [only];
   return indices.map((index) => {
     const chosen = placed[index] as ChosenPart;
-    const frame = frames[index] as Frame;
     const box = boxes[index] as { min: Vector; max: Vector };
-    // Whether another part's material holds a point: of those whose box holds it.
-    const filled = (point: Point) => {
-      const world = worldPoint(
-        frame,
-        [point[0] - chosen.part.box.x, point[1] - chosen.part.box.y],
-        thickness / 2,
-      );
-      return holding(world).some(
-        (at) =>
-          at !== index &&
-          within(
-            placed[at] as ChosenPart,
-            frames[at] as Frame,
+    // The parts whose boxes reach near its box: the only ones that its fit looks at.
+    const others = near
+      .within(
+        box.min.map((value) => value - reach),
+        box.max.map((value) => value + reach),
+      )
+      .filter((at) => at !== index);
+    const key = `${contentKey(thickness)}|${placeOf(index)}|${others
+      .map(
+        (at) => `${partNumber((placed[at] as ChosenPart).part)}:${placeOf(at)}`,
+      )
+      .join("|")}`;
+    const known = keptPartFits.get(chosen.part);
+    const fit =
+      known?.key === key
+        ? known.fit
+        : fitAmong(
+            chosen,
+            index,
+            placed,
+            frames,
+            boxes,
+            holding,
+            others,
             thickness,
-            world,
-          ),
-      );
-    };
-    let slots = 0;
-    let empty = 0;
-    let inside = 0;
-    const jointed = squareShare(chosen.part.outline) >= SQUARE_SHARE;
-    const deep = edgePoints(chosen, thickness * 1.5);
-    const near = edgePoints(chosen, thickness * 0.15);
-    edgePoints(chosen, thickness / 2).forEach((edge, side) => {
-      const solid = edge.map((point) => material(chosen, point));
-      // A gap: no material where the fingers of another part go in, but material
-      // behind it, as a finger is as long as the material is thick.
-      const gap = edge.map(
-        (_, at) =>
-          jointed &&
-          !solid[at] &&
-          material(chosen, (deep[side] as Point[])[at] as Point),
-      );
-      const slot = slotsOf(gap, solid, (at) =>
-        material(chosen, (near[side] as Point[])[at] as Point),
-      );
-      edge.forEach((point, at) => {
-        if (slot[at]) {
-          slots += FIT_STEP;
-          empty += filled(point) ? 0 : FIT_STEP;
-        } else if (
-          solid[at] &&
-          filled(point) &&
-          // Beside it along the edge too, past the overlap of a press fit.
-          [-FIT_PRESS, FIT_PRESS].every((by) =>
-            filled(
-              side < 2 ? [point[0] + by, point[1]] : [point[0], point[1] + by],
-            ),
-          )
-        ) {
-          inside += FIT_STEP;
-        }
-      });
-    });
-    const touches = boxes.some(
-      (other, at) =>
-        at !== index &&
-        [0, 1, 2].every(
-          (axis) =>
-            (other.min[axis] as number) <= (box.max[axis] as number) + 0.2 &&
-            (box.min[axis] as number) <= (other.max[axis] as number) + 0.2,
-        ),
-    );
-    return {
-      name: chosen.name,
-      slots,
-      empty,
-      inside,
-      below: Math.max(0, -box.min[2]),
-      touches,
-    };
+          );
+    keptPartFits.set(chosen.part, { key, fit });
+    return { name: chosen.name, ...fit };
   });
+}
+
+/** How a placed part fits among the parts near it, each by its place in the list. */
+function fitAmong(
+  chosen: ChosenPart,
+  index: number,
+  placed: readonly ChosenPart[],
+  frames: readonly Frame[],
+  boxes: readonly WorldBox[],
+  holding: (point: Vector) => number[],
+  others: readonly number[],
+  thickness: number,
+): Omit<PartFit, "name"> {
+  const frame = frames[index] as Frame;
+  const box = boxes[index] as WorldBox;
+  // Whether another part's material holds a point: of those whose box holds it.
+  const filled = (point: Point) => {
+    const world = worldPoint(
+      frame,
+      [point[0] - chosen.part.box.x, point[1] - chosen.part.box.y],
+      thickness / 2,
+    );
+    return holding(world).some(
+      (at) =>
+        at !== index &&
+        within(placed[at] as ChosenPart, frames[at] as Frame, thickness, world),
+    );
+  };
+  let slots = 0;
+  let empty = 0;
+  let inside = 0;
+  const jointed = squareShare(chosen.part.outline) >= SQUARE_SHARE;
+  const deep = edgePoints(chosen, thickness * 1.5);
+  const near = edgePoints(chosen, thickness * 0.15);
+  edgePoints(chosen, thickness / 2).forEach((edge, side) => {
+    const solid = edge.map((point) => material(chosen, point));
+    // A gap: no material where the fingers of another part go in, but material
+    // behind it, as a finger is as long as the material is thick.
+    const gap = edge.map(
+      (_, at) =>
+        jointed &&
+        !solid[at] &&
+        material(chosen, (deep[side] as Point[])[at] as Point),
+    );
+    const slot = slotsOf(gap, solid, (at) =>
+      material(chosen, (near[side] as Point[])[at] as Point),
+    );
+    edge.forEach((point, at) => {
+      if (slot[at]) {
+        slots += FIT_STEP;
+        empty += filled(point) ? 0 : FIT_STEP;
+      } else if (
+        solid[at] &&
+        filled(point) &&
+        // Beside it along the edge too, past the overlap of a press fit.
+        [-FIT_PRESS, FIT_PRESS].every((by) =>
+          filled(
+            side < 2 ? [point[0] + by, point[1]] : [point[0], point[1] + by],
+          ),
+        )
+      ) {
+        inside += FIT_STEP;
+      }
+    });
+  });
+  const touches = others.some((at) => {
+    const other = boxes[at] as WorldBox;
+    return [0, 1, 2].every(
+      (axis) =>
+        (other.min[axis] as number) <= (box.max[axis] as number) + 0.2 &&
+        (box.min[axis] as number) <= (other.max[axis] as number) + 0.2,
+    );
+  });
+  return {
+    slots,
+    empty,
+    inside,
+    below: Math.max(0, -box.min[2]),
+    touches,
+  };
 }
 
 /** Whether a part's fit shows that it lies wrong. */

@@ -101,12 +101,17 @@ const ways = new WeakMap<
 /**
  * How far each part moves to show the model apart, by its id, at a share from 0, as
  * assembled, to 1: each the way that it comes off, as far as apart.ts says at 1, every
- * part, the one in the middle of the model too.
+ * part, the one in the middle of the model too. Assembled, as the view shows a model
+ * until the slider moves, no part moves, and the ways wait until the slider moves: they
+ * took the page a tenth of a second at ten thousand parts after each edit.
  */
 export function apartOffsets(
   boxes: ReadonlyMap<string, { readonly min: Vector; readonly max: Vector }>,
   share: number,
 ): Map<string, Vector3> {
+  if (clamp(share, 0, 1) === 0) {
+    return new Map([...boxes.keys()].map((id) => [id, new Vector3()]));
+  }
   let found = ways.get(boxes);
   if (found?.size !== boxes.size) {
     found = { size: boxes.size, moves: apartMoves(boxes) };

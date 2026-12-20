@@ -1,5 +1,5 @@
 ---
-description: "How fast Promptline is with a large project: the benchmark of projects of sizes S to XL, what each operation costs, where the time goes, the fixes ranked by what they gain, pictures outside the document, and the guard that keeps it fast."
+description: "How fast Promptline is with a large project: the benchmark of projects of sizes S to XL, what each operation costs, where the time goes, the fixes ranked by what they gain, pictures outside the document, the 3D view and SolidCraft, and the guard that keeps it fast."
 ---
 
 # Performance with large projects
@@ -233,6 +233,27 @@ pictures/9b02…7d4a.png
 ### What it touches
 
 `src/shared/document/model.ts` (the picture, its check), `src/shared/document/file.ts` and `src/shared/document/migrations.ts` (the format), a new store in `src/main/` with its protocol, `src/main/document-feed.ts` and `src/shared/document/patch.ts` (nothing changes there but the size), `src/renderer/canvas/` (loading by key), `src/main/phone/` (serving by key), `src/main/work/` (the bytes for a job), `src/shared/document/xs.ts` and the SVG export, the tools of `src/main/mcp/` that read or make pixels (500 PPI, cut-outs, depth maps, print passes, tracing), and the chat log. It is a change of several weeks, worth it after the fixes 1 to 8, which take most of the time away sooner.
+
+## The 3D view and SolidCraft
+
+The project L of the audit of the 3D view: 10,190 objects on 10 plates, 45 pictures at 500 PPI on panels, either 500 parts placed by an assembly or all 10,045 parts flat as on their plates. A build in SolidCraft runs against the stand-in of SolidCraft of the tests, which answers each measurement with the bodies of the parts, so that the times are those of Promptline alone. Measured on the laptop of [the numbers](#the-numbers), main at #600 against the change that looks only at the parts near each part, the better of two or three runs that alternated.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| A build in SolidCraft again after an edit, 500 parts placed: nothing to build anew / a picture changed | 169 ms / 173 ms | 48 ms / 55 ms |
+| The same, 10,045 parts flat | 1.5–2.5 s / 1.5 s | 243 ms / 250 ms |
+| The check of a build of 80 boxes with finger joints, 480 parts, again / after a lid lifted | 507 ms / 583 ms | 55 ms / 71 ms |
+| The 3D view of the flat design: opened, until the first frame / the page busy | 2.5 s / 2.9 s | 1.8 s / 1.4 s |
+| A part moved with the view open, until shown / the page busy | 1.9 s / 1.7 s | 647 ms / 425 ms |
+| What the view gets by IPC after that move | 8.6 MB, 215 ms | 1 KB, 43 ms |
+| The parts moved apart, `apartMoves`: 10,000 apart / 10,000 pieces of a puzzle that touch / a random 3,000 | 850 ms / 16 s / 12 s | 88 ms / 110 ms / 545 ms |
+
+- **Each part looks at the parts near it:** `apartMoves` (`src/shared/solid/apart.ts`), the fit of each part (`partFits`, `src/shared/solid/fit.ts`) and the parts that move in holes (`freeMoves`, `src/shared/solid/moves.ts`) take the parts round a part from a grid of their boxes (`src/shared/solid/near.ts`), where each tested every other part. Property tests hold their results to those of the code before, kept in `test/solid-apart-reference.ts` and `test/solid-fit-reference.ts`.
+- **The fit of a part is kept** while it, the thickness and the parts round it, where they lie, stay the same, as the fits of the holes were already.
+- **A picture is known by a hash** worked out once for each picture, in the key of each part of a build (`partSignature`, `src/main/solidcraft/build.ts`), where the key read all the bytes of its pictures each time: 100 ms of each build with 45 pictures. A changed picture changes the key as before.
+- **The 3D view gets the parts that changed** (`src/shared/solid/model-delta.ts`): the main process keeps the last model that it sent each window, and sends each part that the window has by its place in that model.
+- **The parts come apart only when the slider moves:** while the view shows the model assembled, it doesn't work out the ways of the parts, which took the page more than a second when it opened the flat design and a tenth of a second after each edit.
+- **What is left** of a move with the view open is the paint of the canvas (`showInspector`, `cutOrder`), not the 3D view, whose own work after a move is about 10 ms.
 
 ## The guard
 

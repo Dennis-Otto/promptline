@@ -14,10 +14,15 @@
  * The parts are their boxes in the world, in mm, where they lie assembled. The views of
  * SolidCraft and Promptline's own 3D view take the same ways (views.ts, model3d).
  *
+ * Each part looks only at the parts near it, from a grid of their boxes, not at all the
+ * others: a design of 10,000 parts flat on their plates took 1.3 s, a puzzle of 10,000
+ * pieces that touch 16 s, which the 3D view spent on the page each time it changed.
+ *
  * Plain functions, so that both views and the tests take the parts apart alike.
  */
 import type { Vector } from "../document/assembly.ts";
 import type { WorldBox } from "./aim.ts";
+import { nearBoxes } from "./near.ts";
 
 /**
  * How far the part that comes off first goes, as a share of half the longest side of
@@ -78,12 +83,16 @@ function around(
   ids: readonly string[],
   boxes: ReadonlyMap<string, WorldBox>,
 ): WorldBox {
-  const each = ids.map((id) => boxes.get(id) as WorldBox);
-  const side = (pick: (...values: number[]) => number, end: "min" | "max") =>
-    [0, 1, 2].map((axis) =>
-      pick(...each.map((box) => box[end][axis] as number)),
-    ) as unknown as Vector;
-  return { min: side(Math.min, "min"), max: side(Math.max, "max") };
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const id of ids) {
+    const box = boxes.get(id) as WorldBox;
+    for (const axis of [0, 1, 2]) {
+      min[axis] = Math.min(min[axis] as number, box.min[axis] as number);
+      max[axis] = Math.max(max[axis] as number, box.max[axis] as number);
+    }
+  }
+  return { min: min as unknown as Vector, max: max as unknown as Vector };
 }
 
 /** The middle of a box. */
@@ -93,26 +102,37 @@ function middle(box: WorldBox): Vector {
   ) as unknown as Vector;
 }
 
-/** The things that the parts make up: the parts that touch each other, in turn. */
+/**
+ * The things that the parts make up: the parts that touch each other, in turn, each
+ * thing in the order of the boxes, as each part finds the others that it touches.
+ */
 function thingsOf(boxes: ReadonlyMap<string, WorldBox>): string[][] {
-  const left = new Set(boxes.keys());
+  const ids = [...boxes.keys()];
+  const list = ids.map((id) => boxes.get(id) as WorldBox);
+  const near = nearBoxes(list);
+  const left = new Uint8Array(ids.length).fill(1);
   const things: string[][] = [];
-  for (const first of boxes.keys()) {
-    if (!left.has(first)) {
+  for (let first = 0; first < ids.length; first += 1) {
+    if (!left[first]) {
       continue;
     }
-    left.delete(first);
+    left[first] = 0;
     const thing = [first];
     for (let at = 0; at < thing.length; at += 1) {
-      const box = boxes.get(thing[at] as string) as WorldBox;
-      for (const other of [...left]) {
-        if (touch(box, boxes.get(other) as WorldBox)) {
-          left.delete(other);
+      const box = list[thing[at] as number] as WorldBox;
+      // Those near enough to touch, a hair more than NEAR round the box.
+      const found = near.within(
+        box.min.map((value) => value - NEAR * 2),
+        box.max.map((value) => value + NEAR * 2),
+      );
+      for (const other of found) {
+        if (left[other] && touch(box, list[other] as WorldBox)) {
+          left[other] = 0;
           thing.push(other);
         }
       }
     }
-    things.push(thing);
+    things.push(thing.map((at) => ids[at] as string));
   }
   return things;
 }
@@ -123,12 +143,15 @@ function roundsOf(
   boxes: ReadonlyMap<string, WorldBox>,
   longest: number,
 ): { id: string; way: Way }[][] {
+  const list = ids.map((id) => boxes.get(id) as WorldBox);
+  const near = nearBoxes(list);
   const left = new Set(ids);
   const rounds: { id: string; way: Way }[][] = [];
   while (left.size > 0) {
+    const still = [...left];
     // Where a part goes when it could go several ways: away from the middle of what is
     // still assembled, the way up first where it lies in the middle.
-    const centre = middle(around([...left], boxes));
+    const centre = middle(around(still, boxes));
     const score = (id: string, way: Way) =>
       way.sign *
         ((middle(boxes.get(id) as WorldBox)[way.axis] as number) -
@@ -138,13 +161,29 @@ function roundsOf(
       ways.reduce((chosen, way) =>
         score(id, way) > score(id, chosen) ? way : chosen,
       );
-    const blocked = (id: string, way: Way) =>
-      [...left].some(
-        (other) =>
+    // What lies in a part's way lies across it and reaches farther that way: in the
+    // cells from its far side on, across its own.
+    const blocked = (id: string, way: Way) => {
+      const box = boxes.get(id) as WorldBox;
+      const min: number[] = [...box.min];
+      const max: number[] = [...box.max];
+      if (way.sign > 0) {
+        min[way.axis] = box.max[way.axis] as number;
+        max[way.axis] = Infinity;
+      } else {
+        min[way.axis] = -Infinity;
+        max[way.axis] = box.min[way.axis] as number;
+      }
+      return near.some(min, max, (at) => {
+        const other = ids[at] as string;
+        return (
           other !== id &&
-          inWay(boxes.get(id) as WorldBox, boxes.get(other) as WorldBox, way),
-      );
-    const round = [...left].flatMap((id) => {
+          left.has(other) &&
+          inWay(box, list[at] as WorldBox, way)
+        );
+      });
+    };
+    const round = still.flatMap((id) => {
       const ways = WAYS.filter((way) => !blocked(id, way));
       return ways.length > 0 ? [{ id, way: best(id, ways) }] : [];
     });

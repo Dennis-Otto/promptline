@@ -14,12 +14,13 @@ import {
   frameOf,
   type Joint,
   type Vector,
+  worldBox,
   worldPoint,
 } from "../document/assembly.ts";
 import type { Point } from "../document/path-data.ts";
 import type { ChosenPart } from "./build.ts";
 import type { BuildProblem } from "./check.ts";
-import { FIT_LENGTH, within } from "./fit.ts";
+import { boxesHolding, FIT_LENGTH, within } from "./fit.ts";
 
 /** How far the area of a round outline may differ from that of the circle in its box. */
 const ROUND = 0.06;
@@ -168,6 +169,11 @@ export function freeMoves(
 ): FreeMove[] {
   const frames = placed.map((each) => frameOf(each.placement));
   const group = glueGroups(placed);
+  // A point in the material of a part lies in its box: only the few parts whose boxes
+  // hold a point of a hole may lie in it, not every part of a large assembly.
+  const holding = boxesHolding(
+    placed.map((each) => worldBox(each.placement, each.part.box, thickness)),
+  );
   return placed.flatMap((base, index) => {
     const frame = frames[index] as Frame;
     const world = (point: Point): Vector =>
@@ -213,13 +219,14 @@ export function freeMoves(
       >();
       samples.forEach((sample, at) => {
         const point = world(sample);
-        placed.forEach((other, place) => {
+        for (const place of holding(point)) {
+          const other = placed[place] as ChosenPart;
           const key = group(other.part.id);
           if (
             key === group(base.part.id) ||
             !within(other, frames[place] as Frame, thickness, point)
           ) {
-            return;
+            continue;
           }
           const entry = found.get(key) ?? {
             part: other,
@@ -232,7 +239,7 @@ export function freeMoves(
           }
           entry.hits.push(at);
           found.set(key, entry);
-        });
+        }
       });
       return [...found.values()].flatMap(
         ({ part, hits, round }): FreeMove[] => {
