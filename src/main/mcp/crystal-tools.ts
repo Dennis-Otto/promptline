@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import type { Block } from "../../shared/crystal/columns.ts";
+import { firstModelMiddle, joinModels } from "../../shared/crystal/join.ts";
 import {
   MODEL_FORMATS,
   type ModelFormat,
@@ -25,6 +26,8 @@ import {
   type CrystalViewName,
 } from "../../shared/crystal/render.ts";
 import {
+  boxOf,
+  MOST_MESHES,
   MOST_SHAPES,
   SOLID_SHAPES,
   type SolidNode,
@@ -247,6 +250,8 @@ const solidInput: z.ZodType<SolidNode> = z.lazy(() =>
       points: z.array(z.tuple([z.number(), z.number()])).optional(),
       of: z.array(solidInput).optional(),
       smooth: z.number().optional(),
+      model: z.string().optional(),
+      mesh: z.number().int().optional(),
       at: xyz.optional(),
       turn: xyz.optional(),
       mirror: z.enum(["x", "y", "z"]).optional(),
@@ -255,7 +260,7 @@ const solidInput: z.ZodType<SolidNode> = z.lazy(() =>
     .passthrough(),
 ) as unknown as z.ZodType<SolidNode>;
 
-const SOLID_WORDS = `A solid is a tree of shapes in mm, x to the right, y up and z towards the eye, each centred on its own middle: sphere {r}; ellipsoid {size:[x,y,z]}; box {size:[x,y,z], round}; cylinder {r, h, round} standing along y; cone {r at the bottom, r2 at the top (0 for a point), h} along y; torus {r of the ring, tube} facing the eye; capsule {from:[x,y,z], to:[x,y,z], r}; heart {size across, depth, round, as soft as half the depth unless given}; extrude {points:[[x,y],…] of an outline, depth, round}; revolve {points:[[radius,y],…] of a profile turned round y, such as a vase, a cup or a chess piece}; and groups union, subtract (the first less the others) and intersect {of:[…], smooth: mm of a soft join}. Each takes at:[x,y,z], turn:[degrees round x, y, z], mirror: "x" (a mirrored copy, for both ears or arms), hollow: wall thickness. At most ${MOST_SHAPES} shapes. Every solid is closed on all sides.`;
+const SOLID_WORDS = `A solid is a tree of shapes in mm, x to the right, y up and z towards the eye, each centred on its own middle: sphere {r}; ellipsoid {size:[x,y,z]}; box {size:[x,y,z], round}; cylinder {r, h, round} standing along y; cone {r at the bottom, r2 at the top (0 for a point), h} along y; torus {r of the ring, tube} facing the eye; capsule {from:[x,y,z], to:[x,y,z], r}; heart {size across, depth, round, as soft as half the depth unless given}; extrude {points:[[x,y],…] of an outline, depth, round}; revolve {points:[[radius,y],…] of a profile turned round y, such as a vase, a cup or a chess piece}; model {model: the id or name of a model of 3D of the drawing, such as one that a picture became, one of a file or a solid of before; size: [x,y,z] or its largest side in mm, as large as it lies in the drawing unless given; mesh: the number, from 0, of one mesh alone of a solid that joins models}, which joins that model with the shapes into one body, without the surfaces where they overlap; and groups union, subtract (the first less the others) and intersect {of:[…], smooth: mm of a soft join}. Each takes at:[x,y,z], turn:[degrees round x, y, z], mirror: "x" (a mirrored copy, for both ears or arms), hollow: wall thickness. At most ${MOST_SHAPES} shapes and ${MOST_MESHES} meshes of models. Every solid is closed on all sides.`;
 
 /** The views that a call names, by name or by degrees. */
 const viewInput = z.union([
@@ -456,6 +461,84 @@ function pictureLay(
   };
 }
 
+/**
+ * Where a solid that joins models lies, unless the call says: in mm of the drawing,
+ * the first model that it takes where that model lay, as deep, and with its fill and
+ * density.
+ */
+function joinedLay(
+  document: Document,
+  id: Id,
+  model: ModelOf,
+  made: ModelMade,
+  plate: number,
+  args: {
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+    readonly depth?: number | undefined;
+    readonly x?: number | undefined;
+    readonly y?: number | undefined;
+    readonly z?: number | undefined;
+    readonly fill?: "shell" | "volume" | undefined;
+    readonly density?: number | undefined;
+  },
+): {
+  width?: number;
+  x: number;
+  y: number;
+  z: number;
+  fill?: "shell" | "volume";
+  density?: number;
+} {
+  const first = document.objects[id] as Picture;
+  const box = boxOfIds(document, [id]) as {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  const solid = model.solid as SolidNode;
+  const root: SolidNode = model.turn
+    ? { shape: "union", of: [solid], turn: model.turn }
+    : solid;
+  const middle = firstModelMiddle(root) as readonly [number, number, number];
+  const { min, max } = boxOf(root);
+  const offset = [0, 1, 2].map(
+    (axis) =>
+      (middle[axis] as number) -
+      ((min[axis] as number) + (max[axis] as number)) / 2,
+  ) as [number, number, number];
+  const [w, h, d] = made.size as [number, number, number];
+  const k =
+    args.width !== undefined
+      ? args.width / w
+      : args.height !== undefined
+        ? args.height / h
+        : args.depth !== undefined
+          ? args.depth / d
+          : 1;
+  const look = first.crystal;
+  const fill = args.fill ?? look?.fill;
+  const density = args.density ?? look?.density;
+  const sized =
+    args.width !== undefined ||
+    args.height !== undefined ||
+    args.depth !== undefined;
+  return {
+    ...(sized ? {} : { width: round(w) }),
+    x:
+      args.x ??
+      round(box.x + box.width / 2 - plateLeft(document, plate) - offset[0] * k),
+    y:
+      args.y ??
+      round(box.y + box.height / 2 - plateTop(document, plate) + offset[1] * k),
+    z:
+      args.z ?? round((look?.z ?? blockOf(document).depth / 2) + offset[2] * k),
+    ...(fill ? { fill } : {}),
+    ...(density !== undefined ? { density } : {}),
+  };
+}
+
 /** The model of a picture that a call names: a DocumentError where it is none. */
 function modelPicture(
   document: Document,
@@ -519,6 +602,8 @@ export async function putModel(
   let name: string;
   // A picture of the drawing or of the chat, which becomes the model, and where it lay.
   let from: { id?: Id; src: string; name: string } | null = null;
+  // The models of the drawing that a solid joins, which it takes the place of.
+  let used: readonly Id[] = [];
   if (args.picture !== undefined) {
     const object = before.objects[
       objectRef(before, args.picture)
@@ -603,22 +688,36 @@ export async function putModel(
     };
     name = args.name ?? own.replace(/\.[^.]+$/, "");
   } else {
-    const problem = solidProblem(args.solid);
+    const joined = joinModels(before, args.solid as SolidNode);
+    const problem = solidProblem(joined.solid, joined.meshes.length);
     if (problem) {
       throw new DocumentError(`The solid is wrong: ${problem}.`);
     }
-    model = { solid: args.solid as SolidNode, ...(turn ? { turn } : {}) };
+    model = {
+      solid: joined.solid,
+      ...(joined.meshes.length > 0 ? { meshes: joined.meshes } : {}),
+      ...(turn ? { turn } : {}),
+    };
     made = await work.run("modelPicture", { model, longest: MODEL_PIXELS });
-    name = args.name ?? "Model";
+    used = joined.used;
+    name =
+      args.name ??
+      (used[0] === undefined
+        ? "Model"
+        : (before.objects[used[0]] as DrawObject).name);
   }
   const document = workspace.history.document;
   const plate = workspace.shownPlate?.() ?? 0;
   // A picture that went while its model was made leaves the model in the middle.
   const there =
     from?.id !== undefined && document.objects[from.id] !== undefined;
+  // Models that went while the solid was made leave it where the first still there lay.
+  const left = used.filter((each) => document.objects[each] !== undefined);
   const lay = there
     ? pictureLay(document, from?.id as Id, made, plate, args)
-    : {};
+    : left[0] !== undefined
+      ? joinedLay(document, left[0], model, made, plate, args)
+      : {};
   const { id, operations, size } = modelOperations(
     document,
     plate,
@@ -629,6 +728,10 @@ export async function putModel(
   const replaced = there && args.keep !== true;
   if (replaced) {
     operations.push({ type: "remove-object", id: from?.id as Id });
+  }
+  const removed = args.keep === true ? [] : left;
+  for (const each of removed) {
+    operations.push({ type: "remove-object", id: each });
   }
   commit(workspace, `Put ${name} into the crystal`, operations, author);
   return {
@@ -642,6 +745,12 @@ export async function putModel(
             ? { uploaded: "the picture went to fal.ai" }
             : {}),
           ...(replaced ? { replaced: from.id } : {}),
+        }
+      : {}),
+    ...(used.length > 0
+      ? {
+          joined: used.map((each) => (before.objects[each] as DrawObject).name),
+          ...(removed.length > 0 ? { removed } : {}),
         }
       : {}),
     ...(made.triangles !== undefined
@@ -1003,7 +1112,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
   {
     name: "add_3d_model",
     title: "Put a model of 3D into the crystal",
-    description: `Puts a real model of 3D into the crystal, closed on every side, so that its points show it from all sides: a file that the user sent with the chat, in any format that xTool Studio takes for a crystal (${MODEL_FORMATS.join(", ")}; a PLY without faces is a cloud of points, which comes as it is), or a solid that you build from the user's description, or a picture whose subject becomes a model closed on every side: one of the drawing (picture) or one that the user sent (file, a PNG, a JPEG or a WebP). ${SOLID_WORDS} For a subject that shapes can't build, such as an animal, a figure or a thing, make a picture of it whole, seen from a little above, on a clear background (generate_pictures), and make that picture a model; a depth map (make_depth_map) in the form solid suits a face or a relief seen from the front better. A picture becomes a model here on the computer by TripoSR with method local, the default: free and private, seconds on the graphics card, minutes on the processor, its 485 MB downloaded once; its subject has to be alone, on a clear background or one of one colour. Method online makes it by TRELLIS on fal.ai with the user's own key of fal.ai: better with photos and in detail, about 2 cents a model, which fal.ai bills to the user, and the picture is uploaded to fal.ai, so choose it only where the user asked for it or agreed. The model of a picture of the drawing takes its place and its size unless keep, and the picture goes; undo brings it back. The model shows its front, as turn or side give it; it is as large as width, height or depth says, keeping its proportions, else as large as ${Math.round(MODEL_SHARE * 100)} % of the room inside the margin allows; its middle at x, y and z in mm from the left, the top and the front of the block, else in the middle. On the canvas it is a picture of its front, which moves and scales as any other; place_in_crystal sets its depth, fill and density, turn_3d_model turns it. One step. Returns its id, its size in mm, how many triangles or points it has, and how a picture became the model.`,
+    description: `Puts a real model of 3D into the crystal, closed on every side, so that its points show it from all sides: a file that the user sent with the chat, in any format that xTool Studio takes for a crystal (${MODEL_FORMATS.join(", ")}; a PLY without faces is a cloud of points, which comes as it is), or a solid that you build from the user's description, or a picture whose subject becomes a model closed on every side: one of the drawing (picture) or one that the user sent (file, a PNG, a JPEG or a WebP). ${SOLID_WORDS} For a subject that shapes can't build, such as an animal, a figure or a thing, make a picture of it whole, seen from a little above, on a clear background (generate_pictures), and make that picture a model; a depth map (make_depth_map) in the form solid suits a face or a relief seen from the front better. A picture becomes a model here on the computer by TripoSR with method local, the default: free and private, seconds on the graphics card, minutes on the processor, its 485 MB downloaded once; its subject has to be alone, on a clear background or one of one colour. Method online makes it by TRELLIS on fal.ai with the user's own key of fal.ai: better with photos and in detail, about 2 cents a model, which fal.ai bills to the user, and the picture is uploaded to fal.ai, so choose it only where the user asked for it or agreed. The model of a picture of the drawing takes its place and its size unless keep, and the picture goes; undo brings it back. A solid that joins models with shape model, such as a figure that TripoSR made on a base, around a heart or with a name cut out of it, is one closed body, without the surfaces inside where its parts overlap, which two models side by side would show as points: it lies where the first model that it takes lay, as large as in the drawing unless width, height or depth say, and takes the models' place unless keep. To change one later, send the solid again with model naming the joined solid and mesh the number of the model in it. The model shows its front, as turn or side give it; it is as large as width, height or depth says, keeping its proportions, else as large as ${Math.round(MODEL_SHARE * 100)} % of the room inside the margin allows; its middle at x, y and z in mm from the left, the top and the front of the block, else in the middle. On the canvas it is a picture of its front, which moves and scales as any other; place_in_crystal sets its depth, fill and density, turn_3d_model turns it. One step. Returns its id, its size in mm, how many triangles or points it has, and how a picture became the model.`,
     input: {
       file: z
         .string()
@@ -1031,7 +1140,9 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       keep: z
         .boolean()
         .optional()
-        .describe("Whether a picture of the drawing stays beside its model"),
+        .describe(
+          "Whether a picture of the drawing stays beside its model, or the models that a solid joins beside it",
+        ),
       name: z.string().trim().min(1).max(120).optional(),
       side: z
         .enum(Object.keys(SIDES) as [Side, ...Side[]])

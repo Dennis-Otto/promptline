@@ -403,6 +403,8 @@ export interface Picture extends Common {
 export interface ModelOf {
   readonly src?: string;
   readonly solid?: SolidNode;
+  /** The meshes that the solid joins, by their number, each a GLB in a data URL. */
+  readonly meshes?: readonly string[];
   /** The name of the file that it came from. */
   readonly file?: string;
   /** How it is turned round its middle, in degrees round x, then y, then z. */

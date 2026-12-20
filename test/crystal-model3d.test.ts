@@ -233,6 +233,28 @@ describe("a model as it lies", () => {
     );
   });
 
+  it("gives a solid the fields of the meshes that it joins, each made once while among the last few", () => {
+    // Bars of 10 × 1 × 1 mm and a little longer each, so that each is a mesh of its own.
+    const bars = [0, 1, 2, 3, 4].map((more) =>
+      glbUrl(boxMesh([0, 0, 0], [10 + more, 1, 1])),
+    );
+    const joining = (mesh: number): Model3d =>
+      model3dOf({
+        solid: { shape: "model", size: [20, 2, 2], mesh },
+        meshes: bars,
+      });
+    const first = joining(0).field as NonNullable<Model3d["field"]>;
+    // Twice as large about its middle: 1 mm inside its long side, 0.2 beyond its end.
+    near(first(0, 0, 0), -1, 0.01);
+    near(first(10.2, 0, 0), 0.2, 0.01);
+    for (const mesh of [0, 1, 2, 3, 4, 0]) {
+      assert.ok(
+        (joining(mesh).field as NonNullable<Model3d["field"]>)(0, 0, 0) < 0,
+      );
+    }
+    assert.deepEqual(joining(0).box, { min: [-10, -1, -1], max: [10, 1, 1] });
+  });
+
   it("turns a solid as it says, so that its sides swap", () => {
     const model = model3dOf({
       solid: { shape: "box", size: [20, 10, 4] },
