@@ -2683,6 +2683,9 @@ async function steps(page, app) {
     return [area.x + px, area.y + py];
   };
   const [px, py] = await firstPoint();
+  const pointAt = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.firstPoint,
+  );
   await page.mouse.move(px, py);
   await page.mouse.down();
   // Far enough that snapping to the grid, at the zoom of any size of the window,
@@ -2691,6 +2694,13 @@ async function steps(page, app) {
   await page.mouse.up();
   const moved = await page.evaluate(() => window.app.undo());
   expect(moved === "Move a point", `The drag of a point made "${moved}".`);
+  // The point drawn back where it was before it is clicked: a slow page draws the
+  // undone step a little later.
+  await page.waitForFunction(
+    (at) => document.querySelector("#canvas").dataset.firstPoint === at,
+    pointAt,
+    { timeout: 5_000 },
+  );
   const [qx, qy] = await firstPoint();
   await page.mouse.dblclick(qx, qy);
   await page.waitForFunction(
