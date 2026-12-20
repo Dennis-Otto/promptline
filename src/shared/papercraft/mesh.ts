@@ -194,11 +194,15 @@ export function cleanMesh(mesh: Mesh, tolerance: number): Mesh {
   const seen = new Set<string>();
   const least = tolerance * tolerance;
   const triangles = mesh.triangles.flatMap((triangle) => {
-    const corners = triangle.corners.map((corner) => index[corner]) as [
-      number,
-      number,
-      number,
-    ];
+    const corners = triangle.corners.map((corner) => {
+      // A whole number of a point alone: a corner such as "__proto__" would read the
+      // prototype of the list as a point.
+      const at = Number.isInteger(corner) ? index[corner] : undefined;
+      if (at === undefined) {
+        throw new RangeError("A face of the model names a point it lacks.");
+      }
+      return at;
+    }) as [number, number, number];
     const key = [...corners].sort((a, b) => a - b).join(",");
     const [a, b, c] = corners.map((corner) => positions[corner] as Vec3) as [
       Vec3,
