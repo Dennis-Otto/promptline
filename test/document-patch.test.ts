@@ -428,8 +428,11 @@ describe("the layers of a patch", () => {
     // One taken away, and the layers moved.
     const removed = after(added, { type: "remove-object", id: "part-7" });
     assert.deepEqual(
-      (documentPatch(added, removed).layers?.[1] as { layer: Layer }).layer
-        .objects,
+      (
+        (documentPatch(added, removed).layers ?? [])[1] as {
+          layer: Layer;
+        }
+      ).layer.objects,
       [
         [0, 7],
         [8, 4993],
