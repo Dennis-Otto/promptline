@@ -279,6 +279,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a) => `Fugentest mit ${a} Schlitzen hinzufügen`,
   ],
   [/^Set the material (.+)$/, (a) => `Material ${a} setzen`],
+  [
+    /^Apply the kerf of (.+) mm to the design$/,
+    (a) => `Fuge von ${a} mm auf den Entwurf anwenden`,
+  ],
   [/^Make a series of (\d+)$/, (a) => `Serie von ${a} erstellen`],
   [/^Make a series of 1 name$/, () => "Serie mit 1 Namen erstellen"],
   [/^Make a series of (\d+) names$/, (a) => `Serie mit ${a} Namen erstellen`],
