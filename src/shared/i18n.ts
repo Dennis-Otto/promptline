@@ -223,6 +223,7 @@ const EN = {
   "region.empty": "Mark the spot that changes first.",
   "chat.tool.generate_pictures": "Make pictures with Codex",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
+  "chat.tool.wait_for_solidcraft": "Wait for SolidCraft",
   "chat.tool.cancel_pictures": "Cancel pictures",
   "chat.tool.set_style_reference": "Set the style of the project",
   "chat.tool.change_picture_region": "Change one spot of a picture",
@@ -327,6 +328,7 @@ const EN = {
   "chat.tool.build_in_solidcraft": "Build in SolidCraft",
   "chat.tool.set_joints": "Set the joints in 3D",
   "chat.tool.show_3d": "Show in 3D",
+  "chat.tool.render_3d": "Render 3D pictures",
   "chat.tool.offer_3d_view": "Offer the 3D model to turn",
   "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
@@ -447,6 +449,31 @@ const EN = {
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
+  // What a task of the chat cost, and what is left of the limits of the plan.
+  "usage.decimal": "{whole}.{tenth}",
+  "usage.seconds": "{s} s",
+  "usage.minutes": "{m} min {s} s",
+  "usage.hours": "{h} h {m} min",
+  "usage.thousand": "{n}k",
+  "usage.million": "{n}M",
+  "usage.tokens": "{n} tokens",
+  "usage.cached": "{tokens}, {share} from the cache",
+  "usage.percent": "{n} %",
+  "usage.underOne": "< 1 %",
+  "usage.fiveHours": "{share} of the 5-hour limit",
+  "usage.week": "{share} of the weekly limit",
+  "usage.usd": "≈ {whole}.{cents} USD",
+  "usage.costHint":
+    "What the task cost: how long it took, its tokens, and how much of the limits of your plan was used meanwhile, by your other chats with the agent too",
+  "usage.leftFiveHours": "5 h: {share} left",
+  "usage.leftWeek": "Week: {share} left",
+  "usage.until": "{left} until {time}",
+  "usage.time": "{hours}:{minutes}",
+  "usage.date": "{day}/{month}",
+  "usage.hintClaude":
+    "What is left of the limits of your Claude plan, as Claude Code told it at {time}",
+  "usage.hintCodex":
+    "What is left of the limits of your ChatGPT plan, as Codex wrote it at {time}",
   "chat.keep": "Keep",
   "chat.before": "Before",
   "chat.beforeHint": "Hold to see the drawing as it was before this answer",
@@ -463,6 +490,12 @@ const EN = {
   "chat.stallRetry": "Try again",
   "chat.stallStop": "Stop",
   "chat.pictureJob": "Pictures in the making: {count}",
+  "chat.solidcraft.build": "SolidCraft starts the build",
+  "chat.solidcraft.view": "SolidCraft takes the view",
+  "chat.solidcraft.parts": "SolidCraft builds: {done} of {total} parts",
+  "chat.solidcraft.check": "SolidCraft checks the model: {total} parts built",
+  "chat.solidcraft.joints": "SolidCraft moves the joints: {total} parts built",
+  "chat.solidcraft.picture": "SolidCraft takes the picture of the model",
   "chat.pictureJobFailed": "No pictures: {why}",
   "chat.pictureJobReady": "Pictures in the making: {ready} of {count} there",
   "chat.pictureJobCancel": "Cancel",
@@ -864,6 +897,18 @@ const EN = {
     "{count} hole(s) are smaller than the part through them, which reaches {size} mm into the material: it doesn't go in or splits the part.",
   "check.pin-loose":
     "{count} hole(s) are only {size} % filled by the part through them: it turns loose or doesn't grip.",
+  "check.mark-covered":
+    "{count} mark(s) are {size} % covered by another part once the piece is assembled: move the mark to a free place of its face, or the part.",
+  "check.mark-facing-in":
+    "{count} mark(s) lie on the side of their part that faces into the assembled piece, while its other side shows: turn the part over, or put the marks on its back.",
+  "check.mark-upside-down":
+    "{count} text(s) or picture(s) stand on their heads on a wall of the assembled piece: turn them half round.",
+  "check.mark-sideways":
+    "{count} text(s) or picture(s) lie on their sides on a wall of the assembled piece: turn them upright.",
+  "check.mark-unreadable":
+    "{count} text(s) or picture(s) on a lying face of the assembled piece read from a side where the parts round them hide them: turn them to read from where they show.",
+  "check.mark-across":
+    "{count} text(s) or picture(s) on a lying face of the assembled piece read across the others: turn them to read as those do.",
   "check.reserved":
     "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
   "check.overlap": "{count} part(s) lie on each other.",
@@ -3876,6 +3921,7 @@ const DE: Record<MessageKey, string> = {
   "region.empty": "Markiere zuerst die Stelle, die sich ändert.",
   "chat.tool.generate_pictures": "Bilder mit Codex erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
+  "chat.tool.wait_for_solidcraft": "Auf SolidCraft warten",
   "chat.tool.cancel_pictures": "Bilder abbrechen",
   "chat.tool.set_style_reference": "Stil des Projekts festlegen",
   "chat.tool.change_picture_region": "Eine Stelle im Bild ändern",
@@ -3980,6 +4026,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.build_in_solidcraft": "In SolidCraft bauen",
   "chat.tool.set_joints": "Gelenke in 3D festlegen",
   "chat.tool.show_3d": "In 3D zeigen",
+  "chat.tool.render_3d": "3D-Bilder rendern",
   "chat.tool.offer_3d_view": "3D-Modell zum Drehen anbieten",
   "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
@@ -4103,6 +4150,31 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
+  // Was eine Aufgabe des Chats gekostet hat, und was von den Limits des Plans übrig ist.
+  "usage.decimal": "{whole},{tenth}",
+  "usage.seconds": "{s} s",
+  "usage.minutes": "{m} Min. {s} s",
+  "usage.hours": "{h} Std. {m} Min.",
+  "usage.thousand": "{n} Tsd.",
+  "usage.million": "{n} Mio.",
+  "usage.tokens": "{n} Tokens",
+  "usage.cached": "{tokens}, {share} aus dem Cache",
+  "usage.percent": "{n} %",
+  "usage.underOne": "< 1 %",
+  "usage.fiveHours": "{share} des 5-Stunden-Limits",
+  "usage.week": "{share} des Wochenlimits",
+  "usage.usd": "≈ {whole},{cents} USD",
+  "usage.costHint":
+    "Was die Aufgabe gekostet hat: wie lange sie gedauert hat, ihre Tokens und wie viel der Limits deines Plans in der Zeit verbraucht wurde, auch durch deine anderen Chats mit dem Agenten",
+  "usage.leftFiveHours": "5 Std.: {share} übrig",
+  "usage.leftWeek": "Woche: {share} übrig",
+  "usage.until": "{left} bis {time}",
+  "usage.time": "{hours}:{minutes}",
+  "usage.date": "{day}.{month}.",
+  "usage.hintClaude":
+    "Was von den Limits deines Claude-Plans übrig ist, wie Claude Code es um {time} gesagt hat",
+  "usage.hintCodex":
+    "Was von den Limits deines ChatGPT-Plans übrig ist, wie Codex es um {time} geschrieben hat",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
   "chat.beforeHint":
@@ -4120,6 +4192,13 @@ const DE: Record<MessageKey, string> = {
   "chat.stallRetry": "Erneut versuchen",
   "chat.stallStop": "Abbrechen",
   "chat.pictureJob": "Bilder in Arbeit: {count}",
+  "chat.solidcraft.build": "SolidCraft beginnt den Bau",
+  "chat.solidcraft.view": "SolidCraft nimmt die Ansicht auf",
+  "chat.solidcraft.parts": "SolidCraft baut: {done} von {total} Teilen",
+  "chat.solidcraft.check": "SolidCraft prüft das Modell: {total} Teile gebaut",
+  "chat.solidcraft.joints":
+    "SolidCraft bewegt die Gelenke: {total} Teile gebaut",
+  "chat.solidcraft.picture": "SolidCraft macht das Bild des Modells",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
   "chat.pictureJobReady": "Bilder in Arbeit: {ready} von {count} da",
   "chat.pictureJobCancel": "Abbrechen",
@@ -4518,6 +4597,18 @@ const DE: Record<MessageKey, string> = {
     "{count} Bohrung(en) sind kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
   "check.pin-loose":
     "{count} Bohrung(en) füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+  "check.mark-covered":
+    "{count} Markierung(en) sind im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
+  "check.mark-facing-in":
+    "{count} Markierung(en) liegen auf der Seite ihres Teils, die ins zusammengebaute Stück zeigt, während man seine andere Seite sieht: Dreh das Teil um oder setz die Markierungen auf seine Rückseite.",
+  "check.mark-upside-down":
+    "{count} Text(e) oder Bild(er) stehen an einer Wand des zusammengebauten Stücks auf dem Kopf: Dreh sie um 180°.",
+  "check.mark-sideways":
+    "{count} Text(e) oder Bild(er) liegen an einer Wand des zusammengebauten Stücks auf der Seite: Richte sie auf.",
+  "check.mark-unreadable":
+    "{count} Text(e) oder Bild(er) auf einer liegenden Fläche des zusammengebauten Stücks liest man von einer Seite, die die Teile ringsum verdecken: Dreh sie so, dass man sie von dort liest, wo man sie sieht.",
+  "check.mark-across":
+    "{count} Text(e) oder Bild(er) auf einer liegenden Fläche des zusammengebauten Stücks liest man quer zu den übrigen: Dreh sie so, dass man sie wie die anderen liest.",
   "check.reserved":
     "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
   "check.overlap": "{count} Teil(e) liegen übereinander.",

@@ -11,13 +11,7 @@ import { bytesBase64 } from "../base64.ts";
 import type { Pixels } from "../png.ts";
 import type { Document, DrawObject, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";
-import {
-  MODEL_SCALE,
-  placeTile,
-  type RunTile,
-  tilesOf,
-  tileTensor,
-} from "./sharp-upscale.ts";
+import { MODEL_SCALE, placeModelTiles, type RunTile } from "./sharp-upscale.ts";
 
 /** The pixels per inch of a picture that keeps them, at the size that it lies at. */
 export const PICTURE_PPI = 500;
@@ -206,14 +200,15 @@ export type Resize = (
 ) => Promise<Pixels>;
 
 /**
- * Pixels made four times larger by the model, tile by tile, as `progress` hears how
- * many of how many are done: their red, green and blue, opaque; null where the model
- * failed on a tile.
+ * Pixels made four times larger by the model, tile by tile, up to `lanes` tiles at
+ * once, as `progress` hears how many of how many are done: their red, green and blue,
+ * opaque; null where the model failed on a tile.
  */
 export async function modelTiles(
   pixels: Pixels,
   run: RunTile,
   progress: (done: number, total: number) => void = () => {},
+  lanes = 1,
 ): Promise<Pixels | null> {
   const scale = MODEL_SCALE;
   const out: Pixels = {
@@ -223,17 +218,9 @@ export async function modelTiles(
       255,
     ),
   };
-  const tiles = tilesOf(pixels.width, pixels.height);
-  progress(0, tiles.length);
-  for (const [at, tile] of tiles.entries()) {
-    const values = await run(tileTensor(pixels, tile), tile.width, tile.height);
-    if (!values) {
-      return null;
-    }
-    placeTile(out, values, tile, scale);
-    progress(at + 1, tiles.length);
-  }
-  return out;
+  return (await placeModelTiles(out, pixels, run, progress, lanes))
+    ? out
+    : null;
 }
 
 /** What the window needs to bring a picture to 500 pixels per inch. */
@@ -241,6 +228,8 @@ export interface PpiTools {
   readonly resize: Resize;
   /** The model, tile by tile; none where it can't come, as offline. */
   readonly run?: RunTile | undefined;
+  /** How many tiles the model takes at once. */
+  readonly lanes?: number | undefined;
   /** The picture made four times larger by the model before, which a new size takes again. */
   readonly larger?: Pixels | undefined;
   readonly progress?: ((done: number, total: number) => void) | undefined;
@@ -272,7 +261,12 @@ export async function ppiPixels(
   if (way === "model" && (tools.larger || tools.run)) {
     const larger =
       tools.larger ??
-      (await modelTiles(pixels, tools.run as RunTile, tools.progress));
+      (await modelTiles(
+        pixels,
+        tools.run as RunTile,
+        tools.progress,
+        tools.lanes,
+      ));
     if (larger) {
       // A copy, as the worker takes the pixels that it gets: those of the model stay.
       const made = await tools.resize(

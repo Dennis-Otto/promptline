@@ -8,7 +8,11 @@ import {
   type Workspace,
 } from "../src/main/mcp/tools.ts";
 import type { ReadBack } from "../src/main/solidcraft/back.ts";
-import type { BuildResult, ViewAsk } from "../src/main/solidcraft/build.ts";
+import type {
+  BuildResult,
+  SolidcraftWork,
+  ViewAsk,
+} from "../src/main/solidcraft/build.ts";
 import type { CapturedView } from "../src/main/solidcraft/views.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -373,6 +377,41 @@ describe("the parts to build in 3D, from the chat", () => {
       min: [0, 0, 46],
       max: [100, 60, 46],
     });
+  });
+
+  it("says which marks the assembled piece covers, as place_parts and the 3D view answer", async () => {
+    const offered: string[] = [];
+    const { call } = workspace(boxDocument(), null, {
+      offerModel: (title) => offered.push(title),
+    });
+    const placed = await call("place_parts", {
+      parts: [
+        { id: "bottom", at: [0, 60, 3], facing: "up" },
+        { id: "front", at: [0, 0, 43], facing: "front" },
+        // The lid stands just in front of the front, over its marks.
+        { id: "lid", at: [0, -5, 43], facing: "front" },
+      ],
+    });
+    const covered = (mark: string) =>
+      `${mark} on Front (front) is 100 % covered by Lid (lid) once the piece is assembled: move the mark to a free place of its face, or move that part`;
+    const marks = [
+      covered("Mark (mark)"),
+      covered("photo (photo)"),
+      covered("snap (snap)"),
+      covered("odd (odd)"),
+    ];
+    assert.deepEqual(placed.marks, marks);
+    const view = await call("offer_3d_view", { title: "Box" });
+    assert.deepEqual(view.marks, marks);
+    // On top of the box, the lid covers none of them.
+    const closed = await call("place_parts", {
+      parts: [{ id: "lid", at: [0, 60, 46], facing: "up" }],
+    });
+    assert.equal(closed.marks, undefined);
+    assert.equal(
+      (await call("offer_3d_view", { title: "Box" })).marks,
+      undefined,
+    );
   });
 
   it("places parts, one step each, turned over where another plate holds their back", async () => {
@@ -1410,5 +1449,124 @@ describe("the changes read back from SolidCraft, from the chat", () => {
       kept: [],
     });
     assert.equal(space.history.steps.length, 0);
+  });
+});
+
+describe("SolidCraft's work, from the chat, within the time that the agent waits", () => {
+  /** A promise that ends when the test says. */
+  function later<T>() {
+    let resolve: (value: T) => void = () => {};
+    const promise = new Promise<T>((yes) => {
+      resolve = yes;
+    });
+    return { promise, resolve };
+  }
+
+  /** A workspace whose SolidCraft builds, views and reads back as the test lets it, its budget a few ms. */
+  function slow(document: Document = boxDocument()) {
+    const building = later<BuildResult>();
+    const reading = later<ReadBack>();
+    let work: SolidcraftWork | null = null;
+    let builds = 0;
+    const space: Workspace = {
+      history: new History(document),
+      client: "Test agent",
+      changed: () => {},
+      solidcraft: {
+        budget: 20,
+        busy: () => work,
+        idle: async () => {},
+        build: async () => {
+          builds += 1;
+          work = {
+            kind: "build",
+            started: Date.now(),
+            done: 87,
+            total: 156,
+            part: "Rad 3",
+            stage: null,
+          };
+          const built = await building.promise;
+          work = null;
+          return built;
+        },
+        view: async () => {
+          throw new Error("no view");
+        },
+        readBack: () => reading.promise,
+      },
+    };
+    const call = (name: string, args: Record<string, unknown> = {}) => {
+      const tool = TOOLS.find((each) => each.name === name);
+      assert.ok(tool, name);
+      return tool.run(space, args as never) as Promise<Record<string, unknown>>;
+    };
+    return { space, call, building, reading, builds: () => builds };
+  }
+
+  it("answers a build that takes longer with how far it came, and its answer once it is done", async () => {
+    const { call, building, builds } = slow();
+    const first = await call("build_in_solidcraft");
+    assert.equal(first.running, true);
+    assert.equal(first.tool, "build_in_solidcraft");
+    assert.equal(
+      first.progress,
+      "the build built 87 of 156 parts, the last Rad 3",
+    );
+    // Any other call of SolidCraft answers at once that it is busy.
+    await assert.rejects(
+      call("show_3d", { title: "Assembled" }),
+      /SolidCraft is still busy with an earlier build_in_solidcraft \(for \d+ s: the build built 87 of 156 parts, the last Rad 3\)/,
+    );
+    await assert.rejects(call("read_from_solidcraft"), /still busy/);
+    // Waiting for it takes the answer that the build gives, once.
+    const waiting = call("wait_for_solidcraft");
+    building.resolve(built(null, []));
+    const answer = await waiting;
+    assert.equal(answer.parts, 2);
+    assert.deepEqual(answer.problems, []);
+    assert.equal(builds(), 1);
+    assert.deepEqual(await call("wait_for_solidcraft"), {
+      running: false,
+      note: "SolidCraft does nothing for the chat.",
+    });
+  });
+
+  it("gives assemble_parts its build as running, which wait_for_solidcraft waits for", async () => {
+    const { call, building } = slow({
+      ...assembledBox(),
+      assembly: { parts: {} },
+    });
+    const assembled = (await call("assemble_parts", {
+      solidcraft: true,
+    })) as { solidcraft: { running?: boolean } };
+    assert.equal(assembled.solidcraft.running, true);
+    building.resolve(built(null, []));
+    const answer = (await call("wait_for_solidcraft")) as { parts: number };
+    assert.equal(answer.parts, 2);
+  });
+
+  it("takes no changes from SolidCraft into a design that changed while it read them", async () => {
+    const { space, call, reading } = slow();
+    const first = await call("read_from_solidcraft", { apply: true });
+    assert.equal(first.running, true);
+    // The user moves something meanwhile.
+    space.history.commit({
+      label: "Rename",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-object", id: "lid", patch: { name: "Top" } },
+      ],
+    });
+    reading.resolve({ parts: [], added: [], thickness: 3 });
+    await assert.rejects(
+      call("wait_for_solidcraft"),
+      /The design changed while SolidCraft read it back: call read_from_solidcraft again\./,
+    );
+  });
+
+  it("waits for nothing without SolidCraft", async () => {
+    const { call } = workspace(boxDocument(), null);
+    await assert.rejects(call("wait_for_solidcraft"), /starts SolidCraft/);
   });
 });

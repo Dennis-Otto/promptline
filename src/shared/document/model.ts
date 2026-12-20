@@ -1802,8 +1802,10 @@ export function checkLayer(layer: Layer): void {
 
 /** The selected objects from the bottom up, as the canvas stacks them. */
 export function stacked(document: Document, ids: readonly Id[]): Id[] {
+  // A set, as a selection of thousands of objects is asked for each object.
+  const wanted = new Set(ids);
   return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => ids.includes(id)),
+    layer.objects.filter((id) => wanted.has(id)),
   );
 }
 
@@ -1813,6 +1815,17 @@ export function stacked(document: Document, ids: readonly Id[]): Id[] {
  * format, the lengths of the cuts and the check of the fabrication take it.
  */
 export function withoutHelpers(document: Document): Document {
+  // Kept for each document: the inspector asks for the lengths after every step.
+  const kept = unhelped.get(document);
+  if (kept) {
+    return kept;
+  }
+  const unhelpedNow = helpersGone(document);
+  unhelped.set(document, unhelpedNow);
+  return unhelpedNow;
+}
+const unhelped = new WeakMap<Document, Document>();
+function helpersGone(document: Document): Document {
   const helpers = Object.values(document.objects).filter(
     (object) =>
       object.helper === true ||
