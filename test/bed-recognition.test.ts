@@ -5,6 +5,8 @@ import {
   edgeDistance,
   gapsOf,
   grownFrom,
+  inBox,
+  inHull,
   isFrame,
   MATERIAL_SCALE,
   materialOf,
@@ -12,6 +14,7 @@ import {
   zoneOf,
 } from "../src/shared/camera/material.ts";
 import { inZone } from "../src/shared/document/bed.ts";
+import { hullOf } from "../src/shared/document/region.ts";
 import {
   bedPhoto,
   CLAMP,
@@ -298,11 +301,12 @@ describe("print at the edge of the material", () => {
   });
 
   it("is print where told that a lighter patch is, on the material and at its edge", () => {
-    // White print on the board and over its top edge; told, they are the board's.
+    // White print on the board and at its top edge, each the shape of a
+    // magnet; told, they are the board's.
     const photo = bedPhoto(300, 220, [
       { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
       { shape: rectangle(70, 60, 20, 20), colour: [246, 246, 243] },
-      { shape: rectangle(150, 30, 30, 12), colour: [246, 246, 243] },
+      { shape: rectangle(150, 30, 14, 12), colour: [246, 246, 243] },
     ]);
     assert.equal(materialOf(photo, PHOTO_SCALE).holders.length, 2);
     const told = materialOf(photo, PHOTO_SCALE, undefined, { light: true });
@@ -354,6 +358,75 @@ describe("what holds the material down", () => {
     const board = found.pieces[0] as Piece;
     assert.equal(board.loops.length, 2);
     assert.ok(board.area < 200 * 120 - 900 - 400, `${board.area}`);
+  });
+
+  it("tells them from the print of a board printed all over, such as the parts of a model plane", () => {
+    // A board of poplar that the O1 printed: a blue part over its top left corner, a
+    // lighter blue bit at its left edge beside it, a light grey stripe on it and a
+    // light grey angle in its bottom right corner. White clamps over its top and its
+    // right edge, a dark clamp over its left edge, a dark weight over its bottom edge,
+    // and a white magnet on it.
+    const either =
+      (...shapes: ((x: number, y: number) => boolean)[]) =>
+      (x: number, y: number) =>
+        shapes.some((shape) => shape(x, y));
+    const found = materialOf(
+      bedPhoto(360, 240, [
+        { shape: rectangle(40, 30, 260, 170), colour: POPLAR },
+        { shape: rectangle(40, 30, 60, 80), colour: [40, 60, 140] },
+        { shape: rectangle(40, 114, 16, 16), colour: [70, 100, 170] },
+        { shape: rectangle(150, 60, 6, 100), colour: [226, 226, 230] },
+        {
+          shape: either(rectangle(250, 192, 50, 8), rectangle(292, 150, 8, 50)),
+          colour: [226, 226, 230],
+        },
+        { shape: rectangle(180, 20, 20, 25), colour: CLAMP },
+        { shape: rectangle(290, 90, 25, 20), colour: CLAMP },
+        { shape: disc(220, 140, 8), colour: CLAMP },
+        { shape: rectangle(120, 190, 30, 25), colour: [70, 70, 72] },
+        { shape: rectangle(30, 150, 20, 15), colour: [60, 62, 66] },
+      ]),
+      PHOTO_SCALE,
+    );
+    const holders = byLeft(found.holders);
+    assert.equal(holders.length, 5, JSON.stringify(holders));
+    for (const [at, expected] of [
+      [30, 150, 20, 15],
+      [120, 190, 30, 25],
+      [180, 20, 20, 25],
+      [212, 132, 16, 16],
+      [290, 90, 25, 20],
+    ].entries()) {
+      assert.ok(near(holders[at] as number[], expected), `${holders[at]}`);
+    }
+    // The print is the board's: parts go on it.
+    const zone = zoneOf(found.mask);
+    for (const point of [
+      [153, 110],
+      [50, 122],
+      [270, 196],
+    ] as const) {
+      assert.ok(inZone(zone, point), `${point}`);
+    }
+  });
+
+  it("finds the clamp and the magnet on black acrylic, as dark as the honeycomb in shade", () => {
+    const found = materialOf(
+      bedPhoto(300, 220, [
+        { shape: rectangle(40, 50, 200, 150), colour: [22, 22, 24] },
+        { shape: rectangle(120, 40, 20, 30), colour: CLAMP },
+        { shape: rectangle(180, 100, 14, 14), colour: CLAMP },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.deepEqual(byLeft(found.pieces), [[40, 50, 200, 150]]);
+    const holders = byLeft(found.holders);
+    assert.equal(holders.length, 2, JSON.stringify(holders));
+    assert.ok(near(holders[0] as number[], [120, 40, 20, 30]), `${holders[0]}`);
+    assert.ok(
+      near(holders[1] as number[], [180, 100, 14, 14]),
+      `${holders[1]}`,
+    );
   });
 
   it("lets a piece of other colour be, that is too large to hold one, or lies far off", () => {
@@ -450,6 +523,27 @@ describe("the measures of the recognition", () => {
     assert.equal(isFrame(block(60, 60, 40, 40), width, border), false);
     // A large square along the border is material.
     assert.equal(isFrame(block(0, 0, 120, 120), width, border), false);
+  });
+
+  it("tells what lies within a hull or a turned box, as far out as a slack", () => {
+    const hull = hullOf([
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+      [5, 5],
+    ]);
+    assert.ok(inHull(hull, [5, 5]));
+    assert.ok(inHull(hull, [10, 10]));
+    assert.ok(!inHull(hull, [11, 5]));
+    assert.ok(inHull(hull, [11, 5], 1));
+    assert.ok(!inHull(hull, [-2.5, 5], 2));
+    // A box turned by 45°, its sides 10 mm long.
+    const box = { centre: [0, 0] as const, width: 10, height: 10, angle: 45 };
+    assert.ok(inBox(box, [6.5, 0]));
+    assert.ok(!inBox(box, [7.5, 0]));
+    assert.ok(inBox(box, [7.5, 0], 1));
+    assert.ok(!inBox(box, [5, 5]));
   });
 
   it("measures the gaps between patches up to a reach", () => {

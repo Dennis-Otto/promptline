@@ -204,6 +204,31 @@ export async function freeForScan(link: ScanLink): Promise<void> {
   }
 }
 
+/** What the O1 said, with the code that it answered, for an error. */
+type Refusal = (code: number, said: string) => LaserError;
+
+/** A request that the O1 didn't finish, by its path. */
+const refusedAt =
+  (url: string): Refusal =>
+  (code, said) =>
+    new LaserError(
+      "refused",
+      `The O1 couldn't finish ${url}: ${code} ${said}`.trim(),
+      code,
+    );
+
+/**
+ * The O1 not going home, the first move of a scan, in words for the agent and the user:
+ * what it answered, that nothing was scanned, what to check before starting the scan
+ * once more, and how to take a scan of xTool Studio instead.
+ */
+const homeRefused: Refusal = (code, said) =>
+  new LaserError(
+    "home-failed",
+    `The O1 couldn't go home, the first move of its scan: it answered ${`${code} ${said}`.trim()}. Nothing was scanned. Ask the user to check that its lid and doors are closed, that the board lies flat in its place, that nothing is in the way of its head and that the O1 shows no error, then start the scan once more. Or the user scans the board in xTool Studio, and fetch_o1_scan without start, or Fetch last scan in the window, takes that scan.`,
+    code,
+  );
+
 /** Sends a request and waits for the event that answers it, which must say no error. */
 async function answered(
   link: ScanLink,
@@ -211,6 +236,7 @@ async function answered(
   event: string,
   time: number,
   options: { readonly data?: Json; readonly params?: Json },
+  refused: Refusal = refusedAt(url),
 ): Promise<Json> {
   const result = link.nextEvent(event, time);
   // Where the request fails first, its error counts, and the wait's goes quiet.
@@ -219,11 +245,7 @@ async function answered(
   const info = await result;
   const code = Number(info.code ?? 0);
   if (code !== 0) {
-    throw new LaserError(
-      "refused",
-      `The O1 couldn't finish ${url}: ${code} ${String(info.msg ?? info.message ?? "")}`.trim(),
-      code,
-    );
+    throw refused(code, String(info.msg ?? info.message ?? ""));
   }
   return info;
 }
@@ -339,9 +361,14 @@ export async function scanStrips(
   });
   try {
     say("home");
-    await answered(link, SCAN_PATHS.home, SCAN_PATHS.homed, HOME_TIME, {
-      params: { axis: "ALL" },
-    });
+    await answered(
+      link,
+      SCAN_PATHS.home,
+      SCAN_PATHS.homed,
+      HOME_TIME,
+      { params: { axis: "ALL" } },
+      homeRefused,
+    );
     // Several places: each measured first, the scanner raised between them, and the
     // height where the board stands highest counts, as Studio takes it.
     const several = positions.length > 1;

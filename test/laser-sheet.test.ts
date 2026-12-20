@@ -1404,6 +1404,21 @@ describe("the sheet of the C1", () => {
       laserProblemText({ ok: false, problem: "no-scan", message: "" }, "en"),
       /The C1 has no scan yet/,
     );
+    // The O1 that didn't go home says what to check, and the way through xTool Studio.
+    const home = {
+      ok: false as const,
+      problem: "home-failed" as const,
+      message:
+        "The O1 couldn't go home, the first move of its scan: it answered 1.",
+    };
+    assert.match(
+      laserProblemText(home, "en", "o1"),
+      /^The O1 couldn't go home.*lid and doors.*start the scan again.*xTool Studio.*Fetch last scan\.$/,
+    );
+    assert.match(
+      laserProblemText(home, "de", "o1"),
+      /^Der O1 konnte nicht in seine Ausgangsposition fahren.*„Letzten Scan holen“\.$/,
+    );
     assert.equal(
       scannedText({ width: 304.8, height: 609.6, pieces: [], area: 0 }),
       "The scan of the mat lies under the drawing, 304.8 × 609.6 mm. No material found: tell the chat where it lies.",
