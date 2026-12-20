@@ -250,7 +250,8 @@ export async function image3dSteps(
       both.objects?.some((each) => each.id === joined.id && each.points > 0),
       `render_crystal of the joined model answered ${JSON.stringify(both).slice(0, 300)}.`,
     );
-    // A photo on a busy background loses it to ISNet here, as the bar shows, and
+    // A photo loses its background to ISNet here with method subject, as the bar
+    // shows (method auto would clear its light noise by its colour already), and
     // another becomes the silhouette that vectorize_picture traces, without the
     // picture model.
     expect(
@@ -261,11 +262,28 @@ export async function image3dSteps(
       !(await photo("fox-photo", "Fox", 45, true)),
       "The photo was refused.",
     );
+    // The page shows ISNet at work in its bar itself, so the titles of the bar are
+    // read as they change.
     await page.evaluate(() => {
-      globalThis.image3dLooks = [];
+      globalThis.cutTitles = [];
+      globalThis.cutWatch = new MutationObserver(() => {
+        const title =
+          document.querySelector("#depth-look .title")?.textContent ?? "";
+        if (title !== globalThis.cutTitles.at(-1)) {
+          globalThis.cutTitles.push(title);
+        }
+      });
+      globalThis.cutWatch.observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
     });
     const cutting = Date.now();
-    const cleared = await call("remove_background", { id: "Dog" });
+    const cleared = await call("remove_background", {
+      id: "Dog",
+      method: "subject",
+    });
     const byCut = Date.now() - cutting;
     /** The alpha of a picture of the drawing in its corner and its middle. */
     const alphaOf = (id) =>
@@ -286,16 +304,20 @@ export async function image3dSteps(
         };
       }, id);
     const dog = await alphaOf("dog-photo");
-    const cutLooks = await page.evaluate(() =>
-      globalThis.image3dLooks.map((look) => look.kind),
-    );
+    const cutTitles = await page.evaluate(() => {
+      globalThis.cutWatch.disconnect();
+      return globalThis.cutTitles;
+    });
+    const DONE = ["Subject cut out by ISNet", "Motiv von ISNet freigestellt"];
     expect(
       cleared.id === "dog-photo" &&
         dog.corner[3] < 20 &&
         dog.middle[3] > 200 &&
-        cutLooks.includes("cutout") &&
-        cutLooks.at(-1) === "cutout-done",
-      `remove_background answered ${JSON.stringify(cleared)}, the photo ${JSON.stringify(dog)}, the bar ${cutLooks.join(", ")}.`,
+        cutTitles.some(
+          (title) => /ISNet/.test(title) && !DONE.includes(title),
+        ) &&
+        DONE.includes(cutTitles.at(-1)),
+      `remove_background answered ${JSON.stringify(cleared)}, the photo ${JSON.stringify(dog)}, the bar ${cutTitles.join(" | ")}.`,
     );
     const traced = await call("vectorize_picture", {
       id: "Fox",
