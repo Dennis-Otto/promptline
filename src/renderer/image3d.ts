@@ -1,13 +1,17 @@
 /**
  * Models of 3D of pictures here on the computer, which the main process asks the
- * window for: the page starts a worker of its own (image3d/index.ts), which asks first
- * whether the picture shows its subject alone, so that nothing downloads for a photo;
- * then the main process gets TripoSR's files, the first time from huggingface.co, and
- * the worker runs it, on the GPU where it can; its mesh comes back as a GLB. The side
- * of the worker is here too, as plain functions, so that the tests run both without
- * a worker and without the model.
+ * window for: the page starts a worker of its own (image3d/index.ts), which tells first
+ * whether the background of the picture is clear, of one colour or neither, as in a
+ * photo. Where it isn't clear, the main process gets ISNet, the first time from
+ * github.com, which cuts the subject out; then TripoSR's files, the first time from
+ * huggingface.co, and the worker runs both, on the GPU where it can; the mesh comes
+ * back as a GLB. The side of the worker is here too, as plain functions, so that the
+ * tests run both without a worker and without the models.
  */
+import { cutOut, cutoutInput } from "../shared/crystal/cutout.ts";
 import {
+  type Background,
+  backgroundOf,
   type FieldSteps,
   type Image3dStage,
   pictureMesh,
@@ -24,13 +28,17 @@ export interface Image3dFiles {
   readonly decoder: string;
 }
 
-/** What the page sends its worker: whether a picture shows a subject alone, or its model with the files of TripoSR. */
+/**
+ * What the page sends its worker: what the background of a picture is, or its model
+ * with the files of TripoSR, and the file of ISNet where the subject is to be cut out.
+ */
 export type Image3dMessage =
   | { readonly type: "check"; readonly src: string }
   | {
       readonly type: "run";
       readonly src: string;
       readonly files: Image3dFiles;
+      readonly cutter: string | null;
     };
 
 /** How far the worker has come, and whether on the GPU. */
@@ -38,7 +46,7 @@ export type Image3dProgress = Image3dStage & { readonly gpu: boolean };
 
 /** What the worker answers. */
 export type Image3dReply =
-  | { readonly type: "checked"; readonly subject: boolean }
+  | { readonly type: "checked"; readonly background: Background }
   | ({ readonly type: "stage" } & Image3dProgress)
   | {
       readonly type: "done";
@@ -47,9 +55,17 @@ export type Image3dReply =
     }
   | { readonly type: "failed"; readonly why: string };
 
-/** Why a picture makes no model here: TripoSR can't tell its subject from what is round it. */
+/** Why a picture makes no model here: TripoSR can't tell its subject from what is round it, and ISNet isn't there to cut it out. */
 export const NO_SUBJECT =
-  "the picture doesn't show its subject alone: its background is neither clear nor of one colour, as in a photo. Make the picture with a clear background, remove a plain one with remove_background, or make the model with method online, whose service cuts the subject out itself";
+  "the picture doesn't show its subject alone: its background is neither clear nor of one colour, as in a photo, and ISNet, which cuts a subject out, didn't come. Make the picture with a clear background, or make the model with method online, whose service cuts the subject out itself";
+
+/** What precedes why ISNet didn't come, for a photo that needs it. */
+export const NEEDS_CUTTING =
+  "the picture doesn't show its subject alone, as in a photo, so its subject is cut out first";
+
+/** Why a photo makes no model: ISNet found nothing in it. */
+export const NOTHING_CUT =
+  "ISNet found no subject in the photo to cut out: give it a picture of one object, whole, that stands out from what is round it, or one with a clear background";
 
 /** Why a model came out empty. */
 export const NOTHING_SEEN =
@@ -61,18 +77,26 @@ export interface RunningTriposr extends Triposr {
   release(): Promise<void>;
 }
 
-/** What the worker needs of its scope: the pixels of a picture, and TripoSR from its files. */
+/** ISNet as the worker runs it: the shares of the subject in its square, on the GPU or not, and how its session ends. */
+export interface RunningCutter {
+  readonly gpu: boolean;
+  cut(input: Float32Array): Promise<Float32Array>;
+  release(): Promise<void>;
+}
+
+/** What the worker needs of its scope: the pixels of a picture, ISNet from its file, and TripoSR from its files. */
 export interface Image3dWorker {
   readonly pixels: (src: string) => Promise<Pixels>;
+  readonly cutter: (file: string) => Promise<RunningCutter>;
   readonly triposr: (files: Image3dFiles) => Promise<RunningTriposr>;
   /** The grids of the field: TripoSR's own, unless a test makes them smaller. */
   readonly steps?: FieldSteps;
 }
 
 /**
- * The worker's answer to a message: whether the picture shows a subject alone, or its
- * model, with each stage as it comes; why not where it fails. The mesh moves to the
- * page, not copied.
+ * The worker's answer to a message: what the background of the picture is, or its
+ * model, its subject cut out first where a file of ISNet came, with each stage as it
+ * comes; why not where it fails. The mesh moves to the page, not copied.
  */
 export async function answerImage3d(
   message: Image3dMessage,
@@ -80,14 +104,30 @@ export async function answerImage3d(
   post: (reply: Image3dReply, transfer?: ArrayBuffer[]) => void,
 ): Promise<void> {
   try {
-    const subject = subjectOf(await worker.pixels(message.src));
+    const pixels = await worker.pixels(message.src);
     if (message.type === "check") {
-      post({ type: "checked", subject: subject !== null });
+      post({ type: "checked", background: backgroundOf(pixels) });
       return;
     }
-    if (!subject) {
-      post({ type: "failed", why: NO_SUBJECT });
-      return;
+    let subject: Pixels | null;
+    if (message.cutter) {
+      const cutter = await worker.cutter(message.cutter);
+      try {
+        post({ type: "stage", stage: "cutting", gpu: cutter.gpu });
+        subject = cutOut(pixels, await cutter.cut(cutoutInput(pixels)));
+      } finally {
+        await cutter.release();
+      }
+      if (!subject) {
+        post({ type: "failed", why: NOTHING_CUT });
+        return;
+      }
+    } else {
+      subject = subjectOf(pixels);
+      if (!subject) {
+        post({ type: "failed", why: NO_SUBJECT });
+        return;
+      }
     }
     // Its weights go into the GPU or the WebAssembly first, which takes a moment.
     post({ type: "stage", stage: "loading", gpu: false });
@@ -142,6 +182,22 @@ export function image3dFilesOf(
   };
 }
 
+/** The file of ISNet as the main process sent it, or why it didn't come. */
+export function cutterFileOf(
+  sent: unknown,
+): { readonly model: string } | { readonly why: string } {
+  const files = (sent ?? {}) as Record<string, unknown>;
+  if (typeof files.model === "string") {
+    return { model: files.model };
+  }
+  return {
+    why:
+      typeof files.why === "string"
+        ? files.why
+        : "the main process gave no file of ISNet",
+  };
+}
+
 /** The worker as the page holds it. */
 export interface WorkerLike {
   postMessage(message: Image3dMessage): void;
@@ -151,9 +207,13 @@ export interface WorkerLike {
   terminate(): void;
 }
 
-/** What the page needs for a model: its worker, TripoSR's files from the main process, and where the stages go. */
+/** What the page needs for a model: its worker, the files of ISNet and TripoSR from the main process, and where the stages go. */
 export interface Image3dPage {
   readonly worker: () => WorkerLike;
+  /** The file of ISNet, downloaded once by the main process; why not where it doesn't come. */
+  readonly cutter: () => Promise<
+    { readonly model: string } | { readonly why: string }
+  >;
   /** The files, downloaded once by the main process; why not where they don't come. */
   readonly files: () => Promise<Image3dFiles | { readonly why: string }>;
   readonly progress: (progress: Image3dProgress) => void;
@@ -198,14 +258,23 @@ export async function makeImage3d(
     if (checked.type !== "checked") {
       return checked.type === "failed" ? checked.why : NO_SUBJECT;
     }
-    if (!checked.subject) {
-      return NO_SUBJECT;
+    // ISNet cuts out the subject of any picture whose background isn't clear, better
+    // than a plain background is cleared, which shadows survive; where it doesn't
+    // come, a plain one is cleared as before, and a photo makes no model.
+    let cutter: string | null = null;
+    if (checked.background !== "clear") {
+      const file = await page.cutter();
+      if ("model" in file) {
+        cutter = file.model;
+      } else if (checked.background === "busy") {
+        return `${NEEDS_CUTTING}: ${file.why}`;
+      }
     }
     const files = await page.files();
     if ("why" in files) {
       return files.why;
     }
-    const made = await ask({ type: "run", src, files });
+    const made = await ask({ type: "run", src, files, cutter });
     if (made.type !== "done") {
       return made.type === "failed" ? made.why : NOTHING_SEEN;
     }

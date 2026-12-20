@@ -271,7 +271,12 @@ import {
   model3dLook,
   stageOf,
 } from "./image3d.ts";
-import { TriposrModel, triposrSpec } from "./image3d-model.ts";
+import {
+  IsnetModel,
+  isnetSpec,
+  TriposrModel,
+  triposrSpec,
+} from "./image3d-model.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
@@ -1200,15 +1205,16 @@ export function startApp(
       (_contents, permission, callback) =>
         callback(permission === "fullscreen"),
     );
-    // TripoSR, whose files the window's worker reads once they are checked; the app's
-    // own files otherwise.
+    // TripoSR and ISNet, whose files the window's worker reads once they are checked;
+    // the app's own files otherwise.
     let triposr: TriposrModel | undefined;
+    let isnet: IsnetModel | undefined;
     protocol.handle(SCHEME, (request) => {
       const relative = modelPathOf(request.url);
       const file =
         relative === null
           ? resolveAppFile(paths.renderer, request.url)
-          : (triposr?.served(relative) ?? null);
+          : (triposr?.served(relative) ?? isnet?.served(relative) ?? null);
       return file
         ? net.fetch(pathToFileURL(file).toString())
         : new Response("Not found", { status: 404 });
@@ -1884,6 +1890,15 @@ export function startApp(
           () => triposrSpec(environment),
         )
       : undefined;
+    // ISNet, which cuts the subject out of a photo before TripoSR sees it, downloaded
+    // at the first picture whose background isn't clear, the same way.
+    isnet = modelFolder
+      ? new IsnetModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => isnetSpec(environment),
+        )
+      : undefined;
     // The window's model of a picture, a GLB, which it says every few seconds that it
     // makes, while the bar shows each stage.
     const askImage3d = askPage<{ src: string }, Uint8Array>(
@@ -1914,11 +1929,37 @@ export function startApp(
       }
       try {
         await triposr.files((received, total) =>
-          showDepth({ kind: "model3d-download", received, total }),
+          showDepth({
+            kind: "model3d-download",
+            model: "triposr",
+            received,
+            total,
+          }),
         );
         return triposr.addresses();
       } catch (error) {
         showDepth({ kind: "model3d-failed", why: (error as Error).message });
+        return { why: (error as Error).message };
+      }
+    });
+    // ISNet's file for the window's worker, downloaded where it isn't there, as the bar
+    // shows; why not where it doesn't come, which the page tells the agent, or it
+    // clears a plain background as before.
+    ipcMain.handle("image3d-cutter", async () => {
+      if (!isnet) {
+        return { why: "this app keeps no folder of models" };
+      }
+      try {
+        await isnet.files((received, total) =>
+          showDepth({
+            kind: "model3d-download",
+            model: "isnet",
+            received,
+            total,
+          }),
+        );
+        return isnet.addresses();
+      } catch (error) {
         return { why: (error as Error).message };
       }
     });

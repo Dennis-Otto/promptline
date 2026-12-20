@@ -3,7 +3,9 @@
  * the image encoder within it, DINO, under the Apache License 2.0: Promptline downloads
  * its three files once, when the user makes the first model of a picture here on the
  * computer, never before, 485 MB into a folder of its own in the folder of models, and
- * keeps each only where its SHA-256 is the one written here. A file is written as it
+ * keeps each only where its SHA-256 is the one written here. ISNet, which cuts the
+ * subject out of a photo first, free under the Apache License 2.0, comes the same way,
+ * 179 MB, at the first picture whose background isn't clear. A file is written as it
  * comes, never held whole. The window's worker reads them from app://bundle/models/,
  * which serves them alone, and only once this run of the app checked them.
  */
@@ -35,11 +37,14 @@ const REVISION = "6f63d20348a169e9a2f04bdd8c520816dd3200e0";
 export const TRIPOSR_PARTS = ["graph", "data", "decoder"] as const;
 export type TriposrPart = (typeof TRIPOSR_PARTS)[number];
 
-/** TripoSR: the folder of its files in the folder of models, and each file. */
-export interface TriposrSpec {
+/** A model of large files: the folder of its files in the folder of models, and each file. */
+export interface LargeSpec<Part extends string> {
   readonly folder: string;
-  readonly parts: Readonly<Record<TriposrPart, DepthModelSpec>>;
+  readonly parts: Readonly<Record<Part, DepthModelSpec>>;
 }
+
+/** TripoSR: the folder of its files in the folder of models, and each file. */
+export type TriposrSpec = LargeSpec<TriposrPart>;
 
 /**
  * TripoSR as ONNX, its weights quantized to 8 bits, 485 MB, which the GPU of a
@@ -111,6 +116,65 @@ export const TRIPOSR_WORDS: ModelWords = {
     "A file of TripoSR that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, or make the model with method online.",
 };
 
+/**
+ * The release of rembg that holds ISNet as ONNX, with the weights of DIS, its authors'
+ * model of objects of any kind, under the Apache License 2.0; rembg itself is free
+ * under the MIT License.
+ */
+export const ISNET_CARD =
+  "https://github.com/danielgatis/rembg/releases/tag/v0.0.0";
+
+/** ISNet has one file, its graph with its weights. */
+export type IsnetPart = "model";
+
+/** ISNet: the folder of its file in the folder of models, and the file. */
+export type IsnetSpec = LargeSpec<IsnetPart>;
+
+/**
+ * ISNet as ONNX, 179 MB, which tells the subject of a photo from what is round it, on
+ * the GPU in a second and on the processor in a few: checked by its SHA-256, since a
+ * release's file can change.
+ */
+export const ISNET: IsnetSpec = {
+  folder: "isnet-60920e99",
+  parts: {
+    model: {
+      url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+      sha256:
+        "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+      bytes: 178_648_008,
+      file: "isnet-general-use.onnx",
+    },
+  },
+};
+
+/**
+ * The model that the environment names: PROMPTLINE_CUTOUT_MODEL_URL, the address of
+ * its file, and PROMPTLINE_CUTOUT_MODEL_SHA256, its checksum, as the end-to-end test
+ * does with a tiny model of its own; ISNet otherwise.
+ */
+export function isnetSpec(env: NodeJS.ProcessEnv): IsnetSpec {
+  const url = env.PROMPTLINE_CUTOUT_MODEL_URL;
+  const sum = (env.PROMPTLINE_CUTOUT_MODEL_SHA256 ?? "").toLowerCase();
+  if (!url || !/^[0-9a-f]{64}$/.test(sum)) {
+    return ISNET;
+  }
+  return {
+    folder: `isnet-${sum.slice(0, 12)}`,
+    parts: {
+      model: { url, sha256: sum, bytes: 0, file: ISNET.parts.model.file },
+    },
+  };
+}
+
+/** The words of ISNet where it failed to download. */
+export const ISNET_WORDS: ModelWords = {
+  offline: (why) =>
+    `ISNet, the model that cuts the subject out of a photo, didn't download from github.com (${why}). Promptline downloads its 179 MB once, at the first model of a picture whose background isn't clear: check the connection to the internet and try again, give a picture with a clear background, or make the model with method online.`,
+  mismatch:
+    "The file of ISNet that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, give a picture with a clear background, or make the model with method online.",
+};
+
 /** A file that is written as it comes, beside its place first. */
 export interface FileSink {
   add(chunk: Uint8Array): void;
@@ -157,35 +221,42 @@ export const largeDisk: LargeFiles = {
   },
 };
 
-/** The paths of TripoSR's files, each checked. */
-export type TriposrFiles = Readonly<Record<TriposrPart, string>>;
+/** The paths of a model's files, each checked. */
+export type LargeFilesOf<Part extends string> = Readonly<Record<Part, string>>;
 
-/** TripoSR in the folder of models, its files downloaded once they are first asked for. */
-export class TriposrModel {
+/** The paths of TripoSR's files, each checked. */
+export type TriposrFiles = LargeFilesOf<TriposrPart>;
+
+/** A model of large files in the folder of models, downloaded once they are first asked for. */
+export class LargeModel<Part extends string> {
   readonly #folder: string;
   readonly #fetch: (url: string) => Promise<Fetched>;
-  readonly #spec: () => TriposrSpec;
+  readonly #spec: () => LargeSpec<Part>;
+  readonly #words: ModelWords;
   readonly #files: LargeFiles;
   /** The files that this run of the app checked already. */
   readonly #checked = new Set<string>();
   /** The download that runs, which a second ask waits for too. */
-  #loading: Promise<TriposrFiles> | null = null;
+  #loading: Promise<LargeFilesOf<Part>> | null = null;
   readonly #listeners = new Set<(received: number, total: number) => void>();
 
   /**
    * @param folder the folder of models in the data of the app.
    * @param fetch downloads a file, as net.fetch does.
    * @param spec the model, asked each time, so that a test can name another.
+   * @param words what a failed download says.
    */
   constructor(
     folder: string,
     fetch: (url: string) => Promise<Fetched>,
-    spec: () => TriposrSpec = () => TRIPOSR,
+    spec: () => LargeSpec<Part>,
+    words: ModelWords,
     files: LargeFiles = largeDisk,
   ) {
     this.#folder = folder;
     this.#fetch = fetch;
     this.#spec = spec;
+    this.#words = words;
     this.#files = files;
   }
 
@@ -196,7 +267,7 @@ export class TriposrModel {
    */
   async files(
     progress: (received: number, total: number) => void = () => {},
-  ): Promise<TriposrFiles> {
+  ): Promise<LargeFilesOf<Part>> {
     this.#listeners.add(progress);
     try {
       this.#loading ??= this.#load(this.#spec()).finally(() => {
@@ -210,11 +281,11 @@ export class TriposrModel {
 
   /**
    * The file of a path under the folder of models, as app://bundle/models/ names it,
-   * where it is a file of TripoSR that this run checked; null for any other.
+   * where it is a file of this model that this run checked; null for any other.
    */
   served(relative: string): string | null {
     const spec = this.#spec();
-    for (const part of TRIPOSR_PARTS) {
+    for (const part of partsOf(spec)) {
       const file = path.join(this.#folder, spec.folder, spec.parts[part].file);
       if (
         relative === `${spec.folder}/${spec.parts[part].file}` &&
@@ -227,25 +298,25 @@ export class TriposrModel {
   }
 
   /** The address under app://bundle/models/ of each file. */
-  addresses(): Readonly<Record<TriposrPart, string>> {
+  addresses(): LargeFilesOf<Part> {
     const spec = this.#spec();
     return Object.fromEntries(
-      TRIPOSR_PARTS.map((part) => [
+      partsOf(spec).map((part) => [
         part,
         `app://bundle/models/${spec.folder}/${spec.parts[part].file}`,
       ]),
-    ) as Record<TriposrPart, string>;
+    ) as Record<Part, string>;
   }
 
-  async #load(spec: TriposrSpec): Promise<TriposrFiles> {
+  async #load(spec: LargeSpec<Part>): Promise<LargeFilesOf<Part>> {
     const paths = Object.fromEntries(
-      TRIPOSR_PARTS.map((part) => [
+      partsOf(spec).map((part) => [
         part,
         path.join(this.#folder, spec.folder, spec.parts[part].file),
       ]),
-    ) as Record<TriposrPart, string>;
-    const missing: TriposrPart[] = [];
-    for (const part of TRIPOSR_PARTS) {
+    ) as Record<Part, string>;
+    const missing: Part[] = [];
+    for (const part of partsOf(spec)) {
       if (this.#checked.has(paths[part])) {
         continue;
       }
@@ -289,7 +360,7 @@ export class TriposrModel {
     tell: (received: number, total: number) => void,
   ): Promise<number> {
     const offline = (why: string) =>
-      new DepthModelError("offline", TRIPOSR_WORDS.offline(why));
+      new DepthModelError("offline", this.#words.offline(why));
     let response: Fetched;
     try {
       response = await this.#fetch(spec.url);
@@ -327,7 +398,7 @@ export class TriposrModel {
     }
     if (hash.digest("hex") !== spec.sha256) {
       sink.abort();
-      throw new DepthModelError("mismatch", TRIPOSR_WORDS.mismatch);
+      throw new DepthModelError("mismatch", this.#words.mismatch);
     }
     sink.end();
     return received;
@@ -337,5 +408,34 @@ export class TriposrModel {
     for (const listener of this.#listeners) {
       listener(received, total);
     }
+  }
+}
+
+/** The parts of a model, in the order of its spec. */
+function partsOf<Part extends string>(spec: LargeSpec<Part>): Part[] {
+  return Object.keys(spec.parts) as Part[];
+}
+
+/** TripoSR in the folder of models, its files downloaded once they are first asked for. */
+export class TriposrModel extends LargeModel<TriposrPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => TriposrSpec = () => TRIPOSR,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, TRIPOSR_WORDS, files);
+  }
+}
+
+/** ISNet in the folder of models, its file downloaded once it is first asked for. */
+export class IsnetModel extends LargeModel<IsnetPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => IsnetSpec = () => ISNET,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, ISNET_WORDS, files);
   }
 }

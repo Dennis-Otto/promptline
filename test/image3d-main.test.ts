@@ -20,6 +20,10 @@ describe("the stages of the window's model", () => {
       stage: "seeing",
       gpu: true,
     });
+    assert.deepEqual(stageOf({ stage: "cutting", gpu: true }), {
+      stage: "cutting",
+      gpu: true,
+    });
     assert.deepEqual(stageOf({ stage: "loading", share: 3 }), {
       stage: "loading",
       gpu: false,

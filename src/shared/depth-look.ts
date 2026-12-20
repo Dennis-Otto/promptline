@@ -67,19 +67,24 @@ export type DepthLook =
       readonly name: string;
       readonly method: "model" | "local";
     }
-  /** TripoSR, which makes models of 3D of pictures, downloads: how many bytes came of how many. */
+  /**
+   * TripoSR, which makes models of 3D of pictures, or ISNet, which cuts the subject out
+   * of a photo for it, downloads: how many bytes came of how many.
+   */
   | {
       readonly kind: "model3d-download";
+      readonly model: "triposr" | "isnet";
       readonly received: number;
       readonly total: number;
     }
   /**
-   * The window's worker makes a model of 3D of a picture: it starts, TripoSR sees the
-   * picture, or the surface is sampled, a share of it done; on the GPU or not.
+   * The window's worker makes a model of 3D of a picture: it starts, ISNet cuts its
+   * subject out, TripoSR sees the picture, or the surface is sampled, a share of it
+   * done; on the GPU or not.
    */
   | {
       readonly kind: "model3d";
-      readonly stage: "starting" | "loading" | "seeing" | "shaping";
+      readonly stage: "starting" | "loading" | "cutting" | "seeing" | "shaping";
       readonly share: number;
       readonly gpu: boolean;
     }

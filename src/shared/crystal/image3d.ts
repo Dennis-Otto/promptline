@@ -29,7 +29,7 @@ export const RADIUS = 0.87;
 export const THRESHOLD = 25;
 
 /** The least alpha of a pixel of the subject, in 0 to 255. */
-const SUBJECT_ALPHA = 16;
+export const SUBJECT_ALPHA = 16;
 
 /** The grey that the subject lies on, as the model learned it: white would grow geometry behind it. */
 const GREY = 0.5;
@@ -75,7 +75,7 @@ export function triposrInput(pixels: Pixels): Float32Array | null {
       }
     }
   }
-  return resized(square, side, TRIPOSR_SIZE);
+  return resized(square, side, side, TRIPOSR_SIZE, TRIPOSR_SIZE);
 }
 
 /**
@@ -113,49 +113,54 @@ function weightsOf(
   return { from, to, weights };
 }
 
-/** A square of RGB, a pixel after the other, made `size` pixels square, a plane for each channel. */
-function resized(
-  square: Float32Array,
-  side: number,
-  size: number,
+/**
+ * A picture of `channels` channels, a pixel after the other, made `width` by
+ * `height` pixels, a plane for each channel.
+ */
+export function resized(
+  pixels: Float32Array,
+  inWidth: number,
+  inHeight: number,
+  width: number,
+  height: number,
+  channels = 3,
 ): Float32Array {
-  const { from, to, weights } = weightsOf(side, size);
+  const rows = weightsOf(inWidth, width);
+  const columns = weightsOf(inHeight, height);
   // Across first, into rows of the new width, then down.
-  const across = new Float32Array(side * size * 3);
-  for (let y = 0; y < side; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const row = weights[x] as Float32Array;
-      for (let channel = 0; channel < 3; channel += 1) {
+  const across = new Float32Array(inHeight * width * channels);
+  for (let y = 0; y < inHeight; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const row = rows.weights[x] as Float32Array;
+      const first = rows.from[x] as number;
+      for (let channel = 0; channel < channels; channel += 1) {
         let sum = 0;
-        for (
-          let pixel = from[x] as number;
-          pixel <= (to[x] as number);
-          pixel += 1
-        ) {
+        for (let pixel = first; pixel <= (rows.to[x] as number); pixel += 1) {
           sum +=
-            (square[(y * side + pixel) * 3 + channel] as number) *
-            (row[pixel - (from[x] as number)] as number);
+            (pixels[(y * inWidth + pixel) * channels + channel] as number) *
+            (row[pixel - first] as number);
         }
-        across[(y * size + x) * 3 + channel] = sum;
+        across[(y * width + x) * channels + channel] = sum;
       }
     }
   }
-  const planes = new Float32Array(3 * size * size);
-  for (let y = 0; y < size; y += 1) {
-    const column = weights[y] as Float32Array;
-    for (let x = 0; x < size; x += 1) {
-      for (let channel = 0; channel < 3; channel += 1) {
+  const planes = new Float32Array(channels * width * height);
+  for (let y = 0; y < height; y += 1) {
+    const column = columns.weights[y] as Float32Array;
+    const first = columns.from[y] as number;
+    for (let x = 0; x < width; x += 1) {
+      for (let channel = 0; channel < channels; channel += 1) {
         let sum = 0;
         for (
-          let pixel = from[y] as number;
-          pixel <= (to[y] as number);
+          let pixel = first;
+          pixel <= (columns.to[y] as number);
           pixel += 1
         ) {
           sum +=
-            (across[(pixel * size + x) * 3 + channel] as number) *
-            (column[pixel - (from[y] as number)] as number);
+            (across[(pixel * width + x) * channels + channel] as number) *
+            (column[pixel - first] as number);
         }
-        planes[(channel * size + y) * size + x] = sum;
+        planes[(channel * height + y) * width + x] = sum;
       }
     }
   }
@@ -557,11 +562,21 @@ export function fieldSurface(field: Field3): Mesh {
   };
 }
 
+/** The background of a picture: clear already, of one colour, or neither, as in a photo. */
+export type Background = "clear" | "plain" | "busy";
+
+/** What the background of a picture is. */
+export function backgroundOf(pixels: Pixels): Background {
+  if (hasClearBackground(pixels)) {
+    return "clear";
+  }
+  return subjectOf(pixels) ? "plain" : "busy";
+}
+
 /**
  * The picture with its subject alone: as it is where its background is clear already,
  * else with its plain background made clear, as remove_background makes it; null
- * where it has neither, as a photo, whose subject TripoSR can't tell from what is
- * round it.
+ * where it has neither, as a photo, whose subject ISNet cuts out instead.
  */
 export function subjectOf(pixels: Pixels): Pixels | null {
   if (hasClearBackground(pixels)) {
@@ -649,6 +664,7 @@ export interface Triposr {
 /** How far a model of a picture has come: the model sees the picture, then the surface is sampled, a share of it done. */
 export type Image3dStage =
   | { readonly stage: "loading" }
+  | { readonly stage: "cutting" }
   | { readonly stage: "seeing" }
   | { readonly stage: "shaping"; readonly share: number };
 

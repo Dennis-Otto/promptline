@@ -1,12 +1,14 @@
 /**
- * The worker that makes a closed model of 3D of a picture with TripoSR, off the page,
- * as image3d.ts asks it to: ONNX Runtime Web on the GPU through WebGPU where the
+ * The worker that makes a closed model of 3D of a picture with TripoSR, its subject
+ * cut out by ISNet first where its background isn't clear, off the page, as
+ * image3d.ts asks it to: ONNX Runtime Web on the GPU through WebGPU where the
  * computer has one, else in WebAssembly on one thread, as a page without cross-origin
  * isolation can, which takes minutes. Its build with JSPI runs both, so that its
  * WebAssembly comes once. esbuild bundles it apart from the page, as
  * dist/renderer/image3d-worker.js, with that WebAssembly and its glue beside it.
  */
 import * as ort from "onnxruntime-web/jspi";
+import { CUTOUT_SIZE } from "../../shared/crystal/cutout.ts";
 import {
   FEATURES,
   PLANES,
@@ -17,6 +19,7 @@ import {
   answerImage3d,
   type Image3dFiles,
   type Image3dMessage,
+  type RunningCutter,
   type RunningTriposr,
 } from "../image3d.ts";
 
@@ -79,6 +82,59 @@ async function bytesOf(url: string): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/**
+ * What `open` opens with the providers of the GPU where the computer has one, and
+ * whether it did: a GPU that can't run the model leaves the processor to.
+ */
+async function onGpuOrNot<Opened>(
+  open: (providers: string[]) => Promise<Opened>,
+): Promise<{ gpu: boolean; opened: Opened }> {
+  const gpu = (await scope.navigator.gpu?.requestAdapter()) != null;
+  try {
+    return { gpu, opened: await open(gpu ? ["webgpu"] : ["wasm"]) };
+  } catch (error) {
+    if (!gpu) {
+      throw error;
+    }
+    return { gpu: false, opened: await open(["wasm"]) };
+  }
+}
+
+/** ISNet's session, on the GPU where it runs it, else in WebAssembly. */
+async function cutterOf(file: string): Promise<RunningCutter> {
+  const bytes = await bytesOf(file);
+  const { gpu, opened: session } = await onGpuOrNot((providers) =>
+    ort.InferenceSession.create(bytes, {
+      executionProviders: providers,
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+    }),
+  );
+  return {
+    gpu,
+    cut: async (input) => {
+      // Its mask alone, not the masks of its other stages, which it gives as well.
+      const ran = await session.run(
+        {
+          input_image: new ort.Tensor("float32", input, [
+            1,
+            3,
+            CUTOUT_SIZE,
+            CUTOUT_SIZE,
+          ]),
+        },
+        ["output_image"],
+      );
+      const mask = ran.output_image as ort.Tensor;
+      if (mask.size !== CUTOUT_SIZE * CUTOUT_SIZE) {
+        throw new Error("ISNet gave a mask of another size than it should");
+      }
+      return (await mask.getData()) as Float32Array;
+    },
+    release: () => session.release(),
+  };
+}
+
 /** TripoSR's two sessions, on the GPU where it runs them, else in WebAssembly. */
 async function triposrOf(files: Image3dFiles): Promise<RunningTriposr> {
   const [graph, data, decoder] = await Promise.all([
@@ -105,19 +161,10 @@ async function triposrOf(files: Image3dFiles): Promise<RunningTriposr> {
     });
     return [seeing, decoding];
   };
-  let gpu = (await scope.navigator.gpu?.requestAdapter()) != null;
-  let sessions: [ort.InferenceSession, ort.InferenceSession];
-  try {
-    sessions = await open(gpu ? ["webgpu"] : ["wasm"]);
-  } catch (error) {
-    if (!gpu) {
-      throw error;
-    }
-    // A GPU that can't run the model leaves the processor to.
-    gpu = false;
-    sessions = await open(["wasm"]);
-  }
-  const [seeing, decoding] = sessions;
+  const {
+    gpu,
+    opened: [seeing, decoding],
+  } = await onGpuOrNot(open);
   return {
     gpu,
     see: async (input) => {
@@ -160,7 +207,7 @@ scope.onmessage = (event) => {
   }
   void answerImage3d(
     event.data,
-    { pixels: pixelsOf, triposr: triposrOf },
+    { pixels: pixelsOf, cutter: cutterOf, triposr: triposrOf },
     (reply, transfer = []) => scope.postMessage(reply, transfer),
   );
 };

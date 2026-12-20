@@ -108,7 +108,11 @@ export function depthLookText(
       };
     case "model3d-download":
       return {
-        title: text("model3d.look.download"),
+        title: text(
+          look.model === "isnet"
+            ? "model3d.look.downloadIsnet"
+            : "model3d.look.download",
+        ),
         detail: text("depth.look.megabytes", {
           received: megabytes(look.received, locale),
           total: megabytes(look.total, locale),

@@ -627,7 +627,12 @@ import {
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
-import { image3dFilesOf, makeImage3d, type WorkerLike } from "./image3d.ts";
+import {
+  cutterFileOf,
+  image3dFilesOf,
+  makeImage3d,
+  type WorkerLike,
+} from "./image3d.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -1366,9 +1371,9 @@ const estimateDepth = depthEstimator(
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
 );
-// Models of 3D of pictures for the main process, each by a worker of its own, which
-// TripoSR's files reach from the main process; the page says every few seconds that it
-// is at work, as the worker may run TripoSR for minutes on the processor.
+// Models of 3D of pictures for the main process, each by a worker of its own, which the
+// files of ISNet and TripoSR reach from the main process; the page says every few
+// seconds that it is at work, as the worker may run TripoSR for minutes on the processor.
 window.app.onImage3d(({ id, src }) => {
   const alive = window.setInterval(
     () => window.app.image3dProgress(id, null),
@@ -1376,6 +1381,7 @@ window.app.onImage3d(({ id, src }) => {
   );
   void makeImage3d(src, {
     worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+    cutter: async () => cutterFileOf(await window.app.image3dCutter()),
     files: async () => image3dFilesOf(await window.app.image3dModel()),
     progress: (stage) => window.app.image3dProgress(id, stage),
   })

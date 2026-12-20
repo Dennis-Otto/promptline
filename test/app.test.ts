@@ -8393,6 +8393,8 @@ describe("models of 3D of pictures in the app", () => {
       {
         PROMPTLINE_IMAGE3D_MODEL_URL: "https://models.test/triposr",
         PROMPTLINE_IMAGE3D_MODEL_SHA256: [sum, sum, sum].join(","),
+        PROMPTLINE_CUTOUT_MODEL_URL: "https://models.test/isnet.onnx",
+        PROMPTLINE_CUTOUT_MODEL_SHA256: sum,
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -8446,6 +8448,7 @@ describe("models of 3D of pictures in the app", () => {
       );
       assert.deepEqual(looks().at(-1), {
         kind: "model3d-download",
+        model: "triposr",
         received: 12,
         total: 12,
       });
@@ -8456,6 +8459,51 @@ describe("models of 3D of pictures in the app", () => {
         url: `app://bundle/models/${folder}/..%2F..%2Fsecret`,
       })) as Response;
       assert.equal(outside.status, 404);
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads ISNet once for the window's worker and serves its checked file", async () => {
+    const models = tempFolder("promptline-isnet-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const file = `app://bundle/models/isnet-${sum.slice(0, 12)}/isnet-general-use.onnx`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({ url: file })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("image3d-cutter"), { model: file });
+      assert.deepEqual(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/")),
+        ["https://models.test/isnet.onnx"],
+      );
+      assert.deepEqual(looks().at(-1), {
+        kind: "model3d-download",
+        model: "isnet",
+        received: 4,
+        total: 4,
+      });
+      const found = (await served?.({ url: file })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no ISNet, without a folder or where it doesn't download, and shows no failure", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("image3d-cutter"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-isnet-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("image3d-cutter")) as { why: string };
+      assert.match(why.why, /ISNet that downloaded .* its SHA-256 differs/);
+      // The page may clear a plain background instead, so the bar shows no failure.
+      assert.ok(broken.looks().every((look) => look.kind !== "model3d-failed"));
     } finally {
       rmSync(models, { recursive: true, force: true });
     }

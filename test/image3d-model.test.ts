@@ -6,6 +6,10 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { DepthModelError, type Fetched } from "../src/main/depth-model.ts";
 import {
+  ISNET,
+  ISNET_WORDS,
+  IsnetModel,
+  isnetSpec,
   type LargeFiles,
   largeDisk,
   TRIPOSR,
@@ -302,6 +306,103 @@ describe("TripoSR's files", () => {
     assert.equal(other.error.message, TRIPOSR_WORDS.mismatch);
     assert.equal(other.files.kept.size, 0);
     assert.equal(other.files.aborted.length, 1);
+  });
+});
+
+describe("ISNet's file", () => {
+  /** A tiny model in its place, served from a test's host. */
+  const weights = Uint8Array.from({ length: 3000 }, (_, at) => at % 13);
+  const own = () =>
+    isnetSpec({
+      PROMPTLINE_CUTOUT_MODEL_URL: "http://models.test/isnet/tiny.onnx",
+      PROMPTLINE_CUTOUT_MODEL_SHA256: sha(weights).toUpperCase(),
+    });
+
+  it("is pinned with its checksum, or the one that the environment names", () => {
+    assert.match(ISNET.parts.model.sha256, /^[0-9a-f]{64}$/);
+    assert.equal(ISNET.parts.model.bytes, 178_648_008);
+    assert.equal(
+      ISNET.parts.model.url,
+      "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+    );
+    assert.deepEqual(own(), {
+      folder: `isnet-${sha(weights).slice(0, 12)}`,
+      parts: {
+        model: {
+          url: "http://models.test/isnet/tiny.onnx",
+          sha256: sha(weights),
+          bytes: 0,
+          file: "isnet-general-use.onnx",
+        },
+      },
+    });
+    for (const env of [
+      {},
+      { PROMPTLINE_CUTOUT_MODEL_URL: "http://models.test/isnet.onnx" },
+      {
+        PROMPTLINE_CUTOUT_MODEL_URL: "http://models.test/isnet.onnx",
+        PROMPTLINE_CUTOUT_MODEL_SHA256: "abc",
+      },
+      { PROMPTLINE_CUTOUT_MODEL_SHA256: "a".repeat(64) },
+    ]) {
+      assert.equal(isnetSpec(env), ISNET);
+    }
+    // ISNet itself, where the app names no other.
+    assert.deepEqual(new IsnetModel("/models", server([])).addresses(), {
+      model: `app://bundle/models/${ISNET.folder}/isnet-general-use.onnx`,
+    });
+  });
+
+  it("downloads once, is served once checked, and says why not in its own words", async () => {
+    const asked: string[] = [];
+    const files = memory();
+    const model = new IsnetModel(
+      "/models",
+      server(asked, () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => String(weights.length) },
+        body: body(weights),
+      })),
+      own,
+      files,
+    );
+    const heard: [number, number][] = [];
+    const paths = await model.files((received, total) =>
+      heard.push([received, total]),
+    );
+    const folder = own().folder;
+    assert.deepEqual(paths, {
+      model: path.join("/models", folder, "isnet-general-use.onnx"),
+    });
+    assert.deepEqual(asked, ["http://models.test/isnet/tiny.onnx"]);
+    assert.deepEqual(heard.at(-1), [3000, 3000]);
+    assert.equal(model.served(`${folder}/isnet-general-use.onnx`), paths.model);
+    await model.files();
+    assert.equal(asked.length, 1);
+    const offline = new IsnetModel(
+      "/models",
+      server([], () => {
+        throw new Error("getaddrinfo ENOTFOUND");
+      }),
+      own,
+      memory(),
+    );
+    await assert.rejects(offline.files(), {
+      message: ISNET_WORDS.offline("getaddrinfo ENOTFOUND"),
+    });
+    const other = new IsnetModel(
+      "/models",
+      server([], () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: body(Uint8Array.of(1)),
+      })),
+      own,
+      memory(),
+    );
+    await assert.rejects(other.files(), { message: ISNET_WORDS.mismatch });
   });
 });
 

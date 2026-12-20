@@ -179,6 +179,8 @@ export interface AppApi {
   image3dProgress(id: number, stage: Image3dProgress | null): void;
   /** TripoSR's files, downloaded once by the main process, or why they didn't come. */
   image3dModel(): Promise<unknown>;
+  /** ISNet's file, which the main process downloads where it isn't there: its address, or why not. */
+  image3dCutter(): Promise<unknown>;
   /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
   pictureModel3d(
     id: string,
