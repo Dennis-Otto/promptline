@@ -24,8 +24,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { unzipSync } from "fflate";
 import { gifOf } from "../src/main/solidcraft/views.ts";
+import { boxEdit } from "../src/shared/document/box.ts";
 import { codePayload } from "../src/shared/document/code-spec.ts";
 import { packProject } from "../src/shared/document/file.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
 import { qrModules } from "../src/shared/document/qr.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
@@ -470,7 +472,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -4000,13 +4002,41 @@ async function steps(page, app) {
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
-  // drawing as one filled path, selected, as one step that undo takes back.
-  const countBeforeIcon = await page.evaluate(() =>
-    [...document.querySelectorAll("#layers .layer .count")].reduce(
-      (sum, cell) => sum + Number(cell.textContent),
-      0,
-    ),
-  );
+  // drawing as one filled path, selected, as one step that undo takes back. The count
+  // before comes from main, and the layers show it before the "+" is clicked: the steps
+  // before end with two undos, which the page may show a frame after main did them, so
+  // a count read off the page at once may be that of the drawing before the undo.
+  const iconCounts = () =>
+    page.evaluate(async () => ({
+      shown: [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ),
+      kept: (await window.app.document()).layers.reduce(
+        (sum, layer) => sum + layer.objects.length,
+        0,
+      ),
+    }));
+  const iconCountShown = async (count, when) => {
+    try {
+      await page.waitForFunction(
+        (n) =>
+          [...document.querySelectorAll("#layers .layer .count")].reduce(
+            (sum, cell) => sum + Number(cell.textContent),
+            0,
+          ) === n,
+        count,
+        { timeout: 5_000 },
+      );
+    } catch {
+      expect(
+        false,
+        `The layers didn't show ${count} objects ${when}: ${JSON.stringify(await iconCounts())}`,
+      );
+    }
+  };
+  const countBeforeIcon = (await iconCounts()).kept;
+  await iconCountShown(countBeforeIcon, "before the heart");
   await page.click('#tools [data-command="add"]');
   await page.click('#add-menu [data-add="icon"]');
   await page.waitForSelector("#icon-sheet[open] .icon-grid [data-icon]", {
@@ -4021,16 +4051,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await page.click('#icon-form [data-icon="heart"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    countBeforeIcon,
-    { timeout: 5_000 },
-  );
+  await iconCountShown(countBeforeIcon + 1, "with the heart");
   const placedIcon = await page.evaluate(async () => {
     const shown = await window.app.document();
     const id = document.querySelector("#canvas")?.dataset.selected ?? "";
@@ -6174,6 +6195,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await batchSteps(page);
   await streamSteps(page);
   await answerUndoSteps(page, app);
+  await limitSteps(page);
   await materialTestSteps(page, app);
   await photoSteps(page);
   await codesSteps(page, app);
@@ -24646,6 +24668,147 @@ async function answerUndoSteps(page, app) {
 }
 
 /**
+ * A task that a limit of the plan stops, as the 5-hour limit of a user's plan ends one:
+ * a stand-in for Claude Code says that it hit its session limit, an hour before it
+ * starts anew, and the chat shows a row under the task instead of Try again, which
+ * says when the task goes on by itself and counts down to it, and offers Codex where it
+ * is set up on the computer that runs the test. Don't go on by itself
+ * leaves only when the limit starts anew, and the chat keeps that. A new task that the
+ * limit stops again goes on by itself once its time came, here two hours ahead on the
+ * clock of the page, with Go on with the task., and the agent reads where it stopped.
+ */
+async function limitSteps(page) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "The stop at a limit goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-limit-"));
+  const restore = await useEchoAgent(page, home, "limit-claude");
+  const { language, limitResume } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({ language: "en", limitResume: true }),
+  );
+  const field = '.composer textarea[name="prompt"]';
+  /** The row of the newest stop: its words, its buttons, and whether Try again shows. */
+  const row = () =>
+    page.evaluate(() => {
+      const rows = document.querySelectorAll("#messages .limit-row");
+      const last = rows[rows.length - 1];
+      return {
+        rows: rows.length,
+        open: last?.classList.contains("open") ?? false,
+        said: [".limit-text", ".limit-when", ".limit-time"]
+          .map((part) => last?.querySelector(part)?.textContent ?? "")
+          .join("|"),
+        buttons: [...(last?.querySelectorAll("button") ?? [])].map(
+          (button) => button.textContent,
+        ),
+        retry: document.querySelectorAll("#messages .retry-row").length,
+      };
+    });
+  const stoppedAgain = (count) =>
+    page.waitForFunction(
+      (before) =>
+        document.querySelectorAll("#messages .limit-row").length > before &&
+        document.querySelector("#messages .limit-row.open .limit-cancel") &&
+        !document.body.classList.contains("thinking"),
+      count,
+      { timeout: 20_000 },
+    );
+  try {
+    await page.click('[data-panel="chat"]');
+    const before = (await row()).rows;
+    await page.fill(field, "Build a box with a lid");
+    await page.press(field, "Enter");
+    await stoppedAgain(before);
+    const stopped = await row();
+    expect(
+      stopped.open &&
+        /^Claude Code stopped at a limit of your plan\.\|It goes on by itself at .+\| · in 1 h [01] min$/.test(
+          stopped.said,
+        ) &&
+        // Codex, where it is set up and signed in on this computer, takes over at a click.
+        [
+          "Don't go on by itself",
+          "Don't go on by itself|Continue with Codex",
+        ].includes(stopped.buttons.join("|")) &&
+        stopped.retry === 0,
+      `The stop at the limit shows as ${JSON.stringify(stopped)}.`,
+    );
+    // Cancelled: only when the limit starts anew, which the chat keeps.
+    await page.click("#messages .limit-row.open .limit-cancel");
+    let kept;
+    for (let at = 0; at < 50; at += 1) {
+      kept = await page.evaluate(async () =>
+        (await window.app.chatLog()).entries.at(-1),
+      );
+      if (kept?.resume === false) {
+        break;
+      }
+      await page.waitForTimeout(100);
+    }
+    const cancelled = await row();
+    expect(
+      /^Claude Code stopped at a limit of your plan\.\|The limit starts anew at .+\|$/.test(
+        cancelled.said,
+      ) &&
+        cancelled.buttons.every((button) => button === "Continue with Codex") &&
+        kept?.type === "limit" &&
+        kept.agent === "claude" &&
+        kept.resume === false &&
+        kept.resets > Date.now() + 3_500_000,
+      `The cancelled stop shows as ${JSON.stringify(cancelled)} and is kept as ${JSON.stringify(kept)}.`,
+    );
+    // Stopped again, it goes on by itself once its time came.
+    await page.fill(field, "Build a box with a lid");
+    await page.press(field, "Enter");
+    await stoppedAgain(cancelled.rows);
+    await page.evaluate(() => {
+      const real = Date.now;
+      globalThis.realDateNow = real;
+      Date.now = () => real.call(Date) + 7_200_000;
+    });
+    await agentSays(
+      page,
+      "Heard: Your work on the task stopped at a limit of the user's plan, which started anew",
+    );
+    const after = await page.evaluate(() => ({
+      open: document.querySelectorAll("#messages .limit-row.open").length,
+      user:
+        [...document.querySelectorAll("#messages .message.user")].at(-1)
+          ?.textContent ?? "",
+      heard:
+        [...document.querySelectorAll("#messages .message.agent")].at(-1)
+          ?.textContent ?? "",
+    }));
+    expect(
+      after.open === 0 &&
+        after.user.includes("Go on with the task.") &&
+        after.heard.includes("The user's message:") &&
+        after.heard.includes("Go on with the task."),
+      `The task went on as ${JSON.stringify(after)}.`,
+    );
+  } finally {
+    await page.evaluate(() => {
+      if (globalThis.realDateNow) {
+        Date.now = globalThis.realDateNow;
+        delete globalThis.realDateNow;
+      }
+    });
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      ...restore,
+      language,
+      limitResume,
+    });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
  * A long chat, as a user's grows over weeks: 2000 entries with 376 pictures
  * open in a tab of their own fast, the newest part drawn first and the older parts as
  * the user reads up, the place read staying where it is. Pictures and PDFs lists the
@@ -25401,7 +25564,10 @@ async function batchSteps(page) {
  * on it offers Save as Preset… first, which keeps its values as the preset Dunkel of
  * birch plywood to score. Kerf Test… lays out the comb and the tab of birch plywood;
  * its inspector offers each slot as the kerf, the material's pressed, and a click on
- * one keeps it for the material. Undo takes both tests back, one step each.
+ * one keeps it for the material, measured now. A box of the drawing that makes up for a
+ * kerf of its own and its layer to cut take it at once where the question that the click
+ * asks says so; otherwise Apply to the design in the inspector brings them to it later,
+ * each one step. Undo takes each back, the tests one step each.
  */
 async function materialTestSteps(page, app) {
   await recordMenus(app);
@@ -25601,28 +25767,129 @@ async function materialTestSteps(page, app) {
     kerfs === "0.05 mm, 0.1 mm, 0.15 mm, 0.2 mm, 0.25 mm, 0.3 mm, 0.35 mm",
     `The kerf test offers ${kerfs}.`,
   );
+  // A box of the drawing that makes up for 0.1 mm itself, on a layer to cut with the
+  // material's kerf, beside the test, which stays selected.
+  const drawn = await page.evaluate(() => window.app.document());
+  const boxLayer = {
+    type: "add-layer",
+    layer: {
+      id: "kerf-box",
+      name: "Box",
+      visible: true,
+      locked: false,
+      process: "cut",
+      kerf: 0.15,
+      objects: [],
+    },
+    index: drawn.layers.length,
+  };
+  const boxed = boxEdit(
+    applyAll(drawn, [boxLayer]).document,
+    { width: 60, depth: 40, height: 30, thickness: 3, kerf: 0.1 },
+    { x: 200, y: 150, layer: "kerf-box", name: "Kerf box" },
+  );
+  const boxRefused = await page.evaluate(
+    ([label, operations]) => window.app.edit(label, operations),
+    [boxed.label, [boxLayer, ...boxed.operations]],
+  );
+  expect(!boxRefused, `The box was refused: ${boxRefused}.`);
+  const kerfsOfBox = (group) =>
+    page.evaluate(async (group) => {
+      const shown = await window.app.document();
+      return [
+        shown.groups?.[group]?.box?.kerf ?? null,
+        shown.layers.find((layer) => layer.id === "kerf-box")?.kerf ?? null,
+      ];
+    }, group);
   await page.click('#panel-inspector [data-act="test:kerf:0.2"]');
+  // The click keeps the kerf as measured, then asks to bring the design to it.
+  await page.waitForSelector("#alert[open]", { timeout: 5_000 });
+  const offered = await page.evaluate(async () => ({
+    title: document.querySelector("#alert-title")?.textContent,
+    detail: document.querySelector("#alert-detail")?.textContent,
+    button: document.querySelector('#alert button[data-answer="0"]')
+      ?.textContent,
+    kept: (await window.app.materials()).materials.find(
+      (each) => each.id === "plywood-3",
+    ),
+  }));
+  expect(
+    offered.title === "Apply 0.2 mm to the design?" &&
+      offered.detail?.startsWith(
+        "Each takes it where it lies: Kerf box 0.1 mm → 0.2 mm; ",
+      ) &&
+      offered.detail.includes("; the layer Box 0.15 mm → 0.2 mm") &&
+      offered.detail.endsWith(" Undo takes it back.") &&
+      offered.button === "Apply to the design: 1 part" &&
+      offered.kept?.kerf === 0.2 &&
+      offered.kept?.kerfMeasured === true,
+    `The click on 0.2 mm asked ${JSON.stringify(offered)}.`,
+  );
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForFunction(
-    async () =>
-      (await window.app.materials()).materials.find(
-        (each) => each.id === "plywood-3",
-      )?.kerf === 0.2 &&
+    () =>
       document
         .querySelector('#panel-inspector [data-act="test:kerf:0.2"]')
         ?.getAttribute("aria-pressed") === "true" &&
       document.querySelector("#canvas-status")?.textContent ===
-        "The kerf of Birch plywood 3 mm is 0.2 mm now.",
+        "The design takes the kerf of 0.2 mm now.",
     null,
     { timeout: 5_000 },
   );
-  // Back to the kerf it had, then undo takes each test back as one step.
-  await page.click('#panel-inspector [data-act="test:kerf:0.15"]');
-  await page.waitForFunction(
-    async () =>
-      (await window.app.materials()).materials.find(
-        (each) => each.id === "plywood-3",
-      )?.kerf === 0.15,
+  const applied = await kerfsOfBox(boxed.group);
+  expect(
+    JSON.stringify(applied) === "[0.2,0.2]",
+    `The box and its layer have the kerfs ${JSON.stringify(applied)}.`,
   );
+  // Back to the kerf it had, not applied at once: the inspector offers it then.
+  await page.click('#panel-inspector [data-act="test:kerf:0.15"]');
+  await page.waitForSelector("#alert[open]", { timeout: 5_000 });
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForSelector('#panel-inspector [data-act="test:apply-kerf"]', {
+    timeout: 5_000,
+  });
+  const later = await page.evaluate(async () => ({
+    label: document.querySelector(
+      '#panel-inspector [data-act="test:apply-kerf"]',
+    )?.textContent,
+    kerf: (await window.app.materials()).materials.find(
+      (each) => each.id === "plywood-3",
+    )?.kerf,
+  }));
+  expect(
+    later.label === offered.button && later.kerf === 0.15,
+    `After Cancel, the inspector offers ${JSON.stringify(later)}.`,
+  );
+  expect(
+    JSON.stringify(await kerfsOfBox(boxed.group)) === "[0.2,0.2]",
+    "Cancel changed the box.",
+  );
+  await page.click('#panel-inspector [data-act="test:apply-kerf"]');
+  await page.waitForSelector('#panel-inspector [data-act="test:apply-kerf"]', {
+    state: "detached",
+    timeout: 5_000,
+  });
+  expect(
+    JSON.stringify(await kerfsOfBox(boxed.group)) === "[0.15,0.15]",
+    "Apply to the design didn't bring the box to 0.15 mm.",
+  );
+  // Undo takes each step back: the two kerfs, the box, then each test.
+  for (const kerfs of ["[0.2,0.2]", "[0.1,0.15]", "[null,null]"]) {
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async ([group, kerfs]) => {
+        const shown = await window.app.document();
+        return (
+          JSON.stringify([
+            shown.groups?.[group]?.box?.kerf ?? null,
+            shown.layers.find((layer) => layer.id === "kerf-box")?.kerf ?? null,
+          ]) === kerfs
+        );
+      },
+      [boxed.group, kerfs],
+      { timeout: 5_000 },
+    );
+  }
   for (const layers of [layersBefore + 10, layersBefore]) {
     await page.evaluate(() => window.app.undo());
     await page.waitForFunction(

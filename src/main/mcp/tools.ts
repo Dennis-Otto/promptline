@@ -281,6 +281,7 @@ import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit } from "../../shared/document/join.ts";
 import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
+import { kerfPlan, kerfTestHint } from "../../shared/document/kerf-apply.ts";
 import {
   kerfTestEdit,
   materialKerfTest,
@@ -660,6 +661,11 @@ import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXtool, XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
+import {
+  MAX_PROGRESS_ITEM,
+  MAX_PROGRESS_ITEMS,
+  type Progress,
+} from "../../shared/limit-stop.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
 import {
@@ -733,6 +739,7 @@ import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
@@ -795,7 +802,10 @@ import {
   MAX_JOINT_NAME,
   MAX_JOINTS,
   MAX_LEFT_REASON,
+  MIN_TILT_AXIS,
   type Placement,
+  tiltedPoint,
+  unitAxis,
   worldBox,
   worldPoint,
 } from "../../shared/document/assembly.ts";
@@ -882,6 +892,7 @@ import {
   cutterOf,
   type MarksAligned,
 } from "../align-to-marks.ts";
+import type { AtommHost } from "../atomm-project.ts";
 import { type BlankSearcher, traceBlanks } from "../blank-trace.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
@@ -1045,6 +1056,11 @@ export interface Workspace {
    * client shows none.
    */
   readonly offerModel?: ((title: string) => void) | undefined;
+  /**
+   * Puts where the user's task stands into the chat, which keeps it for the agent that
+   * goes on after a limit of the plan. Without it, the client keeps none.
+   */
+  readonly noteProgress?: ((progress: Progress) => void) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /**
@@ -1140,6 +1156,12 @@ export interface Workspace {
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /**
+   * Atomm, xTool's community of projects, which read_atomm and import_atomm read for a
+   * link that the user gives, with the user's own sign-in there in a window of the app;
+   * without it, the client reads none.
+   */
+  readonly atomm?: AtommHost | undefined;
   /**
    * Whether the user wrote these words in a message of the chat, for an ask out of the
    * ordinary that an agent gives in the user's words; without it, the client takes none.
@@ -1790,6 +1812,8 @@ function materialEntry(material: Material) {
     own: !builtIn(material.id),
     thickness: material.thickness,
     ...(material.kerf ? { kerf: material.kerf } : {}),
+    // Whether a kerf test or the user told the kerf; else it is an estimate.
+    ...(material.kerfMeasured ? { kerfMeasured: true } : {}),
     processes: Object.fromEntries(
       MATERIAL_PROCESSES.flatMap((process) => {
         const presets = presetsOf(material, process);
@@ -5012,7 +5036,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -5029,13 +5053,20 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: true,
     // Off the main process: in a large design the check takes long.
-    run: (workspace, { gap, accepted }) =>
-      (workspace.work ?? inlineWork).run("check", {
-        document: leanDocument(workspace.history.document),
-        machines: workspace.machines?.() ?? [],
-        gap,
-        accepted,
-      }),
+    run: (workspace, { gap, accepted }) => {
+      const document = workspace.history.document;
+      // The offer of a kerf test, from the user's library, which the work doesn't have.
+      const kerfTest = kerfTestHint(document, libraryOf(workspace));
+      return then(
+        (workspace.work ?? inlineWork).run("check", {
+          document: leanDocument(document),
+          machines: workspace.machines?.() ?? [],
+          gap,
+          accepted,
+        }),
+        (report) => (kerfTest ? { ...report, kerfTest } : report),
+      );
+    },
   }),
   tool({
     name: "acknowledge_findings",
@@ -6088,7 +6119,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -6188,7 +6219,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_material",
     title: "Change a material",
     description:
-      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+      "Changes a material of the library: its name, its thickness, its kerf, the standard values of its processes, null taking a process away, or its price, which quote_price reckons with: per sheet of a size, per m² or per piece, null taking it away. A kerf given counts as measured (kerfMeasured), as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them; where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
     input: {
       id: z.string(),
       name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
@@ -6205,6 +6236,7 @@ export const TOOLS: readonly Tool[] = [
       const library = changingLibrary(workspace);
       const {
         kerf: before,
+        kerfMeasured,
         price: had,
         ...material
       } = materialById(workspace, id);
@@ -6215,11 +6247,30 @@ export const TOOLS: readonly Tool[] = [
         ...(name === undefined ? {} : { name: { en: name, de: name } }),
         ...(thickness === undefined ? {} : { thickness }),
         ...(next === undefined ? {} : { kerf: next }),
+        ...(kerf !== undefined || kerfMeasured ? { kerfMeasured: true } : {}),
         laser: patchedLaser(material.laser, laser),
         ...(priced ? { price: priced } : {}),
       });
-      // The price in the answer only where the call changed it.
-      return price === undefined ? { id } : { id, price: priced ?? null };
+      // What of the drawing of this material would take the new kerf.
+      const document = workspace.history.document;
+      const plan =
+        kerf !== undefined &&
+        chosenMaterial(document, libraryOf(workspace))?.id === material.id
+          ? kerfPlan(document, kerf)
+          : null;
+      return {
+        id,
+        // The price in the answer only where the call changed it.
+        ...(price === undefined ? {} : { price: priced ?? null }),
+        ...(plan && plan.changes.length > 0
+          ? {
+              design: {
+                changes: plan.changes,
+                hint: `The drawing is of this material: apply_kerf brings what changes lists to ${kerf} mm in one step; offer it to the user, or do it where they asked for it.`,
+              },
+            }
+          : {}),
+      };
     },
   }),
   tool({
@@ -7960,7 +8011,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_kerf_test",
     title: "Make a kerf test",
     description:
-      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
     input: {
       material: z
         .string()
@@ -8018,6 +8069,42 @@ export const TOOLS: readonly Tool[] = [
           };
         },
       ),
+  }),
+  tool({
+    name: "apply_kerf",
+    title: "Bring the design to the kerf",
+    description:
+      "Brings the design to the kerf of its material, as once a kerf test told it, so that its joints fit: each box of add_finger_box and each kit of add_mechanism that makes up for a kerf of its own is drawn again from its numbers with it, each panel and part where it lies, nested or turned; each layer to cut with a kerf, which the export makes up for, takes it, and so does a parameter named kerf or Fuge that is a number, with every field that follows it. The holes and pins of a press fit take it with their groups. Kerf tests, inlays and groups without a kerf of their own stay as they are, and so do a box or a kit whose paths were changed since its numbers drew them, and a kit whose numbers don't take the kerf, each with why. The kerf is that of the drawing's material in the user's library unless given, as update_material keeps it from the slot of make_kerf_test that fits. One step that undo takes back. Returns the kerf, each change with its kerf before (from) and after (to), and what stayed (left).",
+    input: {
+      kerf: mm(
+        "The kerf, 0 for none; that of the drawing's material unless given",
+      )
+        .min(0)
+        .max(MAX_KERF)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { kerf }) => {
+      const document = workspace.history.document;
+      const material = chosenMaterial(document, libraryOf(workspace));
+      const own = material?.material;
+      // A kerf that the material doesn't know is no kerf of 0 mm, unless it was measured so.
+      if (kerf === undefined && !(own?.kerf || own?.kerfMeasured)) {
+        throw new DocumentError(
+          "The drawing has no material of the library with a kerf: give the kerf, or have the user cut a kerf test of make_kerf_test and keep the slot that fits with update_material.",
+        );
+      }
+      const plan = kerfPlan(document, kerf ?? own?.kerf ?? 0);
+      if (plan.operations.length > 0) {
+        step(workspace, plan.label, plan.operations);
+      }
+      return {
+        kerf: plan.kerf,
+        ...(material ? { material: material.id } : {}),
+        changed: plan.changes,
+        left: plan.left,
+      };
+    },
   }),
   tool({
     name: "add_layer",
@@ -9708,7 +9795,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, the parts left out with why, and marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, the parts left out with why, and marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.`,
     input: {
       parts: z
         .array(
@@ -9729,6 +9816,31 @@ export const TOOLS: readonly Tool[] = [
               .optional()
               .describe(
                 "How far it turns about the way that it faces, in degrees, anticlockwise as one looks at its laser side; 0 unless given",
+              ),
+            tilt: z
+              .object({
+                axis: z
+                  .tuple([z.number(), z.number(), z.number()])
+                  .describe(
+                    "The direction of the line that it turns about, x, y and z, as from `from` to `to` of a hinge; not all 0",
+                  ),
+                degrees: z
+                  .number()
+                  .min(-360)
+                  .max(360)
+                  .describe(
+                    "How far it turns, anticlockwise as one looks from the tip of the axis back along it",
+                  ),
+                through: z
+                  .tuple([z.number(), z.number(), z.number()])
+                  .optional()
+                  .describe(
+                    "A point of the line in mm, such as one of the edge that it leans on; at is then where the corner lies before the tilt. Unless given, the line goes through the corner at, which stays",
+                  ),
+              })
+              .optional()
+              .describe(
+                "How it turns besides about a line, to lie at an angle; none for a part that faces one of the six ways",
               ),
             back: z
               .object({
@@ -9852,12 +9964,32 @@ export const TOOLS: readonly Tool[] = [
         delete kept[part.id];
         left[part.id] = part.why;
       }
+      const flat = parts.filter(
+        (part) =>
+          part.tilt !== undefined &&
+          Math.hypot(...part.tilt.axis) < MIN_TILT_AXIS,
+      );
+      if (flat.length > 0) {
+        throw new DocumentError(
+          `The tilt of ${flat.map((part) => part.id).join(", ")} has no axis: give the direction of the line that the part turns about, not all 0.`,
+        );
+      }
       for (const part of parts) {
         delete left[part.id];
+        const tilt = part.tilt?.degrees
+          ? {
+              axis: unitAxis(part.tilt.axis),
+              degrees: part.tilt.degrees,
+            }
+          : null;
         kept[part.id] = {
-          at: part.at,
+          at:
+            tilt && part.tilt?.through
+              ? tiltedPoint(part.at, part.tilt.through, tilt)
+              : part.at,
           facing: part.facing,
           turn: part.turn ?? 0,
+          ...(tilt ? { tilt } : {}),
           ...(part.back
             ? {
                 back: {
@@ -9937,6 +10069,14 @@ export const TOOLS: readonly Tool[] = [
             id,
             name: (known.get(id) as SolidPart).name,
             box: worldBox(placement, (known.get(id) as SolidPart).box, built),
+            ...(placement.tilt
+              ? {
+                  at: placement.at,
+                  normal: frameOf(placement).normal.map(
+                    (value) => Math.round(value * 1000) / 1000 + 0,
+                  ),
+                }
+              : {}),
           }),
         ),
         left: Object.entries(after.assembly?.left ?? {}).map(([id, why]) => ({
@@ -10217,7 +10357,7 @@ export const TOOLS: readonly Tool[] = [
     name: "assemble_parts",
     title: "Assemble the parts in 3D",
     description:
-      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, the model as offer_3d_view returns it, and marks: what the assembled piece covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.",
+      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, a finger into a gap of an edge, two open slots crossed into each other at any angle, as the treads round a wheel, tilted where they stand between the axes, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, also of plates drawn in another app, with the ribs of a press fit or a little off square. A part goes on where most of its slots and tabs meet at once, copies of a part alike, and comes off again with the parts on it where its slots stay empty. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, the model as offer_3d_view returns it, and marks: what the assembled piece covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.",
     input: {
       on: z
         .array(
@@ -15309,7 +15449,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_xs",
     title: "Import an xTool Studio project",
     description:
-      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups, each component of xTool Studio as a group of its parts. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, or a model of a canvas in 3D (a type that ends in _3D), which you tell the user.",
+      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups, each component of xTool Studio as a group of its parts. Every canvas of the project (a tab of xTool Studio) that holds objects comes onto a plate of its own, in the order of the tabs, named as the canvas is (list_plates, name_plate); never draw a canvas again by hand. Into a document without objects, its layers, its plates and the working area of its machine take the place of the old ones; else its layers go on top, named after the file, its first canvas onto the first plate and each further one onto a new plate after the last, as far as the plates go and none while the drawing has variants. Returns the ids of the new layers, how many objects came in, the plates that the canvases came onto (plate, counted from 1, the name of its canvas and how many objects), and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, a model of a canvas in 3D (a type that ends in _3D) or a canvas that no plate took (CANVAS), which you tell the user.",
     input: {
       file: z
         .string()
@@ -15344,7 +15484,12 @@ export const TOOLS: readonly Tool[] = [
         name.replace(XTOOL_PROJECT, ""),
       );
       sourceStep(workspace, edit.label, edit.operations);
-      return { layers: edit.layers, objects, skipped: read.skipped };
+      return {
+        layers: edit.layers,
+        objects: edit.plates.reduce((sum, plate) => sum + plate.objects, 0),
+        plates: edit.plates,
+        skipped: [...read.skipped, ...edit.left],
+      };
     },
   }),
   tool({
@@ -16625,6 +16770,36 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "note_progress",
+    title: "Note where the task stands",
+    description:
+      "Notes where the user's task stands, in a few short items in the user's language: what is done and what is still left. The chat shows it and keeps it, and when a limit of the user's plan stops you, Promptline gives it to you as the task goes on after the reset, or to the other agent that takes over, which knows only what you leave: name what is left so that it can go on without asking. Call it when Promptline asks you to, as a limit runs short, and in a long task after each part that you finished; a new note takes the place of the one before. It changes nothing of the drawing.",
+    input: {
+      done: z
+        .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))
+        .max(MAX_PROGRESS_ITEMS)
+        .optional()
+        .describe("What of the task is done, briefly"),
+      left: z
+        .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))
+        .min(1)
+        .max(MAX_PROGRESS_ITEMS)
+        .describe(
+          "What of the task is still left, in order, each a step that can be done on its own",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, { done = [], left }) => {
+      if (!workspace.noteProgress) {
+        throw new DocumentError(
+          "This client keeps no notes: the chat of Promptline does.",
+        );
+      }
+      workspace.noteProgress({ done, left });
+      return { noted: { done: done.length, left: left.length } };
+    },
+  }),
+  tool({
     name: "list_checkpoints",
     title: "List the checkpoints",
     description:
@@ -17084,6 +17259,8 @@ export const TOOLS: readonly Tool[] = [
   }),
   // The print passes of a picture on the O1 (pass-tools.ts).
   ...PASS_TOOLS,
+  // The projects of Atomm, read and imported (atomm-tools.ts).
+  ...atommTools(() => TOOLS),
 ];
 
 /**

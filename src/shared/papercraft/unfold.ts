@@ -11,6 +11,7 @@
  * The net is in mm, y up, each face as seen from outside the model, which is the side
  * that is printed.
  */
+import { KeyQueue } from "../key-queue.ts";
 import {
   cross,
   dot,
@@ -183,64 +184,6 @@ interface Candidate {
   readonly to: Side;
   /** The order it is tried in: the smallest first, by each number in turn. */
   readonly key: readonly number[];
-}
-
-/** A heap of candidates, the smallest key on top. */
-class Queue {
-  readonly #items: Candidate[] = [];
-
-  get size(): number {
-    return this.#items.length;
-  }
-
-  static #less(a: Candidate, b: Candidate): boolean {
-    // The first number where they differ decides; keys alike are not less.
-    const at = a.key.findIndex((x, index) => x !== b.key[index]);
-    return (a.key[at] as number) < (b.key[at] as number);
-  }
-
-  push(item: Candidate): void {
-    const items = this.#items;
-    items.push(item);
-    let at = items.length - 1;
-    while (at > 0) {
-      const up = (at - 1) >> 1;
-      if (!Queue.#less(item, items[up] as Candidate)) {
-        break;
-      }
-      items[at] = items[up] as Candidate;
-      at = up;
-    }
-    items[at] = item;
-  }
-
-  pop(): Candidate {
-    const items = this.#items;
-    const top = items[0] as Candidate;
-    const last = items.pop() as Candidate;
-    if (items.length > 0) {
-      let at = 0;
-      for (;;) {
-        const left = 2 * at + 1;
-        if (left >= items.length) {
-          break;
-        }
-        const right = left + 1;
-        const child =
-          right < items.length &&
-          Queue.#less(items[right] as Candidate, items[left] as Candidate)
-            ? right
-            : left;
-        if (!Queue.#less(items[child] as Candidate, last)) {
-          break;
-        }
-        items[at] = items[child] as Candidate;
-        at = child;
-      }
-      items[at] = last;
-    }
-    return top;
-  }
 }
 
 /** The shapes of a piece in a grid of cells, to find those near a new one quickly. */
@@ -453,7 +396,7 @@ export function unfold(solid: Solid, options: UnfoldOptions = {}): Unfolded {
       const folds: Fold[] = [];
       const grid = new Grid(cell);
       let hull: Point[] = [];
-      const queue = new Queue();
+      const queue = new KeyQueue<Candidate>();
       const lay = (face: number, points: Point[], depth: number) => {
         placed.set(face, { piece: index, points, depth });
         own.push({ face, points });

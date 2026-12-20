@@ -3601,6 +3601,58 @@ body.resizing-sidebar {
   list-style: none;
 }
 
+/* A task that a limit of the plan stopped: when it goes on, counted down, and the
+   buttons that cancel that or go on with the other agent at once. */
+.limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0 4px;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.limit-cancel,
+.limit-switch {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* Where the task stands, as the agent noted it: quiet, as a note of the app is. */
+.progress-row {
+  padding: 0 4px;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.progress-title,
+.progress-done {
+  margin: 0;
+}
+
+.progress-list {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+
+.progress-title {
+  font-weight: 600;
+}
+
 .turn-row {
   display: flex;
   flex-wrap: wrap;

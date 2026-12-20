@@ -39,6 +39,7 @@ import {
   pieceLoops,
 } from "../document/region.ts";
 import { elementOf, svgNumber } from "../document/svg.ts";
+import { keptBy, objectKey } from "../kept.ts";
 import { layerOfObjects, madeBy } from "./marks.ts";
 
 /**
@@ -161,11 +162,28 @@ function closes(draft: Draft): boolean {
 /** The closed outlines that each object cuts, kept by the object, which an edit elsewhere leaves as it is. */
 const cutLoops = new WeakMap<DrawObject, readonly CutLoop[]>();
 
-/** The closed outlines that an object cuts, in mm on the artboard. */
+/**
+ * How many objects keep their closed outlines by all that they come from: a check in a
+ * worker gets a copy of the document after each change, whose objects are new but for
+ * the most part the same as before. Each keeps the same outlines then, so its plate the
+ * same parts, and all that was worked out for them, such as the material of each part.
+ * As many as a large drawing has objects to cut.
+ */
+const KEPT_LOOPS = 20_000;
+
+/**
+ * The closed outlines of an object by all that they come from, its id and its name too,
+ * as its objectKey; each names the object that they were first read from, which is the
+ * same as this one but for its identity.
+ */
+const keptLoops = keptBy(objectKey, readLoops, KEPT_LOOPS);
+
+/** The closed outlines that an object cuts, in mm on the artboard; none for a picture. */
 function loopsOf(object: DrawObject): readonly CutLoop[] {
   let loops = cutLoops.get(object);
   if (!loops) {
-    loops = readLoops(object);
+    // A picture, whose data may be large, has no outline to cut.
+    loops = object.kind === "image" ? [] : keptLoops(object);
     cutLoops.set(object, loops);
   }
   return loops;

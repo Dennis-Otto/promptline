@@ -10,12 +10,12 @@
  * window does for the user.
  */
 
-import { kept } from "../kept.ts";
+import { contentKey, kept, keptBy, objectKey } from "../kept.ts";
 import { buildParts } from "../solid/build.ts";
 import { pinFits } from "../solid/fit.ts";
 import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
-import { inZone, type Point } from "./bed.ts";
+import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
 import { deviceFindings } from "./device-check.ts";
 import { type Made, madeBy } from "./device-route.ts";
@@ -267,8 +267,22 @@ const KEPT = 20_000;
 /** The outline of path data, kept for the next check. */
 const keptOutline = kept((d) => outlineOf(d), KEPT);
 
-/** The outlines of an object on the artboard, as polylines in mm. */
-function placedLines(object: DrawObject): Line[] {
+/**
+ * The outlines of each object on the artboard by all that they come from, as its
+ * objectKey: a check in a worker gets a copy of the document after each change, whose
+ * objects are new but for the most part as they were, and each keeps the same lines,
+ * so that what the searches of fabrication.ts keep of them holds.
+ */
+const keptPlaced = keptBy(objectKey, readPlacedLines, KEPT);
+
+/** The outlines of an object on the artboard, as polylines in mm; shared, never to be changed. */
+function placedLines(object: DrawObject): readonly Line[] {
+  // A picture has no outline of its own, and its pixels may be many.
+  return object.kind === "image" ? [] : keptPlaced(object);
+}
+
+/** The outlines of an object on the artboard, read from its shape. */
+function readPlacedLines(object: DrawObject): readonly Line[] {
   const [a, b, c, d, e, f] = object.transform;
   return (polylines(object) ?? []).map(({ points, closed }) => ({
     id: object.id,
@@ -399,11 +413,17 @@ type ObjectBox = { x: number; y: number; width: number; height: number };
  */
 const boxes = new WeakMap<DrawObject, ObjectBox | null>();
 
+/**
+ * The box of each object by all that it comes from, as placedLines keeps its outlines;
+ * a picture, whose pixels may be many, by its own.
+ */
+const keptBox = keptBy(objectKey, boxAt, KEPT);
+
 /** The box of an object on the artboard, in mm; null for text, which has none yet. */
 export function boxOf(object: DrawObject): ObjectBox | null {
   let box = boxes.get(object);
   if (box === undefined) {
-    box = boxAt(object);
+    box = object.kind === "image" ? boxAt(object) : keptBox(object);
     boxes.set(object, box);
   }
   // A copy, as a caller may change the box it gets.
@@ -411,7 +431,7 @@ export function boxOf(object: DrawObject): ObjectBox | null {
 }
 
 function boxAt(object: DrawObject): ObjectBox | null {
-  let local: (readonly [number, number])[];
+  let local: readonly (readonly [number, number])[];
   switch (object.kind) {
     case "rect":
     case "image":
@@ -436,16 +456,23 @@ function boxAt(object: DrawObject): ObjectBox | null {
       if (!outline || outline.points.length === 0) {
         return null;
       }
-      local = [...outline.points];
+      local = outline.points;
       break;
     }
   }
   const [a, b, c, d, e, f] = object.transform;
-  const xs = local.map(([px, py]) => a * px + c * py + e);
-  const ys = local.map(([px, py]) => b * px + d * py + f);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  // The least and the greatest of the points, one by one, which a path of many
+  // thousands of points gives without a list of each.
+  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [px, py] of local) {
+    const placedX = a * px + c * py + e;
+    const placedY = b * px + d * py + f;
+    x = Math.min(x, placedX);
+    y = Math.min(y, placedY);
+    right = Math.max(right, placedX);
+    bottom = Math.max(bottom, placedY);
+  }
+  return { x, y, width: right - x, height: bottom - y };
 }
 
 /** How far apart the points are, in mm, at which a line is tested against the zone of the material. */
@@ -491,6 +518,7 @@ export function offZonePoint(
     object.kind === "image"
       ? frameOf(object.width, object.height)
       : (polylines(object) ?? []);
+  const inside = zoneTestOf(zone);
   for (const { points: own, closed } of outlines) {
     const points = own.map(apply);
     for (const [at, from] of points.entries()) {
@@ -508,7 +536,7 @@ export function offZonePoint(
           from[0] + (to[0] - from[0]) * share,
           from[1] + (to[1] - from[1]) * share,
         ];
-        if (!inZone(zone, point)) {
+        if (!inside(point)) {
           return point;
         }
       }
@@ -560,20 +588,105 @@ const centre = (box: { x: number; y: number; width: number; height: number }) =>
   [box.x + box.width / 2, box.y + box.height / 2] as Point;
 
 /** The outlines of an object on the artboard that take room: a picture by its frame. */
-function roomOf(object: DrawObject): Line[] {
-  return object.kind === "image"
-    ? frameOf(object.width, object.height).map(({ points, closed }) => {
-        const [a, b, c, d, e, f] = object.transform;
-        return {
-          id: object.id,
-          points: points.map(
-            ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
-          ),
-          closed,
-        };
-      })
-    : placedLines(object);
+function roomOf(object: DrawObject): readonly Line[] {
+  return object.kind === "image" ? keptFrame(object) : placedLines(object);
 }
+
+/** The frame of a picture on the artboard, kept by its place and its size, as placedLines keeps outlines. */
+const keptFrame = keptBy(
+  (picture: Picture) =>
+    contentKey([picture.id, picture.width, picture.height, picture.transform]),
+  (picture: Picture): readonly Line[] => {
+    const [a, b, c, d, e, f] = picture.transform;
+    return frameOf(picture.width, picture.height).map(({ points, closed }) => ({
+      id: picture.id,
+      points: points.map(
+        ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
+      ),
+      closed,
+    }));
+  },
+  KEPT,
+);
+
+/**
+ * A search of fabrication.ts that keeps its answers for the last few lines that it was
+ * given, and gives a copy of one for the same lines again: the same outlines, of the
+ * same points, which placedLines keeps for each object that stays as it was, and the
+ * same width. A check of a drawing whose outlines didn't change, as when a finding is
+ * let stand, or of the drawing before an agent's turn that the last turn checked after
+ * it, finds them at once.
+ */
+function keptSearch<L extends Line, W, T>(
+  search: (lines: readonly L[], width: W) => T,
+  same: (one: L, two: L) => boolean,
+  copy: (answer: T) => T,
+): (lines: readonly L[], width: W) => T {
+  const known: { lines: readonly L[]; width: W; answer: T }[] = [];
+  return (lines, width) => {
+    const at = known.findIndex(
+      (each) =>
+        Object.is(each.width, width) &&
+        each.lines.length === lines.length &&
+        each.lines.every((line, index) => same(line, lines[index] as L)),
+    );
+    // The lines are kept as a copy, as the caller may add to its own.
+    const found = known.splice(at, at < 0 ? 0 : 1)[0] ?? {
+      lines: [...lines],
+      width,
+      answer: search(lines, width),
+    };
+    known.push(found);
+    if (known.length > KEPT_SEARCHES) {
+      known.shift();
+    }
+    return copy(found.answer);
+  };
+}
+
+/** How many inputs each search keeps its answers for: a few, as a check has some widths. */
+const KEPT_SEARCHES = 4;
+
+/** Whether two outlines are the same: of one object, of the same points, closed alike. */
+const sameLine = (one: Line, two: Line) =>
+  one.points === two.points && one.id === two.id && one.closed === two.closed;
+
+/** A copy of a place that a search found, its point a copy too. */
+const copySpot = <S extends { readonly at: Point }>(spot: S): S => ({
+  ...spot,
+  at: [spot.at[0], spot.at[1]],
+});
+
+/** A copy of a place of two objects that a search found. */
+const copyPair = <
+  S extends { readonly at: Point; readonly ids: readonly [Id, Id] },
+>(
+  spot: S,
+): S => ({ ...copySpot(spot), ids: [spot.ids[0], spot.ids[1]] });
+
+const keptDoubleLines = keptSearch(
+  (lines: readonly Line[], _: null) => doubleLineSpots(lines),
+  sameLine,
+  (spots) => spots.map(copyPair),
+);
+
+const keptMeetings = keptSearch(
+  meetings,
+  (one: MeetLine, two) =>
+    sameLine(one, two) &&
+    one.part === two.part &&
+    one.crossable === two.crossable,
+  ({ crossings, approaches }) => ({
+    crossings: crossings.map(copyPair),
+    approaches: approaches.map(copyPair),
+  }),
+);
+
+const keptNarrow = keptSearch(narrowSpots, sameLine, (spots) =>
+  spots.map(copySpot),
+);
+
+const keptWebs = keptSearch(webSpots, sameLine, (spots) => spots.map(copyPair));
 
 /**
  * The outlines of the areas that a document keeps free, on the artboard in mm, each
@@ -836,7 +949,12 @@ export function checkReport(
       }
       if (cuts) {
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
-        cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
+        const lines = cutting.get(finest);
+        if (lines) {
+          lines.push(...placed);
+        } else {
+          cutting.set(finest, [...placed]);
+        }
         // A living hinge and a puzzle are narrow by their nature, as vinyl to weed and a
         // kiss cut, which leaves the material whole, are no webs.
         if (
@@ -901,7 +1019,7 @@ export function checkReport(
   items.push(...duplicates);
   const duplicated = new Set(duplicates.flatMap((item) => item.ids));
   // Lines that two objects share, other than those of objects that lie on each other.
-  for (const spot of doubleLineSpots(following)) {
+  for (const spot of keptDoubleLines(following, null)) {
     if (!spot.ids.every((id) => duplicated.has(id))) {
       add("double-line", spot.ids, spot.at);
     }
@@ -909,7 +1027,7 @@ export function checkReport(
   // Where the outlines meet, in one pass: those to cut that cross, whatever the layers
   // that they lie on, and the parts that come near each other or an area kept free.
   const areas = reservedOutlines(drawn);
-  const met = meetings(
+  const met = keptMeetings(
     [...meeting, ...areas.map((line) => ({ ...line, crossable: false }))],
     gap,
   );
@@ -917,7 +1035,7 @@ export function checkReport(
     add("crossing", spot.ids, spot.at);
   }
   for (const [finest, lines] of cutting) {
-    for (const spot of narrowSpots(lines, finest)) {
+    for (const spot of keptNarrow(lines, finest)) {
       add("too-fine", [spot.id], spot.at, { size: finest });
     }
   }
@@ -997,7 +1115,12 @@ function partItems(
   const partOf = new Map(made.map((line) => [line.id, line.part]));
   const linesOf = new Map<string, PartLine[]>();
   for (const line of [...made, ...areas]) {
-    linesOf.set(line.part, [...(linesOf.get(line.part) ?? []), line]);
+    const lines = linesOf.get(line.part);
+    if (lines) {
+      lines.push(line);
+    } else {
+      linesOf.set(line.part, [line]);
+    }
   }
   const bounds = new Map(
     [...linesOf].map(([part, lines]) => [part, boundsOf(lines)]),
@@ -1014,12 +1137,21 @@ function partItems(
     }
   };
   const cuts = (id: Id) => cut.has(id);
-  // One lies in the material of the other, as a hole or an engraving in a sign does.
-  const within = (one: string, other: string) =>
-    inMaterial(
-      linesOf.get(other) as PartLine[],
-      (linesOf.get(one) as PartLine[])[0]?.points[0] as Point,
+  // One lies in the material of the other, as a hole or an engraving in a sign does;
+  // not where its point lies beyond the box of the other by more than a hair, as it
+  // lies in none of its outlines then, which is quicker to tell.
+  const within = (one: string, other: string) => {
+    const point = (linesOf.get(one) as PartLine[])[0]?.points[0] as Point;
+    const [x0, y0, x1, y1] = bounds.get(other) as Bounds;
+    const hair = 1e-9 * (1 + Math.abs(x0) + Math.abs(y0) + x1 - x0 + y1 - y0);
+    return (
+      point[0] >= x0 - hair &&
+      point[0] <= x1 + hair &&
+      point[1] >= y0 - hair &&
+      point[1] <= y1 + hair &&
+      inMaterial(linesOf.get(other) as PartLine[], point)
     );
+  };
   for (const approach of near) {
     const [a, b] = approach.ids;
     const area = reserved.has(a) ? a : reserved.has(b) ? b : null;
@@ -1154,7 +1286,7 @@ function webItems(
     thickness,
     [...objects.values()].reduce((most, each) => Math.max(most, each.kerf), 0),
   );
-  return webSpots(
+  return keptWebs(
     [...objects.values()].flatMap((each) => each.lines),
     widest,
   ).flatMap((spot): Item[] => {

@@ -258,6 +258,7 @@ const EN = {
   "chat.tool.measure": "Measure",
   "chat.tool.make_material_test": "Make a material test",
   "chat.tool.make_kerf_test": "Make a kerf test",
+  "chat.tool.apply_kerf": "Bring the design to the kerf",
   "chat.tool.move_layer": "Move a layer",
   "chat.tool.remove_layer": "Remove a layer",
   "chat.tool.align_objects": "Align objects",
@@ -453,6 +454,8 @@ const EN = {
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
   "chat.tool.import_xs": "Import an xTool Studio project",
+  "chat.tool.read_atomm": "Read a project of Atomm",
+  "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
   // What a task of the chat cost, and what is left of the limits of the plan.
@@ -480,6 +483,23 @@ const EN = {
     "What is left of the limits of your Claude plan, as Claude Code told it at {time}",
   "usage.hintCodex":
     "What is left of the limits of your ChatGPT plan, as Codex wrote it at {time}",
+  // When a limit of the plan runs short or stops the agent, and how the task goes on.
+  "limit.window.300": "5-hour limit",
+  "limit.window.10080": "weekly limit",
+  "limit.low":
+    "Only {share} of the {window} of {agent} is left, until {time}: Promptline asked it to keep a checkpoint and note what is still left.",
+  "limit.lowOpen":
+    "Only {share} of the {window} of {agent} is left: Promptline asked it to keep a checkpoint and note what is still left.",
+  "limit.stopped": "{agent} stopped at a limit of your plan.",
+  "limit.resumes": "It goes on by itself at {time}",
+  "limit.in": "in {left}",
+  "limit.now": "now",
+  "limit.resets": "The limit starts anew at {time}.",
+  "limit.cancel": "Don't go on by itself",
+  "limit.switch": "Continue with {agent}",
+  "limit.goOn": "Go on with the task.",
+  "progress.left": "Still to do",
+  "progress.done": "Done: {items}",
   "chat.keep": "Keep",
   "chat.before": "Before",
   "chat.beforeHint": "Hold to see the drawing as it was before this answer",
@@ -659,6 +679,7 @@ const EN = {
   "chat.tool.checkpoint": "Keep a checkpoint",
   "chat.tool.restore_checkpoint": "Go back to a checkpoint",
   "chat.tool.list_checkpoints": "List the checkpoints",
+  "chat.tool.note_progress": "Note where the task stands",
   "chat.tool.update_shape": "Change the numbers of a shape",
   "chat.tool.get_view": "Read the view",
   "chat.tool.set_view": "Change the view",
@@ -1295,6 +1316,22 @@ const EN = {
   "test.kerfNow": "The kerf is {kerf} now.",
   "test.kerfKeep": "Keep {kerf} as the kerf of {material}",
   "test.kerfKept": "The kerf of {material} is {kerf} now.",
+  "test.applyKerfLayers": "Apply to the design",
+  "test.applyKerfOne": "Apply to the design: 1 part",
+  "test.applyKerf": "Apply to the design: {count} parts",
+  "kerfApply.title": "Apply {kerf} to the design?",
+  "kerfApply.group": "{name} {from} → {to}",
+  "kerfApply.layer": "the layer {name} {from} → {to}",
+  "kerfApply.parameter": "the parameter {name} {from} → {to}",
+  "kerfApply.detail": "Each takes it where it lies: {changes}.",
+  "kerfApply.changed": "{name} stays as it is: its parts were changed by hand.",
+  "kerfApply.refused":
+    "{name} stays as it is: its numbers don't take this kerf.",
+  "kerfApply.undo": "Undo takes it back.",
+  "kerfApply.done": "The design takes the kerf of {kerf} now.",
+  "kerfApply.none": "Nothing to bring to the kerf",
+  "kerfApply.noneDetail":
+    "Once the kerf of the drawing's material is measured, by the slot of a kerf test that fits or typed in under Materials…, the boxes, hinges, latches and locks with a kerf of their own and the layers to cut with a kerf take it here. Nothing of this design waits for a measured kerf now.",
   "test.missing": "{material} isn't in the library on this computer.",
   "test.chooseMaterial":
     "Choose the material of the drawing first, to keep what the test shows.",
@@ -1374,6 +1411,7 @@ const EN = {
   "menu.puzzle": "Jigsaw Puzzle",
   "menu.gear": "Gear",
   "menu.kerfTest": "Kerf Test…",
+  "menu.applyKerf": "Apply the Material's Kerf to the Design",
   "menu.savePreset": "Save as Preset…",
   "menu.dovetail": "Dovetail Joint",
   "menu.tslot": "T-Slot for a Screw",
@@ -3141,6 +3179,7 @@ const EN = {
   "words.folding-box": "carton, gift box, packaging",
   "words.test-grid": "power, speed, settings, test",
   "words.kerf-test": "kerf, fit, tolerance, gap",
+  "words.apply-kerf": "kerf, fit, tolerance, measured, joints, finger joints",
   "words.registration": "print and cut, marks, camera",
   "words.icon": "symbol, clipart, heart, tree",
   "words.template": "my designs, saved, pattern",
@@ -3294,6 +3333,14 @@ const EN = {
   "settings.selfCheck.hint":
     "After a turn that changed the drawing, Promptline checks it for the machine and lets the assistant fix new problems once.",
   "takes.selfCheck": "Takes on or off.",
+  "settings.limitResume": "Go on after a limit",
+  "settings.limitResume.hint":
+    "When the 5-hour or weekly limit of your plan stops a task, the chat goes on with it by itself once the limit starts anew, with a countdown that you can cancel.",
+  "takes.limitResume": "Takes on or off.",
+  "settings.limitSwitch": "Switch agents at a limit",
+  "settings.limitSwitch.hint":
+    "When a limit stops a task, the other agent takes over at once, where it is set up and has quota left: Claude Code for Codex, or Codex for Claude Code.",
+  "takes.limitSwitch": "Takes on or off.",
   "takes.codexModel": "Takes a model of Codex.",
   "takes.pictureModel": "Takes ChatGPT or none.",
   "takes.pictureStyle": "Takes one style of the list, or none.",
@@ -3322,6 +3369,7 @@ const EN = {
   "chat.thinkingCodex": "Codex is working…",
   "chat.noCodexApp":
     "ChatGPT in the chat needs the Codex app of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
+  "atomm.signIn": "Promptline – sign in at Atomm to download its projects",
   "pictures.off":
     "Pictures are off in the chat; choose a picture model under the chat.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
@@ -4074,6 +4122,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.measure": "Messen",
   "chat.tool.make_material_test": "Materialtest anlegen",
   "chat.tool.make_kerf_test": "Fugentest anlegen",
+  "chat.tool.apply_kerf": "Entwurf auf die Fuge bringen",
   "chat.tool.move_layer": "Ebene verschieben",
   "chat.tool.remove_layer": "Ebene entfernen",
   "chat.tool.align_objects": "Objekte ausrichten",
@@ -4272,6 +4321,8 @@ const DE: Record<MessageKey, string> = {
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
+  "chat.tool.read_atomm": "Atomm-Projekt lesen",
+  "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   // Was eine Aufgabe des Chats gekostet hat, und was von den Limits des Plans übrig ist.
@@ -4299,6 +4350,23 @@ const DE: Record<MessageKey, string> = {
     "Was von den Limits deines Claude-Plans übrig ist, wie Claude Code es um {time} gesagt hat",
   "usage.hintCodex":
     "Was von den Limits deines ChatGPT-Plans übrig ist, wie Codex es um {time} geschrieben hat",
+  // Wenn ein Limit des Plans knapp wird oder den Agenten anhält, und wie die Aufgabe weitergeht.
+  "limit.window.300": "5-Stunden-Limits",
+  "limit.window.10080": "Wochenlimits",
+  "limit.low":
+    "Nur noch {share} des {window} von {agent} übrig, bis {time}: Promptline hat ihn gebeten, einen Zwischenstand zu merken und zu notieren, was noch offen ist.",
+  "limit.lowOpen":
+    "Nur noch {share} des {window} von {agent} übrig: Promptline hat ihn gebeten, einen Zwischenstand zu merken und zu notieren, was noch offen ist.",
+  "limit.stopped": "{agent} hat an einem Limit deines Plans angehalten.",
+  "limit.resumes": "Es geht um {time} von selbst weiter",
+  "limit.in": "in {left}",
+  "limit.now": "jetzt",
+  "limit.resets": "Das Limit beginnt um {time} neu.",
+  "limit.cancel": "Nicht von selbst weitermachen",
+  "limit.switch": "Mit {agent} weitermachen",
+  "limit.goOn": "Mach mit der Aufgabe weiter.",
+  "progress.left": "Noch zu tun",
+  "progress.done": "Erledigt: {items}",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
   "chat.beforeHint":
@@ -4479,6 +4547,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.checkpoint": "Zwischenstand merken",
   "chat.tool.restore_checkpoint": "Zu einem Zwischenstand zurück",
   "chat.tool.list_checkpoints": "Zwischenstände auflisten",
+  "chat.tool.note_progress": "Stand der Aufgabe notieren",
   "chat.tool.update_shape": "Zahlen einer Form ändern",
   "chat.tool.get_view": "Ansicht lesen",
   "chat.tool.set_view": "Ansicht ändern",
@@ -5125,6 +5194,23 @@ const DE: Record<MessageKey, string> = {
   "test.kerfNow": "Die Fuge ist jetzt {kerf}.",
   "test.kerfKeep": "{kerf} als Fuge von {material} speichern",
   "test.kerfKept": "Die Fuge von {material} ist jetzt {kerf}.",
+  "test.applyKerfLayers": "Auf den Entwurf anwenden",
+  "test.applyKerfOne": "Auf den Entwurf anwenden: 1 Teil",
+  "test.applyKerf": "Auf den Entwurf anwenden: {count} Teile",
+  "kerfApply.title": "{kerf} auf den Entwurf anwenden?",
+  "kerfApply.group": "{name} {from} → {to}",
+  "kerfApply.layer": "die Ebene {name} {from} → {to}",
+  "kerfApply.parameter": "der Parameter {name} {from} → {to}",
+  "kerfApply.detail": "Jedes nimmt sie dort, wo es liegt: {changes}.",
+  "kerfApply.changed":
+    "{name} bleibt, wie es ist: Seine Teile wurden von Hand geändert.",
+  "kerfApply.refused":
+    "{name} bleibt, wie es ist: Seine Maße nehmen diese Fuge nicht.",
+  "kerfApply.undo": "Rückgängig nimmt es zurück.",
+  "kerfApply.done": "Der Entwurf hat jetzt die Fuge von {kerf}.",
+  "kerfApply.none": "Nichts auf die Fuge zu bringen",
+  "kerfApply.noneDetail":
+    "Sobald die Fuge des Materials der Zeichnung gemessen ist, mit dem passenden Schlitz eines Fugentests oder unter „Materialien …“ eingetippt, nehmen die Boxen, Scharniere, Riegel und Schlösser mit eigener Fuge und die Ebenen zum Schneiden mit Fuge sie hier. Nichts an diesem Entwurf wartet gerade auf eine gemessene Fuge.",
   "test.missing":
     "{material} ist nicht in der Materialbibliothek dieses Computers.",
   "test.chooseMaterial":
@@ -5206,6 +5292,7 @@ const DE: Record<MessageKey, string> = {
   "menu.puzzle": "Puzzle",
   "menu.gear": "Zahnrad",
   "menu.kerfTest": "Fugentest …",
+  "menu.applyKerf": "Fuge des Materials auf den Entwurf anwenden",
   "menu.savePreset": "Als Preset speichern …",
   "menu.dovetail": "Schwalbenschwanz-Verbindung",
   "menu.tslot": "T-Nut für Schraube",
@@ -7000,6 +7087,8 @@ const DE: Record<MessageKey, string> = {
   "words.folding-box": "Karton, Geschenkbox, Verpackung",
   "words.test-grid": "Leistung, Geschwindigkeit, Einstellungen, Test",
   "words.kerf-test": "Kerf, Schnittbreite, Passung, Toleranz",
+  "words.apply-kerf":
+    "Fuge, Kerf, Schnittbreite, Passung, Toleranz, gemessen, Fingerzinken",
   "words.registration": "Drucken und schneiden, Marken, Kamera",
   "words.icon": "Symbol, Clipart, Herz, Baum",
   "words.template": "Muster, gespeichert, eigene Designs",
@@ -7158,6 +7247,14 @@ const DE: Record<MessageKey, string> = {
   "settings.selfCheck.hint":
     "Nach einem Zug, der die Zeichnung geändert hat, prüft Promptline sie für die Maschine und lässt den Assistenten neue Probleme einmal beheben.",
   "takes.selfCheck": "Erlaubt ist an oder aus.",
+  "settings.limitResume": "Nach einem Limit weitermachen",
+  "settings.limitResume.hint":
+    "Hält das 5-Stunden- oder das Wochenlimit deines Plans eine Aufgabe an, macht der Chat von selbst damit weiter, sobald das Limit neu beginnt, mit einem Countdown, den du abbrechen kannst.",
+  "takes.limitResume": "Erlaubt ist an oder aus.",
+  "settings.limitSwitch": "Am Limit den Agenten wechseln",
+  "settings.limitSwitch.hint":
+    "Hält ein Limit eine Aufgabe an, übernimmt sofort der andere Agent, wenn er eingerichtet ist und noch Kontingent hat: Claude Code für Codex oder Codex für Claude Code.",
+  "takes.limitSwitch": "Erlaubt ist an oder aus.",
   "takes.codexModel": "Erlaubt ist ein Modell von Codex.",
   "takes.pictureModel": "Erlaubt ist ChatGPT oder keines.",
   "takes.pictureStyle": "Erlaubt ist ein Stil der Liste oder keiner.",
@@ -7187,6 +7284,8 @@ const DE: Record<MessageKey, string> = {
   "chat.thinkingCodex": "Codex arbeitet …",
   "chat.noCodexApp":
     "ChatGPT im Chat braucht die Codex-App von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
+  "atomm.signIn":
+    "Promptline – bei Atomm anmelden, um seine Projekte herunterzuladen",
   "pictures.off":
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",

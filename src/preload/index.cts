@@ -97,6 +97,9 @@ contextBridge.exposeInMainWorld("app", {
     warmChat: (files: boolean): void => ipcRenderer.send("chat-warm", files),
     // Ends the try of the turn that hangs, which then sends its message once more.
     retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
+    // The task that a limit stopped no longer goes on by itself once the limit starts anew.
+    cancelChatResume: (): Promise<void> =>
+        ipcRenderer.invoke("chat-limit-cancel"),
     // A message for the turn that runs, with its files, which its agent reads at its next step.
     steerChat: (
         id: string,
