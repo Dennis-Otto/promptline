@@ -1,12 +1,87 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { smartSnap } from "../src/renderer/tools/guides.ts";
+import fc from "fast-check";
+import { type Guide, smartSnap } from "../src/renderer/tools/guides.ts";
 import { moveEdit } from "../src/renderer/tools/select.ts";
+import type { Box } from "../src/renderer/tools/shapes.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const artboard = { width: 300, height: 200 };
+
+/** The left, middle and right of a box across an axis, as the guides take them. */
+function marks(box: Box, axis: "x" | "y"): number[] {
+  const start = axis === "x" ? box.x : box.y;
+  const size = axis === "x" ? box.width : box.height;
+  return [start, start + size / 2, start + size];
+}
+
+/** Smart guides as they looked through every mark of every other box for each frame. */
+function lookedThrough(
+  moved: Box,
+  others: readonly Box[],
+  artboard: { readonly width: number; readonly height: number },
+  tolerance: number,
+): { dx: number; dy: number; guides: Guide[] } {
+  const targets: Box[] = [
+    ...others,
+    { x: 0, y: 0, width: artboard.width, height: artboard.height },
+  ];
+  const guides: Guide[] = [];
+  const shift = { x: 0, y: 0 };
+  for (const axis of ["x", "y"] as const) {
+    // The nearest of every mark of the box to every mark of the others.
+    let best: number | null = null;
+    for (const mine of marks(moved, axis)) {
+      for (const target of targets) {
+        for (const theirs of marks(target, axis)) {
+          const offset = theirs - mine;
+          if (
+            Math.abs(offset) <= tolerance &&
+            (best === null || Math.abs(offset) < Math.abs(best))
+          ) {
+            best = offset;
+          }
+        }
+      }
+    }
+    if (best === null) {
+      continue;
+    }
+    shift[axis] = best;
+    // A guide for each line that the box, moved on, now shares with others.
+    const placed: Box =
+      axis === "x"
+        ? { ...moved, x: moved.x + best }
+        : { ...moved, y: moved.y + best };
+    const across = axis === "x" ? "y" : "x";
+    for (const mine of marks(placed, axis)) {
+      // A point has one line, not three.
+      if (
+        guides.some(
+          (guide) => guide.axis === axis && Math.abs(guide.at - mine) < 1e-6,
+        )
+      ) {
+        continue;
+      }
+      const sharing = targets.filter((target) =>
+        marks(target, axis).some((theirs) => Math.abs(theirs - mine) < 1e-6),
+      );
+      if (sharing.length === 0) {
+        continue;
+      }
+      const spans = [placed, ...sharing].map((box) => marks(box, across));
+      guides.push({
+        axis,
+        at: mine,
+        from: Math.min(...spans.map((span) => span[0] as number)),
+        to: Math.max(...spans.map((span) => span[2] as number)),
+      });
+    }
+  }
+  return { dx: shift.x, dy: shift.y, guides };
+}
 
 describe("smart guides", () => {
   it("snap an edge to the nearest edge of another within reach, and show the line", () => {
@@ -111,5 +186,58 @@ describe("smart guides", () => {
     const tenth = applyAll(document, rounded?.operations ?? []).document.objects
       .frame as DrawObject;
     assert.equal(tenth.transform[4], Math.round((before[4] + 0.1) * 10) / 10);
+  });
+
+  it("line up as looking through every mark of every box did, ties and all", () => {
+    // Places on a coarse grid, so that marks meet and lie as far on both sides.
+    const place = fc.integer({ min: -10, max: 60 }).map((at) => at / 2);
+    const size = fc.integer({ min: 0, max: 12 }).map((at) => at / 2);
+    const box = fc.record({ x: place, y: place, width: size, height: size });
+    fc.assert(
+      fc.property(
+        box,
+        fc.array(box, { maxLength: 30 }),
+        fc.integer({ min: 0, max: 6 }).map((at) => at / 2),
+        (moved, others, tolerance) => {
+          const board = { width: 25, height: 20 };
+          const guides = (found: { guides: Guide[] }) =>
+            found.guides.map((guide) => ({ ...guide }));
+          const now = smartSnap(moved, others, board, tolerance);
+          const before = lookedThrough(moved, others, board, tolerance);
+          assert.equal(now.dx, before.dx);
+          assert.equal(now.dy, before.dy);
+          assert.deepEqual(guides(now), guides(before));
+          // The marks of the same others serve the next frame, and another artboard's anew.
+          assert.deepEqual(
+            smartSnap(moved, others, { ...board }, tolerance),
+            before,
+          );
+        },
+      ),
+      { numRuns: 400 },
+    );
+  });
+
+  it("finds the nearest among thousands in a frame of a drag", () => {
+    const others = Array.from({ length: 20_000 }, (_, at) => ({
+      x: (at * 37) % 2000,
+      y: (at * 53) % 1500,
+      width: 3 + (at % 7),
+      height: 4 + (at % 5),
+    }));
+    const board = { width: 2000, height: 1500 };
+    smartSnap({ x: 0, y: 0, width: 1, height: 1 }, others, board, 0.5);
+    const started = performance.now();
+    for (let frame = 0; frame < 100; frame += 1) {
+      smartSnap(
+        { x: 100 + frame, y: 200, width: 30, height: 20 },
+        others,
+        board,
+        0.5,
+      );
+    }
+    const took = performance.now() - started;
+    // Looking through each mark of each took tens of ms a frame.
+    assert.ok(took < 500, `100 frames took ${took} ms`);
   });
 });

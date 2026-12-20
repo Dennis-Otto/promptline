@@ -296,6 +296,41 @@ describe("the parts to build in 3D, from the chat", () => {
     });
   });
 
+  it("says which marks the assembled piece covers, as place_parts and the 3D view answer", async () => {
+    const offered: string[] = [];
+    const { call } = workspace(boxDocument(), null, {
+      offerModel: (title) => offered.push(title),
+    });
+    const placed = await call("place_parts", {
+      parts: [
+        { id: "bottom", at: [0, 60, 3], facing: "up" },
+        { id: "front", at: [0, 0, 43], facing: "front" },
+        // The lid stands just in front of the front, over its marks.
+        { id: "lid", at: [0, -5, 43], facing: "front" },
+      ],
+    });
+    const covered = (mark: string) =>
+      `${mark} on Front (front) is 100 % covered by Lid (lid) once the piece is assembled: move the mark to a free place of its face, or move that part`;
+    const marks = [
+      covered("Mark (mark)"),
+      covered("photo (photo)"),
+      covered("snap (snap)"),
+      covered("odd (odd)"),
+    ];
+    assert.deepEqual(placed.marks, marks);
+    const view = await call("offer_3d_view", { title: "Box" });
+    assert.deepEqual(view.marks, marks);
+    // On top of the box, the lid covers none of them.
+    const closed = await call("place_parts", {
+      parts: [{ id: "lid", at: [0, 60, 46], facing: "up" }],
+    });
+    assert.equal(closed.marks, undefined);
+    assert.equal(
+      (await call("offer_3d_view", { title: "Box" })).marks,
+      undefined,
+    );
+  });
+
   it("places parts, one step each, turned over where another plate holds their back", async () => {
     const { space, call } = workspace();
     const placed = await call("place_parts", {

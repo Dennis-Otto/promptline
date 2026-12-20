@@ -13,6 +13,7 @@
 import { kept } from "../kept.ts";
 import { buildParts } from "../solid/build.ts";
 import { pinFits } from "../solid/fit.ts";
+import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
@@ -94,6 +95,8 @@ export const FINDINGS = [
   "print-limit",
   "too-thick",
   "step-order",
+  // The marks of the assembled piece (solid/mark-check.ts).
+  ...MARK_KINDS,
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -162,6 +165,12 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "print-limit": "error",
   "too-thick": "error",
   "step-order": "warning",
+  "mark-covered": "warning",
+  "mark-facing-in": "warning",
+  "mark-upside-down": "warning",
+  "mark-sideways": "warning",
+  "mark-unreadable": "warning",
+  "mark-across": "warning",
 };
 
 /**
@@ -923,7 +932,10 @@ export function checkReport(
     webbed.delete(id);
   }
   const thickness = checkThickness(document);
-  items.push(...webItems(webbed, thickness), ...pinItems(document, thickness));
+  items.push(
+    ...webItems(webbed, thickness),
+    ...assemblyItems(document, thickness),
+  );
   // Outlines to cut that cross are parts on each other as well, nearer than any gap.
   const near = [
     ...met.approaches,
@@ -1169,18 +1181,21 @@ function webItems(
 }
 
 /**
- * The holes of the parts that the assembly places that don't fit the part through them:
- * where it is larger than the hole, how far it reaches into the material, in mm to a
- * tenth; where it is loose in it, how much of the hole it fills, in %. Each names the
- * object of the hole and that of the outline of the part through it; none without an
- * assembly.
+ * What the assembly that place_parts placed shows, on the parts as it places them; none
+ * without an assembly. The holes that don't fit the part through them: where it is
+ * larger than the hole, how far it reaches into the material, in mm to a tenth; where it
+ * is loose in it, how much of the hole it fills, in %. Each names the object of the hole
+ * and that of the outline of the part through it. And the marks that the assembled
+ * piece hides or shows the wrong way, as solid/mark-check.ts finds them: each names the
+ * mark and the outline of its part, and of the part that covers it, with how much it
+ * covers in %, or how far to turn the mark, in degrees clockwise.
  */
-function pinItems(document: Document, thickness: number): Item[] {
+function assemblyItems(document: Document, thickness: number): Item[] {
   if (Object.keys(document.assembly?.parts ?? {}).length === 0) {
     return [];
   }
   const placed = buildParts(solidParts(document), document.assembly, thickness);
-  return pinFits(placed, thickness, document).flatMap(
+  const pins = pinFits(placed, thickness, document).flatMap(
     ({ fit, tight, loose }): Item[] => {
       if (!(tight || loose)) {
         return [];
@@ -1203,6 +1218,24 @@ function pinItems(document: Document, thickness: number): Item[] {
       ];
     },
   );
+  const marks = markProblems(document, placed, thickness).map(
+    (problem): Item => {
+      const ids = [
+        problem.mark,
+        problem.part,
+        ...(problem.by === undefined ? [] : [problem.by]),
+      ];
+      const size = problem.share ?? problem.turn;
+      return {
+        kind: problem.kind,
+        key: findingKey(problem.kind, ids),
+        ids,
+        at: problem.at,
+        ...(size === undefined ? {} : { size }),
+      };
+    },
+  );
+  return [...pins, ...marks];
 }
 
 /** How near two lines lie, in mm, to count as touching rather than as too close. */

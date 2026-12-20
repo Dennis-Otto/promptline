@@ -31,9 +31,12 @@ import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
 import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits, pinFits } from "./fit.ts";
-import { backArea, faceObjects, frontArea, looseMarks } from "./marks.ts";
+import { looseMarks } from "./marks.ts";
 import { moveProblems } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
+import { median, namedSide, wallMarks } from "./upright.ts";
+
+export { dialMarks, namedSide } from "./upright.ts";
 
 /** How far a body or a picture may lie from where it should, in mm. */
 export const PLACE_TOLERANCE = 0.2;
@@ -379,15 +382,6 @@ function bodyProblem(
     : null;
 }
 
-/** What a plate's name says of the face it holds: inside, outside, or nothing. */
-export function namedSide(name: string): "in" | "out" | null {
-  return /(au(ß|ss)en|outside|outer|exterior)/i.test(name)
-    ? "out"
-    : /(innen|inside|inner|interior)/i.test(name)
-      ? "in"
-      : null;
-}
-
 /** The words of a name that say something, in small letters: three letters and more. */
 function wordsOf(name: string): Set<string> {
   return new Set(
@@ -447,15 +441,6 @@ export function backOf(
 /** The name of a plate, counted from 0, or its number counted from 1. */
 function plateName(document: Document, plate: number): string {
   return document.plateNames?.[plate] || `${plate + 1}`;
-}
-
-/** The middle value of numbers, the mean of the two middle ones for an even count. */
-function median(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const half = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[half] as number)
-    : ((sorted[half - 1] as number) + (sorted[half] as number)) / 2;
 }
 
 /**
@@ -756,69 +741,6 @@ export function fitProblems(
   return [...fits, ...pins];
 }
 
-/** How far a face may lean from upright and still count as a wall, as the z of its normal. */
-const WALL_LEAN = 0.5;
-
-/**
- * Where the top of a text or a picture points on its plate, x to the right and y down;
- * null for other marks, whose top means nothing.
- */
-function markTop(object: DrawObject): readonly [number, number] | null {
-  if (object.kind !== "text" && object.kind !== "image") {
-    return null;
-  }
-  const [, , c, d] = object.transform;
-  return [-c, -d];
-}
-
-/** How close to the way from the middle of a face a mark's top points, to read as a dial's: within 30°. */
-const DIAL_ALIGN = Math.cos(Math.PI / 6);
-
-/**
- * The marks of a face that go round its middle as on a dial, such as the digits of a
- * number wheel: three or more on a ring about the middle whose tops point away from
- * it, or towards it, and not all the same way. Those stand on their heads or on their sides
- * by design, as the wheel turns.
- */
-export function dialMarks(
-  document: Document,
-  ids: readonly string[],
-  box: { x: number; y: number; width: number; height: number },
-): ReadonlySet<string> {
-  const middle = [box.x + box.width / 2, box.y + box.height / 2];
-  const near = Math.min(box.width, box.height) / 10;
-  const round: {
-    id: string;
-    top: readonly [number, number];
-    far: number;
-  }[] = [];
-  for (const id of ids) {
-    const object = document.objects[id] as DrawObject;
-    const top = markTop(object);
-    const at = boxOf(object);
-    if (!top || !at) {
-      continue;
-    }
-    const out = [
-      at.x + at.width / 2 - (middle[0] as number),
-      at.y + at.height / 2 - (middle[1] as number),
-    ] as const;
-    const far = Math.hypot(out[0], out[1]);
-    const along =
-      (top[0] * out[0] + top[1] * out[1]) / (Math.hypot(...top) * far);
-    if (far > near && Math.abs(along) >= DIAL_ALIGN) {
-      round.push({ id, top, far });
-    }
-  }
-  // On a ring: about as far from the middle as the middle one of them.
-  const ring = median(round.map(({ far }) => far));
-  const on = round.filter(({ far }) => Math.abs(far - ring) <= ring / 4);
-  const apart = on.some(({ top: a }) =>
-    on.some(({ top: b }) => a[0] * b[0] + a[1] * b[1] < 0),
-  );
-  return new Set(on.length >= 3 && apart ? on.map(({ id }) => id) : []);
-}
-
 /**
  * The texts and pictures on the walls of the assembly that don't stand upright: each
  * one whose top points down, or to the side, shows a wall turned or upside down, as
@@ -833,59 +755,24 @@ export function uprightProblems(
     return [];
   }
   return planned.flatMap((each) => {
-    const frame = frameOf(each.placement);
-    if (Math.abs(frame.normal[2]) > WALL_LEAN) {
-      return [];
-    }
-    const { back } = each.placement;
-    const faces = [
-      { area: frontArea(each.part), turn: (x: number, y: number) => [x, y] },
-      ...(back
-        ? [
-            {
-              area: backArea(document, each.part, back),
-              turn: (x: number, y: number) =>
-                back.flip === "sideways" ? [-x, y] : [x, -y],
-            },
-          ]
-        : []),
-    ];
-    const wrong = {
-      "mark-upside-down": [] as string[],
-      "mark-sideways": [] as string[],
-    };
-    for (const { area, turn } of faces) {
-      const ids = faceObjects(document, area);
-      const dial = dialMarks(document, ids, area.box);
-      for (const id of ids) {
-        const object = document.objects[id] as DrawObject;
-        const top = markTop(object);
-        if (!top || dial.has(id)) {
-          continue;
-        }
-        const [x, y] = turn(top[0], top[1]) as [number, number];
-        // Up in the world, as the plate's right and down lie there.
-        const up = (x * frame.x[2] + y * frame.down[2]) / Math.hypot(x, y);
-        if (up < WALL_LEAN) {
-          wrong[up <= -WALL_LEAN ? "mark-upside-down" : "mark-sideways"].push(
-            object.name,
-          );
-        }
-      }
-    }
+    const marks = wallMarks(document, each);
     return (["mark-upside-down", "mark-sideways"] as const).flatMap(
-      (kind): BuildProblem[] =>
-        wrong[kind].length === 0
+      (kind): BuildProblem[] => {
+        const names = marks
+          .filter((mark) => mark.kind === kind)
+          .map((mark) => (document.objects[mark.id] as DrawObject).name);
+        return names.length === 0
           ? []
           : [
               {
                 kind,
                 part: each.name,
                 marks:
-                  wrong[kind].slice(0, MARKS_NAMED).join(", ") +
-                  (wrong[kind].length > MARKS_NAMED ? ", …" : ""),
+                  names.slice(0, MARKS_NAMED).join(", ") +
+                  (names.length > MARKS_NAMED ? ", …" : ""),
               },
-            ],
+            ];
+      },
     );
   });
 }
