@@ -1,0 +1,4 @@
+### Bug fixes
+
+- **The chat with Claude Code has all of its tools again.** Since 1.34.4, Claude Code left eight tools of Promptline out of the chat because of the form of their input, so that the chat couldn't put a 3D model into a crystal or turn it, place the parts of a model in 3D or set their joints, measure the height with the red dot, constrain a side of a path, or set where the material lies and where a print pass prints, and told you it had no tool for it. The chat has every tool again.
+- **A 3D model goes onto a layer that engraves.** A model that the chat or the button *Make a 3D model* put into a crystal went onto the first layer that the laser makes, also one that cuts, such as *Schnitt* in a drawing that was for the X1 before, and the check then found that the crystal can't cut it. It now goes onto the first layer that engraves, or onto a layer of its own.

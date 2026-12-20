@@ -8,7 +8,8 @@ import type {
   JSONRPCMessage,
   ListToolsResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import { startMcp, toolList } from "../src/main/mcp/server.ts";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { schema2020, startMcp, toolList } from "../src/main/mcp/server.ts";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -52,11 +53,85 @@ describe("the list of the tools", () => {
       ...sdk,
       tools: sdk.tools.map((tool) => {
         const { $schema: _said, ...schema } = tool.inputSchema;
-        return { ...tool, inputSchema: schema };
+        return { ...tool, inputSchema: schema2020(schema) };
       }),
     });
     const saved = JSON.stringify(sdk).length - JSON.stringify(cached).length;
     assert.ok(saved > 8_000, `${saved} characters fewer`);
+  });
+
+  it("is JSON Schema 2020-12, by which Claude Code checks each tool and leaves out one that fails", async () => {
+    // Claude Code checks the schemas as Ajv does; a schema without $schema is of 2020-12.
+    const ajv = new Ajv2020({ strict: false });
+    const failing = (tools: ListToolsResult["tools"]) =>
+      tools
+        .filter((tool) => {
+          const { $schema: _said, ...schema } = tool.inputSchema;
+          return !ajv.validateSchema(schema);
+        })
+        .map((tool) => tool.name);
+    // As the SDK writes them, the tuples of eight tools fail, add_3d_model's among them.
+    const sdk = failing((await sdkList()).tools);
+    assert.ok(sdk.includes("add_3d_model") && sdk.includes("measure_height"));
+    assert.deepEqual(failing((await toolList()).tools), []);
+    const model = (await toolList()).tools.find(
+      (tool) => tool.name === "add_3d_model",
+    );
+    assert.deepEqual(model?.inputSchema.properties?.turn, {
+      description: "Degrees round x, then y, then z, in place of side",
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: { type: "number" },
+    });
+  });
+
+  it("writes a tuple of two kinds by its prefixItems, and leaves a property named items alone", () => {
+    assert.deepEqual(
+      schema2020({
+        type: "object",
+        properties: {
+          items: { type: "array", items: { type: "string" } },
+          pair: {
+            type: "array",
+            items: [{ type: "number" }, { type: "string" }],
+            additionalItems: false,
+            minItems: 2,
+            maxItems: 2,
+          },
+          either: {
+            anyOf: [
+              { type: "null" },
+              {
+                type: "array",
+                items: [{ type: "number" }, { type: "number" }],
+                additionalItems: false,
+              },
+            ],
+          },
+        },
+        required: ["pair"],
+      }),
+      {
+        type: "object",
+        properties: {
+          items: { type: "array", items: { type: "string" } },
+          pair: {
+            type: "array",
+            prefixItems: [{ type: "number" }, { type: "string" }],
+            minItems: 2,
+            maxItems: 2,
+          },
+          either: {
+            anyOf: [
+              { type: "null" },
+              { type: "array", items: { type: "number" } },
+            ],
+          },
+        },
+        required: ["pair"],
+      },
+    );
   });
 
   it("goes to every client of the server, and its calls still run", async () => {
