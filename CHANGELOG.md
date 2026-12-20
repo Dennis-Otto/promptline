@@ -7,6 +7,24 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.40.0](https://github.com/Dennis-Otto/promptline/compare/v1.39.0...v1.40.0) (2026-12-20)
+
+
+### Features
+
+* **model3d:** draw product pictures and animations of the piece for a shop ([#600](https://github.com/Dennis-Otto/promptline/issues/600)) ([a766073](https://github.com/Dennis-Otto/promptline/commit/a7660738be8ecf812ea4c5bb4ff7dced61078005))
+
+
+### Bug fixes
+
+* **camera:** never take the honeycomb in shadow for dark material ([#617](https://github.com/Dennis-Otto/promptline/issues/617)) ([55049f5](https://github.com/Dennis-Otto/promptline/commit/55049f5031b8512631901accab2c52c321d2851c))
+* tell holders from print on a board, and say why a scan of the O1 can't start ([#585](https://github.com/Dennis-Otto/promptline/issues/585)) ([9ee4070](https://github.com/Dennis-Otto/promptline/commit/9ee407007c81c264d442741ca88ae0b2a6b4569b))
+
+
+### Performance
+
+* **3d:** look only at the parts near each part, and send the 3D view only the parts that changed ([#618](https://github.com/Dennis-Otto/promptline/issues/618)) ([bbae8ad](https://github.com/Dennis-Otto/promptline/commit/bbae8ad5702abfb1d4ac39352a697d9f26d112a5))
+
 ## [1.39.0](https://github.com/Dennis-Otto/promptline/compare/v1.38.0...v1.39.0) (2026-12-20)
 
 ### Features
