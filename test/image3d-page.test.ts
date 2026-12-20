@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   answerImage3d,
+  cutterFileOf,
   type Image3dMessage,
   type Image3dReply,
   image3dFilesOf,
   makeImage3d,
+  NEEDS_CUTTING,
   NO_SUBJECT,
+  NOTHING_CUT,
   NOTHING_SEEN,
+  type RunningCutter,
   type RunningTriposr,
   type WorkerLike,
 } from "../src/renderer/image3d.ts";
+import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import { PLANES, RADIUS, THRESHOLD } from "../src/shared/crystal/image3d.ts";
 import { readModel } from "../src/shared/crystal/mesh.ts";
 import type { Pixels } from "../src/shared/png.ts";
@@ -21,8 +26,11 @@ const FILES = {
   decoder: "app://bundle/models/t/decoder.onnx",
 };
 
-/** A disc of colour on a clear picture, or on a photo's noise. */
-function disc(clear = true): Pixels {
+/** The address of ISNet's file, as the main process serves it. */
+const CUTTER = "app://bundle/models/isnet/isnet-general-use.onnx";
+
+/** A disc of colour on a clear picture, on white, or on a photo's noise. */
+function disc(clear: boolean | "white" = true): Pixels {
   const [width, height] = [24, 24];
   const rgba = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) {
@@ -31,14 +39,16 @@ function disc(clear = true): Pixels {
       rgba.set(
         inside
           ? [220, 90, 30, 255]
-          : clear
-            ? [0, 0, 0, 0]
-            : [
-                (x * 41 + y * 7) % 256,
-                (x * 3 + y * 67) % 256,
-                (x * 29) % 256,
-                255,
-              ],
+          : clear === "white"
+            ? [255, 255, 255, 255]
+            : clear
+              ? [0, 0, 0, 0]
+              : [
+                  (x * 41 + y * 7) % 256,
+                  (x * 3 + y * 67) % 256,
+                  (x * 29) % 256,
+                  255,
+                ],
         (y * width + x) * 4,
       );
     }
@@ -76,44 +86,122 @@ function ballTriposr(radius: number, released: string[]): RunningTriposr {
   };
 }
 
-/** The worker's replies to a message, with a picture and TripoSR as given. */
+/**
+ * An ISNet that finds a disc in the middle of its square, of the share of its side
+ * that `radius` says, or nothing where it is 0; it says what it was given.
+ */
+function discCutter(
+  radius: number,
+  released: string[],
+  given: string[] = [],
+): (file: string) => Promise<RunningCutter> {
+  return async (file) => {
+    given.push(file);
+    return {
+      gpu: true,
+      cut: async (input) => {
+        assert.equal(input.length, 3 * CUTOUT_SIZE * CUTOUT_SIZE);
+        const middle = CUTOUT_SIZE / 2;
+        return Float32Array.from(
+          { length: CUTOUT_SIZE * CUTOUT_SIZE },
+          (_, at) =>
+            Math.hypot(
+              (at % CUTOUT_SIZE) - middle,
+              Math.floor(at / CUTOUT_SIZE) - middle,
+            ) <
+            radius * CUTOUT_SIZE
+              ? 1
+              : 0,
+        );
+      },
+      release: async () => {
+        released.push("cutter released");
+      },
+    };
+  };
+}
+
+/** The worker's replies to a message, with a picture, TripoSR and ISNet as given. */
 async function replies(
   message: Image3dMessage,
   pixels: () => Promise<Pixels>,
   triposr: () => Promise<RunningTriposr>,
+  cutter: (file: string) => Promise<RunningCutter> = async () =>
+    assert.fail("no photo to cut"),
 ): Promise<{ reply: Image3dReply; transfer: number }[]> {
   const sent: { reply: Image3dReply; transfer: number }[] = [];
   const steps = { coarse: 12, fine: 2, chunk: 500 };
   await answerImage3d(
     message,
-    { pixels, triposr, steps },
+    { pixels, cutter, triposr, steps },
     (reply, transfer = []) => sent.push({ reply, transfer: transfer.length }),
   );
   return sent;
 }
 
 describe("the worker of models of pictures", () => {
-  it("says whether a picture shows its subject alone", async () => {
-    const clear = await replies(
-      { type: "check", src: "data:," },
-      async () => disc(),
-      async () => assert.fail("no model to check"),
-    );
-    assert.deepEqual(clear, [
-      { reply: { type: "checked", subject: true }, transfer: 0 },
+  it("says whether the background of a picture is clear, plain or neither", async () => {
+    const checked = async (clear: boolean | "white") =>
+      (
+        await replies(
+          { type: "check", src: "data:," },
+          async () => disc(clear),
+          async () => assert.fail("no model to check"),
+        )
+      ).map(({ reply }) => reply);
+    assert.deepEqual(await checked(true), [
+      { type: "checked", background: "clear" },
     ]);
-    const photo = await replies(
-      { type: "check", src: "data:," },
+    assert.deepEqual(await checked("white"), [
+      { type: "checked", background: "plain" },
+    ]);
+    assert.deepEqual(await checked(false), [
+      { type: "checked", background: "busy" },
+    ]);
+  });
+
+  it("cuts the subject of a photo out with ISNet first, and ends ISNet before TripoSR starts", async () => {
+    const released: string[] = [];
+    const given: string[] = [];
+    const sent = await replies(
+      { type: "run", src: "data:,", files: FILES, cutter: CUTTER },
       async () => disc(false),
-      async () => assert.fail("no model to check"),
+      async () => {
+        released.push("triposr loads");
+        return ballTriposr(0.3, released);
+      },
+      discCutter(0.3, released, given),
     );
-    assert.deepEqual(photo[0]?.reply, { type: "checked", subject: false });
+    assert.equal(sent.at(-1)?.reply.type, "done");
+    assert.deepEqual(given, [CUTTER]);
+    assert.deepEqual(sent[0]?.reply, {
+      type: "stage",
+      stage: "cutting",
+      gpu: true,
+    });
+    assert.deepEqual(released, [
+      "cutter released",
+      "triposr loads",
+      "released",
+    ]);
+  });
+
+  it("says that ISNet found no subject in a photo, and ends it", async () => {
+    const released: string[] = [];
+    const sent = await replies(
+      { type: "run", src: "data:,", files: FILES, cutter: CUTTER },
+      async () => disc(false),
+      async () => assert.fail("nothing to run"),
+      discCutter(0, released),
+    );
+    assert.deepEqual(sent.at(-1)?.reply, { type: "failed", why: NOTHING_CUT });
+    assert.deepEqual(released, ["cutter released"]);
   });
 
   it("makes the model with each stage, moves it to the page, and ends TripoSR", async () => {
     const released: string[] = [];
     const sent = await replies(
-      { type: "run", src: "data:,", files: FILES },
+      { type: "run", src: "data:,", files: FILES, cutter: null },
       async () => disc(),
       async () => ballTriposr(0.3, released),
     );
@@ -143,7 +231,7 @@ describe("the worker of models of pictures", () => {
   it("says why there is no model: no subject, no body, or what failed", async () => {
     const released: string[] = [];
     const photo = await replies(
-      { type: "run", src: "data:,", files: FILES },
+      { type: "run", src: "data:,", files: FILES, cutter: null },
       async () => disc(false),
       async () => assert.fail("nothing to run"),
     );
@@ -151,7 +239,7 @@ describe("the worker of models of pictures", () => {
       { reply: { type: "failed", why: NO_SUBJECT }, transfer: 0 },
     ]);
     const empty = await replies(
-      { type: "run", src: "data:,", files: FILES },
+      { type: "run", src: "data:,", files: FILES, cutter: null },
       async () => disc(),
       async () => ballTriposr(-1, released),
     );
@@ -161,7 +249,7 @@ describe("the worker of models of pictures", () => {
     });
     assert.deepEqual(released, ["released"]);
     const broken = await replies(
-      { type: "run", src: "data:,", files: FILES },
+      { type: "run", src: "data:,", files: FILES, cutter: null },
       async () => {
         throw new Error("the picture is broken");
       },
@@ -170,6 +258,18 @@ describe("the worker of models of pictures", () => {
     assert.deepEqual(broken[0]?.reply, {
       type: "failed",
       why: "the picture is broken",
+    });
+  });
+});
+
+describe("the file of ISNet for the worker", () => {
+  it("is the address that the main process sent, or why none came", () => {
+    assert.deepEqual(cutterFileOf({ model: CUTTER, more: 1 }), {
+      model: CUTTER,
+    });
+    assert.deepEqual(cutterFileOf({ why: "offline" }), { why: "offline" });
+    assert.deepEqual(cutterFileOf(null), {
+      why: "the main process gave no file of ISNet",
     });
   });
 });
@@ -218,7 +318,7 @@ describe("the page's model of a picture", () => {
         fakeWorker((message) => {
           asked.push(message.type);
           return message.type === "check"
-            ? [{ type: "checked", subject: true }]
+            ? [{ type: "checked", background: "clear" }]
             : [
                 { type: "stage", stage: "seeing", gpu: false },
                 {
@@ -241,6 +341,7 @@ describe("the page's model of a picture", () => {
                 },
               ];
         }, ended),
+      cutter: async () => assert.fail("a clear picture needs no ISNet"),
       files: async () => FILES,
       progress: (stage) => stages.push(stage),
     });
@@ -252,7 +353,34 @@ describe("the page's model of a picture", () => {
     assert.deepEqual(ended, ["ended"]);
   });
 
-  it("says why not, and downloads nothing for a picture without a subject alone", async () => {
+  it("gets ISNet for a picture whose background isn't clear, and clears a plain one where it doesn't come", async () => {
+    const ended: string[] = [];
+    const cutters: (string | null)[] = [];
+    const made = (
+      background: "plain" | "busy",
+      cutter: { model: string } | { why: string },
+    ) =>
+      makeImage3d("data:,", {
+        worker: () =>
+          fakeWorker((message) => {
+            if (message.type === "check") {
+              return [{ type: "checked", background }];
+            }
+            cutters.push(message.cutter);
+            return [{ type: "failed", why: "made" }];
+          }, ended),
+        cutter: async () => cutter,
+        files: async () => FILES,
+        progress: () => {},
+      });
+    assert.equal(await made("busy", { model: CUTTER }), "made");
+    assert.equal(await made("plain", { model: CUTTER }), "made");
+    assert.equal(await made("plain", { why: "offline" }), "made");
+    assert.deepEqual(cutters, [CUTTER, CUTTER, null]);
+    assert.equal(ended.length, 3);
+  });
+
+  it("says why not, and downloads no TripoSR for a photo without ISNet", async () => {
     const ended: string[] = [];
     let fetched = 0;
     const page = (
@@ -263,15 +391,16 @@ describe("the page's model of a picture", () => {
       },
     ) => ({
       worker: () => fakeWorker(replies, ended),
+      cutter: async () => ({ why: "ISNet didn't download (offline)" }),
       files,
       progress: () => {},
     });
     assert.equal(
       await makeImage3d(
         "data:,",
-        page(() => [{ type: "checked", subject: false }]),
+        page(() => [{ type: "checked", background: "busy" }]),
       ),
-      NO_SUBJECT,
+      `${NEEDS_CUTTING}: ISNet didn't download (offline)`,
     );
     assert.equal(fetched, 0);
     assert.equal(
@@ -285,7 +414,7 @@ describe("the page's model of a picture", () => {
       await makeImage3d(
         "data:,",
         page(
-          () => [{ type: "checked", subject: true }],
+          () => [{ type: "checked", background: "clear" }],
           async () => ({ why: "offline" }),
         ),
       ),
@@ -296,7 +425,7 @@ describe("the page's model of a picture", () => {
         "data:,",
         page((message) =>
           message.type === "check"
-            ? [{ type: "checked", subject: true }]
+            ? [{ type: "checked", background: "clear" }]
             : [{ type: "failed", why: "no GPU memory" }],
         ),
       ),
@@ -307,8 +436,8 @@ describe("the page's model of a picture", () => {
         "data:,",
         page((message) =>
           message.type === "check"
-            ? [{ type: "checked", subject: true }]
-            : [{ type: "checked", subject: true }],
+            ? [{ type: "checked", background: "clear" }]
+            : [{ type: "checked", background: "clear" }],
         ),
       ),
       NOTHING_SEEN,
@@ -334,7 +463,9 @@ describe("the page's model of a picture", () => {
     const stopping = (when: "check" | "run", message?: string) => {
       const worker = fakeWorker(
         (asked) =>
-          asked.type === "check" ? [{ type: "checked", subject: true }] : [],
+          asked.type === "check"
+            ? [{ type: "checked", background: "clear" }]
+            : [],
         ended,
       );
       const post = worker.postMessage;
@@ -350,6 +481,7 @@ describe("the page's model of a picture", () => {
       };
       return {
         worker: () => worker,
+        cutter: async () => ({ model: CUTTER }),
         files: async () => FILES,
         progress: () => {},
       };

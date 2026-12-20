@@ -125,7 +125,12 @@ describe("the bar of a 3D model of a picture", () => {
   it("says how far TripoSR downloaded, once", () => {
     assert.deepEqual(
       depthLookText(
-        { kind: "model3d-download", received: 48_000_000, total: 484_000_000 },
+        {
+          kind: "model3d-download",
+          model: "triposr",
+          received: 48_000_000,
+          total: 484_000_000,
+        },
         "de",
         0,
       ),
@@ -138,7 +143,7 @@ describe("the bar of a 3D model of a picture", () => {
     );
     assert.equal(
       depthLookText(
-        { kind: "model3d-download", received: 5, total: 0 },
+        { kind: "model3d-download", model: "triposr", received: 5, total: 0 },
         "en",
         0,
       ).share,
@@ -146,11 +151,40 @@ describe("the bar of a 3D model of a picture", () => {
     );
     assert.equal(
       depthLookText(
-        { kind: "model3d-download", received: 9, total: 3 },
+        { kind: "model3d-download", model: "triposr", received: 9, total: 3 },
         "en",
         0,
       ).share,
       1,
+    );
+  });
+
+  it("says how far ISNet downloaded, once", () => {
+    assert.deepEqual(
+      depthLookText(
+        {
+          kind: "model3d-download",
+          model: "isnet",
+          received: 90_000_000,
+          total: 179_000_000,
+        },
+        "de",
+        0,
+      ),
+      {
+        title: "ISNet zum Freistellen von Fotos wird geladen, einmalig",
+        detail: "90 von 179 MB",
+        share: 90_000_000 / 179_000_000,
+        busy: true,
+      },
+    );
+    assert.equal(
+      depthLookText(
+        { kind: "model3d-download", model: "isnet", received: 1, total: 2 },
+        "en",
+        0,
+      ).title,
+      "Loading ISNet, which cuts subjects out of photos, once",
     );
   });
 
@@ -170,6 +204,18 @@ describe("the bar of a 3D model of a picture", () => {
         0,
       ),
       { title: "TripoSR wird gestartet …", detail: "", busy: true },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d", stage: "cutting", share: 0, gpu: true },
+        "de",
+        0,
+      ),
+      {
+        title: "ISNet stellt das Motiv des Fotos frei …",
+        detail: "auf der Grafikkarte",
+        busy: true,
+      },
     );
     assert.deepEqual(
       depthLookText(

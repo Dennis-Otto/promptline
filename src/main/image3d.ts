@@ -1,7 +1,8 @@
 /**
  * Models of 3D of pictures, for add_3d_model and for the button of the inspector
  * alike: here on the computer by TripoSR, which the window's worker runs, on the GPU
- * where it can, its files downloaded once by the main process; or online by TRELLIS
+ * where it can, after ISNet cut the subject out of a photo, their files downloaded
+ * once by the main process; or online by TRELLIS
  * on fal.ai with the user's own key, the picture uploaded to fal.ai. Either way a GLB
  * of the subject, closed on every side. The window shows each stage above the canvas.
  */
@@ -49,7 +50,11 @@ export function stageOf(
 ): (Image3dStage & { readonly gpu: boolean }) | null {
   const stage = (sent ?? {}) as Record<string, unknown>;
   const gpu = stage.gpu === true;
-  if (stage.stage === "loading" || stage.stage === "seeing") {
+  if (
+    stage.stage === "loading" ||
+    stage.stage === "cutting" ||
+    stage.stage === "seeing"
+  ) {
     return { stage: stage.stage, gpu };
   }
   return stage.stage === "shaping" &&

@@ -4,3 +4,8 @@ Atomm
 TripoSR
 TRELLIS
 WebGPU
+ISNet
+rembg
+BiRefNet
+BRIA
+RMBG

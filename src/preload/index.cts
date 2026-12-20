@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld("app", {
     image3dProgress: (id: number, stage: unknown): void =>
         ipcRenderer.send("image3d-progress", id, stage),
     image3dModel: (): Promise<unknown> => ipcRenderer.invoke("image3d-model"),
+    image3dCutter: (): Promise<unknown> => ipcRenderer.invoke("image3d-cutter"),
     pictureModel3d: (id: string, method: string): Promise<unknown> =>
         ipcRenderer.invoke("picture-model3d", { id, method }),
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),

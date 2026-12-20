@@ -472,7 +472,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dModel,image3dProgress,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -17222,7 +17222,7 @@ async function crystalSteps(page) {
  * never the real one, gives a ball.
  */
 async function image3dSteps(page, app) {
-  const tiny = tinyTriposr();
+  const tiny = tinyModels();
   const server = createServer((request, response) => {
     const file = tiny[request.url?.slice(1) ?? ""];
     if (!file) {
@@ -17236,8 +17236,9 @@ async function image3dSteps(page, app) {
     response.end(file);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const sha = (name) => createHash("sha256").update(tiny[name]).digest("hex");
   const sums = ["triplane_q8.onnx", "triplane_q8.onnx.data", "decoder.onnx"]
-    .map((name) => createHash("sha256").update(tiny[name]).digest("hex"))
+    .map(sha)
     .join(",");
   // The main process reads them at each model, so that they count from now on.
   await app.evaluate(
@@ -17247,6 +17248,8 @@ async function image3dSteps(page, app) {
     {
       PROMPTLINE_IMAGE3D_MODEL_URL: `http://127.0.0.1:${server.address().port}`,
       PROMPTLINE_IMAGE3D_MODEL_SHA256: sums,
+      PROMPTLINE_CUTOUT_MODEL_URL: `http://127.0.0.1:${server.address().port}/isnet.onnx`,
+      PROMPTLINE_CUTOUT_MODEL_SHA256: sha("isnet.onnx"),
     },
   );
   const client = await mcpClient(page, "e2e-image3d");
@@ -17343,10 +17346,15 @@ async function image3dSteps(page, app) {
     const byButton = Date.now() - clicked;
     const looks = await page.evaluate(() => globalThis.image3dLooks);
     const kinds = looks.map((look) => look.stage ?? look.kind);
+    // The photo on white is cut out by ISNet, downloaded first as TripoSR is.
     expect(
       looks.at(-1).kind === "model3d-done" &&
         kinds.includes("model3d-download") &&
-        ["starting", "loading", "seeing", "shaping"].every((stage) =>
+        looks.some(
+          (look) =>
+            look.kind === "model3d-download" && look.title.includes("ISNet"),
+        ) &&
+        ["starting", "cutting", "loading", "seeing", "shaping"].every((stage) =>
           kinds.includes(stage),
         ) &&
         looks.every((look) => look.shown && look.title !== ""),
@@ -17391,7 +17399,7 @@ async function image3dSteps(page, app) {
     );
     expect(
       !again.includes("model3d-download"),
-      `TripoSR downloaded again: ${again.join(", ")}.`,
+      `TripoSR or ISNet downloaded again: ${again.join(", ")}.`,
     );
     const rendered = await call("render_crystal", { views: ["angle"] });
     expect(
@@ -17435,7 +17443,7 @@ async function image3dSteps(page, app) {
       `render_crystal of the joined model answered ${JSON.stringify(both).slice(0, 300)}.`,
     );
     console.log(
-      `A photo became a model of 3D by the button in ${byButton} ms, TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms.`,
+      `A photo became a model of 3D by the button in ${byButton} ms, ISNet and TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms.`,
     );
   } finally {
     await page.evaluate(async (artboard) => {
@@ -17452,20 +17460,24 @@ async function image3dSteps(page, app) {
     await app.evaluate(() => {
       delete process.env.PROMPTLINE_IMAGE3D_MODEL_URL;
       delete process.env.PROMPTLINE_IMAGE3D_MODEL_SHA256;
+      delete process.env.PROMPTLINE_CUTOUT_MODEL_URL;
+      delete process.env.PROMPTLINE_CUTOUT_MODEL_SHA256;
     });
     server.close();
   }
 }
 
 /**
- * A stand-in of TripoSR in ONNX, of a few kilobytes, so that no test downloads it: its
- * planes hold where each of their cells lies, as x and y in the first two channels of
- * each, whatever the picture, and its decoder gives a density that is TripoSR's
- * threshold on a ball of half its radius round the middle, so that the model is a
- * ball. Its weights are a few bytes that no node reads. Written here, as the checks
- * keep binary files out of the repository.
+ * Stand-ins of TripoSR and ISNet in ONNX, of a few kilobytes, so that no test
+ * downloads them. TripoSR's planes hold where each of their cells lies, as x and y in
+ * the first two channels of each, whatever the picture, and its decoder gives a
+ * density that is TripoSR's threshold on a ball of half its radius round the middle,
+ * so that the model is a ball; its weights are a few bytes that no node reads. ISNet's
+ * stand-in finds the subject where a pixel is dark, as the sigmoid of twenty times
+ * the mean of its channels, less than naught. Written here, as the checks keep binary
+ * files out of the repository.
  */
-function tinyTriposr() {
+function tinyModels() {
   const message = (...fields) => Buffer.concat(fields);
   const valueInfo = (name, dims) =>
     message(
@@ -17583,10 +17595,22 @@ function tinyTriposr() {
     protoField(11, valueInfo("features", ["points", 120])),
     protoField(12, valueInfo("density", ["points", 1])),
   );
+  const isnet = message(
+    protoField(1, node("Conv", ["input_image", "darkness"], "logits")),
+    protoField(1, node("Sigmoid", ["logits"], "output_image")),
+    protoField(2, "isnet"),
+    protoField(
+      5,
+      tensor("darkness", [1, 3, 1, 1], [-20 / 3, -20 / 3, -20 / 3]),
+    ),
+    protoField(11, valueInfo("input_image", [1, 3, 1024, 1024])),
+    protoField(12, valueInfo("output_image", [1, 1, 1024, 1024])),
+  );
   return {
     "triplane_q8.onnx": model(planes),
     "triplane_q8.onnx.data": Buffer.from("weights that no node reads"),
     "decoder.onnx": model(decoder),
+    "isnet.onnx": model(isnet),
   };
 }
 

@@ -605,8 +605,11 @@ const EN = {
   "hint.ppi":
     "Makes the picture sharp at 500 pixels per inch of its size, from the picture as it is now, and keeps it so when its size changes",
   "model3d.look.download": "Loading TripoSR for 3D models, once",
+  "model3d.look.downloadIsnet":
+    "Loading ISNet, which cuts subjects out of photos, once",
   "model3d.look.starting": "Making the 3D model…",
   "model3d.look.loading": "Starting TripoSR…",
+  "model3d.look.cutting": "ISNet cuts the subject out of the photo…",
   "model3d.look.seeing": "TripoSR looks at the picture…",
   "model3d.look.shaping": "Shaping the surface of the 3D model…",
   "model3d.look.gpu": "on the graphics card",
@@ -4560,8 +4563,11 @@ const DE: Record<MessageKey, string> = {
   "hint.ppi":
     "Macht das Bild scharf mit 500 Pixeln pro Zoll seiner Größe, aus dem Bild wie es jetzt ist, und hält es dabei, wenn sich seine Größe ändert",
   "model3d.look.download": "TripoSR für 3D-Modelle wird geladen, einmalig",
+  "model3d.look.downloadIsnet":
+    "ISNet zum Freistellen von Fotos wird geladen, einmalig",
   "model3d.look.starting": "3D-Modell wird erstellt …",
   "model3d.look.loading": "TripoSR wird gestartet …",
+  "model3d.look.cutting": "ISNet stellt das Motiv des Fotos frei …",
   "model3d.look.seeing": "TripoSR sieht sich das Bild an …",
   "model3d.look.shaping": "Oberfläche des 3D-Modells wird geformt …",
   "model3d.look.gpu": "auf der Grafikkarte",
