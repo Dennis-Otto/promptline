@@ -126,4 +126,38 @@ export async function stillsSteps(page, { client, expect, webgl }) {
   console.log(
     `3D pictures: 3 of 960 × 720 in ${took} ms, shadows on ${Math.round(first.shadow * 100)} % of the first.`,
   );
+
+  // A guide draws the views of its steps itself, in the same call, each the first
+  // picture of its step, and makes its PDF of them.
+  const guideStarted = Date.now();
+  const guided = await client.callTool({
+    name: "make_assembly_guide",
+    arguments: {
+      title: "Five boxes",
+      steps: [
+        { text: "Lay the first box down.", view: { parts: 6 } },
+        {
+          text: "Put the lid of the second on.",
+          view: { parts: 12, focus: [12] },
+        },
+      ],
+    },
+  });
+  const guideText =
+    guided.content.find((each) => each.type === "text")?.text ?? "";
+  expect(
+    !guided.isError,
+    `make_assembly_guide with views failed: ${guideText}`,
+  );
+  const guide = JSON.parse(guideText);
+  expect(
+    typeof guide.file === "string" &&
+      guide.file.endsWith(".pdf") &&
+      guide.pictures?.length === 2 &&
+      guide.pictures[1].new?.length === 1,
+    `make_assembly_guide with views answered ${guideText.slice(0, 400)}.`,
+  );
+  console.log(
+    `A guide with 2 views of its own: its PDF in ${Date.now() - guideStarted} ms.`,
+  );
 }

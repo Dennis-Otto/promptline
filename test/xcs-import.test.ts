@@ -9,7 +9,9 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
+import { plateOf } from "../src/shared/document/plate-objects.ts";
 import {
   readXcs,
   readXtool,
@@ -477,25 +479,29 @@ describe("reading a project of xTool Creative Space", () => {
     });
   });
 
-  it("reads the active canvas, or the first where it names none", () => {
-    const two = (canvasId: unknown) =>
-      JSON.parse(
-        new TextDecoder().decode(
-          xcs([path({ name: "Eins" })], {}, {}, { canvasId }),
-        ),
-      );
-    const project = two("c2");
-    project.canvas.push({
-      ...project.canvas[0],
-      id: "c2",
-      displays: [path({ name: "Zwei" })],
-    });
-    const second = readXcs(strToU8(JSON.stringify(project)));
-    assert.deepEqual(Object.keys(processes(second.document)), ["Zwei"]);
-    project.canvasId = undefined;
-    project.device = undefined;
-    const first = readXcs(strToU8(JSON.stringify(project)));
-    assert.deepEqual(Object.keys(processes(first.document)), ["Eins"]);
+  it("reads every canvas onto a plate of its own, in its order, named by its title", () => {
+    const project = JSON.parse(
+      new TextDecoder().decode(
+        xcs([path({ name: "Eins" })], {}, {}, { canvasId: "c3" }),
+      ),
+    );
+    project.canvas.push(
+      { ...project.canvas[0], id: "c2", title: "Leer", displays: [] },
+      {
+        ...project.canvas[0],
+        id: "c3",
+        title: "Rumpf",
+        displays: [path({ id: "d2", name: "Zwei" })],
+      },
+    );
+    const { document } = readXcs(strToU8(JSON.stringify(project)));
+    assert.deepEqual(Object.keys(processes(document)), ["Eins", "Zwei"]);
+    assert.equal(document.plates, 2);
+    // The title that xTool Creative Space gives a new canvas is no name.
+    assert.deepEqual(document.plateNames, ["", "Rumpf"]);
+    assert.equal(plateOf(document, named(document, "Zwei").id), 1);
+    const [x, y] = plateCornerOf(document, 1);
+    assert.deepEqual(box(named(document, "Zwei")), [x + 10, y + 20, 10, 5]);
   });
 
   it("reads a file that begins with the mark of its encoding, and refuses one that is no JSON or has no canvas", () => {
@@ -618,6 +624,7 @@ describe("the tool import_xs with a project of xTool Creative Space", () => {
     assert.deepEqual(await tool.run(space, { file: "/chat/1/Flieger.xcs" }), {
       layers: ["layer-2"],
       objects: 1,
+      plates: [{ plate: 1, canvas: "", objects: 1 }],
       skipped: [],
     });
     assert.equal(space.history.steps.at(-1)?.label, "Import Flieger");

@@ -89,9 +89,21 @@ describe("the chat's tool set_plate_machine", () => {
       machine: "o1",
     })) as {
       changed: boolean;
-      plates: { plate: number; machine?: string; own?: true; height: number }[];
+      plates: {
+        plate: number;
+        machine?: string;
+        own?: true;
+        height: number;
+        objectCount: number;
+      }[];
     };
     assert.equal(made.changed, true);
+    // How many objects each plate holds, not their ids, which list_plates lists.
+    assert.ok(
+      made.plates.every(
+        (plate) => Number.isInteger(plate.objectCount) && !("objects" in plate),
+      ),
+    );
     assert.deepEqual(
       made.plates.map((plate) => [
         plate.plate,

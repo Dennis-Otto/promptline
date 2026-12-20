@@ -9,7 +9,13 @@
  */
 
 import { circleSegments, roundOf } from "./arcs.ts";
-import { type Document, type Id, type Matrix, newId } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  type Matrix,
+  newId,
+} from "./model.ts";
 import type { Operation } from "./operations.ts";
 
 type Point = readonly [number, number];
@@ -687,13 +693,14 @@ export function colorTracedEdit(
     return null;
   }
   const ids: Id[] = [];
+  // The ids taken: those of the document, by the record itself rather than a copy of
+  // its 10,000 objects for each colour, and those of the step so far.
+  const taken = Object.create(document.objects) as Record<Id, DrawObject>;
+  const named = { ...document, objects: taken };
   const operations = drawings.map(({ color, d }, at): Operation => {
     // Each id new beside those taken before it in the same step.
-    const taken = { ...document.objects };
-    for (const id of ids) {
-      taken[id] = picture;
-    }
-    const id = newId({ ...document, objects: taken }, "path");
+    const id = newId(named, "path");
+    taken[id] = picture;
     ids.push(id);
     return {
       type: "add-object",

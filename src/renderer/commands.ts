@@ -473,6 +473,12 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.materials",
   }),
+  // The measured kerf of the drawing's material, to the boxes, kits and layers of the design.
+  menu("apply-kerf", "menu.applyKerf", "laser", {
+    always: true,
+    acts: ["test:apply-kerf"],
+    words: "words.apply-kerf",
+  }),
   menu("solidcraft", "solidcraft.menu", "laser", {
     always: true,
     words: "words.solidcraft",
@@ -488,6 +494,10 @@ export const COMMANDS: readonly Command[] = [
   menu("prepare-order", "order.menu", "laser", {
     always: true,
     words: "words.prepare-order",
+  }),
+  menu("quote", "quote.menu", "laser", {
+    always: true,
+    words: "words.quote",
   }),
   menu("device-offset", "offset.menu", "laser", {
     always: true,

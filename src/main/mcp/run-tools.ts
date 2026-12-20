@@ -93,7 +93,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
  * Why run_tools doesn't take a call of a tool with its arguments, as the tool reads
  * them, where only some arguments wait for the user or a machine; null where it takes
  * it. vectorize_picture waits where the picture model prepares the picture or the user
- * saves the drawing, export_svg where the user saves it, make_depth_map where the picture model draws the depth map, which
+ * saves the drawing, export_svg where the user saves it, quote_price where it offers a PDF, make_depth_map where the picture model draws the depth map, which
  * comes after the call, fetch_o1_scan where it scans the O1's board anew, and cut_scan unless it takes the photo or scan
  * already under the drawing.
  */
@@ -111,6 +111,9 @@ export function refusedWith(
   }
   if (name === "export_svg" && args.save === true) {
     return "with save, the user chooses where to save it: call it on its own, or without save";
+  }
+  if (name === "quote_price" && args.pdf === true) {
+    return "with pdf, it offers the user a file in the chat: call it on its own, or without pdf";
   }
   if (name === "make_depth_map" && args.method === "picture-model") {
     return "with the picture model, the depth map comes after the call, as a job of pictures: call it on its own, or with method local";

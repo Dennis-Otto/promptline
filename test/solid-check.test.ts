@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import {
   type Assembly,
+  decalAngle,
   frameOf,
   type Placement,
   worldPoint,
@@ -10,6 +11,7 @@ import {
 import type { Transaction } from "../src/shared/document/history.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { MESSAGES, textOf } from "../src/shared/i18n.ts";
+import type { DecalPlan } from "../src/shared/solid/build.ts";
 import {
   type BuildProblem,
   type BuiltDesign,
@@ -440,6 +442,30 @@ describe("the check of a build of a box against its plates", () => {
     assert.deepEqual(problemsOf(boxDocument(), down), [
       { kind: "side-odd", part: "Lid", plateName: "1" },
     ]);
+  });
+
+  it("takes no side by the letter of a part, which faces into the piece by design", () => {
+    // The bottom's laser side faces into the box, on the plate named its outside:
+    // a mark there would be turned in, its letter of label_parts is not.
+    const letter = { ...text("A", 55, 35, 3, 4), name: "Part letter A" };
+    assert.deepEqual(
+      problemsOf(
+        boxDocument({ plateNames: ["Außen", "Innen"] }, [letter]),
+        ASSEMBLED,
+      ),
+      problemsOf(NAMED, ASSEMBLED),
+    );
+    const mark = text("Mark", 55, 35, 3, 4);
+    assert.deepEqual(
+      problemsOf(
+        boxDocument({ plateNames: ["Außen", "Innen"] }, [mark]),
+        ASSEMBLED,
+      ),
+      [
+        ...problemsOf(NAMED, ASSEMBLED),
+        { kind: "side-in", part: "Bottom", plateName: "Außen" },
+      ],
+    );
   });
 
   it("takes engraved backs on plates without names as the box is built", () => {
@@ -1131,6 +1157,52 @@ describe("the pictures that SolidCraft keeps", () => {
     // Where each lies as it should, or is missing, nothing moves.
     assert.deepEqual(centreMoves(planned, perfectBuild(planned).canvases), []);
     assert.deepEqual(centreMoves(planned, []), []);
+  });
+
+  it("turn a picture back the way that its plate reads, where SolidCraft laid it otherwise", () => {
+    const { planned } = planOf(NAMED, ASSEMBLED);
+    const decals = planned.flatMap((each) => each.decals);
+    const turned = (canvas: StoredCanvas, by: number): StoredCanvas => ({
+      ...canvas,
+      angle: canvas.angle + by,
+    });
+    // In its place but turned: turned back alone.
+    const laid = decals.map((decal) => turned(storedCanvas(decal), 0.2));
+    assert.deepEqual(
+      centreMoves(planned, laid),
+      decals.map((decal) => ({
+        command: "canvas.edit",
+        params: {
+          canvas: decal.name,
+          angle: decalAngle(decal.right, decal.normal),
+        },
+      })),
+    );
+    // Turned by less than a hundredth of a degree: left as it is.
+    assert.deepEqual(
+      centreMoves(
+        planned,
+        decals.map((decal) => turned(storedCanvas(decal), 1e-5)),
+      ),
+      [],
+    );
+    // Moved and turned: both at once.
+    const [first] = centreMoves(planned, [
+      {
+        ...turned(
+          storedCanvas(
+            decals.find((decal) => decal.name === "Front marks") as DecalPlan,
+          ),
+          0.2,
+        ),
+        center: [0, 0],
+      },
+    ]);
+    assert.deepEqual(Object.keys(first?.params ?? {}), [
+      "canvas",
+      "center",
+      "angle",
+    ]);
   });
 });
 

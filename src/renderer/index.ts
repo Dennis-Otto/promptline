@@ -486,6 +486,7 @@ import {
   liftedRegion,
   objectsWithin,
   picturesRegion,
+  redrawnObjects,
   redrawRegion,
 } from "./canvas/redraw.ts";
 import {
@@ -721,7 +722,12 @@ import {
   materialOptionsHtml,
   pickerChoiceOf,
 } from "./material-picker.ts";
-import { testMaterial, testView, withTestView } from "./material-test-view.ts";
+import {
+  kerfOffer,
+  testMaterial,
+  testView,
+  withTestView,
+} from "./material-test-view.ts";
 import {
   materialDetailHtml,
   materialListHtml,
@@ -835,6 +841,11 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import {
+  assemblyPlaceholder,
+  quoteFieldsAsk,
+  quoteSheetHtml,
+} from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
@@ -2552,6 +2563,8 @@ function draw(shown: Document, frame: Frame = "whole") {
           canvas.width,
           canvas.height,
           pictureFailed,
+          before.drawn,
+          materialView ? lookOf(documentMaterial(shown)) : null,
         ));
   const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
@@ -2634,19 +2647,19 @@ function draw(shown: Document, frame: Frame = "whole") {
         kit.ClipOp.Intersect,
         false,
       );
-    drawOf(shown, {
-      redraw: objectsWithin(
-        shown,
-        region,
-        view,
-        measuredBox,
-        LINE_PIXELS * ratio,
-      ),
-    });
+    const parts = redrawnObjects(
+      shown,
+      region,
+      view,
+      measuredBox,
+      LINE_PIXELS * ratio,
+      () => shownOnly(shown, view as View) !== null,
+    );
+    const redrawn = drawOf(shown, { redraw: parts.redraw });
     surface.getCanvas().restore();
-    // It draws and counts each object as the drawing before did.
-    drawn = before.drawn;
-    scenes.redrew(surface, shows);
+    // It counts each object as the drawing before did, but those it counts anew.
+    drawn = parts.counted(before.drawn, redrawn);
+    scenes.redrew(surface, shows, drawn);
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
@@ -3328,8 +3341,11 @@ const tabViews = new Map<
   { view: View | undefined; selection: string[] }
 >();
 let shownTab: number | null = null;
+// The name of the tab that is worked on, as its tab shows it, which a quote names.
+let activeTabName = "";
 function showTabs(list: TabList) {
   docTabs.innerHTML = tabsHtml(list, locale);
+  activeTabName = list.tabs.find((tab) => tab.id === list.active)?.name ?? "";
   // A tab that wasn't there before grows in, after the first that the page shows.
   for (const tab of list.tabs) {
     if (knownTabs.size > 0 && !knownTabs.has(tab.id)) {
@@ -9429,6 +9445,9 @@ async function run(command: MenuCommand) {
     case "prepare-order":
       openOrderSheet();
       return;
+    case "quote":
+      openQuoteSheet();
+      return;
     case "device-offset":
       openOffsetSheet();
       return;
@@ -9518,6 +9537,10 @@ async function run(command: MenuCommand) {
     case "kerf-test":
       // A sheet asks which material, and the kerfs that the slots stand for.
       openKerfSheet();
+      return;
+    case "apply-kerf":
+      // The measured kerf of the drawing's material, to the design, once asked.
+      void applyMaterialKerf("drawing");
       return;
     case "save-cell-preset":
       // The cell of a material test that was clicked, its values kept as a preset.
@@ -10336,6 +10359,8 @@ inspector.addEventListener("click", (event) => {
       openCellPresetSheet();
     } else if (what.startsWith("test:kerf:")) {
       void keepTestKerf(Number(what.slice("test:kerf:".length)));
+    } else if (what === "test:apply-kerf") {
+      void applyMaterialKerf("test");
     } else if (what === "mechanism:edit") {
       // The sheet of the hinge or the lock with its numbers, which Make draws anew.
       const group = current.objects[selection[0] as string]?.group;
@@ -12540,6 +12565,76 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
+// The quote of the design: what it costs to make and what to charge for a count of
+// pieces, reckoned by the main process from the open document, the library and the
+// settings, the minutes of assembly from the newest guide of the chat unless typed;
+// its button saves it as a PDF where the user chooses.
+const quoteSheet = document.querySelector("#quote-sheet") as HTMLDialogElement;
+const quoteForm = document.querySelector("#quote-form") as HTMLFormElement;
+const quoteBody = quoteForm.querySelector("#quote-body") as HTMLElement;
+const quoteSaved = quoteForm.querySelector(".quote-saved") as HTMLElement;
+const quoteSave = quoteForm.querySelector(
+  '[type="submit"]',
+) as HTMLButtonElement;
+// Each ask of the sheet, counted, so that only the answer to the last one shows.
+let quoteAsks = 0;
+/** What the fields of the sheet ask. */
+function quoteAsk() {
+  const field = (name: string) =>
+    (quoteForm.elements.namedItem(name) as HTMLInputElement).value;
+  return quoteFieldsAsk({ count: field("count"), assembly: field("assembly") });
+}
+/** The quote of the fields as they are, once the main process reckoned it. */
+async function showQuote() {
+  const asked = ++quoteAsks;
+  const ask = quoteAsk();
+  try {
+    const shown = await window.app.quote(ask);
+    if (asked !== quoteAsks) {
+      return;
+    }
+    (quoteForm.elements.namedItem("assembly") as HTMLInputElement).placeholder =
+      assemblyPlaceholder(shown.guide);
+    quoteBody.innerHTML = quoteSheetHtml(
+      shown,
+      ask.assemblyMinutes !== null,
+      locale,
+    );
+  } catch (error) {
+    keepProblem(error);
+  }
+}
+function openQuoteSheet() {
+  quoteSaved.hidden = true;
+  quoteBody.textContent = text("quote.wait");
+  quoteSheet.showModal();
+  void showQuote();
+}
+quoteForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => quoteSheet.close());
+quoteForm.addEventListener("input", () => {
+  quoteSaved.hidden = true;
+  void showQuote();
+});
+quoteForm.addEventListener("submit", (event) => {
+  // The sheet stays open, and says where the PDF went.
+  event.preventDefault();
+  quoteSave.disabled = true;
+  quoteSaved.hidden = true;
+  void window.app
+    .quotePdf({ ...quoteAsk(), design: activeTabName })
+    .then((saved) => {
+      if (saved) {
+        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.hidden = false;
+      }
+    })
+    .catch(keepProblem)
+    .finally(() => {
+      quoteSave.disabled = false;
+    });
+});
 /**
  * Makes a material of the library the drawing's, as both pickers of the drawing's
  * material do, the layers panel and the sheet of the xTool devices: what the laser does
@@ -12835,18 +12930,82 @@ async function keepTestKerf(kerf: number) {
   if (!material) {
     return;
   }
-  // Where the slot of no kerf fits, the cut is too fine to make up for: the material keeps none.
+  // Where the slot of no kerf fits, the cut is too fine to make up for: the material
+  // keeps none. Either way the kerf is measured now.
   const { kerf: _before, ...rest } = material;
-  if (
-    await keepMaterial(
-      window.app.saveMaterial(kerf > 0 ? { ...rest, kerf } : rest),
-    )
-  ) {
+  const kept = await keepMaterial(
+    window.app.saveMaterial({
+      ...rest,
+      ...(kerf > 0 ? { kerf } : {}),
+      kerfMeasured: true,
+    }),
+  );
+  if (kept) {
     canvasStatus.textContent = text("test.kerfKept", {
       material: material.name[locale],
       kerf: `${formatNumber(locale, kerf)} mm`,
     });
     repaint();
+    // The design of the material offered the kerf at once, as the test was cut for it.
+    const saved = kept.materials.find((each) => each.id === material.id);
+    if (saved) {
+      await applyKerf(saved, true);
+    }
+  }
+}
+/**
+ * Brings the design to the measured kerf of a material as one step that undo takes
+ * back, its boxes, kits and layers to cut, after a question that shows each change
+ * where `ask`; whether it did.
+ */
+async function applyKerf(material: Material, ask: boolean): Promise<boolean> {
+  const offer = current ? kerfOffer(current, material, locale) : null;
+  if (
+    !offer ||
+    (ask &&
+      !(await askPage(
+        text("kerfApply.title", { kerf: offer.kerf }),
+        offer.detail,
+        offer.label,
+      )))
+  ) {
+    return false;
+  }
+  const done = await commit({
+    label: offer.plan.label,
+    operations: offer.plan.operations,
+  });
+  if (done) {
+    canvasStatus.textContent = text("kerfApply.done", { kerf: offer.kerf });
+  }
+  return done;
+}
+/**
+ * Apply to the design: the measured kerf of the material that the selected kerf test
+ * tests, at once as its button says it; or, from the commands, that of the drawing's
+ * material after the question, and why nothing changes where nothing does.
+ */
+async function applyMaterialKerf(from: "test" | "drawing") {
+  if (!current) {
+    return;
+  }
+  const selected =
+    from === "test"
+      ? selectedTest(current, stillThere(current, selection))
+      : null;
+  const material =
+    from === "drawing"
+      ? (chosenMaterial(current, library.materials, locale)?.material ?? null)
+      : selected
+        ? testMaterial(current, selected.test, library.materials, locale)
+            .material
+        : null;
+  if (from === "drawing" && !(material && kerfOffer(current, material))) {
+    tell(text("kerfApply.none"), text("kerfApply.noneDetail"));
+    return;
+  }
+  if (material) {
+    await applyKerf(material, from === "drawing");
   }
 }
 /**
@@ -12975,9 +13134,9 @@ function showMaterialsSheet() {
 /** The fields of the details by their names. */
 function detailValues(): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
-    ".materials-detail input[name]",
-  )) {
+  for (const input of materialsForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >(".materials-detail :is(input, select)[name]")) {
     values[input.name] = input.value;
   }
   return values;

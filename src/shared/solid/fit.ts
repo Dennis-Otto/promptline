@@ -278,17 +278,24 @@ export function boxesHolding(
   };
 }
 
-/** How the placed parts fit: each with its slots, the empty ones, the fingers inside others. */
+/**
+ * How the placed parts fit: each with its slots, the empty ones, the fingers inside
+ * others; with `only`, the part at that place alone, among the others, as the search
+ * of assemble_parts asks of each way that it tries.
+ */
 export function partFits(
   placed: readonly ChosenPart[],
   thickness: number,
+  only?: number,
 ): PartFit[] {
   const frames = placed.map((each) => frameOf(each.placement));
   const boxes = placed.map((each) =>
     worldBox(each.placement, each.part.box, thickness),
   );
   const holding = boxesHolding(boxes);
-  return placed.map((chosen, index) => {
+  const indices = only === undefined ? placed.map((_, index) => index) : [only];
+  return indices.map((index) => {
+    const chosen = placed[index] as ChosenPart;
     const frame = frames[index] as Frame;
     const box = boxes[index] as { min: Vector; max: Vector };
     // Whether another part's material holds a point: of those whose box holds it.

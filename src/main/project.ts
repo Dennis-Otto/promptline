@@ -685,7 +685,7 @@ export class Project {
       operations: withSource(this.#history.document, edit.operations),
     });
     this.#changed(this.#history.document);
-    await this.#leftOut(name, read.skipped);
+    await this.#leftOut(name, [...read.skipped, ...edit.left]);
     return true;
   }
 

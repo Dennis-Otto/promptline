@@ -76,6 +76,12 @@ export class FreeGrid {
   readonly columns: number;
   readonly rows: number;
   readonly taken: Uint8Array;
+  /**
+   * The largest free rectangle, and how many cells are taken above and left of each,
+   * worked out once until a cell is taken, as a place is looked for again and again.
+   */
+  #largestKnown: Bounds | null | undefined;
+  #sumsKnown: Int32Array | undefined;
 
   constructor(box: Bounds, cells = FREE_CELLS) {
     this.box = box;
@@ -87,6 +93,7 @@ export class FreeGrid {
 
   /** Takes the cell of a point, where it lies in the grid: on its far edges, the last cell. */
   mark(x: number, y: number): void {
+    this.#forget();
     const across = (x - this.box.x) / this.cell;
     const down = (y - this.box.y) / this.cell;
     if (
@@ -99,6 +106,12 @@ export class FreeGrid {
       const row = Math.min(this.rows - 1, Math.floor(down));
       this.taken[row * this.columns + column] = 1;
     }
+  }
+
+  /** Forgets what was worked out of the cells, as one is taken. */
+  #forget(): void {
+    this.#largestKnown = undefined;
+    this.#sumsKnown = undefined;
   }
 
   /** Takes each cell that a line passes, cell by cell along it. */
@@ -179,6 +192,7 @@ export class FreeGrid {
 
   /** Takes what an object draws: the cells along its lines and all that its closed outlines hold. */
   markOutlines(outlines: Outlines): void {
+    this.#forget();
     this.markLines(outlines);
     for (const loop of outlines.loops) {
       for (const [row, crossings] of this.#crossings([loop])) {
@@ -195,6 +209,7 @@ export class FreeGrid {
    * placed touches them.
    */
   keepInside(loops: readonly (readonly Point[])[]): void {
+    this.#forget();
     this.markLines({ loops, lines: [] });
     const crossings = this.#crossings(loops);
     const inside = new Uint8Array(this.columns);
@@ -213,6 +228,7 @@ export class FreeGrid {
 
   /** Keeps only the cells whose middles a test lets, such as those on the material. */
   keepWhere(inside: (point: Point) => boolean): void {
+    this.#forget();
     for (let row = 0; row < this.rows; row += 1) {
       for (let column = 0; column < this.columns; column += 1) {
         if (
@@ -225,6 +241,25 @@ export class FreeGrid {
         }
       }
     }
+  }
+
+  /** How many cells are taken above and left of each cell, to tell a free block at once. */
+  #sums(): Int32Array {
+    if (!this.#sumsKnown) {
+      const stride = this.columns + 1;
+      const sums = new Int32Array(stride * (this.rows + 1));
+      for (let row = 0; row < this.rows; row += 1) {
+        for (let column = 0; column < this.columns; column += 1) {
+          sums[(row + 1) * stride + column + 1] =
+            (this.taken[row * this.columns + column] as number) +
+            (sums[row * stride + column + 1] as number) +
+            (sums[(row + 1) * stride + column] as number) -
+            (sums[row * stride + column] as number);
+        }
+      }
+      this.#sumsKnown = sums;
+    }
+    return this.#sumsKnown;
   }
 
   /** The box of cells in mm, the last ones cut to the area's box. */
@@ -241,6 +276,14 @@ export class FreeGrid {
 
   /** The largest free upright rectangle, in mm; null where every cell is taken. */
   largest(): Bounds | null {
+    if (this.#largestKnown === undefined) {
+      this.#largestKnown = this.#largest();
+    }
+    return this.#largestKnown;
+  }
+
+  /** The largest free upright rectangle, worked out. */
+  #largest(): Bounds | null {
     const heights = new Array<number>(this.columns).fill(0);
     let best = { area: 0, row: 0, from: 0, to: 0, height: 0 };
     for (let row = 0; row < this.rows; row += 1) {
@@ -306,44 +349,87 @@ export class FreeGrid {
         height,
       };
     }
+    const around = anchor === "centre" ? free : this.box;
+    return this.#nearest(
+      width,
+      height,
+      margin,
+      [around.x + around.width * across, around.y + around.height * down],
+      across,
+      down,
+    );
+  }
+
+  /**
+   * Where a thing of a width and a height goes nearest to a point, its middle there where
+   * it fits, with a margin free around it. Its box in mm; null where it fits nowhere.
+   */
+  placeNear(
+    width: number,
+    height: number,
+    margin: number,
+    target: Point,
+  ): Bounds | null {
+    return this.#nearest(width, height, margin, target, 0.5, 0.5);
+  }
+
+  /**
+   * The free block of cells for a thing with its margin whose point at the shares across
+   * and down lies nearest to a target, and the thing in it at those shares.
+   */
+  #nearest(
+    width: number,
+    height: number,
+    margin: number,
+    target: Point,
+    across: number,
+    down: number,
+  ): Bounds | null {
+    const outer = { width: width + 2 * margin, height: height + 2 * margin };
     const wide = Math.ceil(outer.width / this.cell - 1e-9);
     const tall = Math.ceil(outer.height / this.cell - 1e-9);
     if (wide > this.columns || tall > this.rows) {
       return null;
     }
-    // How many cells are taken above and left of each cell, to tell a free block at once.
     const stride = this.columns + 1;
-    const sums = new Int32Array(stride * (this.rows + 1));
-    for (let row = 0; row < this.rows; row += 1) {
-      for (let column = 0; column < this.columns; column += 1) {
-        sums[(row + 1) * stride + column + 1] =
-          (this.taken[row * this.columns + column] as number) +
-          (sums[row * stride + column + 1] as number) +
-          (sums[(row + 1) * stride + column] as number) -
-          (sums[row * stride + column] as number);
-      }
-    }
-    const around = anchor === "centre" ? free : this.box;
-    const target: Point = [
-      around.x + around.width * across,
-      around.y + around.height * down,
-    ];
+    const sums = this.#sums();
+    // The rows and the columns of the blocks, the nearest to the target first, so that
+    // the search ends once no block further away can be nearer; of blocks as near, the
+    // first row by row, as a search through all of them would find.
+    const along = (
+      count: number,
+      size: number,
+      share: number,
+      start: number,
+      aim: number,
+    ) =>
+      Array.from({ length: count - size + 1 }, (_, at) => ({
+        at,
+        off: Math.abs(start + (at + size * share) * this.cell - aim),
+      })).sort((one, two) => one.off - two.off || one.at - two.at);
+    const rows = along(this.rows, tall, down, this.box.y, target[1]);
+    const columns = along(this.columns, wide, across, this.box.x, target[0]);
     let best: { column: number; row: number; distance: number } | null = null;
-    for (let row = 0; row + tall <= this.rows; row += 1) {
-      for (let column = 0; column + wide <= this.columns; column += 1) {
+    for (const { at: row, off: dy } of rows) {
+      if (best && dy > best.distance) {
+        break;
+      }
+      for (const { at: column, off: dx } of columns) {
+        const distance = Math.hypot(dx, dy);
+        if (best && distance > best.distance) {
+          break;
+        }
         const taken =
           (sums[(row + tall) * stride + column + wide] as number) -
           (sums[row * stride + column + wide] as number) -
           (sums[(row + tall) * stride + column] as number) +
           (sums[row * stride + column] as number);
-        if (taken > 0) {
-          continue;
-        }
-        const distance = Math.hypot(
-          this.box.x + (column + wide * across) * this.cell - target[0],
-          this.box.y + (row + tall * down) * this.cell - target[1],
-        );
-        if (!best || distance < best.distance) {
+        if (
+          taken === 0 &&
+          (!best ||
+            distance < best.distance ||
+            row * stride + column < best.row * stride + best.column)
+        ) {
           best = { column, row, distance };
         }
       }
@@ -368,7 +454,7 @@ export class FreeGrid {
 }
 
 /** The objects of a plate that take room, helpers left out. */
-function drawnOn(document: Document, plate: number): DrawObject[] {
+export function drawnOn(document: Document, plate: number): DrawObject[] {
   const view = withoutHelpers(document);
   return plateObjects(view, plate).map((id) => view.objects[id] as DrawObject);
 }
@@ -410,18 +496,19 @@ export interface PlaceArea {
 
 /**
  * The cells of a part or a shape: free inside its outline, off its holes and what lies
- * on it.
+ * on it, of the objects drawn on its plate, or of those given, such as the ones near it.
  */
 export function areaGrid(
   document: Document,
   area: PlaceArea,
   cells = FREE_CELLS,
+  drawn: readonly DrawObject[] = drawnOn(document, area.plate),
 ): FreeGrid {
   const box = boundsOf([area.loops[0] as readonly Point[]]) as Bounds;
   const grid = new FreeGrid(box, cells);
   grid.keepInside(area.loops);
   const own = new Set(area.own);
-  for (const object of drawnOn(document, area.plate)) {
+  for (const object of drawn) {
     if (own.has(object.id)) {
       continue;
     }

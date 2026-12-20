@@ -25,8 +25,9 @@ import {
 import { zoneTest } from "../document/bed.ts";
 import { boxOf } from "../document/check.ts";
 import { polylines } from "../document/dxf.ts";
-import type { Document, DrawObject, Id, Layer } from "../document/model.ts";
+import type { Document, DrawObject, Id } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
+import type { Bounds } from "../document/region.ts";
 import type { ChosenPart } from "./build.ts";
 import {
   backArea,
@@ -34,12 +35,12 @@ import {
   type FaceArea,
   faceObjects,
   frontArea,
-  layerOfObjects,
 } from "./marks.ts";
 import type { SolidPart } from "./parts.ts";
 import {
   clockwise,
   dialMarks,
+  helpsToBuild,
   markTop,
   namedSide,
   WALL_LEAN,
@@ -144,13 +145,6 @@ const INTO = 0.01;
 
 /** How much room a text needs beyond its length, in mm, to stand turned on a face. */
 const ROOM = 2;
-
-/**
- * The words of a layer or a mark that say it is there to glue or to place parts by, or
- * to tell parts apart while building: it hides once the piece is put together.
- */
-const HELPING =
-  /montage|assembly|kleb|leim|glue|ausricht|align|hilfslini|guide line|teilenummer|bauteilnummer|part number|positionsmark|placement mark/i;
 
 /** A part as the rays meet it: a slab of its outline and holes, as thick as the material. */
 interface Slab {
@@ -582,7 +576,6 @@ export function markPoints(object: DrawObject): Point[] {
 function marksOf(
   document: Document,
   ids: readonly Id[],
-  layers: ReturnType<typeof layerOfObjects>,
   slab: Slab,
   local: (point: Point) => Point,
 ): Mark[] {
@@ -598,13 +591,108 @@ function marksOf(
     return box &&
       points.length > 0 &&
       inHoles.length * 2 < points.length &&
-      !HELPING.test(object.name) &&
       !document.groups?.[object.group ?? ""]?.mechanism &&
-      // Every mark of a face lies on a layer, as the marks of a plate do.
-      !HELPING.test((layers.get(id) as Layer).name)
+      !helpsToBuild(document, object)
       ? [{ object, box, points }]
       : [];
   });
+}
+
+/**
+ * A face of a placed part: where it lies and how its plate maps onto it, its points and
+ * directions as the plate that draws it has them, x to the right and y down.
+ */
+export interface PartFace {
+  /** Whether it is the laser side; else the back. */
+  readonly laser: boolean;
+  /**
+   * Whether a plate draws it: the laser side, and a back that place_parts gave; a back
+   * without takes the points of the laser side's plate, as seen through the part.
+   */
+  readonly drawn: boolean;
+  /** Its outline and its box on the plate that draws it, as the face reads from outside. */
+  readonly area: FaceArea;
+  /** Its holes on that plate, as the face reads. */
+  readonly holes: readonly (readonly Point[])[];
+  /** The normal of the face, out of the material. */
+  readonly normal: Vector;
+  /** A point of the face's plate in the world, on the face. */
+  readonly world: (point: Point) => Vector;
+  /** A direction of the face's plate in the world, x to the right and y down. */
+  readonly direction: (x: number, y: number) => Vector;
+  /** A point of the face's plate on the part, from the top left corner of its box as the laser side has it. */
+  readonly local: (point: Point) => Point;
+  /** Where a point of the world lies on the face's plate, and how far behind the face, in mm. */
+  readonly onPlate: (point: Vector) => { at: Point; depth: number };
+}
+
+/** The laser side and the back of a placed part. */
+export function partFaces(
+  document: Document,
+  { part, placement }: Pick<ChosenPart, "part" | "placement">,
+  thickness: number,
+): readonly [PartFace, PartFace] {
+  const frame = frameOf(placement);
+  const local = ([x, y]: Point): Point => [x - part.box.x, y - part.box.y];
+  const front: PartFace = {
+    laser: true,
+    drawn: true,
+    area: frontArea(part),
+    holes: part.holeLines,
+    normal: frame.normal,
+    world: (point) => worldPoint(frame, local(point), 0),
+    direction: (x, y) => plus(scaled(frame.x, x), frame.down, y),
+    local,
+    onPlate: (point) => {
+      const [x, y, depth] = inFrame(frame, point);
+      return { at: [x + part.box.x, y + part.box.y], depth };
+    },
+  };
+  const { back } = placement;
+  if (!back) {
+    return [
+      front,
+      {
+        ...front,
+        laser: false,
+        drawn: false,
+        normal: scaled(frame.normal, -1),
+        world: (point) => worldPoint(frame, local(point), thickness),
+        onPlate: (point) => {
+          const { at, depth } = front.onPlate(point);
+          return { at, depth: thickness - depth };
+        },
+      },
+    ];
+  }
+  const area = backArea(document, part, back);
+  const onPart = ([x, y]: Point): Point =>
+    backPoint(part, back.flip, [x - area.box.x, y - area.box.y]);
+  // From the part back onto the back's plate: turning over is its own inverse.
+  const onBack = (point: Point): Point => {
+    const [x, y] = backPoint(part, back.flip, point);
+    return [x + area.box.x, y + area.box.y];
+  };
+  const [sx, sy] = back.flip === "sideways" ? [-1, 1] : [1, -1];
+  return [
+    front,
+    {
+      laser: false,
+      drawn: true,
+      area,
+      holes: part.holeLines.map((line) =>
+        line.map((point) => onBack(local(point))),
+      ),
+      normal: scaled(frame.normal, -1),
+      world: (point) => worldPoint(frame, onPart(point), thickness),
+      direction: (x, y) => plus(scaled(frame.x, x * sx), frame.down, y * sy),
+      local: onPart,
+      onPlate: (point) => {
+        const [x, y, depth] = inFrame(frame, point);
+        return { at: onBack([x, y]), depth: thickness - depth };
+      },
+    },
+  ];
 }
 
 /** The faces of the placed parts that hold marks. */
@@ -614,52 +702,30 @@ function markedFaces(
   slabs: readonly Slab[],
   thickness: number,
 ): MarkedFace[] {
-  const layers = layerOfObjects(document);
-  return chosen.flatMap(({ part, placement }, at): MarkedFace[] => {
+  return chosen.flatMap((each, at): MarkedFace[] => {
     const slab = slabs[at] as Slab;
-    const { frame } = slab;
-    const local = ([x, y]: Point): Point => [x - part.box.x, y - part.box.y];
-    const front = frontArea(part);
-    const faces: MarkedFace[] = [
-      {
+    const [front, back] = partFaces(document, each, thickness);
+    return (back.drawn ? [front, back] : [front]).flatMap((face) => {
+      const marks = marksOf(
+        document,
+        faceObjects(document, face.area),
         slab,
-        laser: true,
-        area: front,
-        marks: marksOf(
-          document,
-          faceObjects(document, front),
-          layers,
-          slab,
-          local,
-        ),
-        normal: frame.normal,
-        world: (point) => worldPoint(frame, local(point), 0),
-        direction: (x, y) => plus(scaled(frame.x, x), frame.down, y),
-      },
-    ];
-    const { back } = placement;
-    if (back) {
-      const area = backArea(document, part, back);
-      const onPart = ([x, y]: Point): Point =>
-        backPoint(part, back.flip, [x - area.box.x, y - area.box.y]);
-      const [sx, sy] = back.flip === "sideways" ? [-1, 1] : [1, -1];
-      faces.push({
-        slab,
-        laser: false,
-        area,
-        marks: marksOf(
-          document,
-          faceObjects(document, area),
-          layers,
-          slab,
-          onPart,
-        ),
-        normal: scaled(frame.normal, -1),
-        world: (point) => worldPoint(frame, onPart(point), thickness),
-        direction: (x, y) => plus(scaled(frame.x, x * sx), frame.down, y * sy),
-      });
-    }
-    return faces.filter((face) => face.marks.length > 0);
+        face.local,
+      );
+      return marks.length > 0
+        ? [
+            {
+              slab,
+              laser: face.laser,
+              area: face.area,
+              marks,
+              normal: face.normal,
+              world: face.world,
+              direction: face.direction,
+            },
+          ]
+        : [];
+    });
   });
 }
 
@@ -760,6 +826,152 @@ interface Lying {
   readonly seen: ((side: Side, enough?: number) => number) | null;
 }
 
+/** How much of the light along ways reaches points, as a fraction, or at least so much where that is enough to know. */
+type Lit = (
+  own: Slab,
+  points: readonly Vector[],
+  ways: readonly Vector[],
+  enough?: number,
+) => number;
+
+/** How far in front of a mark a part covers it, in mm, for a thickness of the material. */
+function coverReach(thickness: number): number {
+  return Math.max(COVER_REACH, COVER_THICKNESSES * thickness);
+}
+
+/** The slabs of the placed parts, and the light that reaches points among them. */
+function sightOf(
+  chosen: readonly ChosenPart[],
+  thickness: number,
+): { slabs: Slab[]; lit: Lit } {
+  const slabs = slabsOf(chosen, thickness);
+  const extent = [0, 1, 2].map(
+    (axis) =>
+      Math.max(...slabs.map((slab) => slab.max[axis] as number)) -
+      Math.min(...slabs.map((slab) => slab.min[axis] as number)),
+  );
+  // Long enough for any ray to leave the piece.
+  const span = Math.hypot(...extent) + 1;
+  const grid = gridOf(slabs);
+  const lit: Lit = (own, points, ways, enough = 1) => {
+    const rays = points.length * ways.length;
+    let out = 0;
+    for (const point of points) {
+      for (const way of ways) {
+        const from = plus(point, way, OFF);
+        const to = plus(point, way, span);
+        if (!blocked(grid, own, thickness, from, to)) {
+          out += 1;
+          if (out >= rays * enough) {
+            return out / rays;
+          }
+        }
+      }
+    }
+    return out / rays;
+  };
+  return { slabs, lit };
+}
+
+/**
+ * What the assembled piece hides of the faces of its parts, as the letters of
+ * label_parts look for a place that won't show: the faces of each placed part, how much
+ * of the light round a face reaches a point of it, the part that lies on it or close in
+ * front of it, and the boxes of the parts there on the face's plate.
+ */
+export interface PieceSight {
+  /** The laser side and the back of a placed part, by its place among the chosen. */
+  faces(at: number): readonly [PartFace, PartFace];
+  /**
+   * How much of the light round a face reaches a point of its plate, as a fraction of
+   * the rays from it that leave the piece, or at least so much where that is enough to
+   * know.
+   */
+  light(at: number, face: PartFace, point: Point, enough?: number): number;
+  /** The place among the chosen of the part that lies on a point of a face or close in front of it, within the reach of a cover; null for none. */
+  coveredBy(at: number, face: PartFace, point: Point): number | null;
+  /** The boxes, on a face's plate, of the parts that lie on it or close in front of it, within the reach of a cover. */
+  covers(at: number, face: PartFace): { at: number; box: Bounds }[];
+}
+
+/** What the assembled piece hides of the faces of its parts, on Promptline's own model of it. */
+export function pieceSight(
+  document: Document,
+  chosen: readonly ChosenPart[],
+  thickness: number,
+): PieceSight {
+  const { slabs, lit } = sightOf(chosen, thickness);
+  const cover = coverReach(thickness);
+  const faces = new Map<number, readonly [PartFace, PartFace]>();
+  const facesAt = (at: number) => {
+    let found = faces.get(at);
+    if (!found) {
+      found = partFaces(document, chosen[at] as ChosenPart, thickness);
+      faces.set(at, found);
+    }
+    return found;
+  };
+  return {
+    faces: facesAt,
+    light: (at, face, point, enough) =>
+      lit(
+        slabs[at] as Slab,
+        [face.world(point)],
+        lookingOut(face.normal),
+        enough,
+      ),
+    coveredBy: (at, face, point) => {
+      const start = face.world(point);
+      const from = plus(start, face.normal, OFF);
+      const to = plus(start, face.normal, cover);
+      const by = slabs.findIndex(
+        (each, other) => other !== at && hitsSlab(each, thickness, from, to),
+      );
+      return by < 0 ? null : by;
+    },
+    covers: (at, face) =>
+      slabs.flatMap((each, other) => {
+        if (other === at) {
+          return [];
+        }
+        const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((bits) =>
+          face.onPlate(
+            axes((axis) =>
+              (bits >> axis) & 1
+                ? (each.max[axis] as number)
+                : (each.min[axis] as number),
+            ),
+          ),
+        );
+        const depths = corners.map((corner) => corner.depth);
+        // In front of the face within the reach of a cover, and not all behind it.
+        if (Math.max(...depths) < -cover || Math.min(...depths) > TOUCH) {
+          return [];
+        }
+        const box = face.area.box;
+        const xs = corners.map((corner) => corner.at[0]);
+        const ys = corners.map((corner) => corner.at[1]);
+        const left = Math.max(box.x, Math.min(...xs));
+        const top = Math.max(box.y, Math.min(...ys));
+        const right = Math.min(box.x + box.width, Math.max(...xs));
+        const bottom = Math.min(box.y + box.height, Math.max(...ys));
+        return right > left && bottom > top
+          ? [
+              {
+                at: other,
+                box: {
+                  x: left,
+                  y: top,
+                  width: right - left,
+                  height: bottom - top,
+                },
+              },
+            ]
+          : [];
+      }),
+  };
+}
+
 /**
  * The problems of the marks of the assembled piece, on Promptline's own model of it:
  * none while no part is placed, or only one is.
@@ -775,16 +987,9 @@ export function markProblems(
   ) {
     return [];
   }
-  const slabs = slabsOf(chosen, thickness);
+  const { slabs, lit } = sightOf(chosen, thickness);
   const faces = markedFaces(document, chosen, slabs, thickness);
-  const extent = [0, 1, 2].map(
-    (axis) =>
-      Math.max(...slabs.map((slab) => slab.max[axis] as number)) -
-      Math.min(...slabs.map((slab) => slab.min[axis] as number)),
-  );
-  // Long enough for any ray to leave the piece.
-  const span = Math.hypot(...extent) + 1;
-  const cover = Math.max(COVER_REACH, COVER_THICKNESSES * thickness);
+  const cover = coverReach(thickness);
   const problems: MarkProblem[] = [];
   const of = (
     face: MarkedFace,
@@ -802,31 +1007,6 @@ export function markProblems(
     ],
     ...more,
   });
-  // How much of the light along ways reaches points, as a fraction, or at least so
-  // much where that is enough to know.
-  const grid = gridOf(slabs);
-  const lit = (
-    own: Slab,
-    points: readonly Vector[],
-    ways: readonly Vector[],
-    enough = 1,
-  ): number => {
-    const rays = points.length * ways.length;
-    let out = 0;
-    for (const point of points) {
-      for (const way of ways) {
-        const from = plus(point, way, OFF);
-        const to = plus(point, way, span);
-        if (!blocked(grid, own, thickness, from, to)) {
-          out += 1;
-          if (out >= rays * enough) {
-            return out / rays;
-          }
-        }
-      }
-    }
-    return out / rays;
-  };
   const walls = new Map(
     chosen.flatMap((each) =>
       wallMarks(document, each).map((wall) => [wall.id, wall] as const),
