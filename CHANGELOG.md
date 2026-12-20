@@ -7,6 +7,27 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.38.0](https://github.com/Dennis-Otto/promptline/compare/v1.37.1...v1.38.0) (2026-12-20)
+
+
+### Features
+
+* **assembly:** tilt parts in 3D and join imported kits by their slots ([#591](https://github.com/Dennis-Otto/promptline/issues/591)) ([f7858f1](https://github.com/Dennis-Otto/promptline/commit/f7858f1ec6bf5797c95d4d598ec3ed9c228ac6b6))
+* **atomm:** read a project of Atomm by its link, and import its file ([#587](https://github.com/Dennis-Otto/promptline/issues/587)) ([d4f34fa](https://github.com/Dennis-Otto/promptline/commit/d4f34fa647b08103539c450e7a902a32db18aab3))
+* **kerf:** bring the whole design to the kerf that a kerf test measured ([#584](https://github.com/Dennis-Otto/promptline/issues/584)) ([451fb6b](https://github.com/Dennis-Otto/promptline/commit/451fb6b3b8683b558740d0dea3fbef206ba3383a))
+* **quote:** reckon a quote for a count of pieces, and save it as a PDF ([#601](https://github.com/Dennis-Otto/promptline/issues/601)) ([59c9523](https://github.com/Dennis-Otto/promptline/commit/59c9523ce106c656150264969b5ef26cd49c0858))
+
+
+### Bug fixes
+
+* **import:** bring every canvas of an xTool Studio project onto a plate of its own ([#583](https://github.com/Dennis-Otto/promptline/issues/583)) ([e0ed796](https://github.com/Dennis-Otto/promptline/commit/e0ed796d2b148222fa8960974b720d4dd48418af))
+
+
+### Performance
+
+* **check:** check a drawing after each turn ten times faster, with the same findings ([#596](https://github.com/Dennis-Otto/promptline/issues/596)) ([01928a1](https://github.com/Dennis-Otto/promptline/commit/01928a1044cd232fb19fb1f1af4aa9448521e6b5))
+* send only the layers a step changed, keep tool caches, trace in colours off the main process ([#605](https://github.com/Dennis-Otto/promptline/issues/605)) ([4cbe053](https://github.com/Dennis-Otto/promptline/commit/4cbe053f9df584ca99c27ada028c60a4fce40060))
+
 ## [1.37.1](https://github.com/Dennis-Otto/promptline/compare/v1.37.0...v1.37.1) (2026-12-20)
 
 ### Performance
