@@ -13,6 +13,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import {
   frameOf,
+  pointsBox,
   type Vector,
   worldBox,
   worldPoint,
@@ -25,6 +26,7 @@ import {
   type Layer,
   plateCornerOf,
 } from "../document/model.ts";
+import type { Point } from "../document/path-data.ts";
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
@@ -359,7 +361,14 @@ function bodyProblem(
       actual: Math.round(actual),
     };
   }
-  const box = worldBox(chosen.placement, chosen.part.box, thickness);
+  // The box of its outline, which SolidCraft measures: that of the box of a part turned
+  // or tilted by other than right angles is larger.
+  const { x, y } = chosen.part.box;
+  const box = pointsBox(
+    chosen.placement,
+    chosen.part.outline.map(([u, v]): Point => [u - x, v - y]),
+    thickness,
+  );
   const off = (a: Vector, b: Vector) =>
     a.some(
       (value, at) => Math.abs(value - (b[at] as number)) > PLACE_TOLERANCE,
@@ -621,10 +630,14 @@ export function problemText(problem: BuildProblem, text: Text): string {
   );
 }
 
+/** How far a picture may turn from its way before a step turns it back, in degrees. */
+const TURN_BACK = 0.01;
+
 /**
- * The steps that put each picture's middle where the plate has it: SolidCraft puts it
- * on the point where it finds the face, which lies on the material, where the middle
- * may lie over a hole.
+ * The steps that put each picture's middle where the plate has it, and turn it the way
+ * that the plate reads: SolidCraft puts it on the point where it finds the face, which
+ * lies on the material, where the middle may lie over a hole, and on a tilted face it
+ * may read another way than the plate.
  */
 export function centreMoves(
   planned: readonly PlannedPart[],
@@ -634,24 +647,40 @@ export function centreMoves(
   return planned.flatMap((each) =>
     each.decals.flatMap((decal) => {
       const canvas = kept.get(decal.name);
-      if (
-        !canvas ||
-        distance(canvasPlace(canvas).centre, decal.centre) < 0.01
-      ) {
+      if (!canvas) {
         return [];
       }
+      const place = canvasPlace(canvas);
       const { origin, x_dir, y_dir } = canvas.plane.plane;
+      const moves = distance(place.centre, decal.centre) >= 0.01;
+      const off =
+        (Math.atan2(
+          dot(cross(decal.right, place.right), place.normal),
+          dot(decal.right, place.right),
+        ) *
+          180) /
+        Math.PI;
+      const turns = Math.abs(off) > TURN_BACK;
+      if (!(moves || turns)) {
+        return [];
+      }
       const offset: Vector = [
         decal.centre[0] - origin[0],
         decal.centre[1] - origin[1],
         decal.centre[2] - origin[2],
       ];
+      const angle =
+        (Math.atan2(dot(decal.right, y_dir), dot(decal.right, x_dir)) * 180) /
+        Math.PI;
       return [
         {
           command: "canvas.edit",
           params: {
             canvas: decal.name,
-            center: [dot(offset, x_dir), dot(offset, y_dir)],
+            ...(moves
+              ? { center: [dot(offset, x_dir), dot(offset, y_dir)] }
+              : {}),
+            ...(turns ? { angle: Math.round(angle * 1e6) / 1e6 + 0 } : {}),
           },
         },
       ];

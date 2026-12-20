@@ -1270,6 +1270,59 @@
         </div>
       </form>
     </dialog>
+    <dialog id="quote-sheet" class="glass sheet" aria-labelledby="quote-title">
+      <header>
+        <h2 id="quote-title" data-i18n="quote.title">Quote</h2>
+      </header>
+      <form id="quote-form" method="dialog">
+        <p class="hint" data-i18n="quote.hint">
+          What the design costs to make and what to charge for it, by the
+          figures of the settings and the prices of the library of materials.
+        </p>
+        <div class="quote-fields">
+          <label class="quote-field"
+            ><span data-i18n="quote.count">Pieces</span>
+            <input
+              name="count"
+              type="number"
+              min="1"
+              max="100000"
+              step="1"
+              value="1"
+            ></label
+          >
+          <label
+            class="quote-field"
+            title="Minutes of assembly and finishing of each piece; 0 where the customer assembles it."
+            data-i18n-title="quote.assemblyHint"
+            ><span data-i18n="quote.assemblyField">Assembly per piece</span>
+            <span class="with-unit"
+              ><input
+                name="assembly"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder="0"
+              ><span class="unit">min</span></span
+            ></label
+          >
+        </div>
+        <div id="quote-body" class="quote-body" aria-live="polite"></div>
+        <p class="quote-saved" role="status" hidden></p>
+        <div class="sheet-buttons">
+          <button type="button" value="cancel" data-i18n="quote.close">
+            Close
+          </button>
+          <button
+            type="submit"
+            value="pdf"
+            class="primary"
+            data-i18n="quote.pdf"
+          >
+            Save as PDF…
+          </button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="series-sheet" class="glass sheet" aria-labelledby="series-title">
       <header>
         <h2 id="series-title" data-i18n="series.title">Series of Names</h2>

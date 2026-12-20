@@ -97,6 +97,35 @@ function drawing() {
 const rect = (x: number, y: number, w: number, h: number) =>
   `M${x} ${y} H${x + w} V${y + h} H${x} Z`;
 
+/**
+ * The outline of a disc of a radius round its middle, at its radius from the top left
+ * corner, with slots as wide as the material, so deep, round the rim at equal angles.
+ */
+function wheel(radius: number, slots: number, depth: number): string {
+  const points: [number, number][] = [];
+  const at = (angle: number, out: number, aside: number) => {
+    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    points.push([radius + c * out - s * aside, radius + s * out + c * aside]);
+  };
+  const half = T / 2;
+  const rim = Math.sqrt(radius ** 2 - half ** 2);
+  const step = (2 * Math.PI) / slots;
+  for (let slot = 0; slot < slots; slot += 1) {
+    const angle = slot * step;
+    at(angle, rim, -half);
+    at(angle, radius - depth, -half);
+    at(angle, radius - depth, half);
+    at(angle, rim, half);
+    // The rim to the next slot, in steps of about 3 degrees.
+    const gap = step - 2 * Math.asin(half / radius);
+    const steps = Math.ceil(gap / ((3 * Math.PI) / 180));
+    for (let each = 1; each < steps; each += 1) {
+      at(angle + Math.asin(half / radius) + (gap * each) / steps, radius, 0);
+    }
+  }
+  return `M${points.map(([x, y]) => `${x.toFixed(4)} ${y.toFixed(4)}`).join(" L")} Z`;
+}
+
 /** The fits of assembled parts that show a part lying wrong, by name. */
 function wrongOf(
   parts: readonly SolidPart[],
@@ -109,7 +138,7 @@ function wrongOf(
 }
 
 describe("placing a part by the directions of its plate", () => {
-  it("finds the facing and the turn, and refuses a laser side that faces no way of the six", () => {
+  it("finds the facing and the turn, and tilts a laser side that faces no way of the six from the nearest", () => {
     assert.deepEqual(placementFrom([1, 0, 0], [0, -1, 0], [0, 0], [1, 2, 3]), {
       at: [1, 2, 3],
       facing: "up",
@@ -123,7 +152,22 @@ describe("placing a part by the directions of its plate", () => {
     assert.deepEqual(frame.x, [0, 1, 0]);
     assert.deepEqual(frame.down, [1, 0, 0]);
     const h = Math.SQRT1_2;
-    assert.equal(placementFrom([h, h, 0], [0, 0, -1], [0, 0], [0, 0, 0]), null);
+    const slanted = placementFrom([h, h, 0], [0, 0, -1], [0, 0], [0, 0, 0]);
+    assert.deepEqual(slanted, {
+      at: [0, 0, 0],
+      facing: "front",
+      turn: 0,
+      tilt: { axis: [0, 0, 1], degrees: 45 },
+    });
+    const tilted = frameOf(slanted);
+    for (const [axis, wanted] of [
+      [tilted.x, [h, h, 0]],
+      [tilted.down, [0, 0, -1]],
+    ] as const) {
+      axis.forEach((value, at) => {
+        assert.ok(Math.abs(value - (wanted[at] as number)) < 1e-6);
+      });
+    }
   });
 
   it("makes a placement of a part as drawn one of the part as nesting turned or mirrored it", () => {
@@ -186,12 +230,20 @@ describe("the features of a part", () => {
       { kind: "mortise", centre: [35, 50], along: [1, 0], length: 30 },
     ]);
     assert.deepEqual(of("card"), [
-      { kind: "notch", mouth: [250, 0], into: [0, 1], depth: 30 },
+      {
+        kind: "notch",
+        mouth: [250, 0],
+        into: [0, 1],
+        depth: 30,
+        width: 3,
+        rest: 30,
+      },
     ]);
     assert.deepEqual(of("shallow"), []);
+    // Between its two tabs a gap as deep as the material, for a finger of another part.
     assert.deepEqual(
       of("wall").map((feature) => feature.kind),
-      ["tab", "tab"],
+      ["tab", "socket", "tab"],
     );
     assert.deepEqual(of("step"), []);
     assert.deepEqual(of("gap"), []);
@@ -224,7 +276,14 @@ describe("the features of a part", () => {
       sources: [],
     } as unknown as SolidPart;
     assert.deepEqual(featuresOf(part, T), [
-      { kind: "notch", mouth: [50, 0], into: [0, 1], depth: 30 },
+      {
+        kind: "notch",
+        mouth: [50, 0],
+        into: [0, 1],
+        depth: 30,
+        width: 3,
+        rest: 30,
+      },
     ]);
   });
 });
@@ -338,7 +397,7 @@ describe("assembling the parts", () => {
     assert.deepEqual(kits({ on: { [lock.group]: null } }), []);
   });
 
-  it("leaves the panels of a box loose where one is gone or engraved, and a kit with a part scaled", () => {
+  it("builds no box by its numbers where a panel is gone or engraved, but one of the panels left by their fingers, and leaves a kit with a part scaled loose", () => {
     const sheet = drawing();
     const short = sheet.box({});
     const engraved = sheet.box({}, 0, 300);
@@ -360,11 +419,24 @@ describe("assembling the parts", () => {
     const done = assembleParts(sheet.document, solidParts(sheet.document), T);
     assert.deepEqual(
       done.groups.map((group) => [group.name, group.by]),
-      [["Box 3", "box"]],
+      [
+        ["Box 3", "box"],
+        ["Box 2 lid", "slots"],
+      ],
     );
-    for (const name of ["Box 1 bottom", "Box 2 bottom", "Latch 1 base"]) {
+    // The two boxes are alike: what is left of them makes one box, by its fingers.
+    assert.deepEqual([...(done.groups[1]?.parts ?? [])].sort(), [
+      "Box 1 bottom",
+      "Box 1 front",
+      "Box 1 left",
+      "Box 1 right",
+      "Box 2 back",
+      "Box 2 lid",
+    ]);
+    for (const name of ["Box 1 lid", "Box 2 bottom", "Latch 1 base"]) {
       assert.ok(done.loose.includes(name), name);
     }
+    assert.deepEqual(done.wrong, []);
   });
 
   it("puts a box together whose panels nesting turned and mirrored", () => {
@@ -517,6 +589,76 @@ describe("assembling the parts", () => {
     };
     assert.ok(box("wall 1").min[2] >= box("base").min[2]);
     assert.ok(box("wall 2").max[2] <= box("base").max[2]);
+  });
+
+  it("takes a part off again whose gap waits for a part that never comes, and the parts on it", () => {
+    const sheet = drawing();
+    // A base with a mortise for a wall, and one for a part that the design has not.
+    sheet.path(
+      "base",
+      `${rect(0, 0, 100, 100)} ${rect(20, 48.5, 30, 3)} ${rect(20, 80, 30, 3)}`,
+      0,
+      0,
+    );
+    // A wall on one tab, with a gap at its top for a finger of a lid, and a mortise for a peg.
+    sheet.path(
+      "wall",
+      `M0 0 H40 V3 H50 V0 H90 V50 H50 V53 H20 V50 H0 Z ${rect(60, 20, 20, 3)}`,
+      200,
+      0,
+    );
+    sheet.path("peg", "M0 0 H24 V12 H22 V15 H2 V12 H0 Z", 0, 200);
+    const parts = solidParts(sheet.document);
+    const done = assembleParts(sheet.document, parts, T);
+    assert.deepEqual(done.groups, []);
+    assert.deepEqual([...done.loose].sort(), ["base", "peg", "wall"]);
+    assert.deepEqual(done.wrong, []);
+  });
+
+  it("puts the treads of a wheel in the ring of its discs, however nesting turned them, tilted between the axes", () => {
+    const sheet = drawing();
+    // Two discs of 30 mm with eight slots round the rim, 10 mm deep, every 45 degrees.
+    const disc = wheel(30, 8, 10);
+    sheet.path("disc 1", disc, 0, 0);
+    sheet.path("disc 2", disc, 70, 0);
+    // Eight treads of 30 × 14 mm whose two shallow slots take the discs 15 mm apart,
+    // four of them nested turned.
+    const tread = "M0 0 H30 V14 H24 V10 H21 V14 H9 V10 H6 V14 H0 Z";
+    for (let at = 0; at < 4; at += 1) {
+      sheet.path(`tread ${at + 1}`, tread, 150 + 35 * at, 0);
+      sheet.path(`tread ${at + 5}`, tread, 0, 0, [
+        0,
+        1,
+        -1,
+        0,
+        314 + 20 * at,
+        0,
+      ]);
+    }
+    // A wedge, with fewer than four corners, has no slot.
+    sheet.path("wedge", "M0 0 H20 L0 20 Z", 0, 100);
+    const parts = solidParts(sheet.document);
+    const done = assembleParts(sheet.document, parts, T);
+    assert.deepEqual(done.loose, ["wedge"]);
+    assert.deepEqual(done.wrong, []);
+    assert.equal(done.groups.length, 1);
+    assert.deepEqual([...(done.groups[0]?.parts ?? [])].sort(), [
+      "disc 1",
+      "disc 2",
+      ...Array.from({ length: 8 }, (_, at) => `tread ${at + 1}`),
+    ]);
+    const placed = Object.fromEntries(
+      Object.entries(done.parts).filter(
+        ([id]) => parts.find((part) => part.id === id)?.name !== "wedge",
+      ),
+    );
+    assert.deepEqual(wrongOf(parts, placed), []);
+    // The treads stand round the axle: four of them tilted between the axes.
+    const treads = parts.filter((part) => part.name.startsWith("tread"));
+    assert.equal(
+      treads.filter((part) => done.parts[part.id]?.tilt !== undefined).length,
+      4,
+    );
   });
 });
 

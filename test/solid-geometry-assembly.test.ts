@@ -21,8 +21,12 @@ import {
   MAX_LEFT_REASON,
   MAX_PART_ID,
   MAX_REACH,
+  MIN_TILT_AXIS,
   type Placement,
   placementProblem,
+  pointsBox,
+  tiltedPoint,
+  unitAxis,
   type Vector,
   worldBox,
   worldPoint,
@@ -50,6 +54,17 @@ const HINGE: Joint = {
   min: -110,
   max: 0,
 };
+
+/** Whether two vectors are the same but for the dust of sines. */
+function near(actual: readonly number[], wanted: readonly number[]): void {
+  assert.equal(actual.length, wanted.length);
+  actual.forEach((value, at) => {
+    assert.ok(
+      Math.abs(value - (wanted[at] as number)) < 1e-9,
+      `${JSON.stringify(actual)} is not ${JSON.stringify(wanted)}`,
+    );
+  });
+}
 
 /** A right placement of a box flat on the floor. */
 const FLAT: Placement = { at: [0, 50, 3], facing: "up", turn: 0 };
@@ -140,6 +155,55 @@ describe("the frame of a placement", () => {
     assert.ok(Math.abs((eighth.x[1] as number) - Math.SQRT1_2) < 1e-12);
     assert.equal(eighth.x[2], 0);
   });
+
+  it("tilts after its facing and its turn about an axis through its corner, which stays", () => {
+    // A lid flat on the floor, lifted by a quarter about its edge along x: it stands, its laser side to the front.
+    const lifted: Placement = {
+      ...placed("up", 0, [5, 6, 7]),
+      tilt: { axis: [2, 0, 0], degrees: 90 },
+    };
+    const frame = frameOf(lifted);
+    assert.deepEqual(frame, {
+      origin: [5, 6, 7],
+      x: [1, 0, 0],
+      down: [0, 0, -1],
+      normal: [0, -1, 0],
+    });
+    assert.deepEqual(frame, frameOf(placed("front", 0, [5, 6, 7])));
+    // Its corner stays where it is, and its points go with the tilt.
+    assert.deepEqual(worldPoint(frame, [0, 0]), [5, 6, 7]);
+    assert.deepEqual(worldPoint(frame, [10, 20], 3), [15, 9, -13]);
+    // Made once for each placement.
+    assert.equal(frameOf(lifted), frame);
+    // A roof that slopes by 30 degrees about the world's y: its laser side looks up and to the left.
+    const roof = frameOf({
+      ...placed("up"),
+      tilt: { axis: [0, 1, 0], degrees: 30 },
+    });
+    near(roof.normal, [0.5, 0, Math.sqrt(3) / 2]);
+    near(roof.x, [Math.sqrt(3) / 2, 0, -0.5]);
+    near(roof.down, [0, -1, 0]);
+  });
+});
+
+describe("a tilt", () => {
+  it("turns a point anticlockwise about an axis through another, as one looks from its tip", () => {
+    const quarter = { axis: [0, 0, 2] as Vector, degrees: 90 };
+    assert.deepEqual(tiltedPoint([10, 0, 0], [0, 0, 0], quarter), [0, 10, 0]);
+    assert.deepEqual(tiltedPoint([10, 5, 0], [5, 5, 0], quarter), [5, 10, 0]);
+    // A point on the axis stays.
+    assert.deepEqual(tiltedPoint([5, 5, 9], [5, 5, 0], quarter), [5, 5, 9]);
+    // No -0 is left.
+    for (const value of tiltedPoint([0, 10, 0], [0, 0, 0], quarter)) {
+      assert.equal(Object.is(value, -0), false);
+    }
+  });
+
+  it("keeps its axis of length 1, without the dust of sines", () => {
+    assert.deepEqual(unitAxis([0, 0, 2]), [0, 0, 1]);
+    assert.deepEqual(unitAxis([0, -3, 0]), [0, -1, 0]);
+    near(unitAxis([1, 1, 0]), [Math.SQRT1_2, Math.SQRT1_2, 0]);
+  });
 });
 
 describe("a point of a placed part in the world", () => {
@@ -197,6 +261,30 @@ describe("the box of a placed part in the world", () => {
   });
 });
 
+describe("the box of the points of a placed part in the world", () => {
+  it("holds its points, and less than the box of its box once it turns between the axes", () => {
+    const triangle: [number, number][] = [
+      [0, 0],
+      [10, 0],
+      [0, 10],
+    ];
+    assert.deepEqual(pointsBox(placed("up", 0, [0, 0, 3]), triangle, 3), {
+      min: [0, -10, 0],
+      max: [10, 0, 3],
+    });
+    const leaning: Placement = {
+      ...placed("up", 0, [0, 0, 3]),
+      tilt: { axis: [0, 0, 1], degrees: 45 },
+    };
+    const box = pointsBox(leaning, triangle, 3);
+    const h = 10 * Math.SQRT1_2;
+    near(box.min, [0, -h, 0]);
+    near(box.max, [h, h, 3]);
+    // The box of its box takes the corner that the triangle hasn't.
+    near(worldBox(leaning, { width: 10, height: 10 }, 3).max, [2 * h, h, 3]);
+  });
+});
+
 describe("a part laid flat before the chat places it", () => {
   it("lies on the floor, its laser side up, where its plate shows it", () => {
     assert.deepEqual(laidFlat({ x: 12.5, y: 30, width: 40, height: 20 }, 3), {
@@ -236,8 +324,37 @@ describe("the frame of an image on a face", () => {
     }
   });
 
-  it("takes a normal near an axis as that axis", () => {
-    assert.deepEqual(faceFrame([0.02, -0.01, 0.99]), faceFrame([0, 0, 1]));
+  it("takes a normal near an axis nearly as that axis", () => {
+    const frame = faceFrame([0.02, -0.01, 0.99]);
+    const up = faceFrame([0, 0, 1]);
+    for (const axis of ["right", "up"] as const) {
+      frame[axis].forEach((value, at) => {
+        assert.ok(Math.abs(value - (up[axis][at] as number)) < 0.05);
+      });
+    }
+  });
+
+  it("runs the right of a tilted face along x where it looks up, else level", () => {
+    // A roof that slopes a little: its right still along x, its up along the slope.
+    const slope = (10 * Math.PI) / 180;
+    const roof = faceFrame([0, -Math.sin(slope), Math.cos(slope)]);
+    near(roof.right, [1, 0, 0]);
+    near(roof.up, [0, Math.cos(slope), Math.sin(slope)]);
+    // A wall turned by 45 degrees between the front and the right: its right level, its up along z.
+    const h = Math.SQRT1_2;
+    const wall = faceFrame([h, -h, 0]);
+    near(wall.right, [h, h, 0]);
+    near(wall.up, [0, 0, 1]);
+    // A window that leans back: its right level, crosswise to its normal.
+    const pane = faceFrame([0, -h, h]);
+    near(pane.right, [1, 0, 0]);
+    near(pane.up, [0, h, h]);
+    // The turn of a tilted part comes back as the angle of its x on its face.
+    const tilted = frameOf({
+      ...placed("front", 30),
+      tilt: { axis: [0, 0, 1], degrees: 45 },
+    });
+    assert.ok(Math.abs(decalAngle(tilted.x, tilted.normal) - 30) < 1e-9);
   });
 
   it("turns an image by the angle of its right from the face's right", () => {
@@ -308,6 +425,39 @@ describe("the problems of a placement", () => {
     }
     assert.match(String(placementProblem(null)), /its corner/);
     assert.match(String(placementProblem(undefined)), /its corner/);
+  });
+
+  it("say what is wrong with its tilt, and none for a right one", () => {
+    assert.equal(
+      placementProblem({
+        ...FLAT,
+        tilt: { axis: [0, 0, MIN_TILT_AXIS], degrees: -360 },
+      }),
+      null,
+    );
+    for (const axis of [
+      undefined,
+      [0, 0],
+      [0, 0, 0],
+      [0, 0, MIN_TILT_AXIS / 2],
+      [0, Number.NaN, 1],
+      [MAX_REACH + 1, 0, 0],
+      [1, "0", 0],
+    ]) {
+      assert.equal(
+        placementProblem({ ...FLAT, tilt: { axis, degrees: 10 } }),
+        "the axis of its tilt is three numbers, x, y and z, not all 0",
+        JSON.stringify(axis),
+      );
+    }
+    assert.match(String(placementProblem({ ...FLAT, tilt: null })), /axis/);
+    for (const degrees of [361, "10", undefined]) {
+      assert.equal(
+        placementProblem({ ...FLAT, tilt: { axis: [1, 0, 0], degrees } }),
+        "it tilts by a number of degrees from -360 to 360",
+        String(degrees),
+      );
+    }
   });
 
   it("say which ways it may face and how far it may turn", () => {

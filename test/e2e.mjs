@@ -24,8 +24,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { unzipSync } from "fflate";
 import { gifOf } from "../src/main/solidcraft/views.ts";
+import { boxEdit } from "../src/shared/document/box.ts";
 import { codePayload } from "../src/shared/document/code-spec.ts";
 import { packProject } from "../src/shared/document/file.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
 import { qrModules } from "../src/shared/document/qr.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
@@ -470,7 +472,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerModelStills,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -4000,13 +4002,41 @@ async function steps(page, app) {
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
-  // drawing as one filled path, selected, as one step that undo takes back.
-  const countBeforeIcon = await page.evaluate(() =>
-    [...document.querySelectorAll("#layers .layer .count")].reduce(
-      (sum, cell) => sum + Number(cell.textContent),
-      0,
-    ),
-  );
+  // drawing as one filled path, selected, as one step that undo takes back. The count
+  // before comes from main, and the layers show it before the "+" is clicked: the steps
+  // before end with two undos, which the page may show a frame after main did them, so
+  // a count read off the page at once may be that of the drawing before the undo.
+  const iconCounts = () =>
+    page.evaluate(async () => ({
+      shown: [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ),
+      kept: (await window.app.document()).layers.reduce(
+        (sum, layer) => sum + layer.objects.length,
+        0,
+      ),
+    }));
+  const iconCountShown = async (count, when) => {
+    try {
+      await page.waitForFunction(
+        (n) =>
+          [...document.querySelectorAll("#layers .layer .count")].reduce(
+            (sum, cell) => sum + Number(cell.textContent),
+            0,
+          ) === n,
+        count,
+        { timeout: 5_000 },
+      );
+    } catch {
+      expect(
+        false,
+        `The layers didn't show ${count} objects ${when}: ${JSON.stringify(await iconCounts())}`,
+      );
+    }
+  };
+  const countBeforeIcon = (await iconCounts()).kept;
+  await iconCountShown(countBeforeIcon, "before the heart");
   await page.click('#tools [data-command="add"]');
   await page.click('#add-menu [data-add="icon"]');
   await page.waitForSelector("#icon-sheet[open] .icon-grid [data-icon]", {
@@ -4021,16 +4051,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await page.click('#icon-form [data-icon="heart"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    countBeforeIcon,
-    { timeout: 5_000 },
-  );
+  await iconCountShown(countBeforeIcon + 1, "with the heart");
   const placedIcon = await page.evaluate(async () => {
     const shown = await window.app.document();
     const id = document.querySelector("#canvas")?.dataset.selected ?? "";
@@ -6117,6 +6138,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await page.waitForFunction(
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
+  await quoteSteps(page, app, orderFolder);
   await platesSteps(page, app);
   await xtoolAgainSteps(page, app);
   await c1ToolsSteps(page, app);
@@ -13471,6 +13493,97 @@ async function multiDeviceSteps(page, app) {
     );
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * The quote of the design: without the figures of the settings it says what it needs;
+ * with them, it reckons the order of the count typed, with the minutes of assembly
+ * typed, and saves a PDF where the user chooses, which the dialog answers here.
+ */
+async function quoteSteps(page, app, folder) {
+  const before = await page.evaluate(() => window.app.settings());
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", "quote"),
+  );
+  await page.waitForSelector("#quote-sheet[open]");
+  await page.waitForSelector("#quote-body .quote-needs li");
+  const needs = await page.textContent("#quote-body .quote-needs");
+  expect(
+    needs.includes("the machine rate in the settings, under Quote"),
+    `The quote without its figures says "${needs}".`,
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({
+      machineRate: 30,
+      labourRate: 20,
+      jobMinutes: 10,
+      quoteMargin: 25,
+      vatRate: 19,
+    }),
+  );
+  await page.fill('#quote-form input[name="count"]', "3");
+  await page.fill('#quote-form input[name="assembly"]', "12");
+  // The material and its price are all that it may still need then.
+  await page
+    .waitForFunction(
+      () => {
+        const body = document.querySelector("#quote-body");
+        return (
+          body?.querySelector("thead")?.textContent?.includes("3 pieces") &&
+          body.textContent?.includes("12 min") &&
+          ![...body.querySelectorAll(".quote-needs li")].some((need) =>
+            need.textContent?.includes("in the settings"),
+          )
+        );
+      },
+      null,
+      { timeout: 20_000 },
+    )
+    .catch(async (error) => {
+      throw new Error(
+        `${error.message}
+The quote shows: ${await page.textContent("#quote-body")}`,
+      );
+    });
+  const target = await app.evaluate(({ dialog }, chosen) => {
+    const file = process
+      .getBuiltinModule("node:path")
+      .join(chosen, "Quote.pdf");
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+    return file;
+  }, folder);
+  await page.click('#quote-form [type="submit"]');
+  await page.waitForSelector("#quote-form .quote-saved:not([hidden])", {
+    timeout: 60_000,
+  });
+  const head = await app.evaluate(
+    (_electron, file) =>
+      process
+        .getBuiltinModule("node:fs")
+        .readFileSync(file)
+        .subarray(0, 5)
+        .toString(),
+    target,
+  );
+  expect(head === "%PDF-", `The quote saved a file that starts "${head}".`);
+  expect(
+    (await page.textContent("#quote-form .quote-saved")) ===
+      "Saved as Quote.pdf.",
+    "The sheet of the quote doesn't say where the PDF went.",
+  );
+  await page.click('#quote-form [value="cancel"]');
+  await page.waitForSelector("#quote-sheet", { state: "hidden" });
+  await page.evaluate(
+    (settings) =>
+      window.app.setSettings({
+        machineRate: settings.machineRate,
+        labourRate: settings.labourRate,
+        jobMinutes: settings.jobMinutes,
+        quoteMargin: settings.quoteMargin,
+        vatRate: settings.vatRate,
+      }),
+    before,
+  );
 }
 
 async function platesSteps(page, app) {
@@ -25309,7 +25422,10 @@ async function batchSteps(page) {
  * on it offers Save as Preset… first, which keeps its values as the preset Dunkel of
  * birch plywood to score. Kerf Test… lays out the comb and the tab of birch plywood;
  * its inspector offers each slot as the kerf, the material's pressed, and a click on
- * one keeps it for the material. Undo takes both tests back, one step each.
+ * one keeps it for the material, measured now. A box of the drawing that makes up for a
+ * kerf of its own and its layer to cut take it at once where the question that the click
+ * asks says so; otherwise Apply to the design in the inspector brings them to it later,
+ * each one step. Undo takes each back, the tests one step each.
  */
 async function materialTestSteps(page, app) {
   await recordMenus(app);
@@ -25509,28 +25625,129 @@ async function materialTestSteps(page, app) {
     kerfs === "0.05 mm, 0.1 mm, 0.15 mm, 0.2 mm, 0.25 mm, 0.3 mm, 0.35 mm",
     `The kerf test offers ${kerfs}.`,
   );
+  // A box of the drawing that makes up for 0.1 mm itself, on a layer to cut with the
+  // material's kerf, beside the test, which stays selected.
+  const drawn = await page.evaluate(() => window.app.document());
+  const boxLayer = {
+    type: "add-layer",
+    layer: {
+      id: "kerf-box",
+      name: "Box",
+      visible: true,
+      locked: false,
+      process: "cut",
+      kerf: 0.15,
+      objects: [],
+    },
+    index: drawn.layers.length,
+  };
+  const boxed = boxEdit(
+    applyAll(drawn, [boxLayer]).document,
+    { width: 60, depth: 40, height: 30, thickness: 3, kerf: 0.1 },
+    { x: 200, y: 150, layer: "kerf-box", name: "Kerf box" },
+  );
+  const boxRefused = await page.evaluate(
+    ([label, operations]) => window.app.edit(label, operations),
+    [boxed.label, [boxLayer, ...boxed.operations]],
+  );
+  expect(!boxRefused, `The box was refused: ${boxRefused}.`);
+  const kerfsOfBox = (group) =>
+    page.evaluate(async (group) => {
+      const shown = await window.app.document();
+      return [
+        shown.groups?.[group]?.box?.kerf ?? null,
+        shown.layers.find((layer) => layer.id === "kerf-box")?.kerf ?? null,
+      ];
+    }, group);
   await page.click('#panel-inspector [data-act="test:kerf:0.2"]');
+  // The click keeps the kerf as measured, then asks to bring the design to it.
+  await page.waitForSelector("#alert[open]", { timeout: 5_000 });
+  const offered = await page.evaluate(async () => ({
+    title: document.querySelector("#alert-title")?.textContent,
+    detail: document.querySelector("#alert-detail")?.textContent,
+    button: document.querySelector('#alert button[data-answer="0"]')
+      ?.textContent,
+    kept: (await window.app.materials()).materials.find(
+      (each) => each.id === "plywood-3",
+    ),
+  }));
+  expect(
+    offered.title === "Apply 0.2 mm to the design?" &&
+      offered.detail?.startsWith(
+        "Each takes it where it lies: Kerf box 0.1 mm → 0.2 mm; ",
+      ) &&
+      offered.detail.includes("; the layer Box 0.15 mm → 0.2 mm") &&
+      offered.detail.endsWith(" Undo takes it back.") &&
+      offered.button === "Apply to the design: 1 part" &&
+      offered.kept?.kerf === 0.2 &&
+      offered.kept?.kerfMeasured === true,
+    `The click on 0.2 mm asked ${JSON.stringify(offered)}.`,
+  );
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForFunction(
-    async () =>
-      (await window.app.materials()).materials.find(
-        (each) => each.id === "plywood-3",
-      )?.kerf === 0.2 &&
+    () =>
       document
         .querySelector('#panel-inspector [data-act="test:kerf:0.2"]')
         ?.getAttribute("aria-pressed") === "true" &&
       document.querySelector("#canvas-status")?.textContent ===
-        "The kerf of Birch plywood 3 mm is 0.2 mm now.",
+        "The design takes the kerf of 0.2 mm now.",
     null,
     { timeout: 5_000 },
   );
-  // Back to the kerf it had, then undo takes each test back as one step.
-  await page.click('#panel-inspector [data-act="test:kerf:0.15"]');
-  await page.waitForFunction(
-    async () =>
-      (await window.app.materials()).materials.find(
-        (each) => each.id === "plywood-3",
-      )?.kerf === 0.15,
+  const applied = await kerfsOfBox(boxed.group);
+  expect(
+    JSON.stringify(applied) === "[0.2,0.2]",
+    `The box and its layer have the kerfs ${JSON.stringify(applied)}.`,
   );
+  // Back to the kerf it had, not applied at once: the inspector offers it then.
+  await page.click('#panel-inspector [data-act="test:kerf:0.15"]');
+  await page.waitForSelector("#alert[open]", { timeout: 5_000 });
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForSelector('#panel-inspector [data-act="test:apply-kerf"]', {
+    timeout: 5_000,
+  });
+  const later = await page.evaluate(async () => ({
+    label: document.querySelector(
+      '#panel-inspector [data-act="test:apply-kerf"]',
+    )?.textContent,
+    kerf: (await window.app.materials()).materials.find(
+      (each) => each.id === "plywood-3",
+    )?.kerf,
+  }));
+  expect(
+    later.label === offered.button && later.kerf === 0.15,
+    `After Cancel, the inspector offers ${JSON.stringify(later)}.`,
+  );
+  expect(
+    JSON.stringify(await kerfsOfBox(boxed.group)) === "[0.2,0.2]",
+    "Cancel changed the box.",
+  );
+  await page.click('#panel-inspector [data-act="test:apply-kerf"]');
+  await page.waitForSelector('#panel-inspector [data-act="test:apply-kerf"]', {
+    state: "detached",
+    timeout: 5_000,
+  });
+  expect(
+    JSON.stringify(await kerfsOfBox(boxed.group)) === "[0.15,0.15]",
+    "Apply to the design didn't bring the box to 0.15 mm.",
+  );
+  // Undo takes each step back: the two kerfs, the box, then each test.
+  for (const kerfs of ["[0.2,0.2]", "[0.1,0.15]", "[null,null]"]) {
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async ([group, kerfs]) => {
+        const shown = await window.app.document();
+        return (
+          JSON.stringify([
+            shown.groups?.[group]?.box?.kerf ?? null,
+            shown.layers.find((layer) => layer.id === "kerf-box")?.kerf ?? null,
+          ]) === kerfs
+        );
+      },
+      [boxed.group, kerfs],
+      { timeout: 5_000 },
+    );
+  }
   for (const layers of [layersBefore + 10, layersBefore]) {
     await page.evaluate(() => window.app.undo());
     await page.waitForFunction(

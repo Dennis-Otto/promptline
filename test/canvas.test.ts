@@ -2401,6 +2401,10 @@ describe("mount", () => {
     problemReport: async () => "No errors were recorded.",
     openIssue: async () => {},
     orderFiles: async () => null,
+    quote: async () => {
+      throw new Error("no quote in this test");
+    },
+    quotePdf: async () => null,
     plate: async () => 0,
     onPlateShown: () => {},
     recentFiles: async () => [],

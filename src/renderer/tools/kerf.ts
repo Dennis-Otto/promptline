@@ -5,8 +5,9 @@
  * cuts moves half the kerf outwards, its holes half the kerf inwards, as the offset of
  * its area does. The document keeps its sizes; only the copy for the file changes.
  * Open lines, and what the layer scores or engraves, stay as they are, and so do the
- * panels of a box and the pockets and inserts of an inlay, which make up for the kerf
- * in their own outlines, not to do it twice.
+ * panels of a box and the parts of a hinge, a latch or a lock with a kerf of their own,
+ * and the pockets and inserts of an inlay, which make up for the kerf in their own
+ * outlines, not to do it twice.
  */
 import type { Document, DrawObject } from "../../shared/document/model.ts";
 import type { Operation } from "../../shared/document/operations.ts";
@@ -41,7 +42,7 @@ export function kerfEdit(
       const group = object.group ? document.groups?.[object.group] : undefined;
       if (
         !(kerf > 0 && (object.process ?? layer.process) === "cut") ||
-        (group?.box?.kerf ?? 0) > 0 ||
+        (group?.box?.kerf ?? group?.mechanism?.kerf ?? 0) > 0 ||
         group?.inlay
       ) {
         return;
