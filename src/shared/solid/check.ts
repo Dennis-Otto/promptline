@@ -852,11 +852,12 @@ export function missingParts(
     ) {
       continue;
     }
+    const name = part.name.trim() || part.id;
     const names = missing.get(part.plate);
     if (names) {
-      names.push(part.name.trim() || part.id);
+      names.push(name);
     } else {
-      missing.set(part.plate, [part.name.trim() || part.id]);
+      missing.set(part.plate, [name]);
     }
   }
   return [...missing.entries()]

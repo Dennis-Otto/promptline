@@ -416,6 +416,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { modelReader } from "../shared/solid/model-delta.ts";
 import { limitsText } from "../shared/usage-text.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
@@ -6295,6 +6296,9 @@ let modelView: ModelView | null = null;
 /** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
 let modelOpening = 0;
 let modelTimer: ReturnType<typeof setTimeout> | undefined;
+// The model as the 3D view holds it, which the main process changes by the parts that
+// changed after each edit; let go as the view closes.
+const modelRead = modelReader((held) => window.app.model3d(held));
 async function openModelSheet(title: string, flyIn = false) {
   modelOpening += 1;
   const mine = modelOpening;
@@ -6307,7 +6311,7 @@ async function openModelSheet(title: string, flyIn = false) {
   try {
     const [viewer, model] = await Promise.all([
       import("./model3d/index.ts"),
-      window.app.model3d(),
+      modelRead.read(),
     ]);
     if (mine !== modelOpening || !modelSheet.open) {
       return;
@@ -6342,6 +6346,7 @@ modelSheet.addEventListener("close", () => {
   clearTimeout(modelTimer);
   modelView?.dispose();
   modelView = null;
+  modelRead.forget();
   modelStage.replaceChildren();
 });
 messages.addEventListener("click", (event) => {
@@ -6432,7 +6437,7 @@ window.app.onDocumentChanged(() => {
   }
   clearTimeout(modelTimer);
   modelTimer = setTimeout(() => {
-    void window.app.model3d().then((model) => modelView?.update(model));
+    void modelRead.read().then((model) => modelView?.update(model));
   }, 150);
 });
 /**
@@ -19881,7 +19886,7 @@ async function assembleIn3d() {
   if (!document) {
     return;
   }
-  const model = await window.app.model3d();
+  const model = await modelRead.read();
   if (current !== document) {
     return;
   }

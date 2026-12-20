@@ -426,6 +426,10 @@ describe("how the parts of the 3D view move", () => {
       0,
     ]);
     nearVector(apartOffsets(boxes, -1).get("b") ?? assert.fail(), [0, 0, 0]);
+    // Assembled, each part stays where it is.
+    const assembled = apartOffsets(boxes, 0);
+    assert.deepEqual([...assembled.keys()], ["a", "b"]);
+    assert.ok([...assembled.values()].every((offset) => offset.length() === 0));
     // A part that the view adds to the boxes takes its way too: alone, up, by half its
     // own longest side.
     boxes.set("c", { min: [200, 0, 0] as Vector, max: [210, 10, 10] });
