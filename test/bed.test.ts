@@ -23,6 +23,7 @@ import {
   zoneCells,
   zoneProblem,
   zoneTest,
+  zoneTestOf,
 } from "../src/shared/document/bed.ts";
 import { boxOf, checkDocument, offZone } from "../src/shared/document/check.ts";
 import {
@@ -437,6 +438,23 @@ describe("the bed of the laser", () => {
         assert.equal(test(point), inZone(zone, point), `${point}`);
       }
     }
+  });
+
+  it("keeps the zoneTest of a zone with it, and makes one for a new zone", () => {
+    const test = zoneTestOf(RING);
+    assert.equal(zoneTestOf(RING), test);
+    for (const point of [
+      [10, 10],
+      [50, 50],
+      [150, 50],
+    ] as Point[]) {
+      assert.equal(test(point), inZone(RING, point));
+    }
+    // A changed zone is a new one, with a test of its own.
+    const moved = RING.map((loop) => loop.map(([x, y]): Point => [x + 200, y]));
+    assert.notEqual(zoneTestOf(moved), test);
+    assert.equal(zoneTestOf(moved)([210, 10]), true);
+    assert.equal(test([210, 10]), false);
   });
 
   it("tells that nothing lies in a zone without an edge, and asks inZone of one that isn't finite", () => {

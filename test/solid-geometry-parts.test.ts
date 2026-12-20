@@ -322,19 +322,62 @@ describe("the parts of a design", () => {
     assert.equal(solidParts(more).length, first.length + 1);
   });
 
+  it("are the very same parts for a copy of the document, as a worker gets it, but where it changed", () => {
+    // Its picture on a layer that cuts gives no part, in the copy too.
+    const first = solidParts(PARTS);
+    const copy = structuredClone(PARTS);
+    assert.notEqual(copy.objects.shelf, PARTS.objects.shelf);
+    const again = solidParts(copy);
+    assert.equal(again.length, first.length);
+    for (const [at, part] of again.entries()) {
+      assert.equal(part, first[at]);
+    }
+    // A copy whose shelf moved: a new part for the shelf, the same for the others.
+    const shifted = structuredClone(
+      apply(PARTS, {
+        type: "update-object",
+        id: "shelf",
+        patch: {
+          transform: moved(
+            (PARTS.objects.shelf as DrawObject).transform[4] + 3,
+            (PARTS.objects.shelf as DrawObject).transform[5],
+          ),
+        },
+      }).document,
+    );
+    const after = solidParts(shifted);
+    after.forEach((part, at) => {
+      if (part.id === "shelf") {
+        assert.notEqual(part, first[at]);
+        assert.equal(part.box.x, (first[at] as SolidPart).box.x + 3);
+      } else {
+        assert.equal(part, first[at]);
+      }
+    });
+  });
+
   it("take time to the number of parts of a plate, not its square", () => {
     // Parts in a grid on one plate, each with a slot and a hole: before, each outline
     // was tested against every other, and 1600 parts took seconds.
-    const gridOf = (count: number) => {
+    // Each run takes ids of its own, so that no outline is one that the check keeps
+    // by its content from a run before.
+    const gridOf = (count: number, run: number) => {
       const side = Math.ceil(Math.sqrt(count));
       return {
         ...design([
           [
             layer("cut", "cut"),
             Array.from({ length: count }, (_, at) =>
-              path(`p${at}`, "M0 0 H8 V8 H5 V6 H3 V8 H0 Z M2 2 H4 V4 H2 Z", {
-                transform: moved((at % side) * 10, Math.floor(at / side) * 10),
-              }),
+              path(
+                `p${run}-${at}`,
+                "M0 0 H8 V8 H5 V6 H3 V8 H0 Z M2 2 H4 V4 H2 Z",
+                {
+                  transform: moved(
+                    (at % side) * 10,
+                    Math.floor(at / side) * 10,
+                  ),
+                },
+              ),
             ),
           ],
         ]),
@@ -342,12 +385,14 @@ describe("the parts of a design", () => {
       };
     };
     // The quickest of two runs, each of a drawing of its own, as the parts are kept
-    // for a drawing and the outlines for an object.
+    // for a drawing and the outlines for an object and by its content.
     let found = 0;
+    let runs = 0;
     const timeOf = (count: number) =>
       Math.min(
         ...[0, 1].map(() => {
-          const drawing = gridOf(count);
+          runs += 1;
+          const drawing = gridOf(count, runs);
           const started = performance.now();
           found = solidParts(drawing).length;
           return performance.now() - started;

@@ -4002,13 +4002,41 @@ async function steps(page, app) {
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
-  // drawing as one filled path, selected, as one step that undo takes back.
-  const countBeforeIcon = await page.evaluate(() =>
-    [...document.querySelectorAll("#layers .layer .count")].reduce(
-      (sum, cell) => sum + Number(cell.textContent),
-      0,
-    ),
-  );
+  // drawing as one filled path, selected, as one step that undo takes back. The count
+  // before comes from main, and the layers show it before the "+" is clicked: the steps
+  // before end with two undos, which the page may show a frame after main did them, so
+  // a count read off the page at once may be that of the drawing before the undo.
+  const iconCounts = () =>
+    page.evaluate(async () => ({
+      shown: [...document.querySelectorAll("#layers .layer .count")].reduce(
+        (sum, cell) => sum + Number(cell.textContent),
+        0,
+      ),
+      kept: (await window.app.document()).layers.reduce(
+        (sum, layer) => sum + layer.objects.length,
+        0,
+      ),
+    }));
+  const iconCountShown = async (count, when) => {
+    try {
+      await page.waitForFunction(
+        (n) =>
+          [...document.querySelectorAll("#layers .layer .count")].reduce(
+            (sum, cell) => sum + Number(cell.textContent),
+            0,
+          ) === n,
+        count,
+        { timeout: 5_000 },
+      );
+    } catch {
+      expect(
+        false,
+        `The layers didn't show ${count} objects ${when}: ${JSON.stringify(await iconCounts())}`,
+      );
+    }
+  };
+  const countBeforeIcon = (await iconCounts()).kept;
+  await iconCountShown(countBeforeIcon, "before the heart");
   await page.click('#tools [data-command="add"]');
   await page.click('#add-menu [data-add="icon"]');
   await page.waitForSelector("#icon-sheet[open] .icon-grid [data-icon]", {
@@ -4023,16 +4051,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   await page.click('#icon-form [data-icon="heart"]');
-  await page.waitForFunction(
-    (n) =>
-      [...document.querySelectorAll("#layers .layer .count")].reduce(
-        (sum, cell) => sum + Number(cell.textContent),
-        0,
-      ) ===
-      n + 1,
-    countBeforeIcon,
-    { timeout: 5_000 },
-  );
+  await iconCountShown(countBeforeIcon + 1, "with the heart");
   const placedIcon = await page.evaluate(async () => {
     const shown = await window.app.document();
     const id = document.querySelector("#canvas")?.dataset.selected ?? "";

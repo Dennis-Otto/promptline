@@ -31,10 +31,61 @@ interface Segment {
   readonly line: number;
   readonly from: Point;
   readonly to: Point;
+  /** How long it is, in mm. */
+  readonly length: number;
   /** How far along its outline it starts, in mm, and how long the outline is. */
   readonly along: number;
   readonly perimeter: number;
   readonly closed: boolean;
+}
+
+/**
+ * A length in mm far more than the rounding of the numbers of a design, and far less
+ * than any width that a check looks for: what lies further than a width and a hair
+ * away surely lies further than the width, rounded as it may be.
+ */
+const HAIR = 1e-6;
+
+/**
+ * Whether both ends of a segment lie further than a distance to one side of a place,
+ * along one axis: then each of its points does, so that its nearest point, as rounded
+ * as the numbers are, lies further than that distance less a hair.
+ */
+const beyond = (at: number, one: number, two: number, distance: number) =>
+  (one - at > distance && two - at > distance) ||
+  (at - one > distance && at - two > distance);
+
+/** The ends of segments in plain numbers, four to a segment: from x and y, to x and y. */
+function endsOf(segments: readonly Segment[]): Float64Array {
+  const ends = new Float64Array(segments.length * 4);
+  segments.forEach(({ from, to }, index) => {
+    ends[index * 4] = from[0];
+    ends[index * 4 + 1] = from[1];
+    ends[index * 4 + 2] = to[0];
+    ends[index * 4 + 3] = to[1];
+  });
+  return ends;
+}
+
+/**
+ * The length of each side of a line of points, the last back to the first, kept with
+ * its points, which are never changed: the searches of a check take the same lines.
+ */
+const sideLengths = new WeakMap<readonly Point[], Float64Array>();
+
+/** The lengths of the sides of a line of points, the last back to the first. */
+function lengthsOf(points: readonly Point[]): Float64Array {
+  let lengths = sideLengths.get(points);
+  if (!lengths) {
+    lengths = new Float64Array(points.length);
+    for (let at = 0; at < points.length; at += 1) {
+      const from = points[at] as Point;
+      const to = points[(at + 1) % points.length] as Point;
+      lengths[at] = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    }
+    sideLengths.set(points, lengths);
+  }
+  return lengths;
 }
 
 /** The segments of the outlines, each with its place along its outline. */
@@ -43,23 +94,21 @@ function segmentsOf(lines: readonly Line[]): Segment[] {
   lines.forEach((line, index) => {
     const { points, closed } = line;
     const count = closed ? points.length : points.length - 1;
+    const lengths = lengthsOf(points);
     let perimeter = 0;
     for (let at = 0; at < count; at += 1) {
-      const from = points[at] as Point;
-      const to = points[(at + 1) % points.length] as Point;
-      perimeter += Math.hypot(to[0] - from[0], to[1] - from[1]);
+      perimeter += lengths[at] as number;
     }
     let along = 0;
     for (let at = 0; at < count; at += 1) {
-      const from = points[at] as Point;
-      const to = points[(at + 1) % points.length] as Point;
-      const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+      const length = lengths[at] as number;
       if (length > 1e-9) {
         segments.push({
           id: line.id,
           line: index,
-          from,
-          to,
+          from: points[at] as Point,
+          to: points[(at + 1) % points.length] as Point,
+          length,
           along,
           perimeter,
           closed,
@@ -83,39 +132,72 @@ class Grid {
   readonly #size: number;
   /** The first and last column and row of the cells of each segment, four to a segment. */
   readonly #ranges: Int32Array;
-  /** The number of the object of each segment. */
-  readonly #objects: Int32Array;
+  /**
+   * The first column and row of the cells, and how many rows there are: the key of a
+   * cell counts from there, a small integer, which a map keys at once, where a large
+   * number is a number on the heap for each key; 0 rows where the cells span too many
+   * for that, as kilometres of a drawing do, which cellKey keys.
+   */
+  readonly #left: number;
+  readonly #top: number;
+  readonly #rows: number;
+  /** The number of the object of each segment, counted from 0 in the order of the segments. */
+  readonly objects: Int32Array;
+  /** How many objects the segments belong to. */
+  readonly count: number;
   readonly segments: readonly Segment[];
 
   constructor(segments: readonly Segment[], size: number, reach: number) {
     this.segments = segments;
     this.#size = size;
-    this.#ranges = new Int32Array(segments.length * 4);
-    this.#objects = new Int32Array(segments.length);
+    const ranges = new Int32Array(segments.length * 4);
+    this.#ranges = ranges;
+    this.objects = new Int32Array(segments.length);
     const objects = new Map<Id, number>();
+    let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
     segments.forEach((segment, index) => {
       let object = objects.get(segment.id);
       if (object === undefined) {
         object = objects.size;
         objects.set(segment.id, object);
       }
-      this.#objects[index] = object;
-      const x0 = Math.floor(
+      this.objects[index] = object;
+      ranges[index * 4] = Math.floor(
         (Math.min(segment.from[0], segment.to[0]) - reach) / size,
       );
-      const x1 = Math.floor(
+      ranges[index * 4 + 1] = Math.floor(
         (Math.max(segment.from[0], segment.to[0]) + reach) / size,
       );
-      const y0 = Math.floor(
+      ranges[index * 4 + 2] = Math.floor(
         (Math.min(segment.from[1], segment.to[1]) - reach) / size,
       );
-      const y1 = Math.floor(
+      ranges[index * 4 + 3] = Math.floor(
         (Math.max(segment.from[1], segment.to[1]) + reach) / size,
       );
-      this.#ranges.set([x0, x1, y0, y1], index * 4);
-      for (let cx = x0; cx <= x1; cx += 1) {
-        for (let cy = y0; cy <= y1; cy += 1) {
-          const key = cellKey(cx, cy);
+      left = Math.min(left, ranges[index * 4] as number);
+      right = Math.max(right, ranges[index * 4 + 1] as number);
+      top = Math.min(top, ranges[index * 4 + 2] as number);
+      bottom = Math.max(bottom, ranges[index * 4 + 3] as number);
+    });
+    this.count = objects.size;
+    const rows = bottom - top + 1;
+    this.#left = left;
+    this.#top = top;
+    this.#rows = (right - left + 1) * rows <= SMALL_KEYS ? rows : 0;
+    // The cells of each segment in its order, so that the cells keep the order in
+    // which they come.
+    for (let index = 0; index < segments.length; index += 1) {
+      for (
+        let cx = ranges[index * 4] as number;
+        cx <= (ranges[index * 4 + 1] as number);
+        cx += 1
+      ) {
+        for (
+          let cy = ranges[index * 4 + 2] as number;
+          cy <= (ranges[index * 4 + 3] as number);
+          cy += 1
+        ) {
+          const key = this.#keyOf(cx, cy);
           const cell = this.#cells.get(key);
           if (cell) {
             cell.push(index);
@@ -124,14 +206,31 @@ class Grid {
           }
         }
       }
-    });
+    }
   }
 
-  /** The indices of the segments that pass near the point, each once. */
-  near([x, y]: Point): number[] {
+  /** The key of the cell of a column and a row. */
+  #keyOf(cx: number, cy: number): number {
+    return this.#rows > 0
+      ? (cx - this.#left) * this.#rows + (cy - this.#top)
+      : cellKey(cx, cy);
+  }
+
+  /** The column and the row of the cell of a key. */
+  #cellOf(key: number): [number, number] {
+    return this.#rows > 0
+      ? [
+          this.#left + Math.floor(key / this.#rows),
+          this.#top + (key % this.#rows),
+        ]
+      : cellOf(key);
+  }
+
+  /** The indices of the segments that pass near a point of a segment, each once. */
+  near(x: number, y: number): number[] {
     // A point of a segment lies in a cell that the segment passes.
     return this.#cells.get(
-      cellKey(Math.floor(x / this.#size), Math.floor(y / this.#size)),
+      this.#keyOf(Math.floor(x / this.#size), Math.floor(y / this.#size)),
     ) as number[];
   }
 
@@ -141,20 +240,29 @@ class Grid {
    */
   forEachPair(visit: (a: number, b: number) => void): void {
     const ranges = this.#ranges;
-    const objects = this.#objects;
+    const objects = this.objects;
+    // Whether each segment of a cell starts in its column (2) and in its row (1): the
+    // first cell of two lies in the column and the row where the later starts, so where
+    // one of them starts in the column of this cell and one in its row.
+    let starts = new Uint8Array(16);
     for (const [key, cell] of this.#cells) {
-      const [cx, cy] = cellOf(key);
+      const [cx, cy] = this.#cellOf(key);
+      if (starts.length < cell.length) {
+        starts = new Uint8Array(cell.length * 2);
+      }
       for (let i = 0; i < cell.length; i += 1) {
         const a = cell[i] as number;
+        starts[i] =
+          (ranges[a * 4] === cx ? 2 : 0) | (ranges[a * 4 + 2] === cy ? 1 : 0);
+      }
+      for (let i = 0; i < cell.length; i += 1) {
+        const a = cell[i] as number;
+        const first = starts[i] as number;
         for (let j = i + 1; j < cell.length; j += 1) {
           const b = cell[j] as number;
           if (
-            objects[a] === objects[b] ||
-            Math.max(ranges[a * 4] as number, ranges[b * 4] as number) !== cx ||
-            Math.max(
-              ranges[a * 4 + 2] as number,
-              ranges[b * 4 + 2] as number,
-            ) !== cy
+            (first | (starts[j] as number)) !== 3 ||
+            objects[a] === objects[b]
           ) {
             continue;
           }
@@ -164,6 +272,9 @@ class Grid {
     }
   }
 }
+
+/** The most cells that a grid keys as small integers from its first column and row. */
+const SMALL_KEYS = 2 ** 30;
 
 /**
  * The cells of a design lie within a few thousand of the origin either way: a column
@@ -222,25 +333,6 @@ export function crosses(
   );
 }
 
-/** The nearest point of a segment to a point, and how far along the segment it lies, from 0 to 1. */
-function nearestOn(
-  point: Point,
-  from: Point,
-  to: Point,
-): { at: Point; share: number } {
-  const dx = to[0] - from[0];
-  const dy = to[1] - from[1];
-  const share = Math.max(
-    0,
-    Math.min(
-      1,
-      ((point[0] - from[0]) * dx + (point[1] - from[1]) * dy) /
-        (dx * dx + dy * dy),
-    ),
-  );
-  return { at: [from[0] + dx * share, from[1] + dy * share], share };
-}
-
 /** A place where two objects meet on the artboard: their ids, and the point in mm. */
 export interface Spot {
   readonly ids: readonly [Id, Id];
@@ -263,12 +355,13 @@ export function doubleLineSpots(lines: readonly Line[]): Spot[] {
   grid.forEachPair((i, j) => {
     const a = segments[i] as Segment;
     const b = segments[j] as Segment;
+    // Segments whose boxes lie further apart than twice SAME share no stretch, and most
+    // in a cell don't: a stretch that they share lies within SAME of both.
+    if (apart(a, b, 2 * SAME)) {
+      return;
+    }
     // The shorter along the longer, which tests both ends of the shorter.
-    const [long, short] =
-      Math.hypot(a.to[0] - a.from[0], a.to[1] - a.from[1]) >=
-      Math.hypot(b.to[0] - b.from[0], b.to[1] - b.from[1])
-        ? [a, b]
-        : [b, a];
+    const [long, short] = a.length >= b.length ? [a, b] : [b, a];
     const length = sharedLength([long.from, long.to], [short.from, short.to]);
     if (length > 0) {
       const key = a.id < b.id ? `${a.id}\n${b.id}` : `${b.id}\n${a.id}`;
@@ -325,62 +418,93 @@ export function narrowSpots(
 ): NarrowSpot[] {
   const closed = lines.filter((line) => line.closed);
   const segments = segmentsOf(closed);
-  const total = segments.reduce(
-    (sum, each) =>
-      sum + Math.hypot(each.to[0] - each.from[0], each.to[1] - each.from[1]),
-    0,
-  );
+  const total = segments.reduce((sum, each) => sum + each.length, 0);
   // A point every half width, fewer in a large design.
   const step = Math.max(width / 2, total / MOST_SAMPLES);
   const grid = new Grid(segments, Math.max(1, width * 4), width);
   const found = new Map<Id, NarrowSpot>();
-  for (const segment of segments) {
-    if (found.has(segment.id)) {
+  // In plain numbers, as it runs for every point and the segments near it: the ends of
+  // each segment, and whether the object of each has a narrow place found already.
+  const ends = endsOf(segments);
+  const objects = grid.objects;
+  const done = new Uint8Array(grid.count);
+  const limit = width + HAIR;
+  for (const [index, segment] of segments.entries()) {
+    const object = objects[index] as number;
+    if (done[object]) {
       continue;
     }
-    const length = Math.hypot(
-      segment.to[0] - segment.from[0],
-      segment.to[1] - segment.from[1],
-    );
+    const fromX = ends[index * 4] as number;
+    const fromY = ends[index * 4 + 1] as number;
+    const dx = (ends[index * 4 + 2] as number) - fromX;
+    const dy = (ends[index * 4 + 3] as number) - fromY;
+    const length = segment.length;
     const count = Math.max(1, Math.ceil(length / step));
-    for (let index = 0; index < count && !found.has(segment.id); index += 1) {
-      const share = (index + 0.5) / count;
-      const point: Point = [
-        segment.from[0] + (segment.to[0] - segment.from[0]) * share,
-        segment.from[1] + (segment.to[1] - segment.from[1]) * share,
-      ];
+    for (let at = 0; at < count && !done[object]; at += 1) {
+      const share = (at + 0.5) / count;
+      const x = fromX + dx * share;
+      const y = fromY + dy * share;
       const here = segment.along + length * share;
-      for (const other of grid.near(point)) {
-        const near = grid.segments[other] as Segment;
-        const { at, share: there } = nearestOn(point, near.from, near.to);
-        const distance = Math.hypot(at[0] - point[0], at[1] - point[1]);
+      for (const other of grid.near(x, y)) {
+        const nearX = ends[other * 4] as number;
+        const nearY = ends[other * 4 + 1] as number;
+        const toX = ends[other * 4 + 2] as number;
+        const toY = ends[other * 4 + 3] as number;
+        // Both ends further than the width to one side: so is its nearest point.
+        if (beyond(x, nearX, toX, limit) || beyond(y, nearY, toY, limit)) {
+          continue;
+        }
+        // The nearest point of the other segment.
+        const nearDx = toX - nearX;
+        const nearDy = toY - nearY;
+        const there = Math.max(
+          0,
+          Math.min(
+            1,
+            ((x - nearX) * nearDx + (y - nearY) * nearDy) /
+              (nearDx * nearDx + nearDy * nearDy),
+          ),
+        );
+        const atX = nearX + nearDx * there;
+        const atY = nearY + nearDy * there;
+        const vx = atX - x;
+        const vy = atY - y;
+        // Without Math.hypot, which is slow, where the sides of the way to it tell
+        // enough: as far as the width or further either way, it lies at least as far;
+        // nearer than half of SAME both ways, it lies nearer than SAME; and where the
+        // way to it runs along the line rather than across, it lies along it.
+        const sideX = Math.abs(vx);
+        const sideY = Math.abs(vy);
+        const dot = Math.abs(vx * dx + vy * dy);
+        if (
+          !(sideX < width && sideY < width) ||
+          (sideX < SAME / 2 && sideY < SAME / 2) ||
+          dot >= 0.51 * (sideX + sideY) * length
+        ) {
+          continue;
+        }
+        const distance = Math.hypot(vx, vy);
         // Only across the line, as over a web or a gap: along it, as where the line of
         // another object meets it, the points nearby are as near as they come.
         const across =
-          Math.abs(
-            ((at[0] - point[0]) * (segment.to[0] - segment.from[0]) +
-              (at[1] - point[1]) * (segment.to[1] - segment.from[1])) /
-              (distance * length),
-          ) < 0.5;
+          Math.abs((vx * dx + vy * dy) / (distance * length)) < 0.5;
         if (distance < SAME || distance >= width || !across) {
           continue;
         }
+        const near = segments[other] as Segment;
         if (near.line === segment.line) {
           // Along the same outline only far enough along it, past the corners nearby.
-          const apart = Math.abs(
-            near.along +
-              Math.hypot(near.to[0] - near.from[0], near.to[1] - near.from[1]) *
-                there -
-              here,
-          );
+          const apart = Math.abs(near.along + near.length * there - here);
           if (Math.min(apart, segment.perimeter - apart) <= 4 * width) {
             continue;
           }
         }
-        const spot = middle(point, at);
+        const spot = middle([x, y], [atX, atY]);
         found.set(segment.id, { id: segment.id, other: near.id, at: spot });
+        done[object] = 1;
         if (!found.has(near.id)) {
           found.set(near.id, { id: near.id, other: segment.id, at: spot });
+          done[objects[other] as number] = 1;
         }
         break;
       }
@@ -493,18 +617,11 @@ class Around {
 export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
   const closed = lines.filter((line) => line.closed && line.points.length > 2);
   const segments = segmentsOf(closed);
-  const total = segments.reduce(
-    (sum, each) =>
-      sum + Math.hypot(each.to[0] - each.from[0], each.to[1] - each.from[1]),
-    0,
-  );
+  const total = segments.reduce((sum, each) => sum + each.length, 0);
   // A point every quarter width along each outline, fewer in a large design.
   const step = Math.max(width / 4, total / MOST_SAMPLES);
   const grid = new Grid(segments, Math.max(1, width * 2), width);
-  const ends = new Float64Array(segments.length * 4);
-  segments.forEach(({ from, to }, index) => {
-    ends.set([from[0], from[1], to[0], to[1]], index * 4);
-  });
+  const ends = endsOf(segments);
   // The side of each outline where its material lies, 1 for its left, -1 for its
   // right: inside it where an even number of other outlines hold it, else outside.
   const around = new Around(closed, Math.max(10, width * 4));
@@ -518,7 +635,7 @@ export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
     const [fromX, fromY] = segment.from;
     const dx = segment.to[0] - fromX;
     const dy = segment.to[1] - fromY;
-    const length = Math.hypot(dx, dy);
+    const length = segment.length;
     const side = sides[segment.line] as number;
     // The points of the outline a step apart that lie on this segment.
     for (
@@ -531,14 +648,21 @@ export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
       const y = fromY + dy * share;
       // The nearest point across on the side of the material, and its segment.
       let least = square;
+      let limit = width + HAIR;
       let nearest = -1;
       let nearX = 0;
       let nearY = 0;
-      for (const other of grid.near([x, y])) {
+      for (const other of grid.near(x, y)) {
         const ax = ends[other * 4] as number;
         const ay = ends[other * 4 + 1] as number;
-        const ex = (ends[other * 4 + 2] as number) - ax;
-        const ey = (ends[other * 4 + 3] as number) - ay;
+        const bx = ends[other * 4 + 2] as number;
+        const by = ends[other * 4 + 3] as number;
+        // Both ends further to one side than the nearest found: so is its nearest point.
+        if (beyond(x, ax, bx, limit) || beyond(y, ay, by, limit)) {
+          continue;
+        }
+        const ex = bx - ax;
+        const ey = by - ay;
         const along = Math.max(
           0,
           Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)),
@@ -557,6 +681,7 @@ export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
           dot * dot < 0.25 * distance * length * length
         ) {
           least = distance;
+          limit = Math.sqrt(least) + HAIR;
           nearest = other;
           nearX = x + vx;
           nearY = y + vy;
@@ -729,7 +854,12 @@ export function meetings(lines: readonly MeetLine[], reach: number): Meetings {
     const a = sharp[i] as Segment;
     const b = sharp[j] as Segment;
     const key = keyOf(a, b);
-    if (!crossed.has(key) && crosses([a.from, a.to], [b.from, b.to])) {
+    // Segments whose boxes lie apart don't cross, and most in a cell don't meet.
+    if (
+      !crossed.has(key) &&
+      !apart(a, b, HAIR) &&
+      crosses([a.from, a.to], [b.from, b.to])
+    ) {
       crossed.set(key, {
         ids: pairOf(a.id, b.id),
         at: crossingPoint(a.from, a.to, b.from, b.to),

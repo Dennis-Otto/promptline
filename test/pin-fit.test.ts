@@ -121,6 +121,36 @@ const fits = (parts: readonly ChosenPart[]) =>
   }));
 
 describe("how the holes fit their pins", () => {
+  it("finds the same fits for the same parts where they lay, and anew where one moved", () => {
+    const loose = disc("Round", circle(20, 20, 2.15), 3);
+    const first = holeFits([loose, AXLE], 3);
+    assert.equal(first.length, 1);
+    const at = [...(first[0] as HoleFit).at];
+    // A fit is its own: changing it changes nothing that the next search finds.
+    ((first[0] as HoleFit).at as unknown as number[])[0] = -1;
+    const again = holeFits([{ ...loose }, { ...AXLE }], 3);
+    assert.deepEqual(again[0]?.at, at);
+    assert.deepEqual(fits([loose, AXLE]), fits([{ ...loose }, { ...AXLE }]));
+    // The axle moved away from the hole, then back.
+    const away: ChosenPart = {
+      ...AXLE,
+      placement: { ...AXLE.placement, at: [60, 8.5, 20] },
+    };
+    assert.deepEqual(holeFits([loose, away], 3), []);
+    assert.deepEqual(holeFits([loose, AXLE], 3)[0]?.at, at);
+    // The disc moved along the axle, then above its end.
+    const higher = { ...loose, placement: up([0, 20, 13]) };
+    const [moved] = holeFits([higher, AXLE], 3);
+    assert.equal(moved?.part, higher);
+    assert.equal(moved?.pin, AXLE);
+    assert.deepEqual(
+      holeFits([{ ...loose, placement: up([0, 20, 40]) }, AXLE], 3),
+      [],
+    );
+    // A part without holes has no fits of its own.
+    assert.deepEqual(holeFits([AXLE], 3), []);
+  });
+
   it("knows a round hole on a square axle, a square hole on it, and a hole too small", () => {
     assert.equal(PIN_TOLERANCE, 0.2);
     assert.equal(PIN_FILL, 0.85);
