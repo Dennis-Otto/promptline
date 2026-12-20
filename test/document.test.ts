@@ -19,6 +19,7 @@ import {
   type Layer,
   layerHolding,
   noSuchLayer,
+  objectOf,
   processOf,
 } from "../src/shared/document/model.ts";
 import {
@@ -427,6 +428,66 @@ describe("the objects", () => {
       Object.getOwnPropertyDescriptor(document.objects, "__proto__")?.value,
     );
     assert.equal(moved.objects["7"], document.objects["7"]);
+  });
+
+  it("finds no object or group of Object.prototype by a key such as constructor", () => {
+    const document = applyAll(createDocument(), [
+      { type: "add-group", group: { id: "g", name: "G" } },
+    ]).document;
+    for (const id of ["constructor", "__proto__", "toString"]) {
+      assert.throws(() => objectOf(document, id), /has no object/);
+      assert.throws(
+        () =>
+          apply(document, {
+            type: "update-group",
+            id,
+            patch: { name: "hostile" },
+          }),
+        /has no group/,
+      );
+      assert.throws(
+        () => apply(document, { type: "remove-group", id }),
+        /has no group/,
+      );
+    }
+    assert.equal(Object.hasOwn(Object.prototype, "name"), false);
+    assert.equal(({} as { name?: string }).name, undefined);
+  });
+
+  it("adds an object or a group whose id is a key of Object.prototype as its own", () => {
+    const { document } = applyAll(createDocument(), [
+      {
+        type: "add-object",
+        object: rect("constructor"),
+        layer: "layer-1",
+        index: 0,
+      },
+      { type: "add-group", group: { id: "toString", name: "T" } },
+    ]);
+    assert.ok(Object.hasOwn(document.objects, "constructor"));
+    assert.equal(objectOf(document, "constructor").id, "constructor");
+    assert.ok(Object.hasOwn(document.groups ?? {}, "toString"));
+    assert.equal(Object.prototype.constructor, Object);
+    assert.equal(typeof Object.prototype.toString, "function");
+    // Each is there once: a second one is refused.
+    assert.throws(
+      () =>
+        apply(document, {
+          type: "add-object",
+          object: rect("constructor"),
+          layer: "layer-1",
+          index: 0,
+        }),
+      /has an object constructor already/,
+    );
+    assert.throws(
+      () =>
+        apply(document, {
+          type: "add-group",
+          group: { id: "toString", name: "Again" },
+        }),
+      /has a group or object toString already/,
+    );
   });
 
   it("finds no layer of an object that no layer holds", () => {

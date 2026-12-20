@@ -13,9 +13,9 @@ const scope = globalThis as unknown as {
 };
 scope.onmessage = (event) => {
   // Only the page that started the worker reaches it: through the worker's own port,
-  // without an origin, or from the page's origin, which is the worker's too.
-  if (event.origin !== "" && event.origin !== scope.origin) {
-    return;
+  // without an origin, or from the page's origin, which is the worker's too. One test
+  // of both, so that CodeQL sees the data of a job come only from the page.
+  if ([scope.origin, ""].includes(event.origin)) {
+    scope.postMessage(answerCheck(event.data));
   }
-  scope.postMessage(answerCheck(event.data));
 };

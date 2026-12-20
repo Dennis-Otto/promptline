@@ -183,7 +183,8 @@ const BY_PROCESS: Readonly<Partial<Record<Process, readonly C1Tool[]>>> = {
 
 /** The tools that a layer of a process takes on the C1; none for a layer that does nothing. */
 export function c1ToolsFor(process: Process): readonly C1Tool[] {
-  return BY_PROCESS[process] ?? [];
+  // An own key alone: a process such as "constructor" takes no tool of Object.prototype.
+  return (Object.hasOwn(BY_PROCESS, process) && BY_PROCESS[process]) || [];
 }
 
 /** The colours of foil, as xTool Studio offers them, and none for embossing without foil. */
