@@ -1,3 +1,0 @@
-### Performance
-
-- **Working on the canvas of a large drawing is quick.** In a drawing of 10,000 paths and 45 pictures, a move of a part showed after 4.5 seconds and now after about half a second: a step such as a move, a nudge or an agent's draws anew only where the objects were and are, and a view that shows part of the drawing, as one plate of many, draws only what it shows. Selecting everything took 5 seconds and takes 0.7, the layers panel opens in a fraction of a second instead of 9 (it lists the rows near where you look), dragging everything takes 4 seconds instead of 24, and moving the pointer over a large selection, snapping while you drag and switching plates and tabs no longer work everything out again. Everything looks as it did.
