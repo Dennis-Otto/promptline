@@ -252,6 +252,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:solidcraft": SOLIDCRAFT,
   // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
   "command:model3d": ["offer_3d_view"],
+  "command:crystal3d": ["show_crystal", "render_crystal"],
   "command:prepare-order": ORDER,
   // The quote of the design, and its PDF.
   "command:quote": ["quote_price"],
@@ -489,6 +490,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ...same(["sheet:palette", "sheet:shortcuts"], "window"),
   "sheet:phone-sheet": "hand",
   "sheet:model-sheet": ["offer_3d_view"],
+  "sheet:crystal-sheet": ["show_crystal", "render_crystal"],
   "sheet:code-sheet": ["add_code"],
   "sheet:stamp-sheet": ["make_stamp"],
   "sheet:region-sheet": ["change_picture_region"],
@@ -633,6 +635,34 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   ...same(["field:artboardWidth", "field:artboardHeight"], ["set_artboard"]),
   ...same(["field:cupTop", "field:cupBottom", "field:cupHandle"], ["set_cup"]),
+  ...same(
+    [
+      "field:crystalDepth",
+      "field:crystalMargin",
+      "field:crystalPitch",
+      "field:crystalLayer",
+      "act:crystal-shape:*",
+      "act:crystal-block:*",
+    ],
+    ["set_crystal"],
+  ),
+  ...same(
+    [
+      "field:crystalZ",
+      "field:crystalReach",
+      "field:crystalDensity",
+      "field:crystalLayers",
+      "act:crystal-form:*",
+      "act:crystal-fill:*",
+      "act:crystal-invert",
+    ],
+    ["place_in_crystal"],
+  ),
+  ...same(
+    ["act:crystal-show", "click:data-crystal-view"],
+    ["show_crystal", "render_crystal"],
+  ),
+  "click:data-crystal-export": ["export_crystal"],
   ...same(
     ["field:machineName", "field:machineFinest", "field:machineLines"],
     ["save_machine"],

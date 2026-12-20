@@ -1,0 +1,965 @@
+/**
+ * Models of 3D as xTool Studio takes them for engraving inside a crystal, read and
+ * written: STL, OBJ, PLY, 3MF, AMF and GLB. A model is a mesh of triangles, or a cloud
+ * of points where a PLY has no faces. Lengths come in mm: 3MF and AMF say their unit,
+ * GLB is in metres, the others are taken as mm. Plain functions in TypeScript with the
+ * zip of fflate, for the main process, the thread of the work and the tests alike.
+ */
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+
+/** A mesh of triangles, or a cloud of points without any. */
+export interface Mesh {
+  /** x, y and z of each vertex, in mm: x to the right, y up and z towards the eye. */
+  readonly positions: Float32Array;
+  /** Three vertices of each triangle, counted from 0; none for a cloud of points. */
+  readonly triangles: Uint32Array;
+}
+
+/** The formats of models that xTool Studio takes for engraving inside a crystal. */
+export const MODEL_FORMATS = [
+  "stl",
+  "obj",
+  "ply",
+  "3mf",
+  "amf",
+  "glb",
+] as const;
+
+export type ModelFormat = (typeof MODEL_FORMATS)[number];
+
+/** The most vertices of a model that Promptline reads, so that a file can't ask for gigabytes. */
+export const MOST_VERTICES = 8_000_000;
+
+/** Why a model can't be read, said to the user. */
+export class ModelError extends Error {}
+
+const decoder = new TextDecoder();
+
+/** A model of vertices and triangles as they were collected. */
+function meshOf(positions: number[], triangles: number[]): Mesh {
+  if (positions.length / 3 > MOST_VERTICES) {
+    throw new ModelError(
+      `The model has more than ${MOST_VERTICES.toLocaleString("en")} vertices.`,
+    );
+  }
+  if (positions.length === 0) {
+    throw new ModelError("The model holds no vertices.");
+  }
+  return {
+    positions: Float32Array.from(positions),
+    triangles: Uint32Array.from(triangles),
+  };
+}
+
+/** The box of a mesh: its least and its most x, y and z. */
+export function meshBox(mesh: Mesh): {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+} {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let at = 0; at < mesh.positions.length; at += 1) {
+    const axis = at % 3;
+    const value = mesh.positions[at] as number;
+    min[axis] = Math.min(min[axis] as number, value);
+    max[axis] = Math.max(max[axis] as number, value);
+  }
+  return {
+    min: min as [number, number, number],
+    max: max as [number, number, number],
+  };
+}
+
+/** The format of a model by the ending of its name; null for any other. */
+export function modelFormatOf(name: string): ModelFormat | null {
+  const ending = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  return (MODEL_FORMATS as readonly string[]).includes(ending)
+    ? (ending as ModelFormat)
+    : null;
+}
+
+/** Reads a model of a format; a ModelError where it can't. */
+export function readModel(bytes: Uint8Array, format: ModelFormat): Mesh {
+  switch (format) {
+    case "stl":
+      return readStl(bytes);
+    case "obj":
+      return readObj(decoder.decode(bytes));
+    case "ply":
+      return readPly(bytes);
+    case "3mf":
+      return read3mf(bytes);
+    case "amf":
+      return readAmf(bytes);
+    case "glb":
+      return readGlb(bytes);
+  }
+}
+
+/** An STL, in binary or in text. */
+function readStl(bytes: Uint8Array): Mesh {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = bytes.length >= 84 ? view.getUint32(80, true) : -1;
+  const binary = count >= 0 && 84 + count * 50 === bytes.length;
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  if (binary) {
+    for (let face = 0; face < count; face += 1) {
+      const at = 84 + face * 50 + 12;
+      for (let corner = 0; corner < 9; corner += 1) {
+        positions.push(view.getFloat32(at + corner * 4, true));
+      }
+      triangles.push(face * 3, face * 3 + 1, face * 3 + 2);
+    }
+    return meshOf(positions, triangles);
+  }
+  const text = decoder.decode(bytes);
+  if (!/^\s*solid/.test(text)) {
+    throw new ModelError("The STL is neither binary nor text.");
+  }
+  for (const match of text.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) {
+    positions.push(Number(match[1]), Number(match[2]), Number(match[3]));
+  }
+  for (let at = 0; at + 2 < positions.length / 3; at += 3) {
+    triangles.push(at, at + 1, at + 2);
+  }
+  return meshOf(positions, triangles);
+}
+
+/** An OBJ: its vertices and its faces, each fanned into triangles. */
+function readObj(text: string): Mesh {
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const words = line.trim().split(/\s+/);
+    if (words[0] === "v" && words.length >= 4) {
+      positions.push(Number(words[1]), Number(words[2]), Number(words[3]));
+    } else if (words[0] === "f" && words.length >= 4) {
+      const count = positions.length / 3;
+      const corners = words.slice(1).map((word) => {
+        const index = Number.parseInt(word.split("/")[0] as string, 10);
+        return index < 0 ? count + index : index - 1;
+      });
+      for (let at = 1; at + 1 < corners.length; at += 1) {
+        triangles.push(
+          corners[0] as number,
+          corners[at] as number,
+          corners[at + 1] as number,
+        );
+      }
+    }
+  }
+  return meshOf(positions, triangles);
+}
+
+/** The bytes of each type of a property of a PLY, and how to read it. */
+const PLY_TYPES: Readonly<
+  Record<
+    string,
+    readonly [number, (view: DataView, at: number, little: boolean) => number]
+  >
+> = {
+  char: [1, (view, at) => view.getInt8(at)],
+  int8: [1, (view, at) => view.getInt8(at)],
+  uchar: [1, (view, at) => view.getUint8(at)],
+  uint8: [1, (view, at) => view.getUint8(at)],
+  short: [2, (view, at, little) => view.getInt16(at, little)],
+  int16: [2, (view, at, little) => view.getInt16(at, little)],
+  ushort: [2, (view, at, little) => view.getUint16(at, little)],
+  uint16: [2, (view, at, little) => view.getUint16(at, little)],
+  int: [4, (view, at, little) => view.getInt32(at, little)],
+  int32: [4, (view, at, little) => view.getInt32(at, little)],
+  uint: [4, (view, at, little) => view.getUint32(at, little)],
+  uint32: [4, (view, at, little) => view.getUint32(at, little)],
+  float: [4, (view, at, little) => view.getFloat32(at, little)],
+  float32: [4, (view, at, little) => view.getFloat32(at, little)],
+  double: [8, (view, at, little) => view.getFloat64(at, little)],
+  float64: [8, (view, at, little) => view.getFloat64(at, little)],
+};
+
+interface PlyProperty {
+  readonly name: string;
+  readonly type: string;
+  /** The type of the count of a list. */
+  readonly count?: string;
+}
+
+/** A PLY, in text or binary: its vertices, and its faces where it has any. */
+function readPly(bytes: Uint8Array): Mesh {
+  const head = decoder.decode(bytes.subarray(0, Math.min(bytes.length, 4096)));
+  const end = head.indexOf("end_header");
+  if (!head.startsWith("ply") || end < 0) {
+    throw new ModelError("The PLY has no header.");
+  }
+  const lines = head.slice(0, end).split(/\r?\n/);
+  const format = (lines.find((line) => line.startsWith("format")) ?? "").split(
+    /\s+/,
+  )[1];
+  const elements: { name: string; count: number; properties: PlyProperty[] }[] =
+    [];
+  for (const line of lines) {
+    const words = line.trim().split(/\s+/);
+    if (words[0] === "element") {
+      elements.push({
+        name: words[1] as string,
+        count: Number(words[2]),
+        properties: [],
+      });
+    } else if (words[0] === "property") {
+      const last = elements[elements.length - 1];
+      last?.properties.push(
+        words[1] === "list"
+          ? {
+              name: words[4] as string,
+              type: words[3] as string,
+              count: words[2] as string,
+            }
+          : { name: words[2] as string, type: words[1] as string },
+      );
+    }
+  }
+  const vertices = elements.find((element) => element.name === "vertex");
+  if (!vertices || vertices.count > MOST_VERTICES) {
+    throw new ModelError("The PLY has no vertices, or too many.");
+  }
+  const axes = ["x", "y", "z"].map((name) =>
+    vertices.properties.findIndex((property) => property.name === name),
+  );
+  if (axes.some((axis) => axis < 0)) {
+    throw new ModelError("The vertices of the PLY have no x, y and z.");
+  }
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  let start = head.indexOf("\n", end) + 1;
+  // The header is text, so its bytes are as many as its characters.
+  if (format === "ascii") {
+    const words = decoder
+      .decode(bytes.subarray(start))
+      .split(/\s+/)
+      .filter(Boolean);
+    let at = 0;
+    for (const element of elements) {
+      for (let item = 0; item < element.count; item += 1) {
+        const values: number[] = [];
+        const lists: number[][] = [];
+        for (const property of element.properties) {
+          if (property.count) {
+            const n = Number(words[at]);
+            lists.push(words.slice(at + 1, at + 1 + n).map(Number));
+            at += 1 + n;
+          } else {
+            values.push(Number(words[at]));
+            at += 1;
+          }
+        }
+        if (element === vertices) {
+          positions.push(...axes.map((axis) => values[axis] as number));
+        } else if (element.name === "face" && lists[0]) {
+          fan(lists[0], triangles);
+        }
+      }
+    }
+    return meshOf(positions, triangles);
+  }
+  if (format !== "binary_little_endian" && format !== "binary_big_endian") {
+    throw new ModelError(`The PLY is of an unknown format, ${format}.`);
+  }
+  const little = format === "binary_little_endian";
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const read = (type: string) => {
+    const known = PLY_TYPES[type];
+    if (!known) {
+      throw new ModelError(
+        `The PLY has a property of an unknown type, ${type}.`,
+      );
+    }
+    const value = known[1](view, start, little);
+    start += known[0];
+    return value;
+  };
+  for (const element of elements) {
+    for (let item = 0; item < element.count; item += 1) {
+      const values: number[] = [];
+      let list: number[] | null = null;
+      for (const property of element.properties) {
+        if (property.count) {
+          const n = read(property.count);
+          const items: number[] = [];
+          for (let index = 0; index < n; index += 1) {
+            items.push(read(property.type));
+          }
+          list ??= items;
+        } else {
+          values.push(read(property.type));
+        }
+      }
+      if (element === vertices) {
+        positions.push(...axes.map((axis) => values[axis] as number));
+      } else if (element.name === "face" && list) {
+        fan(list, triangles);
+      }
+    }
+  }
+  return meshOf(positions, triangles);
+}
+
+/** A polygon fanned into triangles from its first corner. */
+function fan(corners: readonly number[], triangles: number[]): void {
+  for (let at = 1; at + 1 < corners.length; at += 1) {
+    triangles.push(
+      corners[0] as number,
+      corners[at] as number,
+      corners[at + 1] as number,
+    );
+  }
+}
+
+/** The factor of a unit of 3MF and AMF to mm. */
+const UNITS: Readonly<Record<string, number>> = {
+  micron: 0.001,
+  millimeter: 1,
+  centimeter: 10,
+  inch: 25.4,
+  foot: 304.8,
+  meter: 1000,
+};
+
+/** The attributes of a tag of XML, by their names. */
+function attributes(tag: string): Record<string, string> {
+  return Object.fromEntries(
+    [...tag.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)].map((match) => [
+      match[1] as string,
+      match[2] as string,
+    ]),
+  );
+}
+
+/** A matrix of 3MF, 12 numbers: the 3 × 3 rotation by columns and the shift. */
+type Affine = readonly number[];
+
+const IDENTITY: Affine = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+
+/** Two matrices of 3MF one after the other: first `inner`, then `outer`. */
+function after(outer: Affine, inner: Affine): Affine {
+  const o = (row: number, column: number) => outer[column * 3 + row] as number;
+  const i = (row: number, column: number) => inner[column * 3 + row] as number;
+  const result: number[] = [];
+  for (let column = 0; column < 4; column += 1) {
+    for (let row = 0; row < 3; row += 1) {
+      let sum = column === 3 ? (outer[9 + row] as number) : 0;
+      for (let k = 0; k < 3; k += 1) {
+        sum +=
+          o(row, k) * (column === 3 ? (inner[9 + k] as number) : i(k, column));
+      }
+      result.push(sum);
+    }
+  }
+  return result;
+}
+
+/** A point moved by a matrix of 3MF. */
+function moved(
+  matrix: Affine,
+  x: number,
+  y: number,
+  z: number,
+): [number, number, number] {
+  const m = (at: number) => matrix[at] as number;
+  return [
+    m(0) * x + m(3) * y + m(6) * z + m(9),
+    m(1) * x + m(4) * y + m(7) * z + m(10),
+    m(2) * x + m(5) * y + m(8) * z + m(11),
+  ];
+}
+
+/** A 3MF: the meshes of the objects that its build places, each where it places it. */
+function read3mf(bytes: Uint8Array): Mesh {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes);
+  } catch {
+    throw new ModelError("The 3MF is no zip.");
+  }
+  const names = Object.keys(files).filter((name) => /\.model$/i.test(name));
+  const xml = names
+    .map((name) => strFromU8(files[name] as Uint8Array))
+    .join("\n");
+  const unit =
+    UNITS[
+      attributes(/<model\b[^>]*>/.exec(xml)?.[0] ?? "").unit ?? "millimeter"
+    ] ?? 1;
+  const objects = new Map<
+    string,
+    {
+      positions: number[];
+      triangles: number[];
+      parts: { id: string; matrix: Affine }[];
+    }
+  >();
+  for (const match of xml.matchAll(/<object\b([^>]*)>([\s\S]*?)<\/object>/g)) {
+    const id = attributes(match[1] as string).id as string;
+    const body = match[2] as string;
+    const positions = [...body.matchAll(/<vertex\b([^>]*)\/?>/g)].flatMap(
+      (vertex) => {
+        const at = attributes(vertex[1] as string);
+        return [Number(at.x), Number(at.y), Number(at.z)];
+      },
+    );
+    const triangles = [...body.matchAll(/<triangle\b([^>]*)\/?>/g)].flatMap(
+      (triangle) => {
+        const at = attributes(triangle[1] as string);
+        return [Number(at.v1), Number(at.v2), Number(at.v3)];
+      },
+    );
+    const parts = [...body.matchAll(/<component\b([^>]*)\/?>/g)].map(
+      (component) => {
+        const at = attributes(component[1] as string);
+        return { id: at.objectid as string, matrix: matrixOf(at.transform) };
+      },
+    );
+    objects.set(id, { positions, triangles, parts });
+  }
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  const place = (id: string, matrix: Affine, depth: number) => {
+    const object = objects.get(id);
+    if (!object || depth > 16) {
+      return;
+    }
+    const base = positions.length / 3;
+    for (let at = 0; at < object.positions.length; at += 3) {
+      positions.push(
+        ...moved(
+          matrix,
+          object.positions[at] as number,
+          object.positions[at + 1] as number,
+          object.positions[at + 2] as number,
+        ).map((value) => value * unit),
+      );
+    }
+    triangles.push(...object.triangles.map((index) => index + base));
+    for (const part of object.parts) {
+      place(part.id, after(matrix, part.matrix), depth + 1);
+    }
+  };
+  const items = [...xml.matchAll(/<item\b([^>]*)\/?>/g)].map((item) =>
+    attributes(item[1] as string),
+  );
+  for (const item of items.length > 0
+    ? items
+    : [...objects.keys()].map((objectid) => ({ objectid }))) {
+    place(
+      item.objectid as string,
+      matrixOf((item as Record<string, string>).transform),
+      0,
+    );
+  }
+  return meshOf(positions, triangles);
+}
+
+/** A matrix of 3MF from its attribute; the identity without one. */
+function matrixOf(transform: string | undefined): Affine {
+  const numbers = (transform ?? "").trim().split(/\s+/).map(Number);
+  return numbers.length === 12 && numbers.every(Number.isFinite)
+    ? numbers
+    : IDENTITY;
+}
+
+/** An AMF, plain or zipped: the vertices and the triangles of each of its objects. */
+function readAmf(bytes: Uint8Array): Mesh {
+  let xml: string;
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    const files = unzipSync(bytes);
+    xml = strFromU8(files[Object.keys(files)[0] as string] as Uint8Array);
+  } else {
+    xml = decoder.decode(bytes);
+  }
+  const unit =
+    UNITS[
+      attributes(/<amf\b[^>]*>/.exec(xml)?.[0] ?? "").unit ?? "millimeter"
+    ] ?? 1;
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  for (const object of xml.matchAll(/<object\b[^>]*>([\s\S]*?)<\/object>/g)) {
+    const body = object[1] as string;
+    const base = positions.length / 3;
+    for (const coordinates of body.matchAll(
+      /<coordinates>([\s\S]*?)<\/coordinates>/g,
+    )) {
+      const axis = (name: string) =>
+        Number(
+          new RegExp(`<${name}>\\s*([^<]+)<`).exec(
+            coordinates[1] as string,
+          )?.[1],
+        );
+      positions.push(axis("x") * unit, axis("y") * unit, axis("z") * unit);
+    }
+    for (const triangle of body.matchAll(/<triangle>([\s\S]*?)<\/triangle>/g)) {
+      const corner = (name: string) =>
+        Number(
+          new RegExp(`<${name}>\\s*(\\d+)`).exec(triangle[1] as string)?.[1],
+        ) + base;
+      triangles.push(corner("v1"), corner("v2"), corner("v3"));
+    }
+  }
+  return meshOf(positions, triangles);
+}
+
+/** The numbers of an accessor of a GLB, each item as many as its type has. */
+function accessorOf(
+  json: GltfJson,
+  bin: Uint8Array,
+  index: number,
+): { values: number[]; size: number } {
+  const accessor = json.accessors?.[index];
+  const viewOf = accessor && json.bufferViews?.[accessor.bufferView ?? -1];
+  if (!accessor || !viewOf) {
+    throw new ModelError("The GLB names data that it hasn't.");
+  }
+  const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[accessor.type] ?? 1;
+  const component: Readonly<
+    Record<number, readonly [number, (view: DataView, at: number) => number]>
+  > = {
+    5121: [1, (view, at) => view.getUint8(at)],
+    5123: [2, (view, at) => view.getUint16(at, true)],
+    5125: [4, (view, at) => view.getUint32(at, true)],
+    5126: [4, (view, at) => view.getFloat32(at, true)],
+  };
+  const [bytes, get] = component[accessor.componentType] ?? [
+    4,
+    (view: DataView, at: number) => view.getFloat32(at, true),
+  ];
+  const stride = viewOf.byteStride ?? bytes * size;
+  const view = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
+  const start = (viewOf.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const values: number[] = [];
+  for (let item = 0; item < accessor.count; item += 1) {
+    for (let at = 0; at < size; at += 1) {
+      values.push(get(view, start + item * stride + at * bytes));
+    }
+  }
+  return { values, size };
+}
+
+/** What Promptline reads of the JSON of a GLB. */
+interface GltfJson {
+  readonly scene?: number;
+  readonly scenes?: readonly { readonly nodes?: readonly number[] }[];
+  readonly nodes?: readonly {
+    readonly mesh?: number;
+    readonly children?: readonly number[];
+    readonly matrix?: readonly number[];
+    readonly translation?: readonly number[];
+    readonly rotation?: readonly number[];
+    readonly scale?: readonly number[];
+  }[];
+  readonly meshes?: readonly {
+    readonly primitives: readonly {
+      readonly attributes: { readonly POSITION?: number };
+      readonly indices?: number;
+      readonly mode?: number;
+    }[];
+  }[];
+  readonly accessors?: readonly {
+    readonly bufferView?: number;
+    readonly byteOffset?: number;
+    readonly componentType: number;
+    readonly count: number;
+    readonly type: string;
+  }[];
+  readonly bufferViews?: readonly {
+    readonly byteOffset?: number;
+    readonly byteStride?: number;
+  }[];
+}
+
+/** A matrix of glTF, 16 numbers by columns, of a node. */
+function nodeMatrix(node: NonNullable<GltfJson["nodes"]>[number]): number[] {
+  if (node.matrix?.length === 16) {
+    return [...node.matrix];
+  }
+  const [x, y, z, w] = (node.rotation ?? [0, 0, 0, 1]) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const [sx, sy, sz] = (node.scale ?? [1, 1, 1]) as [number, number, number];
+  const [tx, ty, tz] = (node.translation ?? [0, 0, 0]) as [
+    number,
+    number,
+    number,
+  ];
+  return [
+    (1 - 2 * (y * y + z * z)) * sx,
+    2 * (x * y + z * w) * sx,
+    2 * (x * z - y * w) * sx,
+    0,
+    2 * (x * y - z * w) * sy,
+    (1 - 2 * (x * x + z * z)) * sy,
+    2 * (y * z + x * w) * sy,
+    0,
+    2 * (x * z + y * w) * sz,
+    2 * (y * z - x * w) * sz,
+    (1 - 2 * (x * x + y * y)) * sz,
+    0,
+    tx,
+    ty,
+    tz,
+    1,
+  ];
+}
+
+/** Two matrices of glTF one after the other: first `inner`, then `outer`. */
+function times(outer: readonly number[], inner: readonly number[]): number[] {
+  const result: number[] = [];
+  for (let column = 0; column < 4; column += 1) {
+    for (let row = 0; row < 4; row += 1) {
+      let sum = 0;
+      for (let k = 0; k < 4; k += 1) {
+        sum +=
+          (outer[k * 4 + row] as number) * (inner[column * 4 + k] as number);
+      }
+      result.push(sum);
+    }
+  }
+  return result;
+}
+
+/** A GLB, binary glTF: the triangles of every mesh of its scene, each where its nodes place it, in mm. */
+function readGlb(bytes: Uint8Array): Mesh {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 20 || view.getUint32(0, true) !== 0x46546c67) {
+    throw new ModelError("The GLB is no binary glTF.");
+  }
+  let json: GltfJson | null = null;
+  let bin: Uint8Array = new Uint8Array(0);
+  for (let at = 12; at + 8 <= bytes.length; ) {
+    const length = view.getUint32(at, true);
+    const type = view.getUint32(at + 4, true);
+    const chunk = bytes.subarray(at + 8, at + 8 + length);
+    if (type === 0x4e4f534a) {
+      json = JSON.parse(decoder.decode(chunk)) as GltfJson;
+    } else if (type === 0x004e4942) {
+      bin = chunk;
+    }
+    at += 8 + length;
+  }
+  if (!json) {
+    throw new ModelError("The GLB has no JSON.");
+  }
+  const gltf = json;
+  const positions: number[] = [];
+  const triangles: number[] = [];
+  const walk = (index: number, parent: readonly number[], depth: number) => {
+    const node = gltf.nodes?.[index];
+    if (!node || depth > 32) {
+      return;
+    }
+    const matrix = times(parent, nodeMatrix(node));
+    for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
+      if (
+        (primitive.mode ?? 4) !== 4 ||
+        primitive.attributes.POSITION === undefined
+      ) {
+        continue;
+      }
+      const base = positions.length / 3;
+      const { values } = accessorOf(gltf, bin, primitive.attributes.POSITION);
+      for (let at = 0; at < values.length; at += 3) {
+        const [x, y, z] = [values[at], values[at + 1], values[at + 2]] as [
+          number,
+          number,
+          number,
+        ];
+        for (let row = 0; row < 3; row += 1) {
+          positions.push(
+            ((matrix[row] as number) * x +
+              (matrix[4 + row] as number) * y +
+              (matrix[8 + row] as number) * z +
+              (matrix[12 + row] as number)) *
+              1000,
+          );
+        }
+      }
+      const count = values.length / 3;
+      const indices =
+        primitive.indices === undefined
+          ? Array.from({ length: count }, (_, at) => at)
+          : accessorOf(gltf, bin, primitive.indices).values;
+      for (const index of indices) {
+        triangles.push(index + base);
+      }
+    }
+    for (const child of node.children ?? []) {
+      walk(child, matrix, depth + 1);
+    }
+  };
+  const roots =
+    gltf.scenes?.[gltf.scene ?? 0]?.nodes ??
+    (gltf.nodes ?? []).map((_, at) => at);
+  const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  for (const root of roots) {
+    walk(root, identity, 0);
+  }
+  return meshOf(positions, triangles);
+}
+
+/** Writes a model in a format, in mm, a GLB in metres; a cloud of points only as a PLY. */
+export function writeModel(
+  mesh: Mesh,
+  format: ModelFormat,
+  name = "Promptline",
+): Uint8Array {
+  switch (format) {
+    case "stl":
+      return writeStl(mesh);
+    case "obj":
+      return strToU8(writeObj(mesh, name));
+    case "ply":
+      return writePly(mesh);
+    case "3mf":
+      return write3mf(mesh, name);
+    case "amf":
+      return strToU8(writeAmf(mesh, name));
+    case "glb":
+      return writeGlb(mesh);
+  }
+}
+
+/** A number of mm in text, to a thousandth. */
+const mm = (value: number) => String(Math.round(value * 1000) / 1000);
+
+/** A binary STL, each triangle with its normal. */
+function writeStl(mesh: Mesh): Uint8Array {
+  const count = mesh.triangles.length / 3;
+  const bytes = new Uint8Array(84 + count * 50);
+  bytes.set(strToU8("Promptline crystal, mm"));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, count, true);
+  const p = mesh.positions;
+  for (let face = 0; face < count; face += 1) {
+    const corners = [0, 1, 2].map(
+      (corner) => (mesh.triangles[face * 3 + corner] as number) * 3,
+    );
+    const [a, b, c] = corners as [number, number, number];
+    const u = [0, 1, 2].map(
+      (axis) => (p[b + axis] as number) - (p[a + axis] as number),
+    );
+    const v = [0, 1, 2].map(
+      (axis) => (p[c + axis] as number) - (p[a + axis] as number),
+    );
+    const n = [
+      (u[1] as number) * (v[2] as number) - (u[2] as number) * (v[1] as number),
+      (u[2] as number) * (v[0] as number) - (u[0] as number) * (v[2] as number),
+      (u[0] as number) * (v[1] as number) - (u[1] as number) * (v[0] as number),
+    ];
+    const length = Math.hypot(...n) || 1;
+    const at = 84 + face * 50;
+    n.forEach((value, axis) => {
+      view.setFloat32(at + axis * 4, value / length, true);
+    });
+    corners.forEach((corner, index) => {
+      for (let axis = 0; axis < 3; axis += 1) {
+        view.setFloat32(
+          at + 12 + index * 12 + axis * 4,
+          p[corner + axis] as number,
+          true,
+        );
+      }
+    });
+  }
+  return bytes;
+}
+
+/** An OBJ of the vertices and the triangles. */
+function writeObj(mesh: Mesh, name: string): string {
+  const lines = [`# ${name}, in mm`, `o ${name.replace(/\s+/g, "_")}`];
+  for (let at = 0; at < mesh.positions.length; at += 3) {
+    lines.push(
+      `v ${mm(mesh.positions[at] as number)} ${mm(mesh.positions[at + 1] as number)} ${mm(mesh.positions[at + 2] as number)}`,
+    );
+  }
+  for (let at = 0; at < mesh.triangles.length; at += 3) {
+    lines.push(
+      `f ${(mesh.triangles[at] as number) + 1} ${(mesh.triangles[at + 1] as number) + 1} ${(mesh.triangles[at + 2] as number) + 1}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** A binary PLY of the vertices and, where there are any, the triangles. */
+function writePly(mesh: Mesh): Uint8Array {
+  const vertices = mesh.positions.length / 3;
+  const faces = mesh.triangles.length / 3;
+  const head = strToU8(
+    [
+      "ply",
+      "format binary_little_endian 1.0",
+      "comment Promptline, in mm",
+      `element vertex ${vertices}`,
+      "property float x",
+      "property float y",
+      "property float z",
+      ...(faces > 0
+        ? [`element face ${faces}`, "property list uchar int vertex_indices"]
+        : []),
+      "end_header",
+      "",
+    ].join("\n"),
+  );
+  const bytes = new Uint8Array(head.length + vertices * 12 + faces * 13);
+  bytes.set(head);
+  const view = new DataView(bytes.buffer, head.length);
+  mesh.positions.forEach((value, at) => {
+    view.setFloat32(at * 4, value, true);
+  });
+  for (let face = 0; face < faces; face += 1) {
+    const at = vertices * 12 + face * 13;
+    view.setUint8(at, 3);
+    for (let corner = 0; corner < 3; corner += 1) {
+      view.setInt32(
+        at + 1 + corner * 4,
+        mesh.triangles[face * 3 + corner] as number,
+        true,
+      );
+    }
+  }
+  return bytes;
+}
+
+/** A 3MF of one object, in mm. */
+function write3mf(mesh: Mesh, name: string): Uint8Array {
+  const vertices: string[] = [];
+  for (let at = 0; at < mesh.positions.length; at += 3) {
+    vertices.push(
+      `<vertex x="${mm(mesh.positions[at] as number)}" y="${mm(mesh.positions[at + 1] as number)}" z="${mm(mesh.positions[at + 2] as number)}"/>`,
+    );
+  }
+  const triangles: string[] = [];
+  for (let at = 0; at < mesh.triangles.length; at += 3) {
+    triangles.push(
+      `<triangle v1="${mesh.triangles[at]}" v2="${mesh.triangles[at + 1]}" v3="${mesh.triangles[at + 2]}"/>`,
+    );
+  }
+  const model = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+<resources><object id="1" name="${xmlText(name)}" type="model"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object></resources>
+<build><item objectid="1"/></build>
+</model>`;
+  return zipSync({
+    "[Content_Types].xml": strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`),
+    "_rels/.rels": strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`),
+    "3D/3dmodel.model": strToU8(model),
+  });
+}
+
+/** Text for XML, its special characters written as entities. */
+function xmlText(text: string): string {
+  return text.replace(
+    /[<>&"]/g,
+    (character) => `&#${character.charCodeAt(0)};`,
+  );
+}
+
+/** An AMF of one object, in mm. */
+function writeAmf(mesh: Mesh, name: string): string {
+  const vertices: string[] = [];
+  for (let at = 0; at < mesh.positions.length; at += 3) {
+    vertices.push(
+      `<vertex><coordinates><x>${mm(mesh.positions[at] as number)}</x><y>${mm(mesh.positions[at + 1] as number)}</y><z>${mm(mesh.positions[at + 2] as number)}</z></coordinates></vertex>`,
+    );
+  }
+  const triangles: string[] = [];
+  for (let at = 0; at < mesh.triangles.length; at += 3) {
+    triangles.push(
+      `<triangle><v1>${mesh.triangles[at]}</v1><v2>${mesh.triangles[at + 1]}</v2><v3>${mesh.triangles[at + 2]}</v3></triangle>`,
+    );
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<amf unit="millimeter" version="1.1"><metadata type="name">${xmlText(name)}</metadata><object id="0"><mesh><vertices>${vertices.join("")}</vertices><volume>${triangles.join("")}</volume></mesh></object></amf>
+`;
+}
+
+/** A GLB of one mesh, in metres as glTF is. */
+function writeGlb(mesh: Mesh): Uint8Array {
+  const vertices = mesh.positions.length / 3;
+  const metres = Float32Array.from(mesh.positions, (value) => value / 1000);
+  const { min, max } = meshBox({
+    positions: metres,
+    triangles: mesh.triangles,
+  });
+  const indexBytes = mesh.triangles.length * 4;
+  const json = {
+    asset: { version: "2.0", generator: "Promptline" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [
+      {
+        primitives: [
+          {
+            attributes: { POSITION: 0 },
+            ...(mesh.triangles.length > 0 ? { indices: 1 } : {}),
+            mode: mesh.triangles.length > 0 ? 4 : 0,
+          },
+        ],
+      },
+    ],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: vertices,
+        type: "VEC3",
+        min,
+        max,
+      },
+      ...(mesh.triangles.length > 0
+        ? [
+            {
+              bufferView: 1,
+              componentType: 5125,
+              count: mesh.triangles.length,
+              type: "SCALAR",
+            },
+          ]
+        : []),
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: metres.byteLength },
+      ...(mesh.triangles.length > 0
+        ? [{ buffer: 0, byteOffset: metres.byteLength, byteLength: indexBytes }]
+        : []),
+    ],
+    buffers: [{ byteLength: metres.byteLength + indexBytes }],
+  };
+  const pad = (length: number) => (4 - (length % 4)) % 4;
+  let text = JSON.stringify(json);
+  text += " ".repeat(pad(text.length));
+  const jsonBytes = strToU8(text);
+  const binLength = metres.byteLength + indexBytes;
+  const bytes = new Uint8Array(12 + 8 + jsonBytes.length + 8 + binLength);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, bytes.length, true);
+  view.setUint32(12, jsonBytes.length, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  bytes.set(jsonBytes, 20);
+  const binAt = 20 + jsonBytes.length;
+  view.setUint32(binAt, binLength, true);
+  view.setUint32(binAt + 4, 0x004e4942, true);
+  bytes.set(new Uint8Array(metres.buffer), binAt + 8);
+  bytes.set(
+    new Uint8Array(
+      mesh.triangles.buffer,
+      mesh.triangles.byteOffset,
+      indexBytes,
+    ),
+    binAt + 8 + metres.byteLength,
+  );
+  return bytes;
+}

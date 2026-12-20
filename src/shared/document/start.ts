@@ -1,16 +1,23 @@
 /**
  * The document that Promptline starts with: an empty artboard of the working area of
  * the machine that the settings name, the X1 unless the setup chose another, with a
- * layer to cut and one to engrave, or, for the O1, which only prints, one to print,
- * named in the language of the window.
+ * layer to cut and one to engrave, or, for the O1, which only prints, one to print, and
+ * for a crystal, which takes only points, one of them, named in the language of the
+ * window.
  */
-import { isO1, MACHINES, type Machine } from "./machines.ts";
+import { CRYSTAL_DEFAULTS, crystalArtboard } from "./crystal.ts";
+import { isO1, MACHINES, type Machine, sizesItself } from "./machines.ts";
 import { createDocument, type Document } from "./model.ts";
 import { applyAll } from "./operations.ts";
 
 const START_NAMES = {
-  en: { cut: "Cut", engrave: "Engrave", print: "Print" },
-  de: { cut: "Schnitt", engrave: "Gravur", print: "Druck" },
+  en: { cut: "Cut", engrave: "Engrave", print: "Print", crystal: "Crystal" },
+  de: {
+    cut: "Schnitt",
+    engrave: "Gravur",
+    print: "Druck",
+    crystal: "Kristall",
+  },
 } as const;
 
 export function startDocument(
@@ -21,9 +28,26 @@ export function startDocument(
   // Those of xTool are known by their size; one of the user's own by its id, as is
   // the rotary attachment, whose size is that of the cup.
   const own =
-    MACHINES.includes(machine) && !machine.rotary
+    MACHINES.includes(machine) && !sizesItself(machine)
       ? {}
       : { machine: machine.id };
+  if (machine.crystal) {
+    return applyAll(
+      createDocument(
+        crystalArtboard(machine.width, machine.height, {
+          depth: Math.min(machine.width, machine.height),
+          ...CRYSTAL_DEFAULTS,
+        }),
+      ),
+      [
+        {
+          type: "update-layer",
+          id: "layer-1",
+          patch: { name: names.crystal, process: "engrave-raster" },
+        },
+      ],
+    ).document;
+  }
   if (isO1(machine.id)) {
     return applyAll(
       createDocument({ width: machine.width, height: machine.height, ...own }),

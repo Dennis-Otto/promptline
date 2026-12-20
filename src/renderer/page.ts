@@ -96,6 +96,7 @@ import type { ProductRequest } from "../shared/solid/product.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
+import type { CrystalScene } from "./crystal3d/index.ts";
 import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
@@ -426,6 +427,12 @@ export interface AppApi {
    * parts that changed since the model of the number held, or the whole.
    */
   model3d(held: number | null): Promise<ModelUpdate>;
+  /** The crystal of the plate that shows, for its view in 3D; null where the artboard is none. */
+  crystalScene(): Promise<CrystalScene | null>;
+  /** Saves the crystal for xTool Studio where the user chooses; the name of the file, null where cancelled. */
+  exportCrystal(): Promise<string | null>;
+  /** The chat opens the view of the crystal, from a view. */
+  onCrystalShown(listener: (view: string) => void): void;
   /** Keeps a material in place of the one of its id; the library after, or why not. */
   saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
   /**

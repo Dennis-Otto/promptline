@@ -30,6 +30,7 @@ import {
   Unlink2,
   X,
 } from "lucide";
+import { model3dOf, modelDepth } from "../shared/crystal/model3d.ts";
 import {
   ALIGNMENTS,
   type Alignment,
@@ -42,6 +43,19 @@ import {
   selectedBox,
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
+import {
+  CRYSTAL_BLOCKS,
+  CRYSTAL_FILLS,
+  CRYSTAL_FORMS,
+  CRYSTAL_SHAPES,
+  type CrystalBlock,
+  crystalArtboard,
+  crystalOf,
+  crystalProblem,
+  FORM_DEPTH,
+  isCrystal,
+  LOOK_RANGES,
+} from "../shared/document/crystal.ts";
 import {
   CUP_RANGES,
   cupArtboard,
@@ -101,6 +115,8 @@ import {
 } from "../shared/document/mechanism.ts";
 import {
   backAt,
+  type Crystal,
+  type CrystalLook,
   type Cup,
   type Document,
   type DrawObject,
@@ -109,6 +125,7 @@ import {
   type Id,
   isReserved,
   ownPlateMachine,
+  type Picture,
   PLATE_MACHINES,
   plateArtboard,
   plateNameOf,
@@ -282,6 +299,14 @@ export const FIELD_KEYS = [
   "stakeLength",
   "stakeWidth",
   "point",
+  "crystalDepth",
+  "crystalMargin",
+  "crystalPitch",
+  "crystalLayer",
+  "crystalZ",
+  "crystalReach",
+  "crystalDensity",
+  "crystalLayers",
 ] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
 
@@ -431,6 +456,14 @@ export interface Inspection {
   readonly detail: string;
   readonly fields: readonly Field[];
   readonly actions?: readonly Action[];
+  /**
+   * The crystal that the artboard is the front of, or how the selection lies inside it:
+   * rows of buttons that each choose one, such as its shape or a form.
+   */
+  readonly crystal?: {
+    readonly title: string;
+    readonly rows: readonly (readonly Action[])[];
+  };
   /** The title of the buttons of the actions that are icons, such as the lines of a text. */
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
@@ -578,13 +611,13 @@ export function readRepeat(
 
 /**
  * The name of a machine in the language of the window: the O1's with its board, said
- * so; the others' as they are named.
+ * so, and the X1's inside a crystal; the others' as they are named.
  */
 export function machineName(
   machine: Machine,
   text: Text = textOf("en"),
 ): string {
-  return isO1(machine.id)
+  return isO1(machine.id) || machine.crystal
     ? text(`machine.${machine.id}` as MessageKey)
     : machine.name;
 }
@@ -694,6 +727,14 @@ const LABELS: Record<FieldKey, string> = {
   stakeLength: "Stake length",
   stakeWidth: "Stake width",
   point: "Point",
+  crystalDepth: "Crystal depth",
+  crystalMargin: "Crystal margin",
+  crystalPitch: "Point pitch",
+  crystalLayer: "Layer pitch",
+  crystalZ: "Depth in crystal",
+  crystalReach: "Thickness in crystal",
+  crystalDensity: "Density",
+  crystalLayers: "Layers",
 };
 
 /** The fields of each part of the workshop, in the order the inspector shows them. */
@@ -838,6 +879,8 @@ function artboardInspection(
   // handle set the width, and the print's length along it the height.
   const cup = machine?.rotary ? cupOf(document.artboard) : null;
   const narrow = cup ? narrower(cup) : 0;
+  // Inside a crystal, the artboard is its front, and its depth, margin and points are fields.
+  const crystal = machine?.crystal ? crystalOf(document.artboard) : null;
   return {
     title: text("inspector.artboard"),
     detail: machine
@@ -855,6 +898,14 @@ function artboardInspection(
           ]
         : [field("artboardWidth", mm(width), "mm", text)]),
       field("artboardHeight", mm(height), "mm", text),
+      ...(crystal
+        ? [
+            field("crystalDepth", mm(crystal.depth), "mm", text),
+            field("crystalMargin", mm(crystal.margin), "mm", text),
+            field("crystalPitch", mm(crystal.pitch), "mm", text),
+            field("crystalLayer", mm(crystal.layer), "mm", text),
+          ]
+        : []),
       ...(owned
         ? [
             field("machineName", owned.name, "text", text),
@@ -868,6 +919,33 @@ function artboardInspection(
           ]
         : []),
     ],
+    ...(crystal
+      ? {
+          crystal: {
+            title: text("inspector.crystal"),
+            rows: [
+              CRYSTAL_SHAPES.map((shape) => ({
+                act: `crystal-shape:${shape}`,
+                label: text(`inspector.crystalShape.${shape}`),
+                pressed: (crystal.shape ?? "block") === shape,
+              })),
+              (Object.keys(CRYSTAL_BLOCKS) as CrystalBlock[]).map((name) => {
+                const [w, h, d, shape] = CRYSTAL_BLOCKS[name];
+                return {
+                  act: `crystal-block:${name}`,
+                  label: `${mm(w)} × ${mm(h)} × ${mm(d)}${shape === "heart" ? ` · ${text("inspector.crystalShape.heart")}` : ""}`,
+                  pressed:
+                    w === width &&
+                    h === height &&
+                    d === crystal.depth &&
+                    shape === (crystal.shape ?? "block"),
+                };
+              }),
+              [{ act: "crystal-show", label: text("inspector.crystalShow") }],
+            ],
+          },
+        }
+      : {}),
     actions: [
       // The working areas of the machines only, those of xTool and the user's own: the
       // user lasers on them, never on a size of paper.
@@ -1344,19 +1422,261 @@ export function inspect(
           })),
         }
       : following;
+  const looked = crystalLook(document, ids, locale, listed);
   const formulas =
     ids.length === 1 ? document.objects[ids[0] as Id]?.formulas : undefined;
   if (!formulas) {
-    return listed;
+    return looked;
   }
   // The fields with their formulas, and all else that the inspection lists.
   return {
-    ...listed,
-    fields: listed.fields.map((each) =>
+    ...looked,
+    fields: looked.fields.map((each) =>
       formulas[each.key] === undefined
         ? each
         : { ...each, formula: formulas[each.key] as string },
     ),
+  };
+}
+
+/** The look of an object inside the crystal: as it says, else flat for a drawing and a body for a model. */
+function lookOf(object: DrawObject): CrystalLook {
+  return (
+    object.crystal ?? {
+      form: object.kind === "image" && object.model ? "solid" : "flat",
+    }
+  );
+}
+
+/**
+ * The selection inside the crystal that the artboard is the front of, as the first
+ * object lies: the depth of its middle and how thick it is, its density and the
+ * layers of a flat one, and its form, its fill and whether a picture inverts; the
+ * inspection as it was where the artboard is no crystal.
+ */
+function crystalLook(
+  document: Document,
+  ids: readonly Id[],
+  locale: Locale,
+  inspection: Inspection,
+): Inspection {
+  if (ids.length === 0 || !isCrystal(document.artboard)) {
+    return inspection;
+  }
+  const text = textOf(locale);
+  const mm = (value: number) => formatNumber(locale, formatMm(value));
+  const first = document.objects[ids[0] as Id] as DrawObject;
+  const look = lookOf(first);
+  const model = first.kind === "image" ? first.model : undefined;
+  const reach =
+    look.depth ??
+    (model
+      ? modelDepth(model3dOf(model), first as Picture)
+      : FORM_DEPTH[look.form]);
+  const pictures = ids.some((id) => document.objects[id]?.kind === "image");
+  return {
+    ...inspection,
+    fields: [
+      ...inspection.fields,
+      field(
+        "crystalZ",
+        mm(look.z ?? crystalOf(document.artboard).depth / 2),
+        "mm",
+        text,
+      ),
+      ...(look.form === "flat"
+        ? [field("crystalLayers", String(look.layers ?? 1), "text", text)]
+        : [field("crystalReach", mm(reach), "mm", text)]),
+      field(
+        "crystalDensity",
+        formatNumber(locale, String(look.density ?? 1)),
+        "text",
+        text,
+      ),
+    ],
+    crystal: {
+      title: text("inspector.inCrystal"),
+      rows: [
+        CRYSTAL_FORMS.map((form) => ({
+          act: `crystal-form:${form}`,
+          label: text(`inspector.crystalForm.${form}`),
+          pressed: look.form === form,
+        })),
+        [
+          ...(look.form === "flat"
+            ? []
+            : CRYSTAL_FILLS.map((fill) => ({
+                act: `crystal-fill:${fill}`,
+                label: text(`inspector.crystalFill.${fill}`),
+                pressed: (look.fill ?? "shell") === fill,
+              }))),
+          ...(pictures
+            ? [
+                {
+                  act: "crystal-invert",
+                  label: text("inspector.crystalInvert"),
+                  pressed: look.invert === true,
+                },
+              ]
+            : []),
+          { act: "crystal-show", label: text("inspector.crystalShow") },
+        ],
+      ],
+    },
+  };
+}
+
+/**
+ * The step of a button of the crystal: the shape of the block or a block that is sold,
+ * or the form, the fill or the inverting of the selected objects inside it; null where
+ * nothing changes or the artboard is no crystal.
+ */
+export function crystalActEdit(
+  document: Document,
+  selection: readonly Id[],
+  act: string,
+): Edit | null {
+  const { artboard } = document;
+  if (!isCrystal(artboard)) {
+    return null;
+  }
+  const crystal = crystalOf(artboard);
+  const [kind, value] = act.split(":") as [string, string | undefined];
+  if (kind === "crystal-shape" || kind === "crystal-block") {
+    const sold = CRYSTAL_BLOCKS[value as CrystalBlock];
+    const [width, height, depth, shape] =
+      kind === "crystal-block"
+        ? sold
+        : [artboard.width, artboard.height, crystal.depth, value];
+    const next = crystalArtboard(width, height, {
+      ...crystal,
+      depth,
+      shape: shape as "block" | "heart",
+    });
+    if (
+      crystalProblem(next.crystal) ||
+      2 * crystal.margin >= Math.min(width, height, depth)
+    ) {
+      return null;
+    }
+    return {
+      label: `Make the crystal ${width} × ${height} × ${depth} mm`,
+      operations: [{ type: "set-artboard", artboard: next }],
+    };
+  }
+  const ids = stillThere(document, selection);
+  if (ids.length === 0) {
+    return null;
+  }
+  const looks = ids.map((id) => lookOf(document.objects[id] as DrawObject));
+  const invert = !looks.every((look) => look.invert === true);
+  return {
+    label: "Change how objects lie in the crystal",
+    operations: ids.map((id, at) => {
+      const look = looks[at] as CrystalLook;
+      const patch: CrystalLook =
+        kind === "crystal-form"
+          ? { ...look, form: value as CrystalLook["form"] }
+          : kind === "crystal-fill"
+            ? { ...look, fill: value as "shell" | "volume" }
+            : { ...look, invert };
+      return { type: "update-object", id, patch: { crystal: patch } };
+    }),
+  };
+}
+
+/**
+ * The step of a field of the crystal: the depth, the margin, the pitch or the layer of
+ * the block, or where the selected objects lie inside it, how thick, how dense and in
+ * how many layers; the text of why where the value is wrong, null where it isn't one
+ * of the crystal's.
+ */
+function crystalFieldEdit(
+  document: Document,
+  selection: readonly Id[],
+  key: FieldKey,
+  typed: string,
+  locale: Locale,
+): Edit | string | null {
+  const text = textOf(locale);
+  const { artboard } = document;
+  if (!key.startsWith("crystal") || !isCrystal(artboard)) {
+    return null;
+  }
+  const value = parseMm(typed);
+  if (value === null) {
+    return text("refused.length", { example: formatNumber(locale, "12.5") });
+  }
+  const crystal = crystalOf(artboard);
+  if (
+    key === "crystalDepth" ||
+    key === "crystalMargin" ||
+    key === "crystalPitch" ||
+    key === "crystalLayer"
+  ) {
+    const name = key.slice("crystal".length).toLowerCase() as
+      | "depth"
+      | "margin"
+      | "pitch"
+      | "layer";
+    const next = crystalArtboard(artboard.width, artboard.height, {
+      ...crystal,
+      [name]: value,
+    });
+    const room = next.crystal as Crystal;
+    if (
+      crystalProblem(room) ||
+      2 * room.margin >= Math.min(artboard.width, artboard.height, room.depth)
+    ) {
+      return text("refused.crystal");
+    }
+    return {
+      label: `Set the ${name} of the crystal`,
+      operations: [{ type: "set-artboard", artboard: next }],
+    };
+  }
+  const ids = stillThere(document, selection);
+  if (ids.length === 0) {
+    return null;
+  }
+  const name = (
+    {
+      crystalZ: "z",
+      crystalReach: "depth",
+      crystalDensity: "density",
+      crystalLayers: "layers",
+    } as const
+  )[key as "crystalZ" | "crystalReach" | "crystalDensity" | "crystalLayers"];
+  const [least, most] =
+    name === "z"
+      ? [0, crystal.depth]
+      : name === "depth"
+        ? LOOK_RANGES.depth
+        : name === "density"
+          ? LOOK_RANGES.density
+          : LOOK_RANGES.layers;
+  if (
+    value < least ||
+    value > most ||
+    (name === "layers" && !Number.isInteger(value))
+  ) {
+    return text("refused.crystalLook", {
+      least: formatNumber(locale, String(least)),
+      most: formatNumber(locale, String(most)),
+    });
+  }
+  return {
+    label: "Change how objects lie in the crystal",
+    operations: ids.map((id) => ({
+      type: "update-object" as const,
+      id,
+      patch: {
+        crystal: {
+          ...lookOf(document.objects[id] as DrawObject),
+          [name]: value,
+        },
+      },
+    })),
   };
 }
 
@@ -2292,6 +2612,7 @@ export function inspectorHtml(
     `<form class="fields">${fields}</form>` +
     ppi +
     warning +
+    crystalHtml(inspection) +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.passes ? passStackHtml(inspection.passes, locale) : "") +
     (inspection.gradient
@@ -2302,6 +2623,29 @@ export function inspectorHtml(
       ? lengths + (inspection.price ? priceHtml(inspection.price, locale) : "")
       : "") +
     `${constraintList(inspection, text)}${hint}${parameters}`
+  );
+}
+
+/** The rows of buttons of the crystal, each of which chooses one, as the inspection lists them. */
+function crystalHtml(inspection: Inspection): string {
+  if (!inspection.crystal) {
+    return "";
+  }
+  const { title, rows } = inspection.crystal;
+  return (
+    `<div class="crystal-look" role="group" aria-label="${escapeHtml(title)}"><span class="crystal-look-title">${escapeHtml(title)}</span>` +
+    rows
+      .map(
+        (row) =>
+          `<div class="crystal-look-row">${row
+            .map(
+              (action) =>
+                `<button type="button" class="crystal-option" data-act="${escapeHtml(action.act)}" aria-pressed="${action.pressed === true}">${escapeHtml(action.label)}</button>`,
+            )
+            .join("")}</div>`,
+      )
+      .join("") +
+    "</div>"
   );
 }
 
@@ -2437,19 +2781,24 @@ export function artboardEdit(
   ) {
     return null;
   }
-  // The cup stays round which the print grows longer or shorter.
+  // The cup stays round which the print grows longer or shorter, and a crystal as deep.
   const cup =
     artboard.cup &&
     machine === artboard.machine &&
     size.width === artboard.width
       ? { cup: artboard.cup }
       : {};
+  const crystal =
+    artboard.crystal && machine === artboard.machine
+      ? { crystal: artboard.crystal }
+      : {};
   return {
     label: `Set the artboard to ${formatMm(size.width)} × ${formatMm(size.height)} mm`,
     operations: [
       {
         type: "set-artboard",
-        artboard: machine === null ? size : { ...size, machine, ...cup },
+        artboard:
+          machine === null ? size : { ...size, machine, ...cup, ...crystal },
       },
     ],
   };
@@ -2848,6 +3197,9 @@ export function fieldEdit(
   keepRatio = false,
 ): Edit | string | null {
   const text = textOf(locale);
+  if (key.startsWith("crystal")) {
+    return crystalFieldEdit(document, selection, key, typed, locale);
+  }
   // The numbers of a box, whose panels they draw again.
   if (Object.hasOwn(BOX_KEYS, key)) {
     const boxKey = BOX_KEYS[key as keyof typeof BOX_KEYS];

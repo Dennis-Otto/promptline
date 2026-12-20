@@ -34,6 +34,17 @@ export interface Machine {
    * size of an artboard says that machine.
    */
   readonly rotary?: true;
+  /**
+   * Whether it engraves inside a block of crystal, whose front face the artboard is, as
+   * crystal.ts says: the artboard then takes the size of the block, so that no size of
+   * an artboard says that machine either.
+   */
+  readonly crystal?: true;
+}
+
+/** Whether the artboard of a machine takes a size of its own, round a cup or as a crystal. */
+export function sizesItself(machine: Machine): boolean {
+  return machine.rotary === true || machine.crystal === true;
 }
 
 /** Every process that a machine of the user's own offers: all, as Promptline can't tell. */
@@ -106,6 +117,18 @@ export const MACHINES: readonly Machine[] = [
     processes: ALL_PROCESSES,
   },
   ...O1_BOARDS,
+  {
+    id: "x1-crystal",
+    name: "xTool X1 · inside crystal",
+    // xTool's rectangle of K9 of 5 × 5 × 8 cm, stood up; the artboard is its front.
+    width: 50,
+    height: 80,
+    finest: 0.07,
+    linesPerMm: 14,
+    // Points inside the glass, of pictures and of shapes alike; nothing cut.
+    processes: ["engrave-vector", "engrave-raster"],
+    crystal: true,
+  },
 ];
 
 /** The most machines of the user's own that the settings keep. */
@@ -202,7 +225,7 @@ export function machineOf(
   }
   return MACHINES.find(
     (each) =>
-      !each.rotary &&
+      !sizesItself(each) &&
       each.width === artboard.width &&
       each.height === artboard.height,
   );

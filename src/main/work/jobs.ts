@@ -38,6 +38,35 @@ import {
   toneTable,
 } from "../../shared/camera/stitch.ts";
 import type { ChatLog } from "../../shared/chat-log.ts";
+import type { Block } from "../../shared/crystal/columns.ts";
+import {
+  blockOf,
+  crystalPieces,
+  crystalSources,
+} from "../../shared/crystal/made.ts";
+import {
+  type ModelFormat,
+  readModel,
+  writeModel,
+} from "../../shared/crystal/mesh.ts";
+import {
+  bytesUrl,
+  CLOUD_URL,
+  MESH_URL,
+  model3dOf,
+  modelPicture,
+  modelSize,
+} from "../../shared/crystal/model3d.ts";
+import { crystalMesh } from "../../shared/crystal/nets.ts";
+import { type PlyFormat, plyOf } from "../../shared/crystal/ply.ts";
+import {
+  type CrystalPoints,
+  crystalPoints,
+} from "../../shared/crystal/points.ts";
+import {
+  type CrystalView,
+  crystalPicture,
+} from "../../shared/crystal/render.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
   type Finding,
@@ -54,7 +83,11 @@ import type {
   Material,
   ProcessModules,
 } from "../../shared/document/materials.ts";
-import type { Document, DrawObject } from "../../shared/document/model.ts";
+import type {
+  Document,
+  DrawObject,
+  ModelOf,
+} from "../../shared/document/model.ts";
 import {
   BOARD_GREY,
   type Box,
@@ -391,6 +424,45 @@ export const JOBS = {
   }) => drawingStairs(drawings, longest),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
+  /**
+   * The crystal of a plate, made in one go for what asks for it: its points, from the
+   * pictures that crystalSources names, each a PNG read here or pixels, and as asked
+   * pictures of it from views, as PNGs, its PLY and the points themselves, for the
+   * window's view (made.ts, render.ts, ply.ts).
+   */
+  crystal: (ask: CrystalAsk): CrystalMade => crystalJob(ask),
+  /**
+   * A model that the user brought, read: as the document keeps it, a mesh as a GLB or a
+   * cloud of points as a PLY in a data URL, with the picture of its front as a PNG and
+   * its size (mesh.ts, model3d.ts); a ModelError where it can't be read.
+   */
+  readModel: ({
+    bytes,
+    format,
+    turn,
+    longest,
+  }: {
+    bytes: Uint8Array;
+    format: ModelFormat;
+    turn?: readonly [number, number, number];
+    longest: number;
+  }): ModelMade => {
+    const mesh = readModel(bytes, format);
+    const cloud = mesh.triangles.length === 0;
+    const src = bytesUrl(
+      cloud ? CLOUD_URL : MESH_URL,
+      writeModel(mesh, cloud ? "ply" : "glb"),
+    );
+    return {
+      src,
+      ...modelMade({ src, ...(turn ? { turn } : {}) }, longest),
+      vertices: mesh.positions.length / 3,
+      triangles: mesh.triangles.length / 3,
+    };
+  },
+  /** The picture of the front of a model as a PNG, and its size as it lies (model3d.ts). */
+  modelPicture: ({ model, longest }: { model: ModelOf; longest: number }) =>
+    modelMade(model, longest),
   /** The GIF of an animation of SolidCraft's window, as gifOf: for many frames, seconds. */
   gif: ({
     frames,
@@ -597,6 +669,114 @@ export type PassSource = Pixels | { readonly png: Uint8Array };
 /** The pixels of a source, a PNG read; null where it can't be read. */
 function readSource(source: PassSource): Pixels | null {
   return "png" in source ? decodePng(source.png) : source;
+}
+
+/** What the crystal of a plate is asked for. */
+export interface CrystalAsk {
+  readonly document: Document;
+  readonly plate: number;
+  /** The pictures that crystalSources names, in its order; null for one that can't be read. */
+  readonly sources: readonly (PassSource | null)[];
+  /** Pictures of the crystal from views, each of its size in pixels. */
+  readonly views?: readonly {
+    readonly view: CrystalView;
+    readonly width: number;
+    readonly height: number;
+  }[];
+  /** Its PLY, in text or binary. */
+  readonly ply?: PlyFormat;
+  /** A closed mesh of its bodies in a format of models, and the size of its cubes in mm. */
+  readonly mesh?: ModelFormat;
+  readonly cube?: number;
+  /** Whether the points come back themselves. */
+  readonly points?: boolean;
+  /** The most points, MOST_POINTS unless given. */
+  readonly most?: number;
+}
+
+/** The crystal of a plate, as it was asked for. */
+export interface CrystalMade extends Omit<CrystalPoints, "points"> {
+  readonly block: Block;
+  /** The box of the points in the block, in mm from its left, top and front; null without any. */
+  readonly box: {
+    readonly x: readonly [number, number];
+    readonly y: readonly [number, number];
+    readonly z: readonly [number, number];
+  } | null;
+  readonly pictures: readonly Uint8Array[];
+  readonly ply?: Uint8Array;
+  /** The mesh, or null where nothing has a body. */
+  readonly mesh?: Uint8Array | null;
+  readonly points?: Float32Array;
+}
+
+/** A model read, as the document keeps it. */
+export interface ModelMade {
+  readonly src?: string;
+  readonly png: Uint8Array;
+  /** Its width, height and depth as it lies, in its own mm. */
+  readonly size: readonly [number, number, number];
+  readonly vertices?: number;
+  readonly triangles?: number;
+}
+
+/** The picture of a model's front and its size. */
+function modelMade(model: ModelOf, longest: number): ModelMade {
+  const made = model3dOf(model);
+  return {
+    png: encodePng(modelPicture(made, longest)),
+    size: modelSize(made).map((side) => Math.round(side * 1000) / 1000) as [
+      number,
+      number,
+      number,
+    ],
+  };
+}
+
+/** The crystal of a plate, made as it is asked for. */
+function crystalJob(ask: CrystalAsk): CrystalMade {
+  const urls = crystalSources(ask.document, ask.plate);
+  const read = new Map<string, Pixels | null>();
+  const pixels = (src: string) => {
+    if (!read.has(src)) {
+      const source = ask.sources[urls.indexOf(src)];
+      read.set(src, source ? readSource(source) : null);
+    }
+    return read.get(src) ?? null;
+  };
+  const block = blockOf(ask.document);
+  const pieces = crystalPieces(ask.document, ask.plate, pixels);
+  const made = crystalPoints(block, pieces, ask.most);
+  const { points, ...counts } = made;
+  const low = [Infinity, Infinity, Infinity];
+  const high = [-Infinity, -Infinity, -Infinity];
+  for (let at = 0; at < made.count * 3; at += 1) {
+    const value = points[at] as number;
+    low[at % 3] = Math.min(low[at % 3] as number, value);
+    high[at % 3] = Math.max(high[at % 3] as number, value);
+  }
+  const span = (axis: number): readonly [number, number] => [
+    Math.round((low[axis] as number) * 100) / 100,
+    Math.round((high[axis] as number) * 100) / 100,
+  ];
+  return {
+    ...counts,
+    block,
+    box: made.count > 0 ? { x: span(0), y: span(1), z: span(2) } : null,
+    pictures: (ask.views ?? []).map(({ view, width, height }) =>
+      encodePng(crystalPicture(block, points, made.count, view, width, height)),
+    ),
+    ...(ask.ply ? { ply: plyOf(points, made.count, block, ask.ply) } : {}),
+    ...(ask.mesh
+      ? {
+          mesh: (() => {
+            const mesh = crystalMesh(block, pieces, ask.cube);
+            return mesh ? writeModel(mesh, ask.mesh as ModelFormat) : null;
+          })(),
+        }
+      : {}),
+    ...(ask.points ? { points: points.slice(0, made.count * 3) } : {}),
+  };
 }
 
 /** A source read and made at most `side` pixels on its longer side; null where unread. */
