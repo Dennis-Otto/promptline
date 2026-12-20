@@ -93,6 +93,11 @@ export class PictureCache {
     this.#drawing += 1;
   }
 
+  /** Whether a picture's data is known not to decode. */
+  failed(src: string): boolean {
+    return this.#kept.get(src) === null;
+  }
+
   /** Whether a picture is kept at a level, or didn't decode, without showing it. */
   has(src: string, level: number): boolean {
     const levels = this.#kept.get(src);
