@@ -486,6 +486,7 @@ import {
   liftedRegion,
   objectsWithin,
   picturesRegion,
+  redrawnObjects,
   redrawRegion,
 } from "./canvas/redraw.ts";
 import {
@@ -2552,6 +2553,8 @@ function draw(shown: Document, frame: Frame = "whole") {
           canvas.width,
           canvas.height,
           pictureFailed,
+          before.drawn,
+          materialView ? lookOf(documentMaterial(shown)) : null,
         ));
   const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
@@ -2634,19 +2637,19 @@ function draw(shown: Document, frame: Frame = "whole") {
         kit.ClipOp.Intersect,
         false,
       );
-    drawOf(shown, {
-      redraw: objectsWithin(
-        shown,
-        region,
-        view,
-        measuredBox,
-        LINE_PIXELS * ratio,
-      ),
-    });
+    const parts = redrawnObjects(
+      shown,
+      region,
+      view,
+      measuredBox,
+      LINE_PIXELS * ratio,
+      () => shownOnly(shown, view as View) !== null,
+    );
+    const redrawn = drawOf(shown, { redraw: parts.redraw });
     surface.getCanvas().restore();
-    // It draws and counts each object as the drawing before did.
-    drawn = before.drawn;
-    scenes.redrew(surface, shows);
+    // It counts each object as the drawing before did, but those it counts anew.
+    drawn = parts.counted(before.drawn, redrawn);
+    scenes.redrew(surface, shows, drawn);
   } else {
     const started = performance.now();
     drawn = drawOf(shown);

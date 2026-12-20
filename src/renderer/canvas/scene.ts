@@ -179,14 +179,23 @@ export class Scenes {
   /**
    * After a part of the drawing was drawn anew over the picture before it: keeps the
    * picture of the surface as it is now in its place, as slow as the drawing of the
-   * whole that it stands for.
+   * whole that it stands for, with what it counts now, by default as before.
    */
-  redrew(surface: Surface, shows: readonly unknown[]): void {
+  redrew(
+    surface: Surface,
+    shows: readonly unknown[],
+    drawn: Drawn = (this.#scene as Scene).drawn,
+  ): void {
     const scene = this.#scene as Scene;
     this.#under?.image.delete();
     this.#under = null;
     scene.image.delete();
-    this.#scene = { ...scene, image: surface.makeImageSnapshot(), shows };
+    this.#scene = {
+      ...scene,
+      image: surface.makeImageSnapshot(),
+      shows,
+      drawn,
+    };
   }
 
   /** Whether the last drawing of the whole canvas was slow, so that a drag keeps a picture. */

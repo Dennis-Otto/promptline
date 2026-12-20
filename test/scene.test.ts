@@ -179,8 +179,11 @@ describe("the picture of a slow drawing", () => {
     assert.deepEqual(scenes.usable(surface, stepped)?.drawn, DRAWN);
     assert.equal(scenes.under(surface, ["document", "p1"]), null);
     assert.equal(scenes.slow(), true);
-    scenes.redrew(surface, ["again", "colours"]);
+    // A step that adds an object counts it.
+    const more = { objects: DRAWN.objects + 1, skipped: DRAWN.skipped };
+    scenes.redrew(surface, ["again", "colours"], more);
     assert.equal(pictures[2]?.deleted, true);
+    assert.deepEqual(scenes.usable(surface, ["again", "colours"])?.drawn, more);
   });
 
   it("gives the picture of the drawing as a drag begins, where it shows the same", () => {
