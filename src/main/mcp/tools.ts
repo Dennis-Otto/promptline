@@ -57,6 +57,7 @@ import {
 } from "../../shared/document/along.ts";
 import {
   BACKGROUND_LIMITS,
+  BACKGROUND_METHODS,
   BACKGROUND_TOLERANCE,
 } from "../../shared/document/background.ts";
 import {
@@ -714,6 +715,7 @@ import {
   type ReadGuide,
 } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
+import { ISNET_MEGABYTES } from "../image3d-model.ts";
 import { inlayShown } from "../inlay.ts";
 import {
   fillShown,
@@ -7021,7 +7023,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "make_sticker",
     title: "Make stickers",
-    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
+    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background (remove_background frees a photo here on the computer): they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
@@ -14042,8 +14044,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "remove_background",
     title: "Remove a background",
-    description:
-      "Makes the plain background of a picture, named by its id or name, clear, here on the computer and at once, without the picture model: the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. A picture whose edge shows no one colour, such as a photo, has no plain background: generate_pictures removes it with the picture model. Returns the id.",
+    description: `Makes the background of a picture, named by its id or name, clear, here on the computer, without the picture model, its quota or an upload. method auto, the default, clears a plain background at once and has ISNet cut the subject of any other out, as of a photo; plain clears only the colour of its edge; subject has ISNet cut the subject out whatever the background, such as a product on a white table with its shadow, or a person before a wall. A plain background is the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. ISNet downloads once (${ISNET_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a second on the graphics card or some on the processor, and keeps the edge of the subject soft. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. Only where ISNet can't come, or the user asks for it, generate_pictures frees the subject with the picture model. Returns the id.`,
     input: {
       id: z.string(),
       tolerance: z
@@ -14063,9 +14064,15 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "How many times larger the picture is made first; 1 unless given",
         ),
+      method: z
+        .enum(BACKGROUND_METHODS)
+        .optional()
+        .describe(
+          "auto (the default): a plain background cleared, the subject of any other cut out by ISNet; plain: only the colour of the edge; subject: ISNet cuts the subject out",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { id, tolerance, upscale }) => {
+    run: async (workspace, { id, tolerance, upscale, method }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -14080,8 +14087,11 @@ export const TOOLS: readonly Tool[] = [
           ids: [picture.id],
           tolerance: tolerance ?? BACKGROUND_TOLERANCE,
           upscale: upscale ?? 1,
+          method: method ?? "auto",
         },
-        `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already.`,
+        method === "plain"
+          ? `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already; method subject has ISNet cut its subject out.`
+          : `${picture.name} couldn't be read, so nothing of it was cut out.`,
       );
       return { id: picture.id };
     },
@@ -14723,7 +14733,7 @@ export const TOOLS: readonly Tool[] = [
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
     description:
-      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.",
+      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture is first made clean black on white, in place of the picture, which suits photos: silhouette, one solid black silhouette of its subject, by ISNet here on the computer in seconds (by the picture model only where ISNet can't come); line-art, a clean black line drawing, by the picture model. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.",
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
@@ -14734,7 +14744,7 @@ export const TOOLS: readonly Tool[] = [
         .enum(["none", "line-art", "silhouette"])
         .optional()
         .describe(
-          "How the picture model prepares the picture first, none unless given",
+          "How the picture is prepared first, none unless given: silhouette here on the computer, line-art by the picture model",
         ),
       threshold: z
         .number()
@@ -14794,8 +14804,17 @@ export const TOOLS: readonly Tool[] = [
           "Give a width or a height (or both), or a diameter.",
         );
       }
-      if (prepare && prepare !== "none") {
+      // A silhouette here on the computer, by ISNet; by the picture model where it
+      // can't come, as a line drawing always.
+      const local =
+        prepare === "silhouette"
+          ? await cutHere(workspace, picture, true)
+          : null;
+      if (local !== true && prepare && prepare !== "none") {
         if (!workspace.generate) {
+          if (typeof local === "string") {
+            throw new DocumentError(local);
+          }
           throw new DocumentError(
             "This client prepares no pictures: only the chat of Promptline does, through Codex.",
           );
@@ -14849,7 +14868,12 @@ export const TOOLS: readonly Tool[] = [
       return {
         id: drawing,
         ...(warning ? { warning } : {}),
-        ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
+        ...(prepare && prepare !== "none"
+          ? {
+              prepared: prepare,
+              preparedBy: local === true ? "ISNet" : "picture model",
+            }
+          : {}),
         ...(box ? { box: boxReport(box) } : {}),
         ...(saved === undefined ? {} : { svgSaved: saved }),
       };
@@ -14878,7 +14902,7 @@ export const TOOLS: readonly Tool[] = [
     name: "sticker_from_picture",
     title: "Make a sticker of a picture",
     description:
-      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": with style photo, the default, ISNet cuts its subject out here on the computer, in seconds, without the picture model (which frees it onto white only where ISNet can\'t come); with style cartoon, ChatGPT redraws its subject as a cartoon on white, which takes a minute or two, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Where neither can, the picture stays as it is and gets its contour. Returns whether the background went and by what (ISNet or the picture model), the contours and the marks.',
     input: {
       id: z.string().describe("The id or the name of the picture"),
       style: z
@@ -14906,9 +14930,12 @@ export const TOOLS: readonly Tool[] = [
       }
       const toolOf = (name: string) =>
         TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number];
-      // The subject on plain white, which the contour then follows.
-      let freed: boolean | string = false;
-      if (workspace.generate) {
+      // The subject alone, which the contour then follows: cut out here by ISNet, or
+      // on plain white by the picture model, as a cartoon always.
+      let freed: boolean | string =
+        style === "cartoon" ? false : await cutHere(workspace, picture, false);
+      const by = freed === true ? "ISNet" : "picture model";
+      if (freed !== true && workspace.generate) {
         const made = await workspace.generate(
           style === "cartoon"
             ? "Turn the main subject of this picture into a clean cartoon with clear dark outlines and flat colours, on a plain pure white background, nothing else around it, no shadow."
@@ -14939,6 +14966,7 @@ export const TOOLS: readonly Tool[] = [
       }
       return {
         background: freed === true ? "removed" : "kept",
+        ...(freed === true ? { by } : {}),
         ...(typeof freed === "string" ? { why: freed } : {}),
         contours: cut.contours,
         marks: marks !== false,
@@ -17472,6 +17500,37 @@ async function bleedOf(
     document,
   );
   return answer && !("unavailable" in answer) ? [...answer.operations] : [];
+}
+
+/**
+ * The subject of a picture cut out here on the computer by ISNet, as one black
+ * silhouette on white where asked, as one step: true, or why not, as words for the agent.
+ */
+async function cutHere(
+  workspace: Workspace,
+  picture: Picture,
+  silhouette: boolean,
+): Promise<true | string> {
+  try {
+    await geometryStep(
+      workspace,
+      {
+        kind: "background",
+        ids: [picture.id],
+        tolerance: BACKGROUND_TOLERANCE,
+        upscale: 1,
+        method: "subject",
+        ...(silhouette ? { silhouette } : {}),
+      },
+      `${picture.name} couldn't be read, so nothing of it was cut out.`,
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof DocumentError) {
+      return error.message;
+    }
+    throw error;
+  }
 }
 
 async function geometryStep(

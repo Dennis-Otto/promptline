@@ -188,6 +188,28 @@ describe("the bar of a 3D model of a picture", () => {
     );
   });
 
+  it("shows ISNet cutting a subject out, where it runs, and how it ended", () => {
+    assert.deepEqual(depthLookText({ kind: "cutout", gpu: true }, "en", 0), {
+      title: "ISNet cuts the subject out…",
+      detail: "on the graphics card",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "cutout", gpu: false }, "de", 0), {
+      title: "ISNet stellt das Motiv frei …",
+      detail: "auf dem Prozessor",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "cutout-done" }, "de", 0), {
+      title: "Motiv von ISNet freigestellt",
+      detail: "",
+      busy: false,
+    });
+    assert.deepEqual(
+      depthLookText({ kind: "cutout-failed", why: "offline" }, "en", 0),
+      { title: "No subject cut out", detail: "offline", busy: false },
+    );
+  });
+
   it("shows TripoSR's stages, and where it runs", () => {
     assert.deepEqual(
       depthLookText(

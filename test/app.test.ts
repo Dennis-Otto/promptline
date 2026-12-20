@@ -1789,8 +1789,13 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   return { ask, extras, quit };
 }
 
+/**
+ * Waits until `holds` holds, up to ten seconds by the clock: the main process answers
+ * in milliseconds, but slower while the other test files run at the same time.
+ */
 async function until(holds: () => boolean) {
-  for (let at = 0; at < 200 && !holds(); at += 1) {
+  const deadline = Date.now() + 10_000;
+  while (!holds() && Date.now() < deadline) {
     await new Promise((done) => setTimeout(done, 10));
   }
   assert.ok(holds());
