@@ -20,11 +20,39 @@ import type { Edit } from "./shapes.ts";
 
 export { freeName, nameTaken };
 
+/**
+ * The members of every group of a document, each from the bottom up, found in one pass
+ * over its objects and kept by the document, which never changes: the tree of the
+ * layers and the inspector ask for the members of each group in turn, which took a pass
+ * over all objects per group.
+ */
+const groupMembers = new WeakMap<Document, ReadonlyMap<Id, readonly Id[]>>();
+function membersByGroup(document: Document): ReadonlyMap<Id, readonly Id[]> {
+  let members = groupMembers.get(document);
+  if (!members) {
+    const found = new Map<Id, Id[]>();
+    for (const layer of document.layers) {
+      for (const id of layer.objects) {
+        const group = document.objects[id]?.group;
+        if (group) {
+          const list = found.get(group);
+          if (list) {
+            list.push(id);
+          } else {
+            found.set(group, [id]);
+          }
+        }
+      }
+    }
+    members = found;
+    groupMembers.set(document, members);
+  }
+  return members;
+}
+
 /** The objects of a group, from the bottom up. */
 export function membersOf(document: Document, group: Id): Id[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => document.objects[id]?.group === group),
-  );
+  return [...(membersByGroup(document).get(group) ?? [])];
 }
 
 /** The selection with every group whole whose member it has. */

@@ -106,6 +106,7 @@ import {
 import {
   boxOf,
   checkReport,
+  checkThickness,
   FINDINGS,
   leanDocument,
 } from "../../shared/document/check.ts";
@@ -467,6 +468,7 @@ import {
   namePlateEdit,
   nestParts,
   type PlateSummary,
+  plateDocument,
   plateMachineEdit,
   plateMiddle,
   plateObjects,
@@ -786,13 +788,17 @@ import {
   groupThickness,
   withAssembled,
 } from "../../shared/solid/assemble.ts";
-import { buildParts } from "../../shared/solid/build.ts";
+import { buildParts, type ChosenPart } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
   hiddenByAgent,
   problemText,
   unplacedParts,
 } from "../../shared/solid/check.ts";
+import {
+  markProblems,
+  markProblemText,
+} from "../../shared/solid/mark-check.ts";
 import {
   modelReport,
   SHOWN_THICKNESS,
@@ -3722,6 +3728,35 @@ const holesInput = z
     "Whether the contour goes around the holes too, such as the inside of an \"a\", of pictures and shapes alike; false for the outer outline alone. Unless given, a picture's contour goes around it alone and a shape's keeps its holes",
   );
 
+/**
+ * What the assembled piece covers or shows the wrong way of the marks of a design, in
+ * words, as check_document finds it: on the parts where place_parts placed them, or
+ * those given, as thick as the check takes the material; none while no part is placed.
+ */
+function assembledMarks(
+  document: Document,
+  chosen?: readonly ChosenPart[],
+): string[] {
+  const thickness = checkThickness(document);
+  // The marks and the parts are objects of the document, by their ids.
+  const named = (id: string) =>
+    `${(document.objects[id] as DrawObject).name} (${id})`;
+  return markProblems(
+    document,
+    chosen ?? buildParts(solidParts(document), document.assembly, thickness),
+    thickness,
+  ).map((problem) => markProblemText(problem, named));
+}
+
+/** The marks of the assembled piece for the answer of a tool: none where all show. */
+function markAnswer(
+  document: Document,
+  chosen?: readonly ChosenPart[],
+): { marks?: string[] } {
+  const marks = assembledMarks(document, chosen);
+  return marks.length > 0 ? { marks } : {};
+}
+
 /** Whether a key names a kind of finding and objects or groups of the document. */
 function knownKey(document: Document, key: string): boolean {
   const colon = key.indexOf(":");
@@ -4634,7 +4669,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -5012,7 +5047,7 @@ export const TOOLS: readonly Tool[] = [
     name: "export_file",
     title: "Export a file for the user",
     description:
-      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
+      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard, and of a drawing of several plates the plate that the window shows (show_plate), alone on the artboard, as each plate is a job of its own. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
     input: {
       format: z
         .enum(["svg", "dxf", "png"])
@@ -5048,7 +5083,15 @@ export const TOOLS: readonly Tool[] = [
           `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
         );
       }
-      const chosen = withoutHelpers(ids ? withOnly(document, ids) : document);
+      // Of several plates the one that the window shows, alone, as open_in_xtool takes
+      // it: the artboard is the first plate's, and would give that one whichever shows.
+      const chosen = withoutHelpers(
+        ids
+          ? withOnly(document, ids)
+          : platesOf(document) > 1
+            ? plateDocument(document, shownPlate(workspace))
+            : document,
+      );
       let bytes: Uint8Array;
       let skipped: readonly string[] = [];
       if (format === "png") {
@@ -9246,7 +9289,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, and the parts left out with why.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, the parts left out with why, and marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.`,
     input: {
       parts: z
         .array(
@@ -9467,6 +9510,7 @@ export const TOOLS: readonly Tool[] = [
         [{ type: "set-assembly", assembly }],
       );
       const built = buildThickness(after, libraryOf(workspace)) ?? 0;
+      const marked = markAnswer(after);
       return {
         thickness: buildThickness(after, libraryOf(workspace)),
         placed: Object.entries(after.assembly?.parts ?? {}).map(
@@ -9481,6 +9525,7 @@ export const TOOLS: readonly Tool[] = [
           name: (known.get(id) as SolidPart).name,
           why,
         })),
+        ...marked,
       };
     },
   }),
@@ -9612,7 +9657,7 @@ export const TOOLS: readonly Tool[] = [
     name: "assemble_parts",
     title: "Assemble the parts in 3D",
     description:
-      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, and the model as offer_3d_view returns it.",
+      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, the model as offer_3d_view returns it, and marks: what the assembled piece covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.",
     input: {
       on: z
         .array(
@@ -9709,6 +9754,7 @@ export const TOOLS: readonly Tool[] = [
         joints: Object.keys(after.assembly?.joints ?? {}),
         moves: englishProblems(moves),
         model: modelReport(model),
+        ...markAnswer(after, chosen),
       };
       if (!solidcraft) {
         return answer;
@@ -10084,7 +10130,7 @@ export const TOOLS: readonly Tool[] = [
     name: "offer_3d_view",
     title: "Offer the 3D model to turn",
     description:
-      "Puts the design as a 3D model in the chat for the user to turn themselves, in the window and on the phone: an entry with a button that opens Promptline's own 3D view, which needs no SolidCraft. The model is the parts of list_parts where place_parts placed them, or all of them flat as on their plates while none is placed, each as thick as the material, its holes through it, with what is engraved, scored or printed on its faces as the plates show it, on its laser side and on its back where place_parts gave one. The user turns it with a drag or one finger, zooms with the wheel or two fingers, moves it with a right drag or two fingers, pulls the parts apart with a slider, moves each joint of set_joints with a slider of its own, and Reset View brings the view back; while it stays open, it follows the design as it changes. Offer it once the parts are placed or built, after you changed how they go together, and whenever the user asks to look at the model themselves, to turn it or to take it apart; show_3d makes pictures and animations of SolidCraft instead. The title says what it shows, in the user's language. Returns what the user sees: how many parts, whether they are assembled or lie flat, the size of the model in mm along x, y and z, the thickness and whether the material says it, each face with marks and which way it faces, and the joints with how far each moves and the parts that it moves.",
+      "Puts the design as a 3D model in the chat for the user to turn themselves, in the window and on the phone: an entry with a button that opens Promptline's own 3D view, which needs no SolidCraft. The model is the parts of list_parts where place_parts placed them, or all of them flat as on their plates while none is placed, each as thick as the material, its holes through it, with what is engraved, scored or printed on its faces as the plates show it, on its laser side and on its back where place_parts gave one. The user turns it with a drag or one finger, zooms with the wheel or two fingers, moves it with a right drag or two fingers, pulls the parts apart with a slider, moves each joint of set_joints with a slider of its own, and Reset View brings the view back; while it stays open, it follows the design as it changes. Offer it once the parts are placed or built, after you changed how they go together, and whenever the user asks to look at the model themselves, to turn it or to take it apart; show_3d makes pictures and animations of SolidCraft instead. The title says what it shows, in the user's language. Returns what the user sees: how many parts, whether they are assembled or lie flat, the size of the model in mm along x, y and z, the thickness and whether the material says it, each face with marks and which way it faces, the joints with how far each moves and the parts that it moves, and marks: what the assembled piece covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show or the parts lie flat.",
     input: {
       title: z
         .string()
@@ -10109,7 +10155,11 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       workspace.offerModel(title);
-      return { offered: title, ...modelReport(model) };
+      return {
+        offered: title,
+        ...modelReport(model),
+        ...markAnswer(workspace.history.document),
+      };
     },
   }),
   tool({
