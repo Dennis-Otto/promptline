@@ -713,6 +713,7 @@ import {
   type KeptGuide,
   type ReadGuide,
 } from "../guide-pdf.ts";
+import type { Image3dMethod } from "../image3d.ts";
 import { inlayShown } from "../inlay.ts";
 import {
   fillShown,
@@ -1288,6 +1289,14 @@ export interface Workspace {
    * it, the client makes depth maps with the picture model alone.
    */
   readonly depthModel?: DepthHost["depthModel"];
+  /**
+   * Models of 3D of pictures, which add_3d_model makes: here on the computer by the
+   * window, or online by fal.ai with the user's own key; a GLB, or a DocumentError
+   * that says why not. Without it, the client makes none.
+   */
+  readonly image3d?:
+    | ((src: string, method: Image3dMethod) => Promise<Uint8Array>)
+    | undefined;
   /** The picture model that the user chose, off where none; without it, any. */
   readonly pictureModel?: DepthHost["pictureModel"];
   /** Shows the window how a depth map comes along; without it, nothing shows. */

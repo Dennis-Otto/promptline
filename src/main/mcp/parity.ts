@@ -666,6 +666,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["show_crystal", "render_crystal"],
   ),
   "click:data-crystal-export": ["export_crystal"],
+  // A picture's subject made a model of 3D, as add_3d_model does with picture.
+  "act:crystal-model3d": ["add_3d_model"],
   ...same(
     ["field:machineName", "field:machineFinest", "field:machineLines"],
     ["save_machine"],

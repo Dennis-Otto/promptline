@@ -63,11 +63,19 @@ describe("the keys of other providers of pictures", () => {
   it("go into the keychain, and the file keeps only what it sealed", () => {
     const file = path.join(folder(), "provider-keys.json");
     const keys = new ProviderKeys(file, keychain());
-    assert.deepEqual(keys.listed(), { available: true, openai: false });
+    assert.deepEqual(keys.listed(), {
+      available: true,
+      openai: false,
+      fal: false,
+    });
     assert.equal(keys.get("openai"), null);
     assert.equal(keys.set("openai", "  sk-test-123 "), "saved");
     assert.equal(readFileSync(file, "utf8").includes("sk-test-123"), false);
-    assert.deepEqual(keys.listed(), { available: true, openai: true });
+    assert.deepEqual(keys.listed(), {
+      available: true,
+      openai: true,
+      fal: false,
+    });
     assert.equal(keys.get("openai"), "sk-test-123");
     // The next start reads it again.
     assert.equal(
@@ -84,7 +92,11 @@ describe("the keys of other providers of pictures", () => {
     const file = path.join(folder(), "provider-keys.json");
     const keys = new ProviderKeys(file, keychain());
     assert.equal(keys.set("homeassistant", "ha-token"), "saved");
-    assert.deepEqual(keys.listed(), { available: true, openai: false });
+    assert.deepEqual(keys.listed(), {
+      available: true,
+      openai: false,
+      fal: false,
+    });
     assert.equal(
       new ProviderKeys(file, keychain()).get("homeassistant"),
       "ha-token",
@@ -95,7 +107,11 @@ describe("the keys of other providers of pictures", () => {
 
   it("aren't kept without a keychain, nor where Linux would only write them down", () => {
     const none = new ProviderKeys(null, keychain(false));
-    assert.deepEqual(none.listed(), { available: false, openai: false });
+    assert.deepEqual(none.listed(), {
+      available: false,
+      openai: false,
+      fal: false,
+    });
     assert.equal(none.set("openai", "sk-1"), "no-keychain");
     const plain = new ProviderKeys(null, keychain(true, "basic_text"));
     assert.equal(plain.available(), false);
@@ -128,29 +144,56 @@ describe("the keys of other providers of pictures", () => {
   });
 
   it("show in the settings as saved, or as a field, and say why one wasn't saved", () => {
-    const saved = providerKeysHtml({ available: true, openai: true }, "de");
+    const saved = providerKeysHtml(
+      { available: true, openai: true, fal: true },
+      "de",
+    );
     assert.match(saved, /<h3>Bilder<\/h3>/);
     assert.match(saved, /Im Schlüsselbund gespeichert/);
     assert.match(
       saved,
       /data-remove-key="openai" title="Den Schlüssel von OpenAI-API-Schlüssel entfernen">/,
     );
+    assert.match(
+      saved,
+      /data-remove-key="fal" title="Den Schlüssel von fal\.ai-API-Schlüssel, für 3D-Modelle online entfernen">/,
+    );
     assert.equal(saved.includes('type="password"'), false);
-    const field = providerKeysHtml({ available: true, openai: false });
+    const field = providerKeysHtml({
+      available: true,
+      openai: false,
+      fal: false,
+    });
     assert.match(
       field,
       /<input type="password" id="key-openai" name="key" autocomplete="off" spellcheck="false"><button type="submit">Save<\/button>/,
     );
     assert.match(field, /<p class="refusal" hidden><\/p><\/form>$/);
     assert.match(
-      providerKeysHtml({ available: true, openai: false }, "en", "empty"),
+      field,
+      /<label for="key-fal">fal\.ai API key, for 3D models online<\/label><span class="key-field"><input type="password" id="key-fal"/,
+    );
+    assert.match(
+      providerKeysHtml(
+        { available: true, openai: false, fal: false },
+        "en",
+        "empty",
+      ),
       /aria-invalid="true"[\s\S]*Takes a key of 1 to 400 characters\./,
     );
     assert.match(
-      providerKeysHtml({ available: true, openai: false }, "en", "no-keychain"),
+      providerKeysHtml(
+        { available: true, openai: false, fal: false },
+        "en",
+        "no-keychain",
+      ),
       /This system has no keychain/,
     );
-    const off = providerKeysHtml({ available: false, openai: false });
+    const off = providerKeysHtml({
+      available: false,
+      openai: false,
+      fal: false,
+    });
     assert.match(off, / disabled><button type="submit" disabled>/);
     assert.match(off, /This system has no keychain/);
   });

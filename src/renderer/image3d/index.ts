@@ -1,0 +1,166 @@
+/**
+ * The worker that makes a closed model of 3D of a picture with TripoSR, off the page,
+ * as image3d.ts asks it to: ONNX Runtime Web on the GPU through WebGPU where the
+ * computer has one, else in WebAssembly on one thread, as a page without cross-origin
+ * isolation can, which takes minutes. Its build with JSPI runs both, so that its
+ * WebAssembly comes once. esbuild bundles it apart from the page, as
+ * dist/renderer/image3d-worker.js, with that WebAssembly and its glue beside it.
+ */
+import * as ort from "onnxruntime-web/jspi";
+import {
+  FEATURES,
+  PLANES,
+  TRIPOSR_SIZE,
+} from "../../shared/crystal/image3d.ts";
+import type { Pixels } from "../../shared/png.ts";
+import {
+  answerImage3d,
+  type Image3dFiles,
+  type Image3dMessage,
+  type RunningTriposr,
+} from "../image3d.ts";
+
+const scope = globalThis as unknown as {
+  readonly origin: string;
+  readonly location: { readonly href: string };
+  readonly navigator: {
+    readonly gpu?: { requestAdapter(): Promise<unknown> };
+  };
+  onmessage:
+    | ((event: {
+        readonly data: Image3dMessage;
+        readonly origin: string;
+      }) => void)
+    | null;
+  postMessage(message: unknown, transfer: Transferable[]): void;
+};
+
+// The WebAssembly and its glue come from beside this script, which app://bundle/
+// serves from the archive of the app as well.
+ort.env.wasm.numThreads = 1;
+// Only its errors reach the console, not its notes on where each node runs.
+ort.env.logLevel = "error";
+const QUIET = 3;
+ort.env.wasm.wasmPaths = {
+  wasm: new URL("ort-wasm-simd-threaded.jspi.wasm", scope.location.href).href,
+  mjs: new URL("ort-wasm-simd-threaded.jspi.mjs", scope.location.href).href,
+};
+
+/** The longest side of a picture that the worker reads; TripoSR sees it at 512 pixels. */
+const LONGEST = 1536;
+
+/** The pixels of a picture, as a data URL of base64, no larger than LONGEST on its longer side. */
+async function pixelsOf(src: string): Promise<Pixels> {
+  // Read here, not fetched, as the page's policy lets a worker fetch only from the app.
+  const comma = src.indexOf(",");
+  const binary = atob(src.slice(comma + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const type = src.slice(5, src.indexOf(";"));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type }));
+  const scale = Math.min(1, LONGEST / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const { data } = context.getImageData(0, 0, width, height);
+  return { width, height, rgba: new Uint8Array(data.buffer) };
+}
+
+/** The bytes of a file that the app serves. */
+async function bytesOf(url: string): Promise<Uint8Array> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(
+      `the worker couldn't read ${url} (HTTP ${response.status})`,
+    );
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+/** TripoSR's two sessions, on the GPU where it runs them, else in WebAssembly. */
+async function triposrOf(files: Image3dFiles): Promise<RunningTriposr> {
+  const [graph, data, decoder] = await Promise.all([
+    bytesOf(files.graph),
+    bytesOf(files.data),
+    bytesOf(files.decoder),
+  ]);
+  const name = files.data.split("/").pop() as string;
+  // One after the other: the WebAssembly of ONNX Runtime with JSPI takes one call at a
+  // time, and two sessions made at once wait for each other for ever.
+  const open = async (
+    providers: string[],
+  ): Promise<[ort.InferenceSession, ort.InferenceSession]> => {
+    const seeing = await ort.InferenceSession.create(graph, {
+      executionProviders: providers,
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+      externalData: [{ path: name, data }],
+    });
+    const decoding = await ort.InferenceSession.create(decoder, {
+      executionProviders: providers,
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+    });
+    return [seeing, decoding];
+  };
+  let gpu = (await scope.navigator.gpu?.requestAdapter()) != null;
+  let sessions: [ort.InferenceSession, ort.InferenceSession];
+  try {
+    sessions = await open(gpu ? ["webgpu"] : ["wasm"]);
+  } catch (error) {
+    if (!gpu) {
+      throw error;
+    }
+    // A GPU that can't run the model leaves the processor to.
+    gpu = false;
+    sessions = await open(["wasm"]);
+  }
+  const [seeing, decoding] = sessions;
+  return {
+    gpu,
+    see: async (input) => {
+      const ran = await seeing.run({
+        image: new ort.Tensor("float32", input, [
+          1,
+          3,
+          TRIPOSR_SIZE,
+          TRIPOSR_SIZE,
+        ]),
+      });
+      const planes = ran.triplane as ort.Tensor;
+      const expected =
+        PLANES.count * PLANES.channels * PLANES.size * PLANES.size;
+      if (planes.size !== expected) {
+        throw new Error("TripoSR gave planes of another size than it should");
+      }
+      return (await planes.getData()) as Float32Array;
+    },
+    decode: async (features) => {
+      const ran = await decoding.run({
+        features: new ort.Tensor("float32", features, [
+          features.length / FEATURES,
+          FEATURES,
+        ]),
+      });
+      return (await (ran.density as ort.Tensor).getData()) as Float32Array;
+    },
+    release: async () => {
+      await Promise.all([seeing.release(), decoding.release()]);
+    },
+  };
+}
+
+scope.onmessage = (event) => {
+  // Only the page that started the worker reaches it: through the worker's own port,
+  // without an origin, or from the page's origin, which is the worker's too.
+  if (event.origin !== "" && event.origin !== scope.origin) {
+    return;
+  }
+  void answerImage3d(
+    event.data,
+    { pixels: pixelsOf, triposr: triposrOf },
+    (reply, transfer = []) => scope.postMessage(reply, transfer),
+  );
+};

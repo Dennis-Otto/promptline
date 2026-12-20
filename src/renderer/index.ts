@@ -627,6 +627,7 @@ import {
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
+import { image3dFilesOf, makeImage3d, type WorkerLike } from "./image3d.ts";
 import {
   actionEdit,
   boxActionEdit,
@@ -1365,6 +1366,25 @@ const estimateDepth = depthEstimator(
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
 );
+// Models of 3D of pictures for the main process, each by a worker of its own, which
+// TripoSR's files reach from the main process; the page says every few seconds that it
+// is at work, as the worker may run TripoSR for minutes on the processor.
+window.app.onImage3d(({ id, src }) => {
+  const alive = window.setInterval(
+    () => window.app.image3dProgress(id, null),
+    5000,
+  );
+  void makeImage3d(src, {
+    worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+    files: async () => image3dFilesOf(await window.app.image3dModel()),
+    progress: (stage) => window.app.image3dProgress(id, stage),
+  })
+    .catch((error: Error) => error.message)
+    .then((answer) => {
+      clearInterval(alive);
+      window.app.answerImage3d(id, answer);
+    });
+});
 // Pictures made another size and encoded off the page, by a worker of its own, where
 // the page does the work on a picture itself.
 const resizer = resizeRunner(
@@ -3772,8 +3792,8 @@ function showDepthLook(look: DepthLook | null) {
   remake.textContent = words?.remake ?? "";
   (bar.querySelector(".depth-close") as HTMLElement).hidden =
     !words || words.busy;
-  if (look?.kind === "drawing") {
-    // The time that the picture model takes, counted on.
+  if (look?.kind === "drawing" || look?.kind === "model3d-online") {
+    // The time that the picture model or fal.ai takes, counted on.
     depthTick = window.setInterval(() => {
       (bar.querySelector(".depth-detail") as HTMLElement).textContent =
         depthLookText(look, locale, Date.now(), text).detail;
@@ -11115,6 +11135,15 @@ inspector.addEventListener("click", (event) => {
       });
     } else if (what === "crystal-show") {
       void openCrystalSheet();
+    } else if (what === "crystal-model3d") {
+      // The picture's subject made a model of 3D here on the computer, as the bar shows.
+      const id = stillThere(current, selection)[0] as string;
+      void window.app.pictureModel3d(id, "local").then((made) => {
+        if (made && current?.objects[made]) {
+          selection = [made];
+          repaint();
+        }
+      });
     } else if (what.startsWith("crystal-")) {
       // The block of the crystal, or how the selection lies inside it.
       void commit(crystalActEdit(current, selection, what));
@@ -11610,11 +11639,11 @@ const settingsForm = document.querySelector(
 // The MCP clients below the settings, and the token of the one just allowed.
 const mcpClientsSection = document.querySelector("#mcp-clients") as HTMLElement;
 let mcpView: McpClientsView = { clients: [], url: null };
-// The keys of other providers of pictures, above the clients.
+// The keys of other providers of pictures and of models of 3D, above the clients.
 const providerKeysSection = document.querySelector(
   "#provider-keys",
 ) as HTMLElement;
-let keysListed: KeysListed = { available: false, openai: false };
+let keysListed: KeysListed = { available: false, openai: false, fal: false };
 // The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
 // too, a double click brings back its width at first; the settings keep the width.
 const grip = document.querySelector("#sidebar-grip") as HTMLElement;

@@ -99,6 +99,7 @@ import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { CrystalScene } from "./crystal3d/index.ts";
 import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
+import type { Image3dProgress } from "./image3d.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
 import type { PaperMadeShown } from "./papercraft-sheet.ts";
@@ -168,6 +169,21 @@ export interface AppApi {
   >;
   /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
   depthModel(): Promise<Uint8Array | null>;
+  /** The main process asks for a model of 3D of a picture, a data URL, by its number. */
+  onImage3d(
+    listener: (asked: { readonly id: number; readonly src: string }) => void,
+  ): void;
+  /** The model as a GLB, or why there is none, for the ask of that number. */
+  answerImage3d(id: number, answer: Uint8Array | string): void;
+  /** The page is at work on the ask of that number, at a stage where it says. */
+  image3dProgress(id: number, stage: Image3dProgress | null): void;
+  /** TripoSR's files, downloaded once by the main process, or why they didn't come. */
+  image3dModel(): Promise<unknown>;
+  /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
+  pictureModel3d(
+    id: string,
+    method: "local" | "online",
+  ): Promise<string | null>;
   /** The bytes of the model that makes pictures sharp, for the worker; null where it isn't there. */
   upscaleModel(): Promise<Uint8Array | null>;
   /** Keeps a picture at 500 pixels per inch of its size from now on, as one step; whether it did. */

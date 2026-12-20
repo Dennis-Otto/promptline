@@ -32,6 +32,27 @@ export function resolveAppFile(
   return file.startsWith(base + path.sep) ? file : null;
 }
 
+/**
+ * The path under the folder of models that a request names, as app://bundle/models/
+ * serves the files of a model to the window's worker, or null for any other request.
+ */
+export function modelPathOf(requestUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(requestUrl);
+  } catch {
+    return null;
+  }
+  if (
+    url.protocol !== `${SCHEME}:` ||
+    url.host !== HOST ||
+    !url.pathname.startsWith("/models/")
+  ) {
+    return null;
+  }
+  return decodeURIComponent(url.pathname.slice("/models/".length));
+}
+
 /** Whether a page may navigate to an address: only within the app itself. */
 export function isAppUrl(address: string): boolean {
   try {

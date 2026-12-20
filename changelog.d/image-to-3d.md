@@ -1,0 +1,3 @@
+### Features
+
+- **Turn a photo into a real model in 3D for the crystal.** *Make a 3D model* in the inspector of a picture in the crystal, or the chat, makes a closed model of the picture's subject with every side and the back, and puts it in the picture's place at its size and depth, ready to engrave inside the glass. TripoSR makes it here on your computer, in seconds on the graphics card, after a download of 485 MB at the first model; a description or an idea becomes a model the same way, by a picture that the chat draws first. With a key of fal.ai in the settings, the chat makes a finer model online where you ask for it, for about $0.02 a model.

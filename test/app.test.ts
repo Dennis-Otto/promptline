@@ -46,7 +46,9 @@ import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { ChatMessage } from "../src/shared/chat-patch.ts";
+import { type Mesh, writeModel } from "../src/shared/crystal/mesh.ts";
 import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
+import { crystalArtboard } from "../src/shared/document/crystal.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -6760,7 +6762,11 @@ describe("the keys of other providers in the app", () => {
     await fake.becomeReady();
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
-    assert.deepEqual(call("provider-keys"), { available: true, openai: false });
+    assert.deepEqual(call("provider-keys"), {
+      available: true,
+      openai: false,
+      fal: false,
+    });
     assert.equal(call("provider-key-set", "other", "sk-1"), "empty");
     assert.equal(call("provider-key-set", "openai", 5), "empty");
     // Without a key, the chat says where one goes.
@@ -6769,7 +6775,11 @@ describe("the keys of other providers in the app", () => {
       why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
     });
     assert.equal(call("provider-key-set", "openai", "sk-1"), "saved");
-    assert.deepEqual(call("provider-keys"), { available: true, openai: true });
+    assert.deepEqual(call("provider-keys"), {
+      available: true,
+      openai: true,
+      fal: false,
+    });
     // With one, the request goes to the API through the network of Electron.
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
       why: "The OpenAI API sent no picture.",
@@ -6781,10 +6791,12 @@ describe("the keys of other providers in the app", () => {
     assert.deepEqual(call("provider-key-remove", "other"), {
       available: true,
       openai: true,
+      fal: false,
     });
     assert.deepEqual(call("provider-key-remove", "openai"), {
       available: true,
       openai: false,
+      fal: false,
     });
   });
 
@@ -8284,6 +8296,347 @@ describe("depth maps in the app", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("models of 3D of pictures in the app", () => {
+  const PIXEL =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const sum = createHash("sha256").update("file").digest("hex");
+  /** A cube of 4 mm, its triangles facing out, as TripoSR or fal.ai make one. */
+  const CUBE: Mesh = {
+    positions: Float32Array.from(
+      [0, 1, 2, 3, 4, 5, 6, 7].flatMap((corner) => [
+        corner & 1 ? 2 : -2,
+        corner & 2 ? 2 : -2,
+        corner & 4 ? 2 : -2,
+      ]),
+    ),
+    triangles: Uint32Array.from([
+      0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0,
+      4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5,
+    ]),
+  };
+  const GLB = writeModel(CUBE, "glb");
+
+  /** A crystal with two pictures, one a PNG and one of a few bytes only, and a rectangle. */
+  function crystalWithPictures(): History {
+    const history = new History(
+      createDocument(
+        crystalArtboard(50, 50, {
+          depth: 50,
+          margin: 2,
+          pitch: 0.5,
+          layer: 0.5,
+        }),
+      ),
+    );
+    const picture = (id: string, src: string) => ({
+      type: "add-object" as const,
+      layer: history.document.layers[0]?.id as string,
+      index: 0,
+      object: {
+        id,
+        kind: "image" as const,
+        name: id === "photo" ? "Owl" : "Dot",
+        transform: [1, 0, 0, 1, 10, 10] as [
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 20,
+        height: 20,
+        src,
+      },
+    });
+    history.commit({
+      label: "Add pictures",
+      author: { kind: "user" },
+      operations: [
+        picture("photo", PIXEL),
+        picture("dot", "data:image/png;base64,AAAA"),
+      ],
+    });
+    return history;
+  }
+
+  /** The app on that crystal, TripoSR's files from a test's host, fal.ai at one of its own. */
+  async function started(models?: string, fal?: string) {
+    const fake = fakeElectron(false);
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      createFromBuffer: (bytes: Uint8Array) => ({
+        isEmpty: () => bytes.length < 8,
+        getSize: () => ({ width: 2, height: 2 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const keys = new ProviderKeys(null, {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(text, "utf8"),
+      decryptString: (sealed) => sealed.toString("utf8"),
+    });
+    if (fal) {
+      keys.set("fal", fal);
+    }
+    const history = crystalWithPictures();
+    startApp(
+      fake.electron,
+      { ...paths, ...(models ? { models } : {}) },
+      "linux",
+      history,
+      fake.mcp,
+      {
+        PROMPTLINE_IMAGE3D_MODEL_URL: "https://models.test/triposr",
+        PROMPTLINE_IMAGE3D_MODEL_SHA256: [sum, sum, sum].join(","),
+        PROMPTLINE_FAL_URL: "https://fal.test",
+      },
+      undefined,
+      undefined,
+      undefined,
+      keys,
+    );
+    await fake.becomeReady();
+    const handle = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const looks = () =>
+      fake.sent
+        .filter(([channel]) => channel === "depth-progress")
+        .map(([, look]) => look as { kind: string; why?: string });
+    return { fake, history, handle, looks };
+  }
+
+  it("downloads TripoSR once for the window's worker, serves only its checked files, and shows each stage", async () => {
+    const models = tempFolder("promptline-triposr-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const folder = `triposr-${sum.slice(0, 12)}`;
+      const served = fake.protocolHandler();
+      const file = `app://bundle/models/${folder}/decoder.onnx`;
+      const before = (await served?.({ url: file })) as Response;
+      assert.equal(before.status, 404);
+      // The stages of the window, before it is asked for a model.
+      const window = fake.windows[0];
+      assert.ok(window);
+      const progress = fake.ipcListeners.get("image3d-progress");
+      progress?.(
+        ...([
+          { sender: window.webContents },
+          1,
+          { stage: "seeing", gpu: true },
+        ] as never[]),
+      );
+      progress?.(...([{ sender: window.webContents }, 1, null] as never[]));
+      assert.deepEqual(looks(), [
+        { kind: "model3d", stage: "seeing", share: 0, gpu: true },
+      ]);
+      assert.deepEqual(await handle("image3d-model"), {
+        graph: `app://bundle/models/${folder}/triplane_q8.onnx`,
+        data: `app://bundle/models/${folder}/triplane_q8.onnx.data`,
+        decoder: file,
+      });
+      assert.equal(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/"))
+          .length,
+        3,
+      );
+      assert.deepEqual(looks().at(-1), {
+        kind: "model3d-download",
+        received: 12,
+        total: 12,
+      });
+      const found = (await served?.({ url: file })) as Response;
+      assert.equal(await found.text(), "file");
+      assert.match(fake.fetched.at(-1) ?? "", /^file:\/\/.*decoder\.onnx$/);
+      const outside = (await served?.({
+        url: `app://bundle/models/${folder}/..%2F..%2Fsecret`,
+      })) as Response;
+      assert.equal(outside.status, 404);
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no TripoSR, without a folder or where it doesn't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("image3d-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const nothing = (await none.fake.protocolHandler()?.({
+      url: "app://bundle/models/triposr/decoder.onnx",
+    })) as Response;
+    assert.equal(nothing.status, 404);
+    const models = tempFolder("promptline-triposr-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("image3d-model")) as { why: string };
+      assert.match(why.why, /its SHA-256 differs/);
+      assert.equal(broken.looks().at(-1)?.kind, "model3d-failed");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("makes the model of a picture by the inspector's button in the window, as one step of the user", async () => {
+    const { fake, history, handle, looks } = await started();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "image3d") as [
+        string,
+        { id: number; src: string },
+      ][];
+    const answer = (made: unknown) => {
+      const last = asked().at(-1)?.[1];
+      assert.ok(last);
+      fake.ipcListeners.get("image3d-answer")?.(
+        ...([{ sender: window.webContents }, last.id, made] as never[]),
+      );
+    };
+    const steps = history.steps.length;
+    const made = handle("picture-model3d", { id: "photo" });
+    await until(() => asked().length === 1);
+    assert.equal(asked()[0]?.[1].src, PIXEL);
+    // The window says that it is still at work, which keeps the wait going.
+    fake.ipcListeners.get("image3d-progress")?.(
+      ...([
+        { sender: window.webContents },
+        asked()[0]?.[1].id,
+        null,
+      ] as never[]),
+    );
+    answer(GLB);
+    const id = (await made) as string;
+    assert.equal(id, "image-1");
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    assert.equal(history.document.objects.photo, undefined);
+    assert.equal(
+      (history.document.objects[id] as { model?: { file?: string } }).model
+        ?.file,
+      "Owl.glb",
+    );
+    assert.deepEqual(
+      looks().map((look) => look.kind),
+      ["model3d", "model3d-done"],
+    );
+    // The window made none: the bar says why, and nothing changes.
+    const failed = handle("picture-model3d", { id: "dot", method: "local" });
+    await until(() => asked().length === 2);
+    answer("the picture shows no subject");
+    assert.equal(await failed, null);
+    assert.equal(
+      looks().at(-1)?.why,
+      "The window made no model: the picture shows no subject.",
+    );
+    const silent = handle("picture-model3d", { id: "dot" });
+    await until(() => asked().length === 3);
+    answer(7);
+    assert.equal(await silent, null);
+    assert.match(looks().at(-1)?.why ?? "", /it made no model/);
+    assert.equal(history.steps.length, steps + 1);
+    // A request that names no picture of the drawing makes nothing.
+    assert.equal(await handle("picture-model3d", null), null);
+    assert.equal(await handle("picture-model3d", { id: "gone" }), null);
+    assert.equal(await handle("picture-model3d", { id: 3 }), null);
+  });
+
+  it("makes the model online by fal.ai with the user's key, the picture smaller, and says why not without a key", async () => {
+    const without = await started();
+    assert.equal(
+      await without.handle("picture-model3d", {
+        id: "photo",
+        method: "online",
+      }),
+      null,
+    );
+    assert.match(without.looks().at(-1)?.why ?? "", /key of fal\.ai/);
+    const { fake, history, handle, looks } = await started(
+      undefined,
+      "fal-key",
+    );
+    const asked: {
+      url: string;
+      method: string;
+      key?: string;
+      body?: string;
+    }[] = [];
+    let polled = 0;
+    (fake.electron.net as { fetch: unknown }).fetch = async (
+      url: string,
+      init?: {
+        method?: string;
+        headers?: Record<string, string>;
+        body?: string;
+      },
+    ) => {
+      asked.push({
+        url,
+        method: init?.method ?? "GET",
+        ...(init?.headers?.Authorization
+          ? { key: init.headers.Authorization }
+          : {}),
+        ...(init?.body ? { body: init.body } : {}),
+      });
+      const json = (body: unknown) => new Response(JSON.stringify(body));
+      if (url === "https://fal.test/fal-ai/trellis") {
+        return json({
+          status_url: "https://fal.test/requests/r/status",
+          response_url: "https://fal.test/requests/r",
+        });
+      }
+      if (url === "https://fal.test/requests/r/status") {
+        polled += 1;
+        return json({ status: polled === 1 ? "IN_QUEUE" : "COMPLETED" });
+      }
+      if (url === "https://fal.test/requests/r") {
+        return json({ model_mesh: { url: "https://fal.test/model.glb" } });
+      }
+      return new Response(Buffer.from(GLB));
+    };
+    const id = await handle("picture-model3d", {
+      id: "photo",
+      method: "online",
+    });
+    assert.equal(id, "image-1");
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    // The picture went as a small JPEG, the key only to the queue.
+    assert.deepEqual(JSON.parse(asked[0]?.body ?? "{}"), {
+      image_url: "data:image/jpeg;base64,/9gB",
+    });
+    assert.ok(asked.slice(0, -1).every((each) => each.key === "Key fal-key"));
+    assert.deepEqual(asked.at(-1), {
+      url: "https://fal.test/model.glb",
+      method: "GET",
+    });
+    assert.equal(polled, 2);
+    assert.deepEqual(
+      looks().map((look) => look.kind),
+      ["model3d-online", "model3d-done"],
+    );
+    // A picture that isn't one to shrink goes as it is.
+    asked.length = 0;
+    polled = 0;
+    assert.equal(
+      await handle("picture-model3d", { id: "dot", method: "online" }),
+      "image-2",
+    );
+    assert.deepEqual(JSON.parse(asked[0]?.body ?? "{}"), {
+      image_url: "data:image/png;base64,AAAA",
+    });
+  });
+
+  it("gives the chat's tool its models of pictures", async () => {
+    const { fake } = await started();
+    const options = fake.served[0] as McpOptions;
+    assert.equal(typeof options.image3d, "function");
   });
 });
 

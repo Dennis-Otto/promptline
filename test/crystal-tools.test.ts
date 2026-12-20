@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { z } from "zod";
-import { CRYSTAL_TOOLS } from "../src/main/mcp/crystal-tools.ts";
+import { CRYSTAL_TOOLS, putModel } from "../src/main/mcp/crystal-tools.ts";
 import {
   TOOLS,
   type ToolImage,
@@ -870,7 +870,7 @@ describe("the tool add_3d_model", () => {
     );
     const { space } = workspaceOf(documentOf());
     const either =
-      /^DocumentError: Give either the file of a model that the user sent, or a solid\.$/;
+      /^DocumentError: Give one of the file of a model or a picture that the user sent, a picture of the drawing, or a solid\.$/;
     await assert.rejects(call(space, "add_3d_model", {}), either);
     await assert.rejects(
       call(space, "add_3d_model", { file: "/chat/a.stl", solid: BAR }),
@@ -886,8 +886,8 @@ describe("the tool add_3d_model", () => {
     );
     const { space, files } = workspaceOf(documentOf());
     await assert.rejects(
-      call(space, "add_3d_model", { file: "/chat/photo.png" }),
-      /^DocumentError: photo\.png is no model that xTool Studio takes: send an STL, OBJ, PLY, 3MF, AMF, GLB\.$/,
+      call(space, "add_3d_model", { file: "/chat/photo.gif" }),
+      /^DocumentError: photo\.gif is no model that xTool Studio takes and no picture: send an STL, OBJ, PLY, 3MF, AMF, GLB, or a PNG, JPG, JPEG, WEBP of one subject\.$/,
     );
     files.set("/chat/huge.stl", new Uint8Array(61 * 1024 * 1024));
     await assert.rejects(
@@ -1265,5 +1265,210 @@ describe("the tool show_crystal", () => {
       call(bare.space, "show_crystal"),
       /^DocumentError: Only the window of Promptline shows the crystal in 3D: look at it with render_crystal\.$/,
     );
+  });
+});
+
+/** A picture of the drawing, 10 × 8 mm with its corner at 4 and 6, at a depth of 9 mm in the crystal. */
+const PHOTO: Picture = {
+  id: "photo",
+  kind: "image",
+  name: "Photo",
+  transform: [1, 0, 0, 1, 4, 6],
+  style: { fill: null, stroke: null, strokeWidth: 0 },
+  process: null,
+  width: 10,
+  height: 8,
+  src: pngUrl(WHITE),
+  crystal: { form: "flat", z: 9 },
+};
+
+/** A maker of models of pictures that gives the GLB of a cuboid, and keeps what it was asked. */
+function maker(
+  asked: [string, string][],
+  glb = writeModel(cuboid(10, 2, 4), "glb"),
+) {
+  return async (src: string, method: string) => {
+    asked.push([src, method]);
+    return glb;
+  };
+}
+
+describe("the tool add_3d_model of a picture", () => {
+  it("makes a model of a picture of the drawing here, in its place and as large, and replaces it", async () => {
+    const asked: [string, string][] = [];
+    const { space } = workspaceOf(documentOf([PHOTO]), {
+      image3d: maker(asked),
+    });
+    const answer = await call(space, "add_3d_model", { picture: "Photo" });
+    assert.deepEqual(asked, [[PHOTO.src, "local"]]);
+    assert.deepEqual(answer, {
+      id: "image-1",
+      name: "Photo",
+      size: { width: 10, height: 2, depth: 4 },
+      made: "here by TripoSR",
+      replaced: "photo",
+      triangles: 12,
+      block: BLOCK_ENTRY,
+    });
+    const model = objectOf(space, "image-1") as Picture;
+    // Its middle where the picture's was, at the picture's depth.
+    assert.deepEqual(model.transform, [1, 0, 0, 1, 4, 9]);
+    assert.deepEqual(model.crystal, { form: "solid", z: 9 });
+    assert.equal(model.model?.file, "Photo.glb");
+    assert.equal(space.history.document.objects.photo, undefined);
+    assert.equal(space.history.steps.length, 1);
+    assert.deepEqual(space.history.steps.at(-1)?.author, {
+      kind: "agent",
+      client: "Claude Code",
+    });
+  });
+
+  it("keeps the picture where a call says, and makes the model online where the user agreed, sized and turned", async () => {
+    const asked: [string, string][] = [];
+    const { space } = workspaceOf(documentOf([PHOTO]), {
+      image3d: maker(asked),
+    });
+    const answer = await call(space, "add_3d_model", {
+      picture: "photo",
+      method: "online",
+      keep: true,
+      name: "Bust",
+      height: 6,
+      x: 15,
+      z: 20,
+      side: "top",
+    });
+    assert.deepEqual(asked, [[PHOTO.src, "online"]]);
+    assert.equal(answer.made, "online by fal.ai");
+    assert.equal(answer.uploaded, "the picture went to fal.ai");
+    assert.equal(answer.replaced, undefined);
+    assert.equal(answer.name, "Bust");
+    assert.ok(space.history.document.objects.photo);
+    const model = objectOf(space, "image-1") as Picture;
+    assert.equal(model.height, 6);
+    assert.deepEqual(model.crystal, { form: "solid", z: 20 });
+    assert.deepEqual(model.model?.turn, [90, 0, 0]);
+    assert.equal(model.model?.file, "Bust.glb");
+    // x as the call says, y the picture's middle.
+    assert.equal(model.transform[4] + model.width / 2, 15);
+    assert.equal(model.transform[5] + model.height / 2, 10);
+  });
+
+  it("makes a model of a picture that the user sent into the chat, in the middle of the room", async () => {
+    const asked: [string, string][] = [];
+    const { space, files } = workspaceOf(documentOf(), {
+      image3d: maker(asked),
+    });
+    files.set("C:\\chat\\Owl.JPG", Uint8Array.of(0xff, 0xd8, 0xff));
+    const answer = await call(space, "add_3d_model", {
+      file: "C:\\chat\\Owl.JPG",
+    });
+    assert.deepEqual(asked, [["data:image/jpeg;base64,/9j/", "local"]]);
+    assert.equal(answer.name, "Owl");
+    assert.equal(answer.made, "here by TripoSR");
+    assert.equal(answer.replaced, undefined);
+    assert.deepEqual(answer.size, { width: 20.8, height: 4.16, depth: 8.32 });
+    assert.equal(
+      (objectOf(space, "image-1") as Picture).model?.file,
+      "Owl.glb",
+    );
+  });
+
+  it("leaves the model in the middle where the picture went while it was made", async () => {
+    const history = new History(documentOf([PHOTO]));
+    const { space } = workspaceOf(history.document, {
+      history,
+      image3d: async () => {
+        history.commit({
+          label: "Delete",
+          author: { kind: "user" },
+          operations: [{ type: "remove-object", id: "photo" }],
+        });
+        return writeModel(cuboid(10, 2, 4), "glb");
+      },
+    });
+    const answer = await call(space, "add_3d_model", { picture: "photo" });
+    assert.equal(answer.replaced, undefined);
+    assert.deepEqual(answer.size, { width: 20.8, height: 4.16, depth: 8.32 });
+    assert.equal((objectOf(space, "image-1") as Picture).crystal?.z, undefined);
+  });
+
+  it("is a step of the user where the button makes it, at the depth of the crystal's middle for a picture of no depth", async () => {
+    const { crystal: _look, ...plain } = PHOTO;
+    const { space } = workspaceOf(documentOf([plain]), {
+      image3d: maker([]),
+    });
+    const answer = await putModel(
+      space,
+      { picture: "photo" },
+      { kind: "user" },
+    );
+    assert.equal(answer.replaced, "photo");
+    assert.deepEqual(space.history.steps.at(-1)?.author, { kind: "user" });
+    assert.deepEqual((objectOf(space, "image-1") as Picture).crystal, {
+      form: "solid",
+    });
+  });
+
+  it("refuses what is no picture, a client that makes no models and a model that can't be read", async () => {
+    const shape = rect("rect-1", "Box", 1, 1, 4, 4);
+    const kept = modelPicture({ solid: BAR as never });
+    const { space, files } = workspaceOf(documentOf([PHOTO, shape, kept]), {
+      image3d: maker([], Uint8Array.of(1, 2, 3)),
+    });
+    await assert.rejects(
+      call(space, "add_3d_model", { picture: "Box" }),
+      /^DocumentError: Box is no picture: only a picture's subject becomes a model of 3D\.$/,
+    );
+    await assert.rejects(
+      call(space, "add_3d_model", { picture: "image-9" }),
+      /^DocumentError: Kept is no picture/,
+    );
+    await assert.rejects(
+      call(space, "add_3d_model", { picture: "photo", solid: BAR }),
+      /^DocumentError: Give one of/,
+    );
+    await assert.rejects(
+      call(space, "add_3d_model", { picture: "photo" }),
+      /^DocumentError: The model of Photo can't be read: /,
+    );
+    const { image3d: _none, ...bare } = space;
+    await assert.rejects(
+      call(bare, "add_3d_model", { picture: "photo" }),
+      /^DocumentError: This client makes no models of pictures: only the chat of Promptline does\.$/,
+    );
+    files.set("/chat/a.webp", Uint8Array.of(1));
+    await assert.rejects(
+      call(bare, "add_3d_model", { file: "/chat/a.webp" }),
+      /This client makes no models of pictures/,
+    );
+    // Without files of the chat, a picture's name is a file of a model like any other.
+    await assert.rejects(
+      call({ ...bare, attachment: undefined }, "add_3d_model", {
+        file: "/chat/a.png",
+      }),
+      /This client can place no models/,
+    );
+    assert.equal(space.history.steps.length, 0);
+  });
+
+  it("takes a picture, a way to make it and whether to keep the picture in its input", () => {
+    const found = CRYSTAL_TOOLS.find((each) => each.name === "add_3d_model");
+    assert.ok(found);
+    const input = z.object(found.input);
+    assert.deepEqual(
+      input.parse({ picture: "a", method: "online", keep: true }),
+      {
+        picture: "a",
+        method: "online",
+        keep: true,
+      },
+    );
+    assert.equal(
+      input.safeParse({ picture: "a", method: "cloud" }).success,
+      false,
+    );
+    assert.match(found.description, /TripoSR/);
+    assert.match(found.description, /fal\.ai/);
   });
 });

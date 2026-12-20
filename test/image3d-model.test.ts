@@ -1,0 +1,329 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { DepthModelError, type Fetched } from "../src/main/depth-model.ts";
+import {
+  type LargeFiles,
+  largeDisk,
+  TRIPOSR,
+  TRIPOSR_PARTS,
+  TRIPOSR_WORDS,
+  TriposrModel,
+  type TriposrSpec,
+  triposrSpec,
+} from "../src/main/image3d-model.ts";
+
+const sha = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** The three files of a tiny model, by their names. */
+const FILES = {
+  "triplane_q8.onnx": Uint8Array.of(1, 2, 3),
+  "triplane_q8.onnx.data": Uint8Array.from(
+    { length: 5000 },
+    (_, at) => at % 251,
+  ),
+  "decoder.onnx": Uint8Array.of(9, 8),
+};
+
+/** The spec of that model, served from a test's host. */
+function spec(): TriposrSpec {
+  return triposrSpec({
+    PROMPTLINE_IMAGE3D_MODEL_URL: "http://models.test/",
+    PROMPTLINE_IMAGE3D_MODEL_SHA256: Object.values(FILES).map(sha).join(","),
+  });
+}
+
+/** A body that comes in pieces of a size, or breaks after the first. */
+function body(
+  bytes: Uint8Array,
+  piece = 1000,
+  broken = false,
+): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (broken && at > 0) {
+        controller.error(new Error("the connection broke"));
+        return;
+      }
+      if (at >= bytes.length) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(bytes.slice(at, at + piece));
+      at += piece;
+    },
+  });
+}
+
+/** A server of the files, which keeps what was asked, with its length where `length`. */
+function server(
+  asked: string[],
+  serve: (url: string) => Fetched | Promise<Fetched> = (url) => {
+    const bytes = FILES[url.split("/").pop() as keyof typeof FILES];
+    return {
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name) =>
+          name === "content-length" ? String(bytes.length) : null,
+      },
+      body: body(bytes),
+    };
+  },
+): (url: string) => Promise<Fetched> {
+  return async (url) => {
+    asked.push(url);
+    return serve(url);
+  };
+}
+
+/** Files in memory, which keep what was written. */
+function memory(): LargeFiles & {
+  kept: Map<string, Uint8Array>;
+  aborted: string[];
+} {
+  const kept = new Map<string, Uint8Array>();
+  const aborted: string[] = [];
+  return {
+    kept,
+    aborted,
+    sha256: async (file) => {
+      const bytes = kept.get(file);
+      return bytes ? sha(bytes) : null;
+    },
+    begin: (file) => {
+      const pieces: Uint8Array[] = [];
+      return {
+        add: (chunk) => {
+          pieces.push(chunk);
+        },
+        end: () => {
+          kept.set(file, Buffer.concat(pieces));
+        },
+        abort: () => {
+          aborted.push(file);
+        },
+      };
+    },
+  };
+}
+
+describe("TripoSR's files", () => {
+  it("are pinned with their checksums, or those that the environment names", () => {
+    assert.deepEqual(TRIPOSR_PARTS, ["graph", "data", "decoder"]);
+    assert.equal(TRIPOSR.parts.data.file, "triplane_q8.onnx.data");
+    assert.ok(
+      Object.values(TRIPOSR.parts).every(
+        (part) => /^[0-9a-f]{64}$/.test(part.sha256) && part.bytes > 0,
+      ),
+    );
+    assert.ok(
+      TRIPOSR.parts.graph.url.includes(
+        "/resolve/6f63d20348a169e9a2f04bdd8c520816dd3200e0/",
+      ),
+    );
+    const own = spec();
+    assert.equal(own.parts.decoder.url, "http://models.test/decoder.onnx");
+    assert.equal(own.parts.graph.bytes, 0);
+    assert.equal(
+      own.folder,
+      `triposr-${sha(FILES["triplane_q8.onnx"]).slice(0, 12)}`,
+    );
+    // TripoSR itself, where the app names no other.
+    assert.equal(
+      new TriposrModel("/models", server([])).addresses().data,
+      `app://bundle/models/${TRIPOSR.folder}/triplane_q8.onnx.data`,
+    );
+    for (const env of [
+      {},
+      { PROMPTLINE_IMAGE3D_MODEL_URL: "http://models.test" },
+      {
+        PROMPTLINE_IMAGE3D_MODEL_URL: "http://models.test",
+        PROMPTLINE_IMAGE3D_MODEL_SHA256: "a,b,c",
+      },
+      {
+        PROMPTLINE_IMAGE3D_MODEL_URL: "http://models.test",
+        PROMPTLINE_IMAGE3D_MODEL_SHA256: `${"a".repeat(64)},${"b".repeat(64)}`,
+      },
+    ]) {
+      assert.equal(triposrSpec(env), TRIPOSR);
+    }
+  });
+
+  it("download once, each written as it comes, and are served once checked", async () => {
+    const asked: string[] = [];
+    const files = memory();
+    const heard: [number, number][] = [];
+    const model = new TriposrModel(
+      "/models",
+      server(asked),
+      () => spec(),
+      files,
+    );
+    assert.equal(model.served(`${spec().folder}/decoder.onnx`), null);
+    const [first, second] = await Promise.all([
+      model.files((received, total) => heard.push([received, total])),
+      model.files(),
+    ]);
+    assert.deepEqual(first, second);
+    assert.equal(asked.length, 3);
+    const folder = spec().folder;
+    assert.equal(
+      first.data,
+      path.join("/models", folder, "triplane_q8.onnx.data"),
+    );
+    assert.deepEqual(
+      files.kept.get(first.data),
+      Buffer.from(FILES["triplane_q8.onnx.data"]),
+    );
+    // How far it came, all three counted, up to all of them.
+    const all = 3 + 5000 + 2;
+    assert.deepEqual(heard.at(-1), [all, all]);
+    assert.ok(heard.every(([received, total]) => received <= total));
+    assert.ok(heard.some(([received]) => received > 3 && received < 5003));
+    // Served now, the others never.
+    assert.equal(model.served(`${folder}/triplane_q8.onnx.data`), first.data);
+    assert.equal(model.served(`${folder}/../secret`), null);
+    assert.equal(model.served("other/decoder.onnx"), null);
+    assert.deepEqual(model.addresses(), {
+      graph: `app://bundle/models/${folder}/triplane_q8.onnx`,
+      data: `app://bundle/models/${folder}/triplane_q8.onnx.data`,
+      decoder: `app://bundle/models/${folder}/decoder.onnx`,
+    });
+    // Asked again, nothing downloads.
+    await model.files();
+    assert.equal(asked.length, 3);
+    // A new run of the app checks the files that are there, and downloads none.
+    const again = new TriposrModel(
+      "/models",
+      server(asked),
+      () => spec(),
+      files,
+    );
+    await again.files();
+    assert.equal(asked.length, 3);
+    assert.equal(again.served(`${folder}/decoder.onnx`), first.decoder);
+  });
+
+  it("download only the file that isn't the one, without a length the bar learns", async () => {
+    const asked: string[] = [];
+    const files = memory();
+    const folder = spec().folder;
+    for (const [name, bytes] of Object.entries(FILES)) {
+      files.kept.set(path.join("/models", folder, name), bytes);
+    }
+    files.kept.set(
+      path.join("/models", folder, "triplane_q8.onnx.data"),
+      Uint8Array.of(0),
+    );
+    const heard: [number, number][] = [];
+    const model = new TriposrModel(
+      "/models",
+      server(asked, (url) => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: body(FILES[url.split("/").pop() as keyof typeof FILES], 2000),
+      })),
+      () => spec(),
+      files,
+    );
+    await model.files((received, total) => heard.push([received, total]));
+    assert.deepEqual(asked, ["http://models.test/triplane_q8.onnx.data"]);
+    assert.deepEqual(heard.at(-1), [5000, 5000]);
+    assert.ok(heard.every(([received, total]) => received <= total));
+  });
+
+  it("learn the size of a file from its answer where the spec doesn't give it", async () => {
+    const files = memory();
+    const heard: [number, number][] = [];
+    const model = new TriposrModel("/models", server([]), () => spec(), files);
+    await model.files((received, total) => heard.push([received, total]));
+    // The first piece of the weights is told against the sizes that came so far.
+    assert.ok(
+      heard.some(([received, total]) => received === 1003 && total === 5003),
+    );
+  });
+
+  it("say why they didn't download, and keep nothing that broke", async () => {
+    const broken = async (
+      serve: (url: string) => Fetched | Promise<Fetched>,
+    ) => {
+      const files = memory();
+      const model = new TriposrModel(
+        "/models",
+        server([], serve),
+        () => spec(),
+        files,
+      );
+      try {
+        await model.files();
+      } catch (error) {
+        assert.ok(error instanceof DepthModelError);
+        return { error: error as DepthModelError, files };
+      }
+      return assert.fail("no failure");
+    };
+    const offline = await broken(() => {
+      throw new Error("getaddrinfo ENOTFOUND");
+    });
+    assert.equal(offline.error.reason, "offline");
+    assert.equal(
+      offline.error.message,
+      TRIPOSR_WORDS.offline("getaddrinfo ENOTFOUND"),
+    );
+    const missing = await broken(() => ({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      body: null,
+    }));
+    assert.match(missing.error.message, /\(HTTP 404\)/);
+    const cut = await broken((url) => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      body: body(FILES[url.split("/").pop() as keyof typeof FILES], 1, true),
+    }));
+    assert.match(cut.error.message, /the connection broke/);
+    assert.equal(cut.files.aborted.length, 1);
+    const other = await broken(() => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      body: body(Uint8Array.of(7, 7, 7)),
+    }));
+    assert.equal(other.error.reason, "mismatch");
+    assert.equal(other.error.message, TRIPOSR_WORDS.mismatch);
+    assert.equal(other.files.kept.size, 0);
+    assert.equal(other.files.aborted.length, 1);
+  });
+});
+
+describe("TripoSR's files on the disk", () => {
+  it("are written beside their place, put there whole, and checked as they stream", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-triposr-"));
+    try {
+      const file = path.join(folder, "deep", "weights.data");
+      assert.equal(await largeDisk.sha256(file), null);
+      const sink = largeDisk.begin(file);
+      sink.add(Uint8Array.of(1, 2));
+      sink.add(Uint8Array.of(3));
+      assert.deepEqual([...readFileSync(`${file}.part`)], [1, 2, 3]);
+      sink.end();
+      assert.deepEqual([...readFileSync(file)], [1, 2, 3]);
+      assert.equal(await largeDisk.sha256(file), sha(Uint8Array.of(1, 2, 3)));
+      const thrown = largeDisk.begin(path.join(folder, "gone.data"));
+      thrown.add(Uint8Array.of(1));
+      thrown.abort();
+      assert.throws(() => readFileSync(path.join(folder, "gone.data.part")));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});

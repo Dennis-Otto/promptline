@@ -120,3 +120,108 @@ describe("the bar of a picture made sharp", () => {
     );
   });
 });
+
+describe("the bar of a 3D model of a picture", () => {
+  it("says how far TripoSR downloaded, once", () => {
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d-download", received: 48_000_000, total: 484_000_000 },
+        "de",
+        0,
+      ),
+      {
+        title: "TripoSR für 3D-Modelle wird geladen, einmalig",
+        detail: "48 von 484 MB",
+        share: 48_000_000 / 484_000_000,
+        busy: true,
+      },
+    );
+    assert.equal(
+      depthLookText(
+        { kind: "model3d-download", received: 5, total: 0 },
+        "en",
+        0,
+      ).share,
+      0,
+    );
+    assert.equal(
+      depthLookText(
+        { kind: "model3d-download", received: 9, total: 3 },
+        "en",
+        0,
+      ).share,
+      1,
+    );
+  });
+
+  it("shows TripoSR's stages, and where it runs", () => {
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d", stage: "starting", share: 0, gpu: false },
+        "en",
+        0,
+      ),
+      { title: "Making the 3D model…", detail: "", busy: true },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d", stage: "loading", share: 0, gpu: false },
+        "de",
+        0,
+      ),
+      { title: "TripoSR wird gestartet …", detail: "", busy: true },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d", stage: "seeing", share: 0, gpu: true },
+        "en",
+        0,
+      ),
+      {
+        title: "TripoSR looks at the picture…",
+        detail: "on the graphics card",
+        busy: true,
+      },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d", stage: "shaping", share: 0.4, gpu: false },
+        "de",
+        0,
+      ),
+      {
+        title: "Oberfläche des 3D-Modells wird geformt …",
+        detail: "auf dem Prozessor, das dauert einige Minuten",
+        share: 0.4,
+        busy: true,
+      },
+    );
+  });
+
+  it("counts the time that fal.ai takes, and says how it ended", () => {
+    const online = depthLookText(
+      { kind: "model3d-online", started: 1000 },
+      "en",
+      66_000,
+    );
+    assert.equal(online.title, "fal.ai makes the 3D model…");
+    assert.equal(online.busy, true);
+    assert.match(online.detail, /1/);
+    assert.deepEqual(
+      depthLookText({ kind: "model3d-done", method: "local" }, "en", 0),
+      { title: "3D model made", detail: "", busy: false },
+    );
+    assert.deepEqual(
+      depthLookText({ kind: "model3d-done", method: "online" }, "de", 0),
+      { title: "3D-Modell von fal.ai erstellt", detail: "", busy: false },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "model3d-failed", why: "fal.ai asks for credit." },
+        "en",
+        0,
+      ),
+      { title: "No 3D model", detail: "fal.ai asks for credit.", busy: false },
+    );
+  });
+});

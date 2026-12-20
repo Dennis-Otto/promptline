@@ -306,6 +306,35 @@ describe("the crystal in the inspector", () => {
     assert.equal(inspect(plain, ["ring"], bounds).crystal, undefined);
   });
 
+  it("offers a 3D model of a flat picture, made by TripoSR, and of no picture that has one", () => {
+    const { model: _model, ...photo } = ball;
+    const flat = crystal(ring, { ...photo, id: "photo" });
+    assert.deepEqual(rows(flat, ["photo"])?.at(-1)?.slice(-2), [
+      ["crystal-model3d", undefined],
+      ["crystal-show", undefined],
+    ]);
+    assert.match(
+      inspectorHtml(inspect(flat, ["photo"], bounds, "de"), "de"),
+      /data-act="crystal-model3d" aria-pressed="false">3D-Modell erstellen<\/button>/,
+    );
+    assert.equal(
+      inspect(flat, ["photo"], bounds, "en")
+        .crystal?.rows.at(-1)
+        ?.find((action) => action.act === "crystal-model3d")?.label,
+      "Make a 3D model",
+    );
+    // Not for a picture that is a model, two pictures or a shape.
+    const made = crystal(ball, { ...photo, id: "photo" });
+    for (const ids of [["ball"], ["ball", "photo"], ["ring"]]) {
+      assert.ok(
+        !rows(ids[0] === "ring" ? flat : made, ids)
+          ?.flat()
+          .some(([act]) => act === "crystal-model3d"),
+        ids.join(),
+      );
+    }
+  });
+
   it("changes the form, the fill and the inverting of every selected object in one step", () => {
     const document = crystal(ring, ball);
     const solid = after(
