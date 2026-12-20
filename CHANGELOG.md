@@ -7,6 +7,24 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.41.0](https://github.com/Dennis-Otto/promptline/compare/v1.40.0...v1.41.0) (2026-12-20)
+
+
+### Features
+
+* **canvas:** zoom finely with the wheel, and choose or type the zoom in the status bar ([#626](https://github.com/Dennis-Otto/promptline/issues/626)) ([ec2b51c](https://github.com/Dennis-Otto/promptline/commit/ec2b51cea3021654d8e665a3c911b1579b1fbb64))
+
+
+### Bug fixes
+
+* **product:** encode each frame of a video with its time, also unattended ([#620](https://github.com/Dennis-Otto/promptline/issues/620)) ([ae75a99](https://github.com/Dennis-Otto/promptline/commit/ae75a995aa93f7088a2f531d42e01696e543c1ed))
+
+
+### Performance
+
+* **doc:** make each step of a large drawing cheap, and its first plate question after opening ([#621](https://github.com/Dennis-Otto/promptline/issues/621)) ([9c1a2da](https://github.com/Dennis-Otto/promptline/commit/9c1a2da34e88d9ba8f76432c2caa9cf7c5d410d4))
+* **start:** load the MCP server and its tools after the window opens ([#623](https://github.com/Dennis-Otto/promptline/issues/623)) ([90890a5](https://github.com/Dennis-Otto/promptline/commit/90890a5d3c304b29a5eee19e702da993ca36a456))
+
 ## [1.40.0](https://github.com/Dennis-Otto/promptline/compare/v1.39.0...v1.40.0) (2026-12-20)
 
 ### Features
