@@ -7,6 +7,26 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.37.0](https://github.com/Dennis-Otto/promptline/compare/v1.36.0...v1.37.0) (2026-12-20)
+
+
+### Features
+
+* **check:** check the engravings, texts and pictures on the assembled model ([#580](https://github.com/Dennis-Otto/promptline/issues/580)) ([291035b](https://github.com/Dennis-Otto/promptline/commit/291035ba4a6639975c1cdfc281cc1a9303cf3f4b))
+* **guide:** draw the 3D pictures of a guide in the same call as the guide ([#598](https://github.com/Dennis-Otto/promptline/issues/598)) ([d93f3d6](https://github.com/Dennis-Otto/promptline/commit/d93f3d6ff2bff90158bb8850df4426564865b98e))
+* **parts:** engrave each part's letter of the guide where the piece hides it ([#590](https://github.com/Dennis-Otto/promptline/issues/590)) ([081dfcb](https://github.com/Dennis-Otto/promptline/commit/081dfcbb84e560d47632a38d1a5967ec2a4c5824))
+
+
+### Bug fixes
+
+* **xs:** keep mirrored pictures in place in xTool Studio, export the plate shown ([#578](https://github.com/Dennis-Otto/promptline/issues/578)) ([3c46c4a](https://github.com/Dennis-Otto/promptline/commit/3c46c4a5803c5023fb1bdf752672383274cd79a1))
+
+
+### Performance
+
+* **mcp:** read a drawing again by what changed since, for a third of the tokens ([#586](https://github.com/Dennis-Otto/promptline/issues/586)) ([89e99b2](https://github.com/Dennis-Otto/promptline/commit/89e99b2299ac303b37e2421f1303caea23d42841))
+* put a picture on a part without holding up the app ([#593](https://github.com/Dennis-Otto/promptline/issues/593)) ([d5c9faa](https://github.com/Dennis-Otto/promptline/commit/d5c9faaee48b88eb6ad73b9b249bcbf4de9d1804))
+
 ## [1.36.0](https://github.com/Dennis-Otto/promptline/compare/v1.35.0...v1.36.0) (2026-12-19)
 
 ### Features
