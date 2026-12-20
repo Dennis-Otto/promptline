@@ -9,24 +9,53 @@ requests when there is none.
 
 ## [1.38.0](https://github.com/Dennis-Otto/promptline/compare/v1.37.1...v1.38.0) (2026-12-20)
 
-
 ### Features
 
-* **assembly:** tilt parts in 3D and join imported kits by their slots ([#591](https://github.com/Dennis-Otto/promptline/issues/591)) ([f7858f1](https://github.com/Dennis-Otto/promptline/commit/f7858f1ec6bf5797c95d4d598ec3ed9c228ac6b6))
-* **atomm:** read a project of Atomm by its link, and import its file ([#587](https://github.com/Dennis-Otto/promptline/issues/587)) ([d4f34fa](https://github.com/Dennis-Otto/promptline/commit/d4f34fa647b08103539c450e7a902a32db18aab3))
-* **kerf:** bring the whole design to the kerf that a kerf test measured ([#584](https://github.com/Dennis-Otto/promptline/issues/584)) ([451fb6b](https://github.com/Dennis-Otto/promptline/commit/451fb6b3b8683b558740d0dea3fbef206ba3383a))
-* **quote:** reckon a quote for a count of pieces, and save it as a PDF ([#601](https://github.com/Dennis-Otto/promptline/issues/601)) ([59c9523](https://github.com/Dennis-Otto/promptline/commit/59c9523ce106c656150264969b5ef26cd49c0858))
-
+- A part can lie at an angle in 3D: `place_parts` tilts it about a line through its corner or through a point of the edge that it leans on, such as a windscreen leaning on its pillars, a sloping roof or a tread in a slot of a wheel. The 3D view, the build in SolidCraft and the check follow the tilt, and a picture on a tilted face reads as on its plate.
+- **Projects of Atomm in the chat.** Paste the link of a project of Atomm, xTool's community,
+  and the agent reads it: what it is, its machine, its material, the power and speed of each
+  step, the newest comments and its license, and looks at its pictures. Ask for it, and the
+  agent imports its file of xTool Studio onto the canvas, downloaded with your own sign-in at
+  Atomm, which you make in a window of Atomm itself; Promptline never sees your password.
+- **Test the fit before the big cut, and the whole design fits.** A click on the slot of a
+  kerf test that fits now asks whether to bring the design to that kerf, and lists each
+  change, such as *Box 1 0.1 mm → 0.2 mm*: every box with finger joints and every hinge,
+  latch or lock that makes up for a kerf of its own is drawn again with it, each part where
+  nesting put it, together with the layers to cut and a parameter named `kerf`, as one
+  step that undo takes back. The press fits of pins and axles follow on their own. *Apply to
+  the design* in the inspector of the test, or *Apply the Material's Kerf to the Design* in
+  the search of the commands, does it later; a box or kit changed by hand stays as it is.
+- **The agent offers a kerf test before the first big cut.** Where the kerf of the material
+  is still an estimate and a box, a kit or a press fit depends on it, the agent offers a kerf
+  test to cut first, and brings the design to the kerf that fits with the new tool
+  `apply_kerf`; where you don't want one, it goes on.
+- **A quote for each job.** *Quote…* reckons what a design costs to make and what to charge for it, for one piece and for the count you type: each plate with its material and the time and cost of each machine, the assembly from the time of the newest assembly guide or as you type it, the extra work once per order, and the markup, net price, VAT and total, saved as a PDF on A4. Your machine and labour rates, extra minutes, markup, VAT and currency go under *Quote* in the settings, and each material of the library can have a price per sheet, per m² or per piece. Where a figure is missing, the quote says which instead of making one up. Ask the chat what a design costs or what you should charge, and it answers with the same quote.
 
 ### Bug fixes
 
-* **import:** bring every canvas of an xTool Studio project onto a plate of its own ([#583](https://github.com/Dennis-Otto/promptline/issues/583)) ([e0ed796](https://github.com/Dennis-Otto/promptline/commit/e0ed796d2b148222fa8960974b720d4dd48418af))
-
+- *Assemble in 3D* puts kits drawn in another app together by their slots: crossed slots at any angle, as the treads round a wheel, fingers in the gaps of an edge, and slots with the ribs of a press fit or a little off square. A model car of 158 parts now goes together in seconds, its four wheels with all their treads, where most of its parts stayed loose and some went on wrongly; a part whose slots stay empty comes off again instead of lying wrong.
+- **A project of xTool Studio of several canvases comes in whole.** Opening or importing a
+  project `.xs`, or an older one of xTool Creative Space `.xcs`, or sending it in the chat,
+  brought only the canvas that was open in xTool Studio. Now each canvas comes onto a plate of
+  its own, in the order of the tabs and with the canvas's name, such as *Plate 2 · Lid*;
+  a canvas on the other board of the O1 comes onto a plate of that machine, and an empty canvas
+  takes no plate. Imported into a drawing, the further canvases come onto new plates after the
+  last.
+- **Hinges, latches and locks with a kerf of their own fit after the export.** The SVG and
+  DXF of a layer with a kerf no longer make up for the kerf of their parts a second time, as
+  they already left out the panels of a box.
 
 ### Performance
 
-* **check:** check a drawing after each turn ten times faster, with the same findings ([#596](https://github.com/Dennis-Otto/promptline/issues/596)) ([01928a1](https://github.com/Dennis-Otto/promptline/commit/01928a1044cd232fb19fb1f1af4aa9448521e6b5))
-* send only the layers a step changed, keep tool caches, trace in colours off the main process ([#605](https://github.com/Dennis-Otto/promptline/issues/605)) ([4cbe053](https://github.com/Dennis-Otto/promptline/commit/4cbe053f9df584ca99c27ada028c60a4fce40060))
+- **Adding or removing a part of a large design sends the window a few bytes.** Each such step sent the window the ids of every object on every layer again, 110 KB for a design of 10,000 parts; now it sends only what changed in the layers, less than a kilobyte. The window shows the very same design.
+- **The agent reads a large drawing and its print passes again sooner.** The boxes of the objects and the share each print pass covers are kept while the object or the picture stays the same, so a second `get_document` or `list_print_passes` doesn't work them all out again.
+- **Tracing a photo in colours no longer holds up Promptline.** The check for the steps of the pixels in the traced drawings runs beside the app instead of in it, which held everything up for half a second with a large photo. The drawings and the warning are exactly as before.
+- **The check of a large drawing and of each turn of the agent is much quicker.** The check
+  keeps what it worked out for each object and each part and finds it again for those that
+  stayed as they were, and its searches for lines that meet, double or run too close go
+  faster. In a large project, the list of the check comes in about 0.15 s instead of about
+  1.7 s after a change elsewhere, and the problems that the agent hears of after its turn in
+  about 0.5 s instead of about 3 s. It finds exactly the same as before.
 
 ## [1.37.1](https://github.com/Dennis-Otto/promptline/compare/v1.37.0...v1.37.1) (2026-12-20)
 
