@@ -9,6 +9,9 @@
  * Path data longer than LONGEST_DATA comes only where the call asks for it, and no
  * answer is longer than ANSWER_CHARS unless one object alone is: a page stops there,
  * and next goes on, so that an agent reads all of a document and its context holds it.
+ * Each answer carries the version of the drawing that it read, and since gives only
+ * what changed after a version: an agent that read the drawing 15 times a turn, each
+ * time whole, used up the user's quota of hours of its model.
  */
 import { type PictureSize, pictureSize } from "../../shared/document/image.ts";
 import {
@@ -22,6 +25,7 @@ import {
   type Picture,
   platesOf,
 } from "../../shared/document/model.ts";
+import { documentPatch } from "../../shared/document/patch.ts";
 import { plateOf } from "../../shared/document/plates.ts";
 import { atPpi, ppiOf } from "../../shared/document/ppi.ts";
 import {
@@ -68,6 +72,139 @@ export interface ReadRequest {
   readonly offset?: number | undefined;
   readonly limit?: number | undefined;
   readonly fields?: readonly string[] | undefined;
+}
+
+/** How many versions of the drawing the read tools keep for since: the newest. */
+export const KEPT_VERSIONS = 64;
+
+/** The most ids of objects taken away that an answer with since lists. */
+export const LISTED_REMOVED = 200;
+
+/**
+ * The versions of the drawing that the read tools gave an agent, each by a mark of its
+ * own, so that a call with since gives only what changed after one: by the agent or by
+ * the user in the window, as both change the one history. A drawing that a tool gave
+ * before keeps its mark. The mark names the start of the app too, so that one of a
+ * start before is never taken for a drawing of this one; the newest KEPT_VERSIONS are
+ * kept, each a document that the history made, which shares all that a step left alone.
+ */
+export class Versions {
+  readonly #start: string;
+  readonly #marks = new WeakMap<Document, string>();
+  readonly #kept = new Map<string, Document>();
+  #count = 0;
+
+  constructor(start: string = Math.random().toString(36).slice(2, 6)) {
+    this.#start = start;
+  }
+
+  /** The mark of a document, the one that it had where a tool gave it before. */
+  mark(document: Document): string {
+    let mark = this.#marks.get(document);
+    if (mark === undefined) {
+      this.#count += 1;
+      mark = `${this.#start}.${this.#count}`;
+      this.#marks.set(document, mark);
+    }
+    this.#kept.delete(mark);
+    this.#kept.set(mark, document);
+    for (const old of this.#kept.keys()) {
+      if (this.#kept.size <= KEPT_VERSIONS) {
+        break;
+      }
+      this.#kept.delete(old);
+    }
+    return mark;
+  }
+
+  /** The document of a mark: undefined for one unknown, of a start before or too old. */
+  document(mark: string): Document | undefined {
+    return this.#kept.get(mark);
+  }
+}
+
+/** The versions that the read tools of this start of the app gave. */
+export const versions = new Versions();
+
+/**
+ * What an answer says of the version that it reads, first: its mark, and the one that
+ * the call gave in since, or why the answer is whole although it asked for less.
+ */
+export function versionOf(
+  document: Document,
+  since: string | undefined,
+): {
+  readonly before: Document | undefined;
+  readonly said: Record<string, string>;
+} {
+  const before = since === undefined ? undefined : versions.document(since);
+  const version = versions.mark(document);
+  return {
+    before,
+    said:
+      since === undefined
+        ? { version }
+        : before
+          ? { version, since }
+          : {
+              version,
+              sinceUnknown: `Version ${since} isn't known: it is older than the last ${KEPT_VERSIONS} or from before Promptline started again. This answer is whole, as without since; give version as since next time.`,
+            },
+  };
+}
+
+/** The ids of the objects that changed from one document to another, and those removed. */
+export interface Changes {
+  /** Those added or changed, a move onto another layer among them. */
+  readonly changed: ReadonlySet<Id>;
+  readonly removed: readonly Id[];
+  /** The keys of the document other than its objects that changed, or that went. */
+  readonly fields: readonly string[];
+}
+
+/**
+ * What changed from one document to another, by what each holds, as the window gets it
+ * after a step: an object that is still the same is left out, also one that lies on
+ * another layer now, which counts as changed.
+ */
+export function changesOf(before: Document, after: Document): Changes {
+  const patch = documentPatch(before, after);
+  const changed = new Set(patch.objects.map(([id]) => id));
+  if (before.layers !== after.layers) {
+    const was = new Map<Id, Id>();
+    for (const layer of before.layers) {
+      for (const id of layer.objects) {
+        was.set(id, layer.id);
+      }
+    }
+    for (const layer of after.layers) {
+      for (const id of layer.objects) {
+        if (was.has(id) && was.get(id) !== layer.id) {
+          changed.add(id);
+        }
+      }
+    }
+  }
+  return {
+    changed,
+    removed: patch.removed,
+    fields: [
+      ...Object.keys(patch.fields),
+      ...Object.keys(before).filter((key) => !Object.hasOwn(after, key)),
+    ],
+  };
+}
+
+/** The ids of objects taken away, the first LISTED_REMOVED, and how many more. */
+function removedList(removed: readonly Id[]) {
+  return removed.length === 0
+    ? {}
+    : {
+        removed: removed.slice(0, LISTED_REMOVED),
+        ...(removed.length > LISTED_REMOVED
+          ? { moreRemoved: removed.length - LISTED_REMOVED }
+          : {}),
+      };
 }
 
 /** A box on the artboard in mm, to a hundredth. */
@@ -349,6 +486,7 @@ export function objectPage(
   document: Document,
   request: ReadRequest,
   resolve: (document: Document, refs: readonly string[]) => string[],
+  among: ((id: Id) => boolean) | null = null,
 ) {
   const layer =
     request.layer === undefined ? null : layerNamed(document, request.layer);
@@ -360,7 +498,8 @@ export function objectPage(
     ({ layer: on, object }) =>
       (layer === null || on === layer) &&
       (group === null || object.group === group.id) &&
-      (only === null || only.has(object.id)),
+      (only === null || only.has(object.id)) &&
+      (among === null || among(object.id)),
   );
   const offset = request.offset ?? 0;
   const limit = request.limit ?? (request.detail ? DETAIL_PAGE : PAGE);
@@ -425,14 +564,10 @@ export function objectPage(
  * document as the short view gives it, with every property of every object at once
  * only with detail and summary false.
  */
-export function readDocument<Base extends object>(
-  document: Document,
-  request: ReadRequest,
-  short: (document: Document) => Base,
-  resolve: (document: Document, refs: readonly string[]) => string[],
-) {
+/** Whether a call asks for a page of objects rather than the drawing as a whole. */
+function asksPage(request: ReadRequest): boolean {
   // Every property of every object comes a page at a time, as those of a layer do.
-  if (
+  return (
     request.layer !== undefined ||
     request.group !== undefined ||
     request.ids !== undefined ||
@@ -440,7 +575,16 @@ export function readDocument<Base extends object>(
     request.limit !== undefined ||
     request.fields !== undefined ||
     (request.detail === true && request.summary !== false)
-  ) {
+  );
+}
+
+export function readDocument<Base extends object>(
+  document: Document,
+  request: ReadRequest,
+  short: (document: Document) => Base,
+  resolve: (document: Document, refs: readonly string[]) => string[],
+) {
+  if (asksPage(request)) {
     return objectPage(document, request, resolve);
   }
   const count = Object.keys(document.objects).length;
@@ -470,4 +614,159 @@ export function readDocument<Base extends object>(
         ),
       }
     : view;
+}
+
+/** The ids that a reference names in a document; null where it names nothing there. */
+function namedIn(
+  document: Document,
+  ref: string,
+  resolve: (document: Document, refs: readonly string[]) => string[],
+): string[] | null {
+  try {
+    return resolve(document, [ref]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page of what changed after the version that since names, of a call that asks
+ * for a page: the objects that it asks for that were added or changed, a page at a
+ * time as without since, and the ids of those that went. Ids name objects of either
+ * document, so that an object taken away since is no error.
+ */
+function changedPage(
+  before: Document,
+  after: Document,
+  { changed, removed }: Changes,
+  request: ReadRequest,
+  resolve: (document: Document, refs: readonly string[]) => string[],
+) {
+  let asked: Set<Id> | null = null;
+  if (request.ids !== undefined) {
+    asked = new Set();
+    for (const ref of request.ids) {
+      const now = namedIn(after, ref, resolve);
+      const then = namedIn(before, ref, resolve);
+      if (now === null && then === null) {
+        // Named in neither: why, as without since.
+        resolve(after, [ref]);
+      }
+      for (const id of [...(now ?? []), ...(then ?? [])]) {
+        asked.add(id);
+      }
+    }
+  }
+  const among = asked;
+  const page = objectPage(
+    after,
+    { ...request, ids: undefined },
+    resolve,
+    (id) => changed.has(id) && (among === null || among.has(id)),
+  );
+  // Those that went from the layer or the group asked for, as they lay before.
+  const layer =
+    request.layer === undefined ? null : layerNamed(after, request.layer).id;
+  const group =
+    request.group === undefined ? null : groupNamed(after, request.group).id;
+  const on =
+    layer === null
+      ? null
+      : new Set(before.layers.find((each) => each.id === layer)?.objects);
+  const gone = removed.filter(
+    (id) =>
+      (among === null || among.has(id)) &&
+      (on === null || on.has(id)) &&
+      (group === null || (before.objects[id] as DrawObject).group === group),
+  );
+  return { ...page, ...removedList(gone) };
+}
+
+/** A layer as an answer with since gives it: what it is and how many objects it holds. */
+function layerBrief(layer: Layer) {
+  return {
+    id: layer.id,
+    name: layer.name,
+    process: layer.process,
+    visible: layer.visible,
+    locked: layer.locked,
+    objects: layer.objects.length,
+  };
+}
+
+/**
+ * What changed after the version that since names, as get_document gives it. Of a
+ * call that asks for a page, the objects that it asks for that were added or changed,
+ * a page at a time, and the ids of those that went. Of a call for the whole drawing,
+ * the values of its short view that changed, such as the artboard or the plates; the
+ * layers added or changed, with how many objects each holds, those that went and their
+ * order where it changed; the groups so; the first page of the objects added or
+ * changed, each with its layer, group, plate and box, and the ids of those that went;
+ * and the names of the other fields that changed, such as the assembly of list_parts
+ * or the bed of read_bed. Nothing of it where nothing changed.
+ */
+export function readChanges<Base extends object>(
+  before: Document,
+  after: Document,
+  request: ReadRequest,
+  base: (document: Document) => Base,
+  resolve: (document: Document, refs: readonly string[]) => string[],
+) {
+  const changes = changesOf(before, after);
+  if (asksPage(request)) {
+    return changedPage(before, after, changes, request, resolve);
+  }
+  const { changed, removed, fields } = changes;
+  if (changed.size === 0 && removed.length === 0 && fields.length === 0) {
+    return { unchanged: "Nothing changed since that version." };
+  }
+  const was = base(before) as Record<string, unknown>;
+  const now = base(after) as Record<string, unknown>;
+  const values = Object.fromEntries(
+    Object.entries(now).filter(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]),
+    ),
+  );
+  const oldLayers = new Map(before.layers.map((layer) => [layer.id, layer]));
+  const top = [...after.layers].reverse();
+  const order = top.map((layer) => layer.id);
+  const stayed = new Set(order);
+  const oldOrder = [...before.layers]
+    .reverse()
+    .map((layer) => layer.id)
+    .filter((id) => stayed.has(id));
+  const layers = top.filter((layer) => oldLayers.get(layer.id) !== layer);
+  const removedLayers = [...oldLayers.keys()].filter((id) => !stayed.has(id));
+  const reordered =
+    order.filter((id) => oldLayers.has(id)).join("\n") !== oldOrder.join("\n");
+  const groups = after.groups ?? {};
+  const oldGroups = before.groups ?? {};
+  const newGroups = Object.values(groups).filter(
+    (group) => oldGroups[group.id] !== group,
+  );
+  const removedGroups = Object.keys(oldGroups).filter(
+    (id) => !Object.hasOwn(groups, id),
+  );
+  const shown = new Set(["objects", "layers", "groups", ...Object.keys(now)]);
+  const also = fields.filter((key) => !shown.has(key));
+  return {
+    ...values,
+    ...(layers.length > 0 ? { layers: layers.map(layerBrief) } : {}),
+    ...(removedLayers.length > 0 ? { removedLayers } : {}),
+    ...(reordered ? { layerOrder: order } : {}),
+    ...(newGroups.length > 0
+      ? {
+          groups: newGroups.map((group) => ({
+            id: group.id,
+            name: group.name,
+          })),
+        }
+      : {}),
+    ...(removedGroups.length > 0 ? { removedGroups } : {}),
+    ...objectPage(after, { detail: request.detail }, resolve, (id) =>
+      changed.has(id),
+    ),
+    ...removedList(removed),
+    ...(also.length > 0 ? { also } : {}),
+  };
 }

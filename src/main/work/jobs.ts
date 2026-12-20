@@ -99,16 +99,29 @@ export interface Packed {
 /** The most places of a finding that check_document lists; it counts the rest. */
 export const LISTED_PLACES = 30;
 
-/** A finding as check_document lists it: its first places, and how many more there are. */
-export type ListedFinding = Finding & { readonly morePlaces?: number };
+/**
+ * A finding as check_document lists it: its first places and ids, and how many more
+ * there are of each.
+ */
+export type ListedFinding = Finding & {
+  readonly morePlaces?: number;
+  readonly moreIds?: number;
+};
 
-/** A finding with its first places only, and how many more there are. */
+/**
+ * A finding with its first places and ids only, and how many more there are: a note of
+ * a layer without a process named each of its hundreds of objects, most of an answer
+ * of 13 kB. acknowledge_findings takes the rest by the kind.
+ */
 export function listedFinding(finding: Finding): ListedFinding {
   const more = finding.places.length - LISTED_PLACES;
+  const moreIds = finding.ids.length - LISTED_PLACES;
   return {
     ...finding,
+    ids: finding.ids.slice(0, LISTED_PLACES),
     places: finding.places.slice(0, LISTED_PLACES),
     ...(more > 0 ? { morePlaces: more } : {}),
+    ...(moreIds > 0 ? { moreIds } : {}),
   };
 }
 
