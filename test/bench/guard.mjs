@@ -6,10 +6,13 @@
 //
 //   npm run build
 //   npm run bench:guard [-- --mcp-port 47998 --phone-port 47999 --out <folder>]
+//                          [--report <file>]
 //
 // It takes a minute or two, longer than the step App of the check has left, so it runs
-// as a step of its own. performanceGuardSteps runs it in an app already started, such
-// as that of test/e2e.mjs.
+// as a step of its own, the workflow Performance (.github/workflows/performance.yml).
+// --report writes the numbers against their budgets as Markdown, for the summary of its
+// job and the part of the PR coach. performanceGuardSteps runs it in an app already
+// started, such as that of test/e2e.mjs.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,32 +43,35 @@ import {
 } from "./projects.ts";
 
 /**
- * The budgets: about three times what each took on the machine that measured them,
- * in ms; the idle CPU in cores of the main process, the page and the GPU together; the
- * bytes that one edit sends the page in KB. A slower machine gets more time, as
- * calibrate() measures it; never less.
+ * The budgets: about three times what each took on the machine that measured them
+ * after the fixes up to #576, in ms, and at least two and a half times what a runner
+ * of GitHub took, whose drawing without a graphics card makes what waits for frames
+ * slower there; the idle CPU in cores of the main process, the page and the GPU
+ * together; the bytes that one edit sends the page in KB. A slower machine gets more
+ * time, as calibrate() measures it; never less. docs/performance.md has the numbers
+ * that they come from.
  */
 export const GUARD_BUDGETS = {
   /** From asking to open the project until the canvas drew it. */
-  openMs: 12_000,
+  openMs: 3_000,
   /** From asking to open the project until its chat of 500 entries showed. */
-  openChatMs: 12_000,
+  openChatMs: 3_500,
   /** One part moved by the window, until the canvas drew it, the middle of three. */
-  editMs: 3_000,
+  editMs: 500,
   /** What the main process sends the page for that edit: a patch, never the document. */
   editIpcKb: 64,
   /** Everything selected with the keys, until the canvas and the panels showed it. */
-  selectAllMs: 400,
+  selectAllMs: 500,
   /** A part dragged over the canvas with its group, a move each frame: the 95th percentile of its frames. */
-  dragFrameMs: 100,
+  dragFrameMs: 300,
   /** run_tools with ten changes, until the agent has its answer. */
-  runTools10Ms: 4_000,
+  runTools10Ms: 1_500,
   /** run_tools with ten changes, until the window shows the last of them. */
-  runTools10ShownMs: 25_000,
+  runTools10ShownMs: 2_000,
   /** render_preview of the drawing, the better of two. */
-  renderPreviewMs: 500,
+  renderPreviewMs: 250,
   /** The chat shown again when its tab is clicked, the middle of three. */
-  chatOpenMs: 400,
+  chatOpenMs: 200,
   /** The longest key typed in the chat's field, until the frame after it. */
   keyMaxMs: 100,
   /** The main process, the page and the GPU together, while nothing happens. */
@@ -84,17 +90,55 @@ const FIXED = new Set(["editIpcKb", "idleCores"]);
 const median = (values) =>
   [...values].sort((one, other) => one - other)[Math.floor(values.length / 2)];
 
+/** The unit of each number of the guard other than a time in ms, for its report. */
+const UNITS = { editIpcKb: "KB", idleCores: "cores" };
+
+/** A budget on a machine whose budgets of time count factor times. */
+const budgetOf = (name, factor) =>
+  FIXED.has(name)
+    ? GUARD_BUDGETS[name]
+    : Math.round(GUARD_BUDGETS[name] * factor);
+
 /** The budgets that the numbers seen went over, each with its budget on this machine. */
 export function overBudgets(seen, factor) {
   return Object.entries(seen).flatMap(([name, value]) => {
     if (!(name in GUARD_BUDGETS)) {
       return [];
     }
-    const budget = FIXED.has(name)
-      ? GUARD_BUDGETS[name]
-      : Math.round(GUARD_BUDGETS[name] * factor);
+    const budget = budgetOf(name, factor);
     return value > budget ? [{ name, value, budget }] : [];
   });
+}
+
+/**
+ * The numbers of a run against their budgets on its machine, as Markdown: for the
+ * summary of the job of the workflow Performance and its part of the report of the
+ * PR coach, which shows each cell as code. Its first line keeps the part quiet while
+ * every number stays within its budget, as that is no news.
+ */
+export function guardReport(result, seconds) {
+  const shape = BENCH_SHAPES.M;
+  const over = new Set(result.over.map(({ name }) => name));
+  const rows = Object.entries(result.budgets).map(([name, budget]) => {
+    const value = result.seen[name];
+    const unit = UNITS[name] ?? "ms";
+    const share = `${Math.round((value / budget) * 100)} %`;
+    const used = over.has(name) ? `${share}, over` : share;
+    return `| ${name} | ${value} ${unit} | ${budget} ${unit} | ${used} |`;
+  });
+  const verdict =
+    result.over.length === 0
+      ? "Every number stays within its budget."
+      : `Over its budget: ${result.over.map(({ name }) => name).join(", ")}; docs/performance.md says what each measures.`;
+  return [
+    ...(result.over.length === 0 ? ["<!-- quiet -->"] : []),
+    `The guard opened the project of size M, with ${shape.pictures} pictures at 500 pixels per inch, ${shape.paths} paths, ${shape.plates} plates and a chat of ${shape.chat} entries, and measured it in ${seconds} s. The fixed piece of work took ${result.calibrateMs} ms here and ${REFERENCE_MS} ms on the machine of the budgets, so each budget of time counts ${result.factor} times here. ${verdict}`,
+    "",
+    "| What | Measured | Budget here | Of the budget |",
+    "| --- | ---: | ---: | ---: |",
+    ...rows,
+    "",
+  ].join("\n");
 }
 
 /**
@@ -339,6 +383,11 @@ export async function performanceGuardSteps(page, app, { folder }) {
     seen,
     calibrateMs: speed.ms,
     factor: Math.round(factor * 100) / 100,
+    budgets: Object.fromEntries(
+      Object.keys(seen)
+        .filter((name) => name in GUARD_BUDGETS)
+        .map((name) => [name, budgetOf(name, factor)]),
+    ),
     over: overBudgets(seen, factor),
   };
 }
@@ -373,11 +422,17 @@ async function main(argv) {
     }
   }
   const shape = BENCH_SHAPES.M;
+  const seconds = Math.round((Date.now() - started) / 1000);
   console.log(
-    `The guard of the speed with a project of size M (${shape.pictures} pictures, ${shape.paths} paths) took ${Math.round((Date.now() - started) / 1000)} s; the fixed piece of work took ${result.calibrateMs} ms, so the budgets of time count ${result.factor} times:`,
+    `The guard of the speed with a project of size M (${shape.pictures} pictures, ${shape.paths} paths) took ${seconds} s; the fixed piece of work took ${result.calibrateMs} ms, so the budgets of time count ${result.factor} times:`,
   );
   for (const [name, value] of Object.entries(result.seen)) {
     console.log(`  ${name}: ${value}`);
+  }
+  const report = one("--report", null);
+  if (report) {
+    mkdirSync(path.dirname(path.resolve(report)), { recursive: true });
+    writeFileSync(report, guardReport(result, seconds));
   }
   if (result.over.length > 0) {
     console.error(
