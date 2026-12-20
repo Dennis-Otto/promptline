@@ -467,6 +467,7 @@ import {
   namePlateEdit,
   nestParts,
   type PlateSummary,
+  plateDocument,
   plateMachineEdit,
   plateMiddle,
   plateObjects,
@@ -4435,7 +4436,7 @@ export const TOOLS: readonly Tool[] = [
     name: "export_file",
     title: "Export a file for the user",
     description:
-      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
+      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard, and of a drawing of several plates the plate that the window shows (show_plate), alone on the artboard, as each plate is a job of its own. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
     input: {
       format: z
         .enum(["svg", "dxf", "png"])
@@ -4471,7 +4472,15 @@ export const TOOLS: readonly Tool[] = [
           `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
         );
       }
-      const chosen = withoutHelpers(ids ? withOnly(document, ids) : document);
+      // Of several plates the one that the window shows, alone, as open_in_xtool takes
+      // it: the artboard is the first plate's, and would give that one whichever shows.
+      const chosen = withoutHelpers(
+        ids
+          ? withOnly(document, ids)
+          : platesOf(document) > 1
+            ? plateDocument(document, shownPlate(workspace))
+            : document,
+      );
       let bytes: Uint8Array;
       let skipped: readonly string[] = [];
       if (format === "png") {
