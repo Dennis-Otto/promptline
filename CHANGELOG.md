@@ -9,18 +9,17 @@ requests when there is none.
 
 ## [1.42.0](https://github.com/Dennis-Otto/promptline/compare/v1.41.0...v1.42.0) (2026-12-20)
 
-
 ### Features
 
-* **crystal:** cut the subject of a photo out with ISNet before TripoSR ([#638](https://github.com/Dennis-Otto/promptline/issues/638)) ([44e56f3](https://github.com/Dennis-Otto/promptline/commit/44e56f3aad1891d207efe5b6648b12fc7e385732))
-* **crystal:** engrave inside K9 crystal with the X1, with models of 3D and a view in 3D ([#630](https://github.com/Dennis-Otto/promptline/issues/630)) ([ace1642](https://github.com/Dennis-Otto/promptline/commit/ace1642b2dcea079263583fff5f819d5f3c8b98a))
-* **crystal:** join models of 3D with the chat's shapes into one body ([#635](https://github.com/Dennis-Otto/promptline/issues/635)) ([b16912c](https://github.com/Dennis-Otto/promptline/commit/b16912cd6f630e296507a34d1c69d34dd20ca07c))
-* **crystal:** turn a picture into a closed model of 3D, by TripoSR here or by fal.ai online ([#633](https://github.com/Dennis-Otto/promptline/issues/633)) ([44d94ad](https://github.com/Dennis-Otto/promptline/commit/44d94ad7de4eb964b4942297b88d5daf86cb238e))
-
+- **Engrave inside K9 crystal with the X1.** The new machine *xTool X1 · inside crystal* makes the artboard the front of your block of crystal, in the size you give or as one of the blocks that are sold, and turns anything on it into the cloud of points that xTool Studio's *Inner engraving* burns into the glass: photos, texts, SVGs and shapes flat, extruded, as a 2.5D relief or as a closed body, each at the depth, thickness and density you set in the inspector or ask for in the chat. Real models of 3D go in too: drop an STL, OBJ, PLY, 3MF, AMF or GLB into the chat, or describe a model and the chat builds it closed on every side. *Show in 3D* shows the points in the glass with its size in mm, follows every change and turns freely with the mouse, and *Export for xTool Studio* writes the PLY for *Inner engraving*, or a closed mesh in any format that xTool Studio takes.
+- **Turn a photo into a real model in 3D for the crystal.** *Make a 3D model* in the inspector of a picture in the crystal, or the chat, makes a closed model of the picture's subject with every side and the back, and puts it in the picture's place at its size and depth, ready to engrave inside the glass. TripoSR makes it here on your computer, in seconds on the graphics card, after a download of 485 MB at the first model; a description or an idea becomes a model the same way, by a picture that the chat draws first. With a key of fal.ai in the settings, the chat makes a finer model online where you ask for it, for about $0.02 a model.
+- **Join models and shapes into one body in the crystal.** The chat joins a model of the crystal, such as one that TripoSR made of a photo or one from a file, with shapes that it builds and with other models: a figure on a round base with a soft seam, inside a heart, or with a name cut out of it. The joined body is closed and engraves without the surfaces inside where its parts overlap, which two models side by side would show as points in the glass. It lies where the model lay, at its size, and takes its place unless you ask the chat to keep the models.
+- A photo becomes a 3D model for the crystal even where its subject stands on a busy background, such as a figure on a chair: Promptline cuts the subject out first, here on the computer, with ISNet, which it downloads once (179 MB) with the first such photo. The photo no longer goes to ChatGPT first for a version on white.
 
 ### Bug fixes
 
-* **chat:** give Claude Code every tool again, and put a 3D model on a layer that engraves ([#636](https://github.com/Dennis-Otto/promptline/issues/636)) ([aec0e64](https://github.com/Dennis-Otto/promptline/commit/aec0e64a779ca99732e2e2be9b3c56893d649afd))
+- **The chat with Claude Code has all of its tools again.** Since 1.34.4, Claude Code left eight tools of Promptline out of the chat because of the form of their input, so that the chat couldn't put a 3D model into a crystal or turn it, place the parts of a model in 3D or set their joints, measure the height with the red dot, constrain a side of a path, or set where the material lies and where a print pass prints, and told you it had no tool for it. The chat has every tool again.
+- **A 3D model goes onto a layer that engraves.** A model that the chat or the button *Make a 3D model* put into a crystal went onto the first layer that the laser makes, also one that cuts, such as *Schnitt* in a drawing that was for the X1 before, and the check then found that the crystal can't cut it. It now goes onto the first layer that engraves, or onto a layer of its own.
 
 ## [1.41.0](https://github.com/Dennis-Otto/promptline/compare/v1.40.0...v1.41.0) (2026-12-20)
 
