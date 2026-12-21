@@ -68,6 +68,7 @@ import { placeEdit, reshapeEdit } from "../../shared/document/scale.ts";
 import { type CrystalWanted, crystalRun } from "../crystal-window.ts";
 import { IMAGE3D_METHODS, type Image3dMethod } from "../image3d.ts";
 import { type CrystalMade, inlineWork, type ModelMade } from "../work/jobs.ts";
+import { stillAsked } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
 /** The pixels on the longer side of the picture of a model's front, as the canvas shows it. */
@@ -94,6 +95,7 @@ function commit(
   operations: Operation[],
   author: Author = { kind: "agent", client: workspace.client },
 ): Document {
+  stillAsked(workspace);
   const document = workspace.history.commit({
     label,
     author,

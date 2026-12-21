@@ -759,6 +759,7 @@ import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import { stillAsked, whyEnded } from "./asked.ts";
 import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
@@ -972,6 +973,10 @@ const solverOf = sharedSolver;
 
 export interface Workspace {
   readonly history: History;
+  /** Aborted once whoever asked for the call is gone, as after Stop (asked.ts). */
+  readonly signal?: AbortSignal | undefined;
+  /** The drawing that the history held as the call began, the only one that it changes (asked.ts). */
+  readonly drawing?: object | undefined;
   /**
    * While run_tools runs: the layers of the agent that its calls left empty, which go
    * only at its end, as a later call of it may still put objects on them.
@@ -4549,7 +4554,8 @@ function pictureOperations(
  * Puts the first picture that a job made in place of the placeholder that held its
  * place, as wide as it was and as high as the picture's proportions ask; where the job
  * made none, the placeholder goes, with its layer where nothing else lies on it. A
- * placeholder that the user took back or changed is left as it is.
+ * placeholder that the user took back or changed is left as it is, and so is one of
+ * another drawing, which may have the same id.
  */
 export function fillPlaceholder(
   workspace: Workspace,
@@ -4558,7 +4564,11 @@ export function fillPlaceholder(
 ): void {
   const document = workspace.history.document;
   const holder = document.objects[id];
-  if (holder?.kind !== "image" || holder.src !== PLACEHOLDER_URL) {
+  if (
+    whyEnded(workspace) !== null ||
+    holder?.kind !== "image" ||
+    holder.src !== PLACEHOLDER_URL
+  ) {
     return;
   }
   // The layer of the placeholder, and its place there.
@@ -4601,6 +4611,7 @@ function step(
   label: string,
   operations: Operation[],
 ): Document {
+  stillAsked(workspace);
   const transaction: Transaction = {
     label,
     author: { kind: "agent", client: workspace.client },
@@ -17721,7 +17732,8 @@ async function cutHere(
     );
     return true;
   } catch (error) {
-    if (error instanceof DocumentError) {
+    // A call that ended is no reason to ask the picture model in its place.
+    if (error instanceof DocumentError && whyEnded(workspace) === null) {
       return error.message;
     }
     throw error;
@@ -17744,7 +17756,8 @@ async function drawHere(
     );
     return true;
   } catch (error) {
-    if (error instanceof DocumentError) {
+    // A call that ended is no reason to ask the picture model in its place.
+    if (error instanceof DocumentError && whyEnded(workspace) === null) {
       return error.message;
     }
     throw error;
@@ -17765,6 +17778,7 @@ async function geometryStep(
     );
   }
   const answer = await workspace.geometry({ ...request, ids }, document);
+  stillAsked(workspace);
   if (answer && "unavailable" in answer) {
     throw new DocumentError(
       `The geometry can't be computed: ${answer.unavailable}.`,
@@ -18105,6 +18119,7 @@ export async function readPictureText(
   const family = args.fontFamily ?? FONT_FAMILY;
   const font = args.place ? await fontFor(workspace, before, family) : null;
   const read = await workspace.readText(picture.src);
+  stillAsked(workspace);
   const lines = read.lines.map((line) => ({
     text: line.text,
     confidence: line.confidence,

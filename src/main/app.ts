@@ -309,6 +309,7 @@ import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { localAnswer, localRequestOf } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
+import { askedNow } from "./mcp/asked.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
@@ -3458,7 +3459,11 @@ export function startApp(
           ) as (typeof TOOLS)[number];
           const before = history.steps.length;
           try {
-            const result = await tool.run(workHere(), local.input as never);
+            // On the drawing that is open now, also where the user goes to another tab.
+            const result = await tool.run(
+              askedNow(workHere()),
+              local.input as never,
+            );
             chatLog = logged(chatLog, {
               type: "user",
               local: true,

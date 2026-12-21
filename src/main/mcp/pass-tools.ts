@@ -54,6 +54,7 @@ import type { Pixels } from "../../shared/png.ts";
 import { nextOfPlate } from "../device-steps.ts";
 import { alignedToScan, pictureDecoder, stepOfPrint } from "../print-passes.ts";
 import { inlineWork, type PassSource } from "../work/jobs.ts";
+import { stillAsked } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
 /** What the tools say of the passes: that no O1 printed them yet. */
@@ -105,6 +106,7 @@ function commit(
   label: string,
   operations: Operation[],
 ): Document {
+  stillAsked(workspace);
   const document = workspace.history.commit({
     label,
     author: { kind: "agent", client: workspace.client },

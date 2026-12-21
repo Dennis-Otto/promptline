@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { History, Transaction } from "../../shared/document/history.ts";
 import { stillEmpty } from "../../shared/document/layer-removal.ts";
 import { DocumentError } from "../../shared/document/model.ts";
+import { stillAsked, whyEnded } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
 /** The most calls that one run_tools takes. */
@@ -311,7 +312,8 @@ function answersText(answers: readonly Answered[]): string {
  * DocumentError names the call, says why, and gives the answers before it. Returns the
  * answer of each call, cut where it is long, with the pictures that they showed after
  * it, and how many steps the changes are. A call that names no tool, has wrong
- * arguments or that run_tools doesn't take stops it before any call runs.
+ * arguments or that run_tools doesn't take stops it before any call runs. Where whoever
+ * asked is gone, as after Stop, the next call doesn't run, as one that failed.
  */
 export async function runTools(
   workspace: Workspace,
@@ -321,6 +323,7 @@ export async function runTools(
 ): Promise<RunAnswer | ToolImage> {
   const checked = checkedCalls(calls, tools);
   const { history } = workspace;
+  const { drawing } = history;
   const made: Transaction[] = [];
   // The layers that calls leave empty go at the end, as a later call may name them.
   const emptied = new Set<string>();
@@ -335,14 +338,17 @@ export async function runTools(
     const before = made.length;
     let result: unknown;
     try {
+      stillAsked(workspace);
       result = await tool.run(space, args);
+      stillAsked(workspace);
     } catch (error) {
       // A call that only reads, such as a picture that the window drew too late, changed
       // nothing: its failure is its answer, and the changes of the others stay.
       if (
         tool.readOnly &&
         error instanceof DocumentError &&
-        made.length === before
+        made.length === before &&
+        whyEnded(workspace) === null
       ) {
         answers.push({ tool: tool.name, result: null, failed: error.message });
         continue;
@@ -356,9 +362,11 @@ export async function runTools(
       const back =
         before === 0
           ? "nothing had changed before it"
-          : kept === 0
-            ? "the changes before it were taken back, so nothing of run_tools stays"
-            : "a step was made meanwhile on top of changes before it, which stay as one step that undo takes back";
+          : history.drawing !== drawing
+            ? "the changes before it stay in the drawing that the user left, each a step that undo takes back"
+            : kept === 0
+              ? "the changes before it were taken back, so nothing of run_tools stays"
+              : "a step was made meanwhile on top of changes before it, which stay as one step that undo takes back";
       throw new DocumentError(
         `Call ${at + 1} of ${calls.length}, ${tool.name}, failed: ${(error as Error).message} The calls after it didn't run, and ${back}. The answers before it: ${answersText(answers)}`,
       );

@@ -25,6 +25,7 @@ import {
   type Generated,
 } from "../../shared/document/model.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
+import { askedNow } from "./asked.ts";
 import {
   type FontSource,
   isToolImage,
@@ -254,8 +255,9 @@ function toolServer(workspace: Workspace | null): McpServer {
         inputSchema: tool.input,
         annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
       },
-      (args: Record<string, unknown>) =>
-        called(workspace as Workspace, tool, args),
+      // The signal is aborted once the connection closes before the answer, as after Stop.
+      (args: Record<string, unknown>, { signal }: { signal: AbortSignal }) =>
+        called(askedNow(workspace as Workspace, signal), tool, args),
     );
   }
   return server;
