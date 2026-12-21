@@ -11,9 +11,14 @@ import {
 } from "../src/main/mcp/tools.ts";
 import type { StillsRequest } from "../src/main/stills.ts";
 import { History } from "../src/shared/document/history.ts";
-import { createDocument, type Document } from "../src/shared/document/model.ts";
+import { LOOKS } from "../src/shared/document/look.ts";
+import {
+  createDocument,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
-import { assembledBox, boxDocument } from "./solidcraft-fakes.ts";
+import { assembledBox, boxDocument, rect } from "./solidcraft-fakes.ts";
 
 /** The bytes of a JPEG that the window drew, by its number. */
 const jpeg = (number: number) => new Uint8Array([0xff, 0xd8, number]);
@@ -49,12 +54,56 @@ function workspace(
     },
     ...more,
   };
-  const call = (args: Record<string, unknown>) => {
-    const tool = TOOLS.find((each) => each.name === "render_3d");
+  const run = (name: string, args: Record<string, unknown>) => {
+    const tool = TOOLS.find((each) => each.name === name);
     assert.ok(tool);
-    return tool.run(space, args as never) as Promise<ToolImage>;
+    return tool.run(space, args as never);
   };
-  return { call, asked, kept };
+  const call = (args: Record<string, unknown>) =>
+    run("render_3d", args) as Promise<ToolImage>;
+  return { call, run, asked, kept };
+}
+
+/**
+ * A closed box of 100 × 60 × 16 mm of 3 mm wood, its bottom, its four walls and its
+ * lid, with a card on the bottom that fills it, placed after the lid.
+ */
+function closedBox(): Document {
+  const parts = {
+    bottom: rect("bottom", "Bottom", 0, 0, 100, 60),
+    front: rect("front", "Front", 0, 70, 100, 10),
+    back: rect("back", "Back", 110, 70, 100, 10),
+    left: rect("left", "Left", 110, 0, 54, 10),
+    right: rect("right", "Right", 170, 0, 54, 10),
+    lid: rect("lid", "Lid", 0, 120, 100, 60),
+    card: rect("card", "Card", 110, 120, 90, 50),
+  };
+  return {
+    ...createDocument({ width: 300, height: 200 }),
+    layers: [
+      {
+        id: "cut",
+        name: "Cut",
+        visible: true,
+        locked: false,
+        process: "cut",
+        objects: Object.keys(parts),
+      },
+    ],
+    objects: parts,
+    material: { id: "plywood-3", name: "Plywood 3 mm" },
+    assembly: {
+      parts: {
+        bottom: { at: [0, 60, 3], facing: "up", turn: 0 },
+        front: { at: [0, 0, 13], facing: "front", turn: 0 },
+        back: { at: [100, 60, 13], facing: "back", turn: 0 },
+        left: { at: [0, 57, 13], facing: "left", turn: 0 },
+        right: { at: [100, 3, 13], facing: "right", turn: 0 },
+        lid: { at: [0, 60, 16], facing: "up", turn: 0 },
+        card: { at: [5, 55, 6], facing: "up", turn: 0 },
+      },
+    },
+  };
 }
 
 describe("the 3D pictures that Promptline renders itself, from the chat", () => {
@@ -110,6 +159,30 @@ describe("the 3D pictures that Promptline renders itself, from the chat", () => 
     assert.match(text.note, /at 1600 pixels/);
   });
 
+  it("burns the engravings into the wood, never in the colour of their layer", async () => {
+    // The lines of an engraving drawn in lilac, as a layer of the user's design shows them.
+    const document = assembledBox();
+    const mark = document.objects.mark as DrawObject;
+    const lilac: Document = {
+      ...document,
+      objects: {
+        ...document.objects,
+        mark: { ...mark, style: { ...mark.style, stroke: "#8170ef" } },
+      },
+    };
+    const { call, asked } = workspace(lilac);
+    await call({ title: "Burnt", pictures: [{}] });
+    const svgs = (asked[0]?.model.parts ?? []).flatMap((part) =>
+      (part.front ?? []).flatMap((layer) =>
+        layer.kind === "svg" ? [layer.svg] : [],
+      ),
+    );
+    assert.ok(
+      svgs.some((svg) => svg.includes(LOOKS["plywood-3"]?.engrave ?? "?")),
+    );
+    assert.ok(svgs.every((svg) => !svg.includes("#8170ef")));
+  });
+
   it("poses the joints, takes the parts apart and draws at the size asked, of a design not yet placed too", async () => {
     const { call, asked } = workspace();
     const answer = await call({
@@ -162,6 +235,28 @@ describe("the 3D pictures that Promptline renders itself, from the chat", () => 
       bareModel(model).parts.map((part) => part.name),
       model.parts.map((part) => part.name),
     );
+  });
+
+  it("refuses to lift a new part out through the parts placed before it, and draws it once it goes in before them", async () => {
+    const { call, run, asked } = workspace(closedBox());
+    await assert.rejects(
+      call({ title: "Box", pictures: [{ parts: 7, focus: [7] }] }),
+      {
+        message:
+          'Picture 1 would lift Card (part 7) out through Lid (part 6), placed before it, as nothing else lets it in: put it in before Lid (part 6), as place_parts with order ["card","lid"] does, and give the views the new places, or show it in place with lift false.',
+      },
+    );
+    assert.equal(asked.length, 0);
+    // In place, it shows.
+    await call({
+      title: "Box",
+      pictures: [{ parts: 7, focus: [7], lift: false }],
+    });
+    // Put in before the lid, it comes in from above.
+    await run("place_parts", { order: ["card", "lid"] });
+    await call({ title: "Box", pictures: [{ parts: 6, focus: [6] }] });
+    const moved = asked.at(-1)?.plans[0]?.moves.card;
+    assert.ok(moved && moved[2] > 0);
   });
 
   it("refuses without the window, without parts, a focus beyond what shows, a joint it doesn't know, and says why the window drew none", async () => {
