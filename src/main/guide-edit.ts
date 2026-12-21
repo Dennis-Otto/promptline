@@ -12,6 +12,8 @@ import {
   type GuideSource,
   type GuideStepSource,
   isGuidePicture,
+  type StepCounts,
+  stepCountsFrom,
 } from "../shared/assembly-guide.ts";
 import type { ChatLog } from "../shared/chat-log.ts";
 import { pictureSize } from "../shared/document/image.ts";
@@ -81,9 +83,13 @@ export type GuidePictureRef =
 export interface GuideDraftStep {
   readonly text: string;
   readonly parts: readonly string[];
+  /** How many of each part the step puts on, as make_assembly_guide counted them, which the editor keeps. */
+  readonly counts?: StepCounts | undefined;
   readonly pictures: readonly GuidePictureRef[];
   readonly tip: string;
   readonly warning: string;
+  /** What to hold, as make_assembly_guide wrote it, which the editor keeps. */
+  readonly hold?: string | undefined;
 }
 
 /** A guide as the editor of the window sends it to be saved, from the file of the guide that it edits. */
@@ -124,18 +130,25 @@ function draftStepOf(raw: unknown): GuideDraftStep | null {
     step.pictures.length <= GUIDE_LIMITS.pictures
       ? step.pictures.map(refOf)
       : null;
+  const counts = parts ? stepCountsFrom(step.counts, parts) : null;
+  const hold =
+    step.hold === undefined ? undefined : textOf(step.hold, GUIDE_LIMITS.hold);
   return text !== null &&
     tip !== null &&
     warning !== null &&
     parts &&
+    counts !== null &&
     pictures &&
-    !pictures.includes(null)
+    !pictures.includes(null) &&
+    hold !== null
     ? {
         text,
         parts,
+        ...(counts === undefined ? {} : { counts }),
         pictures: pictures as GuidePictureRef[],
         tip,
         warning,
+        ...(hold ? { hold } : {}),
       }
     : null;
 }
@@ -219,8 +232,10 @@ export function savedGuide(
     pictures: step.pictures.map(named),
   }));
   const cover = draft.cover === null ? null : named(draft.cover);
+  const { piece } = from.source;
   if (
     (draft.cover !== null && cover === null) ||
+    (piece !== undefined && named({ name: piece }) === null) ||
     steps.some((step) => step.pictures.includes(null))
   ) {
     return { refused: [{ kind: "gone" }] };
@@ -228,9 +243,11 @@ export function savedGuide(
   const shown: GuideStepSource[] = steps.map((step) => ({
     text: step.text.trim(),
     parts: step.parts,
+    ...(step.counts === undefined ? {} : { counts: step.counts }),
     pictures: step.pictures as string[],
     ...(step.tip.trim() ? { tip: step.tip.trim() } : {}),
     ...(step.warning.trim() ? { warning: step.warning.trim() } : {}),
+    ...(step.hold === undefined ? {} : { hold: step.hold }),
   }));
   const refused = editRefusals(
     draft.title,

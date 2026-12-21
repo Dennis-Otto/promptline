@@ -78,7 +78,7 @@ A file that the agent made for you, such as an assembly guide as a PDF, shows as
 An assembly guide has **Step by Step** on its card, in the chat and in Pictures and PDFs. It shows the guide on the phone itself, not as a PDF, one step a screen:
 
 - the step's pictures large, which zoom with two fingers and a double tap as the viewer does; small buttons under them switch between the pictures of a step;
-- its words, the parts that it takes with their letters and outlines, and its tip or caution;
+- its words, the parts that it takes with their letters and outlines, how many of each it puts on, those that lie there from before faint, what to hold until a later part holds it, and its tip or caution;
 - **Back** and **Next**, or a swipe on the picture or the words, and a tick per step; a line such as *Step 4 of 12* with a mark for each step, the ticked ones filled;
 - the parts and the tools one tap away, as the page *What you need* of the PDF lists them, with the note that each part carries its letter where `label_parts` scored them on.
 
