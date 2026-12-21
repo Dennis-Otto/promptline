@@ -207,6 +207,76 @@ function removedList(removed: readonly Id[]) {
       };
 }
 
+/** The most ids of objects that a tool that changes objects gives back, about 2 kB. */
+export const LISTED_IDS = 200;
+
+/** How many of the objects selected an answer names with their kinds and layers. */
+export const LISTED_SELECTED = 50;
+
+/**
+ * Ids under a key of an answer, the first LISTED_IDS, and how many more: the names of
+ * thousands of objects of a drawing imported or traced fill the context of an agent with
+ * what it named itself.
+ */
+export function listedIds<Key extends string>(
+  key: Key,
+  ids: readonly Id[],
+): { [K in Key]: readonly Id[] } & { more?: number } {
+  return {
+    [key]: ids.slice(0, LISTED_IDS),
+    ...(ids.length > LISTED_IDS ? { more: ids.length - LISTED_IDS } : {}),
+  } as { [K in Key]: readonly Id[] } & { more?: number };
+}
+
+/**
+ * The objects selected in the window as an answer gives them: each of a few with its
+ * name, kind and layer; of more than LISTED_SELECTED, how many there are, the layers and
+ * the groups selected whole, by whose names the tools take all of theirs, and the ids of
+ * the others.
+ */
+export function selectedObjects(document: Document, selection: readonly Id[]) {
+  const layerOf = new Map(
+    document.layers.flatMap((layer) =>
+      layer.objects.map((id) => [id, layer] as const),
+    ),
+  );
+  const chosen = selection.filter((id) => layerOf.has(id));
+  const selected = chosen.slice(0, LISTED_SELECTED).map((id) => {
+    const { name, kind } = document.objects[id] as DrawObject;
+    return { id, name, kind, layer: (layerOf.get(id) as Layer).name };
+  });
+  if (chosen.length <= LISTED_SELECTED) {
+    return { selected };
+  }
+  const left = new Set(chosen);
+  const whole = (ids: readonly Id[]) => {
+    if (ids.length < 2 || !ids.every((id) => left.has(id))) {
+      return false;
+    }
+    for (const id of ids) {
+      left.delete(id);
+    }
+    return true;
+  };
+  const layers = document.layers.filter((layer) => whole(layer.objects));
+  const all = Object.values(document.groups ?? {});
+  const members = new Map(all.map((group): [Id, Id[]] => [group.id, []]));
+  for (const id of layerOf.keys()) {
+    members.get((document.objects[id] as DrawObject).group ?? "")?.push(id);
+  }
+  const groups = all.filter((group) => whole(members.get(group.id) as Id[]));
+  const named = ({ id, name }: Layer | Group) => ({ id, name });
+  return {
+    selected,
+    selectedCount: chosen.length,
+    selectedWhole: {
+      layers: layers.map(named),
+      groups: groups.slice(0, LISTED_IDS).map(named),
+    },
+    ...(left.size > 0 ? { selectedOthers: listedIds("ids", [...left]) } : {}),
+  };
+}
+
 /** A box on the artboard in mm, to a hundredth. */
 type Box = Bounds;
 
@@ -469,7 +539,9 @@ export function documentSummary<Base extends object>(
   const members = new Map<Id, DrawObject[]>();
   for (const object of Object.values(document.objects)) {
     if (object.group && groups[object.group]) {
-      members.set(object.group, [...(members.get(object.group) ?? []), object]);
+      const held = members.get(object.group) ?? [];
+      held.push(object);
+      members.set(object.group, held);
     }
   }
   return {

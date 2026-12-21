@@ -760,7 +760,10 @@ import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
   ANSWER_CHARS,
   DETAIL_PAGE,
+  LISTED_IDS,
+  LISTED_SELECTED,
   LONGEST_DATA,
+  listedIds,
   MAX_PAGE,
   objectBox,
   PAGE,
@@ -768,6 +771,7 @@ import {
   readChanges,
   readDocument,
   SUMMARY_OBJECTS,
+  selectedObjects,
   versionOf,
 } from "./reading.ts";
 import {
@@ -3111,6 +3115,9 @@ const LISTED_HOLES = 24;
  */
 export const LISTED_PARTS = 150;
 
+/** Up to how many placed parts place_parts gives all of them back, rather than those of the call. */
+export const LISTED_PLACED = 30;
+
 /** A value of the world in mm to a thousandth, as the boxes of list_parts give them. */
 const thousandth = (value: number) => Math.round(value * 1000) / 1000 + 0;
 
@@ -4976,25 +4983,13 @@ async function askView(
 }
 
 /**
- * The view as the agent learns it: the selection with the names, kinds and layers of
- * its objects, the plate shown from 1, and the rest as the window answered.
+ * The view as the agent learns it: the selection (selectedObjects), the plate shown from
+ * 1, and the rest as the window answered.
  */
 function viewReport(workspace: Workspace, view: WindowView) {
   const document = workspace.history.document;
   return {
-    selected: view.selection.flatMap((id) => {
-      const object = document.objects[id];
-      return object
-        ? [
-            {
-              id,
-              name: object.name,
-              kind: object.kind,
-              layer: layerHolding(document, id).name,
-            },
-          ]
-        : [];
-    }),
+    ...selectedObjects(document, view.selection),
     plate: shownPlate(workspace) + 1,
     plates: platesOf(document),
     zoom: view.zoom,
@@ -9907,7 +9902,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The parts are in the order that one puts them in, as they were placed first, which the 3D pictures and the views of a guide count; order puts parts placed already in another, such as a windscreen before the bonnet that leaves it no room to go in, without placing them again. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, the parts left out with why, marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do, none where all show; and fit: what the fit of the placed parts shows, as the check of a build finds it, such as a finger or a stem inside another part, slots that stay empty or a part that touches none, each in words: place such a part again where its fingers go into the slots that they are for, as a windscreen with its stems in the notches of the side walls and its top edge flush with the roof, before you go on; none where all fit.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The parts are in the order that one puts them in, as they were placed first, which the 3D pictures and the views of a guide count; order puts parts placed already in another, such as a windscreen before the bonnet that leaves it no room to go in, without placing them again. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, where more than ${LISTED_PLACED} are placed those of this call alone, each with its place in the order, and how many in all (total), the parts left out with why, marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do, none where all show; and fit: what the fit of the placed parts shows, as the check of a build finds it, such as a finger or a stem inside another part, slots that stay empty or a part that touches none, each in words: place such a part again where its fingers go into the slots that they are for, as a windscreen with its stems in the notches of the side walls and its top edge flush with the roof, before you go on; none where all fit.`,
     input: {
       parts: z
         .array(
@@ -10211,23 +10206,31 @@ export const TOOLS: readonly Tool[] = [
           after,
         ),
       ).map((problem) => problemText(problem, textOf("en")));
+      // Of a kit of many parts, those of this call: the whole list came with each of ten
+      // calls for a hundred parts, 86 kB of the agent's context.
+      const inOrder = Object.keys(after.assembly?.parts ?? {});
+      const many = inOrder.length > LISTED_PLACED;
+      const given = new Set(parts.map((part) => part.id));
+      const listed = Object.entries(after.assembly?.parts ?? {}).filter(
+        ([id]) => !many || given.has(id),
+      );
       return {
         thickness: thick,
-        placed: Object.entries(after.assembly?.parts ?? {}).map(
-          ([id, placement]) => ({
-            id,
-            name: (known.get(id) as SolidPart).name,
-            box: worldBox(placement, (known.get(id) as SolidPart).box, built),
-            ...(placement.tilt
-              ? {
-                  at: placement.at,
-                  normal: frameOf(placement).normal.map(
-                    (value) => Math.round(value * 1000) / 1000 + 0,
-                  ),
-                }
-              : {}),
-          }),
-        ),
+        ...(many ? { total: inOrder.length } : {}),
+        placed: listed.map(([id, placement]) => ({
+          id,
+          ...(many ? { place: inOrder.indexOf(id) + 1 } : {}),
+          name: (known.get(id) as SolidPart).name,
+          box: worldBox(placement, (known.get(id) as SolidPart).box, built),
+          ...(placement.tilt
+            ? {
+                at: placement.at,
+                normal: frameOf(placement).normal.map(
+                  (value) => Math.round(value * 1000) / 1000 + 0,
+                ),
+              }
+            : {}),
+        })),
         left: Object.entries(after.assembly?.left ?? {}).map(([id, why]) => ({
           id,
           name: (known.get(id) as SolidPart).name,
@@ -12794,7 +12797,7 @@ export const TOOLS: readonly Tool[] = [
         operations.push(operation);
       }
       step(workspace, `Move ${ids.length} object(s) to ${layer}`, operations);
-      return { moved: ids, layer };
+      return { ...listedIds("moved", ids), layer };
     },
   }),
   tool({
@@ -12820,7 +12823,11 @@ export const TOOLS: readonly Tool[] = [
         `Group ${order.length} objects as ${name}`,
         groupOperations(document, order, { id, name }),
       );
-      return { id, members: order, ...boxAfter(after, order) };
+      return {
+        id,
+        ...listedIds("members", order),
+        ...boxAfter(after, order),
+      };
     },
   }),
   tool({
@@ -12851,7 +12858,10 @@ export const TOOLS: readonly Tool[] = [
         ),
         { type: "remove-group", id: group.id },
       ]);
-      return { ungrouped: members.map((object) => object.id) };
+      return listedIds(
+        "ungrouped",
+        members.map((object) => object.id),
+      );
     },
   }),
   tool({
@@ -13759,7 +13769,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       step(workspace, made.edit.label, made.edit.operations);
-      return { ids: made.ids };
+      return listedIds("ids", made.ids);
     },
   }),
   tool({
@@ -17121,8 +17131,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_view",
     title: "Read the view of the window",
-    description:
-      "How the window shows the drawing to the user now, without changing it: the objects selected there with their names, kinds and layers, in the order of their selection, which is what the user means by this one or the selected ones; the plate shown, from 1, and how many there are; the zoom in percent of the real size and the part of the canvas in sight between the controls, in mm; whether the grid shows and its spacing, whether moves snap to it, whether the canvas shows the outlines alone (outline) or the design made of its material (look), and whether the live video of the X1 shows under it; the tool and the panel of the sidebar that the user chose. set_view and select_objects change it as the user would.",
+    description: `How the window shows the drawing to the user now, without changing it: the objects selected there with their names, kinds and layers, in the order of their selection, which is what the user means by this one or the selected ones, of more than ${LISTED_SELECTED} the first of them, how many (selectedCount), the layers and groups selected whole, whose names stand for all of theirs (selectedWhole), and the ids of the others (selectedOthers); the plate shown, from 1, and how many there are; the zoom in percent of the real size and the part of the canvas in sight between the controls, in mm; whether the grid shows and its spacing, whether moves snap to it, whether the canvas shows the outlines alone (outline) or the design made of its material (look), and whether the live video of the X1 shows under it; the tool and the panel of the sidebar that the user chose. set_view and select_objects change it as the user would.`,
     input: {},
     readOnly: true,
     run: async (workspace) =>
@@ -17357,7 +17366,7 @@ export const TOOLS: readonly Tool[] = [
       const after = step(workspace, made.edit.label, made.edit.operations);
       const box = boxOfIds(after, made.ids) as Bounds;
       return {
-        copies: made.ids,
+        ...listedIds("copies", made.ids),
         layers: [
           ...new Set(made.ids.map((id) => layerHolding(after, id).name)),
         ],
@@ -17368,8 +17377,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "stack_objects",
     title: "Change where objects lie in their layer",
-    description:
-      "Changes where objects lie in the stack of their layer as one step, as Arrange of the context menu does: front and back to the top or the bottom, forward and backward one place past the next object that isn't named; each object stays on its layer. What lies above covers what lies below on the canvas, in the material preview and in the pictures of the export. It refuses locked objects and those on a locked layer, and a call that moves nothing. Returns each layer that changed with its objects from the bottom up.",
+    description: `Changes where objects lie in the stack of their layer as one step, as Arrange of the context menu does: front and back to the top or the bottom, forward and backward one place past the next object that isn't named; each object stays on its layer. What lies above covers what lies below on the canvas, in the material preview and in the pictures of the export. It refuses locked objects and those on a locked layer, and a call that moves nothing. Returns each layer that changed with its objects from the bottom up; of a layer of more than ${LISTED_IDS}, how many it has (count) and the places of those named, counted from the bottom.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       to: z
@@ -17400,13 +17408,25 @@ export const TOOLS: readonly Tool[] = [
       }
       const after = step(workspace, edit.label, edit.operations);
       const touched = new Set(ids.map((id) => layerHolding(after, id).id));
+      const named = new Set(ids);
       return {
         layers: after.layers
           .filter((each) => touched.has(each.id))
           .map((each) => ({
             id: each.id,
             name: each.name,
-            objects: each.objects,
+            // Of a layer of many, where those named lie now, counted from the bottom.
+            ...(each.objects.length <= LISTED_IDS
+              ? { objects: each.objects }
+              : {
+                  count: each.objects.length,
+                  places: Object.fromEntries(
+                    each.objects
+                      .map((id, at) => [id, at + 1] as const)
+                      .filter(([id]) => named.has(id))
+                      .slice(0, LISTED_IDS),
+                  ),
+                }),
           })),
       };
     },
@@ -18038,7 +18058,7 @@ function updateMany(
   const box = boxOfIds(after, members);
   const others = members.filter(kept);
   return {
-    ids: members,
+    ...listedIds("ids", members),
     changed: Object.keys(args).filter(
       (key) => key !== "id" && key !== "ids" && args[key] !== undefined,
     ),
