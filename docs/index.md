@@ -90,7 +90,7 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own Cl
 
     ---
 
-    QR codes and barcodes, material tests, thousands of free icons, and your own designs as templates whose fields you fill in ([working by hand](editor.md#templates-and-recipes)).
+    QR codes and barcodes, material tests, the free icons of Lucide, and your own designs as templates whose fields you fill in ([working by hand](editor.md#templates-and-recipes)).
 
 - :material-robot-outline:{ .lg .middle } **For your other agents**
 
