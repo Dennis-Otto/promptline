@@ -15,7 +15,7 @@ import {
   plateArtboard,
   plateCornerOf,
 } from "../src/shared/document/model.ts";
-import { applyAll } from "../src/shared/document/operations.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plate-objects.ts";
 import {
   documentXs,
@@ -976,6 +976,29 @@ describe("the settings of a project of xTool Studio", () => {
     assert.equal(o1("DTF_PRINT", { meshSize: 1 }).artboard.machine, "o1");
   });
 
+  it("says which inks of the O1 a document doesn't take over, but not those of a print as Promptline makes it", () => {
+    const skipped = (processingType: string, values: Record<string, unknown>) =>
+      readXs(
+        onDevice(
+          { extId: "DT002" },
+          {
+            profiles: { p1: { processingType, values } },
+            bindings: [{ baseProfileId: "p1", displayIds: ["d1"] }],
+          },
+          [path()],
+        ),
+      ).skipped;
+    assert.deepEqual(skipped("VECTOR_PRINT", { inkMode: "WC" }), []);
+    assert.deepEqual(skipped("VECTOR_PRINT", {}), []);
+    assert.deepEqual(
+      skipped("VECTOR_PRINT", { inkMode: "V", isRaised: true }),
+      ['INK "V"', "RAISED INK"],
+    );
+    assert.deepEqual(skipped("VECTOR_RELIEF_PRINT", { inkMode: "WC" }), [
+      "VECTOR_RELIEF_PRINT",
+    ]);
+  });
+
   it("reads a project for a machine that Promptline doesn't know as one without", () => {
     const read = readXs(
       onDevice({ extId: "MF1" }, { bindings: "none" }, [path()]),
@@ -1003,6 +1026,69 @@ describe("a project that Promptline wrote, read back", () => {
     counter += 1;
     return `id-${counter}`;
   };
+
+  it("keeps a kiss cut apart from a cut through the backing, and the tool of each layer of the C1", () => {
+    const rect = (id: string, x: number): DrawObject => ({
+      id,
+      name: id,
+      kind: "rect",
+      transform: [1, 0, 0, 1, x, 20],
+      style: DEFAULT_STYLE,
+      process: null,
+      width: 30,
+      height: 20,
+      cornerRadius: 0,
+    });
+    const layers = [
+      { cutMode: "kiss" },
+      { cutMode: "through" },
+      { c1: { tool: "deep-cut", passes: 2 } },
+    ] as const;
+    const base = createDocument({ width: 304.8, height: 304.8, machine: "c1" });
+    const document = applyAll(
+      base,
+      layers.flatMap((more, at): Operation[] => [
+        {
+          type: "add-layer",
+          index: at,
+          layer: {
+            id: `cut-${at}`,
+            name: `Cut ${at}`,
+            visible: true,
+            locked: false,
+            process: "cut",
+            objects: [],
+            ...more,
+          },
+        },
+        {
+          type: "add-object",
+          layer: `cut-${at}`,
+          index: 0,
+          object: rect(`rect-${at + 1}`, 20 + 40 * at),
+        },
+      ]),
+    ).document;
+    const cuts = (each: Document) =>
+      each.layers
+        .filter((layer) => layer.objects.length > 0)
+        .map(({ process, cutMode, c1, objects }) => [
+          process,
+          cutMode,
+          c1,
+          objects.length,
+        ]);
+    const read = readXs(documentXs(document, "Sticker", 0, ids).bytes);
+    assert.deepEqual(read.skipped, []);
+    assert.deepEqual(cuts(read.document), [
+      ["cut", "kiss", undefined, 1],
+      ["cut", "through", undefined, 1],
+      ["cut", undefined, { tool: "deep-cut", passes: 2 }, 1],
+    ]);
+    // Sent to xTool Studio again, each is cut as deep as before.
+    const again = readXs(documentXs(read.document, "Sticker", 0, ids).bytes);
+    assert.deepEqual(cuts(again.document), cuts(read.document));
+  });
 
   /** A document on the X1 with a layer of each process, a group and a picture. */
   function made(): Document {

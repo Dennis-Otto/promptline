@@ -11,6 +11,7 @@
  */
 import { strFromU8, unzipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
+import { C1_PROCESSES, type C1Settings, c1Read } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
 import { pictureSize } from "./image.ts";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./materials.ts";
 import {
   type Artboard,
+  type CutMode,
   checkObject,
   createDocument,
   type Document,
@@ -68,9 +70,13 @@ export const XS_PROCESSES: Readonly<Record<string, Process>> = {
   BITMAP_TEXTURE_PRINT: "engrave-raster",
   BITMAP_RELIEF_PRINT: "engrave-raster",
   APPAREL_PRINT: "print-and-cut",
-  DQ_FINE_CUT: "cut",
-  DQ_PRESS_LINE: "score",
-  INK_PRINT: "engrave-vector",
+  ...C1_PROCESSES,
+};
+
+/** How deep the knife of the C1 cuts, as xTool Studio names it: its half cut leaves the backing whole. */
+const CUTS: Readonly<Record<string, CutMode>> = {
+  halfCut: "kiss",
+  fullCut: "through",
 };
 
 /** The names of what the import makes, in the language of the window. */
@@ -375,6 +381,25 @@ function laserOf(
   return { ...laser, ...Object.fromEntries(kept) };
 }
 
+/** The processing types of the O1 that stand high by a texture or a relief, which a print of Promptline doesn't. */
+const HIGH_PRINT = /_(?:TEXTURE|RELIEF)_PRINT$/;
+
+/**
+ * What a print of the O1 is besides colour on white, which a document doesn't take over
+ * from a project of xTool Studio, in words for the list of what was left out: its inks,
+ * such as varnish alone, whether they stand raised, and its texture or relief. Opened in
+ * xTool Studio again, the object would print as colour on white.
+ */
+function inksLeft(type: string, values: Json): string[] {
+  const inks = text(values.inkMode);
+  return HIGH_PRINT.test(type)
+    ? [type]
+    : [
+        ...(inks && inks !== "WC" ? [`INK "${inks}"`] : []),
+        ...(values.isRaised === true ? ["RAISED INK"] : []),
+      ];
+}
+
 /** An object of any kind without its id, which it gets with its place in a document. */
 type Unplaced = DrawObject extends infer Each
   ? Each extends DrawObject
@@ -399,6 +424,10 @@ interface Read {
   readonly laser: Laser | undefined;
   /** The module of the X1 that runs it where the project names another than the CO2. */
   readonly module: LaserModule | undefined;
+  /** How deep the fine-point blade of the C1 cuts it, where the project says it. */
+  readonly cutMode: CutMode | undefined;
+  /** The tool of the C1 that runs it and its values, where they aren't those of the process. */
+  readonly c1: C1Settings | undefined;
   /** The group of xTool Studio, or the component, that it belongs to, by its key. */
   readonly tag: string | undefined;
 }
@@ -709,26 +738,31 @@ function readCanvas(
     const type =
       text(record(shown.customData).processingType) ??
       setting?.type ??
-      text(shown.processingType);
+      text(shown.processingType) ??
+      "";
+    const values = setting?.values ?? {};
     let process: Process = ids.some((each) => ignored.has(each))
       ? "none"
-      : (XS_PROCESSES[type ?? ""] ?? "none");
+      : (XS_PROCESSES[type] ?? "none");
     // A picture is engraved in raster wherever it is engraved.
     if (made.kind === "image" && process === "engrave-vector") {
       process = "engrave-raster";
     }
-    const module = isModule(setting?.values.laser)
-      ? setting.values.laser
-      : DEFAULT_MODULE;
+    if (process !== "none") {
+      skipped.push(...inksLeft(type, values));
+    }
+    const module = isModule(values.laser) ? values.laser : DEFAULT_MODULE;
     reads.push({
       object: made,
       process,
-      laser:
-        process === "none"
-          ? undefined
-          : laserOf(setting?.values ?? {}, process, module),
+      laser: process === "none" ? undefined : laserOf(values, process, module),
       module:
         process !== "none" && module !== DEFAULT_MODULE ? module : undefined,
+      cutMode:
+        process === "cut" && type === "DQ_FINE_CUT"
+          ? CUTS[String(values.cutMode)]
+          : undefined,
+      c1: process === "none" ? undefined : c1Read(type, values),
       tag,
     });
   };
@@ -909,6 +943,8 @@ function documentOf(
     process: Process;
     laser?: Laser;
     module?: LaserModule;
+    cutMode?: CutMode;
+    c1?: C1Settings;
     objects: Id[];
   }[] = [];
   const groupIds = new Map<string, Id>();
@@ -920,8 +956,9 @@ function documentOf(
     return `${prefix}-${count}`;
   };
   for (const each of reads) {
-    const { object, process, laser, module, tag } = each;
-    const key = `${process} ${laserKey(laser)} ${module ?? ""}`;
+    const { object, process, laser, module, cutMode, c1, tag } = each;
+    // A kiss cut and a cut through the backing are layers of their own, as are two tools.
+    const key = `${process} ${laserKey(laser)} ${module ?? ""} ${cutMode ?? ""} ${c1 ? JSON.stringify(c1) : ""}`;
     let layer = layers.find((each) => each.key === key);
     if (!layer) {
       layer = {
@@ -930,6 +967,8 @@ function documentOf(
         objects: [],
         ...(laser ? { laser } : {}),
         ...(module ? { module } : {}),
+        ...(cutMode ? { cutMode } : {}),
+        ...(c1 ? { c1 } : {}),
       };
       layers.push(layer);
     }
@@ -972,6 +1011,8 @@ function documentOf(
       process: layer.process,
       ...(layer.laser ? { laser: layer.laser } : {}),
       ...(layer.module ? { module: layer.module } : {}),
+      ...(layer.cutMode ? { cutMode: layer.cutMode } : {}),
+      ...(layer.c1 ? { c1: layer.c1 } : {}),
       objects: layer.objects,
     };
   });
