@@ -27,6 +27,7 @@ import {
   MAX_OBJECTS,
   MAX_PROMPT,
   messageOf,
+  PORT_TRIES,
   pageBuild,
   photoOf,
 } from "../src/main/phone/server.ts";
@@ -1131,7 +1132,12 @@ describe("the server of the phone", () => {
     const { running: first } = await served();
     const { running: second } = await served({ port: first.port });
     try {
-      assert.equal(second.port, first.port + 1);
+      // The next free one: the port after the first, unless a test file that runs
+      // beside this one has that one now, as Windows gives out free ports in order.
+      assert.ok(
+        second.port > first.port && second.port < first.port + PORT_TRIES,
+        `${second.port} after ${first.port}`,
+      );
       await assert.rejects(served({ host: "256.1.1.1" }));
     } finally {
       await second.close();
@@ -1397,6 +1403,17 @@ describe("the page of the phone", () => {
       '<li class="tool picture-job" data-job="pictures-3" data-started="5000"><span class="state"></span>' +
         '<span class="job-said">Bilder in Arbeit: 1</span><span class="job-time">0:00</span>' +
         '<button type="button" class="job-cancel" data-cancel-job="pictures-3">Abbrechen</button></li>',
+    );
+  });
+
+  it("says what a job of pictures will cost, where the provider prices one", () => {
+    assert.match(
+      jobRowHtml(
+        { id: "pictures-4", count: 4, started: 0, ready: 1, estimate: 0.536 },
+        textOf("en"),
+        0,
+      ),
+      /<span class="job-said">Pictures in the making: 1 of 4 there<\/span><span class="job-cost">≈ \$0\.536<\/span><span class="job-time">/,
     );
   });
 

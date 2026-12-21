@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
@@ -38,6 +38,7 @@ import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
@@ -1300,7 +1301,7 @@ describe("the MCP server of the app", () => {
 
   it("nests the window's selection beside it, shows each way, and ends where asked", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, PHONE_HERE);
     await fake.becomeReady();
     const [options] = fake.served;
     assert.ok(options);
@@ -1758,8 +1759,29 @@ async function eventsUntil(events: Response, part: string) {
   return parts();
 }
 
-/** Waits until a test holds, a few seconds at most. */
-/** Turns the phone on in the app and pairs one: its requests, and the extras of its page. */
+/**
+ * Where a test turns the phone of its app on: on this computer alone and at a port of
+ * its own, never at the port of Promptline in the home network, where the phone of the
+ * user could reach it and where the next test, at the same address, could get the
+ * connection of the server before it, which is gone.
+ */
+const PHONE_HERE = {
+  PROMPTLINE_PHONE_HOST: "127.0.0.1",
+  PROMPTLINE_PHONE_PORT: "0",
+} as const;
+
+/** The apps whose phone is paired, which quit once their test is done, also where it failed. */
+const pairedApps = new Set<() => Promise<void>>();
+afterEach(async () => {
+  for (const quit of pairedApps) {
+    await quit();
+  }
+});
+
+/**
+ * Turns the phone on in the app and pairs one: its requests, the extras of its page,
+ * and the quit of the app, which ends its server once, by the test or after it.
+ */
 async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   const on = (await fake.handlers.get("phone-set")?.(
     ...([{}, true] as never[]),
@@ -1781,14 +1803,19 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
     return (await eventsUntil(events, "extras"))[0]?.extras;
   };
   const quit = async () => {
+    if (!pairedApps.delete(quit)) {
+      return;
+    }
     fake.appListeners.get("will-quit")?.(
       ...([{ preventDefault: () => {} }] as never[]),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
   };
+  pairedApps.add(quit);
   return { ask, extras, quit };
 }
 
+/** Waits until a test holds, a few seconds at most. */
 async function until(holds: () => boolean) {
   for (let at = 0; at < 200 && !holds(); at += 1) {
     await new Promise((done) => setTimeout(done, 10));
@@ -3487,7 +3514,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -3614,7 +3641,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -3940,7 +3967,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -6843,6 +6870,138 @@ describe("the MCP clients of the settings", () => {
   });
 });
 
+describe("pictures of Nano Banana in the app", () => {
+  /** A PNG of one pixel, as the Gemini API sends it. */
+  const ONE_PIXEL =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  it("check the key with Google, count what they cost against the budget, and say so in the chat", async () => {
+    const fake = fakeElectron(true);
+    const keys = new ProviderKeys(null, {
+      isEncryptionAvailable: () => true,
+      encryptString: (text) => Buffer.from(text, "utf8"),
+      decryptString: (sealed) => sealed.toString("utf8"),
+    });
+    const spendFile = path.join(
+      tempFolder("promptline-spend-"),
+      "picture-spend.json",
+    );
+    startApp(
+      fake.electron,
+      { ...paths, pictureSpend: spendFile },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      keys,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const net = fake.electron.net as { fetch: unknown };
+    const asked: { url: string; init: RequestInit }[] = [];
+    // A key that Google refuses isn't saved.
+    net.fetch = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      return new Response("{}", { status: 400 });
+    };
+    assert.equal(await call("provider-key-set", "google", "bad"), "invalid");
+    assert.equal((call("provider-keys") as { google: boolean }).google, false);
+    // An empty one isn't asked about.
+    assert.equal(await call("provider-key-set", "google", "  "), "empty");
+    assert.equal(asked.length, 1);
+    net.fetch = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      return url.endsWith(":generateContent")
+        ? Response.json({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { inlineData: { mimeType: "image/png", data: ONE_PIXEL } },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { candidatesTokenCount: 1120 },
+          })
+        : Response.json({ name: "models/gemini-nano-banana-3" });
+    };
+    assert.equal(await call("provider-key-set", "google", "AIza-1"), "saved");
+    assert.equal(
+      asked.at(-1)?.url,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3",
+    );
+    // Without a key of the user's own, it says where one goes.
+    call("set-settings", { pictureModel: "nano-banana-pro" });
+    keys.remove("google");
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "No key of the Gemini API of Google is saved: the user adds one in the settings, under Pictures.",
+    });
+    keys.set("google", "AIza-1");
+    call("set-settings", { pictureModel: "nano-banana-3", pictureBudget: "1" });
+    fake.sent.length = 0;
+    const made = (await fake.served[0]?.generate?.("a fox", 1, [])) as {
+      files: string[];
+      cost: number;
+    };
+    assert.equal(made.files.length, 1);
+    assert.ok(Math.abs(made.cost - 0.0336) < 1e-12);
+    assert.equal(
+      asked.at(-1)?.url,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent",
+    );
+    assert.equal(
+      (asked.at(-1)?.init.headers as Record<string, string> | undefined)?.[
+        "x-goog-api-key"
+      ],
+      "AIza-1",
+    );
+    // The chat says what they cost, against the budget of the month.
+    assert.ok(
+      fake.sent.some(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { text?: string }).text ===
+            "The pictures cost $0.034; $0.034 of the budget of $1.00 this month so far.",
+      ),
+    );
+    const spend = (await call("picture-spend")) as {
+      spent: number;
+      budget: number;
+    };
+    assert.equal(spend.budget, 1);
+    assert.ok(Math.abs(spend.spent - 0.0336) < 1e-12);
+    // Without a budget, the month alone.
+    call("set-settings", { pictureBudget: "" });
+    fake.sent.length = 0;
+    await fake.served[0]?.generate?.("a fox", 1, []);
+    assert.ok(
+      fake.sent.some(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { text?: string }).text ===
+            "The pictures cost $0.034; $0.067 this month so far.",
+      ),
+    );
+    // Beyond the budget, a job waits for the next month, and the next start knows the month.
+    call("set-settings", { pictureBudget: "0,05" });
+    const before = asked.length;
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "The budget of pictures for this month is reached: $0.067 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+    });
+    assert.equal(asked.length, before);
+    assert.ok(new PictureSpend(spendFile).month() > 0.067);
+    // The page where a key is made opens in the browser of the system.
+    await call("provider-key-page", "google");
+    assert.ok(fake.calls.includes("open https://aistudio.google.com/apikey"));
+    assert.equal(call("provider-key-page", "other"), undefined);
+  });
+});
+
 describe("the keys of other providers in the app", () => {
   it("are saved and removed, never read back, and make the pictures where the chat says so", async () => {
     const fake = fakeElectron(true);
@@ -6869,19 +7028,21 @@ describe("the keys of other providers in the app", () => {
     assert.deepEqual(call("provider-keys"), {
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
-    assert.equal(call("provider-key-set", "other", "sk-1"), "empty");
-    assert.equal(call("provider-key-set", "openai", 5), "empty");
+    assert.equal(await call("provider-key-set", "other", "sk-1"), "empty");
+    assert.equal(await call("provider-key-set", "openai", 5), "empty");
     // Without a key, the chat says where one goes.
     call("set-settings", { pictureModel: "openai" });
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
       why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
     });
-    assert.equal(call("provider-key-set", "openai", "sk-1"), "saved");
+    assert.equal(await call("provider-key-set", "openai", "sk-1"), "saved");
     assert.deepEqual(call("provider-keys"), {
       available: true,
       openai: true,
+      google: false,
       fal: false,
     });
     // With one, the request goes to the API through the network of Electron.
@@ -6895,11 +7056,13 @@ describe("the keys of other providers in the app", () => {
     assert.deepEqual(call("provider-key-remove", "other"), {
       available: true,
       openai: true,
+      google: false,
       fal: false,
     });
     assert.deepEqual(call("provider-key-remove", "openai"), {
       available: true,
       openai: false,
+      google: false,
       fal: false,
     });
   });
@@ -6914,7 +7077,7 @@ describe("the keys of other providers in the app", () => {
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
     await fake.becomeReady();
     assert.equal(
-      fake.handlers.get("provider-key-set")?.(
+      await fake.handlers.get("provider-key-set")?.(
         ...([{}, "openai", "sk-1"] as never[]),
       ),
       "no-keychain",
@@ -9279,7 +9442,7 @@ describe("the pictures of the chat in the app", () => {
   });
 
   it("takes the style, the cancel and a spot to remake from the phone", async () => {
-    const { fake, history, options, folder } = await started({});
+    const { fake, history, options, folder } = await started(PHONE_HERE);
     const phone = await pairedPhone(fake);
     try {
       const made = (await options.generate?.("a fox", 1, [])) as {

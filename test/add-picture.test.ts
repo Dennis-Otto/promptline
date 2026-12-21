@@ -229,6 +229,30 @@ describe("pictures that Codex makes for the agent", () => {
         run(generating, "generate_pictures", { prompt: "x", from: ["Frame"] }),
       /draws the part as a picture/,
     );
+    // With a picture model of a key whose provider prices a picture, what they will cost.
+    assert.deepEqual(
+      await run(
+        { ...generating, pictureModel: () => "nano-banana-pro" },
+        "generate_pictures",
+        { prompt: "a cartoon", count: 2 },
+      ),
+      {
+        files: ["/codex/a.png"],
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+        estimate: 0.268,
+      },
+    );
+    assert.equal(
+      "estimate" in
+        ((await run(
+          { ...generating, pictureModel: () => "chatgpt" },
+          "generate_pictures",
+          { prompt: "a cartoon" },
+        )) as object),
+      false,
+    );
     await assert.rejects(
       async () =>
         run(
@@ -236,11 +260,11 @@ describe("pictures that Codex makes for the agent", () => {
           "generate_pictures",
           { prompt: "x", count: 2 },
         ),
-      /Codex made no picture: not signed in/,
+      /The picture model made no picture: not signed in/,
     );
     await assert.rejects(
       async () => run(space, "generate_pictures", { prompt: "x" }),
-      /only the chat of Promptline does, through Codex/,
+      /only the chat of Promptline does, with the picture model that the user chose under it/,
     );
   });
 
@@ -327,7 +351,7 @@ describe("pictures that Codex makes for the agent", () => {
     });
     await assert.rejects(
       async () => run(failing, "wait_for_pictures", { job: "pictures-2" }),
-      /Codex made no picture: not signed in/,
+      /The picture model made no picture: not signed in/,
     );
     await assert.rejects(
       async () => run(failing, "wait_for_pictures", { job: "pictures-7" }),

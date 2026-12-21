@@ -699,6 +699,7 @@ import {
   SHAPE_KINDS,
 } from "../../shared/papercraft/shapes.ts";
 import { canvasPictureKey } from "../../shared/phone.ts";
+import { estimateOf } from "../../shared/picture-models.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
 import {
@@ -3043,6 +3044,17 @@ export interface BedPrinter {
 }
 
 export { AGENT_PIXELS };
+
+/**
+ * What `count` pictures of the picture model chosen now will cost, in US dollars, as
+ * the answer of generate_pictures says it; nothing where the plan of the user pays or
+ * the provider prices no picture.
+ */
+function estimated(workspace: Workspace, count: number): { estimate?: number } {
+  const model = workspace.pictureModel?.();
+  const estimate = model ? estimateOf(model, count) : undefined;
+  return estimate === undefined ? {} : { estimate };
+}
 
 /**
  * Pictures of the chat, small, after the answer of a tool, so that the agent sees them
@@ -14286,7 +14298,7 @@ export const TOOLS: readonly Tool[] = [
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths: those that the user sent, that generate_pictures made, and those that your tools showed you, such as render_preview and show_3d, which they keep as files of the chat and name. from may also name one part of list_parts, or a closed shape or group, by its id or name, for a picture made for that part, such as a realistic texture of metal or wood on the side of a plane: Promptline draws the part and what lies on it as the picture to start from, framed with a margin, and the new pictures then lie exactly over the part with put_picture_on_part, which cuts them to its outline; never place such a picture with add_picture. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. Placed on the drawing, a generated picture keeps exactly 500 pixels per inch of its size, so that the same engraving settings give the same result at every size: Promptline brings it there in the background, by Lanczos in a moment and, where it grew, sharp by Real-ESRGAN after, and again from the picture as it came whenever its size changes; never upscale it. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. The drafts are made side by side and each shows in the slideshow as soon as it is there; cancel_pictures stops a job. format asks for square, landscape (1536×1024) or portrait (1024×1536); without it, the pictures take the proportions of place with its height, of the part, or of the one picture of the drawing that they start from, else square. transparent asks for the motif alone on a clear background, for stickers, prints of the O1 and engravings without a background; Promptline checks that it really is clear and removes a plain background itself where not. style takes a style of the list for the laser, whose words Promptline adds, worded for the material and the module: line (a line drawing), woodcut, stipple, grey (high-contrast greyscale), relief (for depth engraving) or photo (prepared for engraving); none leaves out the one that the user chose under the chat, which applies otherwise, as does the user's choice of transparent. The style reference of the project, the first picture that the user chose, goes with every request as a reference of its style, so that all sides of a piece look alike, unless style_reference is false or the user turned it off. Returns the job, the id of the placeholder, and what the request asked: its shape, whether clear, its style and whether the style reference went with it.",
+      "Makes new pictures with the picture model that the user chose under the chat: the image generation of Codex, which the user's ChatGPT subscription runs, the OpenAI API, or Nano Banana 3 or Nano Banana Pro of Google, whose pictures cost the user's own money by a key of their own, as the answer's estimate in US dollars says where the provider prices a picture; the chat shows what each job costs, and refuses a job once the user's monthly budget of pictures is reached. Up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths: those that the user sent, that generate_pictures made, and those that your tools showed you, such as render_preview and show_3d, which they keep as files of the chat and name. from may also name one part of list_parts, or a closed shape or group, by its id or name, for a picture made for that part, such as a realistic texture of metal or wood on the side of a plane: Promptline draws the part and what lies on it as the picture to start from, framed with a margin, and the new pictures then lie exactly over the part with put_picture_on_part, which cuts them to its outline; never place such a picture with add_picture. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. Placed on the drawing, a generated picture keeps exactly 500 pixels per inch of its size, so that the same engraving settings give the same result at every size: Promptline brings it there in the background, by Lanczos in a moment and, where it grew, sharp by Real-ESRGAN after, and again from the picture as it came whenever its size changes; never upscale it. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. The drafts are made side by side and each shows in the slideshow as soon as it is there; cancel_pictures stops a job. format asks for square, landscape (1536×1024) or portrait (1024×1536); without it, the pictures take the proportions of place with its height, of the part, or of the one picture of the drawing that they start from, else square. transparent asks for the motif alone on a clear background, for stickers, prints of the O1 and engravings without a background; Promptline checks that it really is clear and removes a plain background itself where not. style takes a style of the list for the laser, whose words Promptline adds, worded for the material and the module: line (a line drawing), woodcut, stipple, grey (high-contrast greyscale), relief (for depth engraving) or photo (prepared for engraving); none leaves out the one that the user chose under the chat, which applies otherwise, as does the user's choice of transparent. The style reference of the project, the first picture that the user chose, goes with every request as a reference of its style, so that all sides of a piece look alike, unless style_reference is false or the user turned it off. Returns the job, the id of the placeholder, what the request asked: its shape, whether clear, its style and whether the style reference went with it, and what the pictures will cost in US dollars, where the picture model is paid by a key and its provider prices a picture.",
     input: {
       prompt: z
         .string()
@@ -14356,7 +14368,7 @@ export const TOOLS: readonly Tool[] = [
     ) => {
       if (!workspace.generate) {
         throw new DocumentError(
-          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+          "This client generates no pictures: only the chat of Promptline does, with the picture model that the user chose under it.",
         );
       }
       const document = workspace.history.document;
@@ -14453,6 +14465,7 @@ export const TOOLS: readonly Tool[] = [
         transparent: ask.clear,
         ...(ask.style ? { style: ask.style } : {}),
         styleReference: Boolean(ask.reference),
+        ...estimated(workspace, count ?? 1),
       };
       if (workspace.pictureJobs) {
         return {
@@ -14468,7 +14481,9 @@ export const TOOLS: readonly Tool[] = [
       const made = await make();
       fill(made);
       if ("why" in made) {
-        throw new DocumentError(`Codex made no picture: ${made.why}`);
+        throw new DocumentError(
+          `The picture model made no picture: ${made.why}`,
+        );
       }
       return previewed(workspace, made.files, { files: made.files, ...held });
     },
@@ -14499,7 +14514,9 @@ export const TOOLS: readonly Tool[] = [
         if (made.cancelled) {
           return { job, cancelled: true, files: [] };
         }
-        throw new DocumentError(`Codex made no picture: ${made.why}`);
+        throw new DocumentError(
+          `The picture model made no picture: ${made.why}`,
+        );
       }
       return previewed(workspace, made.files, {
         files: made.files,
@@ -14627,7 +14644,9 @@ export const TOOLS: readonly Tool[] = [
       }
       const made = await make();
       if ("why" in made) {
-        throw new DocumentError(`Codex made no picture: ${made.why}`);
+        throw new DocumentError(
+          `The picture model made no picture: ${made.why}`,
+        );
       }
       return previewed(workspace, made.files, { files: made.files });
     },
@@ -14795,7 +14814,7 @@ export const TOOLS: readonly Tool[] = [
       const generate = workspace.generate;
       if (!generate) {
         throw new DocumentError(
-          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+          "This client generates no pictures: only the chat of Promptline does, with the picture model that the user chose under it.",
         );
       }
       const source = await templatePicture(workspace, template);
@@ -14821,7 +14840,9 @@ export const TOOLS: readonly Tool[] = [
           // Without the jobs of the app, the tool waits for the pictures of each.
           const pictures = await make();
           if ("why" in pictures) {
-            throw new DocumentError(`Codex made no picture: ${pictures.why}`);
+            throw new DocumentError(
+              `The picture model made no picture: ${pictures.why}`,
+            );
           }
           made.push({ name, files: pictures.files });
         }

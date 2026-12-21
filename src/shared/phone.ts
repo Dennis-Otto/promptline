@@ -411,6 +411,8 @@ export interface PhoneJob {
   /** When it started, in ms since 1970, for the time that the row shows. */
   readonly started: number;
   readonly ready: number;
+  /** What it will cost, in US dollars, where the provider prices a picture. */
+  readonly estimate?: number;
 }
 
 /** What new pictures take: a style of the list, a clear background, and the style reference of the project. */

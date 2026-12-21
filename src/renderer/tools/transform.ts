@@ -21,15 +21,7 @@ export {
 
 /** A handle of the box of the selection, by the point of the compass, or the one that turns it. */
 export type Handle =
-  | "nw"
-  | "n"
-  | "ne"
-  | "e"
-  | "se"
-  | "s"
-  | "sw"
-  | "w"
-  | "rotate";
+  "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "rotate";
 
 export const HANDLES: readonly Handle[] = [
   "nw",

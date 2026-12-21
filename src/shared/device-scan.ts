@@ -5,12 +5,7 @@
 
 /** What a scan does: check the device, go home, measure the height, scan, fetch, stitch. */
 export type ScanStep =
-  | "check"
-  | "home"
-  | "measure"
-  | "scan"
-  | "fetch"
-  | "stitch";
+  "check" | "home" | "measure" | "scan" | "fetch" | "stitch";
 
 /** How far a scan is: the step that runs, and how many of all its steps are done. */
 export interface ScanProgress {

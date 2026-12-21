@@ -8,12 +8,7 @@ import type { DepthMethod } from "./document/model.ts";
 
 /** Why no depth map came: no model to download, a model that isn't the one, no picture model, or nothing from the window. */
 export type DepthFailure =
-  | "offline"
-  | "mismatch"
-  | "picture-off"
-  | "picture"
-  | "gone"
-  | "window";
+  "offline" | "mismatch" | "picture-off" | "picture" | "gone" | "window";
 
 export type DepthLook =
   /** The model downloads: how many bytes came of how many. */

@@ -232,7 +232,7 @@ describe("the tools of the pictures of the chat", () => {
             prompt: "x",
           },
         ),
-      /Codex made no picture: the plan is used up/,
+      /The picture model made no picture: the plan is used up/,
     );
     await assert.rejects(
       async () =>

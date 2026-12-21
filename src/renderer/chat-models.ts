@@ -8,6 +8,7 @@
  */
 import type { StyleReference } from "../shared/document/model.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import { estimateOf, formatDollars } from "../shared/picture-models.ts";
 import { PICTURE_STYLES } from "../shared/picture-styles.ts";
 import {
   CHAT_EFFORTS,
@@ -113,22 +114,31 @@ export function chatEffortOptions(
   ).join("");
 }
 
-/** The label of each picture model in its list. */
+/** The label of each picture model in its list, which names its price where it has one. */
 const PICTURE_LABELS: Record<(typeof PICTURE_MODELS)[number], MessageKey> = {
   chatgpt: "chat.pictureChatgpt",
   openai: "chat.pictureOpenai",
+  "nano-banana-3": "chat.pictureNanoBanana3",
+  "nano-banana-pro": "chat.pictureNanoBananaPro",
   off: "chat.pictureOff",
 };
 
-/** The options of the picture model. */
+/** The options of the picture model, each with what a picture costs where the provider prices one. */
 export function pictureModelOptions(
   settings: Settings,
   locale: Locale = "en",
 ): string {
   const text = textOf(locale);
-  return PICTURE_MODELS.map((model) =>
-    option(model, text(PICTURE_LABELS[model]), settings.pictureModel),
-  ).join("");
+  return PICTURE_MODELS.map((model) => {
+    const each = estimateOf(model, 1);
+    const price =
+      each === undefined ? {} : { price: formatDollars(text, each) };
+    return option(
+      model,
+      text(PICTURE_LABELS[model], price),
+      settings.pictureModel,
+    );
+  }).join("");
 }
 
 /** The options of the style of new pictures for the laser: any, or one of the presets. */

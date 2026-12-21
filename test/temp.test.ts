@@ -11,15 +11,20 @@ const HELPER = pathToFileURL(path.resolve("test", "temp.ts")).href;
 
 /**
  * Runs Node with the arguments in a process of its own, outside the test runner that
- * runs this file and without its coverage, which the process would report as its own.
+ * runs this file and without its coverage, which the process would report as its own,
+ * for two minutes at most, so that a run that hangs fails here instead.
  */
-function node(args: readonly string[]) {
+function node(args: readonly string[], more: Record<string, string> = {}) {
   const {
     NODE_TEST_CONTEXT: _context,
     NODE_V8_COVERAGE: _coverage,
     ...env
   } = process.env;
-  return spawnSync(process.execPath, [...args], { encoding: "utf8", env });
+  return spawnSync(process.execPath, [...args], {
+    encoding: "utf8",
+    env: { ...env, ...more },
+    timeout: 120_000,
+  });
 }
 
 describe("the temp folders of the tests", () => {
@@ -73,5 +78,35 @@ it("leaves its folder behind", () => {
       failed.stderr,
       /The tests left in the temp folder what they must remove \(1\): promptline-leak-\w{6}\. A test takes its temp folders from tempFolder\(\) of test\/temp\.ts/,
     );
+  });
+});
+
+describe("a test file that npm test runs", () => {
+  it("ends where something holds it open after its last test, and names what holds it", () => {
+    const tests = tempFolder("promptline-ends-");
+    const open = path.join(tests, "open.test.mjs");
+    writeFileSync(
+      open,
+      `import { createServer } from "node:http";
+import { it } from "node:test";
+it("leaves a server open, as a test that fails before it closes it", async () => {
+  console.log(process.execArgv.join(" "));
+  await new Promise((done) => createServer().listen(0, "127.0.0.1", done));
+});`,
+    );
+    const guard = path.resolve("scripts", "unit-tests.mjs");
+    const started = Date.now();
+    const run = node([guard, "--test", open], {
+      PROMPTLINE_TEST_GRACE_MS: "500",
+    });
+    assert.equal(run.status, 1, run.stdout);
+    assert.ok(Date.now() - started < 60_000);
+    assert.match(
+      run.stdout,
+      /The test file still runs 0\.5 s after its last test, held open by [^.]*TCPServerWrap[^.]*\. A test closes what it opens/,
+    );
+    // Each test file has the guard, and a test that never ends fails after ten minutes.
+    assert.match(run.stdout, /--import \S*file-ends\.ts/);
+    assert.match(run.stdout, /--test-timeout=600000/);
   });
 });

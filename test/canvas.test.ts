@@ -2472,13 +2472,21 @@ describe("mount", () => {
     mcpClients: async () => ({ clients: [], url: null }),
     allowMcpClient: async () => ({ refused: "name" as const }),
     revokeMcpClient: async () => false,
-    providerKeys: async () => ({ available: false, openai: false, fal: false }),
+    providerKeys: async () => ({
+      available: false,
+      openai: false,
+      google: false,
+      fal: false,
+    }),
     setProviderKey: async () => "empty" as const,
     removeProviderKey: async () => ({
       available: false,
       openai: false,
+      google: false,
       fal: false,
     }),
+    openKeyPage: async () => {},
+    pictureSpend: async () => ({ spent: 0, budget: null }),
     onAlert: () => {},
     answerAlert: () => {},
     onGeometry: () => {},
@@ -3108,7 +3116,7 @@ describe("the chat", () => {
         state: "failed",
         why: "Rejected by the safety system",
       }) ?? "",
-      /No pictures: Rejected by the safety system The picture model of OpenAI refused this/,
+      /No pictures: Rejected by the safety system The picture model refused this/,
     );
   });
 

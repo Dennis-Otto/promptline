@@ -7273,6 +7273,27 @@ body.thinking .quick-actions {
   justify-self: end;
 }
 
+/* The page of the provider where a key is made, quieter than the field of the key. */
+#settings #provider-keys .key-form .key-page {
+  grid-column: 2;
+  justify-self: end;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+
+/* The budget of the pictures of a month below the keys, with what this month cost. */
+#settings #provider-keys .budget-form {
+  margin-top: 12px;
+  border-radius: var(--radius-control);
+}
+
+#settings #provider-keys .budget-form .spent {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 /* What the device does, as a grouped list: a row for each action, its icon and its
    label, a smaller button beside it, and a "?" that opens its explanation below. The
    first row is the main one, its icon in the accent. */
@@ -7561,8 +7582,10 @@ body.thinking .quick-actions {
   color: var(--text);
 }
 
-/* A job of pictures in the background: its ring, its words and the time it runs. */
-.picture-job .job-time {
+/* A job of pictures in the background: its ring, its words, what it will cost and the
+   time it runs. */
+.picture-job .job-time,
+.picture-job .job-cost {
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }

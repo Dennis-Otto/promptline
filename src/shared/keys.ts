@@ -4,8 +4,15 @@
  */
 
 /** The providers whose keys the settings take. */
-export const KEY_PROVIDERS = ["openai", "fal"] as const;
+export const KEY_PROVIDERS = ["openai", "google", "fal"] as const;
 export type KeyProvider = (typeof KEY_PROVIDERS)[number];
+
+/** The page of each provider where the user makes a key, which the settings open. */
+export const KEY_PAGES: Readonly<Record<KeyProvider, string>> = {
+  openai: "https://platform.openai.com/api-keys",
+  google: "https://aistudio.google.com/apikey",
+  fal: "https://fal.ai/dashboard/keys",
+};
 
 /**
  * What the keychain keeps besides: the token of Home Assistant, which the push to the
@@ -19,8 +26,14 @@ export type KeysListed = { readonly available: boolean } & Readonly<
   Record<KeyProvider, boolean>
 >;
 
-/** What saving a key came to. */
-export type KeySaved = "saved" | "empty" | "no-keychain";
+/** What saving a key came to: saved, or refused as empty, without a keychain, or by its provider. */
+export type KeySaved = "saved" | "empty" | "no-keychain" | "invalid";
+
+/** How the month of the pictures of the user's own keys stands, in US dollars, as the settings show it. */
+export interface PictureSpendLook {
+  readonly spent: number;
+  readonly budget: number | null;
+}
 
 /** The longest key that the settings take. */
 export const KEY_LIMIT = 400;
