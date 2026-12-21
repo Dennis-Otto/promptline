@@ -10,11 +10,14 @@
 import type { Surface } from "../camera/recognise.ts";
 import { documentMaterial } from "./look.ts";
 import {
+  BEAMS,
   DEFAULT_MODULE,
   DEFAULT_MODULES,
   LASER_MODULES,
   type Laser,
+  type LaserField,
   type LaserModule,
+  laserFields,
   laserKey,
   laserOnly,
   laserProblem,
@@ -559,8 +562,9 @@ export function presetsOf(
 
 /**
  * The preset of a material whose values a layer has, by the layer's process: the same
- * power, speed and passes, and the same kerf where the preset has one; null for none,
- * the user's own values.
+ * of each value that its module shows, such as the dots of a picture on the diode in
+ * place of its speed, a beam that nobody set as the swinging one that it is, and the
+ * same kerf where the preset has one; null for none, the user's own values.
  */
 export function matchingPreset(
   material: Material,
@@ -571,12 +575,15 @@ export function matchingPreset(
   if (!laser) {
     return null;
   }
+  const fields = laserFields(layer.process, module, laser.beam);
+  const shown = (values: Laser, field: LaserField) =>
+    field === "beam" ? (values.beam ?? BEAMS[0]) : values[field];
   return (
     presetsOf(material, layer.process, module).find(
       (preset) =>
-        preset.laser.power === laser.power &&
-        preset.laser.speed === laser.speed &&
-        preset.laser.passes === laser.passes &&
+        fields.every(
+          (field) => shown(preset.laser, field) === shown(laser, field),
+        ) &&
         (preset.kerf === undefined || preset.kerf === layer.kerf),
     ) ?? null
   );

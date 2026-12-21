@@ -6557,7 +6557,11 @@ export const TOOLS: readonly Tool[] = [
               // The preset that each layer's values are, or null for values of its own.
               layers: own
                 ? document.layers.map((layer) => {
-                    const preset = matchingPreset(own, layer);
+                    const preset = matchingPreset(
+                      own,
+                      layer,
+                      moduleOf(layer, modulesIn(workspace)),
+                    );
                     return {
                       id: layer.id,
                       process: layer.process,

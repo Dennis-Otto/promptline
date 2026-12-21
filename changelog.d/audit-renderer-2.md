@@ -6,3 +6,6 @@
   and its beam, and save it again under the same name.
 - A change in the sheet of the materials, such as another thickness, no longer deletes those values from
   the material: the lines, the dots and the beam that the chat gave its standard values stay.
+- The menu of presets of a layer shows the preset whose dots, lines and beam the layer has, too: of two
+  presets that differ only in them it showed the first, which you then couldn't choose, and renamed or
+  deleted that one.
