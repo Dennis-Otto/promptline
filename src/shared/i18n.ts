@@ -1519,6 +1519,8 @@ const EN = {
   "folding.sideHint": "The card folds at its left side, as a book opens",
   "folding.topHint": "The card folds at its top",
   "box.refused": "{field} takes a number of mm, more than 0.",
+  "box.narrow":
+    "A finger is at least as wide as the material is thick: {least} mm.",
   "mechanism.title": "Hinge or lock",
   "mechanism.kind": "Kind",
   "mechanism.pin-hinge": "Pin hinge for a lid",
@@ -1774,7 +1776,7 @@ const EN = {
   "inspector.lid": "Lid",
   "inspector.outer": "Outside sizes",
   "refused.box":
-    "The box takes sizes larger than its material, a thickness and fingers of more than 0 mm, and a kerf of 0 mm or more.",
+    "The box takes sizes larger than its material, a thickness of more than 0 mm, fingers at least as wide as that, and a kerf of 0 mm or more.",
   "field.foldLength": "Length",
   "field.foldWidth": "Width",
   "field.foldHeight": "Height",
@@ -5577,6 +5579,8 @@ const DE: Record<MessageKey, string> = {
     "Die Karte ist an ihrer linken Seite gefaltet, wie ein Buch",
   "folding.topHint": "Die Karte ist oben gefaltet",
   "box.refused": "{field} nimmt eine Zahl in mm, mehr als 0.",
+  "box.narrow":
+    "Ein Zinken ist mindestens so breit, wie das Material dick ist: {least} mm.",
   "mechanism.title": "Scharnier oder Schloss",
   "mechanism.kind": "Art",
   "mechanism.pin-hinge": "Stiftscharnier für einen Deckel",
@@ -5834,7 +5838,7 @@ const DE: Record<MessageKey, string> = {
   "inspector.lid": "Deckel",
   "inspector.outer": "Außenmaße",
   "refused.box":
-    "Die Box nimmt Maße größer als ihr Material, Materialstärke und Finger über 0 mm und eine Schnittbreite ab 0 mm.",
+    "Die Box nimmt Maße größer als ihr Material, eine Materialstärke über 0 mm, Finger mindestens so breit wie diese und eine Schnittbreite ab 0 mm.",
   "field.foldLength": "Länge",
   "field.foldWidth": "Breite",
   "field.foldHeight": "Höhe",

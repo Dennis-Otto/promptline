@@ -12,12 +12,15 @@
 import {
   type Document,
   type DrawObject,
+  IDENTITY,
   type Id,
-  type Layer,
+  layerOf,
   type Matrix,
   newId,
+  type Path,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import { newIds } from "./new-ids.ts";
+import type { Operation } from "./operations.ts";
 
 export interface BoxSize {
   /** The width, the depth and the height in mm, inside unless `outer`. */
@@ -55,10 +58,24 @@ type Point = readonly [number, number];
 /** The pattern of an edge: whether a panel keeps the even segments, or the odd ones, or the whole edge. */
 type Pattern = "even" | "odd" | "flat";
 
-/** The number of segments of an edge: odd, three at least, each about a finger wide. */
-export function segmentsOf(length: number, finger: number): number {
-  const count = Math.max(3, Math.round(length / finger));
-  return count % 2 === 1 ? count : count + 1;
+/**
+ * The number of segments of an edge: odd, three at least, each about a finger wide and
+ * never narrower than the material is thick, as the corner of the joint takes that much
+ * of the last ones. An edge too short for three, as that of a wall lower than three
+ * thicknesses, is one segment: the two walls meet there edge to edge, without fingers.
+ */
+export function segmentsOf(
+  length: number,
+  finger: number,
+  thickness: number,
+): number {
+  const wanted = Math.max(3, Math.round(length / finger));
+  // A hair more, as three thicknesses of 0.1 mm come to a little less than 0.3 mm.
+  const most = Math.max(1, Math.floor(length / thickness + 1e-9));
+  return Math.min(
+    wanted % 2 === 1 ? wanted : wanted + 1,
+    most % 2 === 1 ? most : most - 1,
+  );
 }
 
 /** The inset of each segment of an edge: 0 where the panel keeps it, the thickness where it is cut away. */
@@ -71,7 +88,7 @@ function insets(
   if (pattern === "flat") {
     return [0];
   }
-  const count = segmentsOf(length, finger);
+  const count = segmentsOf(length, finger, thickness);
   return Array.from({ length: count }, (_, index) =>
     (index % 2 === 0) === (pattern === "even") ? 0 : thickness,
   );
@@ -198,7 +215,7 @@ export function boxPanels(size: BoxSize): Panel[] {
     : { width: size.width, depth: size.depth, height: size.height };
   if (!(inner.width > t && inner.depth > t && inner.height > t)) {
     throw new RangeError(
-      "The box is too small for the thickness of its material.",
+      `The box is too small for the thickness of its material: its inside takes more than ${t} mm each way.`,
     );
   }
   const width = inner.width + 2 * t;
@@ -268,6 +285,20 @@ export function boxProblem(size: unknown): string | null {
   }
 }
 
+/**
+ * Why no box is made of numbers, or null for numbers that make one: those that a drawing
+ * can't hold, and fingers narrower than the material is thick, which a corner can't
+ * have. A drawing of an older Promptline may hold them, and still opens.
+ */
+export function boxRefusal(size: BoxSize): string | null {
+  return (
+    boxProblem(size) ??
+    ((size.finger ?? size.thickness) < size.thickness
+      ? `The fingers are at least as wide as the material is thick: ${size.thickness} mm or more.`
+      : null)
+  );
+}
+
 /** The most fingers along an edge. */
 export const MAX_FINGERS = 500;
 
@@ -280,6 +311,20 @@ export function keptBox(size: BoxSize): BoxSize {
 
 /** The space between the panels of a row, in mm. */
 const GAP = 5;
+
+/** A panel as the path that the laser cuts, in the group of its box. */
+function panelPath(id: Id, name: string, d: string, group: Id): Path {
+  return {
+    id,
+    kind: "path",
+    name,
+    transform: IDENTITY,
+    style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+    process: "cut",
+    group,
+    d,
+  };
+}
 
 /**
  * The step that adds the panels of a box in a row from a corner, to cut, as a group
@@ -297,6 +342,10 @@ export function boxEdit(
   },
 ): { label: string; operations: Operation[]; group: Id; panels: Id[] } {
   const panels = boxPanels(size);
+  const refusal = boxRefusal(size);
+  if (refusal) {
+    throw new RangeError(refusal);
+  }
   let number = 1;
   while (
     Object.values(document.groups ?? {}).some(
@@ -307,34 +356,25 @@ export function boxEdit(
   }
   const title = place.name ?? `Box ${number}`;
   const group = newId(document, "group");
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
-  run({
-    type: "add-group",
-    group: { id: group, name: title, box: keptBox(size) },
-  });
+  const operations: Operation[] = [
+    {
+      type: "add-group",
+      group: { id: group, name: title, box: keptBox(size) },
+    },
+  ];
+  const { objects } = layerOf(document, place.layer);
+  const fresh = newIds(document);
   let left = place.x;
   const ids: Id[] = [];
   for (const panel of panels) {
-    const id = newId(running, "path");
-    const target = running.layers.find((each) => each.id === place.layer);
-    run({
+    const id = fresh.next("path");
+    operations.push({
       type: "add-object",
       layer: place.layer,
-      index: target?.objects.length ?? 0,
+      index: objects.length + ids.length,
       object: {
-        id,
-        kind: "path",
-        name: `${title} ${panel.name}`,
+        ...panelPath(id, `${title} ${panel.name}`, panel.d, group),
         transform: [1, 0, 0, 1, left, place.y],
-        style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
-        process: "cut",
-        group,
-        d: panel.d,
       },
     });
     ids.push(id);
@@ -372,53 +412,48 @@ export function boxRebuild(
   if (!(kept?.box && first)) {
     throw new RangeError("The group holds no box with its panels.");
   }
-  const problem = boxProblem(size);
-  if (problem) {
-    throw new RangeError(problem);
+  const refusal = boxRefusal(size);
+  if (refusal) {
+    throw new RangeError(refusal);
   }
   const panels = boxPanels(size);
   const start = (document.objects[first.id] as DrawObject).transform;
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
-  run({ type: "update-group", id: group, patch: { box: keptBox(size) } });
+  const operations: Operation[] = [
+    { type: "update-group", id: group, patch: { box: keptBox(size) } },
+  ];
+  const { objects } = layerOf(document, first.layer);
+  const fresh = newIds(document);
   let left = start[4];
   panels.forEach((panel, at) => {
     const transform: Matrix = [1, 0, 0, 1, left, start[5]];
     const member = members[at];
-    if (member) {
-      run({
-        type: "update-object",
-        id: member.id,
-        patch: { d: panel.d, transform },
-      });
-    } else {
-      const target = running.layers.find(
-        (each) => each.id === first.layer,
-      ) as Layer;
-      run({
-        type: "add-object",
-        layer: first.layer,
-        index: target.objects.length,
-        object: {
-          id: newId(running, "path"),
-          kind: "path",
-          name: `${kept.name} ${panel.name}`,
-          transform,
-          style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
-          process: "cut",
-          group,
-          d: panel.d,
-        },
-      });
-    }
+    operations.push(
+      member
+        ? {
+            type: "update-object",
+            id: member.id,
+            patch: { d: panel.d, transform },
+          }
+        : {
+            type: "add-object",
+            layer: first.layer,
+            // After those of the layer, and the panels added before it.
+            index: objects.length + at - members.length,
+            object: {
+              ...panelPath(
+                fresh.next("path"),
+                `${kept.name} ${panel.name}`,
+                panel.d,
+                group,
+              ),
+              transform,
+            },
+          },
+    );
     left += panel.width + GAP;
   });
   for (const member of members.slice(panels.length)) {
-    run({ type: "remove-object", id: member.id });
+    operations.push({ type: "remove-object", id: member.id });
   }
   return { label: `Change ${kept.name}`, operations };
 }

@@ -38,8 +38,8 @@ import {
 } from "../shared/document/align.ts";
 import {
   type BoxSize,
-  boxProblem,
   boxRebuild,
+  boxRefusal,
   selectedBox,
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
@@ -2998,7 +2998,7 @@ export function boxActionEdit(
     ...(key === "hinged" && on ? { lid: true } : {}),
     ...(key === "lid" && !on ? { hinged: false } : {}),
   };
-  if (boxProblem(changed)) {
+  if (boxRefusal(changed)) {
     return textOf(locale)("refused.box");
   }
   return boxRebuild(document, group, changed);
@@ -3224,8 +3224,8 @@ export function fieldEdit(
     if (!(group && size)) {
       return null;
     }
-    const changed = { ...size, [boxKey]: value };
-    if (value === null || boxProblem(changed)) {
+    const changed = value === null ? null : { ...size, [boxKey]: value };
+    if (!changed || boxRefusal(changed)) {
       return text("refused.box");
     }
     return boxRebuild(document, group, changed);

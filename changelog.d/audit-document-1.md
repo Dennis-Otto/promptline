@@ -6,6 +6,7 @@
 - **Aligning one object keeps it on its plate.** Centred or lined up alone, an object on the second plate jumped onto the first; it now lines up on the plate that it lies on.
 - **Aligning leaves locked objects where they are**, and lines the others up on them, in the window and in the chat.
 - **A text on a curve stays in its place when both are moved together.** It slid along the curve a little with every drag. A text along a plaque runs round its outer edge, not round a small hole in it.
+- **Low boxes fit together.** The walls of a box whose inside is lower than two thicknesses, such as a tray of 5 mm in 3 mm plywood, and any box with fingers narrower than its material, had corners whose cuts crossed each other. Low walls now meet edge to edge at the corners and stand on the fingers of the bottom; fingers narrower than the material are refused, with the least width.
 
 ### Performance
 
