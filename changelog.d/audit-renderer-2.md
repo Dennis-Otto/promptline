@@ -1,0 +1,8 @@
+### Bug fixes
+
+- *Save as Preset…* now keeps all that the laser does on the layer: the lines per cm, the DPI, the time
+  on each dot and the beam as well, not only the power, the speed and the passes. Presets for areas and
+  pictures that you saved before lack those four: choose each on a layer once, set its lines or its dots
+  and its beam, and save it again under the same name.
+- A change in the sheet of the materials, such as another thickness, no longer deletes those values from
+  the material: the lines, the dots and the beam that the chat gave its standard values stay.

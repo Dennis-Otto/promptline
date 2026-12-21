@@ -544,6 +544,17 @@ describe("the presets of a material", () => {
       laser: { power: 80, speed: 8, passes: 1 },
       kerf: 0.2,
     });
+    // The lines, the dots and the beam of an engraving are kept as well.
+    const photo = { ...light, dpi: 300, dot: 200, beam: "swing" as const };
+    assert.deepEqual(
+      withPreset(cork(), "engrave-raster", "Photo", photo).preset.laser,
+      photo,
+    );
+    const area = { ...light, lines: 140 };
+    assert.deepEqual(
+      withPreset(cork(), "engrave-vector", "Area", area).preset.laser,
+      area,
+    );
     assert.equal(
       "kerf" in withPreset(cork(), "cut", "No kerf", light, 5).preset,
       false,

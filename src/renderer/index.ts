@@ -773,6 +773,7 @@ import {
   withTestView,
 } from "./material-test-view.ts";
 import {
+  laserText,
   materialDetailHtml,
   materialListHtml,
   materialsSheetHtml,
@@ -13698,9 +13699,12 @@ function openPresetSheet(
       detail: text("presets.saveDetail", {
         material: material.name[locale],
         process: text(`process.${layer.process as MaterialProcess}`),
-        power: laser.power,
-        speed: laser.speed,
-        passes: laser.passes,
+        values: laserText(
+          laser,
+          layer.process as MaterialProcess,
+          moduleOf(layer, modulesOf(settings)),
+          locale,
+        ),
       }),
       name: preset?.name ?? "",
       button: renamed ? "presets.renameButton" : "presets.saveButton",

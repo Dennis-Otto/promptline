@@ -661,7 +661,8 @@ function presetNameProblem(
 
 /**
  * The material with values kept as a preset of a process under a name, in place of one
- * of the same name; the kerf only for a cut. A DocumentError says why not.
+ * of the same name: all that the laser does, the lines, the dots and the beam of an
+ * engraving too; the kerf only for a cut. A DocumentError says why not.
  */
 export function withPreset(
   material: Material,
@@ -691,7 +692,7 @@ export function withPreset(
   const preset: Preset = {
     id: same?.id ?? newPresetId(material),
     name: tidy,
-    laser: { power: laser.power, speed: laser.speed, passes: laser.passes },
+    laser: laserOnly(laser),
     ...(process === "cut" && kerfOk(kerf) ? { kerf } : {}),
   };
   return {

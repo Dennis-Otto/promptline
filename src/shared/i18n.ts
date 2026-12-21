@@ -3699,8 +3699,7 @@ const EN = {
   "presets.delete": "Delete “{name}”",
   "presets.saveTitle": "Save as Preset",
   "presets.renameTitle": "Rename Preset",
-  "presets.saveDetail":
-    "{material} · {process}: {power} %, {speed} mm/s, {passes}×",
+  "presets.saveDetail": "{material} · {process}: {values}",
   "presets.name": "Name of the preset",
   "presets.placeholder": "Dark",
   "presets.saveButton": "Save",
@@ -7808,8 +7807,7 @@ const DE: Record<MessageKey, string> = {
   "presets.delete": "„{name}“ löschen",
   "presets.saveTitle": "Als Preset speichern",
   "presets.renameTitle": "Preset umbenennen",
-  "presets.saveDetail":
-    "{material} · {process}: {power} %, {speed} mm/s, {passes}×",
+  "presets.saveDetail": "{material} · {process}: {values}",
   "presets.name": "Name des Presets",
   "presets.placeholder": "Dunkel",
   "presets.saveButton": "Speichern",
