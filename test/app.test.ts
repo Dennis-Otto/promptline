@@ -446,6 +446,11 @@ const paths = {
   },
 };
 
+/** The operations of a step that hides the layer of the engraving. */
+const hide = [
+  { type: "update-layer", id: "engrave", patch: { visible: false } },
+];
+
 describe("startApp", () => {
   it("turns on the sandbox and registers its scheme before the app is ready", () => {
     const fake = fakeElectron(false);
@@ -2197,6 +2202,64 @@ describe("the chat of the app", () => {
     assert.deepEqual(titles, ["Untitled — Edited"]);
     assert.equal(tabsOf(fake)[0]?.dirty, true);
     assert.equal(closes(fake), false);
+  });
+
+  it("asks before it stops the agent as the window closes, and then about the changes of every tab", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    let killed = 0;
+    let end: () => void = () => {};
+    const working: AgentHost = {
+      ...agents,
+      attachments: () => [],
+      spawn: (...args) => {
+        const child = agents.spawn(...args);
+        return Object.assign(child, {
+          // It works until it is killed.
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+            yield "";
+          })(),
+          kill: () => {
+            killed += 1;
+            end();
+          },
+        });
+      },
+    };
+    const boxes: string[] = [];
+    const answers = [1, 0, 1, 1];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (_window: unknown, options: { message: string }) => {
+        boxes.push(options.message);
+        return { response: answers.shift() };
+      };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, working);
+    await fake.becomeReady();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    const chat = fake.handlers.get("chat")?.(
+      ...([{ sender: { send: () => {} } }, "Draw a circle"] as never[]),
+    );
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+    await settled();
+    const work = "Promptline is still at work. Stop it and close?";
+    // Cancel: the agent works on.
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.deepEqual([boxes, killed], [[work], 0]);
+    // Stop and Close: the agent ends, then each tab with changes asks.
+    assert.equal(closes(fake), false);
+    await chat;
+    await settled();
+    assert.ok(killed > 0);
+    const save = "Do you want to save the changes to Untitled?";
+    assert.deepEqual(boxes, [work, work, save, save]);
+    assert.equal(fake.windows[0]?.closed, 1);
   });
 
   it("opens a project given while the agent works once the agent is done", async () => {
@@ -5468,10 +5531,6 @@ describe("the fonts of the app", () => {
 });
 
 describe("the project of the app", () => {
-  const hide = [
-    { type: "update-layer", id: "engrave", patch: { visible: false } },
-  ];
-
   it("reads and writes the clipboard of the system for the page", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
@@ -6577,6 +6636,94 @@ describe("the project of the app", () => {
       });
       assert.throws(() => readFileSync(file), /ENOENT/);
     }
+  });
+
+  it("quits on macOS once the window that held the quit up may close, and stays where the user cancels", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "darwin", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // Cmd+Q, then Cancel: the app goes on, and a window closed later doesn't end it.
+    fake.appListeners.get("before-quit")?.();
+    assert.equal(closes(fake), false);
+    await settled();
+    fake.appListeners.get("window-all-closed")?.();
+    assert.equal(quits(), 0);
+    // Cmd+Q, then Don't Save: the window goes, and the app with it.
+    fake.answer(1);
+    fake.appListeners.get("before-quit")?.();
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.equal(fake.windows[0]?.closed, 1);
+    fake.appListeners.get("window-all-closed")?.();
+    assert.equal(quits(), 1);
+  });
+
+  it("asks before it stops pictures that are being made as the window closes", async () => {
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    let answer = 1;
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (_window: unknown, options: { detail: string }) => {
+        boxes.push(options.detail);
+        return { response: answer };
+      };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const jobs = fake.served[0]?.pictureJobs;
+    assert.ok(jobs);
+    jobs.start(
+      2,
+      ({ signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve({ why: "stopped" }));
+        }),
+    );
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // Twice on the button of the window is one question; Cancel lets them go on.
+    assert.equal(closes(fake), false);
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.equal(boxes.length, 1);
+    assert.match(boxes[0] ?? "", /^Pictures are still being made\./);
+    assert.equal(fake.windows[0]?.closed, 0);
+    assert.equal(jobs.running().length, 1);
+    answer = 0;
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.equal(fake.windows[0]?.closed, 1);
+    assert.equal(jobs.running().length, 0);
+    assert.equal(closes(fake), true);
+  });
+
+  it("asks about changes before the installer of an update ends the app", async () => {
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const install = async () => {
+      await fake.handlers.get("update-install")?.();
+      return fake.calls.filter((call) => call === "install").length;
+    };
+    const updater = (event: string, sent: unknown = {}) =>
+      fake.updaterListeners.get(event)?.(...([sent] as never[]));
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    // Nothing downloaded: nothing to install, and nothing to ask.
+    assert.equal(await install(), 0);
+    updater("update-downloaded");
+    // Cancel keeps the app as it is, without an installer.
+    assert.equal(await install(), 0);
+    fake.answer(1);
+    assert.equal(await install(), 1);
+    assert.equal(closes(fake), true);
+    // The installer didn't start: the window asks about its changes again.
+    updater("error", new Error("No installer."));
+    assert.equal(closes(fake), false);
   });
 
   it("asks before a window with changes closes, and closes it once they are safe", async () => {

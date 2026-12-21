@@ -483,6 +483,9 @@ export type ElectronApi = Pick<
 /** How long the chat asks whether the other agent is ready, where a limit stopped one, in ms. */
 const OTHER_WAIT = 5000;
 
+/** How long the window waits for the agent to end that it stopped as it closes, in ms. */
+const STOP_WAIT = 5000;
+
 export interface AppPaths {
   /** The folder of the pages, dist/renderer. */
   renderer: string;
@@ -1048,6 +1051,17 @@ export function startApp(
   // Whether the copy that a crash left still waits for the user's answer: until then,
   // neither a window that closes nor the next copy takes its place.
   let copyWaits = false;
+  // Whether the user let everything go, so that the window closes without a question;
+  // a run by a test or a script that says PROMPTLINE_DISCARD_ON_CLOSE=1 closes at once,
+  // so that no question waits for an answer that never comes.
+  const discards = environment.PROMPTLINE_DISCARD_ON_CLOSE === "1";
+  let leaving = discards;
+  // Whether the whole app is to end, as by Cmd+Q, which a question of the window holds up.
+  let quitting = false;
+  /** Whether closing would lose changes or stop work, once the app is ready. */
+  let atStake = () => false;
+  /** Asks the user about what is at stake: whether all of it may go. */
+  let mayGo: () => Promise<boolean>;
   /** What a page that shows brings, once the app is ready: the copy, then the projects given. */
   let pageShows: () => void;
   const dropCopy = () => {
@@ -1171,10 +1185,9 @@ export function startApp(
         window.setFullScreen(!window.isFullScreen());
       }
     });
-    // A window with changes that aren't saved asks first, and closes once they are safe;
-    // a run by a test or a script that says PROMPTLINE_DISCARD_ON_CLOSE=1 closes at once,
-    // so that no question waits for an answer that never comes.
-    let leaving = environment.PROMPTLINE_DISCARD_ON_CLOSE === "1";
+    // A window with changes that aren't saved, or with work that runs, asks first, and
+    // closes once they are safe.
+    leaving = discards;
     window.on("close", (event) => {
       // Its place, for the next start: full screen counts as maximized.
       if (paths.window) {
@@ -1183,14 +1196,16 @@ export function startApp(
           maximized: window.isMaximized() || window.isFullScreen(),
         });
       }
-      if (leaving || !tabs?.dirty) {
+      if (leaving || !atStake()) {
         // Closed as the user wanted: no copy for after a crash.
         dropCopy();
         return;
       }
       event.preventDefault();
-      void (tabs as Tabs).mayLeave().then((may) => {
-        if (may) {
+      void mayGo().then((may) => {
+        if (!may) {
+          quitting = false;
+        } else if (!window.isDestroyed()) {
           leaving = true;
           dropCopy();
           window.close();
@@ -1243,10 +1258,14 @@ export function startApp(
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
   });
 
-  // On macOS an app stays open without a window, as its users expect.
+  // On macOS an app stays open without a window, as its users expect, unless they quit
+  // it: Electron gives a quit up as soon as a window asks before it closes.
+  app.on("before-quit", () => {
+    quitting = true;
+  });
   app.on("window-all-closed", () => {
     claude?.close();
-    if (platform !== "darwin") {
+    if (platform !== "darwin" || quitting) {
       app.quit();
     }
   });
@@ -1438,6 +1457,10 @@ export function startApp(
       electron.autoUpdater,
       app.isPackaged,
       (state) => {
+        // An update that didn't install leaves the window as it was, which asks again.
+        if (state.state === "error") {
+          leaving = discards;
+        }
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("update-changed", state);
         }
@@ -1446,7 +1469,14 @@ export function startApp(
     ipcMain.handle("update-state", () => updates.state());
     ipcMain.handle("update-check", () => updates.check());
     ipcMain.handle("update-download", () => updates.download());
-    ipcMain.handle("update-install", () => updates.install());
+    // The installer of an update ends every process of the app, so what isn't saved is
+    // asked about before it starts.
+    ipcMain.handle("update-install", async () => {
+      if (updates.state().state === "ready" && (await mayGo())) {
+        leaving = true;
+        updates.install();
+      }
+    });
     ipcMain.handle("update-page", () => electron.shell.openExternal(RELEASES));
     // An error of the page, kept with those of the app; the report of them, which
     // the page shows before the user copies it; and the page of a new issue, which
@@ -4707,6 +4737,38 @@ export function startApp(
       },
     );
     tabs = tabbed;
+    atStake = () =>
+      tabbed.dirty || turn !== null || pictureJobs.running().length > 0;
+    // One question at a time, which a second click on the button of the window waits for.
+    let asking: Promise<boolean> | null = null;
+    const askToGo = async () => {
+      const running = {
+        agent: turn !== null,
+        pictures: pictureJobs.running().length > 0,
+      };
+      if (running.agent || running.pictures) {
+        if (!(await dialogs.stopWork(running))) {
+          return false;
+        }
+        // The agent ends before the tabs show one after the other, so that no late step
+        // of it goes into the project of another.
+        stopTurn();
+        await atRest(STOP_WAIT);
+      }
+      if (!(await tabbed.mayLeave())) {
+        return false;
+      }
+      for (const { id } of pictureJobs.running()) {
+        pictureJobs.cancel(id);
+      }
+      return true;
+    };
+    mayGo = () => {
+      asking ??= askToGo().finally(() => {
+        asking = null;
+      });
+      return asking;
+    };
     // The drawing that the app starts with, empty, in the tab that shows first.
     photoSeen.tab = tabbed.active;
     // A note in the chat of the window, as a step of the window explains itself there.

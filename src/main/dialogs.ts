@@ -148,6 +148,14 @@ export function electronDialogs(
    * material goes through first, which isn't done: the question says which.
    */
   stepFirst(question: string): Promise<boolean>;
+  /**
+   * Asks whether the work that still runs may stop, as the window closes: that of the
+   * agent, or pictures being made, which may cost the user's money.
+   */
+  stopWork(running: {
+    readonly agent: boolean;
+    readonly pictures: boolean;
+  }): Promise<boolean>;
 } {
   // The kind of file in the language of the moment, as the settings may change it.
   const filters = () => [{ name: text("file.kind"), extensions: [EXTENSION] }];
@@ -186,6 +194,18 @@ export function electronDialogs(
         message: question,
         detail: text("steps.waitDetail"),
         buttons: [text("steps.anyway"), text("steps.cancel")],
+        defaultId: 1,
+        cancelId: 1,
+      })) === 0,
+    stopWork: async ({ agent, pictures }) =>
+      (await ask({
+        kind: "warning",
+        message: text("leave.work"),
+        detail: [
+          ...(agent ? [text("leave.agent")] : []),
+          ...(pictures ? [text("leave.pictures")] : []),
+        ].join(" "),
+        buttons: [text("leave.stop"), text("file.cancel")],
         defaultId: 1,
         cancelId: 1,
       })) === 0,

@@ -2200,6 +2200,12 @@ const EN = {
     "It starts without what these files held, and kept them in its data under the names {files}.",
   "file.cancel": "Cancel",
   "file.ok": "OK",
+  "leave.work": "Promptline is still at work. Stop it and close?",
+  "leave.agent":
+    "The agent works on your message. What it has drawn so far stays in the project.",
+  "leave.pictures":
+    "Pictures are still being made. What the provider was asked for already it may charge all the same.",
+  "leave.stop": "Stop and Close",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
@@ -6274,6 +6280,12 @@ const DE: Record<MessageKey, string> = {
     "Es startet ohne das, was in diesen Dateien stand, und hat sie in seinen Daten unter den Namen {files} behalten.",
   "file.cancel": "Abbrechen",
   "file.ok": "OK",
+  "leave.work": "Promptline arbeitet noch. Anhalten und schließen?",
+  "leave.agent":
+    "Der Agent arbeitet an deiner Nachricht. Was er bis jetzt gezeichnet hat, bleibt im Projekt.",
+  "leave.pictures":
+    "Es entstehen noch Bilder. Was beim Anbieter schon angefragt ist, kann er trotzdem berechnen.",
+  "leave.stop": "Anhalten und schließen",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
