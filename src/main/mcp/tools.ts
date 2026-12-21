@@ -11001,7 +11001,7 @@ export const TOOLS: readonly Tool[] = [
     name: "count_fits",
     title: "Count how many more fit",
     description:
-      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: the material zone of the bed where capture_bed or set_material_zone found one, else the artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows each copy as it is laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
+      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: on the plate that the part lies on, the material zone of the bed where capture_bed or set_material_zone found one there, else its artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows each copy as it is laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
     input: {
       ids: z
         .array(z.string())

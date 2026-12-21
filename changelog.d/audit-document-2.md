@@ -8,6 +8,7 @@
 - A gradient on a traced picture of very many points no longer breaks the canvas and the export as SVG.
 - Upright photos of a phone come in upright: they were squeezed into a lying frame, on the canvas and in the engraving.
 - Objects placed in the free space keep off the areas kept free, such as a clamp, where the check then found them.
+- *Place* of how many more fit lays the copies on the plate that the part lies on, no longer all on the first.
 
 ### Performance
 

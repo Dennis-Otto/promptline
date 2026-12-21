@@ -1,9 +1,9 @@
 /**
  * How many more fit: copies of a part laid onto the free material one after the
  * other, as many as fit beside what lies there already, with the gap of the nesting
- * between them. The free material is the zone where the camera of the laser found
- * material, or else the artboard less its margin; every object on it already, the
- * part itself among them, keeps its room. Each copy lands as high and then as far
+ * between them. The free material is that of the plate that the part lies on: the zone
+ * where the camera of the laser found material, or else its artboard less its margin;
+ * every object on it already, the part itself among them, keeps its room. Each copy lands as high and then as far
  * left as it fits by its shape, as the nesting lays parts, and lies as the part lies
  * or half round, which keeps the grain of wood, or where turning is asked for at any
  * whole degree that lays it flat (turnsOf). Copies laid in rows, every one in the same way, as a hand lays balls
@@ -15,16 +15,22 @@ import type { BoxOf } from "./align.ts";
 import type { Bed } from "./bed.ts";
 import { latticeSpots } from "./lattice.ts";
 import {
+  bedPlate,
   type Document,
   type DrawObject,
   IDENTITY,
   type Id,
   type Matrix,
+  plateArtboard,
+  plateAt,
+  plateLeft,
+  plateTop,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import { blocksNesting } from "./plates.ts";
+import { type Bounds, boundsOf } from "./region.ts";
 import { copiesAt } from "./repeat.ts";
 import {
   copyTaken,
@@ -64,7 +70,7 @@ export interface FitOptions {
   readonly gap?: number | undefined;
   readonly turn?: boolean | undefined;
   readonly margin?: number | undefined;
-  /** The zone of the material, that of the bed unless another or none (null) is given. */
+  /** The zone of the material on the plate of the part, that of the bed where it lies there unless another or none (null) is given. */
   readonly zone?: Bed["zone"] | null | undefined;
   /** The most copies to count, MAX_FITS unless given. */
   readonly limit?: number | undefined;
@@ -193,10 +199,20 @@ export function* fitMatrices(
   }
   const gap = options.gap ?? NEST_GAP;
   const margin = options.margin ?? NEST_MARGIN;
+  // On the plate that the part lies on, by its middle: the sheet begins at its corner.
+  const { x, y, width: wide, height: tall } = boundsOf(lines) as Bounds;
+  const plate = plateAt(document, x + wide / 2, y + tall / 2);
+  const left = plateLeft(document, plate);
+  const top = plateTop(document, plate);
   const zone =
-    options.zone === undefined ? document.bed?.zone : (options.zone ?? null);
+    options.zone !== undefined
+      ? options.zone
+      : plate === bedPlate(document)
+        ? document.bed?.zone
+        : null;
   const limit = options.limit ?? MAX_FITS;
-  const { width, height } = document.artboard;
+  const artboard = plateArtboard(document, plate);
+  const { width, height } = artboard;
   const side = Math.max(width, height);
   // On the cells of the nesting.
   const cell = Math.max(0.5, side / 1200);
@@ -214,9 +230,9 @@ export function* fitMatrices(
           ] as Point[],
         ]
       : null);
-  const sheet = sheetOf(document.artboard, cell, by, area);
+  const sheet = sheetOf(artboard, cell, by, area);
   const taken = takenOf(sheet);
-  // What lies on the artboard already keeps its room, the part among them: what the
+  // What lies on the plate already keeps its room, the part among them: what the
   // machine makes, and the helpers that keep a place free (blocksNesting).
   for (const layer of document.layers) {
     for (const id of layer.objects) {
@@ -224,7 +240,11 @@ export function* fitMatrices(
         ? silhouetteOf(document.objects[id] as DrawObject, boxOf, cell)
         : null;
       if (covered) {
-        cover(sheet, taken, covered);
+        cover(sheet, taken, {
+          ...covered,
+          x: covered.x - left,
+          y: covered.y - top,
+        });
         yield PREPARING;
       }
     }
@@ -248,7 +268,7 @@ export function* fitMatrices(
   /** A copy laid at x, y in a way. */
   const laid = (way: Way, x: number, y: number): Laying => ({
     kind: "laid",
-    matrix: laidTransform(sheet, way, x, y, IDENTITY),
+    matrix: laidTransform(sheet, way, x, y, IDENTITY, left, top),
   });
   let count = 0;
   while (count < limit) {
