@@ -271,6 +271,37 @@ describe("the tools with groups", () => {
     assert.equal(objects["dot-7"]?.style.stroke, "#e03131");
   });
 
+  it("answer about thousands of objects with the first of them and how many more", async () => {
+    const document = many(600, ["a", "b", "c"]);
+    const cases: [string, object, string, number][] = [
+      ["remove_objects", { ids: ["layer-1"] }, "removed", 600],
+      ["reserve_area", { ids: ["layer-1"] }, "ids", 600],
+      ["add_layer", { from: "layer-1" }, "objects", 600],
+      ["repeat_objects", { ids: ["dot-0"], columns: 300 }, "copies", 299],
+    ];
+    for (const [name, args, key, count] of cases) {
+      const answer = workspace(document).call(name, { ...args });
+      assert.equal((answer[key] as string[]).length, 200, name);
+      assert.equal(answer.more, count - 200, name);
+      assert.ok(JSON.stringify(answer).length < 3_500, name);
+    }
+    // The groups of thousands of parts lie where parts says, the first of them.
+    const single = many(
+      450,
+      Array.from({ length: 225 }, (_, at) => `g-${at}`),
+    );
+    const { call } = workspace(
+      applyAll(single, [
+        { type: "set-artboard", artboard: { width: 600, height: 300 } },
+      ]).document,
+    );
+    const nested = (await call("nest_objects", {
+      ids: ["layer-1"],
+    })) as { parts: unknown[]; moreParts: number };
+    assert.equal(nested.parts.length, 200);
+    assert.equal(nested.moreParts, 25);
+  });
+
   it("take a group of one object where a tool takes one, and name the members of a larger one", () => {
     const { call } = workspace(
       applyAll(grouped(), [
