@@ -10,7 +10,7 @@ Promptline releases often, sometimes several times a day, so the versions below 
 
 ## Version 0.1: the five first milestones
 
-Released on 1 December 2026, with the five milestones of the [concept](concept.md#milestones):
+Released on 1 December 2026:
 
 - The document in millimetres, the canvas, the tools by hand, the chat with Claude Code and Codex, the MCP server and the project file.
 - Parametric design: parameters, formulas in every field, parametric shapes, the box with finger joints and the first constraints.
@@ -53,15 +53,42 @@ Released from 12 to 14 December 2026:
 - PDF and Illustrator files as vectors, projects of xTool Creative Space, and a chat that sees and changes the view.
 - Pictures for the laser: styles, a change of one spot only, one style for a project, a picture cut to a part, and generated pictures kept at 500 PPI.
 
+## Versions 1.30 to 1.34: the O1, the X1 and the C1 in one project
+
+Released on 15 and 16 December 2026:
+
+- A project on several devices, step by step: the O1 prints, the X1 or the C1 cuts, by alignment marks or by an offset measured once.
+- Every tool of the C1, vinyl in several colours, iron-on templates and papercraft unfolded from a 3D model.
+- Prints of the O1 on top of each other, one design onto many blanks, jigs, and the exact outline of each blank on a scan.
+- Hinges, latches and number locks as kits, and the parts assembled in 3D by their joints.
+- Scans of the O1 and the C1 started from Promptline, once the user allows each one.
+
+## Versions 1.35 to 1.41: plans, guides and large projects
+
+Released on 19 and 20 December 2026:
+
+- What each task costs of your plan, what is left of it, and a task that goes on by itself after a limit, or with the other agent.
+- Assembly guides whose 3D pictures Promptline draws itself, letters scored onto the parts, and a check of engravings that the assembled piece hides.
+- Projects of Atomm by their link, a quote for a job, and a kerf test whose result the whole design takes.
+- Product pictures and videos of a piece before it is cut.
+- A finer zoom, and [large projects](performance.md) that open and follow each step many times faster.
+
+## Versions 1.42 to 1.46: crystal and models on your computer
+
+Released on 20 and 21 December 2026:
+
+- Engraving inside K9 crystal with the X1: photos, texts and 3D models as a cloud of points, seen in 3D in the glass.
+- Models that run on your computer: subjects and single objects cut out of a photo, line drawings, 3D models of a picture, and the text of a picture read.
+- Short, clear requests about a picture that run at once, without the agent.
+- Pictures by Nano Banana of Google or through OpenRouter, with their price and a budget of the month.
+
 ## Next
 
-The next release, 1.30, waits in its [release pull request](https://github.com/Dennis-Otto/promptline/pulls?q=is%3Apr+is%3Aopen+label%3A%22autorelease%3A+pending%22) with what is merged already:
+The next release holds what is merged already, as its [release pull request](https://github.com/Dennis-Otto/promptline/pulls?q=is%3Apr+is%3Aopen+label%3A%22autorelease%3A+pending%22) lists it. After that come first:
 
-- Hinges, latches and number locks as kits, which the parts assemble by their joints, and assembly in 3D by itself.
-- The X1 and the O1 in one project, each plate on a machine of its own, a plate engraved on both sides as two jobs, and which laser modules suit a material.
-- Cut around print on the X1's photo and the O1's scan.
-- A check that finds webs too thin and holes that don't fit their pins, and kits that keep their slots when they are scaled.
-- Faster builds in SolidCraft, combining many shapes in the background, and fixes of the gaps that the chat agent found in its tools.
+- The tests of what is still marked *Experimental* on a real X1, O1 and C1, by [the checklist](xtool-devices.md#a-checklist-for-the-first-tests): the red dot, the detail photo, the scans started from Promptline, print passes, alignment marks and the tools of the C1.
+- Assembly guides that check each of their steps against the 3D model.
+- Projects of size L that open faster, as [Performance](performance.md#what-is-left) says.
 
 ## Later
 
@@ -76,11 +103,11 @@ Plans that the [decisions](decisions/README.md) and the documentation name, with
 
 ## Not planned
 
-- **Driving the machine.** Promptline designs and prepares; xTool Studio keeps the machine, the job and its start ([decision 0031](decisions/0031-promptline-complements-xtool-studio.md)). Promptline never starts a job, a shot of the laser, a scan or a feed, and moves the head of an X1 only to measure, after the user says yes ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md), [decision 0231](decisions/0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md)).
-- **An AI of its own for the chat.** The chat runs Claude Code or Codex, installed and signed in with your own plan; Promptline keeps no key or token of them and links no AI library ([decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md)).
+- **Driving the machine.** Promptline designs and prepares; xTool Studio keeps the machine, the job and its start ([decision 0031](decisions/0031-promptline-complements-xtool-studio.md)). Promptline never starts a job or a shot of the laser. It moves a device only to measure, to photograph or to scan, each time after the user says yes ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md), [decision 0231](decisions/0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md), [decision 0496](decisions/0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)).
+- **An AI of its own for the chat.** The chat runs Claude Code or Codex, installed and signed in with your own plan; Promptline keeps no key or token of them and links no library of an AI provider ([decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md)).
 - **Taking the live video from another app.** Promptline never takes the X1's live video back from another client, such as xTool Studio or Home Assistant, by itself ([decision 0345](decisions/0345-large-drawings-stay-smooth-every-command-is-one-search-away-and-the-x1-shows-its-live-video.md)).
 - **Projects that a newer version can't open.** From 1.0 on, every newer Promptline opens the projects of every older one ([Releases and installers](releases.md)).
-- **Bundling SolidCraft or the model of the depth maps.** Promptline finds SolidCraft where its installer puts it, and downloads the model of the depth maps only when the first depth map is made ([decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md), [concept](concept.md#images)).
+- **Bundling SolidCraft or the models for pictures.** Promptline finds SolidCraft where its installer puts it, and downloads each model for pictures only at its first use ([decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md), [concept](concept.md#images)).
 
 ## How priorities are set
 
