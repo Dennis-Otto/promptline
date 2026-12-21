@@ -5241,51 +5241,61 @@ export const TOOLS: readonly Tool[] = [
           );
         }
       }
-      const report = checkReport(
-        document,
-        workspace.machines?.() ?? [],
-        gap === undefined ? {} : { gap },
-      );
       const about = ids === undefined ? null : partsAbout(document, ids);
-      const chosen =
-        kind === undefined && about === null
-          ? [...(keys ?? [])]
-          : [
-              ...(keys ?? []),
-              ...(restore ? report.accepted : report.findings)
-                .filter(
-                  (finding) => kind === undefined || finding.kind === kind,
-                )
-                .flatMap((finding) => finding.places)
-                .filter(
-                  (place) =>
-                    about === null || place.ids.some((id) => about.has(id)),
-                )
-                .map((place) => place.key),
-            ];
-      if (restore) {
-        const edit = restoreEdit(
-          document,
-          keys === undefined && kind === undefined && ids === undefined
-            ? undefined
-            : chosen,
-          report.accepted,
+      const machines = workspace.machines?.() ?? [];
+      // Off the main process, as check_document: in a large design it takes a second.
+      const checked = workspace.work
+        ? workspace.work.run("findings", {
+            document: leanDocument(document),
+            machines,
+            gap,
+          })
+        : checkReport(document, machines, gap === undefined ? {} : { gap });
+      return then(checked, (report) => {
+        const chosen =
+          kind === undefined && about === null
+            ? [...(keys ?? [])]
+            : [
+                ...(keys ?? []),
+                ...(restore ? report.accepted : report.findings)
+                  .filter(
+                    (finding) => kind === undefined || finding.kind === kind,
+                  )
+                  .flatMap((finding) => finding.places)
+                  .filter(
+                    (place) =>
+                      about === null || place.ids.some((id) => about.has(id)),
+                  )
+                  .map((place) => place.key),
+              ];
+        if (restore) {
+          const edit = restoreEdit(
+            workspace.history.document,
+            keys === undefined && kind === undefined && ids === undefined
+              ? undefined
+              : chosen,
+            report.accepted,
+          );
+          if (edit) {
+            step(workspace, edit.label, edit.operations);
+          }
+          return { restored: edit !== null, keys: chosen };
+        }
+        if (chosen.length === 0) {
+          throw new DocumentError(
+            "No finding of the check has these keys, this kind or these objects; check_document lists them.",
+          );
+        }
+        const edit = acknowledgeEdit(
+          workspace.history.document,
+          chosen,
+          report.findings,
         );
         if (edit) {
           step(workspace, edit.label, edit.operations);
         }
-        return { restored: edit !== null, keys: chosen };
-      }
-      if (chosen.length === 0) {
-        throw new DocumentError(
-          "No finding of the check has these keys, this kind or these objects; check_document lists them.",
-        );
-      }
-      const edit = acknowledgeEdit(document, chosen, report.findings);
-      if (edit) {
-        step(workspace, edit.label, edit.operations);
-      }
-      return { accepted: chosen.length, keys: chosen };
+        return { accepted: chosen.length, keys: chosen };
+      });
     },
   }),
   tool({

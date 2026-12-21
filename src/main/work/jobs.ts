@@ -395,6 +395,16 @@ export const JOBS = {
     gap?: number | undefined;
     accepted?: boolean | undefined;
   }) => checkReport(document, machines, gap, accepted),
+  /** Every finding of a design with all its places, as acknowledge_findings lets them stand. */
+  findings: ({
+    document,
+    machines,
+    gap,
+  }: {
+    document: Document;
+    machines: readonly Machine[];
+    gap?: number | undefined;
+  }) => findingsOf(document, machines, gap === undefined ? {} : { gap }),
   /** How long the laser runs a document, as timeOf. */
   time: ({
     document,

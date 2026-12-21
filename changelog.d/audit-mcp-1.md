@@ -13,3 +13,4 @@
 
 - Changing the colour, the process, the size or the place of a whole layer in the chat takes a moment in a drawing of thousands of objects, where the app stood still for 16 seconds before; so does moving them to another layer.
 - Deleting an object of a large drawing with hundreds of groups no longer holds the app for two seconds, in the window and in the chat.
+- Letting findings of the check stand in the chat no longer holds the app for a second in a large drawing: the check runs beside it.

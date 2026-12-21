@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { newProblems, reviewPrompt } from "../src/main/review.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import {
   checkListHtml,
   nextPlace,
@@ -1389,6 +1390,36 @@ describe("the tools of the check", () => {
     ]);
     call("acknowledge_findings", { restore: true });
     assert.deepEqual(call("acknowledge_findings", { ids: ["right"] }).keys, [
+      "too-close:pair+right",
+    ]);
+  });
+
+  it("let findings stand off the main process, where the app has a thread for it", async () => {
+    const { space, call } = workspace(document);
+    const jobs: string[] = [];
+    const work: Work = {
+      run: (job, input, progress) => {
+        jobs.push(job);
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    Object.assign(space, { work });
+    const asked = call("acknowledge_findings", { kind: "too-close", gap: 1 });
+    // What the user changes meanwhile stays.
+    space.history.commit({
+      label: "By hand",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-object", id: "out", patch: { name: "Out" } },
+      ],
+    });
+    assert.deepEqual(await (asked as unknown as Promise<object>), {
+      accepted: 1,
+      keys: ["too-close:pair+right"],
+    });
+    assert.deepEqual(jobs, ["findings"]);
+    assert.equal(space.history.document.objects.out?.name, "Out");
+    assert.deepEqual(space.history.document.check?.accepted, [
       "too-close:pair+right",
     ]);
   });
