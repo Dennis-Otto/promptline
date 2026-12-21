@@ -155,6 +155,57 @@ function edgePoints(chosen: ChosenPart, inset: number): Point[][] {
 }
 
 /**
+ * The points along a part's outline, a step apart, each inset into its material by an
+ * amount, where they lie farther than a margin from the edges of its box, whose fingers
+ * edgePoints takes: a stem or a finger in the middle of an edge, as the stems of the
+ * mirrors of a windscreen, that no edge of its box meets. Each with the direction of
+ * its line.
+ */
+export function outlinePoints(
+  chosen: ChosenPart,
+  inset: number,
+  margin: number,
+): { readonly at: Point; readonly along: Point }[] {
+  const { x, y, width, height } = chosen.part.box;
+  const outline = chosen.part.outline;
+  return outline.flatMap((start, index) => {
+    const end = outline[(index + 1) % outline.length] as Point;
+    const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    const count = Math.floor(length / FIT_STEP);
+    if (count === 0) {
+      return [];
+    }
+    const along: Point = [
+      (end[0] - start[0]) / length,
+      (end[1] - start[1]) / length,
+    ];
+    return Array.from({ length: count }, (_, at) => {
+      const share = (at + 0.5) / count;
+      const on: Point = [
+        start[0] + (end[0] - start[0]) * share,
+        start[1] + (end[1] - start[1]) * share,
+      ];
+      // Into the material, on whichever side of the line it lies.
+      const sides = [1, -1].map(
+        (sign): Point => [
+          on[0] - sign * along[1] * inset,
+          on[1] + sign * along[0] * inset,
+        ],
+      );
+      return sides.find((point) => material(chosen, point));
+    }).flatMap((point) =>
+      point &&
+      point[0] - x > margin &&
+      x + width - point[0] > margin &&
+      point[1] - y > margin &&
+      y + height - point[1] > margin
+        ? [{ at: point, along }]
+        : [],
+    );
+  });
+}
+
+/**
  * Which gaps along an edge are slots: a run of gaps with a straight wall on each side,
  * a finger, or open toward a corner. A rounded corner leaves gaps too, which the
  * material comes back to slowly, not at a wall: four builds of a base with rounded
@@ -420,6 +471,18 @@ function fitAmong(
       }
     });
   });
+  // Along the outline away from the edges of its box and their fingers as well, past
+  // a press fit.
+  for (const { at, along } of outlinePoints(chosen, thickness / 2, thickness)) {
+    if (
+      filled(at) &&
+      [-FIT_PRESS, FIT_PRESS].every((by) =>
+        filled([at[0] + along[0] * by, at[1] + along[1] * by]),
+      )
+    ) {
+      inside += FIT_STEP;
+    }
+  }
   const touches = others.some((at) => {
     const other = boxes[at] as WorldBox;
     return [0, 1, 2].every(

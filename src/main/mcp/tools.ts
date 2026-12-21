@@ -843,6 +843,8 @@ import {
 import { buildParts, type ChosenPart } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
+  culprits,
+  fitProblems,
   hiddenByAgent,
   problemText,
   unplacedParts,
@@ -3389,12 +3391,14 @@ function plannedStills(
 ): { readonly reasons: string[]; readonly planned: PlannedStills | null } {
   const { stills, keep } = workspace;
   const document = workspace.history.document;
+  // The engravings and scores burnt into the wood, as the piece shows them once it is
+  // made, never in the colours of their layers, as render_product shows it.
   const { reasons, model, order } = modelForPictures(
     workspace,
     Boolean(stills && keep),
     bare,
     what,
-    document,
+    productDocument(document),
     (order) => {
       const beyond = pictures.flatMap(({ label, still }) =>
         (still.focus ?? [])
@@ -3432,6 +3436,7 @@ function plannedStills(
       }),
     );
   });
+  reasons.push(...blockedReasons(model, order, pictures, plans));
   return {
     reasons,
     planned:
@@ -3444,6 +3449,31 @@ function plannedStills(
           }
         : null,
   };
+}
+
+/**
+ * Why pictures would lift a new part out through parts placed before it, as it goes in
+ * only through them: each with the part, its place and those in its way, and how to put
+ * it in before them, or to show it in place.
+ */
+function blockedReasons(
+  model: SolidModel,
+  order: readonly string[],
+  pictures: readonly { readonly label: string }[],
+  plans: readonly StillPlan[],
+): string[] {
+  const names = new Map(model.parts.map((part) => [part.id, part.name]));
+  const places = new Map(order.map((id, at) => [id, at + 1]));
+  const named = (id: string) => `${names.get(id)} (part ${places.get(id)})`;
+  return plans.flatMap((plan, at) => {
+    const label = (pictures[at] as { label: string }).label;
+    // Before the first of them, as the plan lists them in their order, which puts it
+    // before all of them and moves no other part.
+    return plan.blocked.map(
+      ({ part, by: [first, ...more] }) =>
+        `${label.charAt(0).toUpperCase()}${label.slice(1)} would lift ${named(part)} out through ${[first as string, ...more].map(named).join(", ")}, placed before it, as nothing else lets it in: put it in before ${named(first as string)}, as place_parts with order ${JSON.stringify([part, first])} does, and give the views the new places, or show it in place with lift false.`,
+    );
+  });
 }
 
 /**
@@ -9275,7 +9305,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures, which every step has, and a tip or a caution. The 3D pictures of the steps come in this same call: give each step that puts parts together a view, and the guide draws the views of all its steps at once in the window of Promptline, in seconds, as render_3d draws them: lit with soft shadows, the parts placed so far, the new parts of the step in a muted blue, lifted out of their place with arrows to where they go, the camera aimed at them. Place the parts with place_parts in the order that one assembles them, and give a view only focus, the parts that the step adds by their places in that order, such as [3] or [5, 6]: it shows the parts placed up to them. Give a view parts, how many show, only where its step shows other parts than those, such as one that adds none or closes a part placed before the last; apart lays the parts out, pose stands the joints of set_joints. A view's picture comes first among the step's pictures; pictures adds pictures of the chat after it, such as a photo or a generated picture, and a step without a view needs one or more of them, such as the still of show_3d. Take the pictures of a guide this way, not with render_3d first. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut; where label_parts scored the letters onto the parts, the parts are those of the letters, in their order, each with its copies, given parts must give each part the letter that it carries, and the list of the parts says that the letters are scored on them. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Its views refuse as render_3d does: while layers that you hid yourself stay hidden, until the parts that the laser cuts are placed and those that move have their joints, and without the engravings only by the user's words in bare. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, how many steps turn a blank over (turns), and where steps have views a sheet of their pictures, numbered, to look at, with for each its step as the guide counts it, its file of the chat, and the parts that it shows new and see-through.",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures, which every step has, and a tip or a caution. The 3D pictures of the steps come in this same call: give each step that puts parts together a view, and the guide draws the views of all its steps at once in the window of Promptline, in seconds, as render_3d draws them: lit with soft shadows, the parts placed so far, the new parts of the step in a muted blue, lifted out of their place with arrows to where they go, the camera aimed at them. Place the parts with place_parts in the order that one assembles them, and give a view only focus, the parts that the step adds by their places in that order, such as [3] or [5, 6]: it shows the parts placed up to them. Give a view parts, how many show, only where its step shows other parts than those, such as one that adds none or closes a part placed before the last; apart lays the parts out, pose stands the joints of set_joints. A view's picture comes first among the step's pictures; pictures adds pictures of the chat after it, such as a photo or a generated picture, and a step without a view needs one or more of them, such as the still of show_3d. Take the pictures of a guide this way, not with render_3d first. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut; where label_parts scored the letters onto the parts, the parts are those of the letters, in their order, each with its copies, given parts must give each part the letter that it carries, and the list of the parts says that the letters are scored on them. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Its views refuse as render_3d does: while layers that you hid yourself stay hidden, until the parts that the laser cuts are placed and those that move have their joints, without the engravings only by the user's words in bare, and where a step would lift a new part out through parts placed before it, as it goes in only through them, such as a windscreen after the bonnet that leaves it no room: put it in before them with the order of place_parts that the refusal gives, so that the steps go in the order that one can build them, or show it in place with lift false. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, how many steps turn a blank over (turns), and where steps have views a sheet of their pictures, numbered, to look at, with for each its step as the guide counts it, its file of the chat, and the parts that it shows new and see-through.",
     input: {
       title: z
         .string()
@@ -9845,7 +9875,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, the parts left out with why, and marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do; none where all show.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The parts are in the order that one puts them in, as they were placed first, which the 3D pictures and the views of a guide count; order puts parts placed already in another, such as a windscreen before the bonnet that leaves it no room to go in, without placing them again. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, the parts left out with why, marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do, none where all show; and fit: what the fit of the placed parts shows, as the check of a build finds it, such as a finger or a stem inside another part, slots that stay empty or a part that touches none, each in words: place such a part again where its fingers go into the slots that they are for, as a windscreen with its stems in the notches of the side walls and its top edge flush with the roof, before you go on; none where all fit.`,
     input: {
       parts: z
         .array(
@@ -9959,6 +9989,13 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether all placed parts, the parts left out and the joints leave the assembly first",
         ),
+      order: z
+        .array(z.string())
+        .max(MAX_ASSEMBLY_PARTS)
+        .optional()
+        .describe(
+          "Placed parts by their ids in the order that one puts them in: from the place of the first of them now on, they come in this order, and the others after them in theirs",
+        ),
       thickness: mm(
         "The thickness of the material, where the material of the drawing doesn't say it, or another",
       )
@@ -9969,7 +10006,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (
       workspace,
-      { parts = [], leave_out = [], remove = [], clear, thickness },
+      { parts = [], leave_out = [], remove = [], clear, order = [], thickness },
     ) => {
       const document = workspace.history.document;
       const known = new Map(
@@ -10080,6 +10117,23 @@ export const TOOLS: readonly Tool[] = [
           `The parts ${both.join(", ")} move by joints of their own: a part is glued on another or moves by a joint, not both; set_joints takes the joint away.`,
         );
       }
+      // The parts named in order from the place of the first of them on, in that order.
+      const unplaced = order.filter((id) => !kept[id]);
+      if (unplaced.length > 0) {
+        throw new DocumentError(
+          `The order names parts that aren't placed: ${unplaced.join(", ")}. It takes the ids of placed parts, as placed gives them.`,
+        );
+      }
+      const named = new Set(order);
+      const ids = Object.keys(kept);
+      const from = Math.min(ids.length, ...order.map((id) => ids.indexOf(id)));
+      const placements = Object.fromEntries(
+        [
+          ...ids.slice(0, from),
+          ...named,
+          ...ids.slice(from).filter((id) => !named.has(id)),
+        ].map((id) => [id, kept[id] as Placement]),
+      );
       const keptThickness = thickness ?? document.assembly?.thickness;
       // The joints whose parts stay placed, as a part placed anew keeps its joint.
       const joints = Object.fromEntries(
@@ -10093,7 +10147,7 @@ export const TOOLS: readonly Tool[] = [
         Object.keys(left).length > 0 ||
         keptThickness !== undefined
           ? {
-              parts: kept,
+              parts: placements,
               ...(keptThickness === undefined
                 ? {}
                 : { thickness: keptThickness }),
@@ -10107,13 +10161,26 @@ export const TOOLS: readonly Tool[] = [
           ? `Place ${parts.length} part${parts.length === 1 ? "" : "s"} in 3D`
           : leave_out.length > 0
             ? `Leave ${leave_out.length} part${leave_out.length === 1 ? "" : "s"} out of 3D`
-            : "Change the parts in 3D",
+            : order.length > 0
+              ? "Change the order of the parts in 3D"
+              : "Change the parts in 3D",
         [{ type: "set-assembly", assembly }],
       );
-      const built = buildThickness(after, libraryOf(workspace)) ?? 0;
+      const thick = buildThickness(after, libraryOf(workspace));
+      const built = thick ?? 0;
       const marked = markAnswer(after);
+      // The fit of what is placed, as the check of a build would find it, without one,
+      // in material whose thickness is known.
+      const fit = culprits(
+        fitProblems(
+          buildParts([...known.values()], after.assembly, built),
+          built,
+          Object.keys(after.assembly?.parts ?? {}).length > 0 && thick !== null,
+          after,
+        ),
+      ).map((problem) => problemText(problem, textOf("en")));
       return {
-        thickness: buildThickness(after, libraryOf(workspace)),
+        thickness: thick,
         placed: Object.entries(after.assembly?.parts ?? {}).map(
           ([id, placement]) => ({
             id,
@@ -10135,6 +10202,7 @@ export const TOOLS: readonly Tool[] = [
           why,
         })),
         ...marked,
+        ...(fit.length > 0 ? { fit } : {}),
       };
     },
   }),
@@ -10817,7 +10885,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "render_3d",
     title: "Render 3D pictures of the model",
-    description: `Renders 3D pictures of the model in Promptline itself, without SolidCraft, in well under a second: the parts of list_parts where place_parts placed them, each as thick as the material, with what is engraved, scored or printed on its faces, on a white floor, lit from above with soft shadows so that the depth of the piece shows, their edges drawn in a fine line. It is for single pictures and previews, such as a step or the piece apart to show the user, or a view to look at before a guide takes it: the pictures of an assembly guide come with the guide itself, as make_assembly_guide draws the view of each step in the same call, by the same fields, so never take them here one by one or all first. Each picture with parts (how many show, in the order of place_parts: 2 for the first two placed, and so on; all unless given) and focus (the parts that a step adds), without a look, is as clear as a guide to assembling furniture: the new parts show in a muted blue, lifted out of their place along the way that they go in, with slim arrows to where they go, in the sober style of a technical manual; the camera aims at them from where they show best and comes close to them with what lies round them, and the parts that hide them show see-through. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Other pictures: apart for an exploded view, pose for the joints of set_joints, look for a camera of its own. Never draw such pictures yourself with shapes and render_preview: this tool and the views of a guide draw them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. The window of Promptline draws them, so it takes it open. Returns a sheet of all the pictures, numbered, to look at, and for each its file, which make_assembly_guide and the tools of pictures take, with the parts that it shows new and those that it shows see-through.`,
+    description: `Renders 3D pictures of the model in Promptline itself, without SolidCraft, in well under a second: the parts of list_parts where place_parts placed them, each as thick as the material, with what is engraved, scored or printed on its faces, on a white floor, lit from above with soft shadows so that the depth of the piece shows, their edges drawn in a fine line. It is for single pictures and previews, such as a step or the piece apart to show the user, or a view to look at before a guide takes it: the pictures of an assembly guide come with the guide itself, as make_assembly_guide draws the view of each step in the same call, by the same fields, so never take them here one by one or all first. Each picture with parts (how many show, in the order of place_parts: 2 for the first two placed, and so on; all unless given) and focus (the parts that a step adds), without a look, is as clear as a guide to assembling furniture: the new parts show in a muted blue, lifted out of their place along the way that they go in, with slim arrows to where they go, in the sober style of a technical manual; the camera aims at them from where they show best and comes close to them with what lies round them, and the parts that hide them show see-through. Place the parts with place_parts in the order that one assembles them, so that each step adds the next: it refuses to lift a new part out through parts placed before it, as it goes in only through them, and names the order of place_parts that puts it in before them, or show it in place with lift false. Other pictures: apart for an exploded view, pose for the joints of set_joints, look for a camera of its own. Never draw such pictures yourself with shapes and render_preview: this tool and the views of a guide draw them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. The window of Promptline draws them, so it takes it open. Returns a sheet of all the pictures, numbered, to look at, and for each its file, which make_assembly_guide and the tools of pictures take, with the parts that it shows new and those that it shows see-through.`,
     input: {
       title: z
         .string()

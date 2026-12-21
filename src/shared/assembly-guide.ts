@@ -12,6 +12,7 @@ import { DocumentError } from "./document/model.ts";
 import { memberIds } from "./document/refs.ts";
 import { elementOf, svgNumber } from "./document/svg.ts";
 import type { Text } from "./i18n.ts";
+import { type SolidPart, solidParts } from "./solid/parts.ts";
 
 /** The colours of the parts: the outline of each, and the fill and line of those a step takes. */
 const OUTLINE = "#4a4a52";
@@ -65,8 +66,8 @@ function placesOf(document: Document): Map<string, Place[]> {
 /**
  * The objects as a picture of their own, an SVG fitted to what they draw with a
  * margin, and their size in mm: each outline in a dark grey, filled in the accent
- * where `highlighted`, in the order that they lie, as a guide shows its parts; null
- * where none draws.
+ * where `highlighted`, in the order that they lie, the lines over all the fills, as a
+ * guide shows its parts with their holes; null where none draws.
  */
 export function partsPicture(
   document: Document,
@@ -84,23 +85,25 @@ export function partsPicture(
   const margin = Math.max(box.width, box.height) * 0.04;
   const line = Math.max(box.width, box.height) / 160;
   const places = placesOf(document);
-  const elements = [...new Set(ids)]
+  const drawn = [...new Set(ids)]
     .flatMap((id) => places.get(id) ?? [])
-    .sort((a, b) => a.order - b.order)
-    .map(({ id, layer }) =>
+    .sort((a, b) => a.order - b.order);
+  // The fills of all first, then all the lines, so that no fill covers the line of a
+  // hole that lies before its outline.
+  const styled = (fill: string | null, stroke: string | null) =>
+    drawn.map(({ id, layer }) =>
       elementOf(
         {
           ...(document.objects[id] as DrawObject),
-          style: {
-            fill: highlighted ? HIGHLIGHT_FILL : "#ffffff",
-            stroke: highlighted ? HIGHLIGHT_LINE : OUTLINE,
-            strokeWidth: line,
-            gradient: null,
-          },
+          style: { fill, stroke, strokeWidth: line, gradient: null },
         } as DrawObject,
         layer.process,
       ),
     );
+  const elements = [
+    ...styled(highlighted ? HIGHLIGHT_FILL : "#ffffff", null),
+    ...styled(null, highlighted ? HIGHLIGHT_LINE : OUTLINE),
+  ];
   const view = [
     box.x - margin,
     box.y - margin,
@@ -162,9 +165,81 @@ export interface PartAsked {
 }
 
 /**
+ * How much copies of a part may differ in their size and their material, of each, as
+ * two strips of a wheel arch drawn by hand half a mm apart in 186 mm.
+ */
+const COPY_SHARE = 0.01;
+
+/** How far the marks on a copy may reach past its box, in mm. */
+const COPY_EDGE = 0.05;
+
+/** Whether two parts that the laser cuts are copies of one: the same size, either way round, as many holes and as much material. */
+function copyOf(part: SolidPart, first: SolidPart): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= b * COPY_SHARE;
+  const { width, height } = first.box;
+  return (
+    part.holes === first.holes &&
+    near(part.area, first.area) &&
+    ((near(part.box.width, width) && near(part.box.height, height)) ||
+      (near(part.box.width, height) && near(part.box.height, width)))
+  );
+}
+
+/**
+ * What a guide draws of a part by the ids of its objects: the outlines that the laser
+ * cuts with their holes, which may be objects of their own; where the outlines are all
+ * copies of one, as the four discs of the wheels, only the first, with what lies on
+ * it, and how many copies there are, so that the list shows one disc at its own size
+ * and four of it, never the four as they lie on the plates.
+ */
+function drawnOf(
+  document: Document,
+  ids: readonly string[],
+  cut: ReadonlyMap<string, readonly SolidPart[]>,
+): { readonly ids: readonly string[]; readonly copies: number } {
+  const objects = memberIds(document, ids);
+  const outlined = objects.flatMap((id) => cut.get(id) ?? []);
+  const [first] = outlined;
+  if (
+    first === undefined ||
+    outlined.length === 1 ||
+    !outlined.every((part) => copyOf(part, first))
+  ) {
+    return {
+      ids: [
+        ...objects,
+        ...outlined.flatMap((part) =>
+          part.sources.slice(1).map((source) => source.object),
+        ),
+      ],
+      copies: 1,
+    };
+  }
+  // The outline of the first copy, its holes, and what lies within it, as its marks.
+  const own = new Set(first.sources.map((source) => source.object));
+  const outlines = new Set(
+    outlined.flatMap((part) => part.sources.map((source) => source.object)),
+  );
+  const { x, y, width, height } = first.box;
+  const on = objects.filter((id) => {
+    const box = boxOfIds(document, [id]);
+    return (
+      !outlines.has(id) &&
+      box !== null &&
+      box.x >= x - COPY_EDGE &&
+      box.y >= y - COPY_EDGE &&
+      box.x + box.width <= x + width + COPY_EDGE &&
+      box.y + box.height <= y + height + COPY_EDGE
+    );
+  });
+  return { ids: [...own, ...on], copies: outlined.length };
+}
+
+/**
  * The parts of the guide with their letters: as asked, or else each group of the
  * design, or else each object on a layer that is cut, as a part of its own; those that
- * draw nothing left out.
+ * draw nothing left out. Each drawn with its holes; one of copies of one outline at
+ * its own size, with how many there are where the ask doesn't say.
  */
 export function guideParts(
   document: Document,
@@ -183,15 +258,22 @@ export function guideParts(
               ids: [id],
             })),
           ));
+  // The parts that the laser cuts by the object of their outline, once for all.
+  const cut = new Map<string, SolidPart[]>();
+  for (const part of solidParts(document)) {
+    const { object } = part.sources[0] as { object: string };
+    cut.set(object, [...(cut.get(object) ?? []), part]);
+  }
   return named
     .flatMap((part) => {
-      const picture = partsPicture(document, memberIds(document, part.ids));
-      return picture ? [{ part, picture }] : [];
+      const drawn = drawnOf(document, part.ids, cut);
+      const picture = partsPicture(document, drawn.ids);
+      return picture ? [{ part, picture, copies: drawn.copies }] : [];
     })
-    .map(({ part, picture }, at) => ({
+    .map(({ part, picture, copies }, at) => ({
       letter: partLetter(at),
       name: part.name,
-      count: part.count ?? 1,
+      count: part.count ?? copies,
       picture: picture.svg,
       width: picture.width,
       height: picture.height,

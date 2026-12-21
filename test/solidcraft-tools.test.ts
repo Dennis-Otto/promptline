@@ -682,6 +682,66 @@ describe("the parts to build in 3D, from the chat", () => {
     );
   });
 
+  it("says where the placed parts don't fit, as a front that reaches into the bottom, and nothing once they do", async () => {
+    const { call } = workspace(assembledBox());
+    const wrong = (await call("place_parts", {
+      parts: [
+        { id: "front", at: [0, 0, 41], facing: "front" },
+        { id: "lid", at: [0, 60, 44], facing: "up" },
+      ],
+    })) as { fit?: string[] };
+    assert.ok(
+      wrong.fit?.some((text) =>
+        /^Front: \d+ mm of its fingers and edges lie inside another part\.$/.test(
+          text,
+        ),
+      ),
+      JSON.stringify(wrong.fit),
+    );
+    const right = (await call("place_parts", {
+      parts: [
+        { id: "front", at: [0, 0, 43], facing: "front" },
+        { id: "lid", at: [0, 60, 46], facing: "up" },
+      ],
+    })) as { fit?: string[] };
+    assert.equal("fit" in right, false);
+  });
+
+  it("puts placed parts in another order, from the place of the first of them on, and refuses parts not placed", async () => {
+    const { space, call } = workspace(assembledBox());
+    await call("place_parts", { order: ["lid", "front"] });
+    assert.equal(
+      space.history.steps.at(-1)?.label,
+      "Change the order of the parts in 3D",
+    );
+    const parts = space.history.document.assembly?.parts ?? {};
+    assert.deepEqual(Object.keys(parts), ["bottom", "lid", "front"]);
+    assert.deepEqual(parts.front, BOX_PARTS.front);
+    assert.deepEqual(space.history.document.assembly?.joints, LID_JOINT);
+    // A part placed in the same call can be put in before others.
+    await call("place_parts", {
+      remove: ["bottom"],
+      parts: [{ id: "bottom", at: [0, 60, 3], facing: "up" }],
+      order: ["bottom"],
+    });
+    assert.deepEqual(
+      Object.keys(space.history.document.assembly?.parts ?? {}),
+      ["lid", "front", "bottom"],
+    );
+    await call("place_parts", { order: ["bottom", "lid"] });
+    assert.deepEqual(
+      Object.keys(space.history.document.assembly?.parts ?? {}),
+      ["bottom", "lid", "front"],
+    );
+    assert.throws(
+      () => call("place_parts", { order: ["lid", "hinge", "never"] }),
+      {
+        message:
+          "The order names parts that aren't placed: hinge, never. It takes the ids of placed parts, as placed gives them.",
+      },
+    );
+  });
+
   it("drops a joint whose base leaves, and all joints and parts left out where it clears", async () => {
     const based = {
       Lid: {

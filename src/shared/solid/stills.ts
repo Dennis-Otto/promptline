@@ -8,10 +8,27 @@
  *
  * Plain functions, so that the window and the tests plan alike.
  */
-import { type Vector, worldPoint } from "../document/assembly.ts";
-import { aimAt, eyeOf, radiusOf, unionOf, type WorldBox } from "./aim.ts";
-import { apartMoves } from "./apart.ts";
+import type { Vector } from "../document/assembly.ts";
+import {
+  aimAt,
+  type Closer,
+  eyeOf,
+  radiusOf,
+  unionOf,
+  type WorldBox,
+} from "./aim.ts";
+import { apartMoves, firstWays, type InWayToo, type Peg } from "./apart.ts";
 import type { ModelPart, SolidModel } from "./model.ts";
+import {
+  freeDistance,
+  inPlate,
+  partBox,
+  pegClear,
+  pegsOf,
+  plateHit,
+  platePieces,
+  SIGHT_START,
+} from "./plates.ts";
 import { LOOK_ANGLES, type Look, type Pose } from "./views.ts";
 
 /** What a picture shows, as the chat asks it. */
@@ -49,6 +66,16 @@ export interface StillPlan {
   readonly arrows: readonly StillArrow[];
   /** The parts that hide the new ones, which show see-through. */
   readonly through: readonly string[];
+  /**
+   * The new parts that go in only through parts that the picture shows placed before
+   * them, along their holes or as nothing else lets them, each with those parts, by
+   * their ids in the order of the parts: such a part goes in before them, and the
+   * picture would show it and its arrows through them.
+   */
+  readonly blocked: readonly {
+    readonly part: string;
+    readonly by: readonly string[];
+  }[];
   /** The heading and the pitch of the camera, in radians, as aim.ts takes them. */
   readonly yaw: number;
   readonly pitch: number;
@@ -79,11 +106,29 @@ export const LEAST_ARROW = 0.4;
  */
 const SIDE_FACING = 0.3;
 
-/** A part lifted out of its place: its box where it lies, along which axis and which way. */
+/** How many new parts a picture looks at with all the pieces of their faces; more each with fewer. */
+const FEW_FOCUS = 4;
+
+/**
+ * The share of the room before the next part in its way, beyond what it clears, that a
+ * lifted part takes at most, so that it shows apart from that part too.
+ */
+export const ROOM_SHARE = 0.75;
+
+/** How far boxes must reach into each other, in mm, for a part to come clear of another. */
+const CLEAR_TOUCH = 0.01;
+
+/**
+ * A part lifted out of its place: its box where it lies, the way that it goes, a unit
+ * vector, and the axis along which it goes most, how far it goes before it is clear of
+ * the parts that it goes into, and the gap beyond.
+ */
 interface Lifted {
   readonly box: WorldBox;
   readonly axis: number;
   readonly direction: Vector;
+  readonly clear: number;
+  readonly gap: number;
 }
 
 /**
@@ -91,14 +136,18 @@ interface Lifted {
  * side across the way that it goes that faces the camera, else beside the one that
  * faces it most; between the part and its place, an arrow would hide behind the part.
  */
-function liftArrows(
-  lifted: Lifted,
-  eye: Vector,
-  gap: number,
-  thick: number,
-): StillArrow[] {
-  const { box, axis, direction } = lifted;
-  const half = ((box.max[axis] as number) - (box.min[axis] as number)) / 2;
+function liftArrows(lifted: Lifted, eye: Vector, thick: number): StillArrow[] {
+  const { box, axis, direction, clear, gap } = lifted;
+  // From the middle of the part to the end of what it clears, where the gap begins.
+  const half = [0, 1, 2].reduce(
+    (sum, each) =>
+      sum +
+      (Math.abs(direction[each] as number) *
+        ((box.max[each] as number) - (box.min[each] as number))) /
+        2,
+    0,
+  );
+  const start = clear - half;
   const across = [0, 1, 2].filter((each) => each !== axis);
   const facing = across.filter(
     (each) => Math.abs(eye[each] as number) >= SIDE_FACING,
@@ -123,30 +172,11 @@ function liftArrows(
         : value,
     ) as unknown as Vector;
     return {
-      from: along(beside, direction, half + ARROW_START * gap),
-      to: along(beside, direction, half + ARROW_END * gap),
+      from: along(beside, direction, start + ARROW_START * gap),
+      to: along(beside, direction, start + ARROW_END * gap),
       thick,
     };
   });
-}
-
-/** The box of a part in the world where it lies, as thick as the material. */
-export function partBox(part: ModelPart, thickness: number): WorldBox {
-  const corners = [0, thickness].flatMap((depth) =>
-    (
-      [
-        [0, 0],
-        [part.width, 0],
-        [0, part.height],
-        [part.width, part.height],
-      ] as const
-    ).map((point) => worldPoint(part.frame, [point[0], point[1]], depth)),
-  );
-  const side = (pick: (...values: number[]) => number) =>
-    [0, 1, 2].map((axis) =>
-      pick(...corners.map((corner) => corner[axis] as number)),
-    ) as unknown as Vector;
-  return { min: side(Math.min), max: side(Math.max) };
 }
 
 /**
@@ -164,6 +194,13 @@ export function stillOrder(
     ...first,
     ...model.parts.flatMap((part) => (seen.has(part.id) ? [] : [part.id])),
   ];
+}
+
+/** How near a normal of a plate lies to an axis of the world, as 1 less a part of this, to count as along it. */
+const ALONG = 1 - 1e-6;
+
+function dot(a: Vector, b: Vector): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 /** A box moved by a vector. */
@@ -188,17 +225,78 @@ function along(from: Vector, direction: Vector, length: number): Vector {
   ) as unknown as Vector;
 }
 
-/** The parts glued on a part, through each other, the part itself first. */
-function withGlued(id: string, parts: readonly ModelPart[]): string[] {
+/** The parts glued on a part, through each other, those that go with it, the part itself first. */
+function withGlued(
+  id: string,
+  parts: readonly ModelPart[],
+  goes: (part: string) => boolean,
+): string[] {
   const found = [id];
   for (let at = 0; at < found.length; at += 1) {
     for (const part of parts) {
-      if (part.on === found[at] && !found.includes(part.id)) {
+      if (part.on === found[at] && !found.includes(part.id) && goes(part.id)) {
         found.push(part.id);
       }
     }
   }
   return found;
+}
+
+/** The pegs of each model, between all its parts, found once: those of the parts that show are among them. */
+const modelPegs = new WeakMap<SolidModel, readonly Peg[]>();
+
+function pegsOfModel(model: SolidModel): readonly Peg[] {
+  let pegs = modelPegs.get(model);
+  if (!pegs) {
+    pegs = pegsOf(model.parts, model.thickness);
+    modelPegs.set(model, pegs);
+  }
+  return pegs;
+}
+
+/**
+ * How far a part that comes off one way must go before it is clear of the parts it
+ * goes into: those whose boxes it reaches into, its own size along the way at most,
+ * and what passes through its holes, or through whose holes it passes, all the way.
+ */
+function clearOf(
+  id: string,
+  box: WorldBox,
+  axis: number,
+  sign: 1 | -1,
+  others: ReadonlyMap<string, WorldBox>,
+  pegs: readonly Peg[],
+  parts: ReadonlyMap<string, ModelPart>,
+  thickness: number,
+): number {
+  const size = (box.max[axis] as number) - (box.min[axis] as number);
+  let clear = 0;
+  for (const other of others.values()) {
+    const into = [0, 1, 2].every(
+      (each) =>
+        Math.min(box.max[each] as number, other.max[each] as number) -
+          Math.max(box.min[each] as number, other.min[each] as number) >
+        CLEAR_TOUCH,
+    );
+    if (into) {
+      const reach =
+        sign > 0
+          ? (other.max[axis] as number) - (box.min[axis] as number)
+          : (box.max[axis] as number) - (other.min[axis] as number);
+      clear = Math.max(clear, Math.min(size, reach));
+    }
+  }
+  for (const peg of pegs) {
+    const partner = peg.one === id ? peg.other : peg.one;
+    if (
+      peg.axis === axis &&
+      (peg.one === id || peg.other === id) &&
+      others.has(partner)
+    ) {
+      clear = Math.max(clear, pegClear(peg, parts, thickness, id, sign));
+    }
+  }
+  return clear;
 }
 
 /**
@@ -231,37 +329,162 @@ export function stillPlan(
   const all = unionOf([...rest.values()]);
   const focusSet = new Set(focus);
   const others = shown.filter((id) => !focusSet.has(id));
+  const placeOf = new Map(order.map((id, at) => [id, at]));
   const moves: Record<string, Vector> = {};
   const lifted: Lifted[] = [];
+  const blocked: { part: string; by: string[] }[] = [];
   const gap = Math.min(
     MOST_LIFT,
     Math.max(LEAST_LIFT, LIFT_SHARE * radiusOf(all) * 2),
   );
+  // The parts that hold each other by a hole among those that show, as a wheel on its axle.
+  const pegs = pegsOfModel(model).filter(
+    (peg) => shownSet.has(peg.one) && shownSet.has(peg.other),
+  );
   if (ask.apart) {
-    for (const [id, move] of apartMoves(rest)) {
+    for (const [id, move] of apartMoves(rest, pegs)) {
       moves[id] = move;
     }
   } else if (ask.lift && focus.length > 0 && others.length > 0) {
-    // A part comes onto others: the first lies where it lies.
-    const ways = apartMoves(rest);
+    // A part comes onto others: the first lies where it lies. The new parts come off
+    // before all the others, the way that they go in backwards; one that nothing lets
+    // go comes off as the model comes apart.
+    const placed = new Map(shown.map((id, at) => [id, at]));
+    const still = new Map(others.map((id) => [id, rest.get(id) as WorldBox]));
+    const partOf = (id: string) => byId.get(id) as ModelPart;
+    const none: Vector = [0, 0, 0];
+    const clears = new Map<string, number>();
+    const clearFor = (id: string, way: Vector) => {
+      const axis = way.findIndex((value) => value !== 0);
+      const key = `${id} ${way.join(" ")}`;
+      let clear = clears.get(key);
+      if (clear === undefined) {
+        clear = clearOf(
+          id,
+          rest.get(id) as WorldBox,
+          axis,
+          way[axis] as 1 | -1,
+          still,
+          pegs,
+          byId,
+          model.thickness,
+        );
+        clears.set(key, clear);
+      }
+      return clear;
+    };
+    // A part whose box lies in the way lies in it only where its material meets that of
+    // the new part before it has come clear and shows apart: the frame of a car with
+    // large cut-outs lets a part through them.
+    const inWayToo: InWayToo = (id, other, way) => {
+      const reach = clearFor(id, way) + LEAST_LIFT / ROOM_SHARE;
+      return (
+        freeDistance(
+          partOf(id),
+          [{ part: partOf(other), move: none }],
+          model.thickness,
+          way,
+          reach,
+        ) < reach
+      );
+    };
+    const first = firstWays(focus, rest, pegs, inWayToo);
+    const centre = middle(all);
     for (const id of focus) {
       // A part glued on another new one goes with it, and its arrow says it.
       if (id in moves) {
         continue;
       }
       const box = rest.get(id) as WorldBox;
-      // The way that it comes off, which apartMoves gives each part, is the way in backwards.
-      const way = ways.get(id) as Vector;
-      const axis = way.findIndex((value) => value !== 0);
-      const direction = way.map(Math.sign) as unknown as Vector;
-      const size = (box.max[axis] as number) - (box.min[axis] as number);
-      const lift = along([0, 0, 0], direction, size + gap);
-      for (const each of withGlued(id, model.parts)) {
-        if (shownSet.has(each) && !(each in moves)) {
-          moves[each] = lift;
-        }
+      const partners = new Set(
+        pegs.flatMap((peg) =>
+          peg.one === id ? [peg.other] : peg.other === id ? [peg.one] : [],
+        ),
+      );
+      const blockers = others
+        .filter((other) => !partners.has(other))
+        .map((other) => ({ part: partOf(other), move: none }));
+      // How far it can go a way, beyond what it clears, before another part.
+      const roomOf = (direction: Vector, clear: number) =>
+        freeDistance(
+          partOf(id),
+          blockers,
+          model.thickness,
+          direction,
+          clear + gap / ROOM_SHARE,
+        ) - clear;
+      // A plate that lies at a slant, as a windscreen, where nothing holds it by a hole:
+      // off its face outward, else along its slant from above, else off its other
+      // face, the first way that has room; off its face outward through what it lies
+      // against where none has.
+      const { normal, x: across, down } = partOf(id).frame;
+      const out =
+        dot(
+          normal,
+          middle(box).map(
+            (value, axis) => value - (centre[axis] as number),
+          ) as unknown as Vector,
+        ) >= 0
+          ? 1
+          : -1;
+      const outward = normal.map((value) => out * value) as unknown as Vector;
+      const slope = Math.abs(across[2]) >= Math.abs(down[2]) ? across : down;
+      const slanted =
+        partners.size === 0 && normal.every((value) => Math.abs(value) < ALONG)
+          ? ([
+              outward,
+              slope.map((value) =>
+                slope[2] < 0 ? -value : value,
+              ) as unknown as Vector,
+              outward.map((value) => -value) as unknown as Vector,
+            ].find(
+              (direction) => ROOM_SHARE * roomOf(direction, 0) >= LEAST_LIFT,
+            ) ?? outward)
+          : undefined;
+      const direction = slanted ?? (first.get(id) as Vector);
+      const axis = direction.reduce(
+        (most, value, each) =>
+          Math.abs(value) > Math.abs(direction[most] as number) ? each : most,
+        0,
+      );
+      const clear = slanted ? 0 : clearFor(id, direction);
+      // A part that goes in only through a part placed before it goes in before that
+      // part: the parts in its way before it has come clear and shows apart.
+      const reach = clear + LEAST_LIFT / ROOM_SHARE;
+      const by = others.filter(
+        (other) =>
+          (placeOf.get(other) as number) < (placeOf.get(id) as number) &&
+          !partners.has(other) &&
+          freeDistance(
+            partOf(id),
+            [{ part: partOf(other), move: none }],
+            model.thickness,
+            direction,
+            reach,
+          ) < reach,
+      );
+      if (by.length > 0) {
+        blocked.push({ part: id, by });
       }
-      lifted.push({ box, axis, direction });
+      // As far as the gap, or less where another part lies beyond, so that it shows
+      // apart from that part too; the parts that hold it by holes yield.
+      const room = roomOf(direction, clear);
+      const space =
+        ROOM_SHARE * room >= LEAST_LIFT
+          ? Math.min(gap, ROOM_SHARE * room)
+          : gap;
+      const lift = along([0, 0, 0], direction, clear + space);
+      // What is glued on it goes with it where it comes in this step or after it: a
+      // part placed before it lies where it lies already.
+      const goes = (each: string) =>
+        shownSet.has(each) &&
+        !(each in moves) &&
+        (focusSet.has(each) ||
+          (placed.get(each) as number) > (placed.get(id) as number));
+      for (const each of withGlued(id, model.parts, goes)) {
+        moves[each] = lift;
+      }
+      lifted.push({ box, axis, direction, clear, gap: space });
     }
   }
   const drawn = new Map(
@@ -282,6 +505,7 @@ export function stillPlan(
       moves,
       arrows: [],
       through: [],
+      blocked,
       yaw,
       pitch,
       target: middle(whole),
@@ -290,23 +514,53 @@ export function stillPlan(
       floor,
     };
   }
-  // A new part frames both where it comes from and where it goes.
+  // A new part frames both where it comes from and where it goes. What hides it, its
+  // faces where it shows against the plates of the others: their holes and cut-outs
+  // hide nothing.
+  const still: Vector = [0, 0, 0];
+  const plate = (at: number) => {
+    const id = others[at] as string;
+    return { part: byId.get(id) as ModelPart, move: moves[id] ?? still };
+  };
+  // Fewer pieces of each of many new parts, as the 24 bars of a tyre, so that the
+  // camera looks for as many lines of sight as for a few.
+  const share = Math.min(1, FEW_FOCUS / focus.length);
+  const closer: Closer = {
+    pieces: focus.flatMap((id) =>
+      platePieces(
+        byId.get(id) as ModelPart,
+        model.thickness,
+        moves[id] ?? still,
+        share,
+      ),
+    ),
+    hits: (at, from, toward) => {
+      const { part, move } = plate(at);
+      return plateHit(part, model.thickness, move, from, toward, SIGHT_START);
+    },
+    holds: (at, point) => {
+      const { part, move } = plate(at);
+      return inPlate(part, model.thickness, point, move);
+    },
+  };
   const aim = aimAt(
     focus.map((id) =>
       unionOf([rest.get(id) as WorldBox, drawn.get(id) as WorldBox]),
     ),
     others.map((id) => drawn.get(id) as WorldBox),
     given,
+    closer,
   );
   const eye = eyeOf(aim.yaw, aim.pitch);
   const thick = Math.max(LEAST_ARROW, ARROW_SHARE * radiusOf(all) * 2);
-  const arrows = lifted.flatMap((each) => liftArrows(each, eye, gap, thick));
+  const arrows = lifted.flatMap((each) => liftArrows(each, eye, thick));
   return {
     shown,
     focus,
     moves,
     arrows,
     through: aim.through.map((at) => others[at] as string),
+    blocked,
     yaw: aim.yaw,
     pitch: aim.pitch,
     target: aim.target,

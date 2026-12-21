@@ -40,7 +40,11 @@ import {
   BASE_PLACED,
   boxDesign,
   chosen,
+  design,
+  layer,
+  moved,
   partsById,
+  path,
   WALL_PLACED,
 } from "./solid-geometry-fixtures.ts";
 
@@ -126,6 +130,52 @@ describe("the fit of the assembled parts", () => {
     assert.equal(wall?.empty, 40);
     assert.ok((base?.inside as number) >= FIT_LENGTH);
     assert.equal(fitsWrong(wall as PartFit), true);
+  });
+
+  it("finds a stem in the middle of an edge inside another part, as those of the mirrors of a windscreen beside the notches of its walls", () => {
+    // A plate with an ear on a stem, beyond its box's edges, and a wall with a hole
+    // that the stem goes through, between the ear and the plate.
+    const parts = partsById(
+      design([
+        [
+          layer("cut", "cut"),
+          [
+            path("shield", "M10 0 H60 V20 H10 V12 H5 V18 H0 V2 H5 V8 H10 Z", {
+              name: "Shield",
+            }),
+            path("wall", "M0 0 H40 V23 H0 Z M17.5 9.5 H22.5 V13.5 H17.5 Z", {
+              name: "Wall",
+              transform: moved(0, 40),
+            }),
+          ],
+        ],
+      ]),
+    );
+    const placed = (by: number) =>
+      partFits(
+        [
+          chosen(parts.shield as SolidPart, {
+            at: [-10, 20 + by, 13],
+            facing: "up",
+            turn: 0,
+          }),
+          chosen(parts.wall as SolidPart, {
+            at: [-2, -10, 23],
+            facing: "right",
+            turn: 0,
+          }),
+        ],
+        3,
+      );
+    const [shield, wall] = placed(0);
+    assert.deepEqual(
+      [shield?.inside, wall?.inside, shield?.touches],
+      [0, 0, true],
+    );
+    // 4 mm along the wall, the stem lies in its material beside the hole.
+    const [moved4] = placed(4);
+    assert.ok((moved4?.inside as number) >= FIT_LENGTH, `${moved4?.inside}`);
+    assert.equal(fitsWrong(moved4 as PartFit), true);
   });
 
   it("finds parts that touch nothing", () => {
