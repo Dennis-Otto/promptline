@@ -162,7 +162,7 @@ describe("a design made anew for other names", () => {
     });
     await assert.rejects(
       failing.run({ template: "sign", names: ["Anna"] }),
-      /Codex made no picture: it is off/,
+      /The picture model made no picture: it is off/,
     );
     const mute = workspace(signs(), true, { generate: undefined });
     await assert.rejects(

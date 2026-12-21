@@ -180,6 +180,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { formatDollars } from "../shared/picture-models.ts";
 import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import type { Task } from "./commands.ts";
@@ -3985,17 +3986,26 @@ export function fontPreviewSvg(
 }
 
 /** The providers of pictures whose names the interface knows. */
-const PROVIDERS = ["chatgpt", "openai"] as const;
+const PROVIDERS = ["chatgpt", "openai", "google"] as const;
 
-/** What a generated picture was asked for, and by which provider, as the inspector says it. */
+/**
+ * What a generated picture was asked for, by which provider, and what it cost where a
+ * key of the user's own paid for it, as the inspector says it.
+ */
 export function generatedText(generated: Generated, text: Text): string {
   const known = PROVIDERS.find((each) => each === generated.provider);
   const provider = known ? text(`provider.${known}`) : generated.provider;
-  return generated.model
+  const said = generated.model
     ? text("inspector.generatedModel", {
         provider,
         model: generated.model,
         prompt: generated.prompt,
       })
     : text("inspector.generated", { provider, prompt: generated.prompt });
+  return generated.cost === undefined
+    ? said
+    : text("inspector.generatedCost", {
+        said,
+        cost: formatDollars(text, generated.cost),
+      });
 }

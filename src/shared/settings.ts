@@ -67,8 +67,16 @@ export interface Settings {
   readonly chatAgent: ChatAgent;
   /** The model of Codex for the chat, a slug of its catalog; "" for its own default. */
   readonly codexModel: string;
-  /** What makes the pictures of the chat: ChatGPT through Codex, or nothing. */
+  /**
+   * What makes the pictures of the chat: ChatGPT through Codex, the API of OpenAI or
+   * a Nano Banana of Google with the user's own key, or nothing.
+   */
   readonly pictureModel: PictureModel;
+  /**
+   * The most that the pictures of the user's own keys may cost in a month, in US
+   * dollars as the providers charge; null for no limit.
+   */
+  readonly pictureBudget: number | null;
   /** The style of the list that new pictures take unless the agent asks another; "" for none. */
   readonly pictureStyle: PictureStyle | "";
   /** Whether new pictures come without a background, as a motif alone, unless the agent says otherwise. */
@@ -143,6 +151,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatAgent: "claude",
   codexModel: "",
   pictureModel: "chatgpt",
+  pictureBudget: null,
   pictureStyle: "",
   pictureClear: false,
   chatEffort: "medium",
@@ -223,6 +232,12 @@ export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
 ];
 
 /**
+ * The settings that the section of the keys of providers shows beside them, the budget
+ * of their pictures, which the form of the settings leaves out.
+ */
+export const KEY_SETTINGS: readonly (keyof Settings)[] = ["pictureBudget"];
+
+/**
  * The settings that the inspector keeps with the artboard, and the sheet of the offset
  * between devices, which the sheet of the settings leaves out too.
  */
@@ -243,8 +258,17 @@ export function startMachineOf(settings: Settings): Machine {
 /** The settings that the setup of the first start keeps, which the sheet of the settings leaves out too. */
 export const SETUP_SETTINGS: readonly (keyof Settings)[] = ["welcomed"];
 
-/** What can make the pictures of the chat: the model of ChatGPT through Codex, or nothing. */
-export const PICTURE_MODELS = ["chatgpt", "openai", "off"] as const;
+/**
+ * What can make the pictures of the chat: the model of ChatGPT through Codex, the API
+ * of OpenAI, Nano Banana 3 or Nano Banana Pro of Google, or nothing.
+ */
+export const PICTURE_MODELS = [
+  "chatgpt",
+  "openai",
+  "nano-banana-3",
+  "nano-banana-pro",
+  "off",
+] as const;
 export type PictureModel = (typeof PICTURE_MODELS)[number];
 
 /** The narrowest and the widest that the sidebar can be dragged, in pixels. */
@@ -279,6 +303,7 @@ const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
   "jobMinutes",
   "quoteMargin",
   "vatRate",
+  "pictureBudget",
 ]);
 
 /** Whether a value empties a setting that may be empty: null, or a field left empty. */
@@ -356,6 +381,7 @@ const CHECKS: {
     PICTURE_MODELS.includes(value as PictureModel)
       ? (value as PictureModel)
       : null,
+  pictureBudget: (value) => amount(value, 10_000),
   pictureStyle: (value) =>
     value === "" || isPictureStyle(value) ? value : null,
   pictureClear: flag,

@@ -1,5 +1,5 @@
 /**
- * The pictures of the chat that Codex or the API of OpenAI makes: the request goes to
+ * The pictures of the chat that Codex, the API of OpenAI or that of Google makes: the request goes to
  * the picture model with the pictures it starts from as files, the new ones become
  * files of the chat, which the tools may place, and the chat shows them as a slideshow
  * to choose from. The drafts of a request are made side by side, a run of Codex or a
@@ -12,6 +12,7 @@ import { clearedBackground } from "../shared/document/background.ts";
 import type { Framed } from "../shared/document/clip.ts";
 import { isWebp, pictureMm, pictureSize } from "../shared/document/image.ts";
 import type { Generated } from "../shared/document/model.ts";
+import { PICTURE_CATALOG } from "../shared/picture-models.ts";
 import type { PictureShape, PictureStyle } from "../shared/picture-styles.ts";
 import {
   decodePng,
@@ -29,6 +30,7 @@ import {
 } from "../shared/region-edit.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { generatePictures, MAX_PICTURES } from "./agents/codex.ts";
+import { googlePictures } from "./google-pictures.ts";
 import {
   type Fetcher,
   OPENAI_MODEL,
@@ -295,10 +297,21 @@ function finished(
   return out;
 }
 
+/** What the drafts cost together, where any of them cost the user's money. */
+function costOf(made: readonly Made[]): { cost?: number } {
+  const costs = made.flatMap((each) =>
+    each.cost === undefined ? [] : [each.cost],
+  );
+  return costs.length === 0
+    ? {}
+    : { cost: costs.reduce((sum, each) => sum + each, 0) };
+}
+
 /**
  * Makes the drafts of a request side by side, each by `one`, and shows each as it
  * comes: in the slideshow of the job, which grows, or all together at the end where
- * no job runs. The files of all, or why there are none.
+ * no job runs. The files of all, or why there are none, with what they cost, which
+ * counts a draft that came after the job was cancelled too, as its request was paid.
  */
 async function drafts(
   host: PictureHost,
@@ -316,25 +329,29 @@ async function drafts(
       if (!("files" in result) || run?.signal.aborted) {
         return result;
       }
+      const paid = result.cost === undefined ? {} : { cost: result.cost };
+      // Each picture keeps what its own request cost, which goes with it onto the artboard.
+      const own = { ...origin, ...paid };
       // Registered first, so that each is a file of the chat that the tools may read.
       for (const file of result.files) {
-        host.attached.add(file, origin);
+        host.attached.add(file, own);
       }
       const readable = await Promise.all(
         result.files.map((file) =>
-          readableDraft(file, host, folder, at + 1, origin),
+          readableDraft(file, host, folder, at + 1, own),
         ),
       );
       const files = readable.flatMap((file) => {
         const done = finished(file, request, host, folder, at + 1);
         if (done && done !== file) {
-          host.attached.add(done, origin);
+          host.attached.add(done, own);
         }
         return done ? [done] : [];
       });
       if (files.length === 0) {
         return {
           why: "The new picture couldn't be laid into the region: it is no PNG.",
+          ...paid,
         };
       }
       all.push(...files);
@@ -342,16 +359,20 @@ async function drafts(
         shown(host, files, run.id);
         run.landed(files);
       }
-      return { files };
+      return { files, ...paid };
     }),
   );
+  const cost = costOf(made);
   if (all.length === 0) {
-    return made.find((each) => "why" in each) ?? { why: "No picture came." };
+    const failed = made.find((each) => "why" in each) as
+      | { readonly why: string }
+      | undefined;
+    return { why: failed?.why ?? "No picture came.", ...cost };
   }
   if (!run) {
     shown(host, all);
   }
-  return { files: all };
+  return { files: all, ...cost };
 }
 
 /** Asks Codex for pictures for the chat, a run for each draft, side by side; their files, or why there are none. */
@@ -442,6 +463,49 @@ export async function keyPictures(
           ...(request.clear ? { clear: true } : {}),
           ...(mask ? { mask } : {}),
         },
+        folder,
+        run?.signal,
+        `picture-${number}`,
+      ),
+  );
+}
+
+/**
+ * Asks the API of Google for pictures for the chat, with the user's key, by one of the
+ * models that Google calls Nano Banana, a request for each draft, side by side; their
+ * files and what they cost, or why there are none.
+ */
+export async function googleKeyPictures(
+  host: PictureHost,
+  key: string | null,
+  fetcher: Fetcher,
+  model: "nano-banana-3" | "nano-banana-pro",
+  request: PictureRequest,
+  run?: JobRun,
+): Promise<Made> {
+  if (!key) {
+    return {
+      why: "No key of the Gemini API of Google is saved: the user adds one in the settings, under Pictures.",
+    };
+  }
+  const info = PICTURE_CATALOG[model];
+  const folder = host.folder();
+  // An edit of a region goes as the picture and the picture with the region marked, as
+  // the API takes no mask.
+  const from = sources(request, true);
+  const prompt = promptOf(request, true);
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "google", info.model),
+    folder,
+    (number) =>
+      googlePictures(
+        fetcher,
+        key,
+        info,
+        { prompt, from, shape: request.shape, clear: request.clear },
         folder,
         run?.signal,
         `picture-${number}`,

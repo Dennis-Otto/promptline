@@ -10,11 +10,16 @@
 
 /**
  * What a request for pictures gives: their files, or why there are none; cancelled
- * where the user or the agent cancelled the job, which keeps the pictures that came.
+ * where the user or the agent cancelled the job, which keeps the pictures that came;
+ * and what the requests to an API cost, in US dollars, where they cost the user's money.
  */
 export type Made =
-  | { readonly files: string[]; readonly cancelled?: true }
-  | { readonly why: string; readonly cancelled?: true };
+  | {
+      readonly files: string[];
+      readonly cancelled?: true;
+      readonly cost?: number;
+    }
+  | { readonly why: string; readonly cancelled?: true; readonly cost?: number };
 
 /** What the chat shows of a job: that it runs, since when, how many came, and how it ended. */
 export type JobEvent =
@@ -27,18 +32,23 @@ export type JobEvent =
       readonly started: number;
       /** How many of its pictures are there already, which the chat shows as they come. */
       readonly ready?: number;
+      /** What it will cost, in US dollars, where the provider prices a picture. */
+      readonly estimate?: number;
     }
   | {
       readonly type: "picture-job";
       readonly id: string;
       readonly state: "done";
       readonly count: number;
+      /** What it cost, in US dollars, where it cost the user's money. */
+      readonly cost?: number;
     }
   | {
       readonly type: "picture-job";
       readonly id: string;
       readonly state: "failed";
       readonly why: string;
+      readonly cost?: number;
     }
   | {
       readonly type: "picture-job";
@@ -46,6 +56,7 @@ export type JobEvent =
       readonly state: "cancelled";
       /** How many of its pictures came before, which stay in the chat. */
       readonly count: number;
+      readonly cost?: number;
     };
 
 /** How long wait_for_pictures waits at most, in ms, before it says that a job still runs. */
@@ -79,6 +90,7 @@ interface Job {
   readonly stop: AbortController;
   readonly count: number;
   readonly started: number;
+  readonly estimate: number | undefined;
   landed: string[];
   ended: boolean;
 }
@@ -89,6 +101,8 @@ export interface RunningJob {
   readonly count: number;
   readonly started: number;
   readonly ready: number;
+  /** What it will cost, in US dollars, where the provider prices a picture. */
+  readonly estimate?: number;
 }
 
 /** The jobs of the app, each by its id, such as pictures-1. */
@@ -97,16 +111,23 @@ export class PictureJobs {
   readonly #tell: (event: JobEvent) => void;
   readonly #wait: number;
   readonly #now: () => number;
+  readonly #estimate: (count: number) => number | undefined;
   #count = 0;
 
+  /**
+   * `estimate` says what a job of so many pictures will cost with the picture model
+   * chosen now, which the chat shows while it runs.
+   */
   constructor(
     tell: (event: JobEvent) => void,
     wait = PICTURE_WAIT,
     now: () => number = Date.now,
+    estimate: (count: number) => number | undefined = () => undefined,
   ) {
     this.#tell = tell;
     this.#wait = wait;
     this.#now = now;
+    this.#estimate = estimate;
   }
 
   /**
@@ -125,16 +146,26 @@ export class PictureJobs {
     const id = `pictures-${this.#count}`;
     const started = this.#now();
     const stop = new AbortController();
+    const estimate = this.#estimate(count);
+    const priced = estimate === undefined ? {} : { estimate };
     const job: Job = {
       done: Promise.resolve({ files: [] }),
       stop,
       count,
       started,
+      estimate,
       landed: [],
       ended: false,
     };
     this.#jobs.set(id, job);
-    this.#tell({ type: "picture-job", id, state: "running", count, started });
+    this.#tell({
+      type: "picture-job",
+      id,
+      state: "running",
+      count,
+      started,
+      ...priced,
+    });
     const run: JobRun = {
       id,
       signal: stop.signal,
@@ -151,6 +182,7 @@ export class PictureJobs {
           count,
           started,
           ready: job.landed.length,
+          ...priced,
         });
         if (firstOnes) {
           first?.(files);
@@ -165,17 +197,20 @@ export class PictureJobs {
         made = { why: (error as Error).message };
       }
       job.ended = true;
+      // What the requests cost, which a cancelled job owes for those that went out too.
+      const cost = made.cost === undefined ? {} : { cost: made.cost };
       if (stop.signal.aborted) {
         // The pictures that came before stay, and the job says that it was cancelled.
         made =
           job.landed.length > 0
-            ? { files: job.landed, cancelled: true }
-            : { why: CANCELLED, cancelled: true };
+            ? { files: job.landed, cancelled: true, ...cost }
+            : { why: CANCELLED, cancelled: true, ...cost };
         this.#tell({
           type: "picture-job",
           id,
           state: "cancelled",
           count: job.landed.length,
+          ...cost,
         });
       } else {
         this.#tell(
@@ -185,8 +220,15 @@ export class PictureJobs {
                 id,
                 state: "done",
                 count: made.files.length,
+                ...cost,
               }
-            : { type: "picture-job", id, state: "failed", why: made.why },
+            : {
+                type: "picture-job",
+                id,
+                state: "failed",
+                why: made.why,
+                ...cost,
+              },
         );
       }
       ready?.(made);
@@ -217,6 +259,7 @@ export class PictureJobs {
         count: job.count,
         started: job.started,
         ready: job.landed.length,
+        ...(job.estimate === undefined ? {} : { estimate: job.estimate }),
       }));
   }
 

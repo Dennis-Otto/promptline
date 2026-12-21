@@ -91,7 +91,12 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
+import {
+  KEY_PAGES,
+  KEY_PROVIDERS,
+  type KeyProvider,
+  type PictureSpendLook,
+} from "../shared/keys.ts";
 import {
   drawingState,
   goOnText,
@@ -121,6 +126,11 @@ import {
   withChoice,
   withChosen,
 } from "../shared/picture-choice.ts";
+import {
+  estimateOf,
+  formatDollars,
+  overBudget,
+} from "../shared/picture-models.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -282,6 +292,7 @@ import {
   triposrSpec,
 } from "./image3d-model.ts";
 import { inlayShown } from "./inlay.ts";
+import { checkKey } from "./key-check.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { localRequestOf } from "./local-turn.ts";
@@ -319,15 +330,17 @@ import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { photoCutHandlers } from "./photo-cut.ts";
-import { PictureJobs } from "./picture-jobs.ts";
+import { type Made, PictureJobs } from "./picture-jobs.ts";
 import {
   type PhotoCodec,
   photoTrimmer,
   trimmedPictures,
 } from "./picture-photo.ts";
 import { PPI_EXPORT_WAIT, ppiKeeper } from "./picture-ppi.ts";
+import { PictureSpend } from "./picture-spend.ts";
 import {
   chatPictures,
+  googleKeyPictures,
   keyPictures,
   type PictureHost,
   type PictureOptions,
@@ -467,6 +480,8 @@ export interface AppPaths {
   recent?: string;
   /** The file of the limits of the plans of the agents as they told them last; without it, they stay in memory. */
   limits?: string;
+  /** The file of what the pictures of the user's own keys cost each month; without it, it stays in memory. */
+  pictureSpend?: string;
   /** The file of the files written for xTool Studio beside the projects; without it, they stay in memory. */
   written?: string;
   /** The file of the recipes of the chat; without it, they stay in memory. */
@@ -1610,24 +1625,34 @@ export function startApp(
     };
     // The pictures that are made in the background, which each window shows as they
     // run; a job cancelled says so in the chat, on the phone too.
-    const pictureJobs = new PictureJobs((event) => {
+    // A word of the app between the messages, which the chat keeps, on the phone too.
+    const noteInChat = (said: string) => {
+      const note = { type: "note" as const, text: said };
+      chatLog = logged(chatLog, note);
       for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send("chat-event", event);
+        window.webContents.send("chat-event", note);
       }
-      if (event.state === "cancelled") {
-        const note = {
-          type: "note" as const,
-          text:
+    };
+    // What the pictures of the user's own keys cost each month, against the budget.
+    const pictureSpend = new PictureSpend(paths.pictureSpend ?? null);
+    const pictureJobs = new PictureJobs(
+      (event) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", event);
+        }
+        if (event.state === "cancelled") {
+          noteInChat(
             event.count > 0
               ? text("chat.pictureJobCancelledKept", { count: event.count })
               : text("chat.pictureJobCancelled"),
-        };
-        chatLog = logged(chatLog, note);
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", note);
+          );
         }
-      }
-    });
+      },
+      undefined,
+      undefined,
+      // While a job runs, the chat shows what it will cost with the model chosen now.
+      (count) => estimateOf(settings.pictureModel, count),
+    );
     // A job of pictures cancelled in the window: its runs of Codex end, its requests stop.
     ipcMain.handle("picture-cancel", (_event, job: unknown) =>
       typeof job === "string" ? pictureJobs.cancel(job) : false,
@@ -1728,28 +1753,74 @@ export function startApp(
     const templates = new TemplateLibrary(paths.templates ?? null);
     // New pictures from the picture model that the user chose, none where it is off;
     // the file of a test in its place, so that no test asks a real one.
+    // With a key of the user's own, a job waits for the next month once the month
+    // reaches the budget, and what it cost counts towards the month and shows in the chat.
     const generate = async (
       prompt: string,
       count: number,
       from: readonly string[],
       framed?: Framed,
       options: PictureOptions = {},
-    ) => {
+    ): Promise<Made> => {
       const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
       const request = pictureRequest(prompt, count, from, framed, options);
-      return settings.pictureModel === "off"
-        ? { why: text("pictures.off") }
-        : standIn
-          ? standInPictures(pictureHost, standIn, request, options.run)
-          : settings.pictureModel === "openai"
-            ? keyPictures(
+      const model = settings.pictureModel;
+      if (model === "off") {
+        return { why: text("pictures.off") };
+      }
+      const over = overBudget(
+        model,
+        count,
+        pictureSpend.month(),
+        settings.pictureBudget,
+      );
+      if (over) {
+        return {
+          why: text("pictures.budget", {
+            spent: formatDollars(text, over.spent),
+            budget: formatDollars(text, over.budget),
+          }),
+        };
+      }
+      const fetcher = (url: string, init: RequestInit) => net.fetch(url, init);
+      const made = standIn
+        ? await standInPictures(pictureHost, standIn, request, options.run)
+        : model === "openai"
+          ? await keyPictures(
+              pictureHost,
+              keys.get("openai"),
+              fetcher,
+              request,
+              options.run,
+            )
+          : model === "nano-banana-3" || model === "nano-banana-pro"
+            ? await googleKeyPictures(
                 pictureHost,
-                keys.get("openai"),
-                (url, init) => net.fetch(url, init),
+                keys.get("google"),
+                fetcher,
+                model,
                 request,
                 options.run,
               )
-            : chatPictures(pictureHost, request, options.run);
+            : await chatPictures(pictureHost, request, options.run);
+      if (made.cost !== undefined) {
+        pictureSpend.add(made.cost);
+        const spent = pictureSpend.month();
+        const cost = formatDollars(text, made.cost);
+        noteInChat(
+          settings.pictureBudget === null
+            ? text("chat.pictureCost", {
+                cost,
+                spent: formatDollars(text, spent),
+              })
+            : text("chat.pictureCostBudget", {
+                cost,
+                spent: formatDollars(text, spent),
+                budget: formatDollars(text, settings.pictureBudget),
+              }),
+        );
+      }
+      return made;
     };
     // The model of depth maps, downloaded at the first one; each window shows how a
     // depth map comes along, above its canvas.
@@ -2480,12 +2551,40 @@ export function startApp(
     const isProvider = (raw: unknown): raw is KeyProvider =>
       KEY_PROVIDERS.includes(raw as KeyProvider);
     ipcMain.handle("provider-keys", () => keys.listed());
+    // A key that its provider refuses isn't saved; one that it can't be asked about is.
     ipcMain.handle(
       "provider-key-set",
-      (_event, provider: unknown, key: unknown) =>
-        isProvider(provider) && typeof key === "string"
-          ? keys.set(provider, key)
-          : "empty",
+      async (_event, provider: unknown, key: unknown) => {
+        if (!(isProvider(provider) && typeof key === "string")) {
+          return "empty";
+        }
+        if (key.trim().length > 0 && keys.available()) {
+          const checked = await checkKey(
+            (url, init) => net.fetch(url, init),
+            provider,
+            key,
+            environment.PROMPTLINE_KEY_CHECK_URL,
+          );
+          if (checked === "invalid") {
+            return "invalid";
+          }
+        }
+        return keys.set(provider, key);
+      },
+    );
+    // The page of a provider where the user makes a key, in the browser of the system.
+    ipcMain.handle("provider-key-page", (_event, provider: unknown) =>
+      isProvider(provider)
+        ? electron.shell.openExternal(KEY_PAGES[provider])
+        : undefined,
+    );
+    // What the pictures of the user's own keys cost this month, against the budget.
+    ipcMain.handle(
+      "picture-spend",
+      (): PictureSpendLook => ({
+        spent: pictureSpend.month(),
+        budget: settings.pictureBudget,
+      }),
     );
     ipcMain.handle("provider-key-remove", (_event, provider: unknown) => {
       if (isProvider(provider)) {

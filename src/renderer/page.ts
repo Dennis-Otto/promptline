@@ -77,7 +77,12 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
-import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type {
+  KeyProvider,
+  KeySaved,
+  KeysListed,
+  PictureSpendLook,
+} from "../shared/keys.ts";
 import type { LimitStop, Progress } from "../shared/limit-stop.ts";
 import type { LiveStatus } from "../shared/live.ts";
 import type { NestLook, SentLook } from "../shared/nest-look.ts";
@@ -87,6 +92,7 @@ import type {
   PhoneRun,
   PhoneStatus,
 } from "../shared/phone.ts";
+import { formatDollars } from "../shared/picture-models.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
@@ -540,6 +546,10 @@ export interface AppApi {
   providerKeys(): Promise<KeysListed>;
   setProviderKey(provider: KeyProvider, key: string): Promise<KeySaved>;
   removeProviderKey(provider: KeyProvider): Promise<KeysListed>;
+  /** Opens the page of a provider where the user makes a key, in the browser of the system. */
+  openKeyPage(provider: KeyProvider): Promise<void>;
+  /** What the pictures of the user's own keys cost this month, against the budget. */
+  pictureSpend(): Promise<PictureSpendLook>;
   /** Calls the listener with each alert that the main process asks the page to show. */
   onAlert(listener: (alert: AskedAlert) => void): void;
   /** Answers an alert with the number of the button that the user pressed. */
@@ -808,6 +818,8 @@ export type ChatEvent =
       /** How many of its pictures are there already, while it runs. */
       readonly ready?: number;
       readonly why?: string;
+      /** What it will cost, in US dollars, while it runs, where the provider prices a picture. */
+      readonly estimate?: number;
     }
   /** A build in SolidCraft: how far it came, while it runs; nothing once it is done. */
   | {
@@ -1394,7 +1406,12 @@ function pictureJobHtml(
           count: job.count ?? 1,
         })
       : text("chat.pictureJob", { count: job.count ?? 1 });
-    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
+    // What the job will cost, where the provider prices a picture.
+    const priced =
+      job.estimate === undefined
+        ? ""
+        : `<span class="job-cost">${escapeHtml(text("chat.pictureJobEstimate", { cost: formatDollars(text, job.estimate) }))}</span>`;
+    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}${priced}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
   }
   if (job.state !== "failed") {
     return null;
