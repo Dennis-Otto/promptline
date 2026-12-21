@@ -6203,11 +6203,15 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
-      const found = idsOf(document, ids);
+      const named = ids.map((ref) => namedOf(document, ref, { layers: true }));
+      const found = [...new Set(named.flatMap((each) => each.ids))];
+      // A group that holds nothing then goes as well, and one named that held nothing.
+      const hollow = named.flatMap((each) =>
+        each.kind === "group" && each.ids.length === 0 ? [each.id] : [],
+      );
       step(workspace, `Remove ${found.length} object(s)`, [
         ...found.map((id): Operation => ({ type: "remove-object", id })),
-        // A group that holds nothing then goes as well.
-        ...emptiedGroups(document, found).map(
+        ...[...new Set([...emptiedGroups(document, found), ...hollow])].map(
           (id): Operation => ({ type: "remove-group", id }),
         ),
       ]);

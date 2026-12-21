@@ -4,6 +4,7 @@
 - **Stop** in the chat really stops: what the agent still had running, such as shapes that the window combines, a picture that is cut out or a run of many changes, no longer lands in the drawing afterwards, and never in the project of another tab that you opened meanwhile. A run of many changes that was stopped is taken back whole, and "take back" under an answer works after Stop too.
 - What you change while the agent waits for the window stays: a part that you moved no longer gets its contour or its sticker where it had been, and a picture that you cropped not its old pixels back. The agent makes the call again of the object as it is now.
 - A CSV of names or orders that Excel saved with a German Windows keeps its umlauts in the chat too: *Müller* was engraved as *M�ller*. A name with a comma in quotes, such as "Müller, Anna", stays one name.
+- A layer deleted with its objects takes their groups with it. Their names stayed taken, so that the agent couldn't draw a part again under its name.
 
 ### Performance
 
