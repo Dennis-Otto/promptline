@@ -1,7 +1,7 @@
 /**
  * Whether a provider takes a key, asked once as the settings save it, by a request that
  * costs nothing: the list of the models of OpenAI, the model of Google that makes the
- * pictures. A key that the provider refuses isn't saved, so that the chat doesn't find
+ * pictures, what OpenRouter knows of the key. A key that the provider refuses isn't saved, so that the chat doesn't find
  * out only at the first picture; where the provider can't be reached or answers
  * otherwise, the key is saved all the same, as only the provider can tell.
  */
@@ -9,6 +9,7 @@ import type { KeyProvider } from "../shared/keys.ts";
 import { PICTURE_CATALOG } from "../shared/picture-models.ts";
 import { GOOGLE_API } from "./google-pictures.ts";
 import type { Fetcher } from "./openai-pictures.ts";
+import { OPENROUTER } from "./openrouter.ts";
 
 /** What the check of a key came to: taken, refused, or not known. */
 export type KeyCheck = "valid" | "invalid" | "unknown";
@@ -45,6 +46,11 @@ function providerRequest(
       return {
         url: `${GOOGLE_API}/${PICTURE_CATALOG["nano-banana-3"].model}`,
         init: { headers: { "x-goog-api-key": key } },
+      };
+    case "openrouter":
+      return {
+        url: `${OPENROUTER}/api/v1/key`,
+        init: { headers: { authorization: `Bearer ${key}` } },
       };
     case "fal":
       return null;

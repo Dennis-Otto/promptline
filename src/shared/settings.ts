@@ -260,13 +260,17 @@ export const SETUP_SETTINGS: readonly (keyof Settings)[] = ["welcomed"];
 
 /**
  * What can make the pictures of the chat: the model of ChatGPT through Codex, the API
- * of OpenAI, Nano Banana 3 or Nano Banana Pro of Google, or nothing.
+ * of OpenAI, Nano Banana 3 or Nano Banana Pro of Google, the same Nano Bananas or GPT
+ * Image through OpenRouter, or nothing.
  */
 export const PICTURE_MODELS = [
   "chatgpt",
   "openai",
   "nano-banana-3",
   "nano-banana-pro",
+  "openrouter-nano-banana-3",
+  "openrouter-nano-banana-pro",
+  "openrouter-gpt-image",
   "off",
 ] as const;
 export type PictureModel = (typeof PICTURE_MODELS)[number];

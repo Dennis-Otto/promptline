@@ -3986,7 +3986,7 @@ export function fontPreviewSvg(
 }
 
 /** The providers of pictures whose names the interface knows. */
-const PROVIDERS = ["chatgpt", "openai", "google"] as const;
+const PROVIDERS = ["chatgpt", "openai", "google", "openrouter"] as const;
 
 /**
  * What a generated picture was asked for, by which provider, and what it cost where a

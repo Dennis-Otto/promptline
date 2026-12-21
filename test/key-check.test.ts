@@ -40,6 +40,15 @@ describe("the check of a key as the settings save it", () => {
     });
   });
 
+  it("asks OpenRouter for the key itself", async () => {
+    const api = answering(200);
+    assert.equal(await checkKey(api.fetcher, "openrouter", "sk-or-1"), "valid");
+    assert.equal(api.asked[0]?.url, "https://openrouter.ai/api/v1/key");
+    assert.deepEqual(api.asked[0]?.init.headers, {
+      authorization: "Bearer sk-or-1",
+    });
+  });
+
   it("refuses a key that the provider says isn't valid", async () => {
     for (const status of [400, 401, 403]) {
       assert.equal(

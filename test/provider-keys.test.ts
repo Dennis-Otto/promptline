@@ -68,6 +68,7 @@ describe("the keys of other providers of pictures", () => {
       available: true,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.equal(keys.get("openai"), null);
@@ -77,6 +78,7 @@ describe("the keys of other providers of pictures", () => {
       available: true,
       openai: true,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.equal(keys.get("openai"), "sk-test-123");
@@ -99,6 +101,7 @@ describe("the keys of other providers of pictures", () => {
       available: true,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.equal(
@@ -115,6 +118,7 @@ describe("the keys of other providers of pictures", () => {
       available: false,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.equal(none.set("openai", "sk-1"), "no-keychain");
@@ -150,7 +154,13 @@ describe("the keys of other providers of pictures", () => {
 
   it("show in the settings as saved, or as a field, and say why one wasn't saved", () => {
     const saved = providerKeysHtml(
-      { available: true, openai: true, google: true, fal: true },
+      {
+        available: true,
+        openai: true,
+        google: true,
+        openrouter: true,
+        fal: true,
+      },
       "de",
     );
     assert.match(saved, /<h3>Bilder<\/h3>/);
@@ -168,6 +178,7 @@ describe("the keys of other providers of pictures", () => {
       available: true,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.match(
@@ -181,17 +192,29 @@ describe("the keys of other providers of pictures", () => {
     );
     assert.match(
       providerKeysHtml(
-        { available: true, openai: false, google: false, fal: false },
+        {
+          available: true,
+          openai: false,
+          google: false,
+          openrouter: false,
+          fal: false,
+        },
         "en",
-        { provider: "openai", saved: "empty" },
+        { refused: { provider: "openai", saved: "empty" } },
       ),
       /aria-invalid="true"[\s\S]*Takes a key of 1 to 400 characters\./,
     );
     assert.match(
       providerKeysHtml(
-        { available: true, openai: false, google: false, fal: false },
+        {
+          available: true,
+          openai: false,
+          google: false,
+          openrouter: false,
+          fal: false,
+        },
         "en",
-        { provider: "openai", saved: "no-keychain" },
+        { refused: { provider: "openai", saved: "no-keychain" } },
       ),
       /This system has no keychain/,
     );
@@ -199,6 +222,7 @@ describe("the keys of other providers of pictures", () => {
       available: false,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.match(off, / disabled><button type="submit" disabled>/);
@@ -210,11 +234,11 @@ describe("the keys of other providers of pictures", () => {
       available: true,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     };
     const refused = providerKeysHtml(listed, "de", {
-      provider: "google",
-      saved: "invalid",
+      refused: { provider: "google", saved: "invalid" },
     });
     const rows = refused.split("</form>");
     assert.match(
@@ -226,16 +250,75 @@ describe("the keys of other providers of pictures", () => {
       refused,
       /<button type="button" class="key-page" data-key-page="google" title="Einen Schlüssel für Gemini-API-Schlüssel von Google, für Nano Banana auf der Seite des Anbieters holen"><svg[\s\S]*?<span>Schlüssel holen<\/span><\/button>/,
     );
-    assert.equal((refused.match(/data-key-page=/g) ?? []).length, 3);
+    assert.equal((refused.match(/data-key-page=/g) ?? []).length, 4);
+  });
+
+  it("sign in to OpenRouter with a click, wait for the browser, and show its credit once signed in", () => {
+    const out = {
+      available: true,
+      openai: false,
+      google: false,
+      openrouter: false,
+      fal: false,
+    };
+    const row = (html: string) =>
+      html
+        .split("</form>")
+        .find((one) => one.includes('data-provider="openrouter"')) ?? "";
+    const signIn = row(providerKeysHtml(out));
+    assert.match(
+      signIn,
+      /<label for="key-openrouter">OpenRouter key, for Nano Banana and GPT Image<\/label><span class="key-field"><input type="password" id="key-openrouter"[^>]*><button type="submit">Save<\/button><\/span><button type="button" class="key-sign-in" data-sign-in="openrouter"><svg[\s\S]*?<span>Sign in with OpenRouter<\/span><\/button><p class="hint sign-in-hint">Opens OpenRouter in the browser;/,
+    );
+    assert.match(signIn, /data-key-page="openrouter"/);
+    // While the browser does its part, the button waits, and says so.
+    assert.match(
+      row(providerKeysHtml(out, "de", { signingIn: true })),
+      /data-sign-in="openrouter" disabled aria-busy="true"><svg[\s\S]*?<span>Warte im Browser auf OpenRouter …<\/span>/,
+    );
+    // Without a keychain, there is nothing to sign in for.
+    assert.match(
+      row(providerKeysHtml({ ...out, available: false })),
+      /data-sign-in="openrouter" disabled>/,
+    );
+    // A sign-in that gave no key says why under its row.
+    assert.match(
+      row(
+        providerKeysHtml(out, "en", {
+          refused: { provider: "openrouter", saved: "timeout" },
+        }),
+      ),
+      /<p class="refusal">The sign-in at OpenRouter took longer than 10 minutes: sign in again\.<\/p>$/,
+    );
+    // Signed in, its credit where OpenRouter told it, and the page that adds credit.
+    const signed = { ...out, openrouter: true };
+    const left = row(
+      providerKeysHtml(signed, "en", { credit: { left: 3.75 } }),
+    );
+    assert.doesNotMatch(left, /data-sign-in/);
+    assert.match(
+      left,
+      /<p class="credit">Credit at OpenRouter: \$3\.75<\/p><button type="button" class="key-page" data-credit-page="openrouter" title="Add credit on the page of OpenRouter"><svg[\s\S]*?<span>Add credit<\/span><\/button>/,
+    );
+    assert.match(
+      row(providerKeysHtml(signed, "de", { credit: { spent: 1.2 } })),
+      /<p class="credit">Dieser Schlüssel hat bei OpenRouter 1,20 \$ ausgegeben<\/p>/,
+    );
+    assert.doesNotMatch(row(providerKeysHtml(signed)), /class="credit"/);
   });
 
   it("show the budget of the pictures with what this month cost, and what a budget refused takes", () => {
-    const listed = { available: true, openai: true, google: true, fal: false };
+    const listed = {
+      available: true,
+      openai: true,
+      google: true,
+      openrouter: true,
+      fal: false,
+    };
     // Without the month, as before it is read, nothing of the budget.
     assert.doesNotMatch(providerKeysHtml(listed), /budget-form/);
-    const none = providerKeysHtml(listed, "en", null, {
-      spent: 0.0672,
-      budget: null,
+    const none = providerKeysHtml(listed, "en", {
+      spend: { spent: 0.0672, budget: null },
     });
     assert.match(
       none,
@@ -246,13 +329,10 @@ describe("the keys of other providers of pictures", () => {
       none,
       /<p class="spent">This month: \$0\.067<\/p><p class="refusal" hidden><\/p><\/form>$/,
     );
-    const german = providerKeysHtml(
-      listed,
-      "de",
-      null,
-      { spent: 3.5, budget: 12.5 },
-      true,
-    );
+    const german = providerKeysHtml(listed, "de", {
+      spend: { spent: 3.5, budget: 12.5 },
+      budgetRefused: true,
+    });
     assert.match(german, /value="12,5" aria-invalid="true"/);
     assert.match(
       german,
@@ -720,6 +800,18 @@ describe("a generated picture on the artboard", () => {
         text,
       ),
       "Erzeugt von der Gemini-API von Google mit gemini-nano-banana-3: „ein Fuchs“ Es kostete 0,035 $.",
+    );
+    assert.equal(
+      generatedText(
+        {
+          prompt: "a fox",
+          provider: "openrouter",
+          model: "openai/gpt-image-2.6-sunburst",
+          cost: 0.04,
+        },
+        textOf("en"),
+      ),
+      "Generated by OpenRouter with openai/gpt-image-2.6-sunburst: “a fox” It cost $0.04.",
     );
   });
 

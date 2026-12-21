@@ -98,10 +98,13 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import {
+  type CreditLook,
   KEY_PAGES,
   KEY_PROVIDERS,
   type KeyProvider,
+  OPENROUTER_CREDITS,
   type PictureSpendLook,
+  type SignedIn,
 } from "../shared/keys.ts";
 import {
   drawingState,
@@ -136,6 +139,7 @@ import {
   estimateOf,
   formatDollars,
   overBudget,
+  PICTURE_CATALOG,
 } from "../shared/picture-models.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
@@ -321,6 +325,8 @@ import {
 import { printerHandlers } from "./o1/ipc.ts";
 import type { Printer } from "./o1/printer.ts";
 import { seriesHandlers } from "./o1/series-ipc.ts";
+import { OPENROUTER, openRouterCredit, openRouterKey } from "./openrouter.ts";
+import { signInOpenRouter } from "./openrouter-sign-in.ts";
 import { askPage } from "./page.ts";
 import { pageAgain } from "./page-again.ts";
 import { paperIpc, paperParts } from "./papercraft-ipc.ts";
@@ -350,6 +356,7 @@ import {
   chatPictures,
   googleKeyPictures,
   keyPictures,
+  openRouterKeyPictures,
   type PictureHost,
   type PictureOptions,
   pickedPlace,
@@ -1645,6 +1652,11 @@ export function startApp(
     };
     // What the pictures of the user's own keys cost each month, against the budget.
     const pictureSpend = new PictureSpend(paths.pictureSpend ?? null);
+    // OpenRouter, or the server that the environment names in its place, as a test does.
+    const openRouterServer =
+      environment.PROMPTLINE_OPENROUTER_URL?.replace(/\/+$/, "") || OPENROUTER;
+    // The sign-in at OpenRouter that waits for the browser, if any.
+    let signingIn: AbortController | null = null;
     const pictureJobs = new PictureJobs(
       (event) => {
         for (const window of BrowserWindow.getAllWindows()) {
@@ -1812,7 +1824,19 @@ export function startApp(
                 request,
                 options.run,
               )
-            : await chatPictures(pictureHost, request, options.run);
+            : model === "openrouter-nano-banana-3" ||
+                model === "openrouter-nano-banana-pro" ||
+                model === "openrouter-gpt-image"
+              ? await openRouterKeyPictures(
+                  pictureHost,
+                  keys.get("openrouter"),
+                  fetcher,
+                  model,
+                  request,
+                  options.run,
+                  openRouterServer,
+                )
+              : await chatPictures(pictureHost, request, options.run);
       if (made.cost !== undefined) {
         pictureSpend.add(made.cost);
         const spent = pictureSpend.month();
@@ -1829,6 +1853,21 @@ export function startApp(
                 budget: formatDollars(text, settings.pictureBudget),
               }),
         );
+        // What is left of the credit of OpenRouter after its pictures, where it tells it.
+        const key = keys.get("openrouter");
+        if (PICTURE_CATALOG[model].provider === "openrouter" && key) {
+          void openRouterCredit(fetcher, key, openRouterServer).then(
+            (credit) => {
+              if (credit && "left" in credit) {
+                noteInChat(
+                  text("chat.pictureCredit", {
+                    left: formatDollars(text, credit.left),
+                  }),
+                );
+              }
+            },
+          );
+        }
       }
       return made;
     };
@@ -2657,6 +2696,70 @@ export function startApp(
         ? electron.shell.openExternal(KEY_PAGES[provider])
         : undefined,
     );
+    // The sign-in at OpenRouter in the browser of the system, whose key the keychain
+    // keeps; a new one ends the one before, and so does the end of the app.
+    const signIn = async (): Promise<SignedIn> => {
+      if (!keys.available()) {
+        return "no-keychain";
+      }
+      signingIn?.abort();
+      const own = new AbortController();
+      signingIn = own;
+      const result = await signInOpenRouter({
+        auth: `${openRouterServer}/auth`,
+        open: (url) => electron.shell.openExternal(url),
+        trade: (code, verifier) =>
+          openRouterKey(
+            (url, init) => net.fetch(url, init),
+            code,
+            verifier,
+            openRouterServer,
+          ),
+        page: (failure) => ({
+          lang: locale,
+          title: text("openrouter.title"),
+          body: failure
+            ? text("openrouter.notSignedIn", { why: text(`keys.${failure}`) })
+            : text("openrouter.signedIn"),
+        }),
+        signal: own.signal,
+        ...(environment.PROMPTLINE_OPENROUTER_SIGN_IN_MS
+          ? { limit: Number(environment.PROMPTLINE_OPENROUTER_SIGN_IN_MS) }
+          : {}),
+      });
+      if (signingIn === own) {
+        signingIn = null;
+      }
+      if ("failure" in result) {
+        if (result.why) {
+          console.warn("The sign-in at OpenRouter gave no key:", result.why);
+        }
+        return result.failure;
+      }
+      // A key that the keychain doesn't take, as one too long, is no sign-in.
+      return keys.set("openrouter", result.key) === "saved"
+        ? "saved"
+        : "failed";
+    };
+    ipcMain.handle("openrouter-sign-in", signIn);
+    // What is left of the credit of the key of OpenRouter, none without a key.
+    ipcMain.handle(
+      "openrouter-credit",
+      async (): Promise<CreditLook | null> => {
+        const key = keys.get("openrouter");
+        return key
+          ? openRouterCredit(
+              (url, init) => net.fetch(url, init),
+              key,
+              openRouterServer,
+            )
+          : null;
+      },
+    );
+    // The page of OpenRouter where the user adds credit.
+    ipcMain.handle("openrouter-credit-page", () =>
+      electron.shell.openExternal(OPENROUTER_CREDITS),
+    );
     // What the pictures of the user's own keys cost this month, against the budget.
     ipcMain.handle(
       "picture-spend",
@@ -3088,6 +3191,8 @@ export function startApp(
     app.on("will-quit", (event: { preventDefault(): void }) => {
       // The server of the phone ends with the app; the user's choice stays for the next start.
       void phone.close();
+      // A sign-in at OpenRouter that waits for the browser ends, and its server with it.
+      signingIn?.abort();
       // The live video of the X1 ends with the app too.
       live?.live.end();
       if (chatting?.running) {
