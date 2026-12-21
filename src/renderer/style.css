@@ -2138,6 +2138,11 @@ body[data-guide-drag="x"] {
   padding-left: 18px;
 }
 
+/* A large group lists its members in several pieces, which show as one list. */
+#layers .members + .members {
+  margin-top: -4px;
+}
+
 #layers .node {
   display: flex;
   gap: 6px;

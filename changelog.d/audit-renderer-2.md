@@ -9,3 +9,8 @@
 - The menu of presets of a layer shows the preset whose dots, lines and beam the layer has, too: of two
   presets that differ only in them it showed the first, which you then couldn't choose, and renamed or
   deleted that one.
+
+### Performance
+
+- The layers panel stays quick with thousands of objects in one open group, as projects of xTool Studio
+  bring them: a step took 1 s with 3,000 of them and almost 3 s with 10,000, and takes 0.03 s now.

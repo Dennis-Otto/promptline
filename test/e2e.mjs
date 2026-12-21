@@ -19187,6 +19187,38 @@ async function historySteps(page) {
   await page.waitForSelector('#layers .node[data-object="Probe 0"]', {
     timeout: 20_000,
   });
+  // In one open group, the panel lists the rows near the view alone as well.
+  const refusedGroup = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit("Group the probes", [
+      { type: "add-group", group: { id: "probes", name: "Probes" } },
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "update-object",
+        id,
+        patch: { group: "probes" },
+      })),
+    ]);
+  });
+  expect(
+    refusedGroup === null,
+    `The group of the probes was refused: ${refusedGroup}.`,
+  );
+  await page.waitForFunction(
+    () => {
+      const rows = document.querySelectorAll("#layers .node").length;
+      const rest = [...document.querySelectorAll("#layers .tree-rest")].reduce(
+        (sum, each) => sum + Number(each.dataset.rows),
+        0,
+      );
+      return (
+        document.querySelector('#layers .node[data-group="probes"]') &&
+        rows < 1000 &&
+        rows + rest === 1501
+      );
+    },
+    null,
+    { timeout: 20_000 },
+  );
   await page.click('[data-panel="chat"]');
   // The two tabs go again; the large one asks about its changes, which go.
   await page.evaluate((id) => window.app.closeTab(id), other);
