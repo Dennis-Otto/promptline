@@ -99,10 +99,7 @@ const TAKEN: Readonly<Record<string, AtommTool>> = {
 };
 
 export type AtommTool =
-  | "import_xs"
-  | "import_svg"
-  | "import_pdf"
-  | "add_picture";
+  "import_xs" | "import_svg" | "import_pdf" | "add_picture";
 
 type Json = Readonly<Record<string, unknown>>;
 

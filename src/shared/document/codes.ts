@@ -71,8 +71,7 @@ export interface CodeDrawing {
 }
 
 export type CodeDrawn =
-  | CodeDrawing
-  | { readonly why: CodeRefusal; readonly check?: number };
+  CodeDrawing | { readonly why: CodeRefusal; readonly check?: number };
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
