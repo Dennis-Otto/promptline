@@ -9183,7 +9183,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_step",
     title: "Set a step of a project on several devices",
     description:
-      "Sets what the bar of the steps sets in the window, each as one step of the history: how far the user got with a step (state open, opened or done), the device that cuts what the O1 printed on the step's plate (cutter x1 or c1; only on a plate of the O1), and the mat of the C1 that it cuts on (mat adhesive-12, which holds material up to 3 mm, or electrostatic, up to 2 mm; no step needed). A step goes opened or done only after the steps before it on the same material are done, as the O1 prints before the X1 cuts the print out; where the user said in so many words that it is done all the same, give those words, quoted, as anyway. Returns the steps after it, as list_steps does.",
+      "Sets what the bar of the steps sets in the window, all of a call as one step of the history, or nothing where any of it is refused: how far the user got with a step (state open, opened or done), the device that cuts what the O1 printed on the step's plate (cutter x1 or c1; only on a plate of the O1), and the mat of the C1 that it cuts on (mat adhesive-12, which holds material up to 3 mm, or electrostatic, up to 2 mm; no step needed). A step goes opened or done only after the steps before it on the same material are done, as the O1 prints before the X1 cuts the print out; where the user said in so many words that it is done all the same, give those words, quoted, as anyway. Returns the steps after it, as list_steps does.",
     input: {
       step: z
         .number()
@@ -9213,45 +9213,48 @@ export const TOOLS: readonly Tool[] = [
           "Give a state, a cutter or a mat: set_step changes nothing else.",
         );
       }
-      if (mat !== undefined) {
-        const edit = matEdit(workspace.history.document, mat);
+      // Each change on the drawing after those before it, and none of them made where one
+      // is refused.
+      let document = workspace.history.document;
+      const edits: Exclude<ReturnType<typeof matEdit>, null>[] = [];
+      const make = (edit: ReturnType<typeof matEdit>) => {
         if (edit) {
-          step(workspace, edit.label, edit.operations);
+          document = applyAll(document, edit.operations).document;
+          edits.push(edit);
         }
+      };
+      if (mat !== undefined) {
+        make(matEdit(document, mat));
       }
       if (state !== undefined || cutter !== undefined) {
-        const chosen = stepNumbered(workspace.history.document, number);
+        const chosen = stepNumbered(document, number);
         if (cutter !== undefined) {
-          const machine = plateArtboard(
-            workspace.history.document,
-            chosen.plate,
-          ).machine;
+          const machine = plateArtboard(document, chosen.plate).machine;
           if (!isO1(machine) || machine === "o1-rotary") {
             throw new DocumentError(
               `Plate ${chosen.plate + 1} is no plate of the O1 on its board, so the plate's own machine makes what it holds: a cutter goes only with a print of the O1. set_plate_machine makes it a plate of the O1.`,
             );
           }
-          const edit = cutterEdit(
-            workspace.history.document,
-            chosen.plate,
-            cutter,
-          );
-          if (edit) {
-            step(workspace, edit.label, edit.operations);
-          }
+          make(cutterEdit(document, chosen.plate, cutter));
         }
         if (state !== undefined) {
           // The same step after a new cutter, which names it anew in its place.
-          const all = projectSteps(workspace.history.document);
+          const all = projectSteps(document);
           const now = all[chosen.at] as DeviceStep;
           if (state !== "open") {
             waitedFor(workspace, all, now, anyway);
           }
-          const edit = stepStateEdit(workspace.history.document, now, state);
-          if (edit) {
-            step(workspace, edit.label, edit.operations);
-          }
+          make(stepStateEdit(document, now, state));
         }
+      }
+      // Named after the last, as how far the user got says the most.
+      const last = edits.at(-1);
+      if (last) {
+        step(
+          workspace,
+          last.label,
+          edits.flatMap((edit) => edit.operations),
+        );
       }
       return stepsNow(workspace.history.document);
     },
