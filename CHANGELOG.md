@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.46.0](https://github.com/Dennis-Otto/promptline/compare/v1.45.0...v1.46.0) (2026-12-21)
+
+### Features
+
+- The chat makes pictures through OpenRouter too, with Nano Banana 3, Nano Banana Pro or GPT Image 2.6 and the credit of your OpenRouter account. **Sign in with OpenRouter** in the settings under **Pictures** signs you in in the browser, without a key to copy; the settings then show what credit is left, with **Add credit**, and the chat says it after each job.
+- Promptline reads the text of a picture here on the computer, such as of a photo of a sign or a scanned label: *Recognize Text* in the context menu of a picture writes each line in its place as a text to engrave, its letters as large as the line, and *lies den Text* in the chat shows the text read, without the agent and its quota. Tesseract reads German and English in a few seconds; its language data download once, 4 MB, at the first text read.
+
 ## [1.45.0](https://github.com/Dennis-Otto/promptline/compare/v1.44.0...v1.45.0) (2026-12-21)
 
 ### Features
