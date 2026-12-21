@@ -646,6 +646,19 @@ export function strokeEdit(
 }
 
 /**
+ * The tool that the canvas has over the picture selected, for its cursor: the one of
+ * the stack, as long as the stack is that of this picture, which `of` names, and has
+ * passes; none over anything else that is selected since.
+ */
+export function toolOver(
+  ui: PassUi,
+  of: string,
+  picture: Pick<Picture, "id" | "passes"> | null,
+): PassTool | null {
+  return picture?.passes && picture.id === of ? ui.tool : null;
+}
+
+/**
  * The tint that shows the mask of a pass on the canvas: magenta for white, gold for
  * varnish, blue for colour, each clear against the picture under it.
  */

@@ -493,6 +493,7 @@ import {
 } from "./canvas/kit-life.ts";
 import {
   drawPassOverlay,
+  drawPassStroke,
   forgetPassOverlay,
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
@@ -862,6 +863,7 @@ import {
   strokeEdit as passStrokeEdit,
   pickEdit,
   tintOf,
+  toolOver,
 } from "./pass-stack.ts";
 import {
   type NotifySaid,
@@ -20829,7 +20831,6 @@ function withPassUi<T extends { readonly passes?: unknown } | null>(
 }
 /** The stack and the canvas shown again after a change of the stack's state. */
 function passShowAgain() {
-  canvas.dataset.passTool = passUi.tool ?? "";
   if (current) {
     showInspector(current, stillThere(current, selection));
   }
@@ -20845,7 +20846,6 @@ async function passDo(
   }
   if (action.kind === "edit") {
     passUi = { ...action.ui, note: "" };
-    canvas.dataset.passTool = passUi.tool ?? "";
     await commit(action.edit);
     return;
   }
@@ -20970,6 +20970,7 @@ function drawPasses(
 ) {
   const picture = passTarget(shown);
   canvas.dataset.passes = picture?.passes ? (passUi.look ?? "mask") : "";
+  canvas.dataset.passTool = toolOver(passUi, passUiOf, picture) ?? "";
   if (!picture?.passes) {
     return;
   }
@@ -20980,6 +20981,23 @@ function drawPasses(
   }
   if (passShown?.id === picture.id) {
     drawPassOverlay(kit, surface, passShown.overlay, shownView);
+  }
+  // The stroke that the brush draws now, which the mask takes once it is let go.
+  const pass = picture.passes.passes[activeOf(picture.passes, passUi)];
+  if (passStroke?.id === picture.id && pass) {
+    drawPassStroke(
+      kit,
+      surface,
+      {
+        transform: picture.transform,
+        width: picture.width,
+        height: picture.height,
+        points: passStroke.points,
+        brush: passUi.brush,
+        tint: passUi.tool === "brush" ? tintOf(pass) : null,
+      },
+      shownView,
+    );
   }
 }
 /** Makes what the canvas shows over a picture: the tint of the mask of the pass being edited, or the prints on the material. */
@@ -21085,6 +21103,7 @@ function passDown(event: PointerEvent, shownView: View): boolean {
   }
   passStroke = { id: picture.id, points: [share] };
   canvas.setPointerCapture(event.pointerId);
+  liveRedraw();
   return true;
 }
 canvas.addEventListener("pointermove", (event) => {
@@ -21096,6 +21115,14 @@ canvas.addEventListener("pointermove", (event) => {
   const local = pictureShare(picture, false, pointIn(event, view), true);
   if (local) {
     passStroke.points.push(local);
+    liveRedraw();
+  }
+});
+// A stroke that the system took away, as a gesture of the pen does, makes no step.
+canvas.addEventListener("pointercancel", () => {
+  if (passStroke) {
+    passStroke = null;
+    liveRedraw();
   }
 });
 canvas.addEventListener("pointerup", () => {
@@ -21103,7 +21130,12 @@ canvas.addEventListener("pointerup", () => {
   passStroke = null;
   const picture = stroke && current?.objects[stroke.id];
   if (stroke && picture?.kind === "image") {
-    void passDo(picture, passStrokeEdit(picture, passUi, stroke.points));
+    const action = passStrokeEdit(picture, passUi, stroke.points);
+    void passDo(picture, action);
+    // A mask with as many strokes as it takes gets no more: this one goes again.
+    if (!action) {
+      liveRedraw();
+    }
   }
 });
 

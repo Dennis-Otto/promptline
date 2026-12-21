@@ -11257,6 +11257,43 @@ async function o1PassesSteps(page, app) {
       `The picks of the white are ${JSON.stringify(mask.picks)}.`,
     );
     await page.click('#panel-inspector [data-act="pass:tool:pick"]');
+    // The brush paints the mask, one stroke for each time that the pointer goes down,
+    // as a step that undo takes back; its cursor goes with the picture.
+    await page.click('#panel-inspector [data-act="pass:tool:brush"]');
+    const passTool = (tool) =>
+      page.waitForFunction(
+        (tool) => document.querySelector("#canvas")?.dataset.passTool === tool,
+        tool,
+        { timeout: 5_000 },
+      );
+    const strokes = (count) =>
+      page.waitForFunction(
+        async (count) =>
+          (
+            (await window.app.document()).objects["night-window"].passes
+              .passes[1].mask.strokes ?? []
+          ).length === count,
+        count,
+        { timeout: 15_000 },
+      );
+    await passTool("brush");
+    const [brushX, brushY] = await at([65, 70]);
+    await page.mouse.move(brushX, brushY);
+    await page.mouse.down();
+    await page.mouse.move(brushX + 30, brushY, { steps: 4 });
+    await page.mouse.up();
+    await strokes(1);
+    await page.evaluate(() => window.app.undo());
+    await strokes(0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Escape");
+    await passTool("");
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="night-window"]');
+    await page.click('[data-panel="inspector"]');
+    await passTool("brush");
+    await page.click('#panel-inspector [data-act="pass:tool:brush"]');
+    await passTool("");
     // On the material, with the white; then back to the mask.
     await page.click('#panel-inspector [data-act="pass:look:white"]');
     await page.waitForFunction(
