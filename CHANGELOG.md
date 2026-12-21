@@ -7,6 +7,23 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.44.0](https://github.com/Dennis-Otto/promptline/compare/v1.43.0...v1.44.0) (2026-12-21)
+
+### Features
+
+- A short, clear request in the chat about one picture, such as "stell das frei", "remove the background", "als Strichzeichnung", "make a depth map", "vektorisieren", or "mach daraus ein 3D-Modell" in a crystal, now runs at once on your computer, with the same tool that the agent would call, without the agent and its quota. Anything longer or unclear goes to Claude Code or Codex as before, as does a request that fails here, and the agent reads at your next message what ran in between.
+- Right-click a selected picture and choose *Cut Out the Object Here* to keep only the object under the pointer, such as one cup on a table or one person of a group, with the rest made clear. SAM does it on your computer, in a few seconds, without the picture model or an upload; it downloads once, 40 MB. In the chat, `cut_out_object` does the same at a point in mm, for the whole object, a part of it or a detail.
+- What one local model made, the next takes as it is: a picture that SAM or ISNet cut out keeps its clear background, so *Remove Background* changes nothing, the silhouette of *Vectorize* comes from its own pixels, and the 3D model, the line drawing, the sticker and the papercraft start from it without cutting it out again.
+- Promptline draws a photo as clean black lines here on the computer, in seconds, with Informative Drawings: ask the chat for a line drawing (`draw_as_lines`), for example to engrave a photo as a drawing or to make a colouring page. Its model downloads once, 17 MB, at the first line drawing.
+- *Vectorize* with *As a line drawing* makes the line drawing itself and traces it in the same step, without ChatGPT and without the picture model's quota; only where the model can't come does the chat's picture model draw it.
+- Papercraft of a photo: ask the chat to unfold a picture of the drawing (`unfold_model` with `picture`), and TripoSR makes a model of 3D of its subject here on the computer first, its background cut away by ISNet, then Promptline unfolds it for the C1, the X1 or the O1. A picture that holds a model already, as `add_3d_model` made, is unfolded as it is.
+- Papercraft reads models of PLY, 3MF, AMF and GLB as well as STL and OBJ, in the chat and in the sheet of the window.
+
+### Bug fixes
+
+- *Show the Crystal in 3D* on a computer without WebGL, such as a virtual machine without a graphics card, no longer shows only an error: the sheet says that the 3D view cannot start there, and still shows the size of the block and of the engraving, its points and warnings, and *Export for xTool Studio…*.
+- **Ids such as `constructor`:** an object or a group whose id is also a name of every JavaScript object, such as `constructor`, `toString` or `__proto__`, can now be added, and a step that names one that isn't there is refused instead of acting on something that isn't part of the drawing. The DXF export keeps an object of the id `__proto__`, and a model to unfold is refused when a face names a point it doesn't have.
+
 ## [1.43.0](https://github.com/Dennis-Otto/promptline/compare/v1.42.0...v1.43.0) (2026-12-20)
 
 ### Features
