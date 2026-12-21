@@ -742,6 +742,7 @@ import {
   type TreeParts,
   treePartHtml,
   typedLaser,
+  wholeGroups,
 } from "./layers.ts";
 import { drawnBy, lineDrawingOf, linesFileOf } from "./line-drawing.ts";
 import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
@@ -12812,11 +12813,12 @@ function markTree(selected: readonly string[]) {
   for (const node of tree.querySelectorAll<HTMLElement>(".node[data-object]")) {
     mark(node, chosen.has(node.dataset.object as string));
   }
-  for (const node of tree.querySelectorAll<HTMLElement>(".node[data-group]")) {
-    const members = current
-      ? membersOf(current, node.dataset.group as string)
-      : [];
-    mark(node, members.length > 0 && members.every((id) => chosen.has(id)));
+  const groups = tree.querySelectorAll<HTMLElement>(".node[data-group]");
+  if (groups.length > 0 && current) {
+    const whole = wholeGroups(current, chosen);
+    for (const node of groups) {
+      mark(node, whole.has(node.dataset.group as string));
+    }
   }
 }
 function layerIdOf(target: EventTarget | null): string | null {

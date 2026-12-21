@@ -8,6 +8,7 @@ import {
   layerRows,
   moveLayerEdit,
   removeLayerEdit,
+  wholeGroups,
 } from "../src/renderer/layers.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
@@ -18,6 +19,34 @@ const en = textOf("en");
 const de = textOf("de");
 
 describe("the panel of the layers", () => {
+  it("marks a group once every object of it is selected", () => {
+    const loose = welcomeDocument();
+    const [first, second, third, ...rest] = Object.values(loose.objects);
+    assert.ok(first && second && third);
+    const document = {
+      ...loose,
+      objects: Object.fromEntries(
+        [
+          { ...first, group: "group-1" },
+          { ...second, group: "group-1" },
+          { ...third, group: "group-2" },
+          ...rest,
+        ].map((object) => [object.id, object]),
+      ),
+    };
+    const whole = (...ids: string[]) => [
+      ...wholeGroups(document, new Set(ids)),
+    ];
+    assert.deepEqual(whole(), []);
+    assert.deepEqual(whole(first.id), []);
+    assert.deepEqual(whole(second.id), []);
+    assert.deepEqual(whole(first.id, second.id), ["group-1"]);
+    assert.deepEqual(whole(...Object.keys(document.objects)), [
+      "group-1",
+      "group-2",
+    ]);
+  });
+
   it("draws an icon of Lucide as inline SVG", () => {
     const svg = iconSvg(Trash2);
     assert.match(svg, /^<svg class="lucide"/);
