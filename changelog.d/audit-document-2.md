@@ -12,3 +12,4 @@
 - The check of a drawing with long lines aslant, such as slats turned across the bed, takes under a second where it took up to 16, and a plan of many metres, as a DXF brings it, is checked too, where the check failed.
 - A living hinge of thousands of slits, or a hatch of a DXF, no longer freezes the window for seconds at each change while it is selected, and thousands of lines join at once.
 - The preview of an iron-on template with printed pieces, such as a set of round badges, shows in about a second where it took five.
+- The preview of an inlay of hundreds of shapes shows many times faster, half a second for 500 shapes with their numbers.

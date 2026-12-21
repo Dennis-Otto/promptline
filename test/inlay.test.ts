@@ -896,6 +896,33 @@ describe("the step of an inlay", () => {
     assert.ok(ring.at[0] < 1 && ring.at[1] < 1);
   });
 
+  it("gives thousands of shapes ids that nothing has yet, at once", () => {
+    const shapes = Array.from({ length: 4000 }, (_, at) =>
+      square(`path-${at * 2 + 1}`, (at % 60) * 5, Math.floor(at / 60) * 5, 4),
+    );
+    const document = drawing(shapes);
+    const cuts = shapes.map((shape) => {
+      const [, , , , x, y] = shape.transform;
+      const d = `M${x} ${y} h4 v4 h-4 Z`;
+      return { id: shape.id, pocket: d, insert: d };
+    });
+    const started = performance.now();
+    const made = inlayOperations(
+      document,
+      cuts,
+      { ...INLAY, numbers: false },
+      NAMES,
+    );
+    // It took ten seconds while the ids were counted from 1 for each.
+    assert.ok(performance.now() - started < 4000);
+    const ids = made.operations.flatMap((operation) =>
+      operation.type === "add-object" ? [operation.object.id] : [],
+    );
+    assert.equal(new Set(ids).size, 8000);
+    assert.deepEqual([...ids].slice(0, 3), ["path-2", "path-6", "path-10"]);
+    assert.ok(ids.every((id) => !document.objects[id]));
+  });
+
   it("takes the shapes in the order given, numbered from 1", () => {
     const document = drawing([square("a", 20, 20), square("b", 80, 20)]);
     const made = inlayOperations(
