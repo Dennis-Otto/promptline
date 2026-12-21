@@ -13,6 +13,7 @@ import {
   type ViewAsk,
   viewPoses,
 } from "../src/main/solidcraft/build.ts";
+import { Solidcraft } from "../src/main/solidcraft/link.ts";
 import { gifOf } from "../src/main/solidcraft/views.ts";
 import { memoryWritten } from "../src/main/written-files.ts";
 import type { Assembly } from "../src/shared/document/assembly.ts";
@@ -1764,6 +1765,54 @@ describe("SolidCraft as the app uses it", () => {
     const anew = await solid.build(document, project);
     assert.equal(anew.incremental, false);
     assert.equal(builds(), 2);
+  });
+
+  it("fails where SolidCraft is closed in the middle of a build, and saves nothing of it", async () => {
+    // Each window that starts is empty; the first closes while it takes the second part.
+    const windows: { steps: string[] }[] = [];
+    const link = new Solidcraft({
+      programs: () => ({ app: "solidcraft", cli: "solidcraft-cli" }),
+      listening: async () => true,
+      launch: () => {},
+      wait: async () => {},
+      open: async () => {
+        const window = { steps: [] as string[] };
+        windows.push(window);
+        return {
+          call: async (tool, args) => {
+            const step = tool === "call_command" ? String(args.id) : tool;
+            const batches = window.steps.filter((each) => each === "batch");
+            window.steps.push(step);
+            if (windows.length === 1 && step === "batch" && batches.length) {
+              throw new Error("Connection closed");
+            }
+            return { text: "", data: null, pictures: [] };
+          },
+          close: async () => {},
+        };
+      },
+    });
+    const solid = solidcraftHost(link, FOLDER, {
+      write: () => {},
+      read: () => designZip(),
+    });
+    const told: string[] = [];
+    await assert.rejects(
+      solid.build(boxDocument(), {
+        ...project,
+        progress: (_done, _total, part) => told.push(part),
+      }),
+      { name: "SolidcraftError", problem: "closed" },
+    );
+    // It ends with the part that broke, rather than name the others as refused.
+    assert.deepEqual(told, ["Bottom"]);
+    assert.equal(windows.length, 1);
+    assert.equal(windows[0]?.steps.includes("file.save"), false);
+    // Asked again, all of it is built in the window that starts then.
+    const built = await solid.build(boxDocument(), project);
+    assert.equal(built.parts, 3);
+    assert.equal(windows.length, 2);
+    assert.equal(windows[1]?.steps.includes("file.save"), true);
   });
 
   it("takes views asked for all at once one after another, as the steps of a guide", async () => {

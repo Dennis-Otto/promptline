@@ -332,8 +332,10 @@ const lateSolidcraft = (
     ));
   return {
     status: () => linked().then((each) => each.status()),
-    call: (tool, args) => linked().then((each) => each.call(tool, args)),
-    command: (id, params) => linked().then((each) => each.command(id, params)),
+    call: (tool, args, again) =>
+      linked().then((each) => each.call(tool, args, again)),
+    command: (id, params, again) =>
+      linked().then((each) => each.command(id, params, again)),
   };
 };
 

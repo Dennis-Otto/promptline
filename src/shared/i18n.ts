@@ -2311,6 +2311,8 @@ const EN = {
   "solidcraft.missingDetail":
     "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
   "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.closed":
+    "SolidCraft was closed or stopped answering while it built. Choose Build in SolidCraft again.",
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
@@ -6380,6 +6382,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.missingDetail":
     "Promptline baut die Zeichnung in SolidCraft in 3D, dem offenen CAD-Programm. Installiere SolidCraft und wähle dann noch einmal In SolidCraft bauen.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.closed":
+    "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",

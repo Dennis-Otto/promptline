@@ -101,6 +101,15 @@ describe("the build in SolidCraft from the menu File", () => {
       problem: "missing",
       detail: "SolidCraft isn't installed.",
     });
+    const closed = handled(async () => {
+      throw new SolidcraftError("closed", "Connection closed");
+    });
+    assert.deepEqual(await closed.run(), {
+      ok: false,
+      problem: "closed",
+      detail:
+        "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
+    });
     const empty = handled(async () => {
       throw new DocumentError("Nothing is cut out.");
     });

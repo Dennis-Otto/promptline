@@ -62,7 +62,12 @@ import {
 import { type Look, type Pose, viewFrames } from "../../shared/solid/views.ts";
 import type { WrittenFiles } from "../written-files.ts";
 import { type ReadBack, readBack } from "./back.ts";
-import type { Solidcraft, SolidcraftReply } from "./link.ts";
+import {
+  oneWork,
+  type Solidcraft,
+  SolidcraftError,
+  type SolidcraftReply,
+} from "./link.ts";
 import { bodyMesh } from "./mesh.ts";
 import {
   type CapturedView,
@@ -670,6 +675,10 @@ async function built(
     try {
       await buildPart(link, build, thickness);
     } catch (error) {
+      // SolidCraft closed takes none of the parts after it either.
+      if (error instanceof SolidcraftError && error.problem === "closed") {
+        throw error;
+      }
       refused.push({ part: each.name, why: (error as Error).message });
     }
     options.progress?.(done + 1, building.length, each.name);
@@ -1103,7 +1112,8 @@ interface LastBuild {
  * reading back at a time, in the order asked, as each moves the joints and the camera
  * of the one window, shows and hides its parts and takes its pictures. Views that the
  * chat asks for all at once, as the steps of a guide, would else take each other's
- * parts, poses and cameras. A view holds the window only while it takes its pictures:
+ * parts, poses and cameras. Each work keeps to one window of SolidCraft: closed in the
+ * middle of it, the work fails rather than go on in a new one. A view holds the window only while it takes its pictures:
  * it makes them into its JPEG or GIF while the next one takes its own; and the views of
  * one build share what it doesn't change, such as the camera that fits the model,
  * until the user changes the design in SolidCraft. The GIF of an animation comes from
@@ -1120,7 +1130,7 @@ export function solidcraftHost(
   let current: SolidcraftWork | null = null;
   const inTurn = <T>(
     kind: SolidcraftWork["kind"],
-    work: () => Promise<T>,
+    work: (steps: Pick<Solidcraft, "call" | "command">) => Promise<T>,
   ): Promise<T> => {
     const done = queue.then(async () => {
       current = {
@@ -1132,7 +1142,7 @@ export function solidcraftHost(
         stage: null,
       };
       try {
-        return await work();
+        return await work(oneWork(link));
       } finally {
         current = null;
       }
@@ -1143,9 +1153,12 @@ export function solidcraftHost(
   // The last build of this session: its design, what it made, its tab, and what the
   // next build takes from it to build again only the parts that changed.
   let last: LastBuild | null = null;
-  const build: SolidcraftHost["build"] = async (document, project) => {
+  const build = async (
+    steps: Pick<Solidcraft, "call" | "command">,
+    ...[document, project]: Parameters<SolidcraftHost["build"]>
+  ): Promise<BuildResult> => {
     const kept = last as LastBuild | null;
-    const { record, ...result } = await buildInSolidcraft(link, document, {
+    const { record, ...result } = await buildInSolidcraft(steps, document, {
       ...project,
       folder,
       ...files,
@@ -1162,7 +1175,7 @@ export function solidcraftHost(
     last = {
       document,
       result,
-      id: await builtDesign(link, result.file),
+      id: await builtDesign(steps, result.file),
       record,
       memo: viewMemo(),
     };
@@ -1173,8 +1186,8 @@ export function solidcraftHost(
     busy: () => current,
     idle: () => queue.then(() => undefined),
     build: (document, project) =>
-      inTurn("build", () => build(document, project)),
-    mesh: (body) => inTurn("mesh", () => bodyMesh(link, body)),
+      inTurn("build", (steps) => build(steps, document, project)),
+    mesh: (body) => inTurn("mesh", (steps) => bodyMesh(steps, body)),
     view: async (document, project, ask) => {
       const codec = files.codec;
       if (!codec) {
@@ -1182,14 +1195,14 @@ export function solidcraftHost(
           "This takes the window of Promptline, which draws the views.",
         );
       }
-      const { taken, built } = await inTurn("view", async () => {
+      const { taken, built } = await inTurn("view", async (steps) => {
         const { pose, moves } = viewPoses(document, ask);
         const kept = last as LastBuild | null;
         const open =
           kept !== null && kept.document === document
-            ? await shownDesign(link, kept.result.file, kept.id)
+            ? await shownDesign(steps, kept.result.file, kept.id)
             : null;
-        const built = open ? null : await build(document, project);
+        const built = open ? null : await build(steps, document, project);
         const result = (built ?? kept?.result) as BuildResult;
         // Whether the design file is still as the last build left it, not saved since
         // with changes of the user's: only then does the save after the view keep it
@@ -1211,7 +1224,7 @@ export function solidcraftHost(
         }
         try {
           return {
-            taken: await takeView(link, request, result.views, memo),
+            taken: await takeView(steps, request, result.views, memo),
             built,
           };
         } finally {
@@ -1219,7 +1232,7 @@ export function solidcraftHost(
           // saved before is saved again, so that the next build closes its tab, or
           // changes it in place as the file that it knows.
           if (built !== null || open?.dirty === false) {
-            await link.command("file.save", { path: result.file }).then(
+            await steps.command("file.save", { path: result.file }).then(
               () => {
                 const now = last as LastBuild;
                 const saved = known ? fileHash(files.read, result.file) : null;
@@ -1234,17 +1247,17 @@ export function solidcraftHost(
       return { view: await madeView(codec, taken, gif), built };
     },
     readBack: (document, project) =>
-      inTurn("read", async () => {
+      inTurn("read", async (steps) => {
         const kept = last as LastBuild | null;
         const saved = project.file
           ? lastDesign(project.file, files.designs)
           : null;
         const shown =
           (kept !== null &&
-            (await shownDesign(link, kept.result.file, kept.id)) !== null) ||
+            (await shownDesign(steps, kept.result.file, kept.id)) !== null) ||
           (saved !== null &&
-            ((await shownDesign(link, saved)) !== null ||
-              (await link
+            ((await shownDesign(steps, saved)) !== null ||
+              (await steps
                 .command("doc.open", { path: saved, new_tab: true })
                 .then(
                   () => true,
@@ -1261,7 +1274,7 @@ export function solidcraftHost(
             "The design has no thickness: place_parts gives it, or a material of the drawing.",
           );
         }
-        return readBack(link, document, thickness);
+        return readBack(steps, document, thickness);
       }),
   };
 }
