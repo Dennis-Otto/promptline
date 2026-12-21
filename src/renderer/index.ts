@@ -679,6 +679,13 @@ import {
   variablesOf,
 } from "./inspector.ts";
 import {
+  canvasTakes,
+  enterIsCanvas,
+  HeldFocus,
+  type KeyFocus,
+  keyFocus,
+} from "./keys.ts";
+import {
   alignedText,
   bedToggled,
   blanksText,
@@ -1565,6 +1572,46 @@ let current: Document | undefined;
  * may show another already, whose ids name other objects.
  */
 let currentTab: number | undefined;
+// Whose the next key is (keys.ts): the canvas's, or that of a control that the keyboard
+// brought the focus to, by Tab or by the arrows of its bar.
+const heldFocus = new HeldFocus();
+addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key === "Tab") {
+      heldFocus.tab();
+      // The focus goes on once every handler had the key, before the page does more.
+      setTimeout(() => heldFocus.tabbed());
+    }
+  },
+  true,
+);
+addEventListener("focusin", (event) =>
+  heldFocus.focused(event.target as Element),
+);
+addEventListener(
+  "pointerdown",
+  (event) => {
+    const control = (event.target as Element).closest(
+      "button, input, select, textarea, a, summary, [tabindex]",
+    );
+    if (control) {
+      heldFocus.clicked(control);
+    }
+  },
+  true,
+);
+/** Where the focus is as a key comes to a part of the page. */
+function keyFocusAt(target: EventTarget | null): KeyFocus {
+  const on = target instanceof Element ? target : document.body;
+  return keyFocus({
+    sheet: document.querySelector("dialog:modal") !== null,
+    canvas:
+      on === canvas || on === document.body || on === document.documentElement,
+    field: on.matches("input, textarea, select"),
+    held: heldFocus.has(on) || on.closest("#add-menu") !== null,
+  });
+}
 // The picture of each tab with a large drawing, taken after each drawing, which shows
 // at once when its tab is chosen again, on a layer above the canvas, while the drawing
 // itself follows a moment later.
@@ -2036,7 +2083,10 @@ function showPlates(at: View, shown: Document) {
                 `[data-plate-scroll="${focused.dataset.plateScroll}"]`,
               )
             : pressed;
-      again?.focus({ preventScroll: true });
+      if (again) {
+        heldFocus.passOn(focused, again);
+        again.focus({ preventScroll: true });
+      }
     }
     plateBar.dataset.count = String(summaries.length);
     showPlateEdges();
@@ -3455,7 +3505,17 @@ let shownTab: number | null = null;
 // The name of the tab that is worked on, as its tab shows it, which a quote names.
 let activeTabName = "";
 function showTabs(list: TabList) {
+  // The keys of the bar stay in it where the arrows went from tab to tab.
+  const held =
+    document.activeElement !== null &&
+    docTabs.contains(document.activeElement) &&
+    heldFocus.has(document.activeElement);
   docTabs.innerHTML = tabsHtml(list, locale);
+  const chosen = docTabs.querySelector<HTMLElement>('[aria-selected="true"]');
+  if (held && chosen) {
+    heldFocus.hold(chosen);
+    chosen.focus({ preventScroll: true });
+  }
   activeTabName = list.tabs.find((tab) => tab.id === list.active)?.name ?? "";
   // A tab that wasn't there before grows in, after the first that the page shows.
   for (const tab of list.tabs) {
@@ -3645,10 +3705,15 @@ docTabs.addEventListener("auxclick", (event) => {
     void window.app.closeTab(Number(tab.dataset.tab));
   }
 });
-// The arrow keys go from tab to tab in the tab bar.
+// The arrow keys go from tab to tab in the tab bar, and are its alone: they move no
+// object that is selected in the tab before, nor its double in the next.
 docTabs.addEventListener("keydown", (event) => {
   if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
     event.preventDefault();
+    event.stopPropagation();
+    if (document.activeElement) {
+      heldFocus.hold(document.activeElement);
+    }
     void window.app.project(
       event.key === "ArrowRight" ? "next-tab" : "previous-tab",
     );
@@ -4683,10 +4748,12 @@ addEventListener("keydown", (event) => {
       event.target instanceof Element &&
       event.target.matches("input, textarea, select"),
   };
-  // The sheets of the settings and of the shortcuts keep the keys while they are open.
-  if (settingsSheet.open || shortcutsSheet.open) {
+  // The sheets of the settings and of the shortcuts keep the keys while they are open,
+  // and another part of the page the keys that it took, such as the arrows of a menu.
+  if (settingsSheet.open || shortcutsSheet.open || event.defaultPrevented) {
     return;
   }
+  const forCanvas = canvasTakes(event, keyFocusAt(event.target));
   // Space held over the canvas makes a drag move the view, whatever the tool, as in
   // every program of drawing, rather than move what lies under the pointer; meanwhile
   // it presses no button that has the focus.
@@ -4695,7 +4762,7 @@ addEventListener("keydown", (event) => {
     pointer &&
     !keys.inField &&
     !(event.ctrlKey || event.metaKey || event.altKey) &&
-    !document.querySelector("dialog:modal")
+    forCanvas
   ) {
     event.preventDefault();
     if (!spaceHeld) {
@@ -4735,7 +4802,7 @@ addEventListener("keydown", (event) => {
     event.target.blur();
     return;
   }
-  if (pen.draft && !keys.inField) {
+  if (pen.draft && !keys.inField && forCanvas) {
     if (event.key === "Enter" || event.key === "Escape") {
       event.preventDefault();
       void endPath();
@@ -4760,6 +4827,17 @@ addEventListener("keydown", (event) => {
     void window.app.project(tabCommand);
     return;
   }
+  // Escape ends a nesting that searches, and the parts stay where they were; a detail
+  // photo after its photo of the moment.
+  if (event.key === "Escape" && (nestSearching || mosaicGrowing)) {
+    void stopLook();
+    return;
+  }
+  // The rest acts on the canvas: under a sheet, and with the focus of the keyboard on a
+  // button, the drawing behind stays as it is.
+  if (!forCanvas) {
+    return;
+  }
   // Undo and redo undo the drawing unless a field of typed text has the keys: a box
   // to tick, a slider or a list chosen from last has no undo of its own.
   const step = historyForKey(
@@ -4769,12 +4847,6 @@ addEventListener("keydown", (event) => {
   if (step) {
     event.preventDefault();
     void window.app[step]();
-    return;
-  }
-  // Escape ends a nesting that searches, and the parts stay where they were; a detail
-  // photo after its photo of the moment.
-  if (event.key === "Escape" && (nestSearching || mosaicGrowing)) {
-    void stopLook();
     return;
   }
   // Escape ends cropping before it does anything else.
@@ -11827,7 +11899,11 @@ addEventListener("pointerdown", (event) => {
   }
 });
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && inspector.querySelector(".color-picker")) {
+  if (
+    canvasTakes(event, keyFocusAt(event.target)) &&
+    event.key === "Escape" &&
+    inspector.querySelector(".color-picker")
+  ) {
     closePicker();
   }
 });
@@ -14777,7 +14853,11 @@ document.addEventListener("click", () => {
   }
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !checkList.hidden) {
+  if (
+    canvasTakes(event, keyFocusAt(event.target)) &&
+    event.key === "Escape" &&
+    !checkList.hidden
+  ) {
     closeCheck();
   }
 });
@@ -15349,15 +15429,18 @@ addEventListener(
     if (field) {
       return;
     }
+    const focus = keyFocusAt(event.target);
     if (!points) {
       const only = current ? stillThere(current, selection) : [];
       const kind =
         only.length === 1
           ? current?.objects[only[0] as string]?.kind
           : undefined;
-      // Not during a drag, whose Enter puts the selection at the distance typed.
+      // Not during a drag, whose Enter puts the selection at the distance typed, and
+      // not of a button that has the focus, such as that of a question: Enter presses it.
       if (
         event.key === "Enter" &&
+        enterIsCanvas(focus) &&
         !gesture &&
         canvas.dataset.activeTool === "select" &&
         (kind === "rect" || kind === "ellipse" || kind === "path")
@@ -15365,6 +15448,9 @@ addEventListener(
         event.preventDefault();
         void startPoints(only[0] as string);
       }
+      return;
+    }
+    if (!canvasTakes(event, focus)) {
       return;
     }
     if (event.key === "Escape") {
@@ -18584,8 +18670,14 @@ canvas.addEventListener(
 );
 // Escape, or the button of the hint, gives the choice up.
 addEventListener("keydown", (event) => {
-  // Enter measures the points chosen, as the button of the hint does.
-  if (event.key === "Enter" && measurePicking && measurePoints?.length) {
+  // Enter measures the points chosen, as the button of the hint does, unless the
+  // keyboard has another button, such as the one that gives it up.
+  if (
+    event.key === "Enter" &&
+    measurePicking &&
+    measurePoints?.length &&
+    canvasTakes(event, keyFocusAt(event.target))
+  ) {
     event.preventDefault();
     measureAt(measurePoints);
     return;
