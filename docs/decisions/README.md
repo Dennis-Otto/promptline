@@ -75,3 +75,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0633](0633-a-picture-becomes-a-model-of-3d-by-triposr-here-or-by-fal-ai-where-the-user-asks.md) | A picture becomes a model of 3D by TripoSR here, or by fal.ai where the user asks | accepted |
 | [0638](0638-isnet-cuts-the-subject-of-a-photo-out-before-triposr-sees-it.md) | ISNet cuts the subject of a photo out before TripoSR sees it | accepted |
 | [0640](0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) | What runs here comes before a model that the user pays for | accepted |
+| [0659](0659-pictures-of-a-key-show-what-they-cost-and-a-budget-limits-them.md) | Pictures of a key show what they cost, and a budget limits them | accepted |
