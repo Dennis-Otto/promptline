@@ -10,21 +10,37 @@
 // at once: Node runs one fewer by itself, for the process of the runner, which mostly
 // waits for them; on the four cores of the CI's runner that leaves a quarter of it idle.
 //
+// No run waits forever: a test fails after ten minutes, unless the arguments give a
+// timeout of their own, and test/file-ends.ts, imported into every test file, ends the
+// process of a file that something still holds open a minute after its last test, such
+// as the server of a test that failed before it closed it, and names what holds it.
+//
 //   node scripts/unit-tests.mjs --test "test/**/*.test.ts"
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const given = process.argv.slice(2);
 const concurrency = given.some((arg) => arg.startsWith("--test-concurrency"))
   ? []
   : [`--test-concurrency=${availableParallelism()}`];
+const timeout = given.some((arg) => arg.startsWith("--test-timeout"))
+  ? []
+  : ["--test-timeout=600000"];
+const ends = pathToFileURL(
+  path.join(import.meta.dirname, "..", "test", "file-ends.ts"),
+).href;
 const folder = mkdtempSync(path.join(tmpdir(), "promptline-unit-tests-"));
-const run = spawnSync(process.execPath, [...concurrency, ...given], {
-  stdio: "inherit",
-  env: { ...process.env, TEMP: folder, TMP: folder, TMPDIR: folder },
-});
+const run = spawnSync(
+  process.execPath,
+  ["--import", ends, ...concurrency, ...timeout, ...given],
+  {
+    stdio: "inherit",
+    env: { ...process.env, TEMP: folder, TMP: folder, TMPDIR: folder },
+  },
+);
 if (run.error) {
   console.error(`The tests didn't start: ${run.error.message}`);
 }
