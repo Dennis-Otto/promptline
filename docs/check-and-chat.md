@@ -30,19 +30,19 @@ Every finding has its places: the ids of the objects and the point in mm where t
 
 ## What a template brought
 
-A file or a template that the user puts in, an SVG, a DXF or a project of xTool Studio, may already have parts close together or on each other on purpose, such as the teeth of two gears that mesh. Each finding that such a file brought, at the moment it came in, is marked **In der Vorlage** ("In the template") in the list and stays there. A file comes in on a layer of its own that has no process yet; its shapes count as cut for this, so that the mark is there once the user chooses a process for the layer. The check that follows a turn of the agent never gives such a finding to the agent, so that the agent doesn't change geometry that is meant so.
+A file or a template that the user puts in, an SVG, a DXF or a project of xTool Studio, may already have parts close together or on each other on purpose, such as the teeth of two gears that mesh. Each finding that such a file brought, at the moment it came in, is marked **In the template** in the list and stays there. A file comes in on a layer of its own that has no process yet; its shapes count as cut for this, so that the mark is there once the user chooses a process for the layer. The check that follows a turn of the agent never gives such a finding to the agent, so that the agent doesn't change geometry that is meant so.
 
 ## Leaving a finding as it is
 
-The tick beside a finding, **Passt so** ("Leave as it is"), leaves it as it is: the list no longer shows it, and a line under the list counts the findings left so, with **Wieder zeigen** ("Show again") to bring them all back. Each is one step of the history, which undo takes back. The document keeps the keys of the findings left so, at most 5000, and a finding comes back only where it changes: a finding of the same kind between the same parts keeps its key while the parts move.
+The tick beside a finding, **Leave as it is**, lets it stand: the list no longer shows it, and a line under the list counts the findings left so, with **Show again** to bring them all back. Each is one step of the history, which undo takes back. The document keeps the keys of the findings left so, at most 5000, and a finding comes back only where it changes: a finding of the same kind between the same parts keeps its key while the parts move.
 
-It keeps their places as well, each with its kind: a finding of the same kind found again within 2 mm of a place left so stands too, though its parts are new. So a part that the agent or a tool draws anew where it was, such as the cut lines around a print drawn again, doesn't bring its finding back; moved farther, it does. **Wieder zeigen** takes the places away with the keys.
+It keeps their places as well, each with its kind: a finding of the same kind found again within 2 mm of a place left so stands too, though its parts are new. So a part that the agent or a tool draws anew where it was, such as the cut lines around a print drawn again, doesn't bring its finding back; moved farther, it does. **Show again** takes the places away with the keys.
 
 The agent does the same with `acknowledge_findings`, with the keys that `check_document` and the automatic check name, or with a kind and the objects it concerns, by their places too; with `restore`, it shows them again, with their places. `check_document` lists the findings left so with `accepted`.
 
 ## Areas kept free
 
-An area kept free is a helper that the laser never runs: a rectangle, an ellipse, a path or a picture, with **Fläche freihalten** ("Keep area free") in the row of the helpers of the inspector, or the tool `reserve_area`, given objects or a rectangle in mm. The canvas fills it in light purple. On any layer, shown or hidden:
+An area kept free is a helper that the laser never runs: a rectangle, an ellipse, a path or a picture, with **Keep area free** in the row of the helpers of the inspector, or the tool `reserve_area`, given objects or a rectangle in mm. The canvas fills it in light purple. On any layer, shown or hidden:
 
 - the check finds every part that lies on it, inside it, around it, or nearer to it than the gap;
 - the nesting lays no part there;
@@ -50,7 +50,7 @@ An area kept free is a helper that the laser never runs: a rectangle, an ellipse
 
 The place it covers is the inside of its closed outlines on the artboard, the frame of a picture, or the line of an open path. Turning the helper off ends the area as well. A clamp that holds the material, a screw, or a place for another part later are what it is made for.
 
-The clamps, weights and magnets that a photo of the X1's bed finds come as areas in one click: **Halter freihalten** ("Keep holders free") in the sheet of the X1 or in the menu of a right click on the canvas, or `reserve_area` with `holders`, makes one area for each holder that none covers yet, a rectangle turned with it and 2 mm larger, named *Halter* and its number. One step, which undo takes back ([xTool devices](xtool-devices.md#x1)).
+The clamps, weights and magnets that a photo of the X1's bed finds come as areas in one click: **Keep holders free** in the sheet of the X1 or in the menu of a right click on the canvas, or `reserve_area` with `holders`, makes one area for each holder that none covers yet, a rectangle turned with it and 2 mm larger, named *Holder* and its number. One step, which undo takes back ([xTool devices](xtool-devices.md#x1)).
 
 ## The check after a turn of the agent
 
@@ -65,11 +65,11 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 
 ## A turn that hangs
 
-Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **Keine Antwort seit 60 s** ("No answer for 60 s"), counting on, with **Erneut versuchen** ("Try again") and **Abbrechen** ("Stop"). Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does.
+Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **No answer for 60 s**, counting on, with **Try again** and **Stop**. Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does.
 
 ## A click answered fast
 
-The buttons under an answer of the agent, such as **Öffne es in xTool Studio**, send what they say. A click on one that only goes on with what is there, as the rule of [the model Automatic](mcp.md#the-model-automatic) says, goes to the fastest model, Haiku, from any model that the list under the chat chose, and with Codex at the low effort. With the default of Claude Code it stays, as switching from it would start Claude Code anew, which takes longer than Haiku saves. A button that starts something new, such as **Erstelle eine neue Version**, goes as the chat chose.
+The buttons under an answer of the agent, such as *Open it in xTool Studio*, send what they say. A click on one that only goes on with what is there, as the rule of [the model Automatic](mcp.md#the-model-automatic) says, goes to the fastest model, Haiku, from any model that the list under the chat chose, and with Codex at the low effort. With the default of Claude Code it stays, as switching from it would start Claude Code anew, which takes longer than Haiku saves. A button that starts something new, such as *Make a new version*, goes as the chat chose.
 
 ## What a task costs
 
