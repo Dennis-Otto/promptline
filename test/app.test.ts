@@ -34,6 +34,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
+import { knownFont } from "../src/main/font.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
@@ -5336,6 +5337,31 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps a font of the system for the texts along a curve, but none that the list only previews", async () => {
+    const windows = tempFolder("promptline-windows-");
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "bold.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-700-normal.woff",
+        ),
+      ),
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {
+      WINDIR: windows,
+    });
+    await fake.becomeReady();
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{ sender: {} }, ...args] as never[]));
+    const [{ family }] = (await call("fonts")) as [{ family: string }];
+    assert.ok(((await call("font-bytes", family, true)) as Uint8Array).length);
+    assert.equal(knownFont(createDocument(), family), null);
+    assert.ok(((await call("font-bytes", family)) as Uint8Array).length);
+    assert.ok(knownFont(createDocument(), family));
+  });
+
   it("keeps the names of the fonts of the system in its cache for the next start", async () => {
     const windows = tempFolder("promptline-windows-");
     mkdirSync(path.join(windows, "Fonts"));

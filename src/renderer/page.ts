@@ -585,8 +585,11 @@ export interface AppApi {
   copyText(text: string): Promise<boolean>;
   /** The families of the fonts of the system, read once. */
   fonts(): Promise<{ family: string; style: string }[]>;
-  /** The file of a family of the system as bytes, or null for one it hasn't. */
-  fontBytes(family: string): Promise<Uint8Array | null>;
+  /**
+   * The file of a family of the system as bytes, or null for one it hasn't; one that is
+   * only `listed`, for its preview, the main process doesn't keep for texts along a curve.
+   */
+  fontBytes(family: string, listed?: boolean): Promise<Uint8Array | null>;
   /** A font file that the user picks: its family and a data URL, why not, or null. */
   loadFont(): Promise<{ family: string; src: string } | { why: string } | null>;
   /** Calls the listener with each request of geometry of the chat. */

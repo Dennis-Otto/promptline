@@ -604,6 +604,7 @@ import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
+import { FontCache } from "./font-cache.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -16030,39 +16031,56 @@ void fetch("fonts/Inter-Regular.woff")
     fonts.set(FONT_FAMILY, font);
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
-/** The fonts that the page has read, by their families: Inter, and those asked for. */
-const fonts = new Map<string, OutlineFont>();
 /** The bytes of a data URL. */
 function bytesOfUrl(url: string): ArrayBuffer {
   return dataUrlBytes(url).buffer as ArrayBuffer;
 }
+/** A font of its bytes, whose letters are read as they are asked for: a font of Chinese holds tens of thousands. */
+async function parsedFont(bytes: ArrayBuffer): Promise<OutlineFont> {
+  await opentypeLoaded();
+  return opentype.parse(bytes, { lowMemory: true });
+}
+/**
+ * The font of a family from what the document keeps of it, or of this computer; null
+ * where neither has it. One `listed` is only for its preview in the list of the fonts,
+ * and the main process doesn't keep it for texts along a curve.
+ */
+async function readFont(
+  family: string,
+  own: string | null,
+  listed = false,
+): Promise<OutlineFont | null> {
+  const bytes = own
+    ? bytesOfUrl(own)
+    : family === FONT_FAMILY
+      ? null
+      : ((await window.app.fontBytes(family, listed))?.slice().buffer ?? null);
+  return bytes
+    ? parsedFont(bytes as ArrayBuffer).catch((): null => null)
+    : null;
+}
+/** The fonts that the page has read, by their families: Inter, and those of its texts. */
+const fonts = new FontCache<OutlineFont>(readFont);
+// A font may have been installed while another program was in front.
+addEventListener("focus", () => fonts.forgetMissing());
 /**
  * The font of a family, read once: one that the document keeps, or one of this
  * computer; null for one that neither has.
  */
 async function fontFor(family: string): Promise<OutlineFont | null> {
-  const known = fonts.get(family) ?? singleLineFont(family);
-  if (known) {
-    fonts.set(family, known);
-    return known;
+  const single = fonts.has(family) ? null : singleLineFont(family);
+  if (single) {
+    fonts.set(family, single);
   }
-  const own = current?.fonts?.[family];
-  const bytes = own
-    ? bytesOfUrl(own.src)
-    : family === FONT_FAMILY
-      ? null
-      : ((await window.app.fontBytes(family))?.slice().buffer ?? null);
-  if (!bytes) {
-    return null;
-  }
-  try {
-    await opentypeLoaded();
-    const parsed = opentype.parse(bytes as ArrayBuffer);
-    fonts.set(family, parsed);
-    return parsed;
-  } catch {
-    return null;
-  }
+  return fonts.read(family, current?.fonts?.[family]?.src ?? null);
+}
+/** A font for its preview in the list, which goes again once it is drawn: together, the fonts of a computer take gigabytes. */
+async function listedFont(family: string): Promise<OutlineFont | null> {
+  return (
+    fonts.get(family) ??
+    singleLineFont(family) ??
+    readFont(family, current?.fonts?.[family]?.src ?? null, true)
+  );
 }
 /**
  * The step that bends a text by the radius of another object as given, where it
@@ -16390,7 +16408,7 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
           const family = place.dataset.preview as string;
-          void fontFor(family).then((each) => {
+          void listedFont(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
             const svg = fontPreviewSvg(
               d,
@@ -16457,8 +16475,7 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
       }
       closeFonts();
       try {
-        await opentypeLoaded();
-        fonts.set(loaded.family, opentype.parse(bytesOfUrl(loaded.src)));
+        fonts.set(loaded.family, await parsedFont(bytesOfUrl(loaded.src)));
       } catch {
         return;
       }
@@ -20034,8 +20051,7 @@ async function readTemplateFonts(
     }
     if (own && !current?.fonts?.[family]) {
       try {
-        await opentypeLoaded();
-        fonts.set(family, opentype.parse(bytesOfUrl(own.src)));
+        fonts.set(family, await parsedFont(bytesOfUrl(own.src)));
       } catch {
         // Its texts keep the outlines they were saved with.
       }

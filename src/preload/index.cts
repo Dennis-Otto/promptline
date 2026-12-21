@@ -385,8 +385,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("write-clipboard", svg),
     // The fonts of the system, and a font file that the user loads.
     fonts: (): Promise<unknown> => ipcRenderer.invoke("fonts"),
-    fontBytes: (family: string): Promise<unknown> =>
-        ipcRenderer.invoke("font-bytes", family),
+    fontBytes: (family: string, listed?: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("font-bytes", family, listed),
     loadFont: (): Promise<unknown> => ipcRenderer.invoke("load-font"),
     // The geometry that the chat asks for, which the page computes with CanvasKit.
     onGeometry: (listener: (asked: unknown) => void): void => {
