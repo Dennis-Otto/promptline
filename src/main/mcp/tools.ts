@@ -230,7 +230,7 @@ import {
   PART_TYPES,
 } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
-import { gatherMoves } from "../../shared/document/group.ts";
+import { groupOperations } from "../../shared/document/group.ts";
 import {
   type Author,
   type History,
@@ -12776,40 +12776,17 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { ids: refs, name }) => {
-      let document = workspace.history.document;
-      const ids = idsOf(document, refs);
+      const document = workspace.history.document;
+      const ids = new Set(idsOf(document, refs));
       checkFreeName(document, name, "");
       const order = document.layers.flatMap((layer) =>
-        layer.objects.filter((id) => ids.includes(id)),
+        layer.objects.filter((id) => ids.has(id)),
       );
       const id = newId(document, "group");
-      const operations: Operation[] = [];
-      const run = (operation: Operation) => {
-        document = apply(document, operation).document;
-        operations.push(operation);
-      };
-      run({ type: "add-group", group: { id, name } });
-      for (const move of gatherMoves(document, order)) {
-        run(move);
-      }
-      for (const member of order) {
-        run({ type: "update-object", id: member, patch: { group: id } });
-      }
-      // Groups that the objects left, and that hold nothing now, go.
-      for (const group of Object.keys(document.groups as object)) {
-        if (
-          group !== id &&
-          !Object.values(document.objects).some(
-            (object) => object.group === group,
-          )
-        ) {
-          run({ type: "remove-group", id: group });
-        }
-      }
       const after = step(
         workspace,
         `Group ${order.length} objects as ${name}`,
-        operations,
+        groupOperations(document, order, { id, name }),
       );
       return { id, members: order, ...boxAfter(after, order) };
     },
