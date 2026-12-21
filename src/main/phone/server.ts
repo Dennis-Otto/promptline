@@ -189,6 +189,13 @@ export const GATHER = 50;
 /** How soon a browser tries again where the stream broke off, as a phone that woke up: in ms. */
 export const RETRY = 1000;
 
+/**
+ * How much may wait for a page that takes nothing, as that of a phone asleep, before its
+ * stream ends, in bytes: several canvases of a large drawing. The browser listens anew
+ * once the phone wakes, and gets the chat and the canvas as they are then.
+ */
+export const WAITING = 32 * 1024 * 1024;
+
 /** The heartbeat as the page hears it, an event named beat. */
 export const BEAT = ": still here\nevent: beat\ndata: 1\n\n";
 /** How many ports after the first the server tries, where another program has one. */
@@ -274,6 +281,8 @@ export interface PhoneOptions {
   readonly every?: number;
   /** How long it gathers changes that the app told it of before it sends them, in ms. */
   readonly gather?: number;
+  /** How much may wait for a page that takes nothing before its stream ends, in bytes. */
+  readonly most?: number;
   /** How long a page that listens hears nothing before the server says it is still there, in ms. */
   readonly heartbeat?: number;
 }
@@ -667,6 +676,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const every = options.every ?? 400;
   const heartbeat = options.heartbeat ?? HEARTBEAT;
   const gather = options.gather ?? GATHER;
+  const most = options.most ?? WAITING;
   // The key of the links to the files of the chat, new at each start of the app.
   const fileSecret = randomBytes(32);
   const fileLink = (file: string, name: string) =>
@@ -744,18 +754,30 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   let soon: NodeJS.Timeout | null = null;
   /** When the server last wrote to the pages, for the heartbeat. */
   let wrote = Date.now();
-  /** Whether the page of each phone is in front, as it last said; in front until it says otherwise. */
-  const shown = new Map<string, boolean>();
+  /** When the pages last had the canvas as it was. */
+  let drawn = Date.now();
+  /**
+   * Whether the page of each phone is in front, as it last said, and when that was by the
+   * clock of the phone; in front until it says otherwise.
+   */
+  const shown = new Map<string, { visible: boolean; at: number }>();
+  /** Whether the page of a phone that listens is in front. */
+  const watching = () =>
+    [...listening].some(({ phone }) => shown.get(phone.id)?.visible !== false);
   /** A part of what the phone shows as an event, made once for every page. */
   const eventOf = (part: Partial<PhoneState>) =>
     `data: ${JSON.stringify(part)}\n\n`;
   /**
    * What changed since the last look, sent to every page that listens: of the chat only
    * its entries that changed, and of the words that the agent writes only the new ones.
+   * The canvas, which takes long to make of a large drawing, waits while no page is in
+   * front: it comes as one is again, with `whole` at once, and else with a heartbeat.
    */
-  const look = () => {
-    const document = options.document();
-    const photo = photoShown();
+  const look = (whole = false) => {
+    const now = { document: options.document(), photo: photoShown() };
+    const drawing = whole || watching() || Date.now() - drawn >= heartbeat;
+    drawn = drawing ? Date.now() : drawn;
+    const { document, photo } = drawing ? now : { ...now, ...seen };
     const { log, working, waiting, epoch = 0, writing = "" } = options.chat();
     const locale = options.locale();
     const extras = options.extras();
@@ -811,7 +833,9 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const beat = Date.now() - wrote >= heartbeat;
     const event = changed ? eventOf(part) : "";
     for (const { response } of listening) {
-      if (changed) {
+      if (response.writableLength > most) {
+        response.destroy();
+      } else if (changed) {
         response.write(event);
       } else if (beat) {
         // An event of its own, which the page hears: one that heard none for long
@@ -850,7 +874,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     // pages that listen get what changed first, so that this one starts from the same
     // canvas as they do; a phone that has it already, by its version, gets it not again.
     if (timer) {
-      look();
+      look(true);
     }
     const has = Number(
       new URL(request.url as string, "http://phone").searchParams.get("canvas"),
@@ -869,10 +893,10 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         extras,
       }),
     );
-    const shown = canvasOf(document, photo);
+    const current = canvasOf(document, photo);
     setImmediate(() => {
-      if (!response.writableEnded && shown.canvas.version !== has) {
-        response.write(eventOf({ canvas: shown.canvas }));
+      if (!response.writableEnded && current.canvas.version !== has) {
+        response.write(eventOf({ canvas: current.canvas }));
       }
     });
     const listener = { phone, response };
@@ -889,13 +913,18 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         locale: options.locale(),
         extras: JSON.stringify(extras),
       };
-      sent = shown;
+      sent = current;
       wrote = Date.now();
+      drawn = wrote;
       timer = setInterval(look, every);
     }
     options.changed?.();
     request.on("close", () => {
       listening.delete(listener);
+      // The next page of the phone says anew whether it is in front, by its own clock.
+      if (![...listening].some((each) => each.phone.id === phone.id)) {
+        shown.delete(phone.id);
+      }
       if (listening.size === 0 && timer) {
         clearInterval(timer);
         timer = null;
@@ -1204,11 +1233,19 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       case "POST /api/seen": {
         const body = (await bodyOf(request, 4096)) as {
           visible?: unknown;
+          at?: unknown;
         } | null;
         if (typeof body?.visible !== "boolean") {
           return answer(response, 400, { error: "visible" });
         }
-        shown.set(phone.id, body.visible);
+        // What a phone said as it fell asleep may come only as it wakes, after what it
+        // says then: the later by its own clock holds.
+        const at = typeof body.at === "number" ? body.at : Date.now();
+        if (at >= (shown.get(phone.id)?.at ?? 0)) {
+          shown.set(phone.id, { visible: body.visible, at });
+        }
+        // Back in front: the canvas that waited comes now.
+        changedNow();
         return answer(response, 204);
       }
       case "POST /api/act": {
@@ -1352,8 +1389,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     port,
     securePort,
     connected: () => listening.size,
-    watching: () =>
-      [...listening].some(({ phone }) => shown.get(phone.id) !== false),
+    watching,
     drop,
     changed: changedNow,
     close: () =>

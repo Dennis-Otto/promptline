@@ -14,3 +14,4 @@
 - After a turn round the 3D model, Promptline finds the model in the pictures of SolidCraft's window two to three times as fast, and the window answers meanwhile. Before, it stood still for up to some seconds with a large screen.
 - A large file that you give the agent while it works no longer slows the window: Claude Code says each message again, and Promptline reads one of 20 MB in 0.03 s instead of over a second.
 - While a phone is connected, Promptline no longer reads all your templates every three seconds: with 30 templates that hold pictures, the window stood still for half a second each time.
+- A phone in your pocket no longer slows the window: while its page is not in front, Promptline leaves out the drawing, which took up to 0.1 s after each step of a large one, and brings it as you go back to the page. What waits for a phone that sleeps no longer fills the memory of the computer.

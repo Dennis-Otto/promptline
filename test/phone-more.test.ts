@@ -343,6 +343,47 @@ describe("whether the page of the phone is in front", () => {
     }
   });
 
+  it("holds as the phone said it last by its own clock, however late what it said before comes", async () => {
+    const { running, pair } = await served();
+    try {
+      const cookie = await pair();
+      const page = await listen(running.port, cookie);
+      await page.next(1);
+      const seen = (visible: boolean, at: number) =>
+        call(running.port, "POST", "/api/seen", {
+          headers: { cookie },
+          body: JSON.stringify({ visible, at }),
+        });
+      await seen(false, 1000);
+      assert.equal(running.watching(), false);
+      // It fell asleep as it said so, and says both as it wakes.
+      await seen(true, 9000);
+      await seen(false, 8000);
+      assert.equal(running.watching(), true);
+      // A second page of the phone goes; the first still says how it stands.
+      const second = await listen(running.port, cookie);
+      await second.next(1);
+      await seen(false, 9500);
+      second.close();
+      await until(
+        () => running.connected() === 1,
+        "the end of the second page",
+      );
+      assert.equal(running.watching(), false);
+      // A page opened later starts afresh, also where the clock was put back.
+      page.close();
+      await until(() => running.connected() === 0, "the end of the page");
+      const later = await listen(running.port, cookie);
+      await later.next(1);
+      assert.equal(running.watching(), true);
+      await seen(false, 500);
+      assert.equal(running.watching(), false);
+      later.close();
+    } finally {
+      await running.close();
+    }
+  });
+
   it("is told by the control, with the address that a push opens", async () => {
     let watching = true;
     let told = 0;
