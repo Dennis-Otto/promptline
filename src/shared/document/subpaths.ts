@@ -18,6 +18,7 @@ import {
   type Id,
   type Matrix,
   newId,
+  type Path,
   stacked,
 } from "./model.ts";
 import { apply, type Operation } from "./operations.ts";
@@ -333,6 +334,38 @@ export function partsToRemove(
   return withInside(parts, picked);
 }
 
+/** What an object says of how it is made and shown, which holds for each part of it. */
+const KEPT = [
+  "group",
+  "locked",
+  "helper",
+  "reserved",
+  "traced",
+  "tabs",
+  "crystal",
+  "variant",
+] as const;
+
+/**
+ * A path of some parts of an object, in its place: with its name, its look and its
+ * process, and whether it only helps, so that a part of a helper isn't cut. The formulas
+ * and the relations of the whole hold for no part of it.
+ */
+export function partOf(object: DrawObject, d: string): Path {
+  return {
+    ...Object.fromEntries(
+      KEPT.flatMap((key) => (object[key] ? [[key, object[key]]] : [])),
+    ),
+    id: object.id,
+    kind: "path",
+    name: object.name,
+    transform: object.transform,
+    style: object.style,
+    process: object.process,
+    d,
+  };
+}
+
 /** A step of the history, as the window and the chat commit it. */
 interface Edit {
   readonly label: string;
@@ -397,16 +430,7 @@ function partsEdit(
       type: "add-object",
       layer: layer.id,
       index,
-      object: {
-        id: path,
-        kind: "path",
-        name: object.name,
-        transform: object.transform,
-        style: object.style,
-        process: object.process,
-        ...(object.group ? { group: object.group } : {}),
-        d,
-      },
+      object: { ...partOf(object, d), id: path },
     });
     changed.push(path);
   }

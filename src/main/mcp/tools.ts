@@ -13730,7 +13730,7 @@ export const TOOLS: readonly Tool[] = [
       const made = breakApartEdit(document, idsOf(document, ids), holes);
       if (!made) {
         throw new DocumentError(
-          "Nothing would change: none of these has several parts.",
+          `Nothing would change: none of these has several parts${holes ? "" : " beside each other; with holes true, each hole becomes a path of its own"}.`,
         );
       }
       step(workspace, made.edit.label, made.edit.operations);
