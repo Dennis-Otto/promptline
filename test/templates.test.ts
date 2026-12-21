@@ -599,6 +599,31 @@ describe("the library of templates", () => {
     );
   });
 
+  it("says that it changed without reading its files, also where one changed outside", () => {
+    const folder = path.join(tempFolder("promptline-templates-"), "templates");
+    const library = new TemplateLibrary(folder);
+    // No folder yet.
+    assert.equal(library.state(), "");
+    const memory = new TemplateLibrary(null);
+    for (const kept of [library, memory]) {
+      const states = [kept.state()];
+      const { id } = kept.save("Sign", sign());
+      states.push(kept.state());
+      assert.equal(kept.state(), states.at(-1));
+      kept.list();
+      assert.equal(kept.state(), states.at(-1));
+      kept.save("Lid", sign());
+      states.push(kept.state());
+      kept.remove(id);
+      states.push(kept.state());
+      assert.equal(new Set(states).size, 4);
+    }
+    const before = library.state();
+    const [file] = readdirSync(folder);
+    writeFileSync(path.join(folder, file as string), "{}");
+    assert.notEqual(library.state(), before);
+  });
+
   it("keeps the templates in memory without a folder", () => {
     const library = new TemplateLibrary(null);
     const star = library.save("Stern", templateOf(sign(), ["star"]));

@@ -4299,11 +4299,12 @@ export function startApp(
         window.webContents.send(channel, payload);
       }
     };
-    // The recipes and templates that a phone runs with a tap, read anew at most every
-    // few seconds, and at once after the user changes them.
+    // The recipes and templates that a phone runs with a tap, read anew after the user
+    // changes them, and where a file of a template changed, looked for every few seconds.
     const shortcuts = cached(
       () => phoneShortcuts(recipes, templates.list()),
       SHORTCUTS_FRESH,
+      () => templates.state(),
     );
     // The window runs one as a click there does: null once it did, else why not.
     const askRun = askPage<Omit<PhoneRun, "id">, string | null>(

@@ -781,25 +781,38 @@ describe("the recipes and templates of the phone", () => {
     });
   });
 
-  it("are read anew after a few seconds, or at once after a change", () => {
+  it("are read anew where their files changed, looked for every few seconds, or at once after a change", () => {
     let clock = 0;
     let reads = 0;
+    let state = "a";
     const kept = cached(
       () => {
         reads += 1;
         return reads;
       },
       3000,
+      () => state,
       () => clock,
     );
     assert.equal(kept.get(), 1);
-    clock = 2999;
+    // Nothing changed: nothing is read, however long a phone listens.
+    for (clock = 0; clock < 60_000; clock += 400) {
+      assert.equal(kept.get(), 1);
+    }
+    state = "b";
     assert.equal(kept.get(), 1);
-    clock = 3000;
+    clock += 3000;
     assert.equal(kept.get(), 2);
     kept.clear();
     assert.equal(kept.get(), 3);
-    assert.equal(cached(() => "now", 10).get(), "now");
+    assert.equal(
+      cached(
+        () => "now",
+        10,
+        () => "",
+      ).get(),
+      "now",
+    );
   });
 
   it("are buttons under their headings, and fields with their values", () => {
