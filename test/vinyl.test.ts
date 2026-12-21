@@ -469,6 +469,39 @@ describe("vinyl in colours", () => {
     }
   });
 
+  it("is nothing that an agent lets stand under a laser", async () => {
+    const document = design([shape("red", 20, "#e03131")]);
+    const history = new History(
+      applyAll(document, [
+        ...vinylEdit(document, ["red"], {
+          ...DEFAULT_VINYL,
+          align: "none",
+          weeding: "none",
+        }).operations,
+        {
+          type: "set-artboard",
+          artboard: { width: 615, height: 320, machine: "x1" },
+        },
+      ]).document,
+    );
+    const tool = TOOLS.find((each) => each.name === "acknowledge_findings");
+    for (const args of [
+      { kind: "vinyl-laser" },
+      { keys: ["vinyl-laser:red"] },
+      { ids: ["red"] },
+    ]) {
+      await assert.rejects(
+        async () =>
+          tool?.run(
+            { history, client: "Test agent", changed: () => {} },
+            args as never,
+          ),
+        /never stands: it is PVC, which gives off chlorine/,
+      );
+    }
+    assert.equal(history.steps.length, 0);
+  });
+
   it("stays the mark of its layer, which no change takes away", () => {
     const document = design([shape("red", 20, "#e03131")]);
     const made = vinylEdit(document, ["red"]);

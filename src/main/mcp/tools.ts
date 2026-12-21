@@ -5286,6 +5286,11 @@ export const TOOLS: readonly Tool[] = [
             "No finding of the check has these keys, this kind or these objects; check_document lists them.",
           );
         }
+        if (chosen.some((key) => key.startsWith("vinyl-laser:"))) {
+          throw new DocumentError(
+            "Vinyl on a plate that a laser cuts never stands: it is PVC, which gives off chlorine. Move it to a plate of the C1, or make its plate one (set_plate_machine with machine c1), and tell the user why.",
+          );
+        }
         const edit = acknowledgeEdit(
           workspace.history.document,
           chosen,
