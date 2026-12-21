@@ -15,26 +15,58 @@ export function gatherMoves(
   document: Document,
   order: readonly Id[],
 ): Operation[] {
-  const moves: Operation[] = [];
-  for (const { id: layer, objects: lying } of document.layers) {
-    const here = new Set(lying);
-    const members = order.filter((id) => here.has(id));
-    // The layer as the moves so far leave it, which each move changes in its place: a
-    // drawing of its own for each took a group of thousands seconds.
-    const objects = [...lying];
-    // From the top down, each goes right below the one above it.
-    for (let at = members.length - 2; at >= 0; at -= 1) {
-      const member = members[at] as Id;
-      const above = objects.indexOf(members[at + 1] as Id);
-      if (objects[above - 1] === member) {
+  const members = new Set(order);
+  return document.layers.flatMap(({ id: layer, objects }) => {
+    const moves: Operation[] = [];
+    // From the top down, each goes right below the one above it. What lies below one
+    // that moves keeps its place, so that each lies where it did as its turn comes.
+    let place = -1;
+    for (let at = objects.length - 1; at >= 0; at -= 1) {
+      const id = objects[at] as Id;
+      if (!members.has(id)) {
         continue;
       }
-      // It comes from further down, so that the one above it goes down by one first.
-      const index = above - 1;
-      objects.splice(objects.indexOf(member), 1);
-      objects.splice(index, 0, member);
-      moves.push({ type: "move-object", id: member, layer, index });
+      if (place === -1) {
+        place = at;
+        continue;
+      }
+      place -= 1;
+      if (at !== place) {
+        moves.push({ type: "move-object", id, layer, index: place });
+      }
     }
-  }
-  return moves;
+    return moves;
+  });
+}
+
+/**
+ * The step that groups objects, in their order from the bottom up, as a group of an id
+ * and a name: they gather on each of their layers, and the groups that hold nothing
+ * then go.
+ */
+export function groupOperations(
+  document: Document,
+  order: readonly Id[],
+  group: { readonly id: Id; readonly name: string },
+): Operation[] {
+  const members = new Set(order);
+  const held = new Set(
+    Object.values(document.objects).flatMap((object) =>
+      object.group && !members.has(object.id) ? [object.group] : [],
+    ),
+  );
+  return [
+    { type: "add-group", group },
+    ...gatherMoves(document, order),
+    ...order.map(
+      (id): Operation => ({
+        type: "update-object",
+        id,
+        patch: { group: group.id },
+      }),
+    ),
+    ...Object.keys(document.groups ?? {}).flatMap((id): Operation[] =>
+      held.has(id) ? [] : [{ type: "remove-group", id }],
+    ),
+  ];
 }
