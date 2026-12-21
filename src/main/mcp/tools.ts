@@ -418,7 +418,6 @@ import {
   STEP_CUTTERS,
   type Style,
   type StyleReference,
-  stacked,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
@@ -12777,26 +12776,34 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { ids: refs, name }) => {
-      const document = workspace.history.document;
-      const order = stacked(document, idsOf(document, refs));
+      let document = workspace.history.document;
+      const ids = idsOf(document, refs);
       checkFreeName(document, name, "");
+      const order = document.layers.flatMap((layer) =>
+        layer.objects.filter((id) => ids.includes(id)),
+      );
       const id = newId(document, "group");
-      const operations: Operation[] = [
-        { type: "add-group", group: { id, name } },
-        ...gatherMoves(document, order),
-        ...order.map(
-          (member): Operation => ({
-            type: "update-object",
-            id: member,
-            patch: { group: id },
-          }),
-        ),
-      ];
+      const operations: Operation[] = [];
+      const run = (operation: Operation) => {
+        document = apply(document, operation).document;
+        operations.push(operation);
+      };
+      run({ type: "add-group", group: { id, name } });
+      for (const move of gatherMoves(document, order)) {
+        run(move);
+      }
+      for (const member of order) {
+        run({ type: "update-object", id: member, patch: { group: id } });
+      }
       // Groups that the objects left, and that hold nothing now, go.
-      const grouped = applyAll(document, operations).document;
-      for (const group of Object.keys(grouped.groups as object)) {
-        if (membersOf(grouped, group).length === 0) {
-          operations.push({ type: "remove-group", id: group });
+      for (const group of Object.keys(document.groups as object)) {
+        if (
+          group !== id &&
+          !Object.values(document.objects).some(
+            (object) => object.group === group,
+          )
+        ) {
+          run({ type: "remove-group", id: group });
         }
       }
       const after = step(

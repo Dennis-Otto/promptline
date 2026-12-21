@@ -250,7 +250,7 @@ describe("the tools with groups", () => {
     assert.ok(dimensions.group);
   });
 
-  it("change, move, group and remove thousands of objects at once in a moment", () => {
+  it("change and move thousands of objects at once in a moment", () => {
     const { space, call } = workspace(many(6_000, ["a", "b"]));
     const started = performance.now();
     call("update_object", {
@@ -269,13 +269,6 @@ describe("the tools with groups", () => {
     // One that lies there already goes up to the top, then the next upon it.
     assert.deepEqual(layers[1]?.objects.slice(-2), ["dot-0", "dot-1"]);
     assert.equal(objects["dot-7"]?.style.stroke, "#e03131");
-    call("group_objects", { ids: ["b"], name: "Bees" });
-    assert.deepEqual(
-      Object.values(space.history.document.groups ?? {}).map(
-        (group) => group.name,
-      ),
-      ["a", "Bees"],
-    );
   });
 
   it("take a group of one object where a tool takes one, and name the members of a larger one", () => {

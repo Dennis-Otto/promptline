@@ -5,5 +5,5 @@
 
 ### Performance
 
-- Changing the colour, the process, the size or the place of a whole layer in the chat takes a moment in a drawing of thousands of objects, where the app stood still for 16 seconds before; so does moving them to another layer or grouping them.
+- Changing the colour, the process, the size or the place of a whole layer in the chat takes a moment in a drawing of thousands of objects, where the app stood still for 16 seconds before; so does moving them to another layer.
 - Deleting an object of a large drawing with hundreds of groups no longer holds the app for two seconds, in the window and in the chat.
