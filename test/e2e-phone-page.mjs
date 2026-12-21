@@ -1,0 +1,301 @@
+// The page of Promptline Lite against a stand-in for Promptline, walked as a user does
+// on the phone: test/e2e.mjs runs these steps with its own helpers. The stand-in, which
+// only this computer reaches, sends what each step needs, and answers with a no or not
+// at all where a step asks how the page takes that, which the app itself never does in a
+// test: a message while Promptline is away, a stream that breaks off, a phone without an
+// X1. The fingers are real touches, which the browser takes for scrolling where the page
+// lets it, not a mouse.
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import path from "node:path";
+
+const TYPES = {
+  html: "text/html",
+  css: "text/css",
+  js: "text/javascript",
+  svg: "image/svg+xml",
+  png: "image/png",
+  webmanifest: "application/json",
+};
+
+/** What the phone may do besides, with `more`. */
+const extras = (more = {}) => ({
+  turn: null,
+  laser: true,
+  live: null,
+  tabs: { active: 1, list: [{ id: 1, name: "Clock", dirty: false }] },
+  shortcuts: [],
+  ...more,
+});
+
+/** A chat of these entries, with `more`. */
+const chatOf = (entries, more = {}) => ({
+  entries,
+  working: false,
+  chat: 1,
+  start: 0,
+  first: 0,
+  ...more,
+});
+
+/** A drawing of ten columns of squares on an artboard of 420 × 300 mm. */
+const canvasOf = (count = 60, more = {}) => ({
+  width: 420,
+  height: 300,
+  svg: [
+    '<g id="cut" data-name="Cut" data-process="cut">',
+    ...Array.from(
+      { length: count },
+      (_, at) =>
+        `  <rect id="o${at}" data-name="Square ${at}" x="${10 + (at % 10) * 40}" y="${10 + Math.floor(at / 10) * 40}" width="30" height="30" fill="none" stroke="#ff0000"/>`,
+    ),
+    "</g>",
+  ].join("\n"),
+  photo: null,
+  version: 7,
+  ...more,
+});
+
+/** What the app sends first to a phone that listens. */
+const firstOf = (more = {}) => ({
+  build: "one",
+  locale: "en",
+  chat: chatOf([
+    { type: "user", prompt: "Hello", chips: [] },
+    { type: "text", text: "Hello from Promptline." },
+  ]),
+  writing: null,
+  extras: extras(),
+  canvas: canvasOf(),
+  ...more,
+});
+
+/**
+ * A stand-in for Promptline that serves the page of `folder` and `first` to each page
+ * that listens. `send` sends a part to them, `drop` breaks their streams off, `away` has
+ * it take a path's requests and hang up, as an app that ended, and `answers` gives
+ * a path another status and body than 200 and `{ ok: true }`.
+ */
+async function standIn(folder, first) {
+  const listening = new Set();
+  const fake = {
+    first,
+    asked: [],
+    away: new Set(),
+    answers: {},
+    send(part) {
+      for (const response of listening) {
+        response.write(`data: ${JSON.stringify(part)}\n\n`);
+      }
+    },
+    drop() {
+      for (const response of listening) {
+        response.destroy();
+      }
+    },
+  };
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, "http://phone");
+    const name = url.pathname === "/" ? "phone.html" : url.pathname.slice(1);
+    const file = path.join(folder, name);
+    if (
+      request.method === "GET" &&
+      /^[\w-]+\.\w+$/.test(name) &&
+      existsSync(file)
+    ) {
+      const data = readFileSync(file);
+      response
+        .writeHead(200, { "content-type": TYPES[name.split(".").pop()] })
+        // The build in the page, as the app writes it into it.
+        .end(
+          name === "phone.html"
+            ? data
+                .toString("utf8")
+                .replace(
+                  "</head>",
+                  `<meta name="promptline-build" content="${fake.first.build}"></head>`,
+                )
+            : data,
+        );
+      return;
+    }
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      fake.asked.push({
+        path: url.pathname,
+        body: body ? JSON.parse(body) : null,
+      });
+      if (fake.away.has(url.pathname)) {
+        request.socket.destroy();
+        return;
+      }
+      if (url.pathname === "/api/events") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(`retry: 200\n\ndata: ${JSON.stringify(fake.first)}\n\n`);
+        listening.add(response);
+        response.on("close", () => listening.delete(response));
+        return;
+      }
+      const answer = fake.answers[url.pathname];
+      response
+        .writeHead(answer?.status ?? 200, {
+          "content-type": answer?.type ?? "application/json",
+        })
+        .end(answer?.body ?? JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  return Object.assign(fake, {
+    address: `http://127.0.0.1:${server.address().port}/`,
+    asks: (at) => fake.asked.filter((each) => each.path === at),
+    async close() {
+      fake.drop();
+      server.closeAllConnections();
+      await new Promise((done) => server.close(done));
+    },
+  });
+}
+
+/** The page of a phone of a size, which hears the stand-in, with its fingers. */
+async function phoneOf(open, fake, { width = 390, height = 760, scheme } = {}) {
+  const page = await open(fake.address);
+  const tools = await page.context().newCDPSession(page);
+  await tools.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await tools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.emulateMedia({ colorScheme: scheme ?? "light" });
+  await page.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
+  await page.waitForSelector("#messages .message", { timeout: 10_000 });
+  const touch = (type, points) =>
+    tools.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    });
+  return Object.assign(page, {
+    touch,
+    /** A finger from one place to another in steps, still down at its end where `held`. */
+    async drag([x, y], [toX, toY], { steps = 8, held = false } = {}) {
+      await touch("touchStart", [[x, y]]);
+      for (let at = 1; at <= steps; at += 1) {
+        await touch("touchMove", [
+          [x + ((toX - x) * at) / steps, y + ((toY - y) * at) / steps],
+        ]);
+        await page.waitForTimeout(16);
+      }
+      if (!held) {
+        await touch("touchEnd", []);
+      }
+    },
+    async tap(x, y) {
+      await touch("touchStart", [[x, y]]);
+      await touch("touchEnd", []);
+    },
+  });
+}
+
+/** A small PNG that the browser reads, as a photo of the phone. */
+const PHOTO = {
+  name: "photo.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mN4+vQVVsQwtCQAl3WtASNxmg0AAAAASUVORK5CYII=",
+    "base64",
+  ),
+};
+const PHOTO_INPUT = '#composer input[type="file"]';
+const FIELD = '#composer textarea[name="prompt"]';
+
+/** The words, the chips and the line over the field, as the page shows them. */
+const waiting = (phone) =>
+  phone.evaluate(() => ({
+    words: document.querySelector('#composer textarea[name="prompt"]').value,
+    chips: document.querySelectorAll("#photos .photo-chip").length,
+    unsent: document.querySelector(".unsent").checkVisibility()
+      ? document.querySelector(".unsent").textContent
+      : null,
+  }));
+
+/**
+ * A message with a photo while Promptline is away, then while it answers with a no: its
+ * words and its photo come back into the field, and a line says why. Sent again, it goes
+ * by the id that it had, and the line goes.
+ */
+async function unsentStep(phone, fake, expect) {
+  await phone.setInputFiles(PHOTO_INPUT, [PHOTO]);
+  await phone.waitForSelector("#photos .photo-chip");
+  await phone.fill(FIELD, "Make it 5 mm higher");
+  for (const [state, line] of [
+    ["away", /can't be reached/],
+    ["no", /didn't take/],
+  ]) {
+    fake.away.clear();
+    if (state === "away") {
+      fake.away.add("/api/chat");
+    } else {
+      fake.answers["/api/chat"] = { status: 503, body: "{}" };
+    }
+    await phone.click("#composer .send");
+    await phone.waitForFunction(
+      (words) =>
+        new RegExp(words).test(document.querySelector(".unsent").textContent),
+      line.source,
+      { timeout: 5_000 },
+    );
+    const left = await waiting(phone);
+    expect(
+      left.words === "Make it 5 mm higher" &&
+        left.chips === 1 &&
+        line.test(left.unsent),
+      `A message to a Promptline that is ${state} left ${JSON.stringify(left)}.`,
+    );
+  }
+  delete fake.answers["/api/chat"];
+  await phone.click("#composer .send");
+  await phone.waitForFunction(
+    () => !document.querySelector(".unsent").checkVisibility(),
+  );
+  const sent = await waiting(phone);
+  const asks = fake.asks("/api/chat").map((each) => each.body);
+  expect(
+    sent.words === "" &&
+      sent.chips === 0 &&
+      // Chromium sends one itself again where the app hangs up on it.
+      asks.length >= 3 &&
+      new Set(asks.map((each) => each.id)).size === 1 &&
+      asks.at(-1).files.length === 1,
+    `Sent again, the message left ${JSON.stringify(sent)} and went as ${JSON.stringify(asks.map(({ id, prompt, files }) => ({ id, prompt, files: files.length })))}.`,
+  );
+}
+
+/**
+ * Walks the page of the phone. `open` opens an address in a window of its own, with a
+ * store of its own, and gives its page; `folder` holds the files of the page as built.
+ */
+export async function phonePageSteps(
+  open,
+  { expect, folder = path.join("dist", "renderer", "phone") },
+) {
+  const started = Date.now();
+  const steps = [[unsentStep]];
+  for (const [step, first, size] of steps) {
+    const fake = await standIn(folder, firstOf(first));
+    let phone = null;
+    try {
+      phone = await phoneOf(open, fake, size);
+      await step(phone, fake, expect);
+    } finally {
+      await phone?.close();
+      await fake.close();
+    }
+  }
+  console.log(
+    `The page of the phone walked against a stand-in in ${steps.length} steps, ${Date.now() - started} ms.`,
+  );
+}

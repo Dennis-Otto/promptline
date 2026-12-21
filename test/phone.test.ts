@@ -26,6 +26,7 @@ import {
   MAX_FILES,
   MAX_OBJECTS,
   MAX_PROMPT,
+  messageIdOf,
   messageOf,
   PORT_TRIES,
   pageBuild,
@@ -573,6 +574,19 @@ describe("a message of the phone", () => {
     }
   });
 
+  it("knows a message again by the id that the page gives it", () => {
+    assert.equal(messageIdOf({ prompt: "x", id: "0f1e2d3c" }), "0f1e2d3c");
+    for (const raw of [
+      null,
+      {},
+      { id: 5 },
+      { id: "short" },
+      { id: "a b c d e" },
+    ]) {
+      assert.equal(messageIdOf(raw), null);
+    }
+  });
+
   it("finds the photo of the bed by its key", () => {
     const document = withPhoto(startDocument());
     const key = phoneCanvas(document).photo?.key as string;
@@ -1064,6 +1078,28 @@ describe("the server of the phone", () => {
       });
       assert.equal(sent.status, 202);
       assert.deepEqual(prompts, [{ prompt: "A star", files: 1 }]);
+      // A message sent again, as its answer got lost, goes to the agent once.
+      const say = (prompt: string, id: string) =>
+        call(running.port, "POST", "/api/chat", {
+          headers: { cookie },
+          body: JSON.stringify({ prompt, id }),
+        });
+      assert.equal((await say("A ring", "0123456789")).status, 202);
+      assert.equal((await say("A ring", "0123456789")).status, 202);
+      assert.equal(
+        prompts.filter(({ prompt }) => prompt === "A ring").length,
+        1,
+      );
+      // The server knows the newest hundred again, not every message for ever.
+      for (let at = 0; at < 100; at += 1) {
+        await say("More", `message-${at}`);
+      }
+      await say("A ring", "0123456789");
+      assert.equal(
+        prompts.filter(({ prompt }) => prompt === "A ring").length,
+        2,
+      );
+      prompts.length = 0;
       assert.equal(
         (
           await call(running.port, "POST", "/api/chat", {

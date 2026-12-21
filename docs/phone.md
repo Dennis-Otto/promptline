@@ -36,6 +36,8 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. Everything changes on the phone as it changes on the computer, within half a second.
 
+A message that doesn't reach Promptline, as while the computer sleeps or the phone changes its network, comes back into the field with its photos, its sketches and its objects, and a line over the field says why. Tap **Send** again once Promptline is back.
+
 The chat comes first, as soon as the page connects, and the canvas right after it, so the chat shows within a moment even with a drawing of many large pictures. The canvas comes without the pictures in it: each picture comes by itself, as large as the phone shows it (256, 512, 1024 or at most 2048 pixels on its longer side, for the screen of the phone), as a JPEG where it is opaque and as a PNG where it is clear somewhere, and so does the photo of the bed or the scan. The pictures in view come first, those further away once you move there, and a picture comes larger only as you zoom in on it. Promptline makes each of them once, and the phone keeps them, so opening the page again, or a change of the drawing, loads only the pictures that are new.
 
 Only what changed travels: a change of an object sends that object, a few hundred bytes, not the whole drawing again; a new message of the chat sends that message; and the words of the agent's answer appear on the phone as the agent writes them. A phone that wakes up, or that comes back into the Wi-Fi, listens again at once and gets the drawing again only when it changed meanwhile.

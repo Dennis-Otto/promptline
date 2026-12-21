@@ -794,6 +794,14 @@ body[data-shown="chat"] .turn-bar .before {
   width: 22px;
   height: 22px;
 }
+.unsent {
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--failure);
+  font-size: 14px;
+}
 .photos {
   display: flex;
   flex-wrap: wrap;

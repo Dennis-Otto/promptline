@@ -1195,6 +1195,11 @@ const EN = {
   "phone.awayRetry": "Try Again",
   "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
+  "phone.notSentAway":
+    "Not sent: Promptline on the computer can't be reached. Your message is still here. Tap Send again once Promptline is back.",
+  "phone.notSentLarge":
+    "Not sent: the photos are too large together. Take one away and send again.",
+  "phone.notSentRefused": "Not sent: Promptline didn't take the message.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
   "phone.noteAsks": "Promptline asks you",
@@ -5253,6 +5258,12 @@ const DE: Record<MessageKey, string> = {
   "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
+  "phone.notSentAway":
+    "Nicht gesendet: Promptline auf dem Computer ist nicht erreichbar. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald Promptline wieder da ist.",
+  "phone.notSentLarge":
+    "Nicht gesendet: Die Fotos sind zusammen zu groß. Nimm eines weg und sende noch einmal.",
+  "phone.notSentRefused":
+    "Nicht gesendet: Promptline hat die Nachricht nicht angenommen.",
   "phone.replies": "Antworten zum Senden",
   "phone.noteDone": "Promptline ist fertig",
   "phone.noteAsks": "Promptline fragt dich",

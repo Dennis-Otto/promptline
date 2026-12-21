@@ -26,11 +26,7 @@ import {
   shrunk,
   turnNote,
 } from "../../shared/phone.ts";
-import {
-  padSize,
-  type SketchFrame,
-  type SketchNote,
-} from "../../shared/sketch.ts";
+import { padSize, type SketchFrame } from "../../shared/sketch.ts";
 import { packedModel } from "../../shared/solid/packed.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { pictureStyleOptions, styleMenuHtml } from "../chat-models.ts";
@@ -45,6 +41,14 @@ import { openRegionPad, type RegionPad } from "../region/index.ts";
 import { regionSheetHtml } from "../region-sheet.ts";
 import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
+import {
+  type Draft,
+  type DraftFile,
+  emptyDraft,
+  returnedDraft,
+  sameDraft,
+  unsentKey,
+} from "./draft.ts";
 import {
   type GuideProgress,
   needHtml,
@@ -164,7 +168,7 @@ let view: View | null = null;
 let shownBox: { width: number; height: number } | null = null;
 const turnBar = $<HTMLElement>(".turn-bar");
 /** The photos for the next message, shrunk, as base64 of JPEG, and the sketches as PNG with their notes. */
-let photos: { name: string; data: string; sketch?: SketchNote }[] = [];
+let photos: readonly DraftFile[] = [];
 /** The objects of the drawing that the next message points at, by their ids. */
 let picked: readonly string[] = [];
 const ask = $<HTMLButtonElement>(".ask");
@@ -1413,11 +1417,16 @@ async function pair() {
   connect();
 }
 
-async function post(path: string, body: unknown = null) {
+async function post(
+  path: string,
+  body: unknown = null,
+  signal: AbortSignal | null = null,
+) {
   return fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: body === null ? null : JSON.stringify(body),
+    signal,
   });
 }
 
@@ -1448,7 +1457,7 @@ pairForm.addEventListener("submit", (event) => {
 replies.addEventListener("click", (event) => {
   const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
   if (reply?.textContent) {
-    void post("/api/chat", { prompt: reply.textContent, files: [] });
+    void send({ prompt: reply.textContent, files: [], objects: [] });
   }
 });
 
@@ -2360,25 +2369,69 @@ guideWords.addEventListener("pointercancel", () => {
   swipeFrom = null;
 });
 
+/** The line that says why the last message wasn't sent. */
+const unsentLine = $<HTMLElement>(".unsent");
+/** The last message that came back unsent, with the id that it goes by again. */
+let unsent: { readonly id: string; readonly draft: Draft } | null = null;
+/** An id of chance for a message; the page over plain HTTP has no crypto.randomUUID. */
+const messageId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+/** How long a message with its photos may take to Promptline, in ms. */
+const SEND_WITHIN = 60_000;
+/**
+ * Sends a message. One that didn't go, as Promptline answered with a no or not at all,
+ * comes back into the field with its photos and its objects, and a line says why. Sent
+ * again, it goes by the id that it had, so that Promptline takes it once where only its
+ * answer was lost.
+ */
+async function send(draft: Draft) {
+  const id = unsent && sameDraft(unsent.draft, draft) ? unsent.id : messageId();
+  unsentLine.hidden = true;
+  const answer = await post(
+    "/api/chat",
+    { ...draft, id },
+    AbortSignal.timeout(SEND_WITHIN),
+  ).catch(() => null);
+  if (answer?.ok) {
+    unsent = null;
+    return;
+  }
+  unsent = { id, draft };
+  setDraft(returnedDraft(draft, draftNow()));
+  unsentLine.textContent = text(unsentKey(answer?.status ?? null));
+  unsentLine.hidden = false;
+}
+/** The field as high as its lines with its border, so that one line shows no scroll bar. */
+function growInput() {
+  input.style.height = "";
+  if (input.value) {
+    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+  }
+}
+/** The message that waits now, and the one that waits next. */
+const draftNow = (): Draft => ({
+  prompt: input.value.trim(),
+  files: photos,
+  objects: picked,
+});
+function setDraft(draft: Draft) {
+  input.value = draft.prompt;
+  photos = draft.files;
+  picked = draft.objects;
+  growInput();
+  showPicks();
+}
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
-  const prompt = input.value.trim();
-  if (!prompt && photos.length === 0) {
+  const draft = draftNow();
+  if (emptyDraft(draft)) {
     return;
   }
-  const files = photos;
-  const objects = picked;
-  photos = [];
-  picked = [];
-  showPicks();
-  input.value = "";
-  input.style.height = "";
-  void post("/api/chat", { prompt, files, objects }).then((answer) => {
-    if (!answer.ok) {
-      input.value = prompt;
-    }
-  });
+  setDraft({ prompt: "", files: [], objects: [] });
+  void send(draft);
 });
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -2386,11 +2439,7 @@ input.addEventListener("keydown", (event) => {
     composer.requestSubmit();
   }
 });
-input.addEventListener("input", () => {
-  input.style.height = "";
-  // As high as its lines with its border, so that one line shows no scroll bar.
-  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-});
+input.addEventListener("input", growInput);
 stopButton.addEventListener("click", () => void post("/api/stop"));
 
 /** A photo of the phone, shrunk to at most 2048 pixels, as JPEG. */
