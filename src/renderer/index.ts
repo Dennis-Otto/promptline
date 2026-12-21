@@ -681,6 +681,7 @@ import {
   variablesOf,
 } from "./inspector.ts";
 import { KeptLast } from "./kept-last.ts";
+import { LargerPictures } from "./larger-kept.ts";
 import {
   alignedText,
   bedToggled,
@@ -15692,12 +15693,8 @@ async function upscaleStep(
   upscaledLocally = request.method === "model" && made.local ? id : null;
   return upscaleEdit(asked, id, made.src, made.engraved);
 }
-/**
- * What the model made four times larger of the pictures that came last, by the picture
- * that each came as: a new size of one takes it again at once, without the minutes of
- * the model. Two at most, as each holds many megabytes.
- */
-const ppiLarger = new Map<string, Pixels>();
+/** What the model made four times larger of the pictures that came last, for a new size of one. */
+const ppiLarger = new LargerPictures();
 
 /**
  * The step that brings a picture to 500 pixels per inch of its size, from the picture
@@ -15717,8 +15714,7 @@ async function ppiStep(
   }
   const unscaled = picture.unscaled;
   // What the model made of it before moves to the worker, and back with the answer.
-  const larger = ppiLarger.get(unscaled);
-  ppiLarger.delete(unscaled);
+  const larger = ppiLarger.take(unscaled);
   const made = await sharpening(
     {
       kind: "ppi",
@@ -15738,10 +15734,7 @@ async function ppiStep(
       showDepthLook({ kind: "ppi", name: picture.name, done, total }),
   );
   if (made?.larger) {
-    ppiLarger.set(unscaled, made.larger);
-    for (const old of [...ppiLarger.keys()].slice(0, -2)) {
-      ppiLarger.delete(old);
-    }
+    ppiLarger.keep(unscaled, made.larger);
   }
   return made ? ppiEdit(asked, id, made.src, made.engraved, made.sharp) : null;
 }
