@@ -249,7 +249,8 @@ export class Cutter {
           "The C1 no longer knows Promptline: pair it again.",
         );
       });
-      if (session.token !== record.token) {
+      // Kept, unless the user forgot the C1 meanwhile.
+      if (session.token !== record.token && this.deps.store.read()) {
         this.deps.store.write({ ...record, token: session.token });
       }
       return work(client, session);

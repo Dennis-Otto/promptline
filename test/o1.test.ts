@@ -289,6 +289,15 @@ describe("the O1 of the user", () => {
     });
     await printer.board();
     assert.equal(kept()?.token, "token-2");
+    // Forgotten while the O1 issues it, the O1 stays forgotten.
+    const forgetting = service(PAIRED);
+    forgetting.o1.answers.set(PERIPHERALS, { code: 0, data: { pallet: 1 } });
+    forgetting.o1.answers.set("/v1/user/parity", () => {
+      forgetting.printer.forget();
+      return { code: 0, data: { token: "token-2", sessionToken: "session-2" } };
+    });
+    await forgetting.printer.board();
+    assert.equal(forgetting.kept(), null);
     // One request at a time.
     const first = printer.board();
     await assert.rejects(printer.board(), problem("refused"));

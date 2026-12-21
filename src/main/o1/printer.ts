@@ -221,7 +221,8 @@ export class Printer {
       const { link } = this.deps.link(record.ip, record.fingerprint);
       try {
         const token = await link.connect(record.token);
-        if (token !== record.token) {
+        // Kept, unless the user forgot the O1 meanwhile.
+        if (token !== record.token && this.deps.store.read()) {
           this.deps.store.write({ ...record, token });
         }
         return await work(link);

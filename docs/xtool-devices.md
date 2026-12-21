@@ -181,7 +181,7 @@ The photo lies where xTool Studio puts its own.
 
 - **Its place.** xTool Studio's canvas of the X1 is the frame of the overview camera, 782 × 360 mm with the photo from its corner, and the laser's origin lies in it at 92 mm across and 13 mm down, its co2Origin. So the photo lies 92 mm left of and 13 mm above the artboard, and *Open in xTool Studio* moves the objects back by as much, or by where the document's photo lies, so that they lie on the same material there.
 - **Its height.** The photo is made straight for the top of the material: the red dot counts from a zero at the depth of 34.5 mm in the camera's frame, just below its calibration board, as xTool Studio's thick_offset says, and a height measured puts the photo that much above it. Without a height, the photo lies at the thickness of the field above the honeycomb. In the close camera's frame the dot's zero lies 153.1 mm deep with the bed down, as the distance and the height of xTool Studio's measurements add up.
-- **How well it matches.** On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs.
+- **How well it matches.** On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs, and what it found holds for that X1 alone: another one, paired in its place, starts with xTool Studio's numbers again.
 
 *Live video* shows what a camera of the X1 films, as it films it, at up to 20 pictures a second.
 

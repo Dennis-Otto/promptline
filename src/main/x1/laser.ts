@@ -690,6 +690,19 @@ function measured(record: LaserRecord | null): LaserRecord | null {
   };
 }
 
+/**
+ * Whether two lasers are one: by their serial numbers where both say one, else by
+ * their address, as one paired by its address alone has no serial number.
+ */
+function sameLaser(
+  one: Pick<LaserRecord, "ip" | "serial">,
+  two: Pick<LaserRecord, "ip" | "serial">,
+): boolean {
+  return one.serial && two.serial
+    ? one.serial === two.serial
+    : one.ip === two.ip;
+}
+
 /** A photo of a detail photo as laid, kept to match it with its neighbours and lay it again. */
 interface MosaicTile {
   /** Its file, as the laser sent it. */
@@ -780,7 +793,9 @@ export class Laser {
 
   /**
    * Pairs with the laser at an address, which asks for its button: `button` says so to
-   * the user, then the pairing waits for the press; the record is kept.
+   * the user, then the pairing waits for the press; the record is kept. The same laser
+   * paired again keeps what the test cross found; another one starts anew, as each
+   * camera lies a little elsewhere.
    */
   async pair(
     laser: Pick<FoundLaser, "ip" | "name" | "serial">,
@@ -790,7 +805,8 @@ export class Laser {
       const { link, fingerprint } = this.deps.link(laser.ip, null);
       const token = await link.connect("", button);
       link.close();
-      const before = measured(this.deps.store.read());
+      const kept = measured(this.deps.store.read());
+      const before = kept && sameLaser(kept, laser) ? kept : null;
       this.deps.store.write({
         ip: laser.ip,
         name: laser.name,
@@ -822,13 +838,24 @@ export class Laser {
     return record;
   }
 
+  /**
+   * Keeps changes of the paired laser's record as it is by now, so that a token renewed
+   * meanwhile stays; nothing where the user forgot the laser meanwhile.
+   */
+  #keep(changes: Partial<LaserRecord>): void {
+    const record = measured(this.deps.store.read());
+    if (record) {
+      this.deps.store.write({ ...record, ...changes });
+    }
+  }
+
   /** A link with the paired laser, its session open, the token it issued kept. */
   async #connected(): Promise<{ link: X1Link; record: LaserRecord }> {
     const record = this.#record();
     const { link } = this.deps.link(record.ip, record.fingerprint);
     const token = await link.connect(record.token);
     if (token !== record.token) {
-      this.deps.store.write({ ...record, token });
+      this.#keep({ token });
     }
     return { link, record };
   }
@@ -1847,7 +1874,7 @@ export class Laser {
         ];
         const bedZ =
           pairs.length > 1 ? round(surface + thickness) : record.bedZ;
-        this.deps.store.write({ ...record, alignment, bedZ });
+        this.#keep({ alignment, bedZ });
         return { found: pairs.length, of: CROSSES.length, alignment, bedZ };
       }),
     );

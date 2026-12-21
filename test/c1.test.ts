@@ -610,6 +610,18 @@ describe("the user's C1", () => {
     assert.deepEqual(dpis, []);
   });
 
+  it("stays forgotten where the user forgets it while it answers with a new token", async () => {
+    const forgetting = cutterWith({
+      ...PAIRED,
+      [UCP_PATHS.pair]: () => {
+        forgetting.cutter.forget();
+        return ok(AUTHORIZED);
+      },
+    });
+    await forgetting.cutter.lastScan();
+    assert.equal(forgetting.store.record, null);
+  });
+
   it("finds the material on the mat, the bare mat left out by its colour", async () => {
     const { cutter } = cutterWith(PAIRED, RECORD, { raw: matRaw() });
     const { zone, pieces } = await cutter.lastScan();
