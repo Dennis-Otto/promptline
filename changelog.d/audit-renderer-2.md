@@ -9,6 +9,9 @@
 - The menu of presets of a layer shows the preset whose dots, lines and beam the layer has, too: of two
   presets that differ only in them it showed the first, which you then couldn't choose, and renamed or
   deleted that one.
+- A numbered list of the agent keeps its numbers where blank lines lie between the items, so that you
+  can answer with the 2: it showed 1, 1, 1. A list right below its introduction, more lines and lists
+  within an item, and lines of code show as such too, in the window and on the phone.
 
 ### Performance
 

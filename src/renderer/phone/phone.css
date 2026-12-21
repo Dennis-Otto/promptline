@@ -546,8 +546,19 @@ body[data-shown="chat"] .turn-bar .before {
 }
 .message.agent p,
 .message.agent ul,
-.message.agent ol {
+.message.agent ol,
+.message.agent pre {
   margin: 0 0 6px;
+}
+.message.agent li > :last-child {
+  margin-bottom: 0;
+}
+.message.agent pre {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 0.9em;
+  white-space: pre-wrap;
 }
 .message.agent > :last-child {
   margin-bottom: 0;

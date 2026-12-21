@@ -889,11 +889,11 @@ body.sidebar-hidden #sidebar {
   white-space: normal;
 }
 
-.message.agent :is(p, ul, ol) {
+.message.agent :is(p, ul, ol, pre) {
   margin: 0;
 }
 
-.message.agent :is(p, ul, ol, .table) + :is(p, ul, ol, .table) {
+.message.agent :is(p, ul, ol, pre, .table) + :is(p, ul, ol, pre, .table) {
   margin-top: 8px;
 }
 
@@ -948,6 +948,20 @@ body.sidebar-hidden #sidebar {
   padding: 1px 4px;
   border-radius: 4px;
   background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* Lines of code, which break where they are wider than the message. */
+.message.agent pre {
+  font:
+    0.92em ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  white-space: pre-wrap;
 }
 
 .message.failure {

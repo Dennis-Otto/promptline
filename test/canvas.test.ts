@@ -3221,7 +3221,49 @@ describe("the chat", () => {
         "<ol><li>one</li><li>two</li></ol>" +
         "<p>Line<br>&lt;b&gt;x&lt;/b&gt;</p>",
     );
-    assert.equal(markdownHtml("- a\nb"), "<p>- a<br>b</p>");
+  });
+
+  it("goes on with the number of the agent where a blank line parts a list", () => {
+    // Each block is a list of its own, whose number says which answer it is.
+    assert.equal(
+      markdownHtml("1. Plywood\n\n2. Acrylic\n\n3) Card\n4) Cork"),
+      "<ol><li>Plywood</li></ol>" +
+        '<ol start="2"><li>Acrylic</li></ol>' +
+        '<ol start="3"><li>Card</li><li>Cork</li></ol>',
+    );
+  });
+
+  it("shows a list right below its line, with more lines and lists in its items", () => {
+    assert.equal(
+      markdownHtml("Done:\n- the box\n- its lid\nDoes it fit?"),
+      "<p>Done:</p><ul><li>the box</li><li>its lid</li></ul><p>Does it fit?</p>",
+    );
+    assert.equal(
+      markdownHtml(
+        "1. **Slim**\n   80 mm wide\n   - oak\n   - ash\n2. **Wide**\n- red\n3. None",
+      ),
+      "<ol><li><strong>Slim</strong><br>   80 mm wide<ul><li>oak</li><li>ash</li></ul></li>" +
+        "<li><strong>Wide</strong></li></ol><ul><li>red</li></ul>" +
+        '<ol start="3"><li>None</li></ol>',
+    );
+    // A line of a paragraph that begins with a date is no list, a 1 below it is.
+    assert.equal(
+      markdownHtml("Ready by\n24. December.\n1. cut\n2. glue"),
+      "<p>Ready by<br>24. December.</p><ol><li>cut</li><li>glue</li></ol>",
+    );
+    // The words of an item are no list, whatever they begin with.
+    assert.equal(
+      markdownHtml("- 24. December\n- - 5 mm"),
+      "<ul><li>24. December</li><li>- 5 mm</li></ul>",
+    );
+  });
+
+  it("shows lines of code as they are, and a fence left open as a line", () => {
+    assert.equal(
+      markdownHtml("Paste:\n```svg\n<g>\n  **a**\n```\nThen save."),
+      "<p>Paste:</p><pre>&lt;g&gt;\n  **a**</pre><p>Then save.</p>",
+    );
+    assert.equal(markdownHtml("```\nab"), "<p>```<br>ab</p>");
   });
 
   it("shows tables and headings of the agent", () => {
