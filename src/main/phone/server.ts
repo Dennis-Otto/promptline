@@ -64,6 +64,7 @@ import {
   COOKIE,
   cookieOf,
   hostAllowed,
+  ownOrigin,
   phoneName,
   privateAddress,
 } from "./guard.ts";
@@ -919,6 +920,13 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     ) {
       return answer(response, 403, { error: "network" });
     }
+    // Only a POST does anything.
+    if (
+      request.method === "POST" &&
+      !ownOrigin(request.headers.origin, request.headers.host)
+    ) {
+      return answer(response, 403, { error: "origin" });
+    }
     const url = new URL(request.url as string, "http://phone");
     // The page also as a link to Safari opens it. Opening it changes nothing, so that a
     // preview of the link can't use it up: the page takes its code by a request of its
@@ -988,12 +996,20 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     }
     if (request.method === "POST" && url.pathname === "/api/pair") {
       const body = (await bodyOf(request, 4096)) as { code?: unknown } | null;
+      const paused = options.phones.paused;
       const paired = options.phones.pair(
         typeof body?.code === "string" ? body.code : "",
         phoneName(request.headers["user-agent"]),
       );
       if (!paired) {
+        // The code that the window shows ended with this one: it says so at once.
+        if (options.phones.paused && !paused) {
+          options.changed?.();
+        }
         return answer(response, 403, { error: "code" });
+      }
+      for (const id of paired.gone) {
+        drop(id);
       }
       answer(
         response,
@@ -1020,8 +1036,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       if (!taken) {
         return answer(response, 403, { error: "handover" }, NO_REFERRER);
       }
-      if (taken.replaced) {
-        drop(taken.phone.id);
+      for (const id of taken.gone) {
+        drop(id);
       }
       answer(
         response,

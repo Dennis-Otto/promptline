@@ -2628,7 +2628,7 @@ export function startApp(
             }
             const status = await liveView.show(request);
             return request.phone
-              ? { ...status, phones: phone.status().connected }
+              ? { ...status, phones: phone.status(false).connected }
               : status;
           }
         : undefined,
@@ -4504,7 +4504,9 @@ export function startApp(
       },
       () => toWindows("phone-changed"),
     );
-    ipcMain.handle("phone-status", () => phone.status());
+    ipcMain.handle("phone-status", (_event, pairs: unknown) =>
+      phone.status(pairs !== false),
+    );
     ipcMain.handle("phone-set", async (_event, on: unknown) => {
       const status =
         typeof on === "boolean" ? await phone.set(on) : phone.status();

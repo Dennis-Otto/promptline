@@ -1146,6 +1146,8 @@ const EN = {
     "Turn it on, then scan the QR code with the camera of your phone. Your phone sees the chat and the canvas in its browser, and writes to the agent from the sofa.",
   "phone.noNetwork":
     "This computer is in no home network. Connect it to your Wi-Fi.",
+  "phone.paused":
+    "A wrong code was typed five times, so the last code no longer pairs a phone. A new one comes in a moment.",
   "phone.others": "Other addresses of this computer: {list}",
   "phone.scan":
     "Scan the code with the camera of your phone, in the same Wi-Fi as this computer. It pairs one phone and works for {minutes} min.",
@@ -5196,6 +5198,8 @@ const DE: Record<MessageKey, string> = {
     "Schalte es ein und scanne den QR-Code mit der Kamera deines Handys. Dein Handy zeigt dann Chat und Arbeitsfläche im Browser, und du schreibst dem Agenten vom Sofa aus.",
   "phone.noNetwork":
     "Dieser Computer ist in keinem Heimnetz. Verbinde ihn mit deinem WLAN.",
+  "phone.paused":
+    "Fünfmal wurde ein falscher Code eingegeben, deshalb koppelt der letzte Code kein Handy mehr. Gleich kommt ein neuer.",
   "phone.others": "Weitere Adressen dieses Computers: {list}",
   "phone.scan":
     "Scanne den Code mit der Kamera deines Handys, im selben WLAN wie dieser Computer. Er koppelt ein Handy und gilt {minutes} Min.",
