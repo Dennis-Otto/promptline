@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { TOOLS } from "../src/main/mcp/tools.ts";
+import { COMMANDS, commandLabel } from "../src/renderer/commands.ts";
+import { keysOf, SHORTCUTS } from "../src/renderer/shortcuts.ts";
 import { MESSAGES } from "../src/shared/i18n.ts";
 
 const root = path.join(import.meta.dirname, "..");
@@ -19,6 +21,23 @@ describe("the documentation", () => {
       [...cell.matchAll(/`([a-z0-9_]+)`/g)].map((match) => match[1] as string),
     );
     assert.deepEqual(named.sort(), TOOLS.map((tool) => tool.name).sort());
+  });
+
+  it("lists each shortcut in docs/editor.md with its keys on each system", () => {
+    const sheet = SHORTCUTS.flatMap((group) => group.items).map((item) => ({
+      name: MESSAGES.en[item.what],
+      press: item.press,
+    }));
+    const others = COMMANDS.flatMap((command) =>
+      command.accelerator
+        ? [{ name: commandLabel(command), press: command.accelerator }]
+        : [],
+    ).filter(({ name }) => !sheet.some((each) => each.name === name));
+    const rows = new Set(read("docs/editor.md").split("\n"));
+    for (const { name, press } of [...sheet, ...others]) {
+      const row = `| ${name} | ${keysOf(press, "win32")} | ${keysOf(press, "darwin")} |`;
+      assert.ok(rows.has(row), row);
+    }
   });
 
   it("names what the window shows in English, never by its German name", () => {
