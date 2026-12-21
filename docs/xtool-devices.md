@@ -38,6 +38,11 @@ The project file keeps how many plates the drawing takes, their names, their own
 
 ## The sheet *xTool devices*
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/devices.dark.png">
+  <img src="images/screenshots/devices.png" alt="The sheet xTool devices with the X1, the C1 and the O1, each with its working area, and the field that pairs a device." width="1280">
+</picture>
+
 The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1, the C1 and the O1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
 
 - **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
@@ -88,6 +93,13 @@ A print of the O1 lies a little off in the X1 or the C1 however carefully you la
 A second test starts from the offset kept, so it measures what is left and makes it finer. Where a group at the end matched, the offset may be larger still: make the test again. The bar of the steps shows the offset kept, and *Forget* forgets it. Promptline starts no job and contacts no device: each part only opens in xTool Studio. The chat does the same with `measure_device_offset`.
 
 ## A quote for a job
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/price.dark.png">
+  <img src="images/screenshots/price.png" alt="The inspector with nothing selected: the artboard of the X1, the length of the paths, the time of the job and the price for a quantity." width="1280">
+</picture>
+
+The inspector shows a quick price as you draw. A quote goes further.
 
 *Quote…*, in the search of the commands (Ctrl+K, or ⌘K on a Mac), reckons what a design costs to make and what to charge for it, for one piece and for the count you type. The chat does the same when asked what a design costs or what to charge for it, with `quote_price`. The quick price of the inspector stays as it was, with its own rates under *Prices*.
 
@@ -487,6 +499,11 @@ The chat's answer says how the material irons. The check notes each layer of it 
 The sizes of the garments are approximations: measure the garment and set its width and the distance where it differs.
 
 ## Material tests
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/material-test.dark.png">
+  <img src="images/screenshots/material-test.png" alt="The sheet Material test: the material, the process, the powers and speeds to try, the size of the cells, and the grid on the artboard." width="1280">
+</picture>
 
 Every place that chooses a material offers the same menu: the layers panel, the sheet of the xTool devices, the material test, the kerf test, the inlay and the stamp. Your own materials come first, then Promptline's, each in its group, and *Edit Materials…* last. A label says the thickness once: *Birch plywood 3 mm*, but *Slate · 5 mm*, where the name doesn't say it. A test or an inlay may use another material than the drawing's on purpose, and keeps its own choice.
 

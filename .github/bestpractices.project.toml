@@ -28,7 +28,7 @@
 
 [description_good]
 status = "Met"
-justification = "The README says in its first lines what Promptline is: an AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter, whose chat with Claude Code or Codex draws the part, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio: https://github.com/Dennis-Otto/promptline#readme"
+justification = "The README says in its first lines what Promptline is: you describe a part in the chat, and Claude Code or Codex draws it in millimetres, checks it for the xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio: https://github.com/Dennis-Otto/promptline#readme"
 
 [interact]
 status = "Met"

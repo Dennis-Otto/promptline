@@ -1,0 +1,155 @@
+---
+description: "Everything Promptline does, by theme: xTool machines, materials, the chat, parametric design, the check, 3D, crystal, print and cut, small production, pictures, devices, the phone, the library and other agents."
+---
+
+# What Promptline does
+
+An overview by theme, each with the page that goes deeper. If you want to try it right away, take [your first project](first-project.md).
+
+## Made for xTool
+
+The artboard is the working area of your machine: the bed of the X1 laser, a board of the O1 printer or a cup on its rotary attachment, or the mat of the C1 cutter. Everything measures in millimetres.
+
+Each layer says what the machine does: cut, score, engrave as lines, engrave in greys, print, or print and cut. On the X1 it also says with which laser module, such as the diode for engraving and the CO2 laser for cutting.
+
+*Open in xTool Studio* hands each plate over as a project of xTool Studio, with a profile for each process. The way back works too: a project of xTool Studio (`.xs`), or an older one of xTool Creative Space (`.xcs`), opens in Promptline, dropped onto the window or sent in the chat. Its layers, its values and its machine come along, and each of its canvases lands on a plate of its own with its name.
+
+More: [xTool devices](xtool-devices.md).
+
+## Materials that remember what works
+
+A material sets the power, the speed, the passes and the kerf of each layer. Promptline brings some, and you add your own.
+
+- **Presets** keep values that work under a name, such as *Dark*.
+- **Tests** find these values: a grid of every power with every speed for engraving, scoring or cutting, and a comb that tells the kerf. A click on the best cell or slot keeps it, and the design takes the measured kerf in one step.
+- **Example photos** teach the camera of the X1 your material, so that a photo of the bed suggests it.
+
+More: [Material tests](xtool-devices.md#material-tests).
+
+## The chat draws, you decide
+
+Claude Code or Codex runs with your own plan and only with the tools of Promptline. The chat needs no key of an AI service. Where you add a key for pictures or 3D models, it stays sealed in the keychain of your system.
+
+- **Send it anything that helps:** words, photos, PDFs, drawings, or a sketch by hand. The link of a project of Atomm, xTool's community, works too: the chat reads it with its pictures, settings and comments, and imports it with your own sign-in.
+- **Steer it.** Write in between while it works, and it reads that at its next step.
+- **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.
+- **Compare.** Ask for variants, and it lays two or three side by side. A click keeps the one you like, and the others go.
+- **At once, without the agent.** A short, clear request about one picture, such as *remove the background* or *as a line drawing*, runs on your computer and costs nothing of your plan.
+- **Find it again.** Answers end with buttons for what you'll likely say next, a search finds any word of a long chat, and the pictures and PDFs that it made wait in one sheet.
+- **Your plan in sight.** Under each task, the chat says what it used of the limits of your plan. Where a limit stops a task, it goes on by itself once the limit starts anew, or the other agent takes over.
+
+More: [The check and the chat](check-and-chat.md).
+
+## Parametric, like a CAD program
+
+Parameters such as `thickness = 4 mm`, formulas in every field, constraints between points and sides, and a tree that shows what follows what.
+
+Parts keep their numbers: boxes with finger joints, involute gears, living hinges, dovetails, T-slots, slots and kerf test combs. *Make it for 6 mm poplar* changes one parameter, and every finger follows.
+
+More: [Parametric design](parametric.md).
+
+## Checked before it burns
+
+The check for the machine looks at the drawing after each step and names what would go wrong:
+
+- open outlines to cut, and lines that two objects share, which the laser would follow twice;
+- parts whose outlines cross or lie too close to cut apart, and anything beyond the working area;
+- details finer than the machine makes, and webs of material too thin to hold, as between a hole and the edge;
+- holes that don't fit the axle or pin placed through them in 3D;
+- engravings that the assembled piece hides, turns inward or shows upside down.
+
+A click on a finding shows its places on the canvas. After each turn, the agent gets what it broke back, to fix it.
+
+More: [The check and the chat](check-and-chat.md).
+
+## In 3D before you cut
+
+The parts on the plates go together as the piece that they make, as thick as the material, with their engravings on their faces and lids that turn on their hinges.
+
+- **In Promptline,** in the window and on the phone: turn the model, take it apart with a slider, move each hinge with a slider of its own.
+- **Assembly guides.** The chat makes them as a PDF with a 3D picture of each step, sober as a technical manual, and the phone shows them step by step. For a kit of many parts, it scores the letter of the guide onto each part, small, on a face that won't show in the finished piece.
+- **Product pictures** for your shop or Instagram before anything is cut: the wood in its colour and grain, the engravings burnt in, in soft studio light on white, grey or a clear background. As a picture, a turn round the piece or its parts coming together, as a GIF or a video.
+- **In SolidCraft,** a free CAD app that you install beside it: the chat builds the model as you watch, checks it against the plates, and takes what you change in 3D back into the plates. A large model doesn't hold up the chat, which shows how many parts are built.
+- **Hinges, latches and number locks** come as kits sized by your material.
+
+More: [In 3D before you cut](3d.md).
+
+## Inside crystal
+
+The X1 with its UV module engraves inside blocks of K9 crystal, and Promptline makes the cloud of points for it.
+
+- **Photos, texts, SVGs and shapes** go in flat, extruded, as a relief or as a closed body, each at the depth and the size you ask for.
+- **3D models** come from a file (STL, OBJ, PLY, 3MF, AMF or GLB), from a description that the chat builds, or from a photo. ISNet cuts its subject out and TripoSR makes a closed model of it on your computer, or fal.ai online with a key of your own where you ask for it.
+- **Joined.** Models and shapes become one body, such as a figure on a base.
+- **Seen first.** The view in 3D shows the points in the glass of your block, with its size in mm, and turns freely. The export writes the file for *Inner engraving* of xTool Studio.
+
+More: [Inside a crystal](xtool-devices.md#inside-a-crystal).
+
+## Print and cut
+
+Several of these parts are experimental: they follow what xTool Studio does and haven't all run on a real machine yet.
+
+- **The C1** takes its tool for each layer: the blades, the ultrasonic knife, embossing, the hot foil pen or a pen. That makes vinyl in several colours, heat transfer vinyl, iron-on templates, sticker sheets, cards, envelopes, and papercraft unfolded from a 3D model.
+- **The O1** prints a picture in passes on top of each other, colour, white and varnish, and one design onto every blank that the scan of its board finds.
+- **Together.** The X1 or the C1 cuts out what the O1 printed, by alignment marks. A bar above the canvas leads through the steps of each device.
+
+More: [The tools of the C1](xtool-devices.md#the-tools-of-the-c1), [prints on top of each other](xtool-devices.md#prints-on-top-of-each-other), [a project on several devices](xtool-devices.md#a-project-on-several-devices).
+
+## Small production
+
+- **Series.** A copy for each name of a list or each row of a table, the name fitted into the design.
+- **Orders.** *Prepare an Order* takes a CSV with a quantity for each row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio for each plate.
+- **Nesting** packs the parts by their real outlines, turned by the degree where they may, and keeps the largest rest of the sheet for the next job. You watch it try each layout.
+- **Plates** lie in rows on the canvas, each with its number and a name of your own, such as *Oak*. The bar of the plates says what lies on each and how long it takes.
+- **Quotes.** *Quote…* reckons what to charge for one piece and for the count you type, from your own rates, as a PDF.
+
+More: [Several plates](xtool-devices.md#several-plates), [a quote for a job](xtool-devices.md#a-quote-for-a-job).
+
+## Pictures that engrave well
+
+- **Raster engraving** at the lines per mm of the machine, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others. See every method side by side before you choose.
+- **On your computer:** the background made clear, the subject of a photo cut out by ISNet, one object of several cut out by a right click with SAM, a photo drawn as clean lines by Informative Drawings, and the text of a sign read by Tesseract and written in its place. Each takes what the other made.
+- **For the laser:** vectorizing, depth maps for relief engraving, and pictures cut into layers to stack.
+- **New pictures** by ChatGPT through Codex, by the OpenAI API or Nano Banana of Google with a key of your own, or through OpenRouter with a sign-in. Each job shows its price, within a budget of the month. They come in a style for the laser, and you change them only where you mark them.
+- **Files.** PDF and Illustrator files come in as vectors. Stickers get a cut contour and registration marks for the C1.
+
+More: [Pictures](pictures.md).
+
+## Your devices in your network
+
+- **The X1.** A photo of the bed lies under the drawing in millimetres, with each piece of material and each clamp on it found, and the live video of its cameras plays under the design.
+- **The C1 and the O1.** The last scan of the mat or the board, or a new one that you start and confirm, lies under the drawing the same way.
+- **Cut around print** draws a cut line round each printed shape where it lies.
+
+So you place the design on the material itself. Promptline never starts a job: the machine stays with xTool Studio.
+
+More: [xTool devices](xtool-devices.md).
+
+## On your phone
+
+Promptline Lite puts the chat, the canvas and the live video of the X1 into the browser of your phone, in your home network, paired by a QR code, and onto its home screen as an app. Write to the agent from the sofa, with photos from the camera, keep or discard its steps, and hear when it is done.
+
+There is nothing to install from a store and nothing in the cloud.
+
+More: [Promptline on your phone](phone.md).
+
+## A library at hand
+
+- **The + menu** adds QR codes, DataMatrix and barcodes, material tests and kerf tests, and the free icons of Lucide, found by a word in English or German, such as *Herz*.
+- **Templates.** Your own designs, such as a door sign, stay there and come back into any drawing with their fields filled in: the name for `{Name}`, the width for a parameter.
+- **Stamps and inlays.** A right click on a shape makes a rubber stamp of it, or an inlay whose insert fits its pocket.
+- **Every command by its name.** Ctrl+K, or ⌘K on a Mac, finds each of them in English or German.
+
+More: [Working by hand](editor.md).
+
+## Your other agents too
+
+Promptline runs an MCP server: Claude Code in a terminal, Claude Desktop or Cursor use the same tools as the chat, each with a token of its own that you allow and take back.
+
+More: [Agents over MCP](mcp.md).
+
+## Large projects
+
+A project with thousands of parts and dozens of pictures stays quick to work with, and a check in the CI keeps it so.
+
+More: [Performance](performance.md).

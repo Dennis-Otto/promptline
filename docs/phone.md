@@ -28,7 +28,7 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 ## What the phone does
 
-Three tabs at the bottom switch what it shows:
+Three tabs at the top switch what it shows:
 
 - **Chat** shows the messages with their pictures, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet. You write to the agent there, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, or stop it.
 - **Canvas** shows the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it, each with its number and its name. When the window or the agent shows another plate, the canvas glides to it. One finger moves it, two zoom it, a double tap fits it. Tap objects to point at them, see the drawing as lasered, take a photo of the bed, and undo or redo a step.

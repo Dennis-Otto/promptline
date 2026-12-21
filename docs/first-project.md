@@ -4,7 +4,7 @@ description: "Your first project in Promptline, step by step: a box with finger 
 
 # Your first project
 
-A box with finger joints and an engraved lid, from an empty tab to the job in xTool Studio. It takes about ten minutes, and you can make it with the chat or by hand. Any other project goes the same way.
+A box with finger joints and an engraved lid, from an empty tab to the job in xTool Studio. You can make it with the chat or by hand. Any other project goes the same way.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/box.dark.gif">
@@ -68,7 +68,7 @@ Select everything with Ctrl+A, or ⌘A on a Mac, and choose *Nest on the artboar
 
 ## 9. Test the fit
 
-Finger joints fit by the kerf, the width that your laser burns away. Promptline's materials come with an estimate. *Kerf Test…* in the + menu lays out a comb to cut in a few minutes. Its narrowest slot that still takes the tab tells your kerf; a click on that number keeps it for the material, and Promptline offers to bring the box to it.
+Finger joints fit by the kerf, the width that your laser burns away. Promptline's materials come with an estimate. *Kerf Test…* in the + menu lays out a comb to cut from a rest of the material. Its narrowest slot that still takes the tab tells your kerf; a click on that number keeps it for the material, and Promptline offers to bring the box to it.
 
 ## 10. Open it in xTool Studio
 

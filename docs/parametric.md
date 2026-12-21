@@ -90,6 +90,11 @@ Agents use `text_radius_from` with `from`, `offset` and `down`, and without `fro
 
 ## The feature tree
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/features.dark.png">
+  <img src="images/screenshots/features.png" alt="The panel Features: the parameters of the clock, and below them each object that follows them, such as the wheels whose module is a formula." width="1280">
+</picture>
+
 The panel *Features* shows how a design is built, as a program of CAD does: the parameters, each with how many objects read it, and then every object that something parametric makes or keeps. Each comes after the objects it depends on, indented by how deep it lies, with what it comes from in a line below its name: its shape or part, the parameters its formulas read, its constraints, the side it follows, the centre it keeps, the curve or circle of a text, the object it is pinned on, or the box it is a panel of. A plain drawing isn't in it. A click on an object selects it.
 
 Agents read the same tree with `get_feature_tree` before they change a design that others depend on.
