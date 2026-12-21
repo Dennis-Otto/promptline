@@ -6,3 +6,4 @@
 ### Performance
 
 - The agent groups thousands of objects at once: 5,000 took 4.6 seconds in which Promptline stood still, and take 0.15 now.
+- The window goes on answering while the agent smooths paths, cleans them up or places an SVG file: a trace of 300 parts held Promptline for more than 5 seconds, a file of 2,000 paths for 2. A change that you make meanwhile stays.

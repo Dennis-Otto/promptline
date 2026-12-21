@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
-  DocumentError,
   createDocument,
+  DocumentError,
   type Picture,
 } from "../src/shared/document/model.ts";
 import { asItCame } from "../src/shared/document/ppi.ts";

@@ -37,7 +37,6 @@ import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
 import {
   acknowledgeEdit,
   restoreEdit,
-  withSource,
 } from "../../shared/document/acknowledge.ts";
 import {
   ALIGNMENTS,
@@ -424,7 +423,6 @@ import {
   withoutHelpers,
 } from "../../shared/document/model.ts";
 import type { NestAsk, NestResult } from "../../shared/document/nest-job.ts";
-import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
 import {
   apply,
   applyAll,
@@ -564,10 +562,7 @@ import {
   SINGLE_LINE_STROKE,
   singleLineFont,
 } from "../../shared/document/single-line.ts";
-import {
-  SMOOTH_LIMITS,
-  smoothEdit,
-} from "../../shared/document/smooth-path.ts";
+import { SMOOTH_LIMITS } from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
 import {
@@ -606,7 +601,7 @@ import {
   removeSubpathsEdit,
 } from "../../shared/document/subpaths.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
-import { type SvgFile, svgFilesEdit } from "../../shared/document/svg-files.ts";
+import type { SvgFile } from "../../shared/document/svg-files.ts";
 import { SVG_PART, svgReading } from "../../shared/document/svg-read.ts";
 import {
   insertTemplateEdit,
@@ -4674,24 +4669,54 @@ function layerId(document: Document, ref: string): string {
 }
 
 /**
+ * What the thread of the work makes of the drawing, which takes seconds for thousands of
+ * paths: made again where the drawing changed meanwhile, as its step would take that
+ * change back, and refused where it changed each time.
+ */
+async function madeFor<T>(
+  workspace: Workspace,
+  make: (document: Document) => Promise<T>,
+  tries = 3,
+): Promise<T> {
+  for (let tried = 0; tried < tries; tried += 1) {
+    const { document } = workspace.history;
+    const made = await make(document);
+    if (workspace.history.document === document) {
+      return made;
+    }
+  }
+  throw new DocumentError(
+    "The drawing changed while this was worked out, so nothing was done: call it again.",
+  );
+}
+
+/**
  * Commits a step that puts in a file of the user's, with the findings of the check that
  * its shapes bring as they come marked as in the template: the chat gives the agent
  * none of them back, and the check panel says where they came from.
  */
-function sourceStep(
+async function sourceStep<
+  Edit extends { label: string; operations: readonly Operation[] },
+>(
   workspace: Workspace,
-  label: string,
-  operations: readonly Operation[],
-): Document {
-  return step(
+  make: (document: Document) => Edit,
+  tries?: number,
+): Promise<Edit> {
+  const { made, marks } = await madeFor(
     workspace,
-    label,
-    withSource(
-      workspace.history.document,
-      operations,
-      workspace.machines?.() ?? [],
-    ),
+    async (document) => {
+      const made = make(document);
+      const marks = await (workspace.work ?? inlineWork).run("source", {
+        document: leanDocument(document),
+        operations: made.operations,
+        machines: workspace.machines?.() ?? [],
+      });
+      return { made, marks };
+    },
+    tries,
   );
+  step(workspace, made.label, [...made.operations, ...marks]);
+  return made;
 }
 
 /** The numbers of a hinge, a latch or a number lock that add_mechanism and update_mechanism take besides its kind and thickness. */
@@ -13580,9 +13605,15 @@ export const TOOLS: readonly Tool[] = [
         .optional(),
     },
     readOnly: false,
-    run: (workspace, { ids, tolerance }) => {
-      const document = workspace.history.document;
-      const made = smoothEdit(document, idsOf(document, ids), tolerance);
+    run: async (workspace, { ids, tolerance }) => {
+      const made = await madeFor(workspace, (document) => {
+        const named = idsOf(document, ids);
+        return (workspace.work ?? inlineWork).run("smooth", {
+          document: leanDocument(withOnly(document, named)),
+          ids: named,
+          tolerance,
+        });
+      });
       if (!made) {
         throw new DocumentError(
           `None of ${ids.join(", ")} is a path; only paths are smoothed.`,
@@ -13622,18 +13653,28 @@ export const TOOLS: readonly Tool[] = [
         .describe("Whether it only says what it would do, false unless given"),
     },
     readOnly: false,
-    run: (workspace, { ids, tolerance, check }) => {
-      const document = workspace.history.document;
-      const named = ids && idsOf(document, ids);
+    run: async (workspace, { ids, tolerance, check }) => {
+      const work = workspace.work ?? inlineWork;
+      const asked = (document: Document) => ({
+        document: leanDocument(document),
+        ids: ids && idsOf(document, ids),
+        tolerance,
+      });
       if (check) {
-        const found = pathTrouble(document, named, tolerance);
+        const found = await work.run(
+          "pathTrouble",
+          asked(workspace.history.document),
+        );
         return {
           changed: false,
           ...found,
           left: found.duplicates + found.overlaps,
         };
       }
-      const made = normalizeEdit(document, named, tolerance);
+      const { made, named } = await madeFor(workspace, async (document) => {
+        const ask = asked(document);
+        return { made: await work.run("normalize", ask), named: ask.ids };
+      });
       if (!made) {
         return {
           changed: false,
@@ -13648,11 +13689,11 @@ export const TOOLS: readonly Tool[] = [
       step(workspace, made.label, made.operations);
       // Looked at again right after, so that the chat knows no line lies on another.
       const after = workspace.history.document;
-      const left = pathTrouble(
-        after,
-        named?.filter((id) => after.objects[id]),
+      const left = await work.run("pathTrouble", {
+        document: leanDocument(after),
+        ids: named?.filter((id) => after.objects[id]),
         tolerance,
-      );
+      });
       return {
         changed: true,
         ...made.done,
@@ -15445,14 +15486,22 @@ export const TOOLS: readonly Tool[] = [
         const size = own
           ? null
           : (args[by as (typeof sizes)[number]] as number);
-        const made = svgFilesEdit(workspace.history.document, files, size, {
-          layer: args.layer,
-          x: args.x,
-          y: args.y,
-          gap: args.gap,
-          by: by === "size" ? "longer" : by,
-        });
-        const after = sourceStep(workspace, made.label, made.operations);
+        const made = await madeFor(workspace, (document) =>
+          (workspace.work ?? inlineWork).run("svgFiles", {
+            document: leanDocument(document),
+            files,
+            size,
+            options: {
+              layer: args.layer,
+              x: args.x,
+              y: args.y,
+              gap: args.gap,
+              by: by === "size" ? "longer" : by,
+            },
+            machines: workspace.machines?.() ?? [],
+          }),
+        );
+        const after = step(workspace, made.label, made.operations);
         return {
           groups: made.groups,
           size,
@@ -15469,7 +15518,10 @@ export const TOOLS: readonly Tool[] = [
         files,
         options,
         (look) => workspace.progress?.(look),
-        (filled) => sourceStep(workspace, filled.label, filled.operations),
+        // Found for the drawing as it was, so not made again for another.
+        async (filled) => {
+          await sourceStep(workspace, () => filled, 1);
+        },
       );
       if (outcome.kind === "cancelled") {
         throw new DocumentError(
@@ -15550,9 +15602,10 @@ export const TOOLS: readonly Tool[] = [
       if (!PDF_FILE.test(name) || !isPdf(bytes)) {
         throw new DocumentError(noPdf(name));
       }
-      const document = workspace.history.document;
       const layer =
-        args.layer === undefined ? undefined : layerNamed(document, args.layer);
+        args.layer === undefined
+          ? undefined
+          : layerNamed(workspace.history.document, args.layer);
       if (layer?.locked) {
         throw new DocumentError(`The layer ${layer.name} is locked.`);
       }
@@ -15560,30 +15613,31 @@ export const TOOLS: readonly Tool[] = [
       let edit: ReturnType<typeof pdfImportEdit>;
       try {
         read = await readPdf(bytes, args.pages);
-        edit = pdfImportEdit(
-          document,
-          read.pages,
-          name.replace(PDF_FILE, ""),
-          shownPlate(workspace),
-          undefined,
-          {
-            ...(by
-              ? {
-                  size: {
-                    by: by === "size" ? "longer" : by,
-                    mm: args[by] as number,
-                  },
-                }
-              : {}),
-            x: args.x,
-            y: args.y,
-            layer: layer?.id,
-          },
+        edit = await sourceStep(workspace, (document) =>
+          pdfImportEdit(
+            document,
+            read.pages,
+            name.replace(PDF_FILE, ""),
+            shownPlate(workspace),
+            undefined,
+            {
+              ...(by
+                ? {
+                    size: {
+                      by: by === "size" ? "longer" : by,
+                      mm: args[by] as number,
+                    },
+                  }
+                : {}),
+              x: args.x,
+              y: args.y,
+              layer: layer?.id,
+            },
+          ),
         );
       } catch (error) {
         throw new DocumentError((error as Error).message);
       }
-      sourceStep(workspace, edit.label, [...edit.operations]);
       const notes = notesOf(read.pages);
       const placed = new Set(edit.plates.map((each) => each.page));
       const objects = edit.operations.filter(
@@ -15670,7 +15724,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, args) => {
+    run: async (workspace, args) => {
       if (!workspace.attachment) {
         throw new DocumentError(
           "This client can import no files: only the chat of Promptline sends them.",
@@ -15689,12 +15743,9 @@ export const TOOLS: readonly Tool[] = [
           `${name} has no objects that Promptline reads${read.skipped.length > 0 ? `; it left out ${read.skipped.join(", ")}` : ""}.`,
         );
       }
-      const edit = xsImportEdit(
-        workspace.history.document,
-        read.document,
-        name.replace(XTOOL_PROJECT, ""),
+      const edit = await sourceStep(workspace, (document) =>
+        xsImportEdit(document, read.document, name.replace(XTOOL_PROJECT, "")),
       );
-      sourceStep(workspace, edit.label, edit.operations);
       return {
         layers: edit.layers,
         objects: edit.plates.reduce((sum, plate) => sum + plate.objects, 0),
