@@ -7,9 +7,13 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { PictureShape } from "../shared/document/clip.ts";
+import { PICTURE_CATALOG, tokenCost } from "../shared/picture-models.ts";
 
-/** The model of the API that makes the pictures. */
-export const OPENAI_MODEL = "gpt-image-1";
+/**
+ * The model of the API that makes the pictures: the one that OpenAI names in place of
+ * gpt-image-1, which it shut down on 23 October 2026.
+ */
+export const OPENAI_MODEL = PICTURE_CATALOG.openai.model as string;
 
 const API = "https://api.openai.com/v1/images";
 
@@ -33,7 +37,54 @@ function referenceOf(url: string, at: number): [Blob, string] {
   ];
 }
 
-/** Asks the API for pictures, saved as PNG files in the folder; their files, or why there are none. */
+/** The usage of a request as the API counts it, by its tokens. */
+interface Usage {
+  readonly input_tokens?: unknown;
+  readonly output_tokens?: unknown;
+  readonly input_tokens_details?: {
+    readonly text_tokens?: unknown;
+    readonly image_tokens?: unknown;
+  };
+}
+
+/** A count of tokens of the usage, 0 where it has none. */
+function tokens(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
+/**
+ * What a request cost by its usage, in US dollars: its words, the pictures that it
+ * started from and the new pictures, each at its rate; undefined without a usage.
+ */
+export function openaiCost(usage: Usage | undefined): number | undefined {
+  if (!usage || typeof usage !== "object") {
+    return undefined;
+  }
+  const details = usage.input_tokens_details;
+  const pictures = tokens(details?.image_tokens);
+  // Where the usage doesn't tell words from pictures, all of the input counts as words.
+  const words = details
+    ? tokens(details.text_tokens)
+    : tokens(usage.input_tokens);
+  return tokenCost(
+    PICTURE_CATALOG.openai.rates as NonNullable<
+      typeof PICTURE_CATALOG.openai.rates
+    >,
+    {
+      input: words,
+      pictures,
+      text: 0,
+      image: tokens(usage.output_tokens),
+    },
+  );
+}
+
+/**
+ * Asks the API for pictures, saved as PNG files in the folder; their files, or why
+ * there are none, with what the request cost where the API told its usage.
+ */
 export async function openaiPictures(
   fetcher: Fetcher,
   key: string,
@@ -54,7 +105,7 @@ export async function openaiPictures(
   folder: string,
   signal?: AbortSignal,
   name = "picture",
-): Promise<{ files: string[] } | { why: string }> {
+): Promise<{ files: string[]; cost?: number } | { why: string }> {
   const authorization = `Bearer ${key}`;
   const size = OPENAI_SIZES[request.shape ?? "square"];
   // A clear background comes only as a PNG, which the API makes unless told otherwise.
@@ -109,6 +160,7 @@ export async function openaiPictures(
   const body = (await response.json().catch(() => null)) as {
     data?: { b64_json?: unknown }[];
     error?: { message?: string };
+    usage?: Usage;
   } | null;
   if (!response.ok) {
     return {
@@ -121,11 +173,13 @@ export async function openaiPictures(
   if (pictures.length === 0) {
     return { why: "The OpenAI API sent no picture." };
   }
+  const cost = openaiCost(body?.usage);
   return {
     files: pictures.map((data, at) => {
       const file = path.join(folder, `${name}-${at + 1}.png`);
       writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600 });
       return file;
     }),
+    ...(cost === undefined ? {} : { cost }),
   };
 }

@@ -537,10 +537,22 @@ If `claude` is missing or not signed in, the chat says so and how to fix it. Cod
 The list under the chat chooses who makes new pictures:
 
 - **ChatGPT** through Codex, with the plan of the user;
-- **OpenAI API** with a key of your own, which you save in the settings under **Pictures**;
+- **OpenAI API** with a key of your own, by `gpt-image-2.6-sunburst`, which OpenAI names in place of `gpt-image-1` that it shut down on 23 October 2026;
+- **Nano Banana 3** or **Nano Banana Pro** of Google, by the Gemini API with a key of your own from [Google AI Studio](https://aistudio.google.com/apikey): `gemini-nano-banana-3` for about $0.034 a picture, `gemini-3-pro-image` for about $0.134;
 - **No pictures**.
 
-The key goes into the keychain of the system through Electron's safeStorage: the Keychain on macOS, DPAPI on Windows, the secret service on Linux. The file `provider-keys.json` in the data of the app holds only what the keychain sealed, and the page never gets the key back. Where the system has no keychain, the settings keep no key.
+You save a key in the settings under **Pictures**, where **Get a key** opens the page of the provider that makes one. Promptline asks the provider once whether it takes the key, by a request that costs nothing, and saves no key that it refuses; where the provider can't be reached, it saves the key all the same. The key goes into the keychain of the system through Electron's safeStorage: the Keychain on macOS, DPAPI on Windows, the secret service on Linux. The file `provider-keys.json` in the data of the app holds only what the keychain sealed, and the page never gets the key back. Where the system has no keychain, the settings keep no key.
+
+Nano Banana makes each picture in a request of its own, at 1K in the proportions asked: 1:1, 3:2 or 2:3. Nano Banana 3 makes a clear background itself where the request asks for one; for Nano Banana Pro, Promptline clears it after, as it does for ChatGPT. A region of a picture to remake goes as the picture and the picture with the region marked, as the Gemini API takes no mask. Where Google refuses a picture by its rules, or its limits or the credit of the key's project are reached, the chat line of the job says so.
+
+**What pictures cost.** The pictures of a key of your own cost your own money, in US dollars as the providers charge, so the chat says what they cost ([decision 0659](decisions/0659-pictures-of-a-key-show-what-they-cost-and-a-budget-limits-them.md)):
+
+- the list of picture models names the price of a picture where the provider gives one, and the row of a job that runs what the job will cost;
+- once a job is done, the chat says what it cost, from the tokens that the provider counted, and what this month cost so far; `generate_pictures` gives the agent the estimate too;
+- each picture keeps what its request cost, which the inspector names with its prompt;
+- a **budget of pictures a month** under **Pictures** in the settings stops a new job once this month cost as much, with the estimate of the job where the provider prices a picture. The settings show what this month cost so far; the file `picture-spend.json` in the data of the app keeps the last twelve months.
+
+The prices are those of the pages of the providers on 20 December 2026; a provider may charge otherwise later. OpenAI gives no price of a picture before, so a job of the OpenAI API shows its cost only once it is done. ChatGPT through Codex costs nothing beyond the plan of the user.
 
 `generate_pictures` makes the pictures in the background: it answers at once with a job, so that the turn ends and the chat goes on while the pictures take their minute or two. The chat shows a row with a turning ring and the time that the job runs, then the pictures as a slideshow, or why there are none. The agent waits for a job with `wait_for_pictures` where it needs the pictures in the same turn, at most five minutes. Given `place`, a light grey placeholder holds the place on the drawing until the first picture takes it, as wide as the placeholder and in its own proportions; where the job makes none, the placeholder goes again. A placeholder that the user deleted or replaced meanwhile is left as it is. [Decision 0240](decisions/0240-pictures-are-made-in-the-background.md) says why.
 
@@ -588,6 +600,6 @@ The agent sees new pictures without opening their files, which lie in the folder
 
 **Motifs of others,** such as a character of a game or a film, a logo or a brand, are the user's decision: what is fine for private use, the user knows. The agent says so once, in one sentence, then draws, traces or generates the motif as asked.
 
-The picture model may still refuse it by its own rules, as OpenAI's often does for such characters, with a *safety rejection*. Promptline can't switch that off, and the agent doesn't disguise the motif to get past it. The chat line of the job then says so and names what works without a picture model: a picture of the motif that the user sends, which **Vectorize for the Laser** traces into lines.
+The picture model may still refuse it by its own rules, as those of OpenAI and Google often do for such characters, with a *safety rejection*. Promptline can't switch that off, and the agent doesn't disguise the motif to get past it. The chat line of the job then says so and names what works without a picture model: a picture of the motif that the user sends, which **Vectorize for the Laser** traces into lines.
 
 Each picture placed from the chat keeps its prompt, its provider and its model in the document. The inspector shows them when the picture is selected, and the project file keeps them.

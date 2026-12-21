@@ -168,12 +168,13 @@ The page says: ${JSON.stringify(shown)}`);
     TEMP_VARIABLES.map((name) => [name, runTemp]),
   );
   Object.assign(process.env, ownTemp);
-  // Never the real model that makes pictures sharp: a step gives a tiny one of its own.
+  // Never the real model that makes pictures sharp: a step gives a tiny one of its own;
+  // and never a key of the test to a provider.
   await app.evaluate(
     (_electron, set) => {
       Object.assign(process.env, set);
     },
-    { ...NO_UPSCALE_MODEL, ...ownTemp },
+    { ...NO_UPSCALE_MODEL, ...NO_KEY_CHECK, ...ownTemp },
   );
   const original = await page.evaluate(() => window.app.settings());
   // A command that no system has keeps Claude Code out of the test, as the field of the
@@ -473,7 +474,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -22112,6 +22113,13 @@ const NO_UPSCALE_MODEL = {
   PROMPTLINE_UPSCALE_MODEL_URL: "http://127.0.0.1:9/no-upscale-model.onnx",
   PROMPTLINE_UPSCALE_MODEL_SHA256: "0".repeat(64),
 };
+
+/**
+ * Where the settings ask whether a provider takes a key in this test: nowhere, so that
+ * the key of the test never reaches the provider, and is saved as one that can't be
+ * checked.
+ */
+const NO_KEY_CHECK = { PROMPTLINE_KEY_CHECK_URL: "http://127.0.0.1:9" };
 
 /**
  * A picture too coarse for its size, as a user finds it: placed far larger than its

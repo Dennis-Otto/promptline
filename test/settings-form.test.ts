@@ -10,6 +10,7 @@ import {
   CHAT_SETTINGS,
   DEFAULT_SETTINGS,
   INSPECTOR_SETTINGS,
+  KEY_SETTINGS,
   SETUP_SETTINGS,
   type Settings,
 } from "../src/shared/settings.ts";
@@ -19,7 +20,8 @@ describe("the sheet of the settings", () => {
     const keys = SETTINGS_GROUPS.flatMap((group) =>
       group.rows.map((row) => row.key),
     );
-    // All but those that the chat chooses under its field, the inspector and the setup keep.
+    // All but those that the chat chooses under its field, the inspector, the section of
+    // the keys and the setup keep.
     assert.deepEqual(
       [...keys].sort(),
       Object.keys(DEFAULT_SETTINGS)
@@ -27,6 +29,7 @@ describe("the sheet of the settings", () => {
           (key) =>
             !CHAT_SETTINGS.includes(key as keyof Settings) &&
             !INSPECTOR_SETTINGS.includes(key as keyof Settings) &&
+            !KEY_SETTINGS.includes(key as keyof Settings) &&
             !SETUP_SETTINGS.includes(key as keyof Settings),
         )
         .sort(),

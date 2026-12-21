@@ -346,6 +346,11 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("provider-key-set", provider, key),
     removeProviderKey: (provider: string): Promise<unknown> =>
         ipcRenderer.invoke("provider-key-remove", provider),
+    // The page of a provider where a key is made, and what the pictures of the keys
+    // cost this month against the budget.
+    openKeyPage: (provider: string): Promise<unknown> =>
+        ipcRenderer.invoke("provider-key-page", provider),
+    pictureSpend: (): Promise<unknown> => ipcRenderer.invoke("picture-spend"),
     // The alerts of the main process, which the page shows and answers.
     onAlert: (listener: (alert: unknown) => void): void => {
         ipcRenderer.on("alert", (_event, alert) => listener(alert));

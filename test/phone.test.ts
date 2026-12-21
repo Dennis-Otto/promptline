@@ -1406,6 +1406,17 @@ describe("the page of the phone", () => {
     );
   });
 
+  it("says what a job of pictures will cost, where the provider prices one", () => {
+    assert.match(
+      jobRowHtml(
+        { id: "pictures-4", count: 4, started: 0, ready: 1, estimate: 0.536 },
+        textOf("en"),
+        0,
+      ),
+      /<span class="job-said">Pictures in the making: 1 of 4 there<\/span><span class="job-cost">≈ \$0\.536<\/span><span class="job-time">/,
+    );
+  });
+
   it("draws the canvas with the photo of the bed under the drawing", () => {
     const canvas = phoneCanvas(withPhoto(startDocument()));
     const svg = canvasSvg(canvas);
