@@ -978,6 +978,8 @@ const EN = {
     "{count} parts to cut cross each other: they come out in pieces.",
   "check.too-fine":
     "{count} part(s) to cut have details or gaps narrower than {size} mm, which the laser burns away.",
+  "check.mark-on-cut":
+    "{count} text(s) or mark(s) run over the edge of their part or over a hole, where the cut takes a piece of them away: move them onto the part, or make them smaller.",
   "check.thin-web":
     "{count} web(s) of material between the cuts of a part are narrower than {size} mm, as between a hole and the edge: they break or burn through.",
   "check.pin-tight":
@@ -5020,6 +5022,8 @@ const DE: Record<MessageKey, string> = {
     "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
   "check.too-fine":
     "{count} Teil(e) zum Schneiden haben Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+  "check.mark-on-cut":
+    "{count} Text(e) oder Markierung(en) laufen über den Rand ihres Teils oder über ein Loch, wo der Schnitt ihnen ein Stück wegnimmt: Verschieb sie ganz auf das Teil oder mach sie kleiner.",
   "check.thin-web":
     "{count} Steg(e) zwischen den Schnitten eines Teils sind schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: Sie brechen oder brennen durch.",
   "check.pin-tight":
