@@ -28,7 +28,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/from-a-message-to-the-machine.dark.svg">
-  <img src="images/diagrams/from-a-message-to-the-machine.svg" alt="From a message to the machine: You describe the part in the chat, in words, with a photo or with a sketch, on the computer or on the phone. Claude Code or Codex, with your own plan, draws it on the canvas of Promptline with its tools, parametric and in millimetres, and you keep working by hand. The check for the machine finds what would go wrong, and the agent fixes it. When you ask, SolidCraft builds the plates in 3D as the piece that they make. Open in xTool Studio hands over each plate with the process and the settings of each layer, and xTool Studio runs the job on the X1, the O1 or the C1.">
+  <img src="images/diagrams/from-a-message-to-the-machine.svg" alt="From a message to the machine: You describe the part in the chat, in words, with a photo or with a sketch, on the computer or on the phone. Claude Code or Codex, with your own plan, draws it on the canvas of Promptline with its tools, parametric and in millimetres, and you keep working by hand. The check for the machine finds what would go wrong, and the agent fixes it. The piece shows in 3D before it is cut, assembled in Promptline or built in SolidCraft. Open in xTool Studio hands over each plate with the process and the settings of each layer, and xTool Studio runs the job on the X1, the O1 or the C1.">
 </picture>
 
 <div class="grid cards" markdown>
