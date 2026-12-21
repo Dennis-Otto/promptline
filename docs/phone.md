@@ -61,7 +61,7 @@ Where an X1 is paired, the camera button of the canvas asks it for a photo of th
 
 The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change; a second tap shows the plain drawing again, where you can tap objects.
 
-With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, the project stays as it is.
+With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, or a device brings a photo or a scan for the project, it stays open.
 
 The book button beside the field of the chat lists your recipes and your own templates. A tap runs one: a recipe sends its messages one after another, as in the window, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first, with the values that the template has.
 

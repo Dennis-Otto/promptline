@@ -244,6 +244,7 @@ import {
   type StepHost,
   waitQuestion,
 } from "./device-steps.ts";
+import { DeviceWork } from "./device-work.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
 import {
@@ -3942,11 +3943,15 @@ export function startApp(
         return unread;
       },
     );
+    // The calls of the window to the devices that put a photo or a scan into the drawing,
+    // which keep its tab meanwhile.
+    const deviceWork = new DeviceWork(() => showDepth({ kind: "tab-kept" }));
+    const deviceIpc = deviceWork.over(ipcMain);
     // The user's X1: found, paired by its button, and its photos of the bed, which a
     // phone asks for too.
     const phoneLaser = laser
       ? laserHandlers(
-          ipcMain,
+          deviceIpc,
           laser,
           history,
           changed,
@@ -3978,7 +3983,7 @@ export function startApp(
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
       cutterHandlers(
-        ipcMain,
+        deviceIpc,
         cutter,
         history,
         changed,
@@ -3990,7 +3995,7 @@ export function startApp(
       // The cut around the print on the X1's photo under the drawing: the codec of the
       // C1's link reads the photo, as for the chat.
       photoCutHandlers(
-        ipcMain,
+        deviceIpc,
         cutter.picture.bind(cutter),
         history,
         changed,
@@ -4002,7 +4007,7 @@ export function startApp(
     // scan, as align_to_marks does for the chat.
     if (laser || cutter) {
       alignMarksHandlers(
-        ipcMain,
+        deviceIpc,
         {
           history,
           commit: (label, operations) => {
@@ -4029,7 +4034,7 @@ export function startApp(
     // of its board that xTool Studio keeps.
     if (printer) {
       printerHandlers(
-        ipcMain,
+        deviceIpc,
         printer,
         history,
         changed,
@@ -4042,7 +4047,7 @@ export function startApp(
       // The series on its board: blanks, parts that the X1 cut, and jigs, each shown
       // gliding into place on the plate that it then shows.
       seriesHandlers(
-        ipcMain,
+        deviceIpc,
         printer,
         history,
         changed,
@@ -4461,7 +4466,7 @@ export function startApp(
           }
           // A photo of the bed by the far camera of the X1, under the drawing.
           if (action.type === "bed-photo") {
-            const shot = await phoneLaser?.photograph();
+            const shot = await deviceWork.run(() => phoneLaser?.photograph());
             return shot?.ok
               ? { ok: true }
               : { ok: false, message: shot?.message ?? "" };
@@ -4661,14 +4666,14 @@ export function startApp(
     };
     // Each document in a tab: a new one, one opened and the sample come in a tab of
     // their own, unless the tab worked on is new as it began; an agent at work keeps
-    // its tab.
+    // its tab, and so does a device that brings a photo or a scan for it.
     const tabbed = new Tabs(
       history,
       opened,
       chatHolder as ChatHolder,
       () => startOf(settings),
       () => changed(history.document),
-      () => turn !== null,
+      () => turn !== null || deviceWork.keepsTab(),
     );
     tabs = tabbed;
     // The drawing that the app starts with, empty, in the tab that shows first.
