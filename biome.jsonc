@@ -8,6 +8,14 @@
 // both in the format they keep, and the pictures that scripts/diagrams.sh draws into
 // docs/images/diagrams, whose code Mermaid writes and the next drawing writes again.
 //
+// It leaves out every other file of the blueprint as well, as the list in
+// .github/blueprint/owned.txt has them, and reads this file only for its settings: the
+// step "Lint the code of the blueprint" of the check lint checks them with the Biome
+// of the blueprint, from .github/biome-package-lock.json, and the same rules. So a
+// newer Biome of the project, which Renovate brings, fails on no file that the
+// project can't change, as Biome 2.6 did on the Markdown and the YAML, and the update
+// of the blueprint brings its Biome with its files.
+//
 // Biome leaves the format of the manifest of an extension alone. release-please
 // writes the version into it on every release pull request and puts each item of an
 // array on a line of its own, where Biome would keep a short array on one line, and
@@ -31,10 +39,50 @@
       "!**/*.md",
       "!**/*.yml",
       "!**/*.yaml",
-      "!docs/images/diagrams"
+      "!docs/images/diagrams",
+      "!.bestpractices.json",
+      "!.devcontainer/Dockerfile",
+      "!.devcontainer/devcontainer-lock.json",
+      "!.devcontainer/devcontainer.json",
+      "!.devcontainer/setup.sh",
+      "!.devcontainer/shellcheck-requirements.txt",
+      "!.editorconfig",
+      "!.gitattributes",
+      "!.githooks/pre-push",
+      "!.gitignore",
+      "!.markdownlint-cli2.jsonc",
+      "!.nvmrc",
+      "!LICENSE",
+      "!LICENSES/AGPL-3.0-or-later.txt",
+      "!REUSE.toml",
+      "!changelog.d/.gitkeep",
+      "!lychee.toml",
+      "!release-please-config.json",
+      "!scripts/build-installers.sh",
+      "!scripts/check.sh",
+      "!scripts/copy-static.mjs",
+      "!scripts/diagrams.sh",
+      "!scripts/e2e-app.mjs",
+      "!scripts/fetch-electron.mjs",
+      "!scripts/markdownlint.sh",
+      "!scripts/social-preview.sh",
+      "!tsconfig.build.json",
+      "!tsconfig.json"
     ]
   },
   "overrides": [
+    {
+      "includes": ["biome.jsonc"],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
+      },
+      "assist": {
+        "enabled": false
+      }
+    },
     {
       "includes": ["extension/manifest.json"],
       "formatter": {
