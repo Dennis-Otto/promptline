@@ -1,17 +1,24 @@
 import { deepEqual, equal } from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import { layerRows } from "../src/renderer/layers.ts";
 import {
   controlKey,
-  InspectorPress,
-  InspectorRedraw,
+  PanelPress,
+  PanelRedraw,
   PRESS_LATEST,
   takenOnLeaving,
-} from "../src/renderer/inspector-redraw.ts";
+} from "../src/renderer/panel-redraw.ts";
 import type { Document } from "../src/shared/document/model.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
-/** A row of the inspector, which its controls find with closest. */
-type Row = { parameter?: string; passAt?: string };
+/** A row of a panel, which its controls find with closest. */
+type Row = {
+  parameter?: string;
+  passAt?: string;
+  layer?: string;
+  object?: string;
+};
 
 /** A control as a page has it, as far as a redraw asks for it. */
 class Control extends EventTarget {
@@ -90,7 +97,7 @@ class Control extends EventTarget {
   }
 
   /** The user types, over all of the field. */
-  typed(value: string, redraw: InspectorRedraw): this {
+  typed(value: string, redraw: PanelRedraw): this {
     this.value = value;
     this.selectionStart = value.length;
     this.selectionEnd = value.length;
@@ -103,7 +110,7 @@ class Control extends EventTarget {
   }
 }
 
-/** The inspector as a page has it: its controls, which a redraw takes the place of. */
+/** A panel as a page has it: its controls, which a redraw takes the place of. */
 class Panel {
   controls: Control[];
 
@@ -123,7 +130,7 @@ class Panel {
 
   /** Draws other controls, and gives the one that has the focus then. */
   draw(
-    redraw: InspectorRedraw,
+    redraw: PanelRedraw,
     active: Control | null,
     next: Control[],
     same = true,
@@ -158,9 +165,9 @@ function press(control: Control, key: string) {
 
 const moment = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-describe("the inspector drawn anew", () => {
+describe("a panel drawn anew", () => {
   it("says that it draws while the browser takes the values of the fields that go", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const panel = new Panel();
     const during: boolean[] = [];
     redraw.draw(panel as unknown as HTMLElement, null, true, () =>
@@ -170,7 +177,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("draws on after a redraw that failed", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     let failed = false;
     try {
       redraw.draw(new Panel() as unknown as HTMLElement, null, true, () => {
@@ -183,7 +190,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("keeps half a number typed, with the cursor where it was, and takes it as it is left", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "40").typed("1", redraw);
     const panel = new Panel(width, field("height", "30"));
     const next = field("width", "40");
@@ -199,7 +206,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("keeps what is typed over a second redraw, and takes it once", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "40").typed("12", redraw);
     const panel = new Panel(width);
     const second = field("width", "40");
@@ -212,7 +219,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("selects all of the next field again after Tab, also where its value changed", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const height = field("height", "30");
     height.setSelectionRange(0, 2);
     const panel = new Panel(field("width", "60"), height);
@@ -228,8 +235,16 @@ describe("the inspector drawn anew", () => {
     deepEqual(told, []);
   });
 
+  it("selects all of a value that came into an empty field", () => {
+    const redraw = new PanelRedraw();
+    const speed = field("laser-speed", "", { layer: "cut" });
+    const next = field("laser-speed", "100", { layer: "cut" });
+    new Panel(speed).draw(redraw, speed, [next]);
+    deepEqual([next.selectionStart, next.selectionEnd], [0, 3]);
+  });
+
   it("keeps the cursor within a text that got shorter", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "1234567");
     width.setSelectionRange(5, 6);
     const next = field("width", "12");
@@ -238,7 +253,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("shows the value of the drawing again once the typed one was taken", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "40").typed("60.004", redraw);
     // As the inspector does with a value that it takes.
     redraw.taken();
@@ -249,7 +264,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("keeps a value that the field refused, with why", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "40").typed("wide", redraw);
     redraw.taken();
     width.setAttribute("aria-invalid", "true");
@@ -265,7 +280,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("gives the focus back to the parameter that had it, not to the first", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const rows = () => [
       field("parameter-expression", "0.1", { parameter: "kerf" }),
       field("parameter-expression", "3", { parameter: "thickness" }),
@@ -281,6 +296,50 @@ describe("the inspector drawn anew", () => {
     );
   });
 
+  it("keeps the speed of the layer that it is typed for", () => {
+    const redraw = new PanelRedraw();
+    const rows = () => [
+      field("laser-speed", "", { layer: "cut" }),
+      field("laser-speed", "300", { layer: "engrave" }),
+    ];
+    const [cut, engrave] = rows() as [Control, Control];
+    engrave.typed("1", redraw);
+    const next = rows();
+    const told = next.map(changesOf);
+    equal(new Panel(cut, engrave).draw(redraw, engrave, next), next[1]);
+    (next[1] as Control).typed("120", redraw);
+    next[1]?.dispatchEvent(new Event("blur"));
+    deepEqual(told, [[], ["120"]]);
+  });
+
+  it("keeps a speed that waits for the power of its layer, while that is typed", () => {
+    const redraw = new PanelRedraw();
+    const rows = () => [
+      field("laser-power", "", { layer: "cut" }),
+      field("laser-speed", "", { layer: "cut" }),
+    ];
+    const [power, speed] = rows() as [Control, Control];
+    speed.typed("120", redraw);
+    redraw.taken();
+    speed.setAttribute("aria-invalid", "true");
+    speed.title = "Power, speed and passes.";
+    power.typed("6", redraw);
+    const next = rows();
+    new Panel(power, speed).draw(redraw, power, next);
+    deepEqual(
+      next.map((each) => [
+        each.value,
+        each.focused,
+        each.getAttribute("aria-invalid"),
+        each.title,
+      ]),
+      [
+        ["6", 1, null, ""],
+        ["120", 0, "true", "Power, speed and passes."],
+      ],
+    );
+  });
+
   it("tells the fields of the prints apart, which have no name", () => {
     const pass = (at: string) =>
       new Control(null, {
@@ -288,14 +347,14 @@ describe("the inspector drawn anew", () => {
         data: { passField: "opacity" },
         row: { passAt: at },
       });
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const [first, second] = [pass("0"), pass("1")];
     const next = [pass("0"), pass("1")];
     equal(new Panel(first, second).draw(redraw, second, next), next[1]);
   });
 
   it("keeps the name of a new parameter while its value is typed", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const name = field("parameter-name", "").typed("height", redraw);
     const value = field("parameter-new", "").typed("12", redraw);
     const next = [field("parameter-name", ""), field("parameter-new", "")];
@@ -321,7 +380,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("carries nothing typed to another selection, whose field is ready to be typed over", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "40").typed("12", redraw);
     const next = field("width", "200");
     const told = changesOf(next);
@@ -334,7 +393,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("gives a button and a list the focus back where the keyboard is on them", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const button = (ring: boolean) => {
       const made = new Control(null, { data: { act: "align:left" } });
       made.ring = ring;
@@ -357,7 +416,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("keeps a slider where it stands, which has no text to select", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const slider = new Control("adjust-contrast", {
       value: "0",
       type: "range",
@@ -369,7 +428,7 @@ describe("the inspector drawn anew", () => {
   });
 
   it("gives nothing back where the control is gone, elsewhere or not to be told apart", () => {
-    const redraw = new InspectorRedraw();
+    const redraw = new PanelRedraw();
     const width = field("width", "40");
     equal(new Panel(width).draw(redraw, width, [field("height", "30")]), null);
     equal(new Panel(width).draw(redraw, field("search", ""), [width]), null);
@@ -415,9 +474,36 @@ describe("a value that the page put into a field", () => {
   });
 });
 
+/** The keys of the controls that HTML has, each in the row that it stands in. */
+function keysOf(html: string, rowTag: RegExp): (string | null)[] {
+  let row: Row | null = null;
+  const keys: (string | null)[] = [];
+  for (const [, tag, attributes] of html.matchAll(/<(\/?[a-z]+)\b([^>]*)>/g)) {
+    const has = (name: string) =>
+      new RegExp(` ${name}="([^"]*)"`).exec(attributes as string)?.[1];
+    const named = rowTag.exec(attributes as string);
+    if (tag === "li") {
+      row = named ? { [named[1] as string]: named[2] as string } : null;
+    } else if (tag === "/li") {
+      row = null;
+    } else if (["input", "select", "button"].includes(tag as string)) {
+      const act = has("data-act");
+      keys.push(
+        controlKey(
+          new Control(has("name") ?? null, {
+            data: act === undefined ? {} : { act },
+            row,
+          }).element,
+        ),
+      );
+    }
+  }
+  return keys;
+}
+
 describe("the keys of the controls", () => {
   it("are one for each of the inspector", () => {
-    const document: Document = {
+    const document = {
       artboard: { width: 300, height: 200 },
       layers: [],
       objects: {},
@@ -426,47 +512,67 @@ describe("the keys of the controls", () => {
         b: { name: "thickness", expression: "3" },
       },
     } as unknown as Document;
-    const html = inspectorHtml(inspect(document, [], () => null));
-    let row: Row | null = null;
-    const keys: (string | null)[] = [];
-    for (const [, tag, attributes] of html.matchAll(
-      /<(\/?[a-z]+)\b([^>]*)>/g,
-    )) {
-      const has = (name: string) =>
-        new RegExp(` ${name}="([^"]*)"`).exec(attributes as string)?.[1];
-      if (tag === "li") {
-        const parameter = has("data-parameter");
-        row = parameter === undefined ? null : { parameter };
-      } else if (tag === "/li") {
-        row = null;
-      } else if (["input", "select", "button"].includes(tag as string)) {
-        const act = has("data-act");
-        keys.push(
-          controlKey(
-            new Control(has("name") ?? null, {
-              data: act === undefined ? {} : { act },
-              row,
-            }).element,
-          ),
-        );
-      }
-    }
+    const keys = keysOf(
+      inspectorHtml(inspect(document, [], () => null)),
+      / data-(parameter)="([^"]*)"/,
+    );
+    equal(keys.includes(null), false);
+    equal(new Set(keys).size, keys.length);
+    equal(keys.length > 8, true);
+  });
+
+  it("are one for each of the layers", () => {
+    const keys = keysOf(
+      layerRows(welcomeDocument()),
+      / data-(layer|object)="([^"]*)"/,
+    );
     equal(keys.includes(null), false);
     equal(new Set(keys).size, keys.length);
     equal(keys.length > 8, true);
   });
 });
 
-describe("a press on the inspector", () => {
-  it("holds a redraw until its click, a moment at the most", () => {
-    const press = new InspectorPress();
-    equal(press.wait(1000), 0);
-    press.begin(1000);
-    equal(press.wait(1000), PRESS_LATEST);
-    equal(press.wait(1100), PRESS_LATEST - 100);
-    equal(press.wait(1000 + PRESS_LATEST + 1), 0);
-    press.begin(2000);
+describe("a press on a panel", () => {
+  it("holds the newest redraw of each panel until its click", () => {
+    const press = new PanelPress();
+    const drawn: string[] = [];
+    equal(
+      press.holds("layers", () => drawn.push("none")),
+      false,
+    );
+    press.begin();
+    equal(
+      press.holds("layers", () => drawn.push("first")),
+      true,
+    );
+    press.holds("inspector", () => drawn.push("inspector"));
+    press.holds("layers", () => drawn.push("second"));
+    deepEqual(drawn, []);
     press.end();
-    equal(press.wait(2001), 0);
+    deepEqual(drawn, ["second", "inspector"]);
+    press.end();
+    equal(drawn.length, 2);
+  });
+
+  it("lets go of them a moment later where it tells of no end", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const press = new PanelPress();
+      let drawn = 0;
+      press.begin();
+      press.holds("layers", () => {
+        drawn += 1;
+      });
+      mock.timers.tick(PRESS_LATEST - 1);
+      equal(drawn, 0);
+      mock.timers.tick(1);
+      equal(drawn, 1);
+      equal(
+        press.holds("layers", () => {}),
+        false,
+      );
+    } finally {
+      mock.timers.reset();
+    }
   });
 });

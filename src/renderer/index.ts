@@ -679,11 +679,6 @@ import {
   variablesOf,
 } from "./inspector.ts";
 import {
-  InspectorPress,
-  InspectorRedraw,
-  takenOnLeaving,
-} from "./inspector-redraw.ts";
-import {
   alignedText,
   bedToggled,
   blanksText,
@@ -853,6 +848,7 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { PanelPress, PanelRedraw, takenOnLeaving } from "./panel-redraw.ts";
 import {
   activeOf,
   PASS_UI,
@@ -2915,9 +2911,8 @@ let panelsAt = 0;
 let panelsTook = 0;
 /** The panels of a frame of a drag that they skipped, which follow a moment later. */
 let panelsLater: ReturnType<typeof setTimeout> | undefined;
-/** A press on the inspector, and the panels that wait for its click. */
-const inspectorPress = new InspectorPress();
-let panelsPressed: (() => void) | null = null;
+/** A press on the inspector or the layers, whose redraws wait for its click. */
+const panelPress = new PanelPress();
 /**
  * Shows the inspector, the quick actions and the start page for a drawing. While a drag
  * goes on, panels that take long follow it a few times a second, and the frame they
@@ -2926,11 +2921,7 @@ let panelsPressed: (() => void) | null = null;
 function showPanels(shown: Document, selected: readonly string[]) {
   const now = performance.now();
   clearTimeout(panelsLater);
-  panelsPressed = null;
-  const pressed = inspectorPress.wait(now);
-  if (pressed > 0) {
-    panelsPressed = () => showPanels(shown, selected);
-    panelsLater = setTimeout(panelsPressed, pressed);
+  if (panelPress.holds("inspector", () => showPanels(shown, selected))) {
     return;
   }
   if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
@@ -2984,10 +2975,10 @@ function paintSwatches(root: ParentNode) {
 
 /**
  * Shows the values of the selection in the inspector. A control with the focus keeps it,
- * and a field that the user is typing in keeps what they typed (inspector-redraw.ts).
+ * and a field that the user is typing in keeps what they typed (panel-redraw.ts).
  */
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
-const inspectorRedraw = new InspectorRedraw();
+const inspectorRedraw = new PanelRedraw();
 /** The tab and the selection that the inspector shows. */
 let inspectorShows = "";
 /** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
@@ -4533,21 +4524,18 @@ inspector.addEventListener("keydown", (event) => {
     input.blur();
   }
 });
-// A press on the inspector finds the button that it began on, whatever step comes
-// meanwhile.
-inspector.addEventListener(
-  "pointerdown",
-  () => inspectorPress.begin(performance.now()),
-  { capture: true },
-);
+// A press on the inspector or the layers finds the button that it began on, whatever
+// step comes meanwhile.
+for (const selector of ["#panel-inspector", "#panel-layers"]) {
+  document
+    .querySelector(selector)
+    ?.addEventListener("pointerdown", () => panelPress.begin(), {
+      capture: true,
+    });
+}
 for (const type of ["pointerup", "pointercancel"]) {
-  addEventListener(type, () =>
-    // The click comes with the end of the press, before the page does more.
-    setTimeout(() => {
-      inspectorPress.end();
-      panelsPressed?.();
-    }),
-  );
+  // The click comes with the end of the press, before the page does more.
+  addEventListener(type, () => setTimeout(() => panelPress.end()));
 }
 // A press on the canvas leaves the field first, whose value is of the object selected
 // until then: the browser takes the focus away only once the press selected another.
@@ -9517,6 +9505,8 @@ inspector.addEventListener("change", (event) => {
     return;
   }
   inspectorRedraw.taken();
+  // Refused before, it says so again below where the new value is wrong too.
+  input.removeAttribute("aria-invalid");
   // A field of the stack of prints of a picture on the O1.
   const passInput = input.closest<HTMLInputElement>("[data-pass-field]");
   if (passInput) {
@@ -12568,12 +12558,26 @@ const materialSelect = document.querySelector("#material") as HTMLSelectElement;
 const layersPanel = document.querySelector("#panel-layers") as HTMLElement;
 /** Whether the objects of the layers wait for their panel to show. */
 let treesWaiting = false;
+const layersRedraw = new PanelRedraw();
+/** The tab whose layers the list shows. */
+let layersTab: number | null = null;
 /**
  * Lists the layers again, with the presets of the material, unless the user is
  * renaming one, which keeps its field; and the material of the drawing above them.
- * After a step of the document, a list that comes out the same stays as it is.
+ * After a step of the document, a list that comes out the same stays as it is, and one
+ * that is written again keeps the focus and what is typed (panel-redraw.ts).
  */
 function showLayers(shown: Document, stepped = false) {
+  if (
+    stepped &&
+    panelPress.holds("layers", () => {
+      if (current) {
+        showLayers(current);
+      }
+    })
+  ) {
+    return;
+  }
   const chosen = chosenMaterial(shown, library.materials, locale);
   const picker = materialOptionsHtml(library.materials, locale, {
     chosen: chosen?.id ?? null,
@@ -12605,7 +12609,15 @@ function showLayers(shown: Document, stepped = false) {
     );
     if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
-      layerList.innerHTML = rows;
+      layersRedraw.draw(
+        layerList,
+        document.activeElement as HTMLElement | null,
+        layersTab === shownTab,
+        () => {
+          layerList.innerHTML = rows;
+        },
+      );
+      layersTab = shownTab;
       treeWritten += 1;
       placeTreeRests();
     }
@@ -12867,8 +12879,18 @@ layerList.addEventListener("click", (event) => {
     void commit(removeLayerEdit(current, id));
   }
 });
+layerList.addEventListener("input", (event) =>
+  layersRedraw.typed(event.target),
+);
 layerList.addEventListener("change", (event) => {
+  // The browser takes the value of a field that a redraw takes away, typed by half.
+  if (layersRedraw.drawing) {
+    return;
+  }
+  layersRedraw.taken();
   const select = event.target as HTMLSelectElement;
+  // Refused before, it says so again below where the new value is wrong too.
+  select.removeAttribute("aria-invalid");
   const id = layerIdOf(select);
   // The tool of the C1 that runs the layer and its values, and iron-on vinyl.
   const act = select.dataset.act ?? "";
@@ -12891,13 +12913,13 @@ layerList.addEventListener("change", (event) => {
   // What the laser does on the layer: the values shown together, over those that its
   // module doesn't show, or none where all are empty.
   if (current && id && select.dataset.act?.startsWith("laser-")) {
-    const row = select.closest(".laser") as HTMLElement;
+    const fields = [
+      ...(select.closest(".laser") as HTMLElement).querySelectorAll<
+        HTMLInputElement | HTMLSelectElement
+      >('[name^="laser-"]'),
+    ];
     const typed = Object.fromEntries(
-      [
-        ...row.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
-          '[name^="laser-"]',
-        ),
-      ].map((field) => [field.name.slice("laser-".length), field.value]),
+      fields.map((field) => [field.name.slice("laser-".length), field.value]),
     );
     const laser = typedLaser(
       typed,
@@ -12907,6 +12929,10 @@ layerList.addEventListener("change", (event) => {
       select.setAttribute("aria-invalid", "true");
       select.title = text("refused.laser");
       return;
+    }
+    // One that waited for another value of the layer is taken with it.
+    for (const field of fields) {
+      field.removeAttribute("aria-invalid");
     }
     void commit(layerPatchEdit(current, id, { laser }));
     return;

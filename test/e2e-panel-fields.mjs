@@ -1,5 +1,5 @@
-// The fields of the inspector under the hands of the user, while the drawing changes
-// meanwhile: test/e2e.mjs runs these steps on an empty drawing with its own helpers.
+// The fields of the inspector and the layers under the hands of the user, while the
+// drawing changes meanwhile: test/e2e.mjs runs these steps on an empty drawing with its own helpers.
 
 const PLATE = "fields-plate";
 const LID = "fields-lid";
@@ -8,10 +8,11 @@ const LID = "fields-lid";
  * A width and a height typed one after the other with Tab between them, each over all of
  * its field; a width typed while a step of somebody else comes, which is taken whole and
  * once; a width typed for one plate, and the other one pressed on the canvas; a button of
- * the inspector pressed right after a value typed, which does what it says; and two
- * parameters changed one after the other, each its own.
+ * the inspector pressed right after a value typed, which does what it says; two
+ * parameters changed one after the other, each its own; and the power and the speed of a
+ * layer typed with Tab between them, the speed while a step of somebody else comes.
  */
-export async function inspectorFieldSteps(page, layers, { expect }) {
+export async function panelFieldSteps(page, layers, { expect }) {
   const read = () => page.evaluate(() => window.app.document());
   /** Waits until the drawing passes a check, and gives it. */
   const until = async (check, what) => {
@@ -42,7 +43,9 @@ export async function inspectorFieldSteps(page, layers, { expect }) {
   /** Marks the fields as they are drawn now, so that `redrawn` knows the next ones. */
   const mark = () =>
     page.evaluate(() => {
-      for (const field of document.querySelectorAll("#panel-inspector input")) {
+      for (const field of document.querySelectorAll(
+        "#panel-inspector input, #layers input",
+      )) {
         field.dataset.before = "true";
       }
     });
@@ -50,7 +53,7 @@ export async function inspectorFieldSteps(page, layers, { expect }) {
     page.waitForFunction(
       (name) => {
         const field = document.querySelector(
-          `#panel-inspector input[name="${name}"]`,
+          `:is(#panel-inspector, #layers) input[name="${name}"]`,
         );
         return field !== null && field.dataset.before === undefined;
       },
@@ -68,14 +71,17 @@ export async function inspectorFieldSteps(page, layers, { expect }) {
         selected: field?.value?.slice(field.selectionStart, field.selectionEnd),
       };
     });
-  /** Types over all of a field of the inspector, which stays in it. */
-  const typeOver = async (selector, words) => {
-    await page.click(`#panel-inspector ${selector}`);
+  /** Types over all of a field of a panel, which stays in it. */
+  const typeOver = async (selector, words, panel = "#panel-inspector") => {
+    await page.click(`${panel} ${selector}`);
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(words);
   };
   const width = 'input[name="width"]';
+  const cut = (shown) => shown.layers.find((each) => each.id === layers.cut);
 
+  // On the X1, whose layers have a power and a speed.
+  const before = await read();
   await page.evaluate(
     async ({ layer, plate, lid }) => {
       const shown = await window.app.document();
@@ -105,6 +111,10 @@ export async function inspectorFieldSteps(page, layers, { expect }) {
           type: "remove-object",
           id,
         })),
+        {
+          type: "set-artboard",
+          artboard: { width: 615, height: 320, machine: "x1" },
+        },
         rect(plate, "Plate", 20),
         rect(lid, "Lid", 160),
         parameter("first_edge", "5"),
@@ -241,11 +251,77 @@ export async function inspectorFieldSteps(page, layers, { expect }) {
     `After Enter in the second parameter, the focus is on ${JSON.stringify(entered)}.`,
   );
 
+  // The laser of a layer: its power, Tab, its speed, whose field has the 100 mm/s that
+  // came with the power and is ready to be typed over; and a step after its first digit
+  // that adds an object, so that the count of the layer is drawn anew.
+  await page.click('[data-panel="layers"]');
+  const layer = `li.layer[data-layer="${layers.cut}"]`;
+  await page.waitForSelector(`#layers ${layer} [name="laser-power"]`);
+  await page.evaluate(
+    (id) =>
+      window.app.edit("A layer without a laser", [
+        { type: "update-layer", id, patch: { laser: undefined } },
+      ]),
+    layers.cut,
+  );
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "",
+    `#layers ${layer} [name="laser-power"]`,
+    { timeout: 5_000 },
+  );
+  await typeOver(`${layer} [name="laser-power"]`, "60", "#layers");
+  await mark();
+  await page.keyboard.press("Tab");
+  await redrawn("laser-speed");
+  const speed = await active();
+  expect(
+    speed.name === "laser-speed" && speed.selected === speed.value,
+    `After Tab from the power, the focus is on ${JSON.stringify(speed)}.`,
+  );
+  await page.keyboard.type("1");
+  await mark();
+  await page.evaluate(
+    ({ layer, id }) =>
+      window.app.edit("Another object meanwhile", [
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id,
+            kind: "ellipse",
+            name: "Hole",
+            transform: [1, 0, 0, 1, 40, 80],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.2 },
+            process: null,
+            radiusX: 3,
+            radiusY: 3,
+          },
+        },
+      ]),
+    { layer: layers.cut, id: "fields-hole" },
+  );
+  await redrawn("laser-speed");
+  const digit = await active();
+  expect(
+    digit.name === "laser-speed" && digit.value === "1",
+    `A step while the speed was typed left ${JSON.stringify(digit)}.`,
+  );
+  await page.keyboard.type("20");
+  await page.keyboard.press("Enter");
+  await until(
+    (shown) => cut(shown).laser?.power === 60 && cut(shown).laser.speed === 120,
+    "the layer at 60 % and 120 mm/s, typed while a step came.",
+  );
   await page.evaluate(() => document.activeElement?.blur());
-  await page.evaluate(() =>
-    window.app.edit("Without the parameters", [
-      { type: "set-parameter", name: "first_edge", parameter: null },
-      { type: "set-parameter", name: "second_edge", parameter: null },
-    ]),
+  await page.evaluate(
+    ({ id, laser, artboard }) =>
+      window.app.edit("Without the plates' laser and parameters", [
+        { type: "update-layer", id, patch: { laser } },
+        { type: "set-parameter", name: "first_edge", parameter: null },
+        { type: "set-parameter", name: "second_edge", parameter: null },
+        { type: "set-artboard", artboard },
+      ]),
+    { id: layers.cut, laser: cut(before).laser, artboard: before.artboard },
   );
 }
