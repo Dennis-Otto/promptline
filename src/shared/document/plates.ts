@@ -9,7 +9,6 @@
  * alike.
  */
 import type { Box } from "./align.ts";
-import { bedOnPlate } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { jobTime } from "./job.ts";
 import { isO1, MACHINES } from "./machines.ts";
@@ -35,6 +34,7 @@ import {
   withOnly,
 } from "./model.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
+import { renumbered, without } from "./plate-numbers.ts";
 import {
   plateCount,
   plateIndex,
@@ -368,9 +368,8 @@ export function removePlateEdit(
     return null;
   }
   const after = Array.from({ length: plates - at - 1 }, (_, k) => at + 1 + k);
-  // The names and the machines of the plates after it move along with them, the photo
-  // of the bed with the plate that it lies under, and the backs with their plates: a
-  // back whose front or whose own plate goes, goes too.
+  // The names and the machines of the plates after it move along with them, and the backs
+  // with their plates: a back whose front or whose own plate goes, goes too.
   const names = document.plateNames;
   const machines = document.plateMachines?.filter((_, each) => each !== at);
   const backs = document.plateBacks
@@ -378,8 +377,6 @@ export function removePlateEdit(
     .map((back) =>
       back.plate > at ? { ...back, plate: back.plate - 1 } : back,
     );
-  const bed = document.bed;
-  const under = bedPlate(document);
   return {
     label: `Remove plate ${at + 1}`,
     operations: [
@@ -391,9 +388,7 @@ export function removePlateEdit(
           plateTop(document, each - 1) - plateTop(document, each),
         ),
       ),
-      ...(bed && under > at
-        ? [{ type: "set-bed", bed: bedOnPlate(bed, under - 1) } as const]
-        : []),
+      ...renumbered(document, without(at)),
       {
         type: "set-plates",
         plates: plates - 1,

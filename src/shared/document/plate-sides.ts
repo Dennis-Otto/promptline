@@ -5,8 +5,6 @@
  * the plates.
  * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
  */
-import type { BackSide, Placement } from "./assembly.ts";
-import { bedOnPlate } from "./bed.ts";
 import {
   type Blank,
   backAt,
@@ -22,6 +20,7 @@ import {
   type SideFlip,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
+import { renumbered, without } from "./plate-numbers.ts";
 import { movedBy, plateObjects } from "./plates.ts";
 import { backOf } from "./sides.ts";
 import { variantsOf } from "./variants.ts";
@@ -33,40 +32,10 @@ export interface SidesEdit {
 }
 
 /**
- * The assembly with the backs of its parts that lie on plates after one, counted from
- * 0, a number of places on or back, as the plates move; null where none moves.
- */
-function shiftedAssembly(document: Document, after: number, by: number) {
-  const assembly = document.assembly;
-  const moves = (placement: Placement) =>
-    placement.back !== undefined && placement.back.plate > after;
-  if (!assembly || !Object.values(assembly.parts).some(moves)) {
-    return null;
-  }
-  return {
-    ...assembly,
-    parts: Object.fromEntries(
-      Object.entries(assembly.parts).map(([id, placement]) => [
-        id,
-        moves(placement)
-          ? {
-              ...placement,
-              back: {
-                ...(placement.back as BackSide),
-                plate: (placement.back as BackSide).plate + by,
-              },
-            }
-          : placement,
-      ]),
-    ),
-  };
-}
-
-/**
  * The step that puts an empty plate in after a plate, counted from 0, the plates after
  * it moving one place on with what lies on them, their names, machines and backs, and
- * the photo of the bed with the plate that it lies under; null where the drawing takes
- * the most plates already, or has variants.
+ * all that names them by their numbers (renumbered); null where the drawing takes the
+ * most plates already, or has variants.
  */
 export function insertPlateEdit(
   document: Document,
@@ -101,17 +70,11 @@ export function insertPlateEdit(
   const backs = document.plateBacks?.map((back) =>
     back.plate > after ? { ...back, plate: back.plate + 1 } : back,
   );
-  const bed = document.bed;
-  const under = bed?.plate ?? 0;
-  const turned = shiftedAssembly(document, after, 1);
   return {
     label,
     operations: [
       ...moves,
-      ...(bed && under > after
-        ? [{ type: "set-bed" as const, bed: bedOnPlate(bed, under + 1) }]
-        : []),
-      ...(turned ? [{ type: "set-assembly" as const, assembly: turned }] : []),
+      ...renumbered(document, (plate) => (plate > after ? plate + 1 : plate)),
       {
         type: "set-plates",
         plates: plates + 1,
@@ -257,9 +220,6 @@ export function oneSideEdit(document: Document, at: number): SidesEdit | null {
     list?.filter((_, each) => each !== had.plate);
   const names = unshift(document.plateNames);
   const machines = unshift(document.plateMachines);
-  const bed = document.bed;
-  const under = bed?.plate ?? 0;
-  const turned = shiftedAssembly(document, had.plate, -1);
   return {
     label: `Engrave plate ${at + 1} on one side`,
     operations: [
@@ -271,10 +231,7 @@ export function oneSideEdit(document: Document, at: number): SidesEdit | null {
           plateTop(document, each - 1) - plateTop(document, each),
         ),
       ),
-      ...(bed && under > had.plate
-        ? [{ type: "set-bed" as const, bed: bedOnPlate(bed, under - 1) }]
-        : []),
-      ...(turned ? [{ type: "set-assembly" as const, assembly: turned }] : []),
+      ...renumbered(document, without(had.plate)),
       {
         type: "set-plates",
         plates: plates - 1,
