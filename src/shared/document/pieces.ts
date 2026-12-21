@@ -53,6 +53,13 @@ const ROUND_FILL = 0.85;
 /** How often a design that doesn't lie inside its piece is made smaller, a tenth each time. */
 const SHRINKS = 20;
 
+/**
+ * How much nearer than its margin, in mm, a design still lies inside its piece: as large
+ * as it fits, it lies at the margin exactly, which rounding would tell apart from piece
+ * to piece, so that one of two equal pieces took the design a tenth smaller.
+ */
+const HAIR = 1e-6;
+
 /** A piece of material on the bed: its outline and holes, and the rectangle of the least area round it. */
 export interface BedPiece {
   readonly loops: readonly (readonly Point[])[];
@@ -170,7 +177,12 @@ export function laidOn(
   for (
     let shrink = 0;
     shrink < SHRINKS &&
-    !liesInside(piece.loops, movedOutlines(design, matrix), margin, grid);
+    !liesInside(
+      piece.loops,
+      movedOutlines(design, matrix),
+      margin - HAIR,
+      grid,
+    );
     shrink += 1
   ) {
     scale *= 0.9;

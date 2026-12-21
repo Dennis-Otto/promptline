@@ -139,6 +139,23 @@ describe("the pieces on the bed", () => {
     assert.ok(Math.abs(Math.abs(laid.matrix[1]) - 1) < 1e-9);
   });
 
+  it("makes it as large on each of equal pieces, wherever they lie", () => {
+    const design = { loops: [rectangle(0, 0, 21.7, 18.3)], lines: [] };
+    for (let at = 0; at < 40; at += 1) {
+      const [piece] = bedPieces([
+        rectangle(10 + at * 31.3, 8.1 + at * 7.7, 30, 20),
+      ]);
+      assert.ok(piece);
+      const laid = laidOn(
+        piece,
+        design,
+        { x: 0, y: 0, width: 21.7, height: 18.3 },
+        2,
+      );
+      assert.ok(Math.abs(laid.scale - 16 / 18.3) < 1e-9, `${at}`);
+    }
+  });
+
   it("makes it smaller where the piece is small, until it lies inside", () => {
     // A round slice: the box of the design fits its square, but its corners don't.
     const [round] = bedPieces([circle(100, 100, 20)]);
