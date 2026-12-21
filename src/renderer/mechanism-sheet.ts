@@ -7,6 +7,7 @@
 import { plateGrid } from "../shared/document/free-place.ts";
 import { boxOfIds } from "../shared/document/measure.ts";
 import {
+  KIT_THICKNESS,
   keptMechanism,
   MECHANISM_KINDS,
   type Mechanism,
@@ -66,12 +67,14 @@ const FIELDS: Record<MechanismKind, readonly Field[]> = {
 
 /**
  * What the sheet starts with: the thickness of the material, and the kerf of its layer
- * if any; or the numbers of a hinge or a lock that it changes.
+ * if any; or the numbers of a hinge or a lock that it changes; and what the user typed
+ * before choosing another kind, of which the thickness, the play and the kerf stay.
  */
 export interface MechanismSheetStart {
   readonly thickness: number;
   readonly kerf?: number | undefined;
   readonly mechanism?: Mechanism | undefined;
+  readonly typed?: Readonly<Record<string, string>> | undefined;
 }
 
 /** A field as HTML: its label, its input with its value or what empty means, its unit. */
@@ -110,9 +113,13 @@ export function mechanismSheetHtml(
   start: MechanismSheetStart = { thickness: 3 },
 ): string {
   const text = textOf(locale);
+  // The numbers of the kind fit the thickness typed, where it is one that a kit takes.
+  const typed = start.typed ?? {};
+  const thick = parseMm(typed.thickness ?? "") ?? 0;
+  const [thinnest, thickest] = KIT_THICKNESS;
   const defaults = mechanismDefaults(
     kind,
-    start.thickness,
+    thick >= thinnest && thick <= thickest ? thick : start.thickness,
   ) as unknown as Record<string, number | string | undefined>;
   const values: Record<string, string> = {
     thickness: formatMm(start.thickness),
@@ -134,6 +141,9 @@ export function mechanismSheetHtml(
         values[field.name] = "";
       }
     }
+  }
+  for (const { name } of COMMON) {
+    values[name] = typed[name] ?? (values[name] as string);
   }
   const kinds = MECHANISM_KINDS.map(
     (each) =>

@@ -43,6 +43,9 @@ import { KERF_WIDEST, webWidth } from "./web.ts";
 export const MECHANISM_KINDS = ["pin-hinge", "latch", "number-lock"] as const;
 export type MechanismKind = (typeof MECHANISM_KINDS)[number];
 
+/** The least and the most thickness of the material that a kit works in, in mm. */
+export const KIT_THICKNESS = [0.5, 20] as const;
+
 /** What each kit takes: the thickness of its material, the kerf of the laser and the play of what moves, in mm. */
 interface Common {
   readonly thickness: number;
@@ -321,7 +324,7 @@ export function mechanismProblem(raw: unknown): string | null {
   if (!MECHANISM_KINDS.includes(m.kind)) {
     return "A mechanism is a pin-hinge, a latch or a number-lock.";
   }
-  if (!finite(m.thickness, 0.5, 20)) {
+  if (!finite(m.thickness, ...KIT_THICKNESS)) {
     return "The material of a mechanism is 0.5 to 20 mm thick.";
   }
   if (!optional(m.kerf, (value) => finite(value, 0, 1))) {
@@ -1523,7 +1526,7 @@ export function livingHingeProblem(raw: unknown): string | null {
   const numbers = (raw ?? {}) as LivingNumbers;
   if (
     !(
-      finite(numbers.thickness, 0.5, 20) &&
+      finite(numbers.thickness, ...KIT_THICKNESS) &&
       above(numbers.radius, 1000) &&
       above(numbers.angle, 360) &&
       above(numbers.across, 2000) &&

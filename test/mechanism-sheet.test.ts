@@ -18,6 +18,34 @@ import { createDocument } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 
 describe("the sheet of a hinge or a lock", () => {
+  it("keeps the thickness, the play and the kerf typed for another kind", () => {
+    const value = (html: string, name: string) =>
+      new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1];
+    const shown = (typed: Record<string, string>) => {
+      const html = mechanismSheetHtml("de", "latch", {
+        thickness: 3,
+        kerf: 0.15,
+        typed,
+      });
+      return ["thickness", "clearance", "kerf", "width"].map((name) =>
+        value(html, name),
+      );
+    };
+    // The bolt is as wide as the thickness typed needs it.
+    assert.deepEqual(shown({}), ["3", "0,2", "0,15", "10"]);
+    const thick = shown({ thickness: "8", clearance: "0,3", kerf: "" });
+    assert.deepEqual(thick.slice(0, 3), ["8", "0,3", ""]);
+    assert.equal(
+      thick[3],
+      value(mechanismSheetHtml("de", "latch", { thickness: 8 }), "width"),
+    );
+    assert.notEqual(thick[3], "10");
+    // One that no kit takes stays in its field, as the user is at it.
+    for (const thickness of ["", "0,1", "300", "x"]) {
+      assert.deepEqual(shown({ thickness }), [thickness, "0,2", "0,15", "10"]);
+    }
+  });
+
   it("asks the kind, then only the numbers of that kind, each with a value that works", () => {
     const html = mechanismSheetHtml();
     assert.ok(

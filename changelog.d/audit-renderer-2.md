@@ -12,6 +12,10 @@
 - A numbered list of the agent keeps its numbers where blank lines lie between the items, so that you
   can answer with the 2: it showed 1, 1, 1. A list right below its introduction, more lines and lists
   within an item, and lines of code show as such too, in the window and on the phone.
+- The sheet of hinges and locks keeps the thickness, the play and the kerf that you typed when you
+  choose another kind: it went back to the thickness of the drawing, so the parts didn't fit. The sheet
+  of the material test keeps the size of a cell, the gap and the title, and *Test* of the push in the
+  sheet of the phone keeps an address that you haven't saved yet.
 
 ### Performance
 

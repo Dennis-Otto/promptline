@@ -13216,13 +13216,15 @@ async function showNotify(
     typed,
   );
 }
+/** The address and the service as typed in the form, saved or not. */
+function typedNotify() {
+  const { url = "", service = "" } = formValues(phoneNotify);
+  return { url, service };
+}
 phoneNotify.addEventListener("submit", (event) => {
   event.preventDefault();
   const data = new FormData(phoneNotify);
-  const typed = {
-    url: String(data.get("url") ?? ""),
-    service: String(data.get("service") ?? ""),
-  };
+  const typed = typedNotify();
   void window.app.phone
     .setNotify({ ...typed, token: String(data.get("token") ?? "") })
     .then((saved) =>
@@ -13242,6 +13244,7 @@ phoneNotify.addEventListener("click", (event) => {
           problem === null
             ? { kind: "sent" }
             : { kind: "failed", message: problem },
+          typedNotify(),
         ),
       );
   } else if (act === "remove") {
@@ -17202,6 +17205,7 @@ function drawingMaterial(): string | null {
 async function openGridSheet(
   process: Process = "engrave-vector",
   material: string | null = drawingMaterial(),
+  typed: Readonly<Record<string, string>> = {},
 ) {
   await sheetsLoaded();
   gridForm.innerHTML = testGridSheetHtml(
@@ -17209,6 +17213,7 @@ async function openGridSheet(
     locale,
     library.materials,
     material,
+    typed,
   );
   showGridSummary();
   if (!gridSheet.open) {
@@ -17222,7 +17227,7 @@ gridForm.addEventListener("change", (event) => {
   const field = event.target as HTMLSelectElement;
   if (field.name === "process" || field.name === "material") {
     const values = formValues(gridForm);
-    openGridSheet(values.process as Process, values.material || null);
+    openGridSheet(values.process as Process, values.material || null, values);
   }
 });
 gridForm.addEventListener("click", (event) => {
@@ -20387,8 +20392,12 @@ async function openMechanismSheet(changing: string | null = null) {
     ?.focus();
   showMechanismPreview();
 }
-/** The form of the sheet for a kind, with the numbers of a kit that it changes. */
-function showMechanismForm(kind: MechanismKind, kit?: Mechanism) {
+/** The form of the sheet for a kind, with the numbers of a kit that it changes, and what was typed. */
+function showMechanismForm(
+  kind: MechanismKind,
+  kit?: Mechanism,
+  typed?: Readonly<Record<string, string>>,
+) {
   if (!current) {
     return;
   }
@@ -20396,6 +20405,7 @@ function showMechanismForm(kind: MechanismKind, kit?: Mechanism) {
     thickness: sheetThickness(current),
     kerf: topOpenLayer(current)?.kerf,
     mechanism: kit,
+    typed,
   });
 }
 mechanismForm.addEventListener("click", (event) => {
@@ -20412,7 +20422,11 @@ mechanismForm.addEventListener("change", (event) => {
     const kit = mechanismChanging
       ? current.groups?.[mechanismChanging]?.mechanism
       : undefined;
-    showMechanismForm(select.value as MechanismKind, kit);
+    showMechanismForm(
+      select.value as MechanismKind,
+      kit,
+      formValues(mechanismForm),
+    );
   }
 });
 hideRefusal(mechanismForm);
