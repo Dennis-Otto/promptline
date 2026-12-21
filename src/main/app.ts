@@ -1675,6 +1675,8 @@ export function startApp(
       undefined,
       // While a job runs, the chat shows what it will cost with the model chosen now.
       (count) => estimateOf(settings.pictureModel, count),
+      // A picture that can't be placed stays in the chat, and the report says why.
+      problems.record.bind(problems, "app"),
     );
     // A job of pictures cancelled in the window: its runs of Codex end, its requests stop.
     ipcMain.handle("picture-cancel", (_event, job: unknown) =>

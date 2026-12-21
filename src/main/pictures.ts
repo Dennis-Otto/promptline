@@ -300,42 +300,49 @@ async function drafts(
   const all: string[] = [];
   const made = await Promise.all(
     Array.from({ length: count }, async (_, at): Promise<Made> => {
-      const result = await one(at + 1, count);
-      if (!("files" in result) || run?.signal.aborted) {
-        return result;
-      }
-      const paid = result.cost === undefined ? {} : { cost: result.cost };
-      // Each picture keeps what its own request cost, which goes with it onto the artboard.
-      const own = { ...origin, ...paid };
-      // Registered first, so that each is a file of the chat that the tools may read.
-      for (const file of result.files) {
-        host.attached.add(file, own);
-      }
-      const readable = await Promise.all(
-        result.files.map((file) =>
-          readableDraft(file, host, folder, at + 1, own),
-        ),
-      );
-      const files: string[] = [];
-      for (const file of readable) {
-        const done = await finished(file, request, host, folder, at + 1);
-        if (done && done !== file) {
-          host.attached.add(done, own);
+      let paid: { cost?: number } = {};
+      try {
+        const result = await one(at + 1, count);
+        if (!("files" in result) || run?.signal.aborted) {
+          return result;
         }
-        files.push(...(done ? [done] : []));
+        paid = result.cost === undefined ? {} : { cost: result.cost };
+        // Each picture keeps what its own request cost, which goes with it onto the artboard.
+        const own = { ...origin, ...paid };
+        // Registered first, so that each is a file of the chat that the tools may read.
+        for (const file of result.files) {
+          host.attached.add(file, own);
+        }
+        const readable = await Promise.all(
+          result.files.map((file) =>
+            readableDraft(file, host, folder, at + 1, own),
+          ),
+        );
+        const files: string[] = [];
+        for (const file of readable) {
+          const done = await finished(file, request, host, folder, at + 1);
+          if (done && done !== file) {
+            host.attached.add(done, own);
+          }
+          files.push(...(done ? [done] : []));
+        }
+        if (files.length === 0) {
+          return {
+            why: "The new picture couldn't be laid into the region: it is no PNG.",
+            ...paid,
+          };
+        }
+        all.push(...files);
+        if (run) {
+          shown(host, files, run.id);
+          run.landed(files);
+        }
+        return { files, ...paid };
+      } catch (error) {
+        // A draft that fails, such as on a full disk, fails alone: the others go on, and
+        // what it cost counts.
+        return { why: (error as Error).message, ...paid };
       }
-      if (files.length === 0) {
-        return {
-          why: "The new picture couldn't be laid into the region: it is no PNG.",
-          ...paid,
-        };
-      }
-      all.push(...files);
-      if (run) {
-        shown(host, files, run.id);
-        run.landed(files);
-      }
-      return { files, ...paid };
     }),
   );
   const cost = costOf(made);

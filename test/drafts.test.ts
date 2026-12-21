@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { type JobEvent, PictureJobs } from "../src/main/picture-jobs.ts";
 import { keyPictures, type PictureHost } from "../src/main/pictures.ts";
 import { startRegionEdit } from "../src/main/region-job.ts";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
@@ -161,5 +162,87 @@ describe("a new picture as its request wants it", () => {
     );
     assert.deepEqual(started, { job: "pictures-1" });
     assert.equal(jobs.at(-1), "regionEdit");
+  });
+});
+
+describe("a job of pictures that were made and paid", () => {
+  const make = (host: PictureHost, count: number) => {
+    const { fetcher } = api(encodePng(disc(RED)));
+    return (run: Parameters<Parameters<PictureJobs["start"]>[1]>[0]) =>
+      keyPictures(
+        host,
+        "key",
+        fetcher,
+        { prompt: "a fox", count, from: [] },
+        run,
+      );
+  };
+
+  it("is done with its cost where its first picture can't be placed, nor what comes at its end", async () => {
+    const events: JobEvent[] = [];
+    const failed: unknown[] = [];
+    const jobs = new PictureJobs(
+      (event) => events.push(event),
+      1000,
+      undefined,
+      undefined,
+      (error) => failed.push((error as Error).message),
+    );
+    const job = jobs.start(3, make(hostOf(tempFolder("promptline-job-")), 3), {
+      first: () => {
+        throw new Error("No place for it.");
+      },
+      ready: () => {
+        throw new Error("Nor later.");
+      },
+    });
+    const made = await jobs.wait(job);
+    assert.ok(made && "files" in made);
+    assert.equal(made.files.length, 3);
+    assert.ok((made.cost ?? 0) > 0);
+    assert.deepEqual(events.at(-1), {
+      type: "picture-job",
+      id: job,
+      state: "done",
+      count: 3,
+      cost: made.cost,
+    });
+    assert.deepEqual(failed, ["No place for it.", "Nor later."]);
+    // Without anyone who hears of it, the job is done all the same.
+    const quiet = new PictureJobs(() => {}, 1000);
+    const other = quiet.start(
+      1,
+      async () => ({ files: ["a.png"] }),
+      () => {
+        throw new Error("Nor here.");
+      },
+    );
+    assert.deepEqual(await quiet.wait(other), { files: ["a.png"] });
+  });
+
+  it("keeps the others where one draft fails, and counts what all of them cost", async () => {
+    const host = hostOf(tempFolder("promptline-job-one-"));
+    let read = 0;
+    const failing: PictureHost = {
+      ...host,
+      attached: {
+        add: host.attached.add,
+        read: (file) => {
+          read += 1;
+          if (read === 1) {
+            throw new Error("The disk is full.");
+          }
+          return host.attached.read(file);
+        },
+      },
+      // Read for the WebP that a picture may be, before anything else.
+      convert: async () => ({ unavailable: "closed" }),
+    };
+    const jobs = new PictureJobs(() => {}, 1000);
+    const all = await jobs.wait(jobs.start(3, make(host, 3)));
+    const two = await jobs.wait(jobs.start(3, make(failing, 3)));
+    assert.ok(two && "files" in two && all && "files" in all);
+    assert.equal(two.files.length, 2);
+    assert.equal(two.cost, all.cost);
   });
 });
