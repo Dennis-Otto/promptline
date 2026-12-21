@@ -16,6 +16,7 @@ import {
   filled,
   MAX_SERIES,
   placeholders,
+  seriesCopies,
   seriesEdit,
   seriesRows,
 } from "../src/shared/document/series.ts";
@@ -194,6 +195,79 @@ describe("a series of a design", () => {
       () => null,
     );
     assert.equal(words.left, 0);
+  });
+
+  it("gives each copy the next free id of its kind, beside those of other objects, layers and groups", () => {
+    const base = plate();
+    const frame = base.objects.frame as DrawObject;
+    const layer = base.layers[0] as Document["layers"][number];
+    // rect-2 is an object and rect-4 a layer already, and group-1 a group.
+    const document: Document = {
+      ...base,
+      objects: { ...base.objects, "rect-2": { ...frame, id: "rect-2" } },
+      groups: { "group-1": { id: "group-1", name: "Mine" } },
+      layers: [
+        { ...layer, objects: [...layer.objects, "rect-2"] },
+        ...base.layers.slice(1),
+        { ...layer, id: "rect-4", objects: [] },
+      ],
+    };
+    const before = structuredClone(document);
+    const made = seriesCopies(
+      document,
+      ["frame"],
+      ["A", "B", "C", "D"].map((Name) => ({ Name })),
+      () => null,
+    );
+    assert.deepEqual(made.copies, [
+      ["frame"],
+      ["rect-1"],
+      ["rect-3"],
+      ["rect-5"],
+    ]);
+    assert.deepEqual(Object.keys(made.working.groups ?? {}), [
+      "group-1",
+      "group-2",
+      "group-3",
+      "group-4",
+      "group-5",
+    ]);
+    // The drawing that it gives is the one that its operations make, and the one that
+    // it was given stays as it was, as do the layers that took no copy.
+    assert.deepEqual(
+      applyAll(document, made.operations).document,
+      made.working,
+    );
+    assert.deepEqual(document, before);
+    assert.equal(made.working.layers.at(-1), document.layers.at(-1));
+  });
+
+  it("takes a time in the number of its copies, not in its square", () => {
+    const many = applyAll(
+      plate(),
+      Array.from({ length: 9 }, (_, index) => ({
+        type: "add-object" as const,
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...(plate().objects.frame as DrawObject),
+          id: `part-${index}`,
+        },
+      })),
+    ).document;
+    const ids = Object.keys(many.objects);
+    const rows = Array.from({ length: MAX_SERIES }, (_, at) => ({
+      Name: `Name ${at}`,
+    }));
+    const started = performance.now();
+    const made = seriesCopies(many, ids, rows, () => null);
+    assert.equal(
+      Object.keys(made.working.objects).length,
+      ids.length * MAX_SERIES,
+    );
+    // Each object copied with a copy of all the others took half a minute; now it takes
+    // some hundredths of a second.
+    assert.ok(performance.now() - started < 5_000);
   });
 
   it("says what didn't fit, and needs a design and lines", () => {
