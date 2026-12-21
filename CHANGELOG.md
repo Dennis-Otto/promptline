@@ -9,15 +9,28 @@ requests when there is none.
 
 ## [1.47.0](https://github.com/Dennis-Otto/promptline/compare/v1.46.0...v1.47.0) (2026-12-21)
 
-
 ### Features
 
-* **guide:** check each step, say what to hold, map the plates and show the finished piece on the cover ([#681](https://github.com/Dennis-Otto/promptline/issues/681)) ([c666bde](https://github.com/Dennis-Otto/promptline/commit/c666bdef11aabd638f0aea53d1a00bf102e7a789))
-
+- The cover of an assembly guide shows the finished piece in 3D once its parts are placed, instead of
+  the plates with their holders and test cuts. A picture that you choose still comes first.
+- The assembly guide thinks along: before it draws, it checks every step against the 3D model. It
+  refuses a guide in which a part goes on twice, is never put on, shows before its step, lies inside
+  another part or floats, and names each such mistake with its letter.
+- Each step of a guide counts the parts that it puts on, such as *24×* of the 96 profiles of the tyres,
+  names the plate that they are cut from, and shows the parts that lie there from before faint.
+- A step whose parts hold only once a later part is on says on its own what to hold until then, such
+  as *The 4 parts J hold only once part K is on: hold them until then.*, in the PDF and on the phone.
+- A new page of the guide shows the plates as the laser cuts them, each part with its letter on it, so
+  that you find each part on the plates.
+- Two steps share a page of the PDF wherever they fit, each with *Step 3 of 38* above it.
 
 ### Bug fixes
 
-* **guide:** lift each part the way that it goes in, and refuse steps that pass through earlier parts ([#676](https://github.com/Dennis-Otto/promptline/issues/676)) ([2bdc850](https://github.com/Dennis-Otto/promptline/commit/2bdc850d1d0c6b582d79e125d5fc188f0affe7a9))
+- The pictures of an assembly guide show engravings dark, burnt into the wood, never in the colours of their layers.
+- Each new part of a step comes out of its place the way that it goes in: a wheel along its axle, a clip from above along the opening of its slot, a windscreen off its face. Parts show see-through only where they really hide the new ones.
+- A step that would lift a part out through parts placed before it, with its arrows through their wood, is refused with the order that puts the part in first, such as a windscreen before the bonnet. `place_parts` takes such an order without placing the parts again.
+- `place_parts` and the check of a build find a finger or a stem inside another part also away from the edges of its box, as the stems of the mirrors of a windscreen placed too high, and `place_parts` says so at once, without a build.
+- The list of the parts of a guide shows one of several copies of a part at its own size with how many there are, and each part with its holes, so that wheels with different bores no longer look alike.
 
 ## [1.46.0](https://github.com/Dennis-Otto/promptline/compare/v1.45.0...v1.46.0) (2026-12-21)
 
