@@ -8,3 +8,4 @@
 - The sheets that weed vinyl and cut a design in vinyl take a fraction of the time with thousands of shapes, and weed drawings with any number of points.
 - The preview of a sheet that takes long, such as an order of hundreds or the weeding of thousands of shapes, waits until you pause typing, and its button takes what the preview made.
 - The pen and the shape tools keep up with the pointer in drawings of thousands of objects, such as imported ones whose paths are named Path 1, Path 2 and so on.
+- The command search answers each key at once with a traced picture or thousands of objects selected.

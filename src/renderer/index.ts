@@ -9353,8 +9353,13 @@ function offeredNow(): Offered {
     ].map((each) => each.dataset.act as string),
   };
 }
+// The commands offered while the search is open, worked out once for the drawing and
+// its selection, which each key of the search asks for: a traced picture took it a while.
+const offeredKept = new KeptLast<PaletteEntry[]>();
 function paletteEntriesNow(): PaletteEntry[] {
-  return paletteEntries(offeredNow(), recipes, recentCommands(), locale);
+  return offeredKept.of([current, selection, recipes, locale], () =>
+    paletteEntries(offeredNow(), recipes, recentCommands(), locale),
+  );
 }
 // A command of the search runs as its menu entry, its button or its key would.
 function runCommand(id: CommandId) {
@@ -9461,6 +9466,8 @@ paletteList.addEventListener("click", (event) => {
     choosePalette(paletteShown[Number(at)]);
   }
 });
+// The next search offers what runs then.
+palette.addEventListener("close", () => offeredKept.forget());
 // A click beside the palette closes it.
 palette.addEventListener("click", (event) => {
   if (event.target === palette) {
