@@ -876,14 +876,18 @@ describe("the server of the phone", () => {
       const first = page.parts[0] as {
         locale: string;
         chat: unknown;
+        writing: unknown;
       };
       assert.deepEqual(Object.keys(first), [
         "build",
         "locale",
         "chat",
+        "writing",
         "extras",
       ]);
       assert.equal(first.locale, "en");
+      // None is written: a phone that slept drops the half answer that it still has.
+      assert.equal(first.writing, null);
       assert.deepEqual(first.chat, {
         entries: [],
         working: false,

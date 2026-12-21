@@ -275,6 +275,42 @@ async function unsentStep(phone, fake, expect) {
 }
 
 /**
+ * The stream breaks off while the agent writes, as on a phone that sleeps, and the
+ * answer ends meanwhile: the phone then shows the answer once, not its half below it.
+ */
+async function writingStep(phone, fake, expect) {
+  // As an app of before answers, which says nothing of words that nobody writes.
+  const { writing: _none, ...first } = fake.first;
+  const { chat } = first;
+  fake.send({
+    chat: { ...chat, working: true },
+    writing: { at: 0, text: "I drew the b" },
+  });
+  await phone.waitForSelector("#messages .writing");
+  const answer = { type: "text", text: "I drew the box. It is 60 mm high." };
+  fake.first = {
+    ...first,
+    chat: { ...chat, entries: [...chat.entries, answer] },
+  };
+  fake.drop();
+  await phone.waitForFunction(
+    (words) => document.querySelector("#messages").textContent.includes(words),
+    answer.text,
+    { timeout: 10_000 },
+  );
+  const rows = await phone.evaluate(() =>
+    [...document.querySelectorAll("#messages > li")].map(
+      (row) => row.textContent,
+    ),
+  );
+  expect(
+    rows.at(-1) === answer.text &&
+      rows.filter((row) => row.startsWith("I drew")).length === 1,
+    `After the stream broke off, the chat shows ${JSON.stringify(rows)}.`,
+  );
+}
+
+/**
  * Walks the page of the phone. `open` opens an address in a window of its own, with a
  * store of its own, and gives its page; `folder` holds the files of the page as built.
  */
@@ -283,7 +319,7 @@ export async function phonePageSteps(
   { expect, folder = path.join("dist", "renderer", "phone") },
 ) {
   const started = Date.now();
-  const steps = [[unsentStep]];
+  const steps = [[unsentStep], [writingStep]];
   for (const [step, first, size] of steps) {
     const fake = await standIn(folder, firstOf(first));
     let phone = null;

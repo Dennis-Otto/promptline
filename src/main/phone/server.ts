@@ -878,7 +878,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         build: build(),
         locale: options.locale(),
         chat: phoneChat(log, working, waiting, fileLink, epoch),
-        ...(writing ? { writing: writingChange("", writing) } : {}),
+        // None too, so that a phone that slept drops the half of an answer that it has.
+        writing: writingChange("", writing),
         extras,
       }),
     );

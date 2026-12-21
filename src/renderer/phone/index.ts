@@ -869,6 +869,10 @@ function take(part: Partial<PhoneState>) {
     text = textOf(locale);
     localize();
   }
+  if (part.build !== undefined) {
+    // The first part of a stream: the words that the page has are of the one before.
+    writing = "";
+  }
   if (part.writing !== undefined) {
     writing = part.writing
       ? writing.slice(0, part.writing.at) + part.writing.text
