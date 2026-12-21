@@ -10,8 +10,8 @@ import { named, stillThere } from "../../shared/document/copies.ts";
 import {
   type Document,
   type DrawObject,
+  freshIds,
   type Id,
-  newId,
   topOpenLayer,
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
@@ -159,12 +159,8 @@ export function pastedEdit(
   }
   // The ids as each would be new after the ones before it, without a drawing of its own
   // for each: thousands of shapes kept the window still for seconds.
-  const numbers = new Map<string, number>();
-  const ids = objects.map(({ kind }) => {
-    const id = newId(document, kind, numbers.get(kind));
-    numbers.set(kind, Number(id.slice(kind.length + 1)) + 1);
-    return id;
-  });
+  const fresh = freshIds(document);
+  const ids = objects.map(({ kind }) => fresh(kind));
   const operations = objects.map(
     (object, at): Operation => ({
       type: "add-object",

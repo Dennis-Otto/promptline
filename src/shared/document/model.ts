@@ -1349,12 +1349,9 @@ export function createDocument(
   };
 }
 
-/**
- * A new id for an object or a layer of a kind, which the document doesn't have yet: the
- * first free number from the one given, as after another new id of the same step.
- */
-export function newId(document: Document, prefix: string, from = 1): Id {
-  let n = from;
+/** A new id for an object or a layer of a kind, which the document doesn't have yet. */
+export function newId(document: Document, prefix: string): Id {
+  let n = 1;
   while (
     document.objects[`${prefix}-${n}`] ||
     document.groups?.[`${prefix}-${n}`] ||
@@ -1363,6 +1360,29 @@ export function newId(document: Document, prefix: string, from = 1): Id {
     n += 1;
   }
   return `${prefix}-${n}`;
+}
+
+/**
+ * New ids for many objects, groups and layers of one step, each the lowest number
+ * after its prefix that neither the document nor the step has yet, as newId gives one:
+ * each prefix goes on from its last number, as starting at 1 for each object anew took
+ * an import of 20,000 paths a quarter of a minute.
+ */
+export function freshIds(document: Document): (prefix: string) => Id {
+  const taken = new Set([
+    ...Object.keys(document.objects),
+    ...Object.keys(document.groups ?? {}),
+    ...document.layers.map((layer) => layer.id),
+  ]);
+  const last = new Map<string, number>();
+  return (prefix) => {
+    let n = (last.get(prefix) ?? 0) + 1;
+    while (taken.has(`${prefix}-${n}`)) {
+      n += 1;
+    }
+    last.set(prefix, n);
+    return `${prefix}-${n}`;
+  };
 }
 
 /** The top layer that isn't locked, where a new object goes; null when all are locked. */
