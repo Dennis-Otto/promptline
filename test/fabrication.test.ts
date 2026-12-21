@@ -7,8 +7,11 @@ import {
   doubleLines,
   finerThan,
   type Line,
+  meetings,
+  narrowSpots,
   SAME,
   sharedLength,
+  webSpots,
 } from "../src/shared/document/fabrication.ts";
 
 const square = (id: string, x: number, y: number, size: number): Line => ({
@@ -354,5 +357,92 @@ describe("details finer than the kerf", () => {
       ),
       ["spike"],
     );
+  });
+});
+
+describe("lines aslant across a large design", () => {
+  /** Lines turned by an angle about 0, 0, then moved. */
+  const turned = (lines: readonly Line[], degrees: number): Line[] => {
+    const angle = (degrees * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    return lines.map((line) => ({
+      ...line,
+      points: line.points.map(
+        ([x, y]): Point => [300 + cos * x - sin * y, 20 + sin * x + cos * y],
+      ),
+    }));
+  };
+  // Slats of 700 mm: two that share a side, two with a gap finer than the kerf, one
+  // with a slot near its edge, one that a short bar crosses, and one far from all others
+  // with a slot of another object.
+  const slats: Line[] = [
+    box("a", 0, 0, 700, 4),
+    box("b", 0, 4, 700, 4),
+    box("c", 0, 30, 700, 4),
+    box("d", 0, 34.06, 700, 4),
+    box("e", 0, 60, 700, 20),
+    box("e", 100, 60.8, 500, 5),
+    box("f", 0, 100, 700, 4),
+    box("g", 340, 95, 3, 14),
+    box("h", 0, 200, 700, 20),
+    box("i", 100, 200.6, 500, 5),
+  ];
+  const found = (lines: readonly Line[]) => ({
+    double: doubleLines(lines),
+    narrow: narrowSpots(lines, 0.1).map(({ id, other }) => [id, other]),
+    webs: webSpots(lines, 1.5).map(({ ids, width }) => [
+      ...ids,
+      Math.round(width * 1000) / 1000,
+    ]),
+    crossing: crossings(lines),
+    near: meetings(
+      lines.map((line) => ({ ...line, part: line.id, crossable: false })),
+      1,
+    ).approaches.map(({ ids, distance }) => [
+      ...ids,
+      Math.round(distance * 1000) / 1000,
+    ]),
+  });
+
+  it("are found as those along the axes are", () => {
+    const straight = found(slats);
+    assert.deepEqual(straight.double, [["a", "b"]]);
+    assert.deepEqual(straight.narrow, [
+      ["c", "d"],
+      ["d", "c"],
+    ]);
+    assert.deepEqual(straight.webs, [
+      ["e", "e", 0.8],
+      ["h", "i", 0.6],
+    ]);
+    assert.deepEqual(straight.crossing, [["f", "g"]]);
+    assert.deepEqual(straight.near, [
+      ["a", "b", 0],
+      ["c", "d", 0.06],
+      ["f", "g", 0],
+      ["h", "i", 0.6],
+    ]);
+    for (const degrees of [28.6, 45, 118]) {
+      const aslant = found(turned(slats, degrees));
+      const sorted = { ...aslant, near: aslant.near.sort() };
+      assert.deepEqual(sorted, straight, `turned by ${degrees}°`);
+    }
+  });
+
+  it("take no more cells than they pass, so that a plan of a house is searched too", () => {
+    // Its box covers 100 million cells of a mm, more than a map holds.
+    const plan: Line[] = ["one", "two"].map((id, at) => ({
+      id,
+      points: [
+        [0, 1000 * at],
+        [12_000, 5000 + 1000 * at],
+        [100, 9000 + 1000 * at],
+      ],
+      closed: true,
+    }));
+    assert.deepEqual(narrowSpots(plan, 0.1), []);
+    assert.deepEqual(webSpots(plan, 1.5), []);
+    assert.deepEqual(crossings(plan), [["one", "two"]]);
+    assert.deepEqual(doubleLines(plan), []);
   });
 });
