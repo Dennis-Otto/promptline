@@ -43,6 +43,34 @@ function workspace(document: Document = grouped()) {
   return { space, call };
 }
 
+/** A drawing of so many dots on one layer, each in the next of the groups. */
+function many(count: number, groups: readonly string[]): Document {
+  return applyAll(createDocument(), [
+    ...groups.map(
+      (id): Operation => ({ type: "add-group", group: { id, name: id } }),
+    ),
+    ...Array.from(
+      { length: count },
+      (_, at): Operation => ({
+        type: "add-object",
+        layer: "layer-1",
+        index: at,
+        object: {
+          id: `dot-${at}`,
+          kind: "ellipse",
+          name: `dot-${at}`,
+          transform: [1, 0, 0, 1, at, 0],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          radiusX: 1,
+          radiusY: 1,
+          group: groups[at % groups.length] as string,
+        },
+      }),
+    ),
+  ]).document;
+}
+
 describe("the names that a call gives", () => {
   it("stand for an object, the members of a group or the objects of a layer", () => {
     const document = grouped();
@@ -163,6 +191,31 @@ describe("the names that a call gives", () => {
     ]);
     assert.deepEqual(emptiedGroups(welcomeDocument(), ["star"]), []);
   });
+
+  it("find the members of every group in one pass over the drawing", () => {
+    const groups = Array.from({ length: 50 }, (_, at) => `g-${at}`);
+    const document = many(200, groups);
+    let passes = 0;
+    const counted: Document = {
+      ...document,
+      objects: new Proxy(document.objects, {
+        ownKeys(target) {
+          passes += 1;
+          return Reflect.ownKeys(target);
+        },
+      }),
+    };
+    assert.deepEqual(emptiedGroups(counted, membersOf(counted, "g-7")), [
+      "g-7",
+    ]);
+    // A pass over all the objects for each group took 2 s of a large drawing.
+    assert.ok(passes <= 1, `${passes} passes`);
+    // From the bottom up, and a list of its own for each caller.
+    const members = membersOf(counted, "g-3");
+    assert.deepEqual(members, ["dot-3", "dot-53", "dot-103", "dot-153"]);
+    members.pop();
+    assert.equal(membersOf(counted, "g-3").length, 4);
+  });
 });
 
 describe("the tools with groups", () => {
@@ -195,6 +248,34 @@ describe("the tools with groups", () => {
     assert.equal(copies.copies.length, 2);
     const dimensions = call("add_dimensions", { ids: ["Shapes"] });
     assert.ok(dimensions.group);
+  });
+
+  it("change, move, group and remove thousands of objects at once in a moment", () => {
+    const { space, call } = workspace(many(6_000, ["a", "b"]));
+    const started = performance.now();
+    call("update_object", {
+      id: "layer-1",
+      stroke: "#e03131",
+      left: 5,
+      width: 300,
+    });
+    call("add_layer", { name: "Other", process: "score" });
+    call("move_objects", { ids: ["a"], layer: "Other" });
+    call("move_objects", { ids: ["dot-0", "dot-1"], layer: "Other" });
+    // A document after each of them took ten seconds and more.
+    assert.ok(performance.now() - started < 5_000);
+    const { layers, objects } = space.history.document;
+    assert.equal(layers[0]?.objects.length, 2_999);
+    // One that lies there already goes up to the top, then the next upon it.
+    assert.deepEqual(layers[1]?.objects.slice(-2), ["dot-0", "dot-1"]);
+    assert.equal(objects["dot-7"]?.style.stroke, "#e03131");
+    call("group_objects", { ids: ["b"], name: "Bees" });
+    assert.deepEqual(
+      Object.values(space.history.document.groups ?? {}).map(
+        (group) => group.name,
+      ),
+      ["a", "Bees"],
+    );
   });
 
   it("take a group of one object where a tool takes one, and name the members of a larger one", () => {

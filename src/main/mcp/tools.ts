@@ -418,6 +418,7 @@ import {
   STEP_CUTTERS,
   type Style,
   type StyleReference,
+  stacked,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
@@ -12736,23 +12737,20 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { ids: refs, layer: ref }) => {
-      let document = workspace.history.document;
+      const document = workspace.history.document;
       const ids = idsOf(document, refs);
       // By its name too, as the panel of the layers shows it.
       const layer = targetLayer(document, ref);
-      const operations: Operation[] = [];
-      for (const id of ids) {
-        const target = document.layers.find((each) => each.id === layer);
-        const here = target?.objects.includes(id) ? 1 : 0;
-        const operation: Operation = {
-          type: "move-object",
-          id,
-          layer,
-          index: (target?.objects.length ?? 0) - here,
-        };
-        document = apply(document, operation).document;
-        operations.push(operation);
-      }
+      const there = new Set(
+        document.layers.find((each) => each.id === layer)?.objects,
+      );
+      // How many the layer holds as each lands on its top: one of its own only goes up.
+      let count = there.size;
+      const operations = ids.map((id): Operation => {
+        const index = there.has(id) ? count - 1 : count;
+        count = index + 1;
+        return { type: "move-object", id, layer, index };
+      });
       step(workspace, `Move ${ids.length} object(s) to ${layer}`, operations);
       return { moved: ids, layer };
     },
@@ -12768,34 +12766,26 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { ids: refs, name }) => {
-      let document = workspace.history.document;
-      const ids = idsOf(document, refs);
+      const document = workspace.history.document;
+      const order = stacked(document, idsOf(document, refs));
       checkFreeName(document, name, "");
-      const order = document.layers.flatMap((layer) =>
-        layer.objects.filter((id) => ids.includes(id)),
-      );
       const id = newId(document, "group");
-      const operations: Operation[] = [];
-      const run = (operation: Operation) => {
-        document = apply(document, operation).document;
-        operations.push(operation);
-      };
-      run({ type: "add-group", group: { id, name } });
-      for (const move of gatherMoves(document, order)) {
-        run(move);
-      }
-      for (const member of order) {
-        run({ type: "update-object", id: member, patch: { group: id } });
-      }
+      const operations: Operation[] = [
+        { type: "add-group", group: { id, name } },
+        ...gatherMoves(document, order),
+        ...order.map(
+          (member): Operation => ({
+            type: "update-object",
+            id: member,
+            patch: { group: id },
+          }),
+        ),
+      ];
       // Groups that the objects left, and that hold nothing now, go.
-      for (const group of Object.keys(document.groups as object)) {
-        if (
-          group !== id &&
-          !Object.values(document.objects).some(
-            (object) => object.group === group,
-          )
-        ) {
-          run({ type: "remove-group", id: group });
+      const grouped = applyAll(document, operations).document;
+      for (const group of Object.keys(grouped.groups as object)) {
+        if (membersOf(grouped, group).length === 0) {
+          operations.push({ type: "remove-group", id: group });
         }
       }
       const after = step(
@@ -17916,15 +17906,17 @@ function updateMany(
   const kept = (id: string) =>
     locked !== false && (document.objects[id] as DrawObject).locked === true;
   const open = members.filter((id) => !kept(id));
-  let running = document;
   const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  // The document after them, worked out once where the size or the place needs it: a
+  // document after each of them took 16 s for a layer of 9,000 objects.
+  const changedSoFar = () => applyAll(document, operations).document;
   if (group && args.name !== undefined) {
     checkFreeName(document, args.name, group.id);
-    run({ type: "update-group", id: group.id, patch: { name: args.name } });
+    operations.push({
+      type: "update-group",
+      id: group.id,
+      patch: { name: args.name },
+    });
   }
   const skipped: Record<string, string[]> = {};
   for (const id of members) {
@@ -17947,7 +17939,8 @@ function updateMany(
           // Tabs of null are none.
           patch[key] = args[key] ?? undefined;
         } else {
-          skipped[key] = [...(skipped[key] ?? []), id];
+          skipped[key] ??= [];
+          skipped[key].push(id);
         }
       }
       const style = restyled(object.style, {
@@ -17961,7 +17954,11 @@ function updateMany(
       }
     }
     if (Object.keys(patch).length > 0) {
-      run({ type: "update-object", id, patch: patch as ObjectPatch });
+      operations.push({
+        type: "update-object",
+        id,
+        patch: patch as ObjectPatch,
+      });
     }
   }
   const { left, top, width, height } = args;
@@ -17973,14 +17970,16 @@ function updateMany(
     );
   }
   if (sizing) {
-    reshapeEdit(running, open, {
-      width,
-      height,
-      about: "top-left",
-    }).operations.forEach(run);
+    operations.push(
+      ...reshapeEdit(changedSoFar(), open, {
+        width,
+        height,
+        about: "top-left",
+      }).operations,
+    );
   }
   if (placing) {
-    placeEdit(running, open, left, top).forEach(run);
+    operations.push(...placeEdit(changedSoFar(), open, left, top));
   }
   if (operations.length === 0) {
     throw new DocumentError(
