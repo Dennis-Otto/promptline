@@ -4,8 +4,10 @@
 - A jig for blanks whose top lies lower in the middle, such as the head of a cat, a heart or a letter V, has their pockets again, no longer round holes of 10 mm.
 - The prints in the pockets of a jig and on equal blanks are all as large: some came out a tenth smaller than the others.
 - Construction lines that are joined stay a construction line: they became a line that the laser cuts.
+- The template for a cap no longer cuts the base of its notch twice.
 
 ### Performance
 
 - The check of a drawing with long lines aslant, such as slats turned across the bed, takes under a second where it took up to 16, and a plan of many metres, as a DXF brings it, is checked too, where the check failed.
 - A living hinge of thousands of slits, or a hatch of a DXF, no longer freezes the window for seconds at each change while it is selected, and thousands of lines join at once.
+- The preview of an iron-on template with printed pieces, such as a set of round badges, shows in about a second where it took five.

@@ -341,11 +341,24 @@ interface Box {
 }
 
 function boxOfPoints(points: readonly Point[]): Box {
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  // By a loop, as a large design has more points than a function takes arguments.
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** How far a point lies from a box, 0 in it. */
+function boxDistance({ x, y, width, height }: Box, [px, py]: Point): number {
+  return Math.hypot(
+    Math.max(x - px, 0, px - x - width),
+    Math.max(y - py, 0, py - y - height),
+  );
 }
 
 /** Whether a point lies inside a closed outline, by the rule of even and odd crossings. */
@@ -674,11 +687,23 @@ function printAreas(
   });
 }
 
+/** An area of print with its box, which tells without its points how near it can lie. */
+interface PrintArea {
+  readonly outline: readonly Point[];
+  readonly box: Box;
+}
+
 /** How far a point lies from the nearest side of the areas, 0 inside one. */
-function clearOf(areas: readonly Point[][], point: Point): number {
+function clearOf(areas: readonly PrintArea[], point: Point): number {
   let nearest = Number.POSITIVE_INFINITY;
-  for (const outline of areas) {
-    if (outline.length > 2 && inside(outline, point)) {
+  for (const { outline, box } of areas) {
+    const away = boxDistance(box, point);
+    // Nothing of it lies nearer than its box: the print of the other pieces, of which
+    // a design has many, is told by its box alone, but for a hair of rounding.
+    if (away > nearest + 1e-9) {
+      continue;
+    }
+    if (away === 0 && outline.length > 2 && inside(outline, point)) {
       return 0;
     }
     for (let at = 0; at < outline.length; at += 1) {
@@ -732,6 +757,11 @@ export function notched(
   if (total < NOTCH.width * 4) {
     return null;
   }
+  // The nearest print first, so that the boxes of the others soon lie further.
+  const middle = centroid(ring);
+  const prints = areas
+    .map((outline) => ({ outline, box: boxOfPoints(outline) }))
+    .sort((a, b) => boxDistance(a.box, middle) - boxDistance(b.box, middle));
   /** The point at a length along the outline, and the side it lies on. */
   const pointAt = (length: number): { point: Point; side: number } => {
     const s = ((length % total) + total) % total;
@@ -767,19 +797,18 @@ export function notched(
         a[0] + (width - NOTCH.slant) * dx + NOTCH.depth * n[0],
         a[1] + (width - NOTCH.slant) * dy + NOTCH.depth * n[1],
       ];
-      const margin = Math.min(
-        ...[c, d, [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2] as Point].map(
-          (point) => clearOf(areas, point),
-        ),
-      );
-      return { start, from, to, c, d, margin };
+      return { start, from, to, c, d };
     })
-    .filter(
-      (place) =>
-        place.margin >= MIN_MARGIN &&
-        inside(ring, place.c) &&
-        inside(ring, place.d),
-    )
+    .filter((place) => inside(ring, place.c) && inside(ring, place.d))
+    .map((place) => {
+      const { c, d } = place;
+      const between: Point = [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2];
+      const margin = Math.min(
+        ...[c, d, between].map((point) => clearOf(prints, point)),
+      );
+      return { ...place, margin };
+    })
+    .filter((place) => place.margin >= MIN_MARGIN)
     .sort((a, b) => b.margin - a.margin || a.start - b.start);
   for (const place of places.slice(0, 8)) {
     // The notch first, then the outline on from its far end round to its near end.
@@ -1070,7 +1099,7 @@ function sheetOutline(edge: Edge, design: Box, bottomRoom: number): Point[] {
       ...edgeLine(0, right, under)
         .reverse()
         .filter(([x]) => x > CREASE.half),
-      ...notchUp(0).reverse(),
+      ...notchUp(0),
       ...edgeLine(left, 0, under)
         .reverse()
         .filter(([x]) => x < -CREASE.half),
@@ -1167,13 +1196,14 @@ export function templatePlan(
   const outline = sheetOutline(garment.edge, placedDesign, bottomRoom);
   let number = 0;
   const sheets = layers.map((layer, order): TemplateSheet => {
+    const prints = printAreas(document, layer.print);
     const windows = layer.pieces.map((piece): TemplateWindow => {
       number += 1;
       let own = onGarment(piece.outline);
       let window = grown(own, template.clearance);
       let isNotched = false;
       if (layer.material !== "vinyl" && otherWays(own, window).length > 0) {
-        const areas = printAreas(document, layer.print).map((area) =>
+        const areas = prints.map((area) =>
           onGarment(
             area.map(
               ([x, y]): Point => [
