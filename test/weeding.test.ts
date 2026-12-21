@@ -169,6 +169,39 @@ describe("the frame and the lines that weed vinyl", () => {
     assert.equal(weedingCuts([{ points: [[0, 0]], closed: false }]), null);
   });
 
+  it("ask few outlines of a large design for each other one, and take any number of points", () => {
+    // Four hundred shapes side by side: each outline that is read counts.
+    let read = 0;
+    const shapes = Array.from({ length: 400 }, (_, at) => {
+      const { points } = square((at % 20) * 30, Math.floor(at / 20) * 30);
+      return {
+        closed: true,
+        get points() {
+          read += 1;
+          return points;
+        },
+      };
+    });
+    assert.equal(weedingCuts(shapes)?.lines.length, 38);
+    // Each asked for each other one took 160,000 readings for the holes alone.
+    assert.ok(read < 20_000, `${read} readings`);
+    // Points beyond what a call takes as its arguments, as those of traced pictures.
+    const round = Array.from(
+      { length: 200_000 },
+      (_, at): Point => [
+        10 * Math.cos(at / 31_831),
+        10 * Math.sin(at / 31_831),
+      ],
+    );
+    assert.deepEqual(
+      weedingCuts([{ points: round, closed: true }], {
+        margin: 1,
+        lines: "both",
+      })?.frame,
+      { x: -11, y: -11, width: 22, height: 22 },
+    );
+  });
+
   it("know where a line across comes near a side", () => {
     // Along a side across, beside it within the distance, and round its ends.
     assert.deepEqual(nearSide([0, 0], [10, 0], 1, 2), [
@@ -200,6 +233,19 @@ describe("the frame and the lines that weed vinyl", () => {
     ]);
     assert.deepEqual(clearPieces([square(10, 0)], [part], 5, [0, 40], 1, 10), [
       [21, 40],
+    ]);
+    // An open line blocks beside itself alone, not from its end back to its start.
+    const hook: { points: Point[]; closed: boolean } = {
+      points: [
+        [10, 0],
+        [10, 10],
+        [20, 10],
+      ],
+      closed: false,
+    };
+    assert.deepEqual(clearPieces([hook], [], 5, [0, 30], 1, 1), [
+      [0, 9],
+      [11, 30],
     ]);
   });
 
