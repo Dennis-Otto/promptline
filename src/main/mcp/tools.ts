@@ -608,6 +608,7 @@ import {
 import { documentSvg } from "../../shared/document/svg.ts";
 import { type SvgFile, svgFilesEdit } from "../../shared/document/svg-files.ts";
 import { SVG_PART, svgReading } from "../../shared/document/svg-read.ts";
+import { orderFileText } from "../../shared/document/table.ts";
 import {
   insertTemplateEdit,
   MAX_TEMPLATE_NAME,
@@ -6841,7 +6842,7 @@ export const TOOLS: readonly Tool[] = [
       const input =
         file === undefined
           ? (lines ?? "")
-          : new TextDecoder().decode(
+          : orderFileText(
               (workspace.attachment as (file: string) => Uint8Array)(file),
             );
       const rows = seriesRows(input, placeholders(document, design));
@@ -6997,7 +6998,7 @@ export const TOOLS: readonly Tool[] = [
       const table: readonly SeriesRow[] =
         file !== undefined
           ? nameTable(
-              new TextDecoder().decode(
+              orderFileText(
                 (workspace.attachment as (file: string) => Uint8Array)(file),
               ),
               columnHints(document, design),
