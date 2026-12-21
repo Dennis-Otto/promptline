@@ -2929,7 +2929,13 @@ let panelsLater: ReturnType<typeof setTimeout> | undefined;
 function showPanels(shown: Document, selected: readonly string[]) {
   const now = performance.now();
   clearTimeout(panelsLater);
-  if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
+  // The pen between two points, a guide and the edge of the sidebar drag as well.
+  const dragging =
+    gesture ||
+    pen.draft ||
+    guideDrag ||
+    document.body.classList.contains("resizing-sidebar");
+  if (dragging && !panelsDue(now, panelsAt, panelsTook)) {
     panelsLater = setTimeout(
       () => showPanels(shown, selected),
       panelsWait(now, panelsAt, panelsTook),
@@ -4917,6 +4923,8 @@ type Gesture =
       edit: Edit | null;
       /** The boxes of the objects that show, which its corners line up with. */
       others: Box[];
+      /** Its name, looked for once for the drawing, not at each move of the pointer. */
+      name: KeptLast<string>;
     }
   | {
       kind: "move";
@@ -5385,6 +5393,7 @@ canvas.addEventListener("pointerdown", (event) => {
       from: guided(snappedIn(event, view), others),
       edit: null,
       others,
+      name: new KeptLast(),
     };
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
@@ -5717,6 +5726,7 @@ canvas.addEventListener("pointermove", (event) => {
   if (gesture.kind !== "shape") {
     return;
   }
+  const shown = current;
   const kind = shapeOfTool(canvas.dataset.activeTool);
   const box =
     kind &&
@@ -5728,7 +5738,14 @@ canvas.addEventListener("pointermove", (event) => {
     });
   gesture.edit =
     kind && box
-      ? shapeEdit(current, kind, box, freeName(current, text(`kind.${kind}`)))
+      ? shapeEdit(
+          shown,
+          kind,
+          box,
+          gesture.name.of([shown, kind], () =>
+            freeName(shown, text(`kind.${kind}`)),
+          ),
+        )
       : null;
   showSizeTag(event, box ? sizeText(box, locale) : null);
   draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
@@ -11902,10 +11919,10 @@ grip.addEventListener("pointermove", (event) => {
   const gap = Number.parseFloat(
     getComputedStyle(document.documentElement).getPropertyValue("--gap"),
   );
+  // The canvas follows as the page lays the sidebar out anew, which `refit` hears.
   showSidebarWidth(
     sidebarWidth(event.clientX - gripOffset, innerWidth, gap || 0),
   );
-  repaint();
 });
 grip.addEventListener("pointerup", (event) => {
   grip.releasePointerCapture(event.pointerId);
@@ -12473,8 +12490,9 @@ function repaintPen() {
     pen.draft && pen.hover && !pen.dragging
       ? addAnchor(pen.draft, pen.hover)
       : pen.draft;
-  const edit =
-    shown && pathEdit(current, shown, freeName(current, text("kind.path")));
+  // Its name comes with the step: to look for a free one among thousands of objects at
+  // each move of the pointer held the pen up, and the canvas doesn't show it.
+  const edit = shown && pathEdit(current, shown);
   draw(edit ? applyAll(current, edit.operations).document : current);
 }
 function penDown(event: PointerEvent) {
