@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.45.0](https://github.com/Dennis-Otto/promptline/compare/v1.44.0...v1.45.0) (2026-12-21)
+
+
+### Features
+
+* **pictures:** make pictures with Nano Banana of Google, and show what each job costs ([#659](https://github.com/Dennis-Otto/promptline/issues/659)) ([b5b077f](https://github.com/Dennis-Otto/promptline/commit/b5b077f568558159deb9e3dfe30392679ba5de90))
+
+
+### Bug fixes
+
+* **deps:** update the npm tools ([#655](https://github.com/Dennis-Otto/promptline/issues/655)) ([37f99fa](https://github.com/Dennis-Otto/promptline/commit/37f99fa40b2bba2cfd14c2354045b77ac6357056))
+
 ## [1.44.0](https://github.com/Dennis-Otto/promptline/compare/v1.43.0...v1.44.0) (2026-12-21)
 
 ### Features
