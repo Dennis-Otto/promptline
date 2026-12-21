@@ -17,6 +17,11 @@ import {
   LinesModel,
   largeDisk,
   linesSpec,
+  SAM,
+  SAM_MEGABYTES,
+  SAM_WORDS,
+  SamModel,
+  samSpec,
   TRIPOSR,
   TRIPOSR_PARTS,
   TRIPOSR_WORDS,
@@ -521,5 +526,121 @@ describe("TripoSR's files on the disk", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the files of SAM", () => {
+  const encoder = Uint8Array.from({ length: 3000 }, (_, at) => at % 13);
+  const decoder = Uint8Array.of(4, 5, 6);
+  const own = () =>
+    samSpec({
+      PROMPTLINE_SAM_MODEL_URL: "http://models.test/sam/",
+      PROMPTLINE_SAM_MODEL_SHA256: `${sha(encoder).toUpperCase()},${sha(decoder)}`,
+    });
+
+  it("are pinned with their checksums, or the ones that the environment names", () => {
+    assert.equal(
+      SAM.parts.encoder.sha256,
+      "9f8433273a6750b587779baa0cf5508111001bf7e7acfcf585d370139fd366d0",
+    );
+    assert.equal(
+      SAM.parts.decoder.sha256,
+      "f4514391764fbd56e08e119060d874ecd7d52994bfb1968af159e12d4943b5bb",
+    );
+    assert.equal(SAM_MEGABYTES, 40);
+    for (const part of [SAM.parts.encoder, SAM.parts.decoder]) {
+      assert.match(
+        part.url,
+        /^https:\/\/huggingface\.co\/Xenova\/slimsam-77-uniform\/resolve\/[0-9a-f]{40}\/onnx\/[a-z_]+\.onnx$/,
+      );
+      assert.ok(part.url.endsWith(`/${part.file}`));
+    }
+    assert.deepEqual(own(), {
+      folder: `sam-${sha(encoder).slice(0, 12)}`,
+      parts: {
+        encoder: {
+          url: "http://models.test/sam/vision_encoder.onnx",
+          sha256: sha(encoder),
+          bytes: 0,
+          file: "vision_encoder.onnx",
+        },
+        decoder: {
+          url: "http://models.test/sam/prompt_encoder_mask_decoder.onnx",
+          sha256: sha(decoder),
+          bytes: 0,
+          file: "prompt_encoder_mask_decoder.onnx",
+        },
+      },
+    });
+    for (const env of [
+      {},
+      { PROMPTLINE_SAM_MODEL_URL: "http://models.test/sam" },
+      {
+        PROMPTLINE_SAM_MODEL_URL: "http://models.test/sam",
+        PROMPTLINE_SAM_MODEL_SHA256: sha(encoder),
+      },
+      {
+        PROMPTLINE_SAM_MODEL_URL: "http://models.test/sam",
+        PROMPTLINE_SAM_MODEL_SHA256: `${sha(encoder)},abc`,
+      },
+    ]) {
+      assert.equal(samSpec(env), SAM);
+    }
+    assert.deepEqual(new SamModel("/models", server([])).addresses(), {
+      encoder: `app://bundle/models/${SAM.folder}/vision_encoder.onnx`,
+      decoder: `app://bundle/models/${SAM.folder}/prompt_encoder_mask_decoder.onnx`,
+    });
+  });
+
+  it("download once, and say why not in their own words", async () => {
+    const asked: string[] = [];
+    const bytes: Record<string, Uint8Array> = {
+      "http://models.test/sam/vision_encoder.onnx": encoder,
+      "http://models.test/sam/prompt_encoder_mask_decoder.onnx": decoder,
+    };
+    const model = new SamModel(
+      "/models",
+      server(asked, (url) => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => String(bytes[url]?.length) },
+        body: body(bytes[url] as Uint8Array),
+      })),
+      own,
+      memory(),
+    );
+    assert.deepEqual(await model.files(), {
+      encoder: path.join("/models", own().folder, "vision_encoder.onnx"),
+      decoder: path.join(
+        "/models",
+        own().folder,
+        "prompt_encoder_mask_decoder.onnx",
+      ),
+    });
+    await model.files();
+    assert.deepEqual(asked.sort(), Object.keys(bytes).sort());
+    const offline = new SamModel(
+      "/models",
+      server([], () => {
+        throw new Error("getaddrinfo ENOTFOUND");
+      }),
+      own,
+      memory(),
+    );
+    await assert.rejects(offline.files(), {
+      message: SAM_WORDS.offline("getaddrinfo ENOTFOUND"),
+    });
+    const other = new SamModel(
+      "/models",
+      server([], () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: body(Uint8Array.of(1)),
+      })),
+      own,
+      memory(),
+    );
+    await assert.rejects(other.files(), { message: SAM_WORDS.mismatch });
   });
 });

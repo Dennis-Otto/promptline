@@ -39,6 +39,7 @@ export const MENU_COMMANDS = [
   "normalize-paths",
   "smooth-paths",
   "remove-background",
+  "cut-out-object",
   "depth-map",
   "depth-map-picture-model",
   "depth-map-local",
@@ -184,6 +185,8 @@ export interface MenuState {
   readonly stretchable?: boolean;
   /** Whether the selection is one picture, whose plain background can be removed. */
   readonly picture?: boolean;
+  /** Whether the right click was on that picture, whose object there SAM can cut out. */
+  readonly pictureHere?: boolean;
   /** How the one picture selected was made where it is a depth map, which the menu makes the other way. */
   readonly depthMap?: DepthMethod | undefined;
   /** Whether the right click was on a cell of a material test, whose values can become a preset. */
@@ -277,6 +280,7 @@ export function contextMenu(
       ...(state.picture
         ? [
             item("remove-background"),
+            ...where(state.pictureHere ?? false, "cut-out-object"),
             item(depth),
             item("compare-engraving"),
             SEPARATOR,

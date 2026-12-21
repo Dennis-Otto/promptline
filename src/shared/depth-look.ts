@@ -73,7 +73,7 @@ export type DepthLook =
    */
   | {
       readonly kind: "model3d-download";
-      readonly model: "triposr" | "isnet" | "lines";
+      readonly model: "triposr" | "isnet" | "lines" | "sam";
       readonly received: number;
       readonly total: number;
     }
@@ -94,6 +94,12 @@ export type DepthLook =
   | { readonly kind: "cutout-done" }
   /** No subject was cut out, and why, in the words that the agent reads. */
   | { readonly kind: "cutout-failed"; readonly why: string }
+  /** SAM cuts out the object at a point of a picture; on the GPU or not. */
+  | { readonly kind: "segment"; readonly gpu: boolean }
+  /** The object is cut out. */
+  | { readonly kind: "segment-done" }
+  /** No object was cut out, and why, in the words that the agent reads. */
+  | { readonly kind: "segment-failed"; readonly why: string }
   /** The model of line drawings draws a picture as lines; on the GPU or not. */
   | { readonly kind: "lines"; readonly gpu: boolean }
   /** The picture is drawn as lines. */

@@ -91,6 +91,7 @@ export function pageGeometry(
   const long = (request: GeometryRequest) =>
     request.kind === "upscale" ||
     request.kind === "lines" ||
+    request.kind === "object" ||
     (request.kind === "ppi" && request.method === "model") ||
     (request.kind === "background" && request.method !== "plain");
   const allowed = (request: GeometryRequest) =>
@@ -139,7 +140,8 @@ export function pageGeometry(
             request.kind === "upscale" ||
             request.kind === "ppi" ||
             request.kind === "background" ||
-            request.kind === "lines"
+            request.kind === "lines" ||
+            request.kind === "object"
               ? `the window didn't make the picture within ${long(request) ? `${sharpen / 60_000} minutes` : `${timeout / 1000} s`}`
               : `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
         }

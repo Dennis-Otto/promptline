@@ -183,6 +183,8 @@ export interface AppApi {
   image3dCutter(): Promise<unknown>;
   /** The file of the model of line drawings, downloaded once; why not where it doesn't come. */
   linesModel(): Promise<unknown>;
+  /** The files of SAM, downloaded once; why not where they don't come. */
+  samModel(): Promise<unknown>;
   /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
   pictureModel3d(
     id: string,

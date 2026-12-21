@@ -50,6 +50,8 @@ export const REFUSED: Readonly<Record<string, string>> = {
   change_picture_region: PICTURES,
   upscale_picture:
     "it makes a picture sharp for minutes, tile by tile: call it on its own",
+  cut_out_object:
+    "SAM may download first and sees the picture for seconds: call it on its own",
   draw_as_lines:
     "its model may download first and draws for seconds: call it on its own",
   sticker_from_picture:
