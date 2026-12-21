@@ -18,7 +18,7 @@ import {
   xtoolHost,
 } from "./cutter.ts";
 import { c1StandInOptions, STAND_IN_C1, StandInC1 } from "./stand-in.ts";
-import { UCP_PORT } from "./ucp.ts";
+import { received, UCP_PORT } from "./ucp.ts";
 
 /** How long a call may take, and a stream such as the pairing, which waits for the button. */
 const CALL_TIME = 15_000;
@@ -74,7 +74,11 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
     body: Uint8Array | null,
     time: number,
   ) =>
-    new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
+    new Promise<{
+      readonly status: number;
+      readonly body: AsyncIterable<Uint8Array>;
+    }>((resolve, reject) => {
+      let late: LaserError | null = null;
       const asked = request(
         {
           host: ip,
@@ -89,23 +93,27 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
             ...(body ? { "content-length": String(body.length) } : {}),
           },
         },
-        resolve,
+        (answer) =>
+          resolve({
+            status: answer.statusCode ?? 0,
+            body: received(answer, () => late),
+          }),
       );
-      const timer = setTimeout(
-        () =>
-          asked.destroy(
-            new LaserError("timeout", `The C1 didn't answer ${where} in time.`),
-          ),
-        time,
-      );
+      const timer = setTimeout(() => {
+        late = new LaserError(
+          "timeout",
+          `The C1 didn't answer ${where} in time.`,
+        );
+        asked.destroy(late);
+      }, time);
       timer.unref();
       asked.once("close", () => clearTimeout(timer));
       asked.once("error", (error) => reject(failed(error, ip)));
       asked.end(body ? Buffer.from(body) : undefined);
     });
-  const bytesOf = async (answer: AsyncIterable<Buffer>) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of answer) {
+  const bytesOf = async (body: AsyncIterable<Uint8Array>) => {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of body) {
       chunks.push(chunk);
     }
     return new Uint8Array(Buffer.concat(chunks));
@@ -120,32 +128,33 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
           new TextEncoder().encode(JSON.stringify(json)),
           CALL_TIME,
         );
-        const text = new TextDecoder().decode(await bytesOf(answer));
+        const text = new TextDecoder().decode(await bytesOf(answer.body));
         let body: unknown = null;
         try {
           body = JSON.parse(text);
         } catch {
           // An answer that isn't JSON says only its status.
         }
-        return { status: answer.statusCode ?? 0, body };
+        return { status: answer.status, body };
       },
       async *stream(where, body, headers) {
         const answer = await call("POST", where, headers, body, STREAM_TIME);
-        if (answer.statusCode !== 200) {
-          answer.resume();
+        if (answer.status !== 200) {
+          // What else it says is for nobody.
+          void bytesOf(answer.body).catch(() => undefined);
           throw new LaserError(
             "pairing",
-            `The C1 refused ${where}: HTTP ${answer.statusCode}.`,
-            answer.statusCode ?? null,
+            `The C1 refused ${where}: HTTP ${answer.status}.`,
+            answer.status,
           );
         }
-        for await (const chunk of answer as AsyncIterable<Buffer>) {
+        for await (const chunk of answer.body) {
           yield new Uint8Array(chunk);
         }
       },
       async get(where, headers) {
         const answer = await call("GET", where, headers, null, 60_000);
-        return { status: answer.statusCode ?? 0, bytes: await bytesOf(answer) };
+        return { status: answer.status, bytes: await bytesOf(answer.body) };
       },
     },
     host: () => seen,

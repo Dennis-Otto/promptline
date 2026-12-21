@@ -18,12 +18,14 @@ import {
 import {
   CALIBRATION,
   LAST_SCAN,
+  received,
   UCP_PATHS,
   type UcpAnswer,
   type UcpTransport,
 } from "../src/main/c1/ucp.ts";
 import { GROUPS, type Udp } from "../src/main/x1/discovery.ts";
 import type { LaserIpc } from "../src/main/x1/ipc.ts";
+import { LaserError } from "../src/main/x1/link.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import { MAT_SCALE } from "../src/shared/camera/scan.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -213,6 +215,45 @@ describe("finding a C1 by mDNS", () => {
       once.map(({ ip }) => ip),
       ["10.0.0.4"],
     );
+  });
+});
+
+describe("an answer of the C1 as it comes", () => {
+  /** Two chunks, then the connection breaks, as Node says it, unless it is whole. */
+  async function* chunks(breaks: boolean) {
+    yield Uint8Array.of(1, 2);
+    yield Uint8Array.of(3);
+    if (breaks) {
+      throw new Error("aborted");
+    }
+  }
+  /** What came before the end, and the error that ended it. */
+  const read = async (breaks: boolean, late: () => LaserError | null) => {
+    const bytes: number[] = [];
+    try {
+      for await (const chunk of received(chunks(breaks), late)) {
+        bytes.push(...chunk);
+      }
+      return { bytes, error: null };
+    } catch (error) {
+      return { bytes, error: error as LaserError };
+    }
+  };
+
+  it("says that the connection closed, or that the time was over, not only that it broke", async () => {
+    assert.deepEqual(await read(false, () => null), {
+      bytes: [1, 2, 3],
+      error: null,
+    });
+    const closed = await read(true, () => null);
+    assert.deepEqual(closed.bytes, [1, 2, 3]);
+    assert.equal(closed.error?.problem, "closed");
+    assert.match(
+      closed.error?.message ?? "",
+      /closed before its answer was whole: aborted\.$/,
+    );
+    const late = new LaserError("timeout", "The C1 didn't answer in time.");
+    assert.equal((await read(true, () => late)).error, late);
   });
 });
 
