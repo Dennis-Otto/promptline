@@ -5,6 +5,7 @@
 - Where you close SolidCraft while Promptline builds in it, the build ends and says so. Before, Promptline opened SolidCraft again, went on in an empty design and saved a model that lacked the parts built until then.
 - **Stop** also works right after you sent a message, while the agent still starts, takes another model or loads the links of the message. Before, it was lost then, and the agent went through its whole turn and changed the drawing.
 - Umlauts, dashes and emojis in long answers of the agents and their tools stay whole: some came as � before, where a long answer reached Promptline in parts.
+- The chat no longer says that the agent doesn't answer, and offers to try again, while Claude Code still writes a large step, such as a whole drawing at once. It asks there after five minutes instead of one.
 
 ### Performance
 
