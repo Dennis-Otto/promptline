@@ -85,10 +85,15 @@ export function pageGeometry(
   sharpen: number = SHARPEN_TIMEOUT,
   carry?: Carry,
 ): AskGeometry {
-  // A picture made larger and sharp takes the model minutes; everything else seconds.
+  // A picture made larger and sharp takes the model minutes, a subject cut out ISNet's
+  // download the first time, and a line drawing its model on the processor; everything
+  // else seconds.
   const long = (request: GeometryRequest) =>
     request.kind === "upscale" ||
-    (request.kind === "ppi" && request.method === "model");
+    request.kind === "lines" ||
+    request.kind === "object" ||
+    (request.kind === "ppi" && request.method === "model") ||
+    (request.kind === "background" && request.method !== "plain");
   const allowed = (request: GeometryRequest) =>
     long(request) ? sharpen : timeout;
   const ask = askPage<
@@ -102,8 +107,16 @@ export function pageGeometry(
       if (answer === MISSED_BASE) {
         return { unavailable: MISSED_BASE };
       }
-      // An answer of another shape counts as nothing to change.
-      const raw = answer as { label?: unknown; operations?: unknown } | null;
+      // Why the page can't, in its words; an answer of another shape counts as
+      // nothing to change.
+      const raw = answer as {
+        label?: unknown;
+        operations?: unknown;
+        unavailable?: unknown;
+      } | null;
+      if (raw && typeof raw.unavailable === "string") {
+        return { unavailable: raw.unavailable };
+      }
       return raw &&
         typeof raw.label === "string" &&
         Array.isArray(raw.operations)
@@ -124,7 +137,11 @@ export function pageGeometry(
     return why === LATE
       ? {
           unavailable:
-            request.kind === "upscale" || request.kind === "ppi"
+            request.kind === "upscale" ||
+            request.kind === "ppi" ||
+            request.kind === "background" ||
+            request.kind === "lines" ||
+            request.kind === "object"
               ? `the window didn't make the picture within ${long(request) ? `${sharpen / 60_000} minutes` : `${timeout / 1000} s`}`
               : `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
         }

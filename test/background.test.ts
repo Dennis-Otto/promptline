@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
-import { clearedPicture } from "../src/renderer/canvas/engrave.ts";
+import {
+  clearedPicture,
+  keptPicture,
+  subjectPicture,
+} from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import { contextMenu } from "../src/renderer/menu.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import {
   backgroundOf,
   clearedBackground,
@@ -167,7 +172,7 @@ describe("a background removed in the window", () => {
   /** A CanvasKit that reads a picture of its own size, dark in the middle of white, or busy; and writes PNG. */
   function fakeKit(
     own: readonly [number, number],
-    { decodes = true, busy = false, encodes = true } = {},
+    { decodes = true, busy = false, encodes = true, clear = false } = {},
   ) {
     const calls: string[] = [];
     class Paint {
@@ -205,6 +210,8 @@ describe("a background removed in the window", () => {
                     y < (3 * height) / 4;
                   if (middle || (busy && (x + y) % 2 === 0)) {
                     rgba.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+                  } else if (clear) {
+                    rgba[(y * width + x) * 4 + 3] = 0;
                   }
                 }
               }
@@ -257,6 +264,43 @@ describe("a background removed in the window", () => {
     assert.equal(large.calls.at(-1), "png 1500 1000");
   });
 
+  it("cuts the subject out by ISNet's mask, as a silhouette where asked, or says it can't", () => {
+    const mask = new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE).fill(1);
+    const cut = fakeKit([8, 8]);
+    assert.deepEqual(subjectPicture(cut.kit, picture, mask, 2, false), {
+      src: "data:image/png;base64,AQID",
+    });
+    assert.deepEqual(cut.calls.at(-1), "png 16 16");
+    assert.ok(subjectPicture(fakeKit([8, 8]).kit, picture, mask, 1, true));
+    // Nothing to read, nothing of the subject, or nothing written.
+    for (const [kit, given] of [
+      [fakeKit([8, 8], { decodes: false }).kit, mask],
+      [fakeKit([8, 8]).kit, new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE)],
+      [fakeKit([8, 8], { encodes: false }).kit, mask],
+    ] as const) {
+      assert.equal(subjectPicture(kit, picture, given, 1, false), null);
+    }
+  });
+
+  it("keeps a picture whose background is clear already, and makes its silhouette of its own pixels", () => {
+    const clear = fakeKit([8, 8], { clear: true });
+    assert.equal(keptPicture(clear.kit, picture, false), true);
+    assert.deepEqual(
+      keptPicture(fakeKit([8, 8], { clear: true }).kit, picture, true),
+      {
+        src: "data:image/png;base64,AQID",
+      },
+    );
+    // Not clear, nothing to read, or nothing written.
+    for (const kit of [
+      fakeKit([8, 8]).kit,
+      fakeKit([8, 8], { clear: true, decodes: false }).kit,
+      fakeKit([8, 8], { clear: true, encodes: false }).kit,
+    ]) {
+      assert.equal(keptPicture(kit, picture, true), null);
+    }
+  });
+
   it("removes nothing where it can't read the picture or write it, or the edge is busy", () => {
     assert.equal(
       clearedPicture(fakeKit([8, 8], { decodes: false }).kit, picture, 0.12, 1),
@@ -296,6 +340,15 @@ describe("removing a background from the menu and the chat", () => {
       !contextMenu({ ...state, picture: false })
         .flatMap((item) => ("separator" in item ? [] : [item.id]))
         .includes("remove-background"),
+    );
+    // The object under the right click, where it was on the picture.
+    assert.ok(!ids.includes("cut-out-object"));
+    const here = contextMenu({ ...state, pictureHere: true }, "de").flatMap(
+      (item) => ("separator" in item ? [] : [item]),
+    );
+    assert.equal(
+      here.find((item) => item.id === "cut-out-object")?.label,
+      "Objekt hier freistellen",
     );
     assert.equal(
       stepLabel("Remove the background of Muster", "de"),
@@ -361,10 +414,22 @@ describe("removing a background from the menu and the chat", () => {
     const call = (input: object) =>
       tool.run(space, input as never) as Promise<unknown>;
     assert.deepEqual(await call({ id: "Muster" }), { id: "photo" });
-    await call({ id: "photo", tolerance: 0.3, upscale: 2 });
+    await call({ id: "photo", tolerance: 0.3, upscale: 2, method: "subject" });
     assert.deepEqual(asked, [
-      { kind: "background", ids: ["photo"], tolerance: 0.12, upscale: 1 },
-      { kind: "background", ids: ["photo"], tolerance: 0.3, upscale: 2 },
+      {
+        kind: "background",
+        ids: ["photo"],
+        tolerance: 0.12,
+        upscale: 1,
+        method: "auto",
+      },
+      {
+        kind: "background",
+        ids: ["photo"],
+        tolerance: 0.3,
+        upscale: 2,
+        method: "subject",
+      },
     ]);
     assert.equal(
       (space.history.document.objects.photo as Picture).src,
@@ -374,10 +439,22 @@ describe("removing a background from the menu and the chat", () => {
       call({ id: "line" }),
       /only a picture has a background/,
     );
+    // Clear already, as SAM or ISNet left it: nothing changes, and no step.
+    const steps = space.history.steps.length;
+    answer = { label: "Remove the background of Muster", operations: [] };
+    assert.deepEqual(await call({ id: "photo" }), { id: "photo" });
+    assert.equal(space.history.steps.length, steps);
     answer = null;
     await assert.rejects(
+      call({ id: "photo", method: "plain" }),
+      /no plain background to remove: .*method subject has ISNet cut its subject out/,
+    );
+    await assert.rejects(call({ id: "photo" }), /couldn't be read/);
+    // Why ISNet didn't come, in the window's words.
+    answer = { unavailable: "ISNet didn't come: offline" };
+    await assert.rejects(
       call({ id: "photo" }),
-      /no plain background to remove/,
+      /can't be computed: ISNet didn't come: offline/,
     );
   });
 });

@@ -32,6 +32,7 @@ import {
   scanCutEdit,
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
+import { SAM_PARTS } from "../../shared/crystal/segment.ts";
 import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
 import {
   acknowledgeEdit,
@@ -57,6 +58,7 @@ import {
 } from "../../shared/document/along.ts";
 import {
   BACKGROUND_LIMITS,
+  BACKGROUND_METHODS,
   BACKGROUND_TOLERANCE,
 } from "../../shared/document/background.ts";
 import {
@@ -244,6 +246,7 @@ import {
   type PictureSize,
   pictureMm,
   pictureSize,
+  pointOnPicture,
   withinPicture,
 } from "../../shared/document/image.ts";
 import {
@@ -715,6 +718,11 @@ import {
   type ReadGuide,
 } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
+import {
+  ISNET_MEGABYTES,
+  LINES_MEGABYTES,
+  SAM_MEGABYTES,
+} from "../image3d-model.ts";
 import { inlayShown } from "../inlay.ts";
 import {
   fillShown,
@@ -7033,7 +7041,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "make_sticker",
     title: "Make stickers",
-    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
+    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background (remove_background frees a photo here on the computer): they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
@@ -14054,8 +14062,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "remove_background",
     title: "Remove a background",
-    description:
-      "Makes the plain background of a picture, named by its id or name, clear, here on the computer and at once, without the picture model: the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. A picture whose edge shows no one colour, such as a photo, has no plain background: generate_pictures removes it with the picture model. Returns the id.",
+    description: `Makes the background of a picture, named by its id or name, clear, here on the computer, without the picture model, its quota or an upload. method auto, the default, clears a plain background at once and has ISNet cut the subject of any other out, as of a photo; plain clears only the colour of its edge; subject has ISNet cut the subject out whatever the background, such as a product on a white table with its shadow, or a person before a wall. A picture whose background is clear already, as cut_out_object or ISNet left it, keeps it whatever the method: nothing is cut out again, and no step is made. A plain background is the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. ISNet downloads once (${ISNET_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a second on the graphics card or some on the processor, and keeps the edge of the subject soft. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. Only where ISNet can't come, or the user asks for it, generate_pictures frees the subject with the picture model. Returns the id.`,
     input: {
       id: z.string(),
       tolerance: z
@@ -14075,9 +14082,15 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "How many times larger the picture is made first; 1 unless given",
         ),
+      method: z
+        .enum(BACKGROUND_METHODS)
+        .optional()
+        .describe(
+          "auto (the default): a plain background cleared, the subject of any other cut out by ISNet; plain: only the colour of the edge; subject: ISNet cuts the subject out",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { id, tolerance, upscale }) => {
+    run: async (workspace, { id, tolerance, upscale, method }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -14092,8 +14105,73 @@ export const TOOLS: readonly Tool[] = [
           ids: [picture.id],
           tolerance: tolerance ?? BACKGROUND_TOLERANCE,
           upscale: upscale ?? 1,
+          method: method ?? "auto",
         },
-        `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already.`,
+        method === "plain"
+          ? `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already; method subject has ISNet cut its subject out.`
+          : `${picture.name} couldn't be read, so nothing of it was cut out.`,
+      );
+      return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "cut_out_object",
+    title: "Cut out the object at a point",
+    description: `Cuts out the object at a point of a picture, named by its id or name, here on the computer, without the picture model, its quota or an upload: SAM (Segment Anything, as SlimSAM) finds the object at the point and makes the rest of the picture clear, so that one of several things on a photo stays, such as one cup of a table, one person of a group, or one flower of a bunch, where remove_background would keep them all. x and y are the point in mm on the artboard, as render_preview and list_objects give positions: on the middle of the object, not its edge. part takes the whole object (the default), a part of it, or a detail, as SAM sees three sizes of what lies there. SAM downloads once (${SAM_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then sees the picture in a few seconds. An engraved picture is engraved again. One step; the user's right click on a selected picture offers the same, Cut Out the Object Here. Returns the id.`,
+    input: {
+      id: z.string().describe("The id or the name of the picture"),
+      x: mm("The point across, on the artboard"),
+      y: mm("The point down, on the artboard"),
+      part: z
+        .enum(SAM_PARTS)
+        .optional()
+        .describe(
+          "whole (the default), part or detail of what lies at the point",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, x, y, part }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only an object of a picture is cut out.`,
+        );
+      }
+      const point = pointOnPicture(picture, [x, y]);
+      if (!point) {
+        throw new DocumentError(
+          `The point ${x}, ${y} mm lies outside ${picture.name}: give a point on the object, within the picture.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        { kind: "object", ids: [picture.id], point, part: part ?? "whole" },
+        `${picture.name} couldn't be read, so nothing of it was cut out.`,
+      );
+      return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "draw_as_lines",
+    title: "Draw a picture as lines",
+    description: `Draws a picture, named by its id or name, again as clean black lines on white, in its place, here on the computer, without the picture model, its quota or an upload: the contours and the main lines of what it shows, as an artist draws them, by Informative Drawings, a model of line drawings, as for engraving a photo as a drawing, a colouring page, or before vectorize_picture with mode centerline. Its model downloads once (${LINES_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a moment on the graphics card or some seconds on the processor. A picture with its background cleared first, as by remove_background, gives lines of its subject alone. An engraved picture is engraved again. One step. Only where the model can't come, or the user asks for a drawing in another style, generate_pictures draws it with the picture model. Returns the id.`,
+    input: {
+      id: z.string().describe("The id or the name of the picture"),
+    },
+    readOnly: false,
+    run: async (workspace, { id }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is drawn as lines.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        { kind: "lines", ids: [picture.id] },
+        `${picture.name} couldn't be read, so it wasn't drawn as lines.`,
       );
       return { id: picture.id };
     },
@@ -14743,8 +14821,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
-    description:
-      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.",
+    description: `Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture is first made clean black on white, in place of the picture, which suits photos: silhouette, one solid black silhouette of its subject, by ISNet; line-art, a clean black line drawing, by the model of line drawings: both here on the computer in seconds, by the picture model only where they can't come. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.`,
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
@@ -14755,7 +14832,7 @@ export const TOOLS: readonly Tool[] = [
         .enum(["none", "line-art", "silhouette"])
         .optional()
         .describe(
-          "How the picture model prepares the picture first, none unless given",
+          "How the picture is prepared first, none unless given: silhouette by ISNet, line-art by the model of line drawings, both here on the computer",
         ),
       threshold: z
         .number()
@@ -14815,11 +14892,18 @@ export const TOOLS: readonly Tool[] = [
           "Give a width or a height (or both), or a diameter.",
         );
       }
-      if (prepare && prepare !== "none") {
+      // A silhouette here on the computer by ISNet, a line drawing by the model of line
+      // drawings; by the picture model where they can't come, and why not where no
+      // picture model is there either. Nothing to prepare is prepared already.
+      const local =
+        prepare === "silhouette"
+          ? await cutHere(workspace, picture, true)
+          : prepare === "line-art"
+            ? await drawHere(workspace, picture)
+            : true;
+      if (local !== true) {
         if (!workspace.generate) {
-          throw new DocumentError(
-            "This client prepares no pictures: only the chat of Promptline does, with the picture model that the user chose under it.",
-          );
+          throw new DocumentError(local);
         }
         const made = await workspace.generate(
           prepare === "silhouette"
@@ -14870,7 +14954,17 @@ export const TOOLS: readonly Tool[] = [
       return {
         id: drawing,
         ...(warning ? { warning } : {}),
-        ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
+        ...(prepare && prepare !== "none"
+          ? {
+              prepared: prepare,
+              preparedBy:
+                local !== true
+                  ? "picture model"
+                  : prepare === "silhouette"
+                    ? "ISNet"
+                    : "model of line drawings",
+            }
+          : {}),
         ...(box ? { box: boxReport(box) } : {}),
         ...(saved === undefined ? {} : { svgSaved: saved }),
       };
@@ -14899,7 +14993,7 @@ export const TOOLS: readonly Tool[] = [
     name: "sticker_from_picture",
     title: "Make a sticker of a picture",
     description:
-      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": with style photo, the default, ISNet cuts its subject out here on the computer, in seconds, without the picture model (which frees it onto white only where ISNet can\'t come); with style cartoon, ChatGPT redraws its subject as a cartoon on white, which takes a minute or two, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Where neither can, the picture stays as it is and gets its contour. Returns whether the background went and by what (ISNet or the picture model), the contours and the marks.',
     input: {
       id: z.string().describe("The id or the name of the picture"),
       style: z
@@ -14927,9 +15021,12 @@ export const TOOLS: readonly Tool[] = [
       }
       const toolOf = (name: string) =>
         TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number];
-      // The subject on plain white, which the contour then follows.
-      let freed: boolean | string = false;
-      if (workspace.generate) {
+      // The subject alone, which the contour then follows: cut out here by ISNet, or
+      // on plain white by the picture model, as a cartoon always.
+      let freed: boolean | string =
+        style === "cartoon" ? false : await cutHere(workspace, picture, false);
+      const by = freed === true ? "ISNet" : "picture model";
+      if (freed !== true && workspace.generate) {
         const made = await workspace.generate(
           style === "cartoon"
             ? "Turn the main subject of this picture into a clean cartoon with clear dark outlines and flat colours, on a plain pure white background, nothing else around it, no shadow."
@@ -14960,6 +15057,7 @@ export const TOOLS: readonly Tool[] = [
       }
       return {
         background: freed === true ? "removed" : "kept",
+        ...(freed === true ? { by } : {}),
         ...(typeof freed === "string" ? { why: freed } : {}),
         contours: cut.contours,
         marks: marks !== false,
@@ -16445,7 +16543,7 @@ export const TOOLS: readonly Tool[] = [
     name: "unfold_model",
     title: "Unfold a 3D model into papercraft",
     description:
-      "Unfolds a 3D model into papercraft: its faces laid flat into pieces without overlap, as large and as few as fit the sheet, with a glue tab on one side of each cut edge, mountain and valley folds told apart, and the same small number on both sides of each cut edge. The model is one of: a shape (box, prism, pyramid, cylinder, cone, icosphere or ball, low-poly by its sides, rings or detail; numbers left out take a small one), a file of STL or OBJ sent with a message of the chat (file; an OBJ's MTL and pictures sent with it give colours and pictures), the body that SolidCraft has open (solidcraft, body names one where it has several), or the drawing's own 3D view (design: the hull round its parts put together, or one part as a plate). A detailed model is simplified to `faces` triangles, 300 unless given. The size is the model's longest side in mm (size), as large as the sheet takes it (fit), else as the model is. The paper goes onto sheets of the machine: the C1 (machine c1) cuts the outline, presses the folds with its scoring tool and prints the numbers, on its 12-inch mat (sheet mat) or A4 or A3; the X1 (x1) cuts, engraves the folds lightly, or perforates them (folds perforate), and engraves the numbers, on A4 or A3; the O1 (o1) prints everything to cut out by hand. print colors prints each face in its colour, the model's or `color` shaded; print picture prints an OBJ's picture on its faces, on the C1 or the O1. Each piece is a group; the window shows each piece as it is laid and each way that the nesting tries. Returns the groups, the sheets it takes, and what to tell the user.",
+      "Unfolds a 3D model into papercraft: its faces laid flat into pieces without overlap, as large and as few as fit the sheet, with a glue tab on one side of each cut edge, mountain and valley folds told apart, and the same small number on both sides of each cut edge. The model is one of: a shape (box, prism, pyramid, cylinder, cone, icosphere or ball, low-poly by its sides, rings or detail; numbers left out take a small one), a file of STL, OBJ, PLY, 3MF, AMF or GLB sent with a message of the chat (file; an OBJ's MTL and pictures sent with it give colours and pictures), a picture of the drawing (picture: the model of 3D that it holds, as add_3d_model made, else one of its subject that TripoSR makes here first, in some seconds on the graphics card or minutes on the processor, so that a photo of a figure or an animal becomes papercraft; a photo on a busy background loses it to ISNet first), the body that SolidCraft has open (solidcraft, body names one where it has several), or the drawing's own 3D view (design: the hull round its parts put together, or one part as a plate). A detailed model is simplified to `faces` triangles, 300 unless given. The size is the model's longest side in mm (size), as large as the sheet takes it (fit), else as the model is. The paper goes onto sheets of the machine: the C1 (machine c1) cuts the outline, presses the folds with its scoring tool and prints the numbers, on its 12-inch mat (sheet mat) or A4 or A3; the X1 (x1) cuts, engraves the folds lightly, or perforates them (folds perforate), and engraves the numbers, on A4 or A3; the O1 (o1) prints everything to cut out by hand. print colors prints each face in its colour, the model's or `color` shaded; print picture prints an OBJ's picture on its faces, on the C1 or the O1. Each piece is a group; the window shows each piece as it is laid and each way that the nesting tries. Returns the groups, the sheets it takes, and what to tell the user.",
     input: {
       shape: z
         .enum(SHAPE_KINDS)
@@ -16493,7 +16591,13 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe(
-          "A file of STL or OBJ sent with a message of the chat, by its path",
+          "A file of STL, OBJ, PLY, 3MF, AMF or GLB sent with a message of the chat, by its path",
+        ),
+      picture: z
+        .string()
+        .optional()
+        .describe(
+          "A picture of the drawing by its id or name: its model of 3D, or one of its subject made here by TripoSR first",
         ),
       solidcraft: z
         .boolean()
@@ -16547,6 +16651,7 @@ export const TOOLS: readonly Tool[] = [
       const {
         shape,
         file,
+        picture,
         solidcraft,
         body,
         design,
@@ -16588,12 +16693,20 @@ export const TOOLS: readonly Tool[] = [
             ]
           : []),
         ...(file === undefined ? [] : [{ kind: "file" as const, file }]),
+        ...(picture === undefined
+          ? []
+          : [
+              {
+                kind: "picture" as const,
+                id: objectId(workspace.history.document, picture),
+              },
+            ]),
         ...(solidcraft ? [{ kind: "solidcraft" as const, body }] : []),
         ...(design ? [{ kind: "design" as const, part }] : []),
       ];
       if (sources.length !== 1) {
         throw new DocumentError(
-          "Give one model to unfold: a shape, a file, solidcraft or design.",
+          "Give one model to unfold: a shape, a file, a picture, solidcraft or design.",
         );
       }
       // The body of SolidCraft would wait behind what SolidCraft does.
@@ -16612,6 +16725,13 @@ export const TOOLS: readonly Tool[] = [
             beside: (of, name) => besideFile(attachment, of, name),
           },
           solidcraft: workspace.papercraft?.solidcraft,
+          image3d:
+            workspace.image3d &&
+            ((src) =>
+              (workspace.image3d as NonNullable<Workspace["image3d"]>)(
+                src,
+                "local",
+              )),
           model: () =>
             solidModel(workspace.history.document, libraryOf(workspace)),
           pixels: workspace.papercraft?.pixels,
@@ -17283,7 +17403,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, draw_as_lines, cut_out_object, vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -17495,6 +17615,60 @@ async function bleedOf(
   return answer && !("unavailable" in answer) ? [...answer.operations] : [];
 }
 
+/**
+ * The subject of a picture cut out here on the computer by ISNet, as one black
+ * silhouette on white where asked, as one step: true, or why not, as words for the agent.
+ */
+async function cutHere(
+  workspace: Workspace,
+  picture: Picture,
+  silhouette: boolean,
+): Promise<true | string> {
+  try {
+    await geometryStep(
+      workspace,
+      {
+        kind: "background",
+        ids: [picture.id],
+        tolerance: BACKGROUND_TOLERANCE,
+        upscale: 1,
+        method: "subject",
+        ...(silhouette ? { silhouette } : {}),
+      },
+      `${picture.name} couldn't be read, so nothing of it was cut out.`,
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof DocumentError) {
+      return error.message;
+    }
+    throw error;
+  }
+}
+
+/**
+ * A picture drawn again as clean lines in its place, here by the model of line
+ * drawings: true, or why not, as words for the agent.
+ */
+async function drawHere(
+  workspace: Workspace,
+  picture: Picture,
+): Promise<true | string> {
+  try {
+    await geometryStep(
+      workspace,
+      { kind: "lines", ids: [picture.id] },
+      `${picture.name} couldn't be read, so it wasn't drawn as lines.`,
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof DocumentError) {
+      return error.message;
+    }
+    throw error;
+  }
+}
+
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
@@ -17532,6 +17706,10 @@ async function geometryStep(
         added,
       )
     : [];
+  if (answer.operations.length + extra.length === 0) {
+    // Nothing to change, as a picture whose background is clear already: no step.
+    return { added };
+  }
   const after = step(workspace, answer.label, [...answer.operations, ...extra]);
   return { added, ...boxAfter(after, added) };
 }

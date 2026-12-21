@@ -9,6 +9,7 @@ import {
   depthMade,
   engravePicture,
   engravePictureBy,
+  keptPicture,
   ownPixels,
   pictureColors,
   pictureDrawing,
@@ -17,6 +18,7 @@ import {
   pictureVectorized,
   pixelsUrl,
   pngOf,
+  subjectPicture,
 } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import {
@@ -31,6 +33,7 @@ import {
   pictureWork,
   pictureWorkDone,
 } from "../src/renderer/picture-work.ts";
+import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import {
   bledPatch,
   bleedPixels,
@@ -230,6 +233,114 @@ describe("the work on pictures, off the page", () => {
           picture: picture({ src: UNREADABLE }),
           tolerance: 0.12,
           upscale: 1,
+          lines: undefined,
+        },
+        tools(),
+      ),
+      null,
+    );
+    // Cut to ISNet's mask, and as a silhouette where asked.
+    const mask = new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE).fill(1);
+    for (const silhouette of [false, true]) {
+      assert.deepEqual(
+        await pictureWorkDone(
+          {
+            kind: "background",
+            picture: clear,
+            tolerance: 0.12,
+            upscale: 1,
+            lines: undefined,
+            mask,
+            silhouette,
+          },
+          tools(),
+        ),
+        {
+          src: subjectPicture(kit, clear, mask, 1, silhouette)?.src,
+          engraved: null,
+        },
+      );
+    }
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "background",
+          picture: clear,
+          tolerance: 0.12,
+          upscale: 1,
+          lines: undefined,
+          mask: new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE),
+        },
+        tools(),
+      ),
+      null,
+    );
+    // Clear already, as SAM or ISNet left it: kept, or its silhouette of its own pixels.
+    const cutAlready = picture({
+      src: urlOf(
+        Uint8Array.from({ length: 40 * 20 * 4 }, (_, at) => {
+          const x = (at >> 2) % 40;
+          const y = Math.floor(at / 4 / 40);
+          const inside = x > 10 && x < 30 && y > 5 && y < 15;
+          return at % 4 === 3 ? (inside ? 255 : 0) : 80;
+        }),
+        40,
+        20,
+      ),
+    });
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "kept",
+          picture: cutAlready,
+          silhouette: false,
+          lines: undefined,
+        },
+        tools(),
+      ),
+      "clear",
+    );
+    assert.deepEqual(
+      await pictureWorkDone(
+        {
+          kind: "kept",
+          picture: cutAlready,
+          silhouette: true,
+          lines: undefined,
+        },
+        tools(),
+      ),
+      {
+        src: (keptPicture(kit, cutAlready, true) as { src: string }).src,
+        engraved: null,
+      },
+    );
+    assert.equal(
+      await pictureWorkDone(
+        { kind: "kept", picture: clear, silhouette: true, lines: undefined },
+        tools(),
+      ),
+      null,
+    );
+    // A line drawing in its place, engraved again where it is engraved.
+    const lines = {
+      width: 2,
+      height: 1,
+      rgba: Uint8Array.of(0, 0, 0, 255, 255, 255, 255, 255),
+    };
+    assert.deepEqual(
+      await pictureWorkDone(
+        { kind: "drawn", picture: clear, pixels: lines, lines: undefined },
+        tools(),
+      ),
+      { src: pixelsUrl(kit, lines), engraved: null },
+    );
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "drawn",
+          picture: clear,
+          pixels: { width: 0, height: 0, rgba: new Uint8Array(0) },
           lines: undefined,
         },
         tools(),

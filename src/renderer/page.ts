@@ -187,6 +187,10 @@ export interface AppApi {
   image3dModel(): Promise<unknown>;
   /** ISNet's file, which the main process downloads where it isn't there: its address, or why not. */
   image3dCutter(): Promise<unknown>;
+  /** The file of the model of line drawings, downloaded once; why not where it doesn't come. */
+  linesModel(): Promise<unknown>;
+  /** The files of SAM, downloaded once; why not where they don't come. */
+  samModel(): Promise<unknown>;
   /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
   pictureModel3d(
     id: string,
@@ -236,7 +240,7 @@ export interface AppApi {
     | { error: string }
     | null
   >;
-  /** Asks for a file of STL or OBJ for papercraft, which the main process keeps: its name; null where none was chosen. */
+  /** Asks for a file of a model of 3D for papercraft, STL, OBJ, PLY, 3MF, AMF or GLB, which the main process keeps: its name; null where none was chosen. */
   papercraftFile(): Promise<{ name: string } | null>;
   /**
    * Unfolds a model into paper beside the main process, its pieces shown as they come,
@@ -567,7 +571,10 @@ export interface AppApi {
   /** Calls the listener with each request of geometry of the chat. */
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
-  answerGeometry(id: number, answer: GeometryAnswer | string): void;
+  answerGeometry(
+    id: number,
+    answer: GeometryAnswer | string | { readonly unavailable: string },
+  ): void;
   /** Says that the page is still at work on a request of geometry, so that the main process waits on. */
   geometryProgress(id: number): void;
   /** Calls the listener with each ask of the agent of the view of the window. */

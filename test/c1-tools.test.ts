@@ -121,6 +121,20 @@ const words = (font: string): DrawObject =>
   }) as unknown as DrawObject;
 
 describe("the tools of the C1", () => {
+  it("offer no tool of Object.prototype for a process such as constructor", () => {
+    for (const process of ["constructor", "__proto__", "toString"]) {
+      assert.deepEqual(c1ToolsFor(process as Process), []);
+    }
+    const processing = { cut: "CUT" };
+    const typed = c1ExportType(
+      { process: "cut" },
+      "__proto__" as Process,
+      processing,
+    );
+    assert.equal(typed, processing);
+    assert.equal(Object.getPrototypeOf(typed), Object.prototype);
+  });
+
   it("are offered by process, each with its settings and their ranges", () => {
     assert.deepEqual(c1ToolsFor("none"), []);
     assert.equal(c1ToolsFor("cut")[0], "fine-cut");

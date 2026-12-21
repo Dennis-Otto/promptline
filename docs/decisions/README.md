@@ -71,3 +71,7 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0554](0554-promptline-lite-gets-only-what-changed-and-the-main-process-starts-from-one-file.md) | Promptline Lite gets only what changed, and the main process starts from one file | accepted |
 | [0577](0577-the-work-on-pictures-runs-in-a-worker-of-its-own.md) | The work on pictures runs in a worker of its own, and the model on several tiles at once | accepted |
 | [0587](0587-promptline-reads-atomm-by-its-api-and-downloads-only-with-the-users-own-sign-in.md) | Promptline reads Atomm by its API, and downloads only with the user's own sign-in | accepted |
+| [0630](0630-a-crystal-is-the-front-of-its-block-and-promptline-makes-its-points.md) | A crystal is the front of its block, and Promptline makes its points | accepted |
+| [0633](0633-a-picture-becomes-a-model-of-3d-by-triposr-here-or-by-fal-ai-where-the-user-asks.md) | A picture becomes a model of 3D by TripoSR here, or by fal.ai where the user asks | accepted |
+| [0638](0638-isnet-cuts-the-subject-of-a-photo-out-before-triposr-sees-it.md) | ISNet cuts the subject of a photo out before TripoSR sees it | accepted |
+| [0640](0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) | What runs here comes before a model that the user pays for | accepted |

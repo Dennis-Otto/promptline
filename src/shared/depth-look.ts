@@ -73,7 +73,7 @@ export type DepthLook =
    */
   | {
       readonly kind: "model3d-download";
-      readonly model: "triposr" | "isnet";
+      readonly model: "triposr" | "isnet" | "lines" | "sam";
       readonly received: number;
       readonly total: number;
     }
@@ -88,6 +88,24 @@ export type DepthLook =
       readonly share: number;
       readonly gpu: boolean;
     }
+  /** ISNet cuts the subject of a picture out, as remove_background asks; on the GPU or not. */
+  | { readonly kind: "cutout"; readonly gpu: boolean }
+  /** The subject is cut out, its background gone. */
+  | { readonly kind: "cutout-done" }
+  /** No subject was cut out, and why, in the words that the agent reads. */
+  | { readonly kind: "cutout-failed"; readonly why: string }
+  /** SAM cuts out the object at a point of a picture; on the GPU or not. */
+  | { readonly kind: "segment"; readonly gpu: boolean }
+  /** The object is cut out. */
+  | { readonly kind: "segment-done" }
+  /** No object was cut out, and why, in the words that the agent reads. */
+  | { readonly kind: "segment-failed"; readonly why: string }
+  /** The model of line drawings draws a picture as lines; on the GPU or not. */
+  | { readonly kind: "lines"; readonly gpu: boolean }
+  /** The picture is drawn as lines. */
+  | { readonly kind: "lines-done" }
+  /** No lines were drawn, and why, in the words that the agent reads. */
+  | { readonly kind: "lines-failed"; readonly why: string }
   /** fal.ai makes the model of a picture, since when, in ms since 1970. */
   | { readonly kind: "model3d-online"; readonly started: number }
   /** The model of the picture is there, made here or online. */

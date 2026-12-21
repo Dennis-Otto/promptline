@@ -878,7 +878,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
   {
     name: "place_in_crystal",
     title: "Set where objects lie in the crystal",
-    description: `Sets how objects become points inside the crystal, and where: their form (flat: one plane of points, for a photo, a text or a logo; extrude: a solid as deep as depth with straight sides, for letters and shapes of 3D; relief: a surface whose depth follows the picture, its depth map where it is one (make_depth_map), else its brightness, near and light at the front, for a 2.5D photo; solid: a closed body round its middle, as thick as depth, a picture by its depth map, rounded at its rim, a shape swollen as a cushion), the depth of its middle behind the front (middle of the block unless given) and how deep it reaches (${Object.entries(
+    description: `Sets how objects become points inside the crystal, and where: their form (flat: one plane of points, for a photo, a text or a logo; extrude: a solid as deep as depth with straight sides, for letters and shapes of 3D; relief: a surface whose depth follows the picture, its depth map where it is one (make_depth_map), else its brightness, near and light at the front, for a 2.5D photo, whose background remove_background takes away first, here on the computer, so that its subject alone floats in the glass; solid: a closed body round its middle, as thick as depth, a picture by its depth map, rounded at its rim, a shape swollen as a cushion), the depth of its middle behind the front (middle of the block unless given) and how deep it reaches (${Object.entries(
       FORM_DEPTH,
     )
       .filter(([, mm]) => mm > 0)

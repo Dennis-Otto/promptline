@@ -1,9 +1,11 @@
+import type { SamPart } from "./crystal/segment.ts";
 /**
  * Geometry that the chat asks for and that only the window can do, as CanvasKit runs
  * in its page: shapes combined, contours at a distance (around what a picture shows),
  * and a picture engraved in raster. The main process sends
  * the document with the request, and the page answers with the step to commit.
  */
+import type { BackgroundMethod } from "./document/background.ts";
 import type { CarriedDocument } from "./document/carried.ts";
 import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
@@ -100,6 +102,23 @@ export type GeometryRequest =
       readonly tolerance: number;
       /** How many times larger the picture is made first, 1 to 4. */
       readonly upscale: number;
+      /** The plain colour of its edge, the subject that ISNet cuts out, or the one that fits. */
+      readonly method: BackgroundMethod;
+      /** Whether the subject becomes one solid black silhouette on white, as for vectorize_picture. */
+      readonly silhouette?: boolean;
+    }
+  | {
+      /** The object at a point of the one picture cut out, here by SAM, the rest made clear. */
+      readonly kind: "object";
+      readonly ids: readonly string[];
+      /** The point, as shares of the picture's width and height from its top left corner. */
+      readonly point: readonly [number, number];
+      readonly part: SamPart;
+    }
+  | {
+      /** The one picture drawn again as clean lines, here by the model of line drawings. */
+      readonly kind: "lines";
+      readonly ids: readonly string[];
     }
   | {
       /**

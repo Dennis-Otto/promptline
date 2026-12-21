@@ -69,6 +69,7 @@ import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { ChatStream } from "../shared/chat-patch.ts";
+import type { SamPart } from "../shared/crystal/segment.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import {
@@ -90,7 +91,10 @@ import {
   straightLayout,
   takenArc,
 } from "../shared/document/along.ts";
-import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
+import {
+  BACKGROUND_TOLERANCE,
+  type BackgroundMethod,
+} from "../shared/document/background.ts";
 import {
   type BedCamera,
   type BedView,
@@ -198,6 +202,9 @@ import {
   cropArea,
   cropEdit,
   isWebp,
+  linesEdit,
+  objectEdit,
+  pointOnPicture,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -635,6 +642,9 @@ import {
   cutterFileOf,
   image3dFilesOf,
   makeImage3d,
+  maskOf,
+  samFilesOf,
+  segmentOf,
   type WorkerLike,
 } from "./image3d.ts";
 import {
@@ -726,6 +736,7 @@ import {
   treePartHtml,
   typedLaser,
 } from "./layers.ts";
+import { drawnBy, lineDrawingOf, linesFileOf } from "./line-drawing.ts";
 import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
 import type { LiveAnswer, LiveMessage } from "./live-player.ts";
 import {
@@ -885,6 +896,7 @@ import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
+import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
@@ -907,6 +919,7 @@ import {
   stepBarHtml,
   stepsDeviceText,
 } from "./step-bar.ts";
+import { clearedBy } from "./subject.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
   templateFieldsHtml,
@@ -3220,7 +3233,7 @@ function fitOnPage(job: NonNullable<typeof fitting>) {
  * Whether the document took it.
  */
 async function commit(edit: Edit | null): Promise<boolean> {
-  if (!edit) {
+  if (!edit || edit.operations.length === 0) {
     return false;
   }
   const refused = await window.app.edit(
@@ -4998,30 +5011,129 @@ async function cropStep(
     : null;
 }
 /**
- * The step that makes the plain background of a picture clear, made larger first where
- * asked, engraved again where it was engraved, off the page; null where it has none or
- * CanvasKit can't.
+ * The step that makes the background of a picture clear, as the method says: a plain
+ * one from the edges inwards, the subject of any other cut out by ISNet in a worker of
+ * its own, as one black silhouette on white where asked; made larger first where
+ * asked, engraved again where it was engraved, off the page. Why not where ISNet didn't
+ * come or found nothing; null where there is no plain background or CanvasKit can't.
  */
 async function backgroundStep(
   shown: Document,
   id: string,
   tolerance: number,
   upscale: number,
-): Promise<Edit | null> {
+  method: BackgroundMethod = "auto",
+  silhouette = false,
+): Promise<Edit | { readonly unavailable: string } | null> {
   const picture = shown.objects[id];
-  const cleared =
-    picture?.kind === "image"
-      ? await pictureJobs({
-          kind: "background",
-          picture,
-          tolerance,
-          upscale,
-          lines: machineLines(shown),
-        })
-      : null;
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const lines = machineLines(shown);
+  const cleared = await clearedBy(silhouette ? "subject" : method, {
+    kept: () => pictureJobs({ kind: "kept", picture, silhouette, lines }),
+    plain: () =>
+      pictureJobs({ kind: "background", picture, tolerance, upscale, lines }),
+    mask: () =>
+      maskOf(picture.original ?? picture.src, {
+        worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+        cutter: async () => cutterFileOf(await window.app.image3dCutter()),
+        cutting: (gpu) => showDepthLook({ kind: "cutout", gpu }),
+      }),
+    subject: (mask) =>
+      pictureJobs({
+        kind: "background",
+        picture,
+        tolerance,
+        upscale,
+        lines,
+        mask,
+        silhouette,
+      }),
+    shown: showDepthLook,
+  });
+  if (cleared && "why" in cleared) {
+    return { unavailable: cleared.why };
+  }
+  if (cleared && "kept" in cleared) {
+    // Clear already, as SAM or ISNet left it: nothing to change, and no step.
+    return {
+      label: `Remove the background of ${picture.name}`,
+      operations: [],
+    };
+  }
   return cleared
-    ? backgroundEdit(shown, id, cleared.src, cleared.engraved)
+    ? backgroundEdit(shown, id, cleared.made.src, cleared.made.engraved)
     : null;
+}
+/**
+ * The step that cuts out the object at a point of a picture here by SAM, the rest made
+ * clear, engraved again where it was engraved; why not where it can't.
+ */
+async function objectStep(
+  shown: Document,
+  id: string,
+  point: readonly [number, number],
+  part: SamPart,
+): Promise<Edit | { readonly unavailable: string } | null> {
+  const picture = shown.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const lines = machineLines(shown);
+  const cut = await segmentedBy({
+    mask: () =>
+      segmentOf(picture.original ?? picture.src, point, part, {
+        worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+        files: async () => samFilesOf(await window.app.samModel()),
+        cutting: (gpu) => showDepthLook({ kind: "segment", gpu }),
+      }),
+    cut: (mask) =>
+      pictureJobs({
+        kind: "background",
+        picture,
+        tolerance: BACKGROUND_TOLERANCE,
+        upscale: 1,
+        lines,
+        mask,
+      }),
+    shown: showDepthLook,
+  });
+  return "why" in cut
+    ? { unavailable: cut.why }
+    : objectEdit(shown, id, cut.made.src, cut.made.engraved);
+}
+/**
+ * The step that puts a picture's line drawing in its place, drawn here by the model of
+ * line drawings and engraved again where it was engraved; why not where it can't.
+ */
+async function linesStep(
+  shown: Document,
+  id: string,
+): Promise<Edit | { readonly unavailable: string } | null> {
+  const picture = shown.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const drawn = await drawnBy({
+    lines: () =>
+      lineDrawingOf(picture.original ?? picture.src, {
+        worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+        model: async () => linesFileOf(await window.app.linesModel()),
+        drawing: (gpu) => showDepthLook({ kind: "lines", gpu }),
+      }),
+    made: (pixels) =>
+      pictureJobs({
+        kind: "drawn",
+        picture,
+        pixels,
+        lines: machineLines(shown),
+      }),
+    shown: showDepthLook,
+  });
+  return "why" in drawn
+    ? { unavailable: drawn.why }
+    : linesEdit(shown, id, drawn.made.src, drawn.made.engraved);
 }
 /**
  * The step that lets the printed pictures of a sticker bleed: their edge pixels carried
@@ -9963,6 +10075,26 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "cut-out-object": {
+      // The object under the right click, as SAM sees it, alone on the picture.
+      const only = stillThere(current, selection);
+      const picture = current.objects[only[0] as string];
+      const point =
+        only.length === 1 && picture?.kind === "image" && menuPoint
+          ? pointOnPicture(picture, menuPoint)
+          : null;
+      const made = point
+        ? await objectStep(current, only[0] as string, point, "whole")
+        : null;
+      if (
+        made &&
+        !("unavailable" in made) &&
+        current?.objects[only[0] as string] === picture
+      ) {
+        await commit(made);
+      }
+      return;
+    }
     case "remove-background": {
       const only = stillThere(current, selection);
       const picture = current.objects[only[0] as string];
@@ -9975,8 +10107,13 @@ async function run(command: MenuCommand) {
               1,
             )
           : null;
-      // Nothing where the picture changed while its background went.
-      if (made && current?.objects[only[0] as string] === picture) {
+      // Nothing where the picture changed while its background went; the bar says
+      // why ISNet cut nothing out.
+      if (
+        made &&
+        !("unavailable" in made) &&
+        current?.objects[only[0] as string] === picture
+      ) {
         await commit(made);
       }
       return;
@@ -10627,6 +10764,19 @@ let menuPoint: [number, number] | null = null;
  * What the context menu of the canvas depends on, which the palette lists too: with the
  * point of a right click, whether a hole or a part of a path lies there.
  */
+/** Whether a point of the artboard lies on the one picture selected. */
+function onPictureSelected(
+  shown: Document,
+  at: [number, number] | null,
+): boolean {
+  const picture =
+    selection.length === 1 ? shown.objects[selection[0] as string] : undefined;
+  return (
+    at !== null &&
+    picture?.kind === "image" &&
+    pointOnPicture(picture, at) !== null
+  );
+}
 function canvasMenuState(
   shown: Document,
   at: [number, number] | null = null,
@@ -10655,6 +10805,7 @@ function canvasMenuState(
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",
+    pictureHere: onPictureSelected(shown, at),
     depthMap:
       selection.length === 1
         ? depthOf(shown.objects[selection[0] as string])
@@ -11375,7 +11526,10 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       void pictureStep(
         id,
-        (shown) => backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1),
+        async (shown) => {
+          const made = await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1);
+          return made && "unavailable" in made ? null : made;
+        },
         () => {},
         () => {
           act.title = text("inspector.removeBackgroundNothing");
@@ -15529,12 +15683,35 @@ async function answerOf(
   } else if (request.kind === "clip") {
     edit = await clipStep(asked, request);
   } else if (request.kind === "background") {
-    edit = await backgroundStep(
+    const made = await backgroundStep(
       asked,
       request.ids[0] as string,
       request.tolerance,
       request.upscale,
+      request.method,
+      request.silhouette,
     );
+    if (made && "unavailable" in made) {
+      return made;
+    }
+    edit = made;
+  } else if (request.kind === "object") {
+    const made = await objectStep(
+      asked,
+      request.ids[0] as string,
+      request.point,
+      request.part,
+    );
+    if (made && "unavailable" in made) {
+      return made;
+    }
+    edit = made;
+  } else if (request.kind === "lines") {
+    const made = await linesStep(asked, request.ids[0] as string);
+    if (made && "unavailable" in made) {
+      return made;
+    }
+    edit = made;
   } else if (request.kind === "trace" && request.colors) {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -16378,10 +16555,49 @@ vectorForm.addEventListener("submit", (event) => {
     return;
   }
   if (choice.prepare !== "none") {
-    // The picture model is the chat's: the assistant prepares and vectorizes it.
-    vectorSheet.close();
-    showPanel("chat");
-    void send(vectorizeAsk(picture.name, choice, locale), []);
+    // ISNet makes the silhouette here, the model of line drawings the line drawing, and
+    // the drawing follows in the same step; the chat's picture model makes them only
+    // where those can't.
+    const id = vectorPicture;
+    void pictureStep(
+      id,
+      async (shown) => {
+        const cut =
+          choice.prepare === "silhouette"
+            ? await backgroundStep(
+                shown,
+                id,
+                BACKGROUND_TOLERANCE,
+                1,
+                "subject",
+                true,
+              )
+            : await linesStep(shown, id);
+        if (!cut || "unavailable" in cut) {
+          return null;
+        }
+        const drawn = await vectorizeStep(
+          applyAll(shown, [...cut.operations]).document,
+          id,
+          choice,
+        );
+        return (
+          drawn && {
+            ...drawn,
+            operations: [...cut.operations, ...drawn.operations],
+          }
+        );
+      },
+      (made) => {
+        vectorSheet.close();
+        selection = [made.id];
+      },
+      () => {
+        vectorSheet.close();
+        showPanel("chat");
+        void send(vectorizeAsk(picture.name, choice, locale), []);
+      },
+    );
     return;
   }
   const id = vectorPicture;

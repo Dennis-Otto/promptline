@@ -117,6 +117,33 @@ describe("the chat with two agents", () => {
       chips: [],
     });
     assert.match(missedTurns(claudeOnly, "codex"), /User: Only Claude/);
+    // What Promptline answered here, without an agent, each agent reads of later.
+    const answeredHere = logged(
+      logged(withSession(log, "codex", "x-1"), {
+        type: "user",
+        local: true,
+        prompt: "Stell das frei",
+        chips: [],
+      }),
+      {
+        type: "text",
+        text: "Background of Dog removed, here on the computer.",
+      },
+    );
+    assert.match(
+      missedTurns(answeredHere, "codex"),
+      /User: Stell das frei\nAssistant: Background of Dog removed, here on the computer\./,
+    );
+    assert.equal(
+      (
+        chatLogFrom(JSON.parse(JSON.stringify(answeredHere))).entries.at(
+          -2,
+        ) as {
+          local?: true;
+        }
+      ).local,
+      true,
+    );
     // An empty chat tells nothing, nor one whose message got no reply yet.
     assert.equal(missedTurns(EMPTY_CHAT, "claude"), "");
     assert.match(

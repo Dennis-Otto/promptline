@@ -48,6 +48,7 @@ import {
   depthOf,
   engravePicture,
   engravePictureBy,
+  keptPicture,
   ownPixels,
   pictureColors,
   pictureDrawing,
@@ -55,6 +56,7 @@ import {
   pictureOutline,
   pictureVectorized,
   pixelsUrl,
+  subjectPicture,
 } from "./canvas/engrave.ts";
 import type { Kit } from "./canvas/kit.ts";
 import type { DepthPixels } from "./depth.ts";
@@ -92,11 +94,35 @@ export type PictureJob =
       readonly lines: number | undefined;
     }
   | {
-      /** Its plain background clear, made larger first where asked, engraved again where it is engraved. */
+      /**
+       * Its plain background clear, or its subject alone by ISNet's mask, as one black
+       * silhouette on white where asked; made larger first where asked, engraved again
+       * where it is engraved.
+       */
       readonly kind: "background";
       readonly picture: Picture;
       readonly tolerance: number;
       readonly upscale: number;
+      readonly lines: number | undefined;
+      readonly mask?: Float32Array | undefined;
+      readonly silhouette?: boolean | undefined;
+    }
+  | {
+      /**
+       * Whether its background is clear already, as SAM, ISNet or a PNG left it, and
+       * where asked its silhouette of its own clear pixels, in its place, engraved again
+       * where it is engraved.
+       */
+      readonly kind: "kept";
+      readonly picture: Picture;
+      readonly silhouette: boolean;
+      readonly lines: number | undefined;
+    }
+  | {
+      /** Its line drawing, pixels of the model of line drawings, in its place, engraved again where it is engraved. */
+      readonly kind: "drawn";
+      readonly picture: Picture;
+      readonly pixels: Pixels;
       readonly lines: number | undefined;
     }
   | {
@@ -193,6 +219,9 @@ export interface PictureResults {
   readonly compare: CompareRead | null;
   readonly crop: Remade | null;
   readonly background: Remade | null;
+  /** "clear" where its background is clear already and no silhouette was asked. */
+  readonly kept: Remade | "clear" | null;
+  readonly drawn: Remade | null;
   readonly clip: Remade | null;
   readonly bleed: ObjectPatch | null;
   readonly trace: string | null;
@@ -383,8 +412,27 @@ async function workDone(
         : null;
     }
     case "background": {
-      const cleared = clearedPicture(kit, picture, job.tolerance, job.upscale);
+      const cleared = job.mask
+        ? subjectPicture(
+            kit,
+            picture,
+            job.mask,
+            job.upscale,
+            job.silhouette ?? false,
+          )
+        : clearedPicture(kit, picture, job.tolerance, job.upscale);
       return cleared ? remade(kit, picture, cleared.src, job.lines) : null;
+    }
+    case "kept": {
+      const kept = keptPicture(kit, picture, job.silhouette);
+      if (kept === true) {
+        return "clear";
+      }
+      return kept ? remade(kit, picture, kept.src, job.lines) : null;
+    }
+    case "drawn": {
+      const src = pixelsUrl(kit, job.pixels);
+      return src ? remade(kit, picture, src, job.lines) : null;
     }
     case "clip": {
       const clipped = clippedPicture(kit, picture, job.loops);

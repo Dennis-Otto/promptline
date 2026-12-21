@@ -6,6 +6,7 @@
  */
 
 import { bytesBase64, dataUrlBytes } from "../../shared/base64.ts";
+import { cutOut, silhouetteOf } from "../../shared/crystal/cutout.ts";
 import { clearedBackground } from "../../shared/document/background.ts";
 import { clipPixels, pictureLoops } from "../../shared/document/clip.ts";
 import {
@@ -57,7 +58,10 @@ import {
   type VectorizeMode,
   vectorized,
 } from "../../shared/document/vectorize.ts";
-import type { Pixels as PicturePixels } from "../../shared/png.ts";
+import {
+  hasClearBackground,
+  type Pixels as PicturePixels,
+} from "../../shared/png.ts";
 import type { DepthPixels, EstimateDepth } from "../depth.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Dither } from "./ditherer.ts";
@@ -204,27 +208,10 @@ export function clearedPicture(
   tolerance: number,
   factor: number,
 ): { src: string; share: number } | null {
-  let own = { width: 1, height: 1 };
-  const pixels = picturePixels(
-    kit,
-    picture,
-    (size) => {
-      own = size;
-      return size;
-    },
-    false,
-  );
-  if (!pixels) {
+  const made = largerPixels(kit, picture, factor);
+  if (!made) {
     return null;
   }
-  let larger = factor;
-  while (
-    larger > 1 &&
-    own.width * own.height * larger * larger > MOST_TRACE_PIXELS
-  ) {
-    larger -= 1;
-  }
-  const made = upscaled(pixels, own.width, own.height, larger);
   const cleared = clearedBackground(
     made.rgba,
     made.width,
@@ -235,6 +222,72 @@ export function clearedPicture(
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
     : null;
   return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/**
+ * The pixels of a picture as it came, in RGBA on nothing, made a whole factor larger
+ * first where asked, up to MOST_TRACE_PIXELS pixels; null where CanvasKit can't read it.
+ */
+function largerPixels(
+  kit: Kit,
+  picture: Picture,
+  factor: number,
+): PicturePixels | null {
+  const own = ownPixels(kit, picture);
+  if (!own) {
+    return null;
+  }
+  let larger = factor;
+  while (
+    larger > 1 &&
+    own.width * own.height * larger * larger > MOST_TRACE_PIXELS
+  ) {
+    larger -= 1;
+  }
+  return upscaled(own.rgba, own.width, own.height, larger);
+}
+
+/**
+ * A picture as it came with its subject alone, by the mask that ISNet made of it, made
+ * a whole factor larger first where asked, as a data URL of PNG; as one solid black
+ * silhouette on white where asked. Null where CanvasKit can't, or no pixel is of the
+ * subject.
+ */
+export function subjectPicture(
+  kit: Kit,
+  picture: Picture,
+  mask: Float32Array,
+  factor: number,
+  silhouette: boolean,
+): { src: string } | null {
+  const made = largerPixels(kit, picture, factor);
+  const subject = made && cutOut(made, mask);
+  if (!subject) {
+    return null;
+  }
+  const src = pixelsUrl(kit, silhouette ? silhouetteOf(subject) : subject);
+  return src ? { src } : null;
+}
+
+/**
+ * A picture whose background is clear already, as SAM, ISNet or a PNG left it, kept as
+ * it is: true, or one solid black silhouette on white of its own clear pixels where
+ * asked; null where its background isn't clear, or CanvasKit can't.
+ */
+export function keptPicture(
+  kit: Kit,
+  picture: Picture,
+  silhouette: boolean,
+): { src: string } | true | null {
+  const own = ownPixels(kit, picture);
+  if (!own || !hasClearBackground(own)) {
+    return null;
+  }
+  if (!silhouette) {
+    return true;
+  }
+  const src = pixelsUrl(kit, silhouetteOf(own));
+  return src ? { src } : null;
 }
 
 /**
