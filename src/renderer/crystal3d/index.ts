@@ -34,8 +34,6 @@ import {
 } from "three";
 import { heartOutline } from "../../shared/crystal/points.ts";
 import type { Vector } from "../../shared/document/assembly.ts";
-import type { MessageKey } from "../../shared/i18n.ts";
-import { escapeHtml } from "../html.ts";
 import { Gestures, wheelGesture } from "../model3d/gestures.ts";
 import {
   depthRange,
@@ -47,6 +45,7 @@ import {
   TURN_RATE,
   zoomed,
 } from "../model3d/orbit.ts";
+import { type CrystalTexts, crystalControls, mmOf } from "./facts.ts";
 
 /** The crystal as the main process makes it for the view. */
 export interface CrystalScene {
@@ -84,12 +83,7 @@ export const VIEWS = {
 
 export type ViewName = keyof typeof VIEWS;
 
-export interface CrystalViewOptions {
-  readonly text: (
-    key: MessageKey,
-    values?: Record<string, string | number>,
-  ) => string;
-  readonly locale: string;
+export interface CrystalViewOptions extends CrystalTexts {
   /** Saves the crystal where the user chooses, as a cloud of points or a mesh. */
   readonly exportFile: () => Promise<string | null>;
 }
@@ -177,14 +171,57 @@ function measureLines(a: Vector, b: Vector, tick: Vector): number[] {
   return [...a, ...b, ...end(a), ...end(b)];
 }
 
-/** A number of mm in the language of the window, to a tenth. */
-function mmOf(value: number, locale: string): string {
-  return value.toLocaleString(locale, { maximumFractionDigits: 1 });
+/** Saves the crystal by the button of the export, and says in the note where its file went. */
+async function exportFrom(controls: HTMLElement, options: CrystalViewOptions) {
+  const note = controls.querySelector(
+    ".crystal3d-note[aria-live]",
+  ) as HTMLElement;
+  try {
+    const name = await options.exportFile();
+    note.textContent = name ? options.text("crystal.exported", { name }) : "";
+  } catch (error) {
+    note.textContent = options.text("crystal.failed", {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * The sheet where the system gives no WebGL, as a server without a graphics card: no
+ * view, but the size of the block and of the engraving, its points, its warnings and
+ * its export, which need none, with the note that says why no view starts.
+ */
+function mountFacts(
+  stage: HTMLElement,
+  controls: HTMLElement,
+  first: CrystalScene,
+  options: CrystalViewOptions,
+): CrystalView {
+  const say = (crystal: CrystalScene) => {
+    controls.innerHTML = crystalControls(crystal, options, null);
+  };
+  const onClick = (event: Event) => {
+    if ((event.target as HTMLElement).closest("[data-crystal-export]")) {
+      void exportFrom(controls, options);
+    }
+  };
+  // The stage would stay an empty dark box.
+  stage.hidden = true;
+  controls.addEventListener("click", onClick);
+  say(first);
+  return {
+    update: say,
+    look: () => undefined,
+    dispose() {
+      controls.removeEventListener("click", onClick);
+      stage.hidden = false;
+    },
+  };
 }
 
 /**
  * Mounts the view of the crystal in the stage, its buttons and what it says in
- * `controls`; throws where the system gives no WebGL.
+ * `controls`; where the system gives no WebGL, only what it says, with the reason.
  */
 export function mountCrystal(
   stage: HTMLElement,
@@ -202,7 +239,7 @@ export function mountCrystal(
   };
   const context = canvas.getContext("webgl2", attributes);
   if (!context) {
-    throw new Error(text("model3d.noWebgl"));
+    return mountFacts(stage, controls, first, options);
   }
   const labels = document.createElement("div");
   labels.className = "crystal3d-labels";
@@ -362,51 +399,10 @@ export function mountCrystal(
 
   /** What it says under the view: the size of the block and of the engraving, the points and what was left out. */
   const say = () => {
-    const { block, box } = crystal;
-    const sizes = text("crystal.block", {
-      width: mmOf(block.width, locale),
-      height: mmOf(block.height, locale),
-      depth: mmOf(block.depth, locale),
+    controls.innerHTML = crystalControls(crystal, options, {
+      names: Object.keys(VIEWS) as ViewName[],
+      chosen: view,
     });
-    const content = box
-      ? text("crystal.content", {
-          width: mmOf(box.x[1] - box.x[0], locale),
-          height: mmOf(box.y[1] - box.y[0], locale),
-          depth: mmOf(box.z[1] - box.z[0], locale),
-        })
-      : text("crystal.empty");
-    const count =
-      crystal.shown < crystal.count
-        ? text("crystal.shown", {
-            count: crystal.count.toLocaleString(locale),
-            shown: crystal.shown.toLocaleString(locale),
-          })
-        : text("crystal.points", {
-            count: crystal.count.toLocaleString(locale),
-          });
-    const warnings = [
-      crystal.outside > 0
-        ? text("crystal.outside", {
-            count: crystal.outside.toLocaleString(locale),
-          })
-        : "",
-      crystal.full ? text("crystal.full") : "",
-      block.depth > 50 ? text("crystal.thick") : "",
-    ].filter(Boolean);
-    const buttons = (Object.keys(VIEWS) as ViewName[])
-      .map(
-        (name) =>
-          `<button type="button" class="crystal3d-view${name === view ? " chosen" : ""}" data-crystal-view="${name}">${escapeHtml(text(`crystal.view.${name}` as MessageKey))}</button>`,
-      )
-      .join("");
-    controls.innerHTML = `
-      <div class="crystal3d-bar">${buttons}
-        <button type="button" class="crystal3d-export" data-crystal-export>${escapeHtml(text("crystal.export"))}</button>
-      </div>
-      <p class="crystal3d-facts"><strong>${escapeHtml(sizes)}</strong> · ${escapeHtml(content)} · ${escapeHtml(count)}</p>
-      ${warnings.map((warning) => `<p class="crystal3d-warning">${escapeHtml(warning)}</p>`).join("")}
-      <p class="crystal3d-hint">${escapeHtml(text("crystal.hint"))}</p>
-      <p class="crystal3d-note" aria-live="polite"></p>`;
   };
 
   const draw = () => {
@@ -545,15 +541,7 @@ export function mountCrystal(
       return;
     }
     if (target.closest("[data-crystal-export]")) {
-      const note = controls.querySelector(".crystal3d-note") as HTMLElement;
-      try {
-        const name = await options.exportFile();
-        note.textContent = name ? text("crystal.exported", { name }) : "";
-      } catch (error) {
-        note.textContent = text("crystal.failed", {
-          reason: error instanceof Error ? error.message : String(error),
-        });
-      }
+      await exportFrom(controls, options);
     }
   };
   canvas.addEventListener("pointerdown", onDown);
