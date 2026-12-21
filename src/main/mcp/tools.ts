@@ -10549,6 +10549,17 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, { on = [], title, solidcraft }) => {
+      // What SolidCraft needs, before the parts are assembled as a step.
+      const solid = solidcraft ? workspace.solidcraft : null;
+      if (solidcraft) {
+        if (!solid) {
+          throw new DocumentError(
+            "This takes the window of Promptline, which starts SolidCraft.",
+          );
+        }
+        noLayersHiddenForViews(workspace);
+        notBusy(solid);
+      }
       const document = workspace.history.document;
       const group = (wanted: string, what: "box" | "mechanism") => {
         const named = Object.values(document.groups ?? {}).filter(
@@ -10609,16 +10620,9 @@ export const TOOLS: readonly Tool[] = [
         model: modelReport(model),
         ...markAnswer(after, chosen),
       };
-      if (!solidcraft) {
+      if (!solid) {
         return answer;
       }
-      if (!workspace.solidcraft) {
-        throw new DocumentError(
-          "This takes the window of Promptline, which starts SolidCraft.",
-        );
-      }
-      noLayersHiddenForViews(workspace);
-      const solid = workspace.solidcraft;
       return {
         ...answer,
         solidcraft: await solidcraftJob(
