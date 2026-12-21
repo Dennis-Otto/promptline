@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
@@ -1301,7 +1301,7 @@ describe("the MCP server of the app", () => {
 
   it("nests the window's selection beside it, shows each way, and ends where asked", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, PHONE_HERE);
     await fake.becomeReady();
     const [options] = fake.served;
     assert.ok(options);
@@ -1759,8 +1759,29 @@ async function eventsUntil(events: Response, part: string) {
   return parts();
 }
 
-/** Waits until a test holds, a few seconds at most. */
-/** Turns the phone on in the app and pairs one: its requests, and the extras of its page. */
+/**
+ * Where a test turns the phone of its app on: on this computer alone and at a port of
+ * its own, never at the port of Promptline in the home network, where the phone of the
+ * user could reach it and where the next test, at the same address, could get the
+ * connection of the server before it, which is gone.
+ */
+const PHONE_HERE = {
+  PROMPTLINE_PHONE_HOST: "127.0.0.1",
+  PROMPTLINE_PHONE_PORT: "0",
+} as const;
+
+/** The apps whose phone is paired, which quit once their test is done, also where it failed. */
+const pairedApps = new Set<() => Promise<void>>();
+afterEach(async () => {
+  for (const quit of pairedApps) {
+    await quit();
+  }
+});
+
+/**
+ * Turns the phone on in the app and pairs one: its requests, the extras of its page,
+ * and the quit of the app, which ends its server once, by the test or after it.
+ */
 async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   const on = (await fake.handlers.get("phone-set")?.(
     ...([{}, true] as never[]),
@@ -1782,14 +1803,19 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
     return (await eventsUntil(events, "extras"))[0]?.extras;
   };
   const quit = async () => {
+    if (!pairedApps.delete(quit)) {
+      return;
+    }
     fake.appListeners.get("will-quit")?.(
       ...([{ preventDefault: () => {} }] as never[]),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
   };
+  pairedApps.add(quit);
   return { ask, extras, quit };
 }
 
+/** Waits until a test holds, a few seconds at most. */
 async function until(holds: () => boolean) {
   for (let at = 0; at < 200 && !holds(); at += 1) {
     await new Promise((done) => setTimeout(done, 10));
@@ -3488,7 +3514,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -3615,7 +3641,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -3941,7 +3967,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -9288,7 +9314,7 @@ describe("the pictures of the chat in the app", () => {
   });
 
   it("takes the style, the cancel and a spot to remake from the phone", async () => {
-    const { fake, history, options, folder } = await started({});
+    const { fake, history, options, folder } = await started(PHONE_HERE);
     const phone = await pairedPhone(fake);
     try {
       const made = (await options.generate?.("a fox", 1, [])) as {

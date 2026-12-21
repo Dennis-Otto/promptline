@@ -19,8 +19,7 @@ export const ALIGNMENTS = [
 ] as const;
 export const DISTRIBUTIONS = ["horizontal", "vertical"] as const;
 export type Alignment =
-  | (typeof ALIGNMENTS)[number]
-  | (typeof DISTRIBUTIONS)[number];
+  (typeof ALIGNMENTS)[number] | (typeof DISTRIBUTIONS)[number];
 
 export interface Box {
   readonly x: number;

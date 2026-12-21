@@ -61,8 +61,7 @@ export function inlayCuts(
 
 /** What an inlay of objects makes, with the shapes of which nothing was left; or why it can't be made. */
 export type InlayEdit =
-  | (InlayMade & { readonly skipped: Id[] })
-  | { readonly refused: InlayRefusal };
+  (InlayMade & { readonly skipped: Id[] }) | { readonly refused: InlayRefusal };
 
 /** The step that makes an inlay of the shapes among objects, as the window and the chat ask it. */
 export function inlayEdit(
