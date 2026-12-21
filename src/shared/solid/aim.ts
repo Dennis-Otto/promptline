@@ -105,8 +105,8 @@ export function rayHits(from: Vector, toward: Vector, box: WorldBox): boolean {
   return far > near && far > 1e-6;
 }
 
-/** A piece of a face of a box: its middle, the normal of its face, and its area. */
-interface Piece {
+/** A piece of a face of a part: its middle, the normal of its face, and its area. */
+export interface Piece {
   readonly at: Vector;
   readonly normal: Vector;
   readonly area: number;
@@ -216,16 +216,109 @@ function within(point: Vector, box: WorldBox): boolean {
 }
 
 /**
+ * The parts more closely than their boxes, where the caller knows their shapes, as the
+ * plates of Promptline's own pictures (plates.ts): the pieces of the faces of the new
+ * parts, and whether a line of sight passes through another part, by its place among
+ * the others, or a point lies in it. Holes, cut-outs and the air round a shape hide
+ * nothing.
+ */
+export interface Closer {
+  readonly pieces: readonly Piece[];
+  hits(other: number, from: Vector, toward: Vector): boolean;
+  holds(other: number, point: Vector): boolean;
+}
+
+/**
  * Whether another part lies against a piece of a face, as a lock against the wall that
  * holds it: such a piece shows from nowhere, not even through the part.
  */
-function covered(piece: Piece, others: readonly WorldBox[]): boolean {
+function covered(
+  piece: Piece,
+  others: readonly WorldBox[],
+  closer: Closer | null,
+): boolean {
   const before: Vector = [
     piece.at[0] + piece.normal[0] * AGAINST,
     piece.at[1] + piece.normal[1] * AGAINST,
     piece.at[2] + piece.normal[2] * AGAINST,
   ];
-  return others.some((box) => within(before, box));
+  return others.some(
+    (box, at) =>
+      within(before, box) && (closer === null || closer.holds(at, before)),
+  );
+}
+
+/** How many cells a box of the grid of a direction takes at most; a larger one is looked at for every piece. */
+const SIGHT_CELLS = 64;
+
+/**
+ * The other parts that a line toward the eye may meet from a point, by their places: the
+ * boxes seen along the eye, each as the rectangle round its corners on a plane across
+ * it, in a grid of cells, so that a piece looks only at the few boxes in front of or
+ * behind it, not at all of them. Any box that the line meets is among them.
+ */
+function sightGrid(
+  others: readonly WorldBox[],
+  eye: Vector,
+): (point: Vector) => readonly number[] {
+  // Two directions across the eye.
+  const helper: Vector = Math.abs(eye[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const cross = (a: Vector, b: Vector): Vector => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const u = cross(eye, helper);
+  const v = cross(eye, u);
+  const rectangles = others.map((box) => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let bits = 0; bits < 8; bits += 1) {
+      const corner: Vector = [
+        bits & 1 ? box.max[0] : box.min[0],
+        bits & 2 ? box.max[1] : box.min[1],
+        bits & 4 ? box.max[2] : box.min[2],
+      ];
+      xs.push(dot(corner, u));
+      ys.push(dot(corner, v));
+    }
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  });
+  const sides = rectangles
+    .map(([x0, y0, x1, y1]) =>
+      Math.max(
+        (x1 as number) - (x0 as number),
+        (y1 as number) - (y0 as number),
+      ),
+    )
+    .sort((a, b) => a - b);
+  const cell = Math.max(1, sides[Math.floor(sides.length / 2)] ?? 1);
+  const cells = new Map<string, number[]>();
+  const wide: number[] = [];
+  rectangles.forEach(([x0, y0, x1, y1], at) => {
+    const [i0, j0, i1, j1] = [x0, y0, x1, y1].map((value) =>
+      Math.floor((value as number) / cell),
+    ) as [number, number, number, number];
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > SIGHT_CELLS) {
+      wide.push(at);
+      return;
+    }
+    for (let i = i0; i <= i1; i += 1) {
+      for (let j = j0; j <= j1; j += 1) {
+        const key = `${i} ${j}`;
+        const list = cells.get(key);
+        if (list) {
+          list.push(at);
+        } else {
+          cells.set(key, [at]);
+        }
+      }
+    }
+  });
+  return (point) => {
+    const key = `${Math.floor(dot(point, u) / cell)} ${Math.floor(dot(point, v) / cell)}`;
+    return [...wide, ...(cells.get(key) ?? [])];
+  };
 }
 
 /** How the new parts show from a direction: plainly, at all, and which other parts hide how much. */
@@ -233,10 +326,12 @@ function seen(
   all: readonly Piece[],
   others: readonly WorldBox[],
   eye: Vector,
+  closer: Closer | null,
 ): { plain: number; open: number; hiding: Map<number, number> } {
   let plain = 0;
   let open = 0;
   const hiding = new Map<number, number>();
+  const near = sightGrid(others, eye);
   for (const piece of all) {
     const facing = dot(piece.normal, eye);
     if (facing <= 0.05) {
@@ -244,14 +339,18 @@ function seen(
     }
     const weight = piece.area * Math.min(1, facing / FULL_FACING);
     open += weight;
-    const hiders = others.flatMap((box, at) =>
-      rayHits(piece.at, eye, box) ? [at] : [],
-    );
-    if (hiders.length === 0) {
-      plain += weight;
+    let hidden = false;
+    for (const at of near(piece.at)) {
+      if (
+        rayHits(piece.at, eye, others[at] as WorldBox) &&
+        (closer === null || closer.hits(at, piece.at, eye))
+      ) {
+        hidden = true;
+        hiding.set(at, (hiding.get(at) ?? 0) + weight);
+      }
     }
-    for (const at of hiders) {
-      hiding.set(at, (hiding.get(at) ?? 0) + weight);
+    if (!hidden) {
+      plain += weight;
     }
   }
   return { plain, open, hiding };
@@ -261,14 +360,17 @@ function seen(
  * Where the camera looks at new parts among others: from the heading and the pitch
  * where they show best, plainly or through others, or from the one given; the parts
  * that hide much of them see-through; at them with what lies round them, within all
- * that shows.
+ * that shows. The parts are their boxes, or closer where the caller knows their shapes.
  */
 export function aimAt(
   focus: readonly WorldBox[],
   others: readonly WorldBox[],
   given: readonly [yaw: number, pitch: number] | null = null,
+  closer: Closer | null = null,
 ): Aim {
-  const all = focus.flatMap(pieces).filter((piece) => !covered(piece, others));
+  const all = (closer?.pieces ?? focus.flatMap(pieces)).filter(
+    (piece) => !covered(piece, others, closer),
+  );
   const directions: (readonly [number, number])[] = given
     ? [given]
     : [
@@ -284,7 +386,7 @@ export function aimAt(
     sight: ReturnType<typeof seen>;
   } | null = null;
   for (const [yaw, pitch] of directions) {
-    const sight = seen(all, others, eyeOf(yaw, pitch));
+    const sight = seen(all, others, eyeOf(yaw, pitch), closer);
     const score =
       (sight.plain + THROUGH_SHARE * (sight.open - sight.plain)) *
       liking(yaw, pitch);

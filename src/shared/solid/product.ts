@@ -20,7 +20,8 @@ import type { Document, DrawObject, Id, Process } from "../document/model.ts";
 import { radiusOf, unionOf } from "./aim.ts";
 import { layerOfObjects } from "./marks.ts";
 import type { SolidModel } from "./model.ts";
-import { partBox, stillPlan } from "./stills.ts";
+import { partBox } from "./plates.ts";
+import { stillPlan } from "./stills.ts";
 import { LOOK_ANGLES, type Look, type Pose } from "./views.ts";
 
 /** What lies behind the piece: white, light grey with a soft gradient, or clear, as a PNG. */
@@ -598,12 +599,22 @@ export function productLook(document: Document): ProductLook {
 }
 
 /**
+ * The design burnt, by the design: the same design gives the same one, so that the model
+ * of each picture of a turn keeps what it worked out for the faces of the one before.
+ */
+const burntDocuments = new WeakMap<Document, Document>();
+
+/**
  * The design with what the laser burns into the material in the colours of the burn,
  * as the view as lasered shows it, so that the faces of the model show its engravings
  * and scores burnt in; what is printed keeps its colours, and the pictures stay as
  * they are, which the window burns in by the look.
  */
 export function productDocument(document: Document): Document {
+  const known = burntDocuments.get(document);
+  if (known) {
+    return known;
+  }
   const material = lookOf(documentMaterial(document));
   const layers = layerOfObjects(document);
   let changed = false;
@@ -618,7 +629,9 @@ export function productDocument(document: Document): Document {
     objects[id] = looked ?? object;
     changed ||= looked !== null;
   }
-  return changed ? { ...document, objects } : document;
+  const burnt = changed ? { ...document, objects } : document;
+  burntDocuments.set(document, burnt);
+  return burnt;
 }
 
 /** How many mm the tile of the grain spans, and its pixels on each side. */

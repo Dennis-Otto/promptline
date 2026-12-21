@@ -384,6 +384,8 @@ describe("the look of a piece made of its material", () => {
   it("burns the engraved drawings into the faces of the model, and leaves the rest as it is", () => {
     const document = boxDocument();
     const burnt = productDocument(document);
+    // The same design burns the same, so that its model keeps what it worked out.
+    assert.equal(productDocument(document), burnt);
     const ply = MATERIAL_LOOKS["plywood-3"];
     const mark = burnt.objects.mark as DrawObject & {
       style: { stroke: string };

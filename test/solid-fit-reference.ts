@@ -21,6 +21,7 @@ import {
   FIT_LENGTH,
   FIT_PRESS,
   FIT_STEP,
+  outlinePoints,
   type PartFit,
   SQUARE_SHARE,
   slotsOf,
@@ -158,6 +159,21 @@ export function partFitsBefore(
         }
       });
     });
+    // Along the outline away from the edges of its box, as fit.ts takes it.
+    for (const { at, along } of outlinePoints(
+      chosen,
+      thickness / 2,
+      thickness,
+    )) {
+      if (
+        filled(at) &&
+        [-FIT_PRESS, FIT_PRESS].every((by) =>
+          filled([at[0] + along[0] * by, at[1] + along[1] * by]),
+        )
+      ) {
+        inside += FIT_STEP;
+      }
+    }
     const touches = boxes.some(
       (other, at) =>
         at !== index &&

@@ -148,7 +148,7 @@ describe("the parts of an assembly guide", () => {
     // The picture of a part: its outline in grey, fitted to what it draws.
     assert.match(
       cut[0]?.picture ?? "",
-      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="5\.2 5\.2 129\.6 89\.6" fill-rule="evenodd"[^>]*><rect[^>]* fill="#ffffff" stroke="#4a4a52" stroke-width="0\.75"/,
+      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="5\.2 5\.2 129\.6 89\.6" fill-rule="evenodd"[^>]*><rect[^>]* fill="#ffffff" stroke="none"[^>]*\/><rect[^>]* fill="none" stroke="#4a4a52" stroke-width="0\.75"/,
     );
     // A group is a part; an empty one draws nothing and is none, and takes no letter.
     assert.deepEqual(
@@ -167,11 +167,89 @@ describe("the parts of an assembly guide", () => {
       ],
     );
     // What a step takes shows filled in the accent.
-    assert.match(
-      partsPicture(design, ["b"], true)?.svg ?? "",
-      /fill="#d6e6ff" stroke="#0a64d8"/,
-    );
+    const taken = partsPicture(design, ["b"], true)?.svg ?? "";
+    assert.match(taken, /fill="#d6e6ff" stroke="none"/);
+    assert.match(taken, /fill="none" stroke="#0a64d8"/);
     assert.equal(partsPicture(design, []), null);
+  });
+
+  it("draw one of copies of one outline at its own size, with how many, and the holes of each part", () => {
+    // Three discs, one a hair larger and one turned, each with a hole of its own and
+    // two with a mark; two plates that differ.
+    const copies = {
+      ...base,
+      layers: [
+        {
+          ...base.layers[0],
+          id: "cut",
+          name: "Cut",
+          process: "cut",
+          objects: [
+            "disc1",
+            "disc2",
+            "disc3",
+            "hole1",
+            "hole2",
+            "hole3",
+            "plate",
+            "wider",
+          ],
+        },
+        {
+          id: "engrave",
+          name: "Engrave",
+          visible: true,
+          locked: false,
+          process: "engrave",
+          objects: ["mark1", "mark2", "empty"],
+        },
+      ],
+      objects: {
+        disc1: rect("disc1", 10, 10, 30, 20),
+        disc2: rect("disc2", 100, 10, 30.1, 20),
+        disc3: rect("disc3", 150, 10, 20, 30),
+        hole1: rect("hole1", 20, 15, 4, 4),
+        hole2: rect("hole2", 110, 15, 4, 4),
+        hole3: rect("hole3", 155, 20, 4, 4),
+        mark1: rect("mark1", 12, 12, 5, 5),
+        mark2: rect("mark2", 102, 12, 5, 5),
+        empty: { ...rect("empty", 0, 0, 1, 1), kind: "path", d: "" },
+        plate: rect("plate", 10, 60, 60, 40),
+        wider: rect("wider", 100, 60, 63, 40),
+      },
+    } as unknown as Document;
+    const all = [
+      "disc1",
+      "disc2",
+      "disc3",
+      "hole1",
+      "hole2",
+      "hole3",
+      "mark1",
+      "mark2",
+      "empty",
+    ];
+    const ids = (svg: string) => [
+      ...new Set([...svg.matchAll(/id="(\w+)"/g)].map((match) => match[1])),
+    ];
+    const [disc, counted, plates, alone] = guideParts(copies, [
+      { name: "Disc", ids: all },
+      { name: "Disc", ids: all, count: 4 },
+      { name: "Plates", ids: ["plate", "wider"] },
+      { name: "Alone", ids: ["disc2"] },
+    ]);
+    assert.deepEqual(
+      [disc?.count, disc?.width, disc?.height, ids(disc?.picture ?? "")],
+      [3, 30, 20, ["disc1", "hole1", "mark1"]],
+    );
+    assert.equal(counted?.count, 4);
+    // Parts that differ show all, once.
+    assert.deepEqual(
+      [plates?.count, plates?.width, ids(plates?.picture ?? "")],
+      [1, 153, ["plate", "wider"]],
+    );
+    // A part named by its outline alone shows its hole, an object of its own.
+    assert.deepEqual(ids(alone?.picture ?? ""), ["disc2", "hole2"]);
   });
 
   it("draw their objects in the order of the layers, each as often as a layer holds it", () => {
@@ -186,9 +264,13 @@ describe("the parts of an assembly guide", () => {
       [
         ...(partsPicture(twice, ids)?.svg ?? "").matchAll(/<rect id="(\w+)"/g),
       ].map((match) => match[1]);
-    // b, a on the first layer, then c and b again on the second; d on none.
-    assert.deepEqual(drawn(["c", "a", "b", "d", "a"]), ["b", "a", "c", "b"]);
-    assert.deepEqual(drawn(["a"]), ["a"]);
+    // b, a on the first layer, then c and b again on the second; d on none: their
+    // fills, then their lines over them.
+    assert.deepEqual(drawn(["c", "a", "b", "d", "a"]), [
+      ...["b", "a", "c", "b"],
+      ...["b", "a", "c", "b"],
+    ]);
+    assert.deepEqual(drawn(["a"]), ["a", "a"]);
   });
 
   it("take time to their number, not its square", () => {

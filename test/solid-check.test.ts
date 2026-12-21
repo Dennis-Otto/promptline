@@ -504,7 +504,8 @@ describe("the check of a build of a box against its plates", () => {
       [
         { kind: "mark-sideways", part: "Left", marks: "A, B, C, …" },
         { kind: "fit-empty", part: "Left", length: 60 },
-        { kind: "fit-inside", part: "Left", length: 4 },
+        // Its edges where they lie inside the others, at their fingers and between.
+        { kind: "fit-inside", part: "Left", length: 8 },
       ],
     );
     // Upside down, it fits as well as before, but its letters stand on their heads.

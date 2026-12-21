@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Vector } from "../src/shared/document/assembly.ts";
 import { type SolidModel, solidModel } from "../src/shared/solid/model.ts";
+import { partBox } from "../src/shared/solid/plates.ts";
 import {
   ARROW_SHARE,
   LEAST_ARROW,
   LEAST_LIFT,
   LIFT_SHARE,
   MOST_LIFT,
-  partBox,
   type StillAsk,
   stillOrder,
   stillPlan,
@@ -116,8 +116,8 @@ describe("the pictures of the model that Promptline renders", () => {
       MOST_LIFT,
       Math.max(LEAST_LIFT, LIFT_SHARE * 2 * radius),
     );
-    // Up by its own thickness and the gap, so that the gap lies between it and its place.
-    nearVector(plan.moves.lid, [0, 0, 3 + gap]);
+    // Up by the gap, as it lies on the walls, so that the gap lies between it and them.
+    nearVector(plan.moves.lid, [0, 0, gap]);
     assert.deepEqual(Object.keys(plan.moves), ["lid"]);
     // From the front at the right, beside its right side and beside its front, where
     // the camera sees them, not under the lid; down from it to the box.
@@ -126,17 +126,22 @@ describe("the pictures of the model that Promptline renders", () => {
     assert.ok(right && front);
     assert.equal(plan.arrows.length, 2);
     assert.equal(right.thick, thick);
-    nearVector(right.from, [100 + 3.5 * thick, 30, 46 + 0.85 * gap]);
-    nearVector(right.to, [100 + 3.5 * thick, 30, 46 + 0.12 * gap]);
-    nearVector(front.from, [50, -3.5 * thick, 46 + 0.85 * gap]);
-    nearVector(front.to, [50, -3.5 * thick, 46 + 0.12 * gap]);
+    nearVector(right.from, [100 + 3.5 * thick, 30, 43 + 0.85 * gap]);
+    nearVector(right.to, [100 + 3.5 * thick, 30, 43 + 0.12 * gap]);
+    nearVector(front.from, [50, -3.5 * thick, 43 + 0.85 * gap]);
+    nearVector(front.to, [50, -3.5 * thick, 43 + 0.12 * gap]);
     // Its shadow falls on the floor, where the box stands.
     assert.equal(plan.floor, 0);
     // The camera frames both where it comes from and where it goes.
     assert.ok(plan.target[2] > 23);
+    // A wall that stands on the bottom comes onto it from above, and from the front
+    // where the lid lies on it already.
     const wall = stillPlan(BOX, ORDER, { ...ASK, parts: 2, focus: [2] });
-    assert.ok((wall.moves.front?.[1] as number) < 0);
-    assert.equal(wall.moves.front?.[0], 0);
+    assert.ok((wall.moves.front?.[2] as number) > 0);
+    assert.deepEqual(wall.moves.front?.slice(0, 2), [0, 0]);
+    const closed = stillPlan(BOX, ORDER, { ...ASK, focus: [2] });
+    assert.ok((closed.moves.front?.[1] as number) < 0);
+    assert.equal(closed.moves.front?.[2], 0);
   });
 
   it("puts an arrow beside the side that faces the camera most, where none faces it well", () => {
@@ -144,13 +149,9 @@ describe("the pictures of the model that Promptline renders", () => {
     const above = stillPlan(BOX, ORDER, { ...ASK, focus: [3], look: "top" });
     assert.equal(above.arrows.length, 1);
     assert.ok((above.arrows[0]?.from[1] as number) < 0);
-    // Straight from the front, the front comes toward the camera: beside its right side.
-    const ahead = stillPlan(BOX, ORDER, {
-      ...ASK,
-      parts: 2,
-      focus: [2],
-      look: "front",
-    });
+    // Straight from the front, the front comes toward the camera, under the lid:
+    // beside its right side.
+    const ahead = stillPlan(BOX, ORDER, { ...ASK, focus: [2], look: "front" });
     assert.equal(ahead.arrows.length, 1);
     assert.ok((ahead.arrows[0]?.from[0] as number) > 100);
   });
@@ -162,26 +163,31 @@ describe("the pictures of the model that Promptline renders", () => {
     assert.deepEqual(first.arrows, []);
   });
 
-  it("lifts what is glued on a new part with it, once, and only what shows", () => {
+  it("lifts what is glued on a new part with it, once, where it comes in this step or after it", () => {
     const handle = glued("lid", "front");
     const plan = stillPlan(handle, ORDER, { ...ASK, focus: [2, 3] });
     assert.deepEqual(plan.focus, ["front", "lid"]);
     // The lid goes with the front, which it is glued on, not up of its own, and the
-    // arrows are the front's.
+    // arrows are the front's, down to the bottom.
     assert.deepEqual(plan.moves.lid, plan.moves.front);
+    assert.equal(plan.arrows.length, 2);
     assert.ok(
       plan.arrows.every(
-        (arrow) => (arrow.to[1] as number) > (arrow.from[1] as number),
+        (arrow) => (arrow.to[2] as number) < (arrow.from[2] as number),
       ),
     );
+    // Placed after the front, it goes with it as well, where it shows.
+    const after = stillPlan(handle, ORDER, { ...ASK, focus: [2] });
+    assert.deepEqual(after.moves.lid, after.moves.front);
     const shown = stillPlan(handle, ORDER, { ...ASK, parts: 2, focus: [2] });
     assert.deepEqual(Object.keys(shown.moves), ["front"]);
-    // A new part glued on one that comes after it goes with that one.
-    const under = glued("front", "lid");
-    const later = stillPlan(under, ORDER, { ...ASK, focus: [2, 3] });
-    assert.ok((later.moves.front?.[1] as number) < 0);
-    assert.equal(later.moves.front?.[2], 0);
-    assert.ok((later.moves.lid?.[2] as number) > 0);
+    // A part placed before the new one lies where it lies, glued on it or not, as the
+    // frame of a car under a plate glued on it.
+    const before = stillPlan(glued("bottom", "front"), ORDER, {
+      ...ASK,
+      focus: [2],
+    });
+    assert.deepEqual(Object.keys(before.moves), ["front"]);
   });
 
   it("leaves the new parts in place without lift, and looks through the parts that hide them", () => {
