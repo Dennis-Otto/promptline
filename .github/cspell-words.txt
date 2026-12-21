@@ -9,3 +9,6 @@ rembg
 BiRefNet
 BRIA
 RMBG
+Tesseract
+jsDelivr
+traineddata

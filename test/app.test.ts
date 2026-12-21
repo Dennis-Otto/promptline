@@ -8666,6 +8666,8 @@ describe("models of 3D of pictures in the app", () => {
         PROMPTLINE_LINES_MODEL_SHA256: sum,
         PROMPTLINE_SAM_MODEL_URL: "https://models.test/sam",
         PROMPTLINE_SAM_MODEL_SHA256: [sum, sum].join(","),
+        PROMPTLINE_TEXT_MODEL_URL: "https://models.test/tesseract",
+        PROMPTLINE_TEXT_MODEL_SHA256: [sum, sum].join(","),
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -8821,6 +8823,132 @@ describe("models of 3D of pictures in the app", () => {
     } finally {
       rmSync(models, { recursive: true, force: true });
     }
+  });
+
+  it("downloads the language data of Tesseract once for the window and serves their checked files", async () => {
+    const models = tempFolder("promptline-tesseract-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const folder = `app://bundle/models/tesseract-${sum.slice(0, 12)}`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({
+        url: `${folder}/deu.traineddata.gz`,
+      })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("text-model"), {
+        deu: `${folder}/deu.traineddata.gz`,
+        eng: `${folder}/eng.traineddata.gz`,
+      });
+      assert.deepEqual(
+        fake.fetched
+          .filter((url) => url.startsWith("https://models.test/tesseract"))
+          .sort(),
+        [
+          "https://models.test/tesseract/deu.traineddata.gz",
+          "https://models.test/tesseract/eng.traineddata.gz",
+        ],
+      );
+      assert.equal(
+        (looks().at(-1) as { model?: string } | undefined)?.model,
+        "text",
+      );
+      const found = (await served?.({
+        url: `${folder}/eng.traineddata.gz`,
+      })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there are no language data, without a folder or where they don't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("text-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-tesseract-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("text-model")) as { why: string };
+      assert.match(
+        why.why,
+        /language data of Tesseract that downloaded .* its SHA-256 differs/,
+      );
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the text of a picture that the window read by the menu, as one step of the user", async () => {
+    const { fake, history, handle, looks } = await started();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "text") as [
+        string,
+        { id: number; src: string },
+      ][];
+    const answer = (read: unknown) => {
+      const last = asked().at(-1)?.[1];
+      assert.ok(last);
+      fake.ipcListeners.get("text-answer")?.(
+        ...([{ sender: window.webContents }, last.id, read] as never[]),
+      );
+    };
+    const line = (confidence: number) => ({
+      text: "OWL",
+      confidence,
+      box: { x: 0.1, y: 0.1, width: 0.8, height: 0.3 },
+    });
+    const steps = history.steps.length;
+    const written = handle("read-text", "photo");
+    await until(() => asked().length === 1);
+    assert.equal(asked()[0]?.[1].src, PIXEL);
+    // The window says that it is still at work, which keeps the wait going.
+    fake.ipcListeners.get("text-progress")?.(
+      ...([{ sender: window.webContents }, asked()[0]?.[1].id] as never[]),
+    );
+    answer({ lines: [line(90)] });
+    assert.deepEqual(await written, { texts: 1 });
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    assert.equal(history.steps.at(-1)?.label, "Write the text of Owl");
+    assert.equal(
+      Object.values(history.document.objects).filter(
+        (object) => object.kind === "text",
+      ).length,
+      1,
+    );
+    // Tesseract is sure of no line: nothing is written, and the menu hears why.
+    const unsure = handle("read-text", "photo");
+    await until(() => asked().length === 2);
+    answer({ lines: [line(10)] });
+    assert.match(((await unsure) as { why: string }).why, /sure of none/);
+    // The window read none: the bar says why, and nothing changes.
+    const failed = handle("read-text", "dot");
+    await until(() => asked().length === 3);
+    answer("Tesseract couldn't read the picture: out of memory");
+    assert.deepEqual(await failed, {
+      why: "Tesseract couldn't read the picture: out of memory",
+    });
+    assert.deepEqual(looks().at(-1), {
+      kind: "text-failed",
+      why: "Tesseract couldn't read the picture: out of memory",
+    });
+    const silent = handle("read-text", "dot");
+    await until(() => asked().length === 4);
+    answer(7);
+    assert.deepEqual(await silent, { why: "it read no text" });
+    assert.equal(history.steps.length, steps + 1);
+    assert.deepEqual(await handle("read-text", "gone"), {
+      why: "there is no such picture",
+    });
+    assert.deepEqual(await handle("read-text", 3), {
+      why: "there is no such picture",
+    });
   });
 
   it("says why there is no SAM, without a folder or where it doesn't download", async () => {

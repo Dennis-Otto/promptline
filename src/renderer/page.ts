@@ -64,6 +64,7 @@ import type {
   PersonalLine,
 } from "../shared/document/personalize.ts";
 import type { TemplateView } from "../shared/document/templates.ts";
+import type { ReadText } from "../shared/document/text-read.ts";
 import type {
   AskedGeometry,
   AskedPicture,
@@ -191,6 +192,18 @@ export interface AppApi {
   linesModel(): Promise<unknown>;
   /** The files of SAM, downloaded once; why not where they don't come. */
   samModel(): Promise<unknown>;
+  /** The main process asks for the text of a picture, a data URL, by its number. */
+  onText(
+    listener: (asked: { readonly id: number; readonly src: string }) => void,
+  ): void;
+  /** The text read, or why there is none, for the ask of that number. */
+  answerText(id: number, answer: ReadText | string): void;
+  /** The page is still at work on the ask of that number. */
+  textProgress(id: number): void;
+  /** The files of the language data of Tesseract, downloaded once; why not where they don't come. */
+  textModel(): Promise<unknown>;
+  /** The lines of a picture written as texts in its place, as a step of the user: how many, or why not. */
+  readTextHere(id: string): Promise<unknown>;
   /** The model of 3D of a picture of a crystal, as a step of the user: its id, or null. */
   pictureModel3d(
     id: string,

@@ -54,6 +54,8 @@ export const REFUSED: Readonly<Record<string, string>> = {
     "SAM may download first and sees the picture for seconds: call it on its own",
   draw_as_lines:
     "its model may download first and draws for seconds: call it on its own",
+  read_text:
+    "Tesseract may download its language data first and reads for seconds: call it on its own",
   sticker_from_picture:
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",

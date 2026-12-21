@@ -442,6 +442,9 @@ export const COMMANDS: readonly Command[] = [
     acts: ["background"],
     words: "words.background",
   }),
+  menu("read-text", "menu.readText", "picture", {
+    words: "words.readText",
+  }),
   menu("depth-map", "menu.depthMap", "picture", {
     acts: ["depth"],
     words: "words.depth",
