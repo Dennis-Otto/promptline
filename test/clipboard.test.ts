@@ -9,7 +9,12 @@ import {
   readClipboard,
   writeClipboard,
 } from "../src/main/clipboard.ts";
-import { clipboardSvg, pastedEdit } from "../src/renderer/tools/edit.ts";
+import {
+  clipboardMark,
+  clipboardSvg,
+  pastedEdit,
+  pasteSource,
+} from "../src/renderer/tools/edit.ts";
 import type { Picture } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { importSvg } from "../src/shared/document/svg-import.ts";
@@ -182,6 +187,40 @@ describe("copy and paste with other programs", () => {
     const svg = clipboardSvg(welcomeDocument(), ["frame", "gone"]);
     assert.match(svg, /<svg /);
     assert.equal(importSvg(svg).shapes.length, 1);
+  });
+
+  it("pastes what another program copied since, also a picture after a copy of its own", () => {
+    const own = SVG;
+    const picture = { src: "data:image/png;base64,AAAA", width: 5, height: 5 };
+    const none = { svg: null, picture: null, pdf: false };
+    // Its own SVG on the clipboard stands for its own copy.
+    assert.equal(pasteSource({ ...none, svg: own }, own), "own");
+    // A picture without an SVG is always of another program.
+    assert.equal(pasteSource({ ...none, picture }, own), "picture");
+    assert.equal(pasteSource({ ...none, picture }, null), "picture");
+    assert.equal(
+      pasteSource({ svg: "<svg/>", picture, pdf: false }, own),
+      "svg",
+    );
+    assert.equal(pasteSource({ ...none, pdf: true }, own), "pdf");
+    // A text, which pastes nothing, leaves Promptline's own copy.
+    assert.equal(pasteSource(none, own), "own");
+    assert.equal(pasteSource(none, null), "own");
+  });
+
+  it("pastes its own copy that didn't fit onto the clipboard, not what still lies there", () => {
+    const held = { svg: "<svg id='before'/>", picture: null, pdf: false };
+    const picture = {
+      ...held,
+      svg: null,
+      picture: { src: "data:image/png;base64,AAAA", width: 5, height: 5 },
+    };
+    const pdf = { ...held, svg: null, pdf: true };
+    for (const before of [held, picture, pdf]) {
+      assert.equal(pasteSource(before, clipboardMark(before)), "own");
+    }
+    // What is copied after it comes first again.
+    assert.equal(pasteSource(picture, clipboardMark(held)), "picture");
   });
 
   it("pastes shapes where they lay, or a picture at the corner, onto the top open layer", () => {

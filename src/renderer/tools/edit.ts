@@ -5,6 +5,7 @@
  * src/shared/document/copies.ts. As plain functions, so that the tests run them
  * without a page.
  */
+import type { Pasted } from "../../main/clipboard.ts";
 import { named, stillThere } from "../../shared/document/copies.ts";
 import {
   type Document,
@@ -101,6 +102,27 @@ export function clipboardSvg(
       }))
       .filter((layer) => layer.objects.length > 0),
   }).svg;
+}
+
+/** What tells one content of the clipboard from another; null for nothing that pastes. */
+export function clipboardMark(held: Pasted): string | null {
+  return held.svg ?? held.picture?.src ?? (held.pdf ? "pdf" : null);
+}
+
+/**
+ * What a paste puts in: a PDF, the SVG or the picture that another program copied
+ * since, or what Promptline copied itself, as where the clipboard still holds what it
+ * held then, by the mark of that: Promptline's own SVG, or what a copy too large for
+ * the clipboard left there.
+ */
+export function pasteSource(
+  held: Pasted,
+  own: string | null,
+): "pdf" | "svg" | "picture" | "own" {
+  if (clipboardMark(held) === own) {
+    return "own";
+  }
+  return held.pdf ? "pdf" : held.svg ? "svg" : held.picture ? "picture" : "own";
 }
 
 /**

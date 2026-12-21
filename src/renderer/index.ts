@@ -950,12 +950,14 @@ import {
   arrangeEdit,
   type Copied,
   type CopiedStyle,
+  clipboardMark,
   clipboardSvg,
   copiedStyle,
   copyOf,
   duplicateEdit,
   pastedEdit,
   pasteEdit,
+  pasteSource,
   pasteStyleEdit,
   selectAll,
   selectSame,
@@ -9979,8 +9981,16 @@ inspector.addEventListener("submit", (event) => event.preventDefault());
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
 let copied: Copied[] = [];
-/** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
-let lastCopied: string | null = null;
+/**
+ * What the clipboard holds for what Promptline copied last, to know its own copy again:
+ * its SVG, or what lay there before where that didn't fit onto it.
+ */
+let clipboardOwn: Promise<string | null> = Promise.resolve(null);
+/** Puts the SVG of what was copied onto the clipboard; the mark of what lies there then. */
+async function keepOnClipboard(svg: string): Promise<string | null> {
+  const kept = await window.app.writeClipboard(svg).catch(() => false);
+  return kept ? svg : clipboardMark(await window.app.readClipboard());
+}
 async function run(command: MenuCommand) {
   // A command acts on the newest document, also right after a step of the agent.
   documents.flush();
@@ -10003,8 +10013,9 @@ async function run(command: MenuCommand) {
       }
       copied = copyOf(current, selection);
       // Other drawing programs paste it as SVG.
-      lastCopied = clipboardSvg(current, selection);
-      void window.app.writeClipboard(lastCopied);
+      clipboardOwn = keepOnClipboard(clipboardSvg(current, selection)).catch(
+        () => null,
+      );
       if (command === "cut") {
         await commit(removeEdit(current, selection));
       }
@@ -10022,21 +10033,22 @@ async function run(command: MenuCommand) {
     case "paste":
     case "duplicate": {
       // What another program copied since comes before what Promptline copied.
+      // A copy just made is on it first, however fast the keys come.
+      const own = command === "paste" ? await clipboardOwn : null;
       const pasted =
         command === "paste" ? await window.app.readClipboard() : null;
+      const source = pasted ? pasteSource(pasted, own) : "own";
       // A PDF comes in as an import does, its paths true to size on layers by colour.
-      if (pasted?.pdf) {
+      if (source === "pdf") {
         await window.app.pastePdf();
         return;
       }
       const foreign =
-        pasted && pasted.svg !== lastCopied
-          ? pasted.svg
-            ? { shapes: importSvg(pasted.svg).shapes }
-            : pasted.picture && pasted.svg === null && copied.length === 0
-              ? { shapes: [], picture: pasted.picture }
-              : null
-          : null;
+        source === "svg"
+          ? { shapes: importSvg(pasted?.svg ?? "").shapes }
+          : source === "picture"
+            ? { shapes: [], picture: pasted?.picture ?? null }
+            : null;
       const made =
         command === "paste"
           ? foreign
