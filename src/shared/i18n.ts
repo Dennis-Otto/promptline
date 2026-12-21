@@ -2026,6 +2026,7 @@ const EN = {
   "provider.chatgpt": "ChatGPT via Codex",
   "provider.openai": "the OpenAI API",
   "provider.google": "the Gemini API of Google",
+  "provider.openrouter": "OpenRouter",
   "inspector.generatedCost": "{said} It cost {cost}.",
   "inspector.vectorize": "Vectorize for the Laser…",
   "hint.vectorize":
@@ -2947,7 +2948,7 @@ const EN = {
   "settings.mcpPort.hint": "On this computer only; a restart takes it up.",
   "keys.title": "Pictures",
   "keys.hint":
-    "The chat makes pictures with ChatGPT via Codex, or with a key of your own: with the OpenAI API, or with Nano Banana of Google; and 3D models of pictures online with fal.ai and a key of your own. The keychain of the system keeps the keys. Choose how pictures are made under the chat.",
+    "The chat makes pictures with ChatGPT via Codex, or with a key of your own: with the OpenAI API, with Nano Banana of Google, or with both through OpenRouter, which you sign in to with a click; and 3D models of pictures online with fal.ai and a key of your own. The keychain of the system keeps the keys. Choose how pictures are made under the chat.",
   "keys.openai": "OpenAI API key",
   "keys.fal": "fal.ai API key, for 3D models online",
   "keys.saved": "Saved in the keychain",
@@ -2957,6 +2958,25 @@ const EN = {
   "keys.empty": "Takes a key of 1 to 400 characters.",
   "keys.noKeychain": "This system has no keychain, so it keeps no key.",
   "keys.google": "Gemini API key of Google, for Nano Banana",
+  "keys.openrouter": "OpenRouter key, for Nano Banana and GPT Image",
+  "keys.signIn": "Sign in with OpenRouter",
+  "keys.signInHint":
+    "Opens OpenRouter in the browser; once you allow it there, Promptline gets a key of its own, which the keychain keeps.",
+  "keys.signingIn": "Waiting for OpenRouter in the browser …",
+  "keys.cancelled": "The sign-in at OpenRouter was cancelled.",
+  "keys.timeout":
+    "The sign-in at OpenRouter took longer than 10 minutes: sign in again.",
+  "keys.failed":
+    "OpenRouter gave no key: sign in again, or save a key of its page.",
+  "keys.creditLeft": "Credit at OpenRouter: {left}",
+  "keys.creditSpent": "This key spent {spent} at OpenRouter",
+  "keys.addCredit": "Add credit",
+  "keys.addCreditNamed": "Add credit on the page of OpenRouter",
+  "openrouter.title": "Promptline and OpenRouter",
+  "openrouter.signedIn":
+    "Promptline is signed in to OpenRouter. You can close this tab and go back to Promptline.",
+  "openrouter.notSignedIn":
+    "Promptline isn't signed in to OpenRouter: {why} Sign in again in the settings of Promptline.",
   "keys.get": "Get a key",
   "keys.getNamed": "Get a key for {name} on the page of the provider",
   "keys.invalid":
@@ -3494,6 +3514,12 @@ const EN = {
   "chat.pictureOff": "No pictures",
   "chat.pictureNanoBanana3": "Nano Banana 3 · own key · ≈ {price} each",
   "chat.pictureNanoBananaPro": "Nano Banana Pro · own key · ≈ {price} each",
+  "chat.pictureOpenRouterNanoBanana3":
+    "Nano Banana 3 · OpenRouter · ≈ {price} each",
+  "chat.pictureOpenRouterNanoBananaPro":
+    "Nano Banana Pro · OpenRouter · ≈ {price} each",
+  "chat.pictureOpenRouterGpt": "GPT Image 2.6 · OpenRouter",
+  "chat.pictureCredit": "{left} of credit is left at OpenRouter.",
   "chat.pictureJobEstimate": "≈ {cost}",
   "pictures.usd": "{sign}{whole}.{part}",
   "chat.pictureCost": "The pictures cost {cost}; {spent} this month so far.",
@@ -6052,6 +6078,7 @@ const DE: Record<MessageKey, string> = {
   "provider.chatgpt": "ChatGPT über Codex",
   "provider.openai": "der OpenAI-API",
   "provider.google": "der Gemini-API von Google",
+  "provider.openrouter": "OpenRouter",
   "inspector.generatedCost": "{said} Es kostete {cost}.",
   "inspector.vectorize": "Für Laser vektorisieren …",
   "hint.vectorize":
@@ -6983,7 +7010,7 @@ const DE: Record<MessageKey, string> = {
   "settings.mcpPort.hint": "Nur auf diesem Computer; gilt nach einem Neustart.",
   "keys.title": "Bilder",
   "keys.hint":
-    "Der Chat erzeugt Bilder mit ChatGPT über Codex oder mit einem eigenen Schlüssel: mit der OpenAI-API oder mit Nano Banana von Google; und 3D-Modelle aus Bildern online mit fal.ai und einem eigenen Schlüssel. Die Schlüssel bewahrt der Schlüsselbund des Systems auf. Wie Bilder entstehen, wählst du unter dem Chat.",
+    "Der Chat erzeugt Bilder mit ChatGPT über Codex oder mit einem eigenen Schlüssel: mit der OpenAI-API, mit Nano Banana von Google oder mit beiden über OpenRouter, bei dem du dich mit einem Klick anmeldest; und 3D-Modelle aus Bildern online mit fal.ai und einem eigenen Schlüssel. Die Schlüssel bewahrt der Schlüsselbund des Systems auf. Wie Bilder entstehen, wählst du unter dem Chat.",
   "keys.openai": "OpenAI-API-Schlüssel",
   "keys.fal": "fal.ai-API-Schlüssel, für 3D-Modelle online",
   "keys.saved": "Im Schlüsselbund gespeichert",
@@ -6994,6 +7021,25 @@ const DE: Record<MessageKey, string> = {
   "keys.noKeychain":
     "Dieses System hat keinen Schlüsselbund und bewahrt daher keinen Schlüssel auf.",
   "keys.google": "Gemini-API-Schlüssel von Google, für Nano Banana",
+  "keys.openrouter": "OpenRouter-Schlüssel, für Nano Banana und GPT Image",
+  "keys.signIn": "Mit OpenRouter anmelden",
+  "keys.signInHint":
+    "Öffnet OpenRouter im Browser; sobald du es dort erlaubst, bekommt Promptline einen eigenen Schlüssel, den der Schlüsselbund aufbewahrt.",
+  "keys.signingIn": "Warte im Browser auf OpenRouter …",
+  "keys.cancelled": "Die Anmeldung bei OpenRouter wurde abgebrochen.",
+  "keys.timeout":
+    "Die Anmeldung bei OpenRouter hat länger als 10 Minuten gedauert: bitte neu anmelden.",
+  "keys.failed":
+    "OpenRouter hat keinen Schlüssel gegeben: bitte neu anmelden oder einen Schlüssel von seiner Seite speichern.",
+  "keys.creditLeft": "Guthaben bei OpenRouter: {left}",
+  "keys.creditSpent": "Dieser Schlüssel hat bei OpenRouter {spent} ausgegeben",
+  "keys.addCredit": "Guthaben aufladen",
+  "keys.addCreditNamed": "Guthaben auf der Seite von OpenRouter aufladen",
+  "openrouter.title": "Promptline und OpenRouter",
+  "openrouter.signedIn":
+    "Promptline ist bei OpenRouter angemeldet. Du kannst diesen Tab schließen und zu Promptline zurückkehren.",
+  "openrouter.notSignedIn":
+    "Promptline ist nicht bei OpenRouter angemeldet: {why} Melde dich in den Einstellungen von Promptline neu an.",
   "keys.get": "Schlüssel holen",
   "keys.getNamed":
     "Einen Schlüssel für {name} auf der Seite des Anbieters holen",
@@ -7549,6 +7595,12 @@ const DE: Record<MessageKey, string> = {
     "Nano Banana 3 · eigener Schlüssel · ≈ {price} je Bild",
   "chat.pictureNanoBananaPro":
     "Nano Banana Pro · eigener Schlüssel · ≈ {price} je Bild",
+  "chat.pictureOpenRouterNanoBanana3":
+    "Nano Banana 3 · OpenRouter · ≈ {price} je Bild",
+  "chat.pictureOpenRouterNanoBananaPro":
+    "Nano Banana Pro · OpenRouter · ≈ {price} je Bild",
+  "chat.pictureOpenRouterGpt": "GPT Image 2.6 · OpenRouter",
+  "chat.pictureCredit": "Bei OpenRouter sind noch {left} Guthaben übrig.",
   "chat.pictureJobEstimate": "≈ {cost}",
   "pictures.usd": "{whole},{part} {sign}",
   "chat.pictureCost":

@@ -534,6 +534,9 @@ describe("the models under the chat", () => {
       '<option value="chatgpt" selected>ChatGPT · gpt-image-2</option><option value="openai">OpenAI-API · eigener Schlüssel</option>' +
         '<option value="nano-banana-3">Nano Banana 3 · eigener Schlüssel · ≈ 0,034 $ je Bild</option>' +
         '<option value="nano-banana-pro">Nano Banana Pro · eigener Schlüssel · ≈ 0,134 $ je Bild</option>' +
+        '<option value="openrouter-nano-banana-3">Nano Banana 3 · OpenRouter · ≈ 0,034 $ je Bild</option>' +
+        '<option value="openrouter-nano-banana-pro">Nano Banana Pro · OpenRouter · ≈ 0,134 $ je Bild</option>' +
+        '<option value="openrouter-gpt-image">GPT Image 2.6 · OpenRouter</option>' +
         '<option value="off">Keine Bilder</option>',
     );
     assert.match(

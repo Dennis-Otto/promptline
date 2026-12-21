@@ -351,6 +351,14 @@ contextBridge.exposeInMainWorld("app", {
     openKeyPage: (provider: string): Promise<unknown> =>
         ipcRenderer.invoke("provider-key-page", provider),
     pictureSpend: (): Promise<unknown> => ipcRenderer.invoke("picture-spend"),
+    // The sign-in at OpenRouter in the browser, what is left of its credit, and its
+    // page where credit is added.
+    signInOpenRouter: (): Promise<unknown> =>
+        ipcRenderer.invoke("openrouter-sign-in"),
+    openRouterCredit: (): Promise<unknown> =>
+        ipcRenderer.invoke("openrouter-credit"),
+    openRouterCreditPage: (): Promise<unknown> =>
+        ipcRenderer.invoke("openrouter-credit-page"),
     // The alerts of the main process, which the page shows and answers.
     onAlert: (listener: (alert: unknown) => void): void => {
         ipcRenderer.on("alert", (_event, alert) => listener(alert));

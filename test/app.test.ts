@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
@@ -6976,6 +6976,234 @@ describe("pictures of Nano Banana in the app", () => {
   });
 });
 
+describe("pictures of OpenRouter in the app", () => {
+  /** A PNG of one pixel, as OpenRouter sends it. */
+  const ONE_PIXEL =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  /** A keychain that works where `open` says so. */
+  const keychain = (open: () => boolean) => ({
+    isEncryptionAvailable: open,
+    encryptString: (text: string) => Buffer.from(text, "utf8"),
+    decryptString: (sealed: Buffer) => sealed.toString("utf8"),
+  });
+
+  it("sign in in the browser, keep the key, make pictures and say what credit is left", async () => {
+    const fake = fakeElectron(true);
+    const keys = new ProviderKeys(
+      null,
+      keychain(() => true),
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {
+        PROMPTLINE_OPENROUTER_URL: "http://openrouter.test/",
+        PROMPTLINE_OPENROUTER_SIGN_IN_MS: "1500",
+      },
+      undefined,
+      undefined,
+      undefined,
+      keys,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    // The browser of the system: OpenRouter sends it back to the callback, with a code
+    // or, where the user didn't allow it, without; or it does nothing at all.
+    let browser: "allow" | "deny" | "stay" = "allow";
+    const pages: string[] = [];
+    const shell = fake.electron.shell as {
+      openExternal: (url: string) => Promise<unknown>;
+    };
+    const opened = shell.openExternal;
+    shell.openExternal = async (url: string) => {
+      await opened(url);
+      const authorize = new URL(url);
+      if (authorize.origin !== "http://openrouter.test" || browser === "stay") {
+        return;
+      }
+      const callback = new URL(
+        authorize.searchParams.get("callback_url") as string,
+      );
+      callback.hostname = "127.0.0.1";
+      callback.searchParams.set(
+        "state",
+        authorize.searchParams.get("state") as string,
+      );
+      if (browser === "allow") {
+        callback.searchParams.set("code", "code-1");
+      }
+      setImmediate(async () =>
+        pages.push(await (await fetch(callback)).text()),
+      );
+    };
+    let key = "sk-or-v1-made";
+    let credit: () => Response = () =>
+      Response.json({ data: { total_credits: 5, total_usage: 1.25 } });
+    const asked: { url: string; init: RequestInit }[] = [];
+    const net = fake.electron.net as { fetch: unknown };
+    net.fetch = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      const path = new URL(url).pathname;
+      return path === "/api/v1/auth/keys"
+        ? Response.json({ key })
+        : path === "/api/v1/credits"
+          ? credit()
+          : path === "/api/v1/images"
+            ? Response.json({
+                data: [{ b64_json: ONE_PIXEL, media_type: "image/png" }],
+                usage: { cost: 0.04 },
+              })
+            : new Response("{}", { status: 404 });
+    };
+    // Without a key, no credit, and no pictures.
+    assert.equal(await call("openrouter-credit"), null);
+    call("set-settings", { pictureModel: "openrouter-nano-banana-3" });
+    assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
+      why: "No key of OpenRouter is saved: the user signs in to OpenRouter in the settings, under Pictures.",
+    });
+    // The sign-in opens OpenRouter at the server of the environment, and keeps its key.
+    assert.equal(await call("openrouter-sign-in"), "saved");
+    const authorize = new URL(
+      (
+        fake.calls.find((line) =>
+          line.startsWith("open http://openrouter.test/auth"),
+        ) as string
+      ).slice(5),
+    );
+    assert.equal(authorize.searchParams.get("code_challenge_method"), "S256");
+    assert.equal(authorize.searchParams.get("key_label"), "Promptline");
+    const trade = asked.find((one) => one.url.endsWith("/auth/keys"));
+    assert.equal(trade?.url, "http://openrouter.test/api/v1/auth/keys");
+    assert.equal(JSON.parse(String(trade?.init.body)).code, "code-1");
+    assert.equal(keys.get("openrouter"), "sk-or-v1-made");
+    await until(() => pages.length === 1);
+    assert.match(
+      pages[0] ?? "",
+      /<title>Promptline and OpenRouter<\/title>[\s\S]*Promptline is signed in to OpenRouter\./,
+    );
+    // What is left of its credit, and the page where the user adds some.
+    assert.deepEqual(await call("openrouter-credit"), { left: 3.75 });
+    await call("openrouter-credit-page");
+    assert.ok(
+      fake.calls.includes("open https://openrouter.ai/settings/credits"),
+    );
+    // Its pictures, with what they cost, and after them what credit is left.
+    fake.sent.length = 0;
+    const made = (await fake.served[0]?.generate?.("a fox", 1, [])) as {
+      files: string[];
+      cost: number;
+    };
+    assert.equal(made.files.length, 1);
+    assert.equal(made.cost, 0.04);
+    const images = asked.findLast((one) => one.url.endsWith("/images"));
+    assert.equal(images?.url, "http://openrouter.test/api/v1/images");
+    assert.equal(
+      (images?.init.headers as Record<string, string> | undefined)
+        ?.authorization,
+      "Bearer sk-or-v1-made",
+    );
+    const said = () =>
+      fake.sent
+        .filter(([channel]) => channel === "chat-event")
+        .map(([, event]) => (event as { text?: string }).text);
+    await until(() =>
+      said().includes("$3.75 of credit is left at OpenRouter."),
+    );
+    assert.ok(
+      said().includes("The pictures cost $0.04; $0.04 this month so far."),
+    );
+    // Where OpenRouter doesn't tell the credit, the chat says nothing of it.
+    credit = () => new Response("{}", { status: 500 });
+    fake.sent.length = 0;
+    await fake.served[0]?.generate?.("a fox", 1, []);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+      said().some((line) => line?.includes("credit")),
+      false,
+    );
+    // A sign-in that the user didn't allow, one that takes too long, one that a new one
+    // ends, and one whose key the keychain doesn't take.
+    keys.remove("openrouter");
+    browser = "deny";
+    assert.equal(await call("openrouter-sign-in"), "cancelled");
+    await until(() => pages.length === 2);
+    assert.match(
+      pages[1] ?? "",
+      /Promptline isn&#39;t signed in to OpenRouter: The sign-in at OpenRouter was cancelled\./,
+    );
+    browser = "stay";
+    assert.equal(await call("openrouter-sign-in"), "timeout");
+    const signIns = () =>
+      fake.calls.filter((line) =>
+        line.startsWith("open http://openrouter.test/auth"),
+      ).length;
+    const first = signIns();
+    const ended = call("openrouter-sign-in");
+    await until(() => signIns() > first);
+    browser = "allow";
+    const again = call("openrouter-sign-in");
+    assert.equal(await ended, "cancelled");
+    assert.equal(await again, "saved");
+    key = "k".repeat(401);
+    keys.remove("openrouter");
+    assert.equal(await call("openrouter-sign-in"), "failed");
+    assert.equal(keys.listed().openrouter, false);
+    // The end of the app ends a sign-in that waits for the browser.
+    browser = "stay";
+    const before = signIns();
+    const waiting = call("openrouter-sign-in");
+    await until(() => signIns() > before);
+    fake.appListeners.get("will-quit")?.(
+      ...([{ preventDefault: () => {} }] as never[]),
+    );
+    assert.equal(await waiting, "cancelled");
+  });
+
+  it("need a keychain to sign in, and say why the browser didn't open", async () => {
+    const fake = fakeElectron(true);
+    let open = false;
+    const keys = new ProviderKeys(
+      null,
+      keychain(() => open),
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      keys,
+    );
+    await fake.becomeReady();
+    const call = (channel: string) =>
+      fake.handlers.get(channel)?.(...([{}] as never[]));
+    assert.equal(await call("openrouter-sign-in"), "no-keychain");
+    open = true;
+    (fake.electron.shell as { openExternal: unknown }).openExternal =
+      async () => {
+        throw new Error("No browser here.");
+      };
+    const warned = mock.method(console, "warn", () => {});
+    try {
+      assert.equal(await call("openrouter-sign-in"), "failed");
+      assert.deepEqual(warned.mock.calls[0]?.arguments, [
+        "The sign-in at OpenRouter gave no key:",
+        "No browser here.",
+      ]);
+    } finally {
+      warned.mock.restore();
+    }
+  });
+});
+
 describe("the keys of other providers in the app", () => {
   it("are saved and removed, never read back, and make the pictures where the chat says so", async () => {
     const fake = fakeElectron(true);
@@ -7003,6 +7231,7 @@ describe("the keys of other providers in the app", () => {
       available: true,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.equal(await call("provider-key-set", "other", "sk-1"), "empty");
@@ -7017,6 +7246,7 @@ describe("the keys of other providers in the app", () => {
       available: true,
       openai: true,
       google: false,
+      openrouter: false,
       fal: false,
     });
     // With one, the request goes to the API through the network of Electron.
@@ -7031,12 +7261,14 @@ describe("the keys of other providers in the app", () => {
       available: true,
       openai: true,
       google: false,
+      openrouter: false,
       fal: false,
     });
     assert.deepEqual(call("provider-key-remove", "openai"), {
       available: true,
       openai: false,
       google: false,
+      openrouter: false,
       fal: false,
     });
   });

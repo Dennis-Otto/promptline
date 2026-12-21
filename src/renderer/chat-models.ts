@@ -120,6 +120,9 @@ const PICTURE_LABELS: Record<(typeof PICTURE_MODELS)[number], MessageKey> = {
   openai: "chat.pictureOpenai",
   "nano-banana-3": "chat.pictureNanoBanana3",
   "nano-banana-pro": "chat.pictureNanoBananaPro",
+  "openrouter-nano-banana-3": "chat.pictureOpenRouterNanoBanana3",
+  "openrouter-nano-banana-pro": "chat.pictureOpenRouterNanoBananaPro",
+  "openrouter-gpt-image": "chat.pictureOpenRouterGpt",
   off: "chat.pictureOff",
 };
 

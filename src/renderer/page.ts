@@ -78,10 +78,12 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type {
+  CreditLook,
   KeyProvider,
   KeySaved,
   KeysListed,
   PictureSpendLook,
+  SignedIn,
 } from "../shared/keys.ts";
 import type { LimitStop, Progress } from "../shared/limit-stop.ts";
 import type { LiveStatus } from "../shared/live.ts";
@@ -550,6 +552,12 @@ export interface AppApi {
   openKeyPage(provider: KeyProvider): Promise<void>;
   /** What the pictures of the user's own keys cost this month, against the budget. */
   pictureSpend(): Promise<PictureSpendLook>;
+  /** Signs in at OpenRouter in the browser of the system, whose key the keychain keeps. */
+  signInOpenRouter(): Promise<SignedIn>;
+  /** What is left of the credit of the key of OpenRouter, null without a key or an answer. */
+  openRouterCredit(): Promise<CreditLook | null>;
+  /** Opens the page of OpenRouter where the user adds credit. */
+  openRouterCreditPage(): Promise<void>;
   /** Calls the listener with each alert that the main process asks the page to show. */
   onAlert(listener: (alert: AskedAlert) => void): void;
   /** Answers an alert with the number of the button that the user pressed. */
