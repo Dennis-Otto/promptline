@@ -9424,6 +9424,8 @@ function runCommand(id: CommandId) {
   } catch {
     // Without the storage, the search finds the commands in their order.
   }
+  // A command of the search means the tab that shows, not the one whose menu was open.
+  menuTab = null;
   if (id === "settings") {
     openSettings();
   } else if (id.startsWith("panel:")) {
