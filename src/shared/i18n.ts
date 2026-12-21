@@ -3853,6 +3853,9 @@ const EN = {
     "O1, X1, C1, print then cut, multi-device, marks, align, registration",
   // A failure as the page starts.
   "failure.canvas": "Promptline couldn't start its canvas: {reason}",
+  // A failure of the window later on, in a note that goes by itself.
+  "failure.later": "That didn't work: {reason}",
+  "failure.close": "Close",
   // The canvas started again after its graphics engine broke, such as when its memory ran out.
   "canvas.renewed":
     "The canvas ran out of memory and started again. Your drawing is unchanged.",
@@ -7952,6 +7955,8 @@ const DE: Record<MessageKey, string> = {
     "O1, X1, C1, drucken und schneiden, Mehrgeräte, Marken, ausrichten, Passermarken",
   "failure.canvas":
     "Promptline konnte seine Zeichenfläche nicht starten: {reason}",
+  "failure.later": "Das hat nicht geklappt: {reason}",
+  "failure.close": "Schließen",
   "canvas.renewed":
     "Der Zeichenfläche ging der Speicher aus, sie wurde neu gestartet. Deine Zeichnung ist unverändert.",
   // Die Werkzeuge des C1, ihre Werte, Folie in Farben, Bügelfolie und Anschnitt.

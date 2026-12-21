@@ -600,7 +600,7 @@ import {
   tabsHtml,
 } from "./doc-tabs.ts";
 import { DocumentStream, framePace, typesInField } from "./document-stream.ts";
-import { failureMessage, showFailure } from "./failure.ts";
+import { failureMessage, showFailure, showLaterFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
@@ -1362,18 +1362,23 @@ const keepProblem = (reason: unknown) => {
 // A trap of CanvasKit, such as when its memory ran out, starts the canvas again
 // (kit-life.ts) instead of leaving it dead; it fails only where that didn't help.
 let renewKit: ((reason: unknown) => boolean) | null = null;
-addEventListener("error", (event) => {
-  keepProblem(event.error ?? event.message);
-  if (!renewKit?.(event.error ?? event.message)) {
-    showFailure(document, event.error ?? event.message, locale);
+/** Says a failure: of the canvas for good, of anything else once it drew in a note. */
+const sayFailure = (reason: unknown) => {
+  keepProblem(reason);
+  if (renewKit?.(reason)) {
+    return;
   }
-});
-addEventListener("unhandledrejection", (event) => {
-  keepProblem(event.reason);
-  if (!renewKit?.(event.reason)) {
-    showFailure(document, event.reason, locale);
+  const drew =
+    document.querySelector<HTMLElement>("#canvas")?.dataset.objects !==
+    undefined;
+  if (drew && !isKitTrap(reason)) {
+    showLaterFailure(document, reason, locale);
+  } else {
+    showFailure(document, reason, locale);
   }
-});
+};
+addEventListener("error", (event) => sayFailure(event.error ?? event.message));
+addEventListener("unhandledrejection", (event) => sayFailure(event.reason));
 
 const kitFile = (file: string) => `./${file}`;
 // CanvasKit through a stand-in, which takes the new one where it is made anew; each
@@ -8042,7 +8047,8 @@ async function downloadFrom(
   // the keys of the sheet of pictures would otherwise not reach the sheet.
   const focused = document.activeElement === button;
   button.disabled = true;
-  const done = await window.app.downloadFile(asked);
+  // An alert says why it couldn't be saved: the button stays for another try.
+  const done = await window.app.downloadFile(asked).catch(() => "failed");
   button.disabled = done === "gone";
   if (
     focused &&
@@ -8052,7 +8058,7 @@ async function downloadFrom(
   ) {
     button.focus();
   }
-  if (done === "cancelled") {
+  if (done === "cancelled" || done === "failed") {
     return;
   }
   const label = button.getAttribute("aria-label");

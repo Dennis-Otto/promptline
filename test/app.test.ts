@@ -3420,6 +3420,31 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // Where it can't be written, as here onto a folder, an alert says so.
+    const dialog = fake.electron.dialog as unknown as Record<string, unknown>;
+    const { showSaveDialog } = dialog;
+    dialog.showSaveDialog = async () => ({
+      canceled: false,
+      filePath: path.dirname(guide),
+    });
+    const alerted = () =>
+      fake.sent.findLast(([channel]) => channel === "alert")?.[1] as
+        | { id: number; message: string }
+        | undefined;
+    const failing = call("chat-download", { file: guide });
+    for (let wait = 0; wait < 500 && !alerted(); wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.match(alerted()?.message ?? "", /couldn't be saved/);
+    fake.ipcListeners.get("alert-answer")?.(
+      ...([
+        { sender: fake.windows[0]?.webContents },
+        alerted()?.id,
+        0,
+      ] as never[]),
+    );
+    assert.equal(await failing, "failed");
+    dialog.showSaveDialog = showSaveDialog;
     // A file that the agent exported, on a card of its own, which the card reads.
     const png =
       (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";

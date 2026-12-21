@@ -141,6 +141,39 @@ body {
   pointer-events: none;
 }
 
+/* What went wrong later on, in a note that goes by itself or by its button. */
+.later-failure {
+  position: fixed;
+  z-index: 50;
+  bottom: 48px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  max-width: 480px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff0f0;
+  color: #b00020;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+}
+
+.later-failure-close {
+  flex: none;
+  padding: 3px 10px;
+  border: 0.5px solid currentcolor;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
 /* The translucent material of the controls, which blurs the drawing beneath them. */
 .glass {
   background: var(--material);

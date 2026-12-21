@@ -7,6 +7,7 @@
 ### Bug fixes
 
 - A picture copied in another program pastes also after something was copied in Promptline, which came in its place. And a copy that is too large for the clipboard, such as several photos, pastes itself, not what was copied before it.
+- A file of the chat that can't be saved, such as a guide over the PDF that is open in another program, says why, and its button stays for another try. It left the lasting message that the canvas couldn't start. Any other failure of the window shows in a note that goes again.
 - *Close Tab*, *Close Other Tabs* and *Duplicate Tab* of the search with Ctrl+K act on the tab that shows, no longer on the one whose menu was opened last.
 - An arrow key on the tab of a drawing goes to the next tab alone. It also nudged the selected object, and as the next drawing showed by then, it moved the object of the same number there.
 - Enter presses the button that has the focus again, such as Save in the question about unsaved changes, where one shape is selected. It started to edit the points of the shape instead, and made a rectangle or a circle a path.

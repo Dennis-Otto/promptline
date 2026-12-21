@@ -306,13 +306,14 @@ export interface AppApi {
   cancelChatResume(): Promise<void>;
   /**
    * Saves a file of the chat where the user chooses: by its file, else a picture by its
-   * data URL; saved, cancelled, or gone where the chat holds it no more.
+   * data URL; saved, cancelled, failed, as an alert then said, or gone where the chat
+   * holds it no more.
    */
   downloadFile(asked: {
     file?: string;
     url?: string;
     name?: string;
-  }): Promise<"saved" | "cancelled" | "gone">;
+  }): Promise<"saved" | "cancelled" | "gone" | "failed">;
   /** Opens a PDF of the chat in the program of the system; whether it did. */
   openFile(file: string): Promise<boolean>;
   /** A picture of the chat whole, as a data URL; null for one that the chat doesn't hold. */

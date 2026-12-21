@@ -2971,7 +2971,9 @@ export function startApp(
     );
     // A file of the chat saved where the user chooses, such as a guide or a picture.
     ipcMain.handle("chat-download", (_event, asked: unknown) =>
-      downloadChatFile(electron, asked, attached.read),
+      downloadChatFile(electron, asked, attached.read, (file, why) =>
+        dialogs.failed(text("file.notSaved", { file }), why),
+      ),
     );
     // A PDF of the chat, such as a guide, opened in the program of the system.
     ipcMain.handle("chat-open", (_event, file: unknown) =>

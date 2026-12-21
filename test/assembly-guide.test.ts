@@ -795,19 +795,23 @@ describe("a file of the chat to download", () => {
         },
       },
     } as never;
+    const why: string[][] = [];
+    const failed = async (file: string, reason: string) => {
+      why.push([file, reason]);
+    };
     const target = path.join(folder, "saved.pdf");
     assert.equal(
-      await downloadChatFile(electron, { file: guide }, attached.read),
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
       "cancelled",
     );
     answer = { canceled: false, filePath: "" };
     assert.equal(
-      await downloadChatFile(electron, { file: guide }, attached.read),
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
       "cancelled",
     );
     answer = { canceled: false, filePath: target };
     assert.equal(
-      await downloadChatFile(electron, { file: guide }, attached.read),
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
       "saved",
     );
     assert.equal(readFileSync(target, "utf8"), "%PDF-1.7 guide");
@@ -820,11 +824,22 @@ describe("a file of the chat to download", () => {
         electron,
         { file: "/elsewhere/a.pdf" },
         attached.read,
+        failed,
       ),
       "gone",
     );
     assert.equal(asked.length, 3);
     assert.equal(existsSync(path.join(folder, "a.pdf")), false);
+    // Where it can't be written, as over a file that another program has open, the
+    // user hears why, and the call doesn't fail: here a folder has the name.
+    answer = { canceled: false, filePath: folder };
+    assert.equal(
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
+      "failed",
+    );
+    assert.equal(why.length, 1);
+    assert.equal(why[0]?.[0], path.basename(folder));
+    assert.ok((why[0]?.[1] ?? "").length > 0);
   });
 
   it("opens where it is a PDF of the chat", async () => {
