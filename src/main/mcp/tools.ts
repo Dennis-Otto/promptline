@@ -487,7 +487,7 @@ import {
   platesOf,
   removePlateEdit,
 } from "../../shared/document/plates.ts";
-import { keepAtPpiEdit } from "../../shared/document/ppi.ts";
+import { asItCame, keepAtPpiEdit } from "../../shared/document/ppi.ts";
 import {
   DEFAULT_RATES,
   inkPrices,
@@ -4257,7 +4257,7 @@ async function templatePicture(
   }
   const only = document.objects[parts[0] as string] as DrawObject;
   if (parts.length === 1 && only.kind === "image") {
-    return only.src;
+    return asItCame(only);
   }
   if (!workspace.picture) {
     throw new DocumentError(
@@ -14449,7 +14449,7 @@ export const TOOLS: readonly Tool[] = [
         const picture = drawingPicture(document, each);
         const shape = picture ? null : shapeNamed(document, each);
         if (picture) {
-          sources.push(picture.src);
+          sources.push(asItCame(picture));
         } else if (shape) {
           if (framed) {
             throw new DocumentError(
@@ -15010,7 +15010,7 @@ export const TOOLS: readonly Tool[] = [
             ? "Turn the main subject of this picture into one solid pure black silhouette on a plain pure white background: no inner detail, no grey, no shadow, nothing else around it."
             : "Turn this picture into clean black line art on a plain pure white background, as for a laser: bold even strokes, closed outlines, no shading, no grey, no hatching, no background, its subject and proportions unchanged.",
           1,
-          [picture.src],
+          [asItCame(picture)],
         );
         if ("why" in made || !made.files[0]) {
           throw new DocumentError(
@@ -15132,7 +15132,7 @@ export const TOOLS: readonly Tool[] = [
             ? "Turn the main subject of this picture into a clean cartoon with clear dark outlines and flat colours, on a plain pure white background, nothing else around it, no shadow."
             : "Cut out the main subject of this picture and put it on a plain pure white background, nothing else around it, no shadow, its look unchanged.",
           1,
-          [picture.src],
+          [asItCame(picture)],
         );
         if ("files" in made && made.files[0]) {
           await replacePicture(workspace, picture.id, made.files[0]);
@@ -18113,7 +18113,7 @@ export async function readPictureText(
   // The font first, so that one that isn't there fails before Tesseract reads.
   const family = args.fontFamily ?? FONT_FAMILY;
   const font = args.place ? await fontFor(workspace, before, family) : null;
-  const read = await workspace.readText(picture.src);
+  const read = await workspace.readText(asItCame(picture));
   const lines = read.lines.map((line) => ({
     text: line.text,
     confidence: line.confidence,

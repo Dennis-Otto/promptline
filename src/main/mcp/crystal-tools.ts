@@ -63,6 +63,7 @@ import {
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { plateOf } from "../../shared/document/plate-objects.ts";
+import { asItCame } from "../../shared/document/ppi.ts";
 import { memberIds, objectRef } from "../../shared/document/refs.ts";
 import { placeEdit, reshapeEdit } from "../../shared/document/scale.ts";
 import { type CrystalWanted, crystalRun } from "../crystal-window.ts";
@@ -617,7 +618,7 @@ export async function putModel(
         `${object.name} is no picture: only a picture's subject becomes a model of 3D.`,
       );
     }
-    from = { id: object.id, src: object.src, name: object.name };
+    from = { id: object.id, src: asItCame(object), name: object.name };
   } else if (args.file !== undefined) {
     const own = args.file.split(/[\\/]/).pop() as string;
     const type = PICTURE_TYPES[own.split(".").pop()?.toLowerCase() as string];
