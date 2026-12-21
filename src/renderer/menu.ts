@@ -40,6 +40,7 @@ export const MENU_COMMANDS = [
   "smooth-paths",
   "remove-background",
   "cut-out-object",
+  "read-text",
   "depth-map",
   "depth-map-picture-model",
   "depth-map-local",
@@ -281,6 +282,7 @@ export function contextMenu(
         ? [
             item("remove-background"),
             ...where(state.pictureHere ?? false, "cut-out-object"),
+            item("read-text"),
             item(depth),
             item("compare-engraving"),
             SEPARATOR,
