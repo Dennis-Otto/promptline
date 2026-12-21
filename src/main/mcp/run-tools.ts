@@ -33,11 +33,22 @@ const MACHINE =
 /** Why a change of the user's library can't go inside run_tools. */
 const LIBRARY =
   "it changes the user's library, which run_tools couldn't take back if a later call failed: call it on its own";
+/** Why a change of the settings can't go inside run_tools. */
+const SETTINGS =
+  "it changes a setting that holds for every project, which run_tools couldn't take back if a later call failed: call it on its own";
+/** Why what the chat offers the user can't go inside run_tools. */
+const OFFERED =
+  "it offers the user something in the chat, which run_tools couldn't take back: call it on its own, after the changes";
 /** Why the picture model can't go inside run_tools. */
 const PICTURES =
   "it waits for the picture model and for the user's choice: call it on its own";
 
-/** The tools that run_tools doesn't take, whatever their arguments, each with why. */
+/**
+ * The tools that run_tools doesn't take, whatever their arguments, each with why: those
+ * that wait for the user, a machine or a model for long, and those that leave something
+ * outside the history, which run_tools couldn't take back where a later call fails. The
+ * test finds each tool that reaches such a part of the app by its code.
+ */
 export const REFUSED: Readonly<Record<string, string>> = {
   run_tools: "run_tools doesn't run inside itself: put all the calls into one",
   undo: IN_HISTORY,
@@ -46,6 +57,8 @@ export const REFUSED: Readonly<Record<string, string>> = {
   restore_checkpoint: IN_HISTORY,
   generate_pictures: PICTURES,
   wait_for_pictures: PICTURES,
+  cancel_pictures:
+    "it stops a job of pictures, which run_tools couldn't start again: call it on its own",
   personalize_picture: PICTURES,
   change_picture_region: PICTURES,
   upscale_picture:
@@ -59,11 +72,21 @@ export const REFUSED: Readonly<Record<string, string>> = {
   sticker_from_picture:
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",
+  open_step_in_xtool:
+    "it opens xTool Studio: call it on its own, after the changes",
+  measure_device_offset: SETTINGS,
+  set_laser_modules: SETTINGS,
   save_xtool_files: "the user chooses a folder for it: call it on its own",
   export_file:
     "it offers the user a file in the chat, which run_tools couldn't take back: call it on its own, after the changes",
   export_crystal:
     "it offers the user a file in the chat, which run_tools couldn't take back: call it on its own, after the changes",
+  make_assembly_guide: OFFERED,
+  edit_assembly_guide: OFFERED,
+  render_product: OFFERED,
+  offer_3d_view: OFFERED,
+  import_atomm:
+    "it downloads a file of Atomm, and may wait for the user to sign in there: call it on its own",
   save_project:
     "the user may choose a file for it in a dialog: call it on its own, after the changes",
   save_machine: LIBRARY,
@@ -86,15 +109,28 @@ export const REFUSED: Readonly<Record<string, string>> = {
   rename_preset: LIBRARY,
   add_material_sample: LIBRARY,
   save_template: LIBRARY,
+  // It puts the rubber of the stamp into a library that has none.
+  make_stamp: LIBRARY,
 };
+
+/** The calls that refusedWith refuses by their arguments, as the description of run_tools names them. */
+export const REFUSED_WITH =
+  "vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, export_svg with save, quote_price with pdf, add_iron_on_template unless guide is false, add_3d_model and unfold_model with a picture, unfold_model and assemble_parts with solidcraft, set_bed_photo with shown or found, fetch_o1_scan with start, and cut_scan unless from is photo or fetch is false";
+
+/** A picture that the user sent, by its path, whose subject becomes a model of 3D. */
+const PICTURE_FILE = /\.(png|jpe?g|webp)$/i;
 
 /**
  * Why run_tools doesn't take a call of a tool with its arguments, as the tool reads
  * them, where only some arguments wait for the user or a machine; null where it takes
  * it. vectorize_picture waits where a model prepares the picture or the user saves the
- * drawing, remove_background where ISNet may download and cut the subject out, export_svg where the user saves it, quote_price where it offers a PDF, make_depth_map where the picture model draws the depth map, which
- * comes after the call, fetch_o1_scan where it scans the O1's board anew, and cut_scan unless it takes the photo or scan
- * already under the drawing.
+ * drawing, remove_background where ISNet may download and cut the subject out, export_svg
+ * where the user saves it, quote_price and add_iron_on_template where they offer a PDF,
+ * make_depth_map where the picture model draws the depth map, which comes after the call,
+ * fetch_o1_scan where it scans the O1's board anew, cut_scan unless it takes the photo or
+ * scan already under the drawing, add_3d_model and unfold_model where TripoSR makes the
+ * model, what waits for SolidCraft, and set_bed_photo where it turns the toggles of the
+ * status bar, which are settings.
  */
 export function refusedWith(
   name: string,
@@ -116,6 +152,27 @@ export function refusedWith(
   }
   if (name === "quote_price" && args.pdf === true) {
     return "with pdf, it offers the user a file in the chat: call it on its own, or without pdf";
+  }
+  if (name === "add_iron_on_template" && args.guide !== false) {
+    return "unless guide is false, it offers the user a guide in the chat: call it on its own, or with guide false";
+  }
+  if (
+    (name === "add_3d_model" || name === "unfold_model") &&
+    (args.picture !== undefined || PICTURE_FILE.test(String(args.file)))
+  ) {
+    return "with a picture, it waits for TripoSR, which may download first and takes up to minutes: call it on its own";
+  }
+  if (
+    (name === "assemble_parts" || name === "unfold_model") &&
+    args.solidcraft === true
+  ) {
+    return "with solidcraft, it waits for SolidCraft: call it on its own, or without solidcraft";
+  }
+  if (
+    name === "set_bed_photo" &&
+    (args.shown !== undefined || args.found !== undefined)
+  ) {
+    return "with shown or found, it turns a toggle of the status bar, a setting that run_tools couldn't take back: call it on its own";
   }
   if (name === "make_depth_map" && args.method === "picture-model") {
     return "with the picture model, the depth map comes after the call, as a job of pictures: call it on its own, or with method local";
