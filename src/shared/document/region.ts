@@ -182,16 +182,12 @@ export function moved([a, b, c, d, e, f]: Matrix, [x, y]: Point): Point {
   return [a * x + c * y + e, b * x + d * y + f];
 }
 
-/**
- * The outlines of an object on the artboard; none for a picture or a text without its
- * outline. The outlines of letters close by themselves, as a font draws them, unless
- * they are the single strokes of a font to engrave.
- */
-export function outlinesOf(
+/** The outlines of an object in its own coordinates, as outlinesOf puts them on the artboard. */
+export function ownOutlines(
   object: DrawObject,
   closing = object.kind === "text" && !isSingleLine(object.fontFamily),
-): Outlines {
-  const placed = (polylines(object) ?? [])
+): { readonly points: readonly Point[]; readonly closed: boolean }[] {
+  return (polylines(object) ?? [])
     .filter((line) => line.points.length > 1)
     .map((line) => {
       const first = line.points[0] as Point;
@@ -201,12 +197,23 @@ export function outlinesOf(
         !line.closed &&
         line.points.length > 3 &&
         Math.hypot(last[0] - first[0], last[1] - first[1]) < 1e-6;
-      const points = ends ? line.points.slice(0, -1) : line.points;
       return {
-        points: points.map((point) => moved(object.transform, point)),
+        points: ends ? line.points.slice(0, -1) : line.points,
         closed: line.closed || ends || closing,
       };
     });
+}
+
+/**
+ * The outlines of an object on the artboard; none for a picture or a text without its
+ * outline. The outlines of letters close by themselves, as a font draws them, unless
+ * they are the single strokes of a font to engrave.
+ */
+export function outlinesOf(object: DrawObject, closing?: boolean): Outlines {
+  const placed = ownOutlines(object, closing).map(({ points, closed }) => ({
+    points: points.map((point) => moved(object.transform, point)),
+    closed,
+  }));
   return {
     loops: placed.filter((line) => line.closed).map((line) => line.points),
     lines: placed.filter((line) => !line.closed).map((line) => line.points),
