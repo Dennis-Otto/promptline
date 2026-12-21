@@ -75,8 +75,7 @@ export function chatGuidePictures(
 
 /** A picture of a step in the editor: one that the guide has, by its name, or one of the chat, by its file. */
 export type GuidePictureRef =
-  | { readonly name: string }
-  | { readonly file: string };
+  { readonly name: string } | { readonly file: string };
 
 /** A step as the editor sends it. */
 export interface GuideDraftStep {
