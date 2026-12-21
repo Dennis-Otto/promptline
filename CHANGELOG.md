@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.46.0](https://github.com/Dennis-Otto/promptline/compare/v1.45.0...v1.46.0) (2026-12-21)
+
+
+### Features
+
+* **pictures:** make pictures through OpenRouter, signed in in the browser, and show its credit ([#663](https://github.com/Dennis-Otto/promptline/issues/663)) ([7a95c12](https://github.com/Dennis-Otto/promptline/commit/7a95c124c8110c41a6c4643fd88813379221cf87))
+* **pictures:** read the text of a picture here with Tesseract, and write it in its place ([#660](https://github.com/Dennis-Otto/promptline/issues/660)) ([ff90f4e](https://github.com/Dennis-Otto/promptline/commit/ff90f4e5ee23b737d01812ac1b4d05c0233795fd))
+
 ## [1.45.0](https://github.com/Dennis-Otto/promptline/compare/v1.44.0...v1.45.0) (2026-12-21)
 
 ### Features
