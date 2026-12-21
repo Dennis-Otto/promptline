@@ -8,6 +8,7 @@
 - The chat no longer says that the agent doesn't answer, and offers to try again, while Claude Code still writes a large step, such as a whole drawing at once. It asks there after five minutes instead of one.
 - Pairing a phone is safer: Promptline makes a code only while the sheet of the phone is open, says there at once when five wrong codes ended it, and makes the next one 20 seconds later. A page of another address or port can no longer use up the tries, nor write to the agent with the cookie of your phone.
 - The page of a phone that goes off the list as an eleventh is paired ends at once. Before, it went on showing the chat and the drawing until its connection broke.
+- Closing Promptline while Codex answers a message or makes pictures ends Codex too. Before, it went on in the background and used your quota.
 
 ### Performance
 
