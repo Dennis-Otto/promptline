@@ -17124,7 +17124,8 @@ async function phoneGuideSteps(page, app) {
  * A block of K9 crystal in the window: the chat makes the artboard its front, puts a
  * ring into it as a body, and shows it in 3D, where the sheet says the size of the
  * block and its points, a drag turns it freely, a double click brings back its view and
- * an arrow key turns it; the file for xTool Studio holds the points.
+ * an arrow key turns it; the file for xTool Studio holds the points. Without WebGL the
+ * sheet shows no view and says why, and keeps the facts and the export.
  */
 async function crystalSteps(page) {
   const client = await mcpClient(page, "e2e-crystal");
@@ -17175,6 +17176,40 @@ async function crystalSteps(page) {
         /[1-9][\d.,]* (points|Punkte)/.test(facts),
       `The sheet of the crystal says ${facts}.`,
     );
+    // A system without WebGL, as a server of the CI without a graphics card, shows no
+    // view, says why, and keeps the facts and the export, which need none.
+    const webgl = await page.evaluate(() =>
+      Boolean(document.createElement("canvas").getContext("webgl2")),
+    );
+    if (!webgl) {
+      const sheet = await page.evaluate(() => {
+        const at = document.querySelector("#crystal-sheet");
+        return {
+          note: at.querySelector(".crystal3d-note")?.textContent ?? "",
+          views: at.querySelectorAll(".crystal3d-view").length,
+          canvas: at.querySelectorAll("canvas").length,
+          stage: at.querySelector(".crystal3d-stage").hidden,
+          export: Boolean(at.querySelector("[data-crystal-export]")),
+        };
+      });
+      expect(
+        /WebGL/.test(sheet.note) &&
+          sheet.views === 0 &&
+          sheet.canvas === 0 &&
+          sheet.stage &&
+          sheet.export,
+        `The sheet of the crystal without WebGL shows ${JSON.stringify(sheet)}.`,
+      );
+      const file = await call("export_crystal", {});
+      expect(
+        file.points > 0 && /Keep size/.test(file.place),
+        `export_crystal answered ${JSON.stringify(file).slice(0, 300)}.`,
+      );
+      console.log("Crystal: this system has no WebGL, and the sheet says so.");
+      await page.click("#crystal-sheet .sheet-buttons button");
+      await page.waitForSelector("#crystal-sheet", { state: "hidden" });
+      return;
+    }
     const chosen = () =>
       page.locator("#crystal-sheet .crystal3d-view.chosen").count();
     expect((await chosen()) === 1, "The sheet shows the crystal from a view.");

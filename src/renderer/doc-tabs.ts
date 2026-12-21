@@ -21,11 +21,7 @@ export interface TabList {
 
 /** What a key does to the tabs: Ctrl+T, Ctrl+W and Ctrl+Tab, which macOS's menu bar runs there. */
 export type TabKeyCommand =
-  | "new-tab"
-  | "close-tab"
-  | "next-tab"
-  | "previous-tab"
-  | "reopen-tab";
+  "new-tab" | "close-tab" | "next-tab" | "previous-tab" | "reopen-tab";
 
 /**
  * The names of the tabs told apart: a second of the same name gets 2, a third 3, as

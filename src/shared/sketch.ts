@@ -17,13 +17,7 @@ import { MAX_PLATES } from "./document/model.ts";
  * and its value, or the eraser.
  */
 export type SketchTool =
-  | "pen"
-  | "line"
-  | "rect"
-  | "ellipse"
-  | "text"
-  | "dimension"
-  | "eraser";
+  "pen" | "line" | "rect" | "ellipse" | "text" | "dimension" | "eraser";
 
 /** The tools of the pad, in the order of its bar. */
 export const SKETCH_TOOLS: readonly SketchTool[] = [
