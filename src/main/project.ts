@@ -77,6 +77,7 @@ import {
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { SIDE_THREADS } from "./work/thread.ts";
+import { writeWhole } from "./write-whole.ts";
 import { memoryWritten, type WrittenFiles } from "./written-files.ts";
 import { zipFiles } from "./zip-pack.ts";
 
@@ -125,6 +126,9 @@ export const PICTURE_DPI = 300;
  * 0.5 s for a plate of a large project, which plate by plate took 3 to 5 s.
  */
 export const PLATES_AT_ONCE = SIDE_THREADS;
+
+/** How often a project is saved on leaving it, as long as it changes meanwhile, before the user is asked again. */
+export const LEAVING_SAVES = 3;
 
 /** The commands of the menu File, which the page sends too. */
 /** What opens a file in xTool Studio: null where it did, else why not. */
@@ -1361,7 +1365,8 @@ export class Project {
     const document = this.#history.document;
     const taken = this.#taken;
     try {
-      await writeFile(
+      // Whole or not at all, so that the project saved before stays until this one is there.
+      await writeWhole(
         file,
         await this.#work.run("pack", {
           document,
@@ -1541,19 +1546,22 @@ export class Project {
 
   /**
    * Whether the document may go, such as when the window closes: at once without
-   * changes, or after the user saved or dropped them; false when they cancel.
+   * changes, or after the user saved or dropped them; false when they cancel. What the
+   * user or a picture being made sharp changed while the project was written is saved
+   * with it, as the user chose to save, and asked about where changes go on.
    */
   async mayLeave(): Promise<boolean> {
-    if (!this.dirty) {
-      return true;
+    while (this.dirty) {
+      const answer = await this.#dialogs.unsaved(this.name);
+      if (answer !== "save") {
+        return answer === "discard";
+      }
+      for (let saves = 0; saves < LEAVING_SAVES && this.dirty; saves += 1) {
+        if (!(await this.save())) {
+          return false;
+        }
+      }
     }
-    switch (await this.#dialogs.unsaved(this.name)) {
-      case "save":
-        return this.save();
-      case "discard":
-        return true;
-      case "cancel":
-        return false;
-    }
+    return true;
   }
 }

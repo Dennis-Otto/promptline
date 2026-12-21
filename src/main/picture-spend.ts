@@ -4,8 +4,8 @@
  * so far, and a job waits for the next month once the month reaches the budget. The
  * file of the user's data keeps the months, the last twelve of them.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import { monthOf } from "../shared/picture-models.ts";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 
 /** How many months the file keeps. */
 const KEPT_MONTHS = 12;
@@ -40,30 +40,24 @@ export class PictureSpend {
         .slice(0, KEPT_MONTHS),
     );
     if (this.#file) {
-      writeFileSync(this.#file, `${JSON.stringify(this.#months, null, 2)}\n`, {
-        mode: 0o600,
-      });
+      writeWholeSync(this.#file, `${JSON.stringify(this.#months, null, 2)}\n`);
     }
   }
 }
 
 /** The months in the file, each with what it cost; none from a file that is missing or broken. */
 function readMonths(file: string): Record<string, number> {
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return Object.fromEntries(
-      Object.entries(
-        raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {},
-      ).flatMap(([month, cost]) =>
-        /^\d{4}-\d{2}$/.test(month) &&
-        typeof cost === "number" &&
-        Number.isFinite(cost) &&
-        cost >= 0
-          ? [[month, cost]]
-          : [],
-      ),
-    );
-  } catch {
-    return {};
-  }
+  const raw = readKept(file, (text) => JSON.parse(text) as unknown, null);
+  return Object.fromEntries(
+    Object.entries(
+      raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {},
+    ).flatMap(([month, cost]) =>
+      /^\d{4}-\d{2}$/.test(month) &&
+      typeof cost === "number" &&
+      Number.isFinite(cost) &&
+      cost >= 0
+        ? [[month, cost]]
+        : [],
+    ),
+  );
 }

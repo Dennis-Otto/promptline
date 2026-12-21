@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   truncateSync,
@@ -11,6 +12,7 @@ import { describe, it } from "node:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Dialogs,
+  LEAVING_SAVES,
   MAX_IMPORT,
   PICTURE_DPI,
   PLATES_AT_ONCE,
@@ -361,6 +363,87 @@ describe("the project of the window", () => {
     assert.equal(overtaken.file, null);
     assert.equal(overtaken.name, "Probe");
     assert.equal(overtaken.dirty, true);
+  });
+
+  it("saves what changes while it is written before the project is left, and asks again where it goes on", async () => {
+    // A picture brought to 500 pixels per inch, or a step of the user, while it is packed.
+    const changing = (changes: number) => {
+      const history = new History(welcomeDocument());
+      const file = path.join(folder, `Changing ${changes}.promptline`);
+      const answers: Unsaved[] = ["save", "discard"];
+      const asked: string[] = [];
+      const work: Work = {
+        run: async (job, input) => {
+          const made = await inlineWork.run(job, input);
+          if (job === "pack" && changes > 0) {
+            changes -= 1;
+            history.commit({
+              ...hide,
+              operations: [
+                {
+                  type: "update-layer",
+                  id: "engrave",
+                  patch: { name: `Layer ${changes}` },
+                },
+              ],
+            });
+          }
+          return made;
+        },
+      };
+      const { fake } = dialogs({ save: file });
+      const leaving = new Project(
+        history,
+        {
+          ...fake,
+          unsaved: async (name) => {
+            asked.push(name);
+            return answers.shift() ?? "cancel";
+          },
+        },
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        null,
+        work,
+      );
+      history.commit(hide);
+      return { history, leaving, asked, file };
+    };
+    const once = changing(1);
+    assert.equal(await once.leaving.mayLeave(), true);
+    assert.equal(once.leaving.dirty, false);
+    assert.deepEqual(once.asked, ["Untitled"]);
+    assert.deepEqual(
+      unpackProject(readFileSync(once.file)),
+      once.history.document,
+    );
+    // Changes without an end: the user is asked again rather than kept waiting.
+    const on = changing(LEAVING_SAVES + 5);
+    assert.equal(await on.leaving.mayLeave(), true);
+    assert.deepEqual(on.asked, ["Untitled", `Changing ${LEAVING_SAVES + 5}`]);
+    // A save that is cancelled keeps the project.
+    const cancelled = project({ unsaved: "save", save: null });
+    cancelled.history.commit(hide);
+    assert.equal(await cancelled.opened.mayLeave(), false);
+  });
+
+  it("leaves the project saved before as it was where a save breaks off", async () => {
+    const file = path.join(folder, "Whole.promptline");
+    const { history, opened, asked } = project({ save: file });
+    assert.equal(await opened.save(), true);
+    const before = readFileSync(file);
+    history.commit(hide);
+    // The file beside it can't be written, as on a full disk: here a folder has its name.
+    mkdirSync(path.join(`${file}.part`, "full"), { recursive: true });
+    assert.equal(await opened.save(), false);
+    assert.match(asked.at(-1) ?? "", /couldn't be saved/);
+    assert.deepEqual(readFileSync(file), before);
+    assert.equal(opened.dirty, true);
   });
 
   it("saves nothing when the user cancels, and says why a save fails", async () => {
