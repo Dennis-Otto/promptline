@@ -14,6 +14,7 @@ import {
   viewPoses,
 } from "../src/main/solidcraft/build.ts";
 import { gifOf } from "../src/main/solidcraft/views.ts";
+import { memoryWritten } from "../src/main/written-files.ts";
 import type { Assembly } from "../src/shared/document/assembly.ts";
 import type {
   Document,
@@ -1256,7 +1257,9 @@ describe("the words of a build", () => {
   it("say how many parts it built, or built anew and kept", () => {
     const en = textOf("en");
     const de = textOf("de");
-    const anew = { rebuilt: 0, kept: 0, incremental: false };
+    const where = { file: path.resolve("projects", "Box.sc"), spared: null };
+    const anew = { ...where, rebuilt: 0, kept: 0, incremental: false };
+    const again = { ...where, parts: 4, incremental: true };
     assert.equal(
       buildSummary({ ...anew, parts: 1 }, en),
       "Built 1 part in SolidCraft.",
@@ -1266,17 +1269,161 @@ describe("the words of a build", () => {
       "3 Teile in SolidCraft gebaut.",
     );
     assert.equal(
-      buildSummary({ parts: 4, rebuilt: 1, kept: 3, incremental: true }, en),
+      buildSummary({ ...again, rebuilt: 1, kept: 3 }, en),
       "Rebuilt 1 part, kept 3 as built.",
     );
     assert.equal(
-      buildSummary({ parts: 4, rebuilt: 3, kept: 1, incremental: true }, en),
+      buildSummary({ ...again, rebuilt: 3, kept: 1 }, en),
       "Rebuilt 3 parts, kept 1 as built.",
     );
     assert.equal(
-      buildSummary({ parts: 4, rebuilt: 1, kept: 3, incremental: true }, de),
+      buildSummary({ ...again, rebuilt: 1, kept: 3 }, de),
       "1 Teil neu gebaut, 3 unverändert übernommen.",
     );
+  });
+
+  it("say where the model is, where the build left a file that the user may have changed", () => {
+    const beside = {
+      parts: 3,
+      rebuilt: 3,
+      kept: 0,
+      incremental: false,
+      file: path.resolve("projects", "Box (2).sc"),
+      spared: path.resolve("projects", "Box.sc"),
+    };
+    assert.equal(
+      buildSummary(beside, textOf("en")),
+      "Built 3 parts in SolidCraft. Box.sc stays as it is, as you may have changed it: this model is in Box (2).sc.",
+    );
+    assert.equal(
+      buildSummary(beside, textOf("de")),
+      "3 Teile in SolidCraft gebaut. Box.sc bleibt, wie es ist, da du es geändert haben könntest: Dieses Modell liegt in Box (2).sc.",
+    );
+  });
+});
+
+describe("the design file that the user changed in SolidCraft", () => {
+  const box = path.resolve("projects", "Box.sc");
+  const second = path.resolve("projects", "Box (2).sc");
+  const third = path.resolve("projects", "Box (3).sc");
+  const project = { name: "Box", file: box, library: [] };
+  const mine = designZip([{ name: "The user's" }]);
+
+  /**
+   * A SolidCraft whose saves go to a disk, each as other bytes, and Promptline with what
+   * it noted of them, which a start of Promptline anew keeps.
+   */
+  function disk(lies: readonly (readonly [string, Uint8Array])[] = []) {
+    const files = new Map(lies);
+    let saves = 0;
+    const fake = tabbedLink({
+      ...WINDOW,
+      "file.save": ({ path: file }) => {
+        saves += 1;
+        files.set(file as string, designZip([{ name: `save ${saves}` }]));
+        return {};
+      },
+      "doc.open": () => ({}),
+    });
+    const written = memoryWritten();
+    const start = () =>
+      solidcraftHost(fake.link, FOLDER, {
+        write: () => {},
+        read: (file) => {
+          const held = files.get(file);
+          if (!held) {
+            throw new Error("ENOENT");
+          }
+          return held;
+        },
+        codec: fakeCodec,
+        designs: { ...written, exists: (file) => files.has(file) },
+      });
+    return { files, fake, start };
+  }
+
+  it("stays as it is, its tab too, and the builds after it go beside it", async () => {
+    const { files, fake, start } = disk();
+    const solid = start();
+    const first = await solid.build(boxDocument(), project);
+    assert.deepEqual([first.file, first.spared], [box, null]);
+    // Its own file, which no one changed: the next build changes it in place.
+    const again = await solid.build(deeperLid(boxDocument()), project);
+    assert.deepEqual([again.file, again.spared], [box, null]);
+    assert.equal(again.incremental, true);
+    // The user drills a hole there and saves it.
+    files.set(box, mine);
+    const beside = await solid.build(boxDocument(), project);
+    assert.deepEqual([beside.file, beside.spared], [second, box]);
+    assert.equal(beside.incremental, false);
+    assert.equal(files.get(box), mine);
+    assert.deepEqual(
+      fake.tabs.map((tab) => tab.path),
+      [box, second],
+    );
+    // The builds after it are of the file beside it, in place where they can be.
+    const later = await solid.build(deeperLid(boxDocument()), project);
+    assert.deepEqual([later.file, later.spared], [second, box]);
+    assert.equal(later.incremental, true);
+    // Changed too: the next number, and both stay.
+    files.set(second, mine);
+    const last = await solid.build(boxDocument(), project);
+    assert.deepEqual([last.file, last.spared], [third, second]);
+    assert.equal(files.get(box), mine);
+    assert.equal(files.get(second), mine);
+  });
+
+  it("stays after a start of Promptline too, which knows its own files from before", async () => {
+    const { files, fake, start } = disk();
+    await start().build(boxDocument(), project);
+    const known = await start().build(boxDocument(), project);
+    assert.deepEqual([known.file, known.spared], [box, null]);
+    files.set(box, mine);
+    const beside = await start().build(boxDocument(), project);
+    assert.deepEqual([beside.file, beside.spared], [second, box]);
+    assert.equal(files.get(box), mine);
+    // Read back after another start, the design is that of the last build.
+    fake.tabs.splice(0);
+    await start().readBack(boxDocument(), project);
+    assert.deepEqual(
+      fake.asked.findLast((each) => each.tool === "doc.open")?.args,
+      { path: second, new_tab: true },
+    );
+  });
+
+  it("is every one that nobody noted, such as one of an older Promptline, or that can't be read", async () => {
+    const { files, start } = disk([[box, mine]]);
+    const beside = await start().build(boxDocument(), project);
+    assert.deepEqual([beside.file, beside.spared], [second, box]);
+    assert.equal(files.get(box), mine);
+    // There, but held by another program: nobody knows what it is.
+    const held = disk([[box, mine]]);
+    const { get } = held.files;
+    held.files.get = (file) =>
+      file === box ? undefined : get.call(held.files, file);
+    const spared = await held.start().build(boxDocument(), project);
+    assert.deepEqual([spared.file, spared.spared], [second, box]);
+  });
+
+  it("isn't one that only a view of Promptline saved again", async () => {
+    const { start } = disk();
+    const solid = start();
+    const still: ViewAsk = {
+      look: "front-right",
+      pose: {},
+      moves: [],
+      orbit: false,
+      apart: false,
+      steps: false,
+      seconds: null,
+      upTo: null,
+      focus: [],
+      pictures: true,
+    };
+    await solid.view(boxDocument(), project, still);
+    await solid.view(boxDocument(), project, still);
+    const built = await start().build(boxDocument(), project);
+    assert.deepEqual([built.file, built.spared], [box, null]);
   });
 });
 

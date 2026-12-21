@@ -23,6 +23,7 @@ const BUILT: BuildResult = {
   thickness: 3,
   assembled: true,
   file: "/projects/Box.sc",
+  spared: null,
   refused: [{ part: "Lid", why: "The sketch doesn't close." }],
   problems: [
     { kind: "body-missing", part: "Lid" },

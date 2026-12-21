@@ -2321,6 +2321,8 @@ const EN = {
   "solidcraft.rebuiltOne": "Rebuilt 1 part",
   "solidcraft.kept": "kept {count} as built",
   "solidcraft.keptOne": "kept 1 as built",
+  "solidcraft.spared":
+    "{spared} stays as it is, as you may have changed it: this model is in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -6388,6 +6390,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.rebuiltOne": "1 Teil neu gebaut",
   "solidcraft.kept": "{count} unverändert übernommen",
   "solidcraft.keptOne": "1 unverändert übernommen",
+  "solidcraft.spared":
+    "{spared} bleibt, wie es ist, da du es geändert haben könntest: Dieses Modell liegt in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":

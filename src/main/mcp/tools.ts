@@ -10598,6 +10598,7 @@ export const TOOLS: readonly Tool[] = [
             });
             return {
               parts: built.parts,
+              summary: buildSummary(built, textOf("en")),
               file: built.file,
               refused: built.refused,
               problems: built.problems.map((problem) =>
@@ -10845,6 +10846,7 @@ export const TOOLS: readonly Tool[] = [
               ...(shown.built
                 ? {
                     built: {
+                      summary: buildSummary(shown.built, textOf("en")),
                       parts: shown.built.parts,
                       rebuilt: shown.built.rebuilt,
                       kept: shown.built.kept,

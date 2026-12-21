@@ -1,7 +1,13 @@
 // The entry of the main process, which only Electron runs: the E2E test covers it,
 // the unit tests cover startApp with fakes of Electron.
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -37,6 +43,7 @@ import { solidcraftHost } from "./solidcraft/build.ts";
 import type { Solidcraft } from "./solidcraft/link.ts";
 import type { Updater } from "./updates.ts";
 import { WorkPool } from "./work/thread.ts";
+import { writtenFiles } from "./written-files.ts";
 import { codec, x1Laser, x1Live } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -424,6 +431,13 @@ startApp(
       },
       read: (file) => readFileSync(file),
       codec: nativeImage,
+      // What the builds saved, by which a model that the user changed since stays.
+      designs: {
+        ...writtenFiles(
+          path.join(app.getPath("userData"), "solidcraft-files.json"),
+        ),
+        exists: existsSync,
+      },
     },
     // The GIF of an animation, seconds of work, in the thread of the long work.
     (frames, width, height) => work.run("gif", { frames, width, height }),
