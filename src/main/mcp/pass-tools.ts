@@ -54,7 +54,7 @@ import type { Pixels } from "../../shared/png.ts";
 import { nextOfPlate } from "../device-steps.ts";
 import { alignedToScan, pictureDecoder, stepOfPrint } from "../print-passes.ts";
 import { inlineWork, type PassSource } from "../work/jobs.ts";
-import { stillAsked } from "./asked.ts";
+import { stillAsked, stillAsRead } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
 /** What the tools say of the passes: that no O1 printed them yet. */
@@ -661,6 +661,7 @@ export const PASS_TOOLS: readonly Tool[] = [
         workspace.decodePicture ?? pictureDecoder(),
         workspace.work ?? inlineWork,
       );
+      stillAsRead(workspace, document, [picture.id]);
       if ("problem" in found) {
         throw new DocumentError(
           found.problem === "scan"

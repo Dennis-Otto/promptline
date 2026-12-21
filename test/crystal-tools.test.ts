@@ -1140,6 +1140,35 @@ describe("the tool turn_3d_model", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Turn Model");
   });
 
+  it("leaves a model that the user moved while it was drawn anew", async () => {
+    const { space } = workspaceOf(documentOf());
+    await call(space, "add_3d_model", { solid: BAR });
+    const work: Work = {
+      run: (job, input, progress) => {
+        space.history.commit({
+          label: "By hand",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "update-object",
+              id: "image-1",
+              patch: { transform: [1, 0, 0, 1, 1, 1] },
+            },
+          ],
+        });
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    await assert.rejects(
+      call({ ...space, work }, "turn_3d_model", {
+        id: "image-1",
+        side: "back",
+      }),
+      /Model changed while this call was at work/,
+    );
+    assert.equal(space.history.steps.at(-1)?.label, "By hand");
+  });
+
   it("turns a model by degrees more, or to show a side, each within a turn", async () => {
     const { space } = workspaceOf(documentOf());
     await call(space, "add_3d_model", { solid: BAR, turn: [0, 0, 90] });

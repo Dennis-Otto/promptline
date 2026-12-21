@@ -758,7 +758,7 @@ import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
-import { stillAsked, whyEnded } from "./asked.ts";
+import { stillAsked, stillAsRead, whyEnded } from "./asked.ts";
 import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
@@ -2709,6 +2709,7 @@ async function replacePicture(
   const engraving = picture.raster
     ? await engravedAnew(workspace, document, replace, picture.raster)
     : [];
+  stillAsRead(workspace, document, [picture.id]);
   step(workspace, `Replace the picture of ${picture.name}`, [
     replace,
     ...engraving,
@@ -4357,6 +4358,7 @@ async function materialFoundAgain(
   rest: Omit<Bed, "zone">,
 ): Promise<ReturnType<typeof bedSummary>> {
   const photo = rest.photo;
+  const before = workspace.history.document.bed;
   // The codec of the window reads the photo, which the C1's link shares.
   const cutter = workspace.cutter;
   const again =
@@ -4366,6 +4368,11 @@ async function materialFoundAgain(
   if (!again) {
     throw new DocumentError(
       "The drawing has no photo of the bed under it that Promptline reads: capture_bed takes one.",
+    );
+  }
+  if (workspace.history.document.bed !== before) {
+    throw new DocumentError(
+      "The photo of the bed changed while its material was found, as by the user in the window, so nothing changed: call it again, which takes the photo as it is now.",
     );
   }
   const { pieces: _pieces, holders: _holders, ...bed } = rest;
@@ -7141,6 +7148,7 @@ export const TOOLS: readonly Tool[] = [
         distance ?? 2,
         bleed ?? DEFAULT_BLEED,
       );
+      stillAsRead(workspace, document, own);
       step(workspace, made.label, [...bled, ...made.operations]);
       return {
         contours: made.operations.flatMap((operation) =>
@@ -7430,6 +7438,11 @@ export const TOOLS: readonly Tool[] = [
         stickerGap(document, sticker),
         input.bleed ?? DEFAULT_BLEED,
       );
+      stillAsRead(workspace, document, [
+        ...own,
+        ...sticker.objects,
+        ...sticker.contours,
+      ]);
       const made = stickerSheetEdit(
         applyAll(document, bled).document,
         own,
@@ -7487,6 +7500,7 @@ export const TOOLS: readonly Tool[] = [
               help.border,
             )
           : new Map<string, string>();
+      stillAsRead(workspace, document, own);
       const made = peelEdit(document, own, help, PEEL_NAMES, borders);
       step(workspace, made.label, made.operations);
       return { ids: made.ids, without: made.without };
@@ -14050,6 +14064,7 @@ export const TOOLS: readonly Tool[] = [
         { kind: "inlay", ids: shapes, inlay },
         document,
       );
+      stillAsRead(workspace, document, shapes);
       if (answer && "unavailable" in answer) {
         throw new DocumentError(
           `The geometry can't be computed: ${answer.unavailable}.`,
@@ -14302,7 +14317,13 @@ export const TOOLS: readonly Tool[] = [
         workspace,
         { id: objectId(workspace.history.document, id), method, invert },
         (label, operations) => {
-          step(workspace, label, operations);
+          try {
+            step(workspace, label, operations);
+          } catch (error) {
+            // Refused, as after Stop: the bar that showed how it came along goes.
+            workspace.showDepth?.(null);
+            throw error;
+          }
         },
       ),
   }),
@@ -15286,6 +15307,7 @@ export const TOOLS: readonly Tool[] = [
         },
         asked,
       );
+      stillAsRead(workspace, document, [id, ...shape.objects]);
       if (answer && "unavailable" in answer) {
         throw new DocumentError(
           `The picture can't be cut: ${answer.unavailable}.`,
@@ -17786,6 +17808,7 @@ async function geometryStep(
   }
   const answer = await workspace.geometry({ ...request, ids }, document);
   stillAsked(workspace);
+  stillAsRead(workspace, document, ids);
   if (answer && "unavailable" in answer) {
     throw new DocumentError(
       `The geometry can't be computed: ${answer.unavailable}.`,

@@ -2,6 +2,7 @@
 
 - Vinyl never goes to a laser unseen: *Vinyl…* and `make_vinyl` go by the machine of the plate that the design lies on, not by the artboard's, and refuse a plate of the X1, as vinyl is PVC, which gives off chlorine under a laser. The plates of further colours are made on the same machine. The check names vinyl on a plate that a laser cuts as an error, also where the machine of the plate was changed later.
 - **Stop** in the chat really stops: what the agent still had running, such as shapes that the window combines, a picture that is cut out or a run of many changes, no longer lands in the drawing afterwards, and never in the project of another tab that you opened meanwhile. A run of many changes that was stopped is taken back whole, and "take back" under an answer works after Stop too.
+- What you change while the agent waits for the window stays: a part that you moved no longer gets its contour or its sticker where it had been, and a picture that you cropped not its old pixels back. The agent makes the call again of the object as it is now.
 
 ### Performance
 

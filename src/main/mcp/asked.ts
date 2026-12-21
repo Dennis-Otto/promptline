@@ -5,7 +5,12 @@
  * a late step went into the project of the other tab, whose objects have the same ids.
  */
 import type { History } from "../../shared/document/history.ts";
-import { DocumentError } from "../../shared/document/model.ts";
+import {
+  type Document,
+  DocumentError,
+  type DrawObject,
+  type Picture,
+} from "../../shared/document/model.ts";
 
 /** What a call was asked with: who still waits for it, and the drawing that it is of. */
 export interface Asked {
@@ -38,5 +43,62 @@ export function stillAsked(asked: Asked): void {
   const why = whyEnded(asked);
   if (why) {
     throw new DocumentError(why);
+  }
+}
+
+/**
+ * Whether an object is as a call read it, but for the pixels that the keeper of 500
+ * pixels per inch makes anew by itself of a picture that keeps them, from what it is
+ * made from: a change of the user's changes that as well (keptPixels in ppi.ts).
+ */
+function sameAs(
+  read: DrawObject | undefined,
+  now: DrawObject | undefined,
+): boolean {
+  if (read === now) {
+    return true;
+  }
+  if (
+    read?.kind !== "image" ||
+    now?.kind !== "image" ||
+    read.unscaled === undefined
+  ) {
+    return false;
+  }
+  const others = (picture: Picture): Record<string, unknown> => {
+    const { src: _src, original: _original, ...rest } = picture;
+    return rest;
+  };
+  const [before, after] = [others(read), others(now)];
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].every(
+    (key) => before[key] === after[key],
+  );
+}
+
+/**
+ * Refuses what a call worked out from objects that changed while it waited, such as for
+ * the window: a part that the user moved meanwhile got its contour where it had been,
+ * and a picture that the user cropped its old pixels back. `ids` are the objects that
+ * the call read of the document, and the ids that it means to give new ones.
+ */
+export function stillAsRead(
+  workspace: { readonly history: Pick<History, "document"> },
+  document: Document,
+  ids: Iterable<string>,
+): void {
+  const now = workspace.history.document;
+  if (now === document) {
+    return;
+  }
+  const changed = [...new Set(ids)].filter(
+    (id) => !sameAs(document.objects[id], now.objects[id]),
+  );
+  if (changed.length > 0) {
+    const names = changed
+      .slice(0, 5)
+      .map((id) => (document.objects[id] ?? now.objects[id])?.name);
+    throw new DocumentError(
+      `${names.join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""} changed while this call was at work, as by the user in the window, so nothing of it changed the drawing. Call it again, which takes them as they are now.`,
+    );
   }
 }
