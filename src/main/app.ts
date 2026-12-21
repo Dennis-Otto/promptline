@@ -86,6 +86,12 @@ import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
 import {
+  type ReadText,
+  readTextOf,
+  TEXT_LONGEST,
+  TEXT_QUIET,
+} from "../shared/document/text-read.ts";
+import {
   type Locale,
   resolveLocale,
   type Text,
@@ -292,14 +298,16 @@ import {
   linesSpec,
   SamModel,
   samSpec,
+  TextModel,
   TriposrModel,
+  textSpec,
   triposrSpec,
 } from "./image3d-model.ts";
 import { inlayShown } from "./inlay.ts";
 import { checkKey } from "./key-check.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
-import { localRequestOf } from "./local-turn.ts";
+import { localAnswer, localRequestOf } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { putModel } from "./mcp/crystal-tools.ts";
@@ -1238,6 +1246,7 @@ export function startApp(
     let isnet: IsnetModel | undefined;
     let lines: LinesModel | undefined;
     let sam: SamModel | undefined;
+    let languageData: TextModel | undefined;
     protocol.handle(SCHEME, (request) => {
       const relative = modelPathOf(request.url);
       const file =
@@ -1247,6 +1256,7 @@ export function startApp(
             isnet?.served(relative) ??
             lines?.served(relative) ??
             sam?.served(relative) ??
+            languageData?.served(relative) ??
             null);
       return file
         ? net.fetch(pathToFileURL(file).toString())
@@ -2038,6 +2048,34 @@ export function startApp(
           () => samSpec(environment),
         )
       : undefined;
+    // The language data of Tesseract, which reads the text of a picture, downloaded at
+    // the first text read, the same way.
+    languageData = modelFolder
+      ? new TextModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => textSpec(environment),
+        )
+      : undefined;
+    // The window's text of a picture, which it says every few seconds that it reads.
+    const askText = askPage<{ src: string }, ReadText>(
+      ipcMain,
+      pageWindow,
+      "text",
+      (answer) =>
+        readTextOf(answer) ?? {
+          unavailable: typeof answer === "string" ? answer : "it read no text",
+        },
+      TEXT_QUIET,
+      TEXT_LONGEST,
+    );
+    const readText = async (src: string): Promise<ReadText> => {
+      const answer = await askText({ src });
+      if ("unavailable" in answer) {
+        throw new DocumentError(answer.unavailable);
+      }
+      return answer;
+    };
     // The window's model of a picture, a GLB, which it says every few seconds that it
     // makes, while the bar shows each stage.
     const askImage3d = askPage<{ src: string }, Uint8Array>(
@@ -2122,6 +2160,26 @@ export function startApp(
         return { why: (error as Error).message };
       }
     });
+    // The language data for Tesseract in the window, downloaded where they aren't there,
+    // as the bar shows; why not where they don't come.
+    ipcMain.handle("text-model", async () => {
+      if (!languageData) {
+        return { why: "this app keeps no folder of models" };
+      }
+      try {
+        await languageData.files((received, total) =>
+          showDepth({
+            kind: "model3d-download",
+            model: "text",
+            received,
+            total,
+          }),
+        );
+        return languageData.addresses();
+      } catch (error) {
+        return { why: (error as Error).message };
+      }
+    });
     // SAM's files for the window's worker, downloaded where they aren't there, as the
     // bar shows; why not where they don't come.
     ipcMain.handle("sam-model", async () => {
@@ -2177,7 +2235,27 @@ export function startApp(
       geometry: askGeometry,
       work,
       image3d,
+      readText,
       shownPlate: () => opened.plate,
+    });
+    // The lines of a picture written as texts in its place, by the menu, as one step of
+    // the user: how many, or why not, which the bar says too.
+    ipcMain.handle("read-text", async (_event, id: unknown) => {
+      if (typeof id !== "string" || !(id in history.document.objects)) {
+        return { why: "there is no such picture" };
+      }
+      try {
+        const { readPictureText } = await import("./mcp/tools.ts");
+        const { texts, why } = await readPictureText(
+          workHere(),
+          { id, place: true },
+          { kind: "user" },
+        );
+        return why ? { why } : { texts: (texts as string[]).length };
+      } catch (error) {
+        showDepth({ kind: "text-failed", why: (error as Error).message });
+        return { why: (error as Error).message };
+      }
     });
     // The model of a picture of a crystal, by the button of the inspector, as one step
     // of the user: its id, or null, as the bar says why.
@@ -2345,6 +2423,7 @@ export function startApp(
       showDepth,
       upscaleModel,
       image3d,
+      readText,
       ppi,
       fonts,
       rates: () => settings,
@@ -3396,11 +3475,7 @@ export function startApp(
             });
             emit({
               type: "text",
-              text: text("chat.localDone", {
-                what: text(`local.${local.tool}`, {
-                  name: local.picture.name,
-                }),
-              }),
+              text: localAnswer(text, local, result),
             });
             const made = history.steps.slice(before);
             if (made.length > 0) {

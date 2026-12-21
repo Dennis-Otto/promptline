@@ -115,7 +115,9 @@ export function depthLookText(
               ? "lines.look.download"
               : look.model === "sam"
                 ? "segment.look.download"
-                : "model3d.look.download",
+                : look.model === "text"
+                  ? "text.look.download"
+                  : "model3d.look.download",
         ),
         detail: text("depth.look.megabytes", {
           received: megabytes(look.received, locale),
@@ -170,6 +172,17 @@ export function depthLookText(
       };
     case "lines-done":
       return { title: text("lines.look.done"), detail: "", busy: false };
+    case "text":
+      return { title: text("text.look.reading"), detail: "", busy: true };
+    case "text-done":
+      return {
+        title: text(look.lines > 0 ? "text.look.done" : "text.look.none"),
+        detail:
+          look.lines > 0 ? text("text.look.lines", { count: look.lines }) : "",
+        busy: false,
+      };
+    case "text-failed":
+      return { title: text("text.look.failed"), detail: look.why, busy: false };
     case "lines-failed":
       return {
         title: text("lines.look.failed"),

@@ -1,12 +1,13 @@
 /**
  * A message of the chat that Promptline answers here on the computer, without the agent
  * and its quota: one short, clear request about one picture, such as "stell das frei",
- * "als Strichzeichnung" or "make a depth map", which runs the tool that the agent would
+ * "als Strichzeichnung", "make a depth map" or "lies den Text", which runs the tool that the agent would
  * call, at once. A message that asks for more, names something else or is unclear goes
  * to the agent, as does one whose local tool fails, with why.
  */
 import type { ObjectReference } from "../shared/attachments.ts";
 import type { Document } from "../shared/document/model.ts";
+import type { Text } from "../shared/i18n.ts";
 
 /** What a message asks of the tools here: the tool, its input, and the picture. */
 export interface LocalRequest {
@@ -15,7 +16,8 @@ export interface LocalRequest {
     | "draw_as_lines"
     | "make_depth_map"
     | "vectorize_picture"
-    | "add_3d_model";
+    | "add_3d_model"
+    | "read_text";
   readonly input: Readonly<Record<string, unknown>>;
   readonly picture: { readonly id: string; readonly name: string };
 }
@@ -150,7 +152,45 @@ const REQUESTS: readonly {
     input: { method: "local" },
     words: [["3d"], ["3d", "modell"], ["3d", "model"], ["3d-modell"]],
   },
+  {
+    tool: "read_text",
+    input: {},
+    words: [
+      ["text", "erkennen"],
+      ["erkenne", "text"],
+      ["text", "lesen"],
+      ["lies", "text"],
+      ["texterkennung"],
+      ["was", "steht", "drauf"],
+      ["was", "steht", "auf"],
+      ["ocr"],
+      ["read", "text"],
+      ["recognize", "text"],
+      ["what", "does", "say"],
+    ],
+  },
 ];
+
+/**
+ * What the chat says of a request that ran here: the text that Tesseract read, where it
+ * read one, and otherwise what was made, with a word that more goes to the agent.
+ */
+export function localAnswer(
+  text: Text,
+  local: LocalRequest,
+  result: unknown,
+): string {
+  const name = local.picture.name;
+  if (local.tool === "read_text") {
+    const read = ((result ?? {}) as { text?: unknown }).text;
+    return typeof read === "string" && read.trim() !== ""
+      ? text("chat.localText", { name, text: read })
+      : text("chat.localNoText", { name });
+  }
+  return text("chat.localDone", {
+    what: text(`local.${local.tool}`, { name }),
+  });
+}
 
 /** The words of a message, in small letters, without its punctuation. */
 function wordsOf(prompt: string): string[] {

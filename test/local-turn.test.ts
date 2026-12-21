@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { localRequestOf } from "../src/main/local-turn.ts";
+import { localAnswer, localRequestOf } from "../src/main/local-turn.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { textOf } from "../src/shared/i18n.ts";
 
 /** A drawing with pictures of these names, and a square. */
 function drawing(names: readonly string[], crystal = false): Document {
@@ -65,6 +66,12 @@ describe("a message of the chat answered here", () => {
       ["Tiefenkarte erstellen", "make_depth_map"],
       ["make a depth map", "make_depth_map"],
       ["vektorisieren", "vectorize_picture"],
+      ["Lies den Text", "read_text"],
+      ["Text erkennen", "read_text"],
+      ["Was steht auf dem Bild?", "read_text"],
+      ["OCR", "read_text"],
+      ["read the text", "read_text"],
+      ["What does it say?", "read_text"],
     ] as const) {
       assert.deepEqual(
         localRequestOf(prompt, one, []),
@@ -127,5 +134,39 @@ describe("a message of the chat answered here", () => {
       },
     );
     assert.equal(localRequestOf("make it 3D", drawing(["Hund"]), []), null);
+  });
+});
+
+describe("what the chat says of a request that ran here", () => {
+  const picture = { id: "picture-0", name: "Schild" };
+
+  it("shows the text that Tesseract read, or that it found none", () => {
+    const de = textOf("de");
+    const read = { tool: "read_text", input: {}, picture } as const;
+    assert.equal(
+      localAnswer(de, read, { text: "EINGANG\nTür 2" }),
+      "Text von Schild, hier auf dem Computer gelesen, ohne Agent und ohne Kontingent:\n\nEINGANG\nTür 2",
+    );
+    for (const result of [{ text: "  " }, { text: 3 }, null]) {
+      assert.equal(
+        localAnswer(textOf("en"), read, result),
+        "Tesseract found no text in Schild, here on the computer. For anything more, write what you want.",
+      );
+    }
+    assert.equal(
+      textOf("de")("local.read_text", { name: "Schild" }),
+      "Text von Schild gelesen",
+    );
+  });
+
+  it("says what was made, for the other tools", () => {
+    assert.equal(
+      localAnswer(
+        textOf("en"),
+        { tool: "make_depth_map", input: {}, picture },
+        { id: "picture-0" },
+      ),
+      "Depth map of Schild made, here on the computer, without the agent and its quota. For anything more, write what you want.",
+    );
   });
 });

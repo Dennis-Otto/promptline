@@ -5,7 +5,8 @@
  * computer, never before, 485 MB into a folder of its own in the folder of models, and
  * keeps each only where its SHA-256 is the one written here. ISNet, which cuts the
  * subject out of a photo first, free under the Apache License 2.0, comes the same way,
- * 179 MB, at the first picture whose background isn't clear. A file is written as it
+ * 179 MB, at the first picture whose background isn't clear, and the language data of
+ * Tesseract, 4 MB, at the first text read. A file is written as it
  * comes, never held whole. The window's worker reads them from app://bundle/models/,
  * which serves them alone, and only once this run of the app checked them.
  */
@@ -20,6 +21,10 @@ import {
   writeSync,
 } from "node:fs";
 import path from "node:path";
+import {
+  TEXT_LANGUAGES,
+  type TextLanguage,
+} from "../shared/document/text-read.ts";
 import {
   DepthModelError,
   type DepthModelSpec,
@@ -322,6 +327,93 @@ export const SAM_WORDS: ModelWords = {
     "A file of SAM that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
 };
 
+/**
+ * The language data of Tesseract for German and English, the models of its text
+ * recognition by Google under the Apache License 2.0, as Tesseract.js packs them for a
+ * browser, in their integer build of the best models, on npm, where a version never
+ * changes.
+ */
+export const TEXT_CARD = "https://www.npmjs.com/package/@tesseract.js-data/eng";
+
+/** The files of the language data: one for each language that Promptline reads. */
+export const TEXT_PARTS = TEXT_LANGUAGES;
+export type TextPart = TextLanguage;
+
+/** The language data: the folder of its files in the folder of models, and each file. */
+export type TextSpec = LargeSpec<TextPart>;
+
+/** Where jsDelivr serves the language data of a language, from a pinned version of its package on npm. */
+const textUrl = (language: TextLanguage) =>
+  `https://cdn.jsdelivr.net/npm/@tesseract.js-data/${language}@1.0.0/4.0.0_best_int/${language}.traineddata.gz`;
+
+/**
+ * The language data of German and English, 4.3 MB packed, which Tesseract reads text
+ * with in a few seconds on the processor: from a pinned version, each file checked by
+ * its SHA-256.
+ */
+export const TEXT: TextSpec = {
+  folder: "tesseract-45b4cb34",
+  parts: {
+    deu: {
+      url: textUrl("deu"),
+      sha256:
+        "306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b",
+      bytes: 1_333_102,
+      file: "deu.traineddata.gz",
+    },
+    eng: {
+      url: textUrl("eng"),
+      sha256:
+        "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91",
+      bytes: 2_952_873,
+      file: "eng.traineddata.gz",
+    },
+  },
+};
+
+/** How large the language data are, in MB, as the agent reads it. */
+export const TEXT_MEGABYTES = Math.round(
+  (TEXT.parts.deu.bytes + TEXT.parts.eng.bytes) / 1e6,
+);
+
+/**
+ * The language data that the environment names: PROMPTLINE_TEXT_MODEL_URL, the address
+ * of a folder with the files under their names, and PROMPTLINE_TEXT_MODEL_SHA256, their
+ * checksums in the order of TEXT_LANGUAGES with a comma between, as a test does; those
+ * of Tesseract.js otherwise.
+ */
+export function textSpec(env: NodeJS.ProcessEnv): TextSpec {
+  const url = env.PROMPTLINE_TEXT_MODEL_URL?.replace(/\/+$/, "");
+  const sums = (env.PROMPTLINE_TEXT_MODEL_SHA256 ?? "")
+    .toLowerCase()
+    .split(",");
+  if (
+    !url ||
+    sums.length !== TEXT_PARTS.length ||
+    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
+  ) {
+    return TEXT;
+  }
+  const parts = Object.fromEntries(
+    TEXT_PARTS.map((part, index) => {
+      const file = TEXT.parts[part].file;
+      return [
+        part,
+        { url: `${url}/${file}`, sha256: sums[index], bytes: 0, file },
+      ];
+    }),
+  ) as Record<TextPart, DepthModelSpec>;
+  return { folder: `tesseract-${(sums[0] as string).slice(0, 12)}`, parts };
+}
+
+/** The words of the language data where they failed to download. */
+export const TEXT_WORDS: ModelWords = {
+  offline: (why) =>
+    `The language data of Tesseract, which reads the text of a picture here on the computer, didn't download from cdn.jsdelivr.net (${why}). Promptline downloads its ${TEXT_MEGABYTES} MB once, at the first text read: check the connection to the internet and try again.`,
+  mismatch:
+    "A file of the language data of Tesseract that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
+};
+
 /** A file that is written as it comes, beside its place first. */
 export interface FileSink {
   add(chunk: Uint8Array): void;
@@ -596,6 +688,18 @@ export class SamModel extends LargeModel<SamPart> {
     files: LargeFiles = largeDisk,
   ) {
     super(folder, fetch, spec, SAM_WORDS, files);
+  }
+}
+
+/** The language data of Tesseract in the folder of models, downloaded once they are first asked for. */
+export class TextModel extends LargeModel<TextPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => TextSpec = () => TEXT,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, TEXT_WORDS, files);
   }
 }
 

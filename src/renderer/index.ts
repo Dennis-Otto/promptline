@@ -894,6 +894,7 @@ import {
   quoteSheetHtml,
 } from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
+import { languagesOf, readTextIn } from "./read-text.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -1407,6 +1408,23 @@ window.app.onImage3d(({ id, src }) => {
     .then((answer) => {
       clearInterval(alive);
       window.app.answerImage3d(id, answer);
+    });
+});
+// The text of a picture for the main process, read by Tesseract.js in a worker of its
+// own, which the page imports at the first text read, with the language data that the
+// main process downloads once; the page says every few seconds that it is at work.
+window.app.onText(({ id, src }) => {
+  const alive = window.setInterval(() => window.app.textProgress(id), 5000);
+  void readTextIn(src, {
+    languages: async () => languagesOf(await window.app.textModel()),
+    recognize: async (picture, folder) =>
+      (await import("./tesseract/index.ts")).recognize(picture, folder),
+    shown: showDepthLook,
+  })
+    .catch((error: Error) => error.message)
+    .then((answer) => {
+      clearInterval(alive);
+      window.app.answerText(id, answer);
     });
 });
 // Pictures made another size and encoded off the page, by a worker of its own, where
@@ -10093,6 +10111,18 @@ async function run(command: MenuCommand) {
         current?.objects[only[0] as string] === picture
       ) {
         await commit(made);
+      }
+      return;
+    }
+    case "read-text": {
+      // The lines of the picture written as texts in its place, read by Tesseract here;
+      // the main process makes the step, and the bar says how it ended.
+      const only = stillThere(current, selection);
+      if (
+        only.length === 1 &&
+        current.objects[only[0] as string]?.kind === "image"
+      ) {
+        await window.app.readTextHere(only[0] as string);
       }
       return;
     }

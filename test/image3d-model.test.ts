@@ -22,11 +22,16 @@ import {
   SAM_WORDS,
   SamModel,
   samSpec,
+  TEXT,
+  TEXT_MEGABYTES,
+  TEXT_WORDS,
+  TextModel,
   TRIPOSR,
   TRIPOSR_PARTS,
   TRIPOSR_WORDS,
   TriposrModel,
   type TriposrSpec,
+  textSpec,
   triposrSpec,
 } from "../src/main/image3d-model.ts";
 
@@ -642,5 +647,118 @@ describe("the files of SAM", () => {
       memory(),
     );
     await assert.rejects(other.files(), { message: SAM_WORDS.mismatch });
+  });
+});
+
+describe("the language data of Tesseract", () => {
+  const german = Uint8Array.from({ length: 2000 }, (_, at) => at % 7);
+  const english = Uint8Array.of(1, 2, 3);
+  const own = () =>
+    textSpec({
+      PROMPTLINE_TEXT_MODEL_URL: "http://models.test/tesseract/",
+      PROMPTLINE_TEXT_MODEL_SHA256: `${sha(german).toUpperCase()},${sha(english)}`,
+    });
+
+  it("are pinned with their checksums, or the ones that the environment names", () => {
+    assert.equal(
+      TEXT.parts.deu.sha256,
+      "306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b",
+    );
+    assert.equal(
+      TEXT.parts.eng.sha256,
+      "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91",
+    );
+    assert.equal(TEXT_MEGABYTES, 4);
+    for (const [language, part] of Object.entries(TEXT.parts)) {
+      assert.equal(
+        part.url,
+        `https://cdn.jsdelivr.net/npm/@tesseract.js-data/${language}@1.0.0/4.0.0_best_int/${language}.traineddata.gz`,
+      );
+      assert.ok(part.url.endsWith(`/${part.file}`));
+    }
+    assert.deepEqual(own(), {
+      folder: `tesseract-${sha(german).slice(0, 12)}`,
+      parts: {
+        deu: {
+          url: "http://models.test/tesseract/deu.traineddata.gz",
+          sha256: sha(german),
+          bytes: 0,
+          file: "deu.traineddata.gz",
+        },
+        eng: {
+          url: "http://models.test/tesseract/eng.traineddata.gz",
+          sha256: sha(english),
+          bytes: 0,
+          file: "eng.traineddata.gz",
+        },
+      },
+    });
+    for (const env of [
+      {},
+      { PROMPTLINE_TEXT_MODEL_URL: "http://models.test/tesseract" },
+      {
+        PROMPTLINE_TEXT_MODEL_URL: "http://models.test/tesseract",
+        PROMPTLINE_TEXT_MODEL_SHA256: sha(german),
+      },
+      {
+        PROMPTLINE_TEXT_MODEL_URL: "http://models.test/tesseract",
+        PROMPTLINE_TEXT_MODEL_SHA256: `${sha(german)},abc`,
+      },
+    ]) {
+      assert.equal(textSpec(env), TEXT);
+    }
+    assert.deepEqual(new TextModel("/models", server([])).addresses(), {
+      deu: `app://bundle/models/${TEXT.folder}/deu.traineddata.gz`,
+      eng: `app://bundle/models/${TEXT.folder}/eng.traineddata.gz`,
+    });
+  });
+
+  it("download once, and say why not in their own words", async () => {
+    const asked: string[] = [];
+    const bytes: Record<string, Uint8Array> = {
+      "http://models.test/tesseract/deu.traineddata.gz": german,
+      "http://models.test/tesseract/eng.traineddata.gz": english,
+    };
+    const model = new TextModel(
+      "/models",
+      server(asked, (url) => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => String(bytes[url]?.length) },
+        body: body(bytes[url] as Uint8Array),
+      })),
+      own,
+      memory(),
+    );
+    assert.deepEqual(await model.files(), {
+      deu: path.join("/models", own().folder, "deu.traineddata.gz"),
+      eng: path.join("/models", own().folder, "eng.traineddata.gz"),
+    });
+    await model.files();
+    assert.deepEqual(asked.sort(), Object.keys(bytes).sort());
+    const offline = new TextModel(
+      "/models",
+      server([], () => {
+        throw new Error("getaddrinfo ENOTFOUND");
+      }),
+      own,
+      memory(),
+    );
+    await assert.rejects(offline.files(), {
+      message: TEXT_WORDS.offline("getaddrinfo ENOTFOUND"),
+    });
+    assert.match(TEXT_WORDS.offline("x"), /cdn\.jsdelivr\.net \(x\)/);
+    const other = new TextModel(
+      "/models",
+      server([], () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        body: body(Uint8Array.of(1)),
+      })),
+      own,
+      memory(),
+    );
+    await assert.rejects(other.files(), { message: TEXT_WORDS.mismatch });
   });
 });

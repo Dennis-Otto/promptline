@@ -56,6 +56,17 @@ contextBridge.exposeInMainWorld("app", {
     image3dCutter: (): Promise<unknown> => ipcRenderer.invoke("image3d-cutter"),
     linesModel: (): Promise<unknown> => ipcRenderer.invoke("lines-model"),
     samModel: (): Promise<unknown> => ipcRenderer.invoke("sam-model"),
+    // The text of a picture, which Tesseract reads in the page for the main process, its
+    // language data, and the texts that the menu asks for in a picture's place.
+    onText: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("text", (_event, asked) => listener(asked));
+    },
+    answerText: (id: number, answer: unknown): void =>
+        ipcRenderer.send("text-answer", id, answer),
+    textProgress: (id: number): void => ipcRenderer.send("text-progress", id),
+    textModel: (): Promise<unknown> => ipcRenderer.invoke("text-model"),
+    readTextHere: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("read-text", id),
     pictureModel3d: (id: string, method: string): Promise<unknown> =>
         ipcRenderer.invoke("picture-model3d", { id, method }),
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
