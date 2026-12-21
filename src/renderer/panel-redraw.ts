@@ -1,13 +1,14 @@
 /**
- * The inspector and the layers drawn anew while the user is in them. Each step of the
- * drawing, by hand or by an agent, writes their HTML again, and the browser takes the
- * value of a field that goes away as though the user had left it: half a number typed
- * became a step, and the new field stood there without what was typed, without the
- * focus or without the selection that Tab makes, so that the next digits joined the old
- * ones or went to the page as its shortcuts. Here a redraw takes no value, and gives
- * back what was typed, the focus and the selection to the same control: the one of the
- * same name in the same row, as the fields of the parameters and those of the layers
- * share their names. Plain of the page, so that the tests run it without one.
+ * The inspector, the layers and the sheet of the devices drawn anew while the user is in
+ * them. Each step of the drawing, by hand or by an agent, writes their HTML again, and
+ * the browser takes the value of a field that goes away as though the user had left it:
+ * half a number typed became a step, and the new field stood there without what was
+ * typed, without the focus or without the selection that Tab makes, so that the next
+ * digits joined the old ones or went to the page as its shortcuts. Here a redraw takes
+ * no value, and gives back what was typed, the focus and the selection to the same
+ * control: the one of the same name in the same row, as the fields of the parameters and
+ * those of the layers share their names. Plain of the page, so that the tests run it
+ * without one.
  */
 
 /** The controls of a panel that a redraw finds again. */
@@ -22,6 +23,7 @@ const MARKS = [
   "font",
   "more",
   "ratio",
+  "laser",
 ] as const;
 
 /** The rows that hold controls of the same names, by the data that names each. */

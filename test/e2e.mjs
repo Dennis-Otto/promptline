@@ -1732,6 +1732,31 @@ async function steps(page, app) {
     (await page.$$("#laser-sheet .laser-found li")).length === 0,
     "The search offers the paired X1 to pair again.",
   );
+  // An address typed while the search runs stays as it ends, with the cursor behind it.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("laser-discover");
+    ipcMain.handle(
+      "laser-discover",
+      () =>
+        new Promise((resolve) => {
+          globalThis.endSearch = () => resolve({ ok: true, value: [] });
+        }),
+    );
+  });
+  await page.click('#laser-sheet [data-laser="search"]:not([disabled])');
+  await page.waitForSelector('#laser-sheet [data-laser="search"][disabled]');
+  await page.click('#laser-sheet [name="address"]');
+  await page.keyboard.type("192.0.2.");
+  await app.evaluate(() => globalThis.endSearch());
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="search"]:not([disabled])',
+  );
+  await page.keyboard.type("20");
+  const address = await page.inputValue('#laser-sheet [name="address"]');
+  expect(
+    address === "192.0.2.20",
+    `The address typed while the search ran is "${address}".`,
+  );
   await page.click('#laser-sheet [data-laser="back"]:not([disabled])');
   await page.click('#laser-sheet [data-laser="close"]');
   await laserStatus(unpaired);

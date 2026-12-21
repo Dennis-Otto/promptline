@@ -17399,6 +17399,13 @@ function showDeviceButton() {
   }
   showSteps();
 }
+const laserRedraw = new PanelRedraw();
+/** What the sheet shows: a device, or the pairing of one. */
+let laserShows = "";
+/**
+ * Shows the sheet of the devices again, with changes. What is typed into it meanwhile,
+ * such as an address while the search still runs, stays, and so does the focus.
+ */
 function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
     return;
@@ -17409,13 +17416,13 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     ? chosenMaterial(current, library.materials, locale)
     : null;
   laserState = followedMaterial(
-    { ...laserState, ...changes },
+    { ...laserState, ...laserFields(), ...changes },
     chosen?.id ?? null,
     library.materials,
   );
   const plates = current ? platesOf(current) : 1;
   const live = liveSheet();
-  laserForm.innerHTML = laserSheetHtml(
+  const html = laserSheetHtml(
     // The holders that no area keeps free yet, whose button keeps them free; the live
     // picture where it is open.
     {
@@ -17443,11 +17450,23 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     bedView,
     current ? markGroups(current).length > 0 : false,
   );
+  const shows = laserState.adding ? "adding" : laserState.device;
+  laserRedraw.draw(
+    laserForm,
+    document.activeElement as HTMLElement | null,
+    shows === laserShows,
+    () => {
+      laserForm.innerHTML = html;
+    },
+  );
+  laserShows = shows;
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
 }
 async function openLaserSheet() {
   const statuses = await deviceStatuses();
+  // Opened anew, it starts without what was typed the last time.
+  laserForm.innerHTML = "";
   laserState = {
     ...laserSheetState(
       statuses,

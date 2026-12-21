@@ -5,6 +5,7 @@
 - The power, the speed and the other values of a layer stay yours in the same way: typing 120 mm/s while an agent drew made the layer cut at 1 mm/s, and the next keys, such as Backspace, went to the drawing. Tab goes from the power to the speed and stays there.
 - A button of the inspector or of a layer pressed right after a value typed does what it says. Its click got lost where the value drew the panel anew meanwhile.
 - A button, a list and a box of the inspector reached by the keyboard keep the focus after they were used.
+- An address typed to pair a device stays in its field as the search ends, and so does the focus.
 - The width or height typed for a turned ellipse no longer moves it to the side: its left or top edge stays, as that of one that isn't turned.
 
 ### Performance
