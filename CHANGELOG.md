@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.44.0](https://github.com/Dennis-Otto/promptline/compare/v1.43.0...v1.44.0) (2026-12-21)
+
+
+### Features
+
+* **pictures:** cut out one object by a click with SAM, and run clear requests of the chat here ([#657](https://github.com/Dennis-Otto/promptline/issues/657)) ([f012a15](https://github.com/Dennis-Otto/promptline/commit/f012a154d7523d1ad2533714dcb877bd71524a76))
+* **pictures:** draw a photo as clean lines here, and unfold a photo as papercraft ([#647](https://github.com/Dennis-Otto/promptline/issues/647)) ([6057e27](https://github.com/Dennis-Otto/promptline/commit/6057e27261080f5a3eccd964451f938175bffc73))
+
+
+### Bug fixes
+
+* **crystal:** keep the facts and the export of the crystal without WebGL ([#649](https://github.com/Dennis-Otto/promptline/issues/649)) ([e8376fb](https://github.com/Dennis-Otto/promptline/commit/e8376fbb4384f0cf1918785ef08d7901f79fafc8))
+* **document:** a key from a file never writes to an object's prototype ([#646](https://github.com/Dennis-Otto/promptline/issues/646)) ([00bd449](https://github.com/Dennis-Otto/promptline/commit/00bd44960e93fddaed29ae57293ba90b31a06dfa))
+
 ## [1.43.0](https://github.com/Dennis-Otto/promptline/compare/v1.42.0...v1.43.0) (2026-12-20)
 
 ### Features
