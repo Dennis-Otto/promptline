@@ -73,6 +73,7 @@ import {
   type Finding,
   checkReport as findingsOf,
   MIN_GAP,
+  sourceKeys,
 } from "../../shared/document/check.ts";
 import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
@@ -87,6 +88,7 @@ import type {
 import type {
   Document,
   DrawObject,
+  Id,
   ModelOf,
 } from "../../shared/document/model.ts";
 import {
@@ -119,7 +121,9 @@ import type {
 } from "../../shared/document/print-passes.ts";
 import { quoteJob } from "../../shared/document/quote.ts";
 import { drawingStairs } from "../../shared/document/smooth-path.ts";
+import { readXtool } from "../../shared/document/xcs-import.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
+import type { XsNames, XsRead } from "../../shared/document/xs-import.ts";
 import {
   type UnfoldModel,
   unfoldModel,
@@ -383,6 +387,26 @@ export const JOBS = {
     opened = null;
     return new Uint8Array(boxesOf(document).buffer);
   },
+  /** A project of xTool Studio or of xTool Creative Space read, as readXtool. */
+  readXtool: ({
+    name,
+    bytes,
+    names,
+  }: {
+    name: string;
+    bytes: Uint8Array;
+    names?: XsNames | undefined;
+  }): XsRead => readXtool(name, bytes, names),
+  /** A picture as a PNG, such as one of a page of a PDF, on one of the threads side by side. */
+  png: (pixels: Pixels): Uint8Array => encodePng(pixels),
+  /** The keys of the findings that the shapes of a file bring, as sourceKeys finds them. */
+  sourceKeys: ({
+    document,
+    added,
+  }: {
+    document: Document;
+    added: readonly Id[];
+  }): string[] => sourceKeys(document, added),
   /** What check_document says of a design, as checkReport. */
   check: ({
     document,

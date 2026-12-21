@@ -196,7 +196,9 @@ function pictureOf(picture: DrawnPicture, number: number): ImportedPicture {
     width: tidy(width),
     height: tidy(height),
     src: dataUrlOf(
-      encodePng({ width: columns, height: rows, rgba: picture.pixels }),
+      picture.png
+        ? picture.pixels
+        : encodePng({ width: columns, height: rows, rgba: picture.pixels }),
       "image/png",
     ),
   };

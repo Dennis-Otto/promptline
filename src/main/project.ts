@@ -7,9 +7,13 @@
 import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
-import { withSource } from "../shared/document/acknowledge.ts";
+import {
+  addedIds,
+  withKeys,
+  withSource,
+} from "../shared/document/acknowledge.ts";
 import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
-import { seedBoxes } from "../shared/document/check.ts";
+import { leanDocument, seedBoxes } from "../shared/document/check.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
@@ -36,11 +40,11 @@ import {
   plateArtboard,
   withOnly,
   withoutHelpers,
+  withVouched,
 } from "../shared/document/model.ts";
-import type { Operation } from "../shared/document/operations.ts";
+import { applyAll, type Operation } from "../shared/document/operations.ts";
 import {
   notesOf,
-  type PdfImportEdit,
   type PdfRead,
   pageList,
   pdfImportEdit,
@@ -55,7 +59,7 @@ import { stepDocument } from "../shared/document/step-job.ts";
 import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
-import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
+import { XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
 import {
   MAX_XS,
@@ -436,11 +440,12 @@ export class Project {
     if (!file) {
       return false;
     }
+    const taken = this.#taken;
     const name = path.basename(file);
     const fail = this.#failure(name);
     if (XS_FILE.test(name)) {
       const read = await this.#readXs(file, fail);
-      return read !== null && this.#importXs(name, read, fail);
+      return read !== null && this.#importXs(name, read, fail, taken);
     }
     let imported: ReturnType<typeof importSvg>;
     let data: Buffer;
@@ -450,7 +455,7 @@ export class Project {
         return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
       }
       if (PDF_FILE.test(name)) {
-        return this.importPdf(name, new Uint8Array(data), fail);
+        return this.importPdf(name, new Uint8Array(data), fail, taken);
       }
       // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
       // the window makes of it; anything else is read as SVG.
@@ -464,7 +469,9 @@ export class Project {
       }
       const picture = pictureSize(bytes);
       if (picture) {
-        return this.#importPicture(name, bytes, picture);
+        return taken === this.#taken
+          ? this.#importPicture(name, bytes, picture)
+          : fail(this.#text("file.otherTab"));
       }
       imported = /\.dxf$/i.test(name)
         ? importDxf(data.toString("utf8"))
@@ -475,42 +482,36 @@ export class Project {
     if (imported.shapes.length === 0) {
       return fail(this.#text("file.importEmpty"));
     }
-    const document = this.#history.document;
-    const fresh = freshIds(document);
-    const layer = fresh("layer");
-    const operations: Operation[] = [
-      {
-        type: "add-layer",
-        layer: {
-          id: layer,
-          name: name.replace(/\.(svg|dxf)$/i, ""),
-          visible: true,
-          locked: false,
-          process: "none",
-          objects: [],
+    const edit = (document: Document) => {
+      const fresh = freshIds(document);
+      const layer = fresh("layer");
+      const operations: Operation[] = [
+        {
+          type: "add-layer",
+          layer: {
+            id: layer,
+            name: name.replace(/\.(svg|dxf)$/i, ""),
+            visible: true,
+            locked: false,
+            process: "none",
+            objects: [],
+          },
+          index: document.layers.length,
         },
-        index: document.layers.length,
-      },
-      ...imported.shapes.map(
-        (shape, index): Operation => ({
-          type: "add-object",
-          layer,
-          index,
-          object: { ...shape, id: fresh(shape.kind), process: null },
-        }),
-      ),
-    ];
-    try {
-      // What the file brings as it is the check marks as in the template.
-      this.#history.commit({
-        label: `Import ${name}`,
-        author: { kind: "user" },
-        operations: withSource(document, operations),
-      });
-    } catch (error) {
-      return fail((error as Error).message);
+        ...imported.shapes.map(
+          (shape, index): Operation => ({
+            type: "add-object",
+            layer,
+            index,
+            object: { ...shape, id: fresh(shape.kind), process: null },
+          }),
+        ),
+      ];
+      return { label: `Import ${name}`, operations };
+    };
+    if (!(await this.#putIn(edit, fail, taken))) {
+      return false;
     }
-    this.#changed(this.#history.document);
     if (imported.skipped.length > 0) {
       await this.#dialogs.warned(
         this.#text("file.importLeft", { file: name }),
@@ -518,6 +519,73 @@ export class Project {
       );
     }
     return true;
+  }
+
+  /**
+   * Commits the step that puts a file into the drawing, which `edit` makes for the
+   * drawing as it is, with the findings that the file's own shapes bring marked as in
+   * the template: the thread of the work finds them, as the check of 10,000 shapes
+   * takes a second. Where the drawing changed meanwhile, the step is made anew, for
+   * what it is then. What `edit` made; null after saying why nothing came in, such as
+   * where another tab shows by then, which the file doesn't go into.
+   */
+  async #putIn<
+    Edit extends {
+      readonly label: string;
+      readonly operations: readonly Operation[];
+    },
+  >(
+    edit: (document: Document) => Edit,
+    fail: (why: string) => Promise<boolean>,
+    taken: number,
+  ): Promise<Edit | null> {
+    try {
+      const document = this.#history.document;
+      let made = edit(document);
+      let operations = await this.#sourced(document, made.operations);
+      if (taken !== this.#taken) {
+        await fail(this.#text("file.otherTab"));
+        return null;
+      }
+      const now = this.#history.document;
+      if (now !== document) {
+        made = edit(now);
+        operations = withSource(now, made.operations);
+      }
+      this.#history.commit({
+        label: made.label,
+        author: { kind: "user" },
+        operations,
+      });
+      this.#changed(this.#history.document);
+      return made;
+    } catch (error) {
+      await fail((error as Error).message);
+      return null;
+    }
+  }
+
+  /** The operations of a step that puts in a file, as withSource, the check of its shapes in the thread of the work. */
+  async #sourced(
+    document: Document,
+    operations: readonly Operation[],
+  ): Promise<Operation[]> {
+    const added = addedIds(operations);
+    // The import wrote the base64 of the file's pictures itself, which needs no check.
+    const pictures = operations.flatMap((operation) =>
+      operation.type === "add-object" && operation.object.kind === "image"
+        ? [operation.object.src]
+        : [],
+    );
+    const after = withVouched(
+      new Set(pictures),
+      () => applyAll(document, operations).document,
+    );
+    const keys = await this.#work.run("sourceKeys", {
+      document: leanDocument(withOnly(after, added)),
+      added,
+    });
+    return withKeys(after, operations, keys);
   }
 
   /** Imports a PDF that the clipboard holds: a file copied in a file manager, or the data of one. */
@@ -548,6 +616,7 @@ export class Project {
     name: string,
     bytes: Uint8Array,
     fail = this.#failure(name),
+    taken = this.#taken,
   ): Promise<boolean> {
     if (!isPdf(bytes)) {
       return fail(
@@ -556,7 +625,7 @@ export class Project {
     }
     let read: PdfRead;
     try {
-      read = await readPdf(bytes);
+      read = await readPdf(bytes, undefined, this.#work);
     } catch (error) {
       const why = (error as Error).message;
       return fail(why === PDF_LOCKED ? this.#text("file.pdfLocked") : why);
@@ -574,25 +643,21 @@ export class Project {
     if (read.pages.every((page) => page.drawing.drawn.length === 0)) {
       return fail([this.#text("file.importEmpty"), ...loose].join("\n\n"));
     }
-    const document = this.#history.document;
-    let edit: PdfImportEdit;
-    try {
-      edit = pdfImportEdit(
-        document,
-        read.pages,
-        name.replace(PDF_FILE, ""),
-        this.plate,
-        { pictures: this.#text("file.pdfPictures") },
-      );
-      this.#history.commit({
-        label: edit.label,
-        author: { kind: "user" },
-        operations: withSource(document, edit.operations),
-      });
-    } catch (error) {
-      return fail((error as Error).message);
+    const edit = await this.#putIn(
+      (document) =>
+        pdfImportEdit(
+          document,
+          read.pages,
+          name.replace(PDF_FILE, ""),
+          this.plate,
+          { pictures: this.#text("file.pdfPictures") },
+        ),
+      fail,
+      taken,
+    );
+    if (!edit) {
+      return false;
     }
-    this.#changed(this.#history.document);
     const left = [
       ...edit.pagesLeft,
       ...Array.from(
@@ -649,20 +714,23 @@ export class Project {
       // Its size first, so that a large file isn't read for nothing; by one handle,
       // so that what is read is the file whose size was looked at.
       const handle = await openFile(file, "r");
+      let bytes: Uint8Array;
       try {
         const { size } = await handle.stat();
         if (size > MAX_XS) {
           await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
           return null;
         }
-        return readXtool(
-          file,
-          new Uint8Array(await handle.readFile()),
-          this.#xsNames(),
-        );
+        bytes = new Uint8Array(await handle.readFile());
       } finally {
         await handle.close();
       }
+      // Read by the thread of the work, as one with many pictures takes seconds.
+      return await this.#work.run("readXtool", {
+        name: file,
+        bytes,
+        names: this.#xsNames(),
+      });
     } catch (error) {
       await fail((error as Error).message);
       return null;
@@ -687,21 +755,20 @@ export class Project {
     name: string,
     read: XsRead,
     fail: (why: string) => Promise<boolean>,
+    taken: number,
   ): Promise<boolean> {
     if (Object.keys(read.document.objects).length === 0) {
       return fail(this.#text("file.importEmpty"));
     }
-    const edit = xsImportEdit(
-      this.#history.document,
-      read.document,
-      name.replace(XS_FILE, ""),
+    const edit = await this.#putIn(
+      (document) =>
+        xsImportEdit(document, read.document, name.replace(XS_FILE, "")),
+      fail,
+      taken,
     );
-    this.#history.commit({
-      label: edit.label,
-      author: { kind: "user" },
-      operations: withSource(this.#history.document, edit.operations),
-    });
-    this.#changed(this.#history.document);
+    if (!edit) {
+      return false;
+    }
     await this.#leftOut(name, [...read.skipped, ...edit.left]);
     return true;
   }

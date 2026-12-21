@@ -12,7 +12,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
 import { boxOf } from "./check.ts";
-import { pictureSize } from "./image.ts";
+import { dataUrlOf, pictureSize } from "./image.ts";
 import {
   type Beam,
   DEFAULT_MODULE,
@@ -273,15 +273,6 @@ function pointsData(points: readonly unknown[], closed: boolean): string {
   return pairs.length < 2
     ? ""
     : `M${pairs.map(([x, y]) => `${x} ${y}`).join(" L")}${closed ? " Z" : ""}`;
-}
-
-/** The bytes as base64, in pieces, so that a large picture fits. */
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
 }
 
 /** What the project says of a display: how it is processed and with which values. */
@@ -815,7 +806,7 @@ function objectOf(
       style: { fill: null, stroke: null, strokeWidth: 0 },
       width: size.width * kx,
       height: size.height * ky,
-      src: `data:image/${size.type};base64,${base64(bytes)}`,
+      src: dataUrlOf(bytes, `image/${size.type}`),
     };
   }
   if (text(display.dPath)) {
