@@ -4,6 +4,9 @@
 - Nesting leaves the parts of a plate of two sides where they are, with the engravings of their back, and says so: before, it laid them onto another plate, and the back was engraved where nothing lay any more. The same goes for a design on such a plate that you personalise for a list of names: its copies are nested, the design stays.
 - Nesting no longer gives up where the first plate has no room: parts too large for the piece of material that the camera found, or for the working area of the first machine, go onto the next plate that takes them.
 - The frame that finds the blank of a plate of two sides stays on the plate: round a blank at its edge, it lay 1 mm outside the working area of the machine.
+- The price in the inspector and of `estimate_price` no longer charges the space between the plates: it took one box around the parts of all plates. A design on several plates gets cheaper, a part of 300 × 200 mm on each of two plates by a third, on six plates by more than half; a design on one plate costs what it did.
+- A quote charges the blank of a design engraved on both sides once: it charged the back a second blank, so that a slate coaster of 4 € counted 8 € of material. The time of both sides stays in it.
+- A quote reads the assembly time of a guide such as *1:30 h* as 90 minutes, not as 30 hours of work, and also *1 h 30*, *1½ h* and *30 min to 1 h*.
 
 ### Performance
 
