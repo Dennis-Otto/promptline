@@ -3985,6 +3985,7 @@ export function startApp(
         text,
         () => opened.plate,
         (move) => dialogs.measure(move),
+        work,
       );
       // The cut around the print on the X1's photo under the drawing: the codec of the
       // C1's link reads the photo, as for the chat.
@@ -3994,6 +3995,7 @@ export function startApp(
         history,
         changed,
         text,
+        work,
       );
     }
     // The cut lines onto a print of the O1 by its marks, on the X1's photo or the C1's
@@ -4035,6 +4037,7 @@ export function startApp(
         text,
         (move) => dialogs.measure(move),
         showLook,
+        work,
       );
       // The series on its board: blanks, parts that the X1 cut, and jigs, each shown
       // gliding into place on the plate that it then shows.

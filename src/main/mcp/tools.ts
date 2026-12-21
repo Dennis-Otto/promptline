@@ -22,15 +22,14 @@ import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
 import { boardColour, type O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
 import { foundAgain, type OnBed } from "../../shared/camera/found.ts";
-import { scanFreeZone } from "../../shared/camera/free.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
   MAX_CUT_MARGIN,
   PHOTO_CUT_NAMES,
+  type PrintKinds,
   SCAN_CUT_NAMES,
   scanCutEdit,
-  scanLoops,
 } from "../../shared/camera/scan-cut.ts";
 import { SAM_PARTS } from "../../shared/crystal/segment.ts";
 import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
@@ -754,6 +753,7 @@ import { PPI_EXPORT_WAIT, type PpiKeeper } from "../picture-ppi.ts";
 import type { PictureOptions } from "../pictures.ts";
 import type { PictureDecoder } from "../print-passes.ts";
 import { REGION_PROBLEMS } from "../region-job.ts";
+import { freeZoneOf, loopsOf } from "../scan-work.ts";
 import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
@@ -4341,6 +4341,39 @@ async function foundOnBed(
     board: boardColour(image, scale),
   });
   return blanksOnBed(found, photo, [photo.x, photo.y]);
+}
+
+/**
+ * Sets the zone to the free sheet on the scan of the C1 under the drawing, less a margin
+ * in mm, found in the thread of the work, as one step.
+ */
+async function freeOnScan(workspace: Workspace, margin: number) {
+  const { cutter, history } = workspace;
+  const { bed: before } = history.document;
+  const free = cutter
+    ? await freeZoneOf(
+        workspace.work ?? inlineWork,
+        before,
+        (src) => cutter.picture(src),
+        margin,
+      )
+    : null;
+  // The bed as it is by now, while the scan looked at still lies there.
+  const { bed } = history.document;
+  if (!(free && bed && bed.photo === before?.photo)) {
+    throw new DocumentError(
+      "The drawing has no scan of the C1 under it: fetch_c1_scan fetches the last one.",
+    );
+  }
+  if (free.length === 0) {
+    throw new DocumentError(
+      "No free sheet of the colour of the sheet is left on the scan, the margin taken off.",
+    );
+  }
+  step(workspace, "Find the free material", [
+    { type: "set-bed", bed: { ...bed, zone: free } },
+  ]);
+  return bedSummary(workspace);
 }
 
 /**
@@ -12061,28 +12094,7 @@ export const TOOLS: readonly Tool[] = [
       }
       const by = margin ?? 3;
       if (scan) {
-        const cutter = workspace.cutter;
-        const free = cutter
-          ? scanFreeZone(
-              workspace.history.document.bed,
-              (src) => cutter.picture(src),
-              by,
-            )
-          : null;
-        if (!free) {
-          throw new DocumentError(
-            "The drawing has no scan of the C1 under it: fetch_c1_scan fetches the last one.",
-          );
-        }
-        if (free.length === 0) {
-          throw new DocumentError(
-            "No free sheet of the colour of the sheet is left on the scan, the margin taken off.",
-          );
-        }
-        step(workspace, "Find the free material", [
-          { type: "set-bed", bed: { ...rest, zone: free } },
-        ]);
-        return bedSummary(workspace);
+        return freeOnScan(workspace, by);
       }
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
@@ -12179,7 +12191,19 @@ export const TOOLS: readonly Tool[] = [
       const under = document.bed?.photo;
       const source = fetch === false ? "photo" : (from ?? cutSource(document));
       const space = margin ?? CUT_MARGIN;
-      const pixels = (src: string) => cutter.picture(src);
+      // Found in the thread of the work: a second and more for a sheet over a board.
+      const printOn = (on: BedPhoto, kinds: PrintKinds = {}) =>
+        loopsOf(
+          workspace.work ?? inlineWork,
+          on,
+          (src) => cutter.picture(src),
+          space,
+          kinds,
+        );
+      // The lines lie on the print where the scan or photo lies: under the plate of
+      // the one under the drawing, or that shown for one fetched now.
+      const plate =
+        source === "photo" ? bedPlate(document) : shownPlate(workspace);
       let photo: BedPhoto;
       let edit: ReturnType<typeof scanCutEdit>;
       if (source === "o1") {
@@ -12191,16 +12215,16 @@ export const TOOLS: readonly Tool[] = [
         }
         const scan = await printer.lastScan();
         photo = scan.photo;
+        const loops = await printOn(photo);
         edit = boardCutEdit(
-          document,
+          workspace.history.document,
           scan,
-          shownPlate(workspace),
-          pixels,
-          space,
+          plate,
+          loops,
           SCAN_CUT_NAMES,
         );
       } else {
-        const before: Operation[] = [];
+        let fetched: MatScan | null = null;
         if (source === "photo") {
           if (!under) {
             throw new DocumentError(
@@ -12214,36 +12238,34 @@ export const TOOLS: readonly Tool[] = [
               "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar. On a photo of the X1, give from photo; on the O1's scan, from o1.",
             );
           }
-          const scan = await cutter.lastScan();
-          photo = scan.photo;
-          before.push({
-            type: "set-bed",
-            bed: photographedBed(
-              document.bed,
-              scan.photo,
-              scan.zone,
-              undefined,
-              scan.outlines,
-              shownPlate(workspace),
-            ),
-          });
+          fetched = await cutter.lastScan();
+          photo = fetched.photo;
         }
-        // The lines lie on the print where the scan or photo lies: under the plate of
-        // the one under the drawing, or that shown for one fetched now.
-        const plate =
-          source === "photo" ? bedPlate(document) : shownPlate(workspace);
+        const loops = await printOn(photo, {
+          light: light === true,
+          burns: burns === true,
+        });
+        // The drawing as it is by now, which the user may have changed meanwhile.
+        const now = workspace.history.document;
         edit = scanCutEdit(
-          document,
-          movedLoops(
-            scanLoops(photo, pixels, space, undefined, {
-              light: light === true,
-              burns: burns === true,
-            }),
-            plateLeft(document, plate),
-            plateTop(document, plate),
-          ),
+          now,
+          movedLoops(loops, plateLeft(now, plate), plateTop(now, plate)),
           isX1Photo(photo.camera) ? PHOTO_CUT_NAMES : SCAN_CUT_NAMES,
-          before,
+          fetched
+            ? [
+                {
+                  type: "set-bed",
+                  bed: photographedBed(
+                    now.bed,
+                    fetched.photo,
+                    fetched.zone,
+                    undefined,
+                    fetched.outlines,
+                    plate,
+                  ),
+                },
+              ]
+            : [],
         );
       }
       if (edit.operations.length > 0) {

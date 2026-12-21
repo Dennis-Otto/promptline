@@ -12,6 +12,7 @@ import {
   findBlanks,
 } from "../../shared/camera/blank.ts";
 import { type OnBed, onBed, onMat } from "../../shared/camera/found.ts";
+import { scanFreeZone } from "../../shared/camera/free.ts";
 import {
   type Camera,
   type Point,
@@ -30,6 +31,7 @@ import {
   mosaicPairs,
 } from "../../shared/camera/mosaic.ts";
 import { type Affine, MAT_SCALE, matScan } from "../../shared/camera/scan.ts";
+import { type PrintKinds, scanLoops } from "../../shared/camera/scan-cut.ts";
 import {
   STUDIO_TONE,
   type StripGeometry,
@@ -68,6 +70,7 @@ import {
   crystalPicture,
 } from "../../shared/crystal/render.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
+import type { BedPhoto } from "../../shared/document/bed.ts";
 import {
   boxesOf,
   type Finding,
@@ -318,6 +321,18 @@ export interface StripsAsk {
   readonly strips: readonly Rgba[];
   readonly geometry: StripGeometry;
   readonly size: { readonly width: number; readonly height: number };
+}
+
+/** A scan of the C1 under the drawing, its pixels, and the margin of its free sheet in mm. */
+export interface SheetAsk {
+  readonly photo: BedPhoto;
+  readonly image: Rgba;
+  readonly margin: number;
+}
+
+/** A scan or a photo under the drawing, and how to cut around its print. */
+export interface PrintAsk extends SheetAsk {
+  readonly kinds?: PrintKinds | undefined;
 }
 
 /** The curve by which xTool Studio makes its stitched scans brighter. */
@@ -617,10 +632,6 @@ export const JOBS = {
     mask: PassMask;
   }): number => maskShare(passMask(pixels, size, mask)),
   /**
-   * The exact outlines of the blanks on a scan, or of the one at a point, as findBlanks
-   * finds them, each stage as it is done.
-   */
-  /**
    * A raw scan of the C1 made straight onto its mat by its calibration, and the material
    * found on it without the bare mat, as the C1's own scans give it (cutter.ts).
    */
@@ -664,6 +675,19 @@ export const JOBS = {
     const image = stitchBoard(strips, geometry, size);
     return image && toned(image, STUDIO_TABLE);
   },
+  /**
+   * The outlines to cut around the print on a scan or a photo under the drawing, from
+   * its pixels, in mm on the artboard, as scanLoops finds them (scan-work.ts).
+   */
+  scanLoops: ({ photo, image, margin, kinds }: PrintAsk): Point[][] =>
+    scanLoops(photo, () => image, margin, undefined, kinds),
+  /** The zone of the free sheet on a scan of the C1, from its pixels, as scanFreeZone (scan-work.ts). */
+  scanFreeZone: ({ photo, image, margin }: SheetAsk): Point[][] | null =>
+    scanFreeZone({ shown: true, kept: false, photo }, () => image, margin),
+  /**
+   * The exact outlines of the blanks on a scan, or of the one at a point, as findBlanks
+   * finds them, each stage as it is done.
+   */
   findBlanks: (
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,

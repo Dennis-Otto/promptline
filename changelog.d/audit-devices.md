@@ -11,5 +11,6 @@
 
 ### Performance
 
+- *Cut around print* and *Find free area* no longer hold the window up for a second and more on a scan of a whole mat or board, or on a photo of the X1.
 - *Fetch last scan* of the O1 and the series on its board take a scan that Promptline has read before without reading and decoding it again.
 - Photos and the live video of the X1 cost Promptline a tenth of the work to receive, and a camera that goes on sending after its live video was closed costs none.
