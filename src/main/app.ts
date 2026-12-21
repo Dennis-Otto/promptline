@@ -1343,7 +1343,7 @@ export function startApp(
       feed.whole(event.sender, history.document, about()),
     );
     // Each window draws the document again after each step, and shows the title of
-    // the project; on macOS the window marks its changes and its file too.
+    // the project.
     let recent = paths.recent ? readRecent(paths.recent) : [];
     // The nesting, beside the main process, and the drawing as the way that it tries
     // now lays it, which each window and the phone show until its step comes.
@@ -1387,6 +1387,18 @@ export function startApp(
     // The photo of the bed that the drawing of the tab shown had, by when it was taken.
     let photoSeen: { tab?: number | undefined; taken?: string | undefined } =
       {};
+    // The title of the project and the tabs, each with whether it has changes; on macOS
+    // the window marks its changes and its file too.
+    const showTitles = () => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("project-changed", project?.title);
+        window.webContents.send("tabs-changed", tabs?.list());
+        if (platform === "darwin" && project) {
+          window.setDocumentEdited(project.dirty);
+          window.setRepresentedFilename(project.file ?? "");
+        }
+      }
+    };
     const changed = (document: Document) => {
       // A step of the drawing ends the nesting of the drawing before it.
       if (nesting.drawing && nesting.drawing !== document) {
@@ -1410,13 +1422,8 @@ export function startApp(
           "document-changed",
           feed.message(window.webContents, document, about()),
         );
-        window.webContents.send("project-changed", project?.title);
-        window.webContents.send("tabs-changed", tabs?.list());
-        if (platform === "darwin" && project) {
-          window.setDocumentEdited(project.dirty);
-          window.setRepresentedFilename(project.file ?? "");
-        }
       }
+      showTitles();
       // The rows of the answers after the drawing, which the page waits for first: a
       // message before it would hold it back behind the answer to the page's step.
       showTurns();
@@ -1645,6 +1652,7 @@ export function startApp(
         chatLog = job
           ? withJobPictures(chatLog, job, shown)
           : logged(chatLog, { type: "pictures", pictures: shown });
+        showTitles();
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-event", {
             type: "pictures",
@@ -3221,6 +3229,13 @@ export function startApp(
     const stopTurn = () => {
       turn?.abort();
     };
+    /** Settles once no agent works in the chat, or after the time given. */
+    const atRest = async (most = Number.POSITIVE_INFINITY) => {
+      const since = Date.now();
+      while (turn !== null && Date.now() - since < most) {
+        await new Promise((resolve) => setTimeout(resolve, 50).unref());
+      }
+    };
     ipcMain.handle("chat-stop", stopTurn);
     // What a message of the chat asks of Claude Code: its process, session, model and pace.
     const claudeTurn = (
@@ -3558,6 +3573,7 @@ export function startApp(
             ...(chosen ? [chosen.chip] : []),
           ],
         });
+        showTitles();
         // The slideshow of a picture chosen folds, in the window and on the phone.
         if (chosen) {
           keepStyle(chosen.file);
@@ -3629,6 +3645,7 @@ export function startApp(
               chips: said.chips,
               steered: true,
             });
+            showTitles();
             event.sender.send("chat-event", { type: "steered", id, ...said });
           }
         };
@@ -4683,6 +4700,11 @@ export function startApp(
       () => startOf(settings),
       () => changed(history.document),
       () => turn !== null,
+      // A project given while the agent works, as by a double click, opens after.
+      async () => {
+        noteInChat(text("tabs.opensLater"));
+        await atRest();
+      },
     );
     tabs = tabbed;
     // The drawing that the app starts with, empty, in the tab that shows first.

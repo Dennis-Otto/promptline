@@ -47,6 +47,8 @@ const EN = {
   "tabs.duplicate": "Duplicate Tab",
   "tabs.closeOthers": "Close Other Tabs",
   "tabs.edited": "Edited",
+  "tabs.opensLater":
+    "The project opens in a tab of its own once the agent is done.",
   "window.edited": "{name} — Edited",
   // The tools.
   "tools.tools": "Tools",
@@ -4094,6 +4096,8 @@ const DE: Record<MessageKey, string> = {
   "tabs.duplicate": "Tab duplizieren",
   "tabs.closeOthers": "Andere Tabs schließen",
   "tabs.edited": "Bearbeitet",
+  "tabs.opensLater":
+    "Das Projekt öffnet sich in einem eigenen Tab, sobald der Agent fertig ist.",
   "window.edited": "{name} — Bearbeitet",
   "tools.tools": "Werkzeuge",
   "shortcuts.title": "Tastenkürzel",

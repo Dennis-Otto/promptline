@@ -432,6 +432,52 @@ describe("the project of the window", () => {
     assert.equal(await cancelled.opened.mayLeave(), false);
   });
 
+  it("has changes where the user said something since the last save, until it is saved", async () => {
+    const history = new History(welcomeDocument());
+    const file = path.join(folder, "Talked.promptline");
+    const { fake } = dialogs({ save: file });
+    let log: ChatLog = EMPTY_CHAT;
+    const talked = new Project(
+      history,
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      {
+        get: () => log,
+        set: (next) => {
+          log = next;
+        },
+      },
+    );
+    assert.equal(await talked.save(), true);
+    const pictures = { path: "/p/1.png", key: "p1" };
+    for (const entry of [
+      { type: "user", prompt: "Plan a clock", chips: [] },
+      { type: "pictures", pictures: [pictures] },
+    ] as const) {
+      log = { ...log, entries: [...log.entries, entry] };
+      assert.equal(talked.title, "Talked — Edited");
+      assert.equal(await talked.save(), true);
+      assert.equal(talked.dirty, false);
+    }
+    // The answer of the agent alone asks for no save.
+    log = { ...log, entries: [...log.entries, { type: "text", text: "Yes." }] };
+    assert.equal(talked.dirty, false);
+    // A document that takes another language keeps what the user said, still not saved.
+    const from = history.document;
+    await talked.create();
+    log = {
+      ...log,
+      entries: [{ type: "user", prompt: "Hallo", chips: [] }],
+    };
+    talked.translate(createDocument(), from);
+    assert.equal(history.document, from);
+    assert.equal(log.entries.length, 1);
+    assert.equal(talked.dirty, true);
+  });
+
   it("leaves the project saved before as it was where a save breaks off", async () => {
     const file = path.join(folder, "Whole.promptline");
     const { history, opened, asked } = project({ save: file });

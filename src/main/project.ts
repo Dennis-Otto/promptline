@@ -6,7 +6,7 @@
  */
 import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
+import { type ChatLog, EMPTY_CHAT, saidMore } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
 import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
 import { seedBoxes } from "../shared/document/check.ts";
@@ -185,6 +185,8 @@ export interface ProjectState {
   /** Whether it is the sample or a project of xTool Studio, which have no file. */
   readonly named: ProjectName;
   readonly saved: number;
+  /** The chat of the last save, none unless given: what the user said since is a change too. */
+  readonly kept?: ChatLog;
 }
 
 /** A name that a file name can hold, its characters that no system allows as _. */
@@ -213,6 +215,10 @@ export class Project {
   /** Whether a project without a file is the sample or a project of xTool Studio, and so its name. */
   #named: ProjectName = null;
   #saved: number;
+  /** The chat as the file has it, or as the project began. */
+  #kept: ChatLog;
+  /** The chat of a project just taken up, until the windows have its drawing (settle). */
+  #coming: ChatLog | null = null;
   readonly #history: History;
   readonly #dialogs: Dialogs;
   readonly #app: string;
@@ -273,6 +279,7 @@ export class Project {
     this.#changed = changed;
     this.#text = text;
     this.#saved = history.revision;
+    this.#kept = chat.get();
   }
 
   /** The name of the file without its extension, or Untitled before the first save. */
@@ -295,25 +302,46 @@ export class Project {
 
   /** Its file, its name and the revision of its last save, parked with its history. */
   park(): ProjectState {
-    return { file: this.#file, named: this.#named, saved: this.#saved };
+    return {
+      file: this.#file,
+      named: this.#named,
+      saved: this.#saved,
+      kept: this.#kept,
+    };
   }
 
-  /** Takes up a project that was parked; its history is taken up on its own. */
-  resume(state: ProjectState): void {
+  /**
+   * Takes up a project that was parked, with its chat, which `settle` shows once the
+   * windows have its drawing; its history is taken up on its own.
+   */
+  resume(state: ProjectState, chat: ChatLog | null = null): void {
     this.#taken += 1;
     this.#file = state.file;
     this.#named = state.named;
     this.#saved = state.saved;
+    this.#kept = state.kept ?? EMPTY_CHAT;
+    this.#coming = chat;
   }
 
-  /** The name and whether it has changes, of a parked project at its revision. */
+  /** Shows the chat of the project just taken up, whose long list takes the windows longer than its drawing. */
+  settle(): void {
+    const chat = this.#coming;
+    this.#coming = null;
+    if (chat) {
+      this.#chat.set(chat);
+    }
+  }
+
+  /** The name and whether it has changes, of a parked project at its revision with its chat. */
   describe(
     state: ProjectState,
     revision: number,
+    chat: ChatLog = EMPTY_CHAT,
   ): { name: string; dirty: boolean } {
     return {
       name: this.#nameOf(state.file, state.named),
-      dirty: revision !== state.saved,
+      dirty:
+        revision !== state.saved || saidMore(chat, state.kept ?? EMPTY_CHAT),
     };
   }
 
@@ -321,9 +349,15 @@ export class Project {
     return this.#file;
   }
 
-  /** Whether the document changed since it was opened, started or saved. */
+  /**
+   * Whether the project changed since it was opened, started or saved: its document, or
+   * what the user said in its chat, which its file keeps too.
+   */
   get dirty(): boolean {
-    return this.#history.revision !== this.#saved;
+    return (
+      this.#history.revision !== this.#saved ||
+      saidMore(this.#coming ?? this.#chat.get(), this.#kept)
+    );
   }
 
   /** The title of the window: the name, and whether it has changes, as macOS says it. */
@@ -1363,6 +1397,7 @@ export class Project {
     // on while it is packed and written.
     const revision = this.#history.revision;
     const document = this.#history.document;
+    const chat = this.#chat.get();
     const taken = this.#taken;
     try {
       // Whole or not at all, so that the project saved before stays until this one is there.
@@ -1371,7 +1406,7 @@ export class Project {
         await this.#work.run("pack", {
           document,
           app: this.#app,
-          chat: this.#chat.get(),
+          chat,
         }),
       );
     } catch (error) {
@@ -1387,6 +1422,7 @@ export class Project {
     }
     this.#file = file;
     this.#saved = revision;
+    this.#kept = chat;
     this.#changed(this.#history.document);
     return true;
   }
@@ -1512,10 +1548,13 @@ export class Project {
   translate(from: Document, to: Document): void {
     if (
       this.#file === null &&
-      !this.dirty &&
+      this.#history.revision === this.#saved &&
       JSON.stringify(this.#history.document) === JSON.stringify(from)
     ) {
+      // What the user said in it already is still not saved.
+      const kept = this.#kept;
       this.#replace(to, null, this.#chat.get());
+      this.#kept = kept;
     }
   }
 
@@ -1539,9 +1578,11 @@ export class Project {
     this.#file = file;
     this.#named = named;
     this.#saved = this.#history.revision;
+    this.#kept = chat;
+    this.#coming = chat;
     // The drawing first, then the chat, whose long list takes the window longer.
     this.#changed(document);
-    this.#chat.set(chat);
+    this.settle();
   }
 
   /**

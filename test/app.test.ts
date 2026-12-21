@@ -34,6 +34,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
+import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
@@ -411,6 +412,26 @@ function pageLoads(fake: ReturnType<typeof fakeElectron>) {
   const window = fake.windows[0];
   assert.ok(window);
   (window.contentsListeners.get("did-finish-load") as () => void)();
+}
+
+/** The tabs as the tab bar shows them. */
+function tabsOf(fake: ReturnType<typeof fakeElectron>): readonly TabInfo[] {
+  const list = fake.handlers.get("tabs");
+  assert.ok(list);
+  return (list() as TabList).tabs;
+}
+
+/** The user closes the first window: whether it goes at once, without a question. */
+function closes(fake: ReturnType<typeof fakeElectron>): boolean {
+  const window = fake.windows[0];
+  assert.ok(window);
+  let prevented = false;
+  (window.listeners.get("close") as (event: object) => void)({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  return !prevented;
 }
 
 const paths = {
@@ -2158,6 +2179,74 @@ describe("the chat of the app", () => {
       runs[0]?.prompt ?? "",
       /Promptline ran draw_as_lines on Hund here on the computer first, for this message, which failed: The geometry can't be computed: offline/,
     );
+  });
+
+  it("marks a project as changed once the user said something in its chat, and asks as it closes", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const event = { sender: { send: () => {} } };
+    fake.sent.length = 0;
+    await fake.handlers.get("chat")?.(
+      ...([event, "Plan a clock with me"] as never[]),
+    );
+    const titles = fake.sent
+      .filter(([channel]) => channel === "project-changed")
+      .map(([, title]) => title);
+    assert.deepEqual(titles, ["Untitled — Edited"]);
+    assert.equal(tabsOf(fake)[0]?.dirty, true);
+    assert.equal(closes(fake), false);
+  });
+
+  it("opens a project given while the agent works once the agent is done", async () => {
+    const folder = tempFolder("promptline-later-");
+    const file = path.join(folder, "Later.promptline");
+    writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    let answer: () => void = () => {};
+    const working: AgentHost = {
+      ...agents,
+      attachments: () => [],
+      spawn: (...args) => {
+        const child = agents.spawn(...args);
+        return Object.assign(child, {
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              answer = resolve;
+            });
+            yield recording;
+          })(),
+        });
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, working);
+    await fake.becomeReady();
+    pageLoads(fake);
+    await until(() => fake.appListeners.has("second-instance"));
+    const event = { sender: { send: () => {} } };
+    const chat = fake.handlers.get("chat")?.(
+      ...([event, "Draw a circle"] as never[]),
+    );
+    const names = () => tabsOf(fake).map((tab) => tab.name);
+    // A double click in the Explorer while the agent works.
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, [file], folder] as never[]),
+    );
+    const said =
+      "The project opens in a tab of its own once the agent is done.";
+    await until(() =>
+      fake.sent.some(
+        ([channel, note]) =>
+          channel === "chat-event" && (note as { text?: string }).text === said,
+      ),
+    );
+    assert.deepEqual(names(), ["Untitled"]);
+    answer();
+    await chat;
+    await until(() => names()[1] === "Later");
+    assert.deepEqual(names(), ["Untitled", "Later"]);
   });
 
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
