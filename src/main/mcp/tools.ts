@@ -5037,6 +5037,19 @@ function namesOf(document: Document, ids: readonly string[]): string {
     : names.join(", ");
 }
 
+/**
+ * Refuses a call that would change, move or take away locked objects: the canvas leaves
+ * them alone too, such as the outline of the material that the user locked.
+ */
+function noLocked(document: Document, ids: readonly string[]): void {
+  const locked = ids.filter((id) => document.objects[id]?.locked === true);
+  if (locked.length > 0) {
+    throw new DocumentError(
+      `${namesOf(document, locked)} ${locked.length === 1 ? "is" : "are"} locked, so nothing changed: leave what is locked out, or unlock it first with update_object and locked false where the user wants it changed.`,
+    );
+  }
+}
+
 export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
@@ -5768,7 +5781,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. With ids, or an id of a group or a layer, the change goes to all their objects as one step: left, top, width and height to the box of them all, which scales as one; the style, the process, whether locked or a helper and the tabs to each, the corner radius to each rectangle and the radii to each ellipse, which the answer names as skipped for the others; a name renames a group; a locked object keeps all but its lock, unless the call unlocks it, and the answer names it. Returns what changed and the box after it.",
+      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. With ids, or an id of a group or a layer, the change goes to all their objects as one step: left, top, width and height to the box of them all, which scales as one; the style, the process, whether locked or a helper and the tabs to each, the corner radius to each rectangle and the radii to each ellipse, which the answer names as skipped for the others; a name renames a group; a locked object keeps all but its lock, unless the call unlocks it: named alone, the change is refused, and among several, the answer names it. Returns what changed and the box after it.",
     input: {
       id: z
         .string()
@@ -5889,6 +5902,13 @@ export const TOOLS: readonly Tool[] = [
         ...rest
       } = args;
       const object = document.objects[named.id] as DrawObject;
+      // A locked object keeps all but its lock, unless the call unlocks it.
+      const changes = Object.keys(definedOf(args)).some(
+        (key) => key !== "id" && key !== "locked",
+      );
+      if (changes && args.locked !== false) {
+        noLocked(document, [object.id]);
+      }
       // An area kept free is a helper; an object that is no helper keeps nothing free.
       if (reserved === true) {
         if (rest.helper === false) {
@@ -6199,13 +6219,14 @@ export const TOOLS: readonly Tool[] = [
     name: "remove_objects",
     title: "Remove objects",
     description:
-      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back.",
+      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back. Locked ones are refused.",
     input: { ids: z.array(z.string()).min(1).describe(GROUPED) },
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
       const named = ids.map((ref) => namedOf(document, ref, { layers: true }));
       const found = [...new Set(named.flatMap((each) => each.ids))];
+      noLocked(document, found);
       // A group that holds nothing then goes as well, and one named that held nothing.
       const hollow = named.flatMap((each) =>
         each.kind === "group" && each.ids.length === 0 ? [each.id] : [],
@@ -7810,6 +7831,7 @@ export const TOOLS: readonly Tool[] = [
         throw new DocumentError(`The ${type} is wrong: ${problem}.`);
       }
       if (before) {
+        noLocked(document, [before.id]);
         step(workspace, `Change the ${type}`, [
           {
             type: "update-object",
@@ -7911,6 +7933,7 @@ export const TOOLS: readonly Tool[] = [
         if (before?.kind !== "path" || before.generator?.type !== "puzzle") {
           throw new DocumentError(`${id} is no jigsaw puzzle.`);
         }
+        noLocked(document, [before.id]);
         const generator = {
           ...before.generator,
           ...given,
@@ -8405,7 +8428,7 @@ export const TOOLS: readonly Tool[] = [
     name: "remove_layer",
     title: "Remove a layer",
     description:
-      "Removes a layer, named by its id or its name. An empty one simply goes. One that holds objects needs to say what happens to them: objects delete deletes them with it; objects move moves them, in their order, onto the top of the layer to (its id or name), the layer below it unless given (above it for the bottom layer), each object without a process of its own keeping that of its old layer. A document keeps one layer at least. One step, which undo takes back. Layers that an agent made and its tools leave empty go by themselves.",
+      "Removes a layer, named by its id or its name. An empty one simply goes. One that holds objects needs to say what happens to them: objects delete deletes them with it, unless one of them is locked; objects move moves them, in their order, onto the top of the layer to (its id or name), the layer below it unless given (above it for the bottom layer), each object without a process of its own keeping that of its old layer. A document keeps one layer at least. One step, which undo takes back. Layers that an agent made and its tools leave empty go by themselves.",
     input: {
       id: z.string().describe("The id or the name of the layer"),
       objects: z
@@ -8440,6 +8463,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       if (count === 0 || how === "delete") {
+        noLocked(document, layer.objects);
         const edit = deleteLayerEdit(document, id) as {
           label: string;
           operations: Operation[];
@@ -8540,7 +8564,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. A locked object stays where it is, and the answer names it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
       ids: z
         .array(z.string())
@@ -8591,7 +8615,14 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const from =
         plate === undefined ? undefined : plateNamed(document, plate);
-      const found = idsOf(document, ids);
+      const named = idsOf(document, ids);
+      // A locked object, such as the outline of the material, stays where it is, and the
+      // parts keep off it as off all that isn't nested.
+      const locked = named.filter((id) => document.objects[id]?.locked);
+      const found = named.filter((id) => !locked.includes(id));
+      if (found.length === 0) {
+        noLocked(document, locked);
+      }
       if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
         throw new DocumentError("None of the objects has a size to nest.");
       }
@@ -8654,6 +8685,7 @@ export const TOOLS: readonly Tool[] = [
           ),
         ],
         left: made.left,
+        ...(locked.length > 0 ? { locked } : {}),
         turned: made.turned,
         plates: platesOf(after),
         parts: made.placed.map((part) => ({ ...part, plate: part.plate + 1 })),
