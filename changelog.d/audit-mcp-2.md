@@ -5,6 +5,7 @@
 - Several calls of the agent in one, `run_tools`, no longer take what they can't take back: when a later call failed, the measured offset between two devices, the laser modules, the rubber of a stamp in the library, a guide in the chat or a step opened in xTool Studio stayed, while the agent read that nothing had changed. The offset, given again, counted twice.
 - `count_fits` finds no room where its margin takes all of the artboard; it laid copies up to the edge.
 - `assemble_parts` with SolidCraft assembles nothing where SolidCraft is busy, as its refusal says, instead of a step that the agent didn't know of.
+- A model of 3D in a crystal that you turned on the canvas keeps that turn when the agent shows another side of it.
 
 ### Performance
 

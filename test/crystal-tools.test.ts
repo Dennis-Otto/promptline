@@ -1140,6 +1140,36 @@ describe("the tool turn_3d_model", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Turn Model");
   });
 
+  it("keeps how the user turned the model on the canvas, and its middle there", async () => {
+    const { space } = workspaceOf(documentOf());
+    await call(space, "add_3d_model", { solid: BAR });
+    const quarter = [0, 1, -1, 0, 30, 10] as const;
+    space.history.commit({
+      label: "Turn on the canvas",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "image-1",
+          patch: { transform: quarter },
+        },
+      ],
+    });
+    const middle = (picture: Picture) => {
+      const [a, b, c, d, e, f] = picture.transform;
+      const [x, y] = [picture.width / 2, picture.height / 2];
+      return [a * x + c * y + e, b * x + d * y + f].map(
+        (value) => Math.round(value * 100) / 100,
+      );
+    };
+    const before = middle(objectOf(space, "image-1") as Picture);
+    await call(space, "turn_3d_model", { id: "image-1", turn: [0, 0, 90] });
+    const after = objectOf(space, "image-1") as Picture;
+    assert.deepEqual(after.transform.slice(0, 4), quarter.slice(0, 4));
+    assert.deepEqual(middle(after), before);
+    assert.notEqual(after.width, after.height);
+  });
+
   it("turns a model by degrees more, or to show a side, each within a turn", async () => {
     const { space } = workspaceOf(documentOf());
     await call(space, "add_3d_model", { solid: BAR, turn: [0, 0, 90] });
