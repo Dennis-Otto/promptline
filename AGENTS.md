@@ -16,7 +16,7 @@ bash scripts/check.sh
 On Windows, run them in Git Bash. While you work, the quicker steps of the checks:
 
 - `npm test`: the tests of the main process, the preload script's calls and the page, with fakes of Electron, every line, branch and function covered; the entries `src/**/index.ts` and the preload script, which only Electron runs, are what the step *App* covers.
-- `npx --no -- biome check --write .`: the format of the code, and the fixes that Biome can make for its rules.
+- `npx --no -- biome check --write .`: the format of the code, and the fixes that Biome can make for its rules; it leaves out the files of the blueprint, which the check *lint* checks with the Biome of the blueprint.
 - `npm run typecheck`: the types, in the strict mode of the compiler.
 - `npm start`: the app in a window of Electron, which `node scripts/fetch-electron.mjs` downloads first by the checksums of its locked package; `npm ci --ignore-scripts` leaves it out.
 - `node scripts/e2e-app.mjs`: the app started in Electron, its page checked for anything of Node, and the end-to-end test of `test/e2e.mjs` run against its window, as the step *App* does; with `--installed`, the app that `bash scripts/build-installers.sh` unpacked into `release/`.
