@@ -3225,6 +3225,8 @@ const EN = {
     "{count} step(s) of the {machine} cut a print of the O1 higher than {size} mm, which xTool Studio refuses: print fewer layers.",
   "check.too-thick":
     "{count} step(s) of the {machine} take material thicker than the {size} mm it takes.",
+  "check.vinyl-laser":
+    "{count} object(s) are vinyl on a plate that the {machine} cuts. Vinyl is PVC, which gives off chlorine under a laser: cut it on the C1.",
   "check.step-order":
     "{count} step(s) were opened or done before the step that their material goes through first.",
   "takes.sidebarWidth":
@@ -3950,6 +3952,10 @@ const EN = {
     "Each colour goes on a layer and a plate of its own, kiss cut: a job for each sheet of vinyl. Lift each colour with transfer tape and lay its marks on those of the colour before.",
   "vinyl.make": "Cut in Vinyl",
   "vinyl.refused": "The margin is above 0 and at most {most} mm.",
+  "vinyl.laser":
+    "Vinyl is PVC, which the laser of the {machine} must never cut: it gives off chlorine. Make plate {plate} one of the C1 first.",
+  "vinyl.printer":
+    "The {machine} prints and cuts nothing: make plate {plate} one of the C1 first.",
   "vinyl.layer": "Vinyl {color}",
   "vinyl.plate": "Colour {number}: {color}",
   "vinyl.mark": "Registration mark",
@@ -7309,6 +7315,8 @@ const DE: Record<MessageKey, string> = {
     "{count} Schritt(e) des {machine} schneiden einen Druck des O1, der höher als {size} mm ist; das lehnt xTool Studio ab: Drucke weniger Schichten.",
   "check.too-thick":
     "{count} Schritt(e) des {machine} nehmen Material, das dicker ist als die {size} mm, die er nimmt.",
+  "check.vinyl-laser":
+    "{count} Objekt(e) sind Folie auf einer Platte, die der {machine} schneidet. Folie ist PVC, das unter einem Laser Chlor freisetzt: Schneide sie auf dem C1.",
   "check.step-order":
     "{count} Schritt(e) wurden geöffnet oder erledigt vor dem Schritt, den ihr Material zuerst durchläuft.",
   "takes.sidebarWidth":
@@ -8046,6 +8054,10 @@ const DE: Record<MessageKey, string> = {
     "Jede Farbe kommt auf eine eigene Ebene und Platte, im Halbschnitt: ein Auftrag je Bogen Folie. Heb jede Farbe mit Transferfolie ab und leg ihre Marken auf die der Farbe davor.",
   "vinyl.make": "In Folie schneiden",
   "vinyl.refused": "Der Abstand ist über 0 und höchstens {most} mm.",
+  "vinyl.laser":
+    "Folie ist PVC, das der Laser des {machine} nie schneiden darf: Es setzt Chlor frei. Stell Platte {plate} zuerst auf den C1 um.",
+  "vinyl.printer":
+    "Der {machine} druckt und schneidet nichts: Stell Platte {plate} zuerst auf den C1 um.",
   "vinyl.layer": "Folie {color}",
   "vinyl.plate": "Farbe {number}: {color}",
   "vinyl.mark": "Passermarke",
