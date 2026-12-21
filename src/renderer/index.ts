@@ -900,6 +900,7 @@ import {
 } from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { languagesOf, readTextIn } from "./read-text.ts";
+import { redrawn, rewritten } from "./redraw-form.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -11888,18 +11889,24 @@ let pictureSpend: PictureSpendLook | null = null;
 // What is left of the credit of OpenRouter, and whether its sign-in waits for the browser.
 let openRouterCredit: CreditLook | null = null;
 let signingIn = false;
-/** The section of the keys as it stands, with why a key was refused and whether the budget was. */
-function keysSectionHtml(
+/**
+ * Shows the section of the keys as it stands, with why a key was refused and whether the
+ * budget was, each row anew only where it changed: a key that is being typed as the
+ * credit of OpenRouter comes from the network stays in its field.
+ */
+function showKeysSection(
   refused: KeyRefusal | null = null,
   budgetRefused = false,
 ) {
-  return providerKeysHtml(keysListed, locale, {
+  const rows = document.createElement("template");
+  rows.innerHTML = providerKeysHtml(keysListed, locale, {
     refused,
     spend: pictureSpend,
     budgetRefused,
     credit: openRouterCredit,
     signingIn,
   });
+  rewritten<Element>(providerKeysSection, [...rows.content.children]);
 }
 // The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
 // too, a double click brings back its width at first; the settings keep the width.
@@ -11994,7 +12001,7 @@ function applySettings(next: Settings) {
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
-      providerKeysSection.innerHTML = keysSectionHtml();
+      showKeysSection();
     }
   }
   showSetup();
@@ -12283,12 +12290,12 @@ async function showProviderKeys(
   if (!keysListed.openrouter) {
     openRouterCredit = null;
   }
-  providerKeysSection.innerHTML = keysSectionHtml(refused, budgetRefused);
+  showKeysSection(refused, budgetRefused);
   // The credit of OpenRouter comes after, as OpenRouter answers.
   if (keysListed.openrouter) {
     openRouterCredit = await window.app.openRouterCredit();
     if (keysListed.openrouter) {
-      providerKeysSection.innerHTML = keysSectionHtml(refused, budgetRefused);
+      showKeysSection(refused, budgetRefused);
     }
   }
 }
@@ -12324,7 +12331,7 @@ providerKeysSection.addEventListener("click", async (event) => {
     if (!keysListed.openrouter) {
       openRouterCredit = null;
     }
-    providerKeysSection.innerHTML = keysSectionHtml();
+    showKeysSection();
   } else if (button?.dataset.keyPage) {
     void window.app.openKeyPage(button.dataset.keyPage as KeyProvider);
   } else if (button?.dataset.creditPage) {
@@ -12332,7 +12339,7 @@ providerKeysSection.addEventListener("click", async (event) => {
   } else if (button?.dataset.signIn && !signingIn) {
     // The sign-in waits for the browser, and says so, until OpenRouter gave a key or not.
     signingIn = true;
-    providerKeysSection.innerHTML = keysSectionHtml();
+    showKeysSection();
     const saved = await window.app.signInOpenRouter();
     signingIn = false;
     await showProviderKeys(
@@ -12344,6 +12351,8 @@ providerKeysSection.addEventListener("click", async (event) => {
 settingsSheet.addEventListener("close", () => {
   mcpView = { ...mcpView, made: null, refused: null };
   mcpClientsSection.innerHTML = "";
+  // Nor does a key that was typed and not saved wait for the next time.
+  providerKeysSection.innerHTML = "";
 });
 applySettings(settings);
 window.app.onSettingsChanged(applySettings);
@@ -17284,11 +17293,17 @@ async function openGridSheet(
   material: string | null = drawingMaterial(),
 ) {
   await sheetsLoaded();
-  gridForm.innerHTML = testGridSheetHtml(
-    process,
-    locale,
-    library.materials,
-    material,
+  redrawn(
+    gridForm,
+    () => {
+      gridForm.innerHTML = testGridSheetHtml(
+        process,
+        locale,
+        library.materials,
+        material,
+      );
+    },
+    document.activeElement,
   );
   showGridSummary();
   if (!gridSheet.open) {
@@ -17434,7 +17449,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
   );
   const plates = current ? platesOf(current) : 1;
   const live = liveSheet();
-  laserForm.innerHTML = laserSheetHtml(
+  const html = laserSheetHtml(
     // The holders that no area keeps free yet, whose button keeps them free; the live
     // picture where it is open.
     {
@@ -17461,6 +17476,14 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     chosen,
     bedView,
     current ? markGroups(current).length > 0 : false,
+  );
+  // A step of an agent that comes while a number is typed leaves the cursor in it.
+  redrawn(
+    laserForm,
+    () => {
+      laserForm.innerHTML = html;
+    },
+    document.activeElement,
   );
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
@@ -19773,7 +19796,16 @@ papercraftForm.addEventListener("change", (event) => {
       (event.target as HTMLInputElement).name,
     )
   ) {
-    papercraftForm.innerHTML = papercraft.papercraftSheetHtml(state, locale);
+    redrawn(
+      papercraftForm,
+      () => {
+        papercraftForm.innerHTML = papercraft.papercraftSheetHtml(
+          state,
+          locale,
+        );
+      },
+      document.activeElement,
+    );
   }
 });
 papercraftForm.addEventListener("click", async (event) => {
@@ -20491,7 +20523,11 @@ mechanismForm.addEventListener("change", (event) => {
     const kit = mechanismChanging
       ? current.groups?.[mechanismChanging]?.mechanism
       : undefined;
-    showMechanismForm(select.value as MechanismKind, kit);
+    redrawn(
+      mechanismForm,
+      () => showMechanismForm(select.value as MechanismKind, kit),
+      document.activeElement,
+    );
   }
 });
 hideRefusal(mechanismForm);

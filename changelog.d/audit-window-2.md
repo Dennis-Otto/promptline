@@ -2,6 +2,7 @@
 
 - The inspector no longer stands still after a slider, such as the bend of a text, is dragged and brought back to where it was.
 - When the window can't make a step that the assistant asked for, the assistant hears why at once, instead of waiting up to 15 minutes and being told that the shapes are too detailed.
+- A key being typed into the settings stays when the credit of OpenRouter arrives, and the lists of the sheets for papercraft, hinges, material tests and devices keep the focus, so that the arrow keys go on through them.
 
 ### Performance
 

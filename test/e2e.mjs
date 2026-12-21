@@ -19728,6 +19728,18 @@ async function materialPickerSteps(page, app) {
     tested.open && tested.test === "walnut-3" && tested.drawing === "plywood-3",
     `After the library, the material test shows ${JSON.stringify(tested)}.`,
   );
+  // Another process writes the sheet anew with the values that fit it, and its list
+  // keeps the focus, so that the arrow keys go on through it.
+  await page.focus('#grid-form [name="process"]');
+  await page.selectOption('#grid-form [name="process"]', "score");
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('#grid-form [name="process"]');
+      return list?.value === "score" && document.activeElement === list;
+    },
+    null,
+    { timeout: 5_000 },
+  );
   await page.click('#grid-form [data-grid="cancel"]');
   await page.waitForSelector("#grid-sheet", { state: "hidden" });
   await laserStatus(status);
