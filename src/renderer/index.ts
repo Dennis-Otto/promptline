@@ -12224,7 +12224,7 @@ styleMenu.addEventListener("click", (event) => {
     void window.app.styleReference({ remove: true });
   }
 });
-window.app.onDocumentChanged(() => queueMicrotask(showStyleReference));
+documents.follow(showStyleReference);
 chatEffortSelect.addEventListener("change", () => {
   void window.app.setSettings({ chatEffort: chatEffortSelect.value });
 });
@@ -18695,9 +18695,9 @@ addEventListener("keydown", (event) => {
   }
 });
 // The sheet follows the document: a photo taken shows its boxes.
-window.app.onDocumentChanged(() => {
+documents.follow(() => {
   if (laserSheet.open) {
-    queueMicrotask(() => showLaser(laserFields()));
+    showLaser(laserFields());
   }
 });
 // The sheet that reports a problem: the report of the last errors, to read, then to
