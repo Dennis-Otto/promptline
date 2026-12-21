@@ -939,6 +939,10 @@ class Draft {
         return this.#update(operation);
       case "move-object":
         return this.#move(operation);
+      case "add-group":
+      case "update-group":
+      case "remove-group":
+        return this.#regroup(operation);
       default: {
         const applied = applyWhole(this.done(), operation);
         this.#document = applied.document;
@@ -946,6 +950,23 @@ class Draft {
         return applied.inverse;
       }
     }
+  }
+
+  /**
+   * Changes the groups alone, so that the draft keeps its own copies of the objects and
+   * the layers: a step that adds hundreds of groups, each with its objects, copied the
+   * record of all objects again after each of them.
+   */
+  #regroup(
+    operation: Extract<
+      Operation,
+      { type: "add-group" | "update-group" | "remove-group" }
+    >,
+  ): Operation {
+    this.#thaw();
+    const applied = applyWhole(this.#document, operation);
+    this.#document = applied.document;
+    return applied.inverse;
   }
 
   /** Starts a copy of the draft's own once it changes a document that it handed out. */

@@ -4,15 +4,17 @@
  * runs on the objects that it names, each as one step of the history. Plain
  * functions, which the page and the main process share.
  */
+import { type Copying, copiedGroup, copiedObject } from "./copied-relations.ts";
 import {
   type Document,
   type DrawObject,
+  type Group,
   type Id,
-  type Layer,
   newId,
   processOf,
   topOpenLayer,
 } from "./model.ts";
+import { type NewIds, newIds } from "./new-ids.ts";
 import { apply, type Operation } from "./operations.ts";
 
 /** A step of the history: its label and its operations. */
@@ -38,13 +40,35 @@ export function nameTaken(document: Document, name: string, id: Id): boolean {
   );
 }
 
+/**
+ * Names that no object or group of a document has yet, each another one: the base with
+ * the next number that is free, as "Group 2". One look through the names of the drawing
+ * serves all of them: a look for each number that was tried took a drawing of 3,000
+ * paths called "Path 1", "Path 2" and so on more than a second.
+ */
+function freeNames(document: Document): (base: string) => string {
+  const names = new Set<string>();
+  for (const { name } of Object.values(document.objects)) {
+    names.add(name);
+  }
+  for (const { name } of Object.values(document.groups ?? {})) {
+    names.add(name);
+  }
+  // The number to look on from for each base: every one below it is taken.
+  const numbers = new Map<string, number>();
+  return (base) => {
+    let number = numbers.get(base) ?? 1;
+    while (names.has(`${base} ${number}`)) {
+      number += 1;
+    }
+    numbers.set(base, number + 1);
+    return `${base} ${number}`;
+  };
+}
+
 /** A name of a base that no object or group has yet, as "Group 2". */
 export function freeName(document: Document, base: string): string {
-  let number = 1;
-  while (nameTaken(document, `${base} ${number}`, "")) {
-    number += 1;
-  }
-  return `${base} ${number}`;
+  return freeNames(document)(base);
 }
 
 /** How far a duplicate or a pasted copy lies from its original, in mm, so that it shows. */
@@ -60,15 +84,49 @@ export function named(count: number, single: string): string {
   return count === 1 ? single : `${count} objects`;
 }
 
-function moved(object: DrawObject, dx: number, dy: number): DrawObject {
-  const [a, b, c, d, e, f] = object.transform;
-  return { ...object, transform: [a, b, c, d, e + dx, f + dy] };
+/**
+ * The groups that the copies of a step come in: a group whose every object is copied is
+ * copied as a group of its own, the numbers of a box with it; the copies of some of a
+ * group, or of one that is gone, are loose. The new group of each, by its original.
+ */
+function copiedGroups(
+  document: Document,
+  copied: readonly Copied[],
+  copies: ReadonlyMap<Id, Id>,
+  ids: NewIds,
+): Map<Id, Group> {
+  // How many objects of each group the document holds, and how many are copied.
+  const members = new Map<Id, number>();
+  for (const { group } of Object.values(document.objects)) {
+    if (group) {
+      members.set(group, (members.get(group) ?? 0) + 1);
+    }
+  }
+  const chosen = new Map<Id, number>();
+  for (const { object } of copied) {
+    if (object.group) {
+      chosen.set(object.group, (chosen.get(object.group) ?? 0) + 1);
+    }
+  }
+  const nameOf = freeNames(document);
+  const groups = new Map<Id, Group>();
+  for (const [id, count] of chosen) {
+    const kept = document.groups?.[id];
+    if (kept && members.get(id) === count) {
+      groups.set(id, {
+        ...copiedGroup(kept, (each) => copies.get(each)),
+        id: ids.next("group"),
+        name: nameOf(kept.name.replace(/ \d+$/, "")),
+      });
+    }
+  }
+  return groups;
 }
 
 /**
  * The step that adds copies of the objects, each on its layer where that is open and
  * on the top open layer otherwise, or all on the layer named, moved by dx, dy, each
- * with an id of its own; null
+ * with an id of its own, and related to the copies of what the original relates to; null
  * without objects or without an open layer. It also gives the ids of the copies, which
  * become the selection.
  */
@@ -80,74 +138,62 @@ export function copiesEdit(
   verb: string,
   into?: Id,
 ): { edit: Step; ids: Id[] } | null {
-  if (copied.length === 0 || !topOpenLayer(document)) {
+  const top = topOpenLayer(document);
+  if (copied.length === 0 || !top) {
     return null;
   }
-  let working = document;
-  const operations: Operation[] = [];
-  const ids: Id[] = [];
-  // A group whose every object is copied is copied as a group of its own, the numbers
-  // of a box with it; the copies of some of a group, or of one that is gone, are loose.
-  const groups = new Map<Id, Id | null>();
-  const groupOf = (group: Id | null | undefined): Id | null => {
-    if (!group) {
-      return null;
-    }
-    const known = groups.get(group);
-    if (known !== undefined) {
-      return known;
-    }
-    const kept = working.groups?.[group];
-    const members = Object.values(working.objects).filter(
-      (each) => each.group === group,
-    ).length;
-    let made: Id | null = null;
-    if (
-      kept &&
-      members === copied.filter((each) => each.object.group === group).length
-    ) {
-      made = newId(working, "group");
-      // A copy of alignment marks frames nothing, as what they frame stays where it is.
-      const { id: _id, marks: _marks, ...rest } = kept;
-      const operation: Operation = {
-        type: "add-group",
-        group: {
-          ...rest,
-          id: made,
-          name: freeName(working, kept.name.replace(/ \d+$/, "")),
-        },
-      };
-      working = apply(working, operation).document;
-      operations.push(operation);
-    }
-    groups.set(group, made);
-    return made;
+  const fresh = newIds(document);
+  const copies = new Map<Id, Id>();
+  for (const { object } of copied) {
+    copies.set(object.id, fresh.next(object.kind));
+  }
+  const groups = copiedGroups(document, copied, copies, fresh);
+  const layers = new Map(document.layers.map((layer) => [layer.id, layer]));
+  // How many objects each layer holds as the step goes on, where the next goes on top.
+  const heights = new Map<Id, number>();
+  const copying: Copying = {
+    copyOf: (id) => copies.get(id),
+    matrix: [1, 0, 0, 1, dx, dy],
+    stays: dx === 0 && dy === 0,
   };
+  const operations: Operation[] = [];
+  const added = new Set<Id>();
   for (const { object: original, layer } of copied) {
-    const { group: _group, ...loose } = original;
-    const group = groupOf(original.group);
-    const object: DrawObject = group ? { ...loose, group } : loose;
-    // The layer of the original while it is open, else the top open one, which
-    // exists, since the locks don't change here.
-    const own = working.layers.find((each) => each.id === (into ?? layer));
-    const target = own && !own.locked ? own : (topOpenLayer(working) as Layer);
-    const id = newId(working, object.kind);
-    const operation: Operation = {
+    const id = copies.get(original.id) as Id;
+    const { group: old, ...loose } = copiedObject(
+      document.objects,
+      original,
+      copying,
+    );
+    const group = old ? groups.get(old) : undefined;
+    // Each group right before the first object that it holds.
+    if (group && !added.has(group.id)) {
+      added.add(group.id);
+      operations.push({ type: "add-group", group });
+    }
+    // The layer of the original while it is open, else the top open one.
+    const own = layers.get(into ?? layer);
+    const target = own && !own.locked ? own : top;
+    const index = heights.get(target.id) ?? target.objects.length;
+    heights.set(target.id, index + 1);
+    operations.push({
       type: "add-object",
-      object: { ...moved(object, dx, dy), id, name: id },
+      object: {
+        ...loose,
+        ...(group ? { group: group.id } : {}),
+        id,
+        name: id,
+      } as DrawObject,
       layer: target.id,
-      index: target.objects.length,
-    };
-    working = apply(working, operation).document;
-    operations.push(operation);
-    ids.push(id);
+      index,
+    });
   }
   return {
     edit: {
       label: `${verb} ${named(copied.length, (copied[0] as Copied).object.name)}`,
       operations,
     },
-    ids,
+    ids: [...copies.values()],
   };
 }
 

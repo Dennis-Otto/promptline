@@ -9,9 +9,9 @@
  */
 import { inZone, readingOrder, zoneArea } from "./bed.ts";
 import { boxOf } from "./check.ts";
+import { type Copying, relatedCopy } from "./copied-relations.ts";
 import { followOperations } from "./follow.ts";
 import {
-  type Centre,
   canvasZone,
   type Document,
   DocumentError,
@@ -97,12 +97,6 @@ export function times(
     a * k + c * l + e,
     b * k + d * l + f,
   ];
-}
-
-/** The relation to the centre of another, its distance turned and scaled by a matrix. */
-export function turnedCentre(centre: Centre, [a, b, c, d]: Matrix): Centre {
-  const [dx, dy] = [centre.dx ?? 0, centre.dy ?? 0];
-  return { id: centre.id, dx: a * dx + c * dy, dy: b * dx + d * dy };
 }
 
 /** Outlines moved by a matrix. */
@@ -323,21 +317,44 @@ export function designOf(objects: readonly DrawObject[]): {
   return { box, design };
 }
 
-/** The operations that put objects where a matrix lays them, those kept to a centre turned with it. */
+/** What of an object says where the history puts it, beside its transform. */
+const RELATIONS = ["follows", "centres", "along", "constraints", "d"] as const;
+
+/**
+ * The operations that put the objects of a design where a matrix lays them, with their
+ * relations to each other as they lie there. A relation to an object that stays where it
+ * is lets go, as the history would bring the object back to it at the end of the step.
+ */
 export function laidOperations(
   objects: readonly DrawObject[],
   matrix: Matrix,
 ): Operation[] {
-  // One that keeps to the centre of another turns with it as well, its distance from
-  // that centre turned and scaled the same; the history then brings it back onto it.
+  const design = Object.fromEntries(
+    objects.map((object) => [object.id, object]),
+  );
+  const laying: Copying = {
+    copyOf: (id) => (Object.hasOwn(design, id) ? id : undefined),
+    matrix,
+    stays: false,
+  };
   return objects.map((object) => {
-    const transform = times(matrix, object.transform);
+    const laid = relatedCopy(design, object, laying);
+    const [before, after] = [object, laid] as unknown as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
     return {
       type: "update-object",
       id: object.id,
-      patch: object.centres
-        ? { transform, centres: turnedCentre(object.centres, matrix) }
-        : { transform },
+      patch: {
+        transform: laid.transform,
+        ...Object.fromEntries(
+          RELATIONS.filter((key) => before[key] !== after[key]).map((key) => [
+            key,
+            after[key],
+          ]),
+        ),
+      },
     };
   });
 }

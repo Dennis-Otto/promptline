@@ -5,11 +5,13 @@
  * are nested on the artboard with it, each a group of its own.
  */
 import { boxOf } from "./check.ts";
+import { relatedCopy } from "./copied-relations.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
   type Group,
+  IDENTITY,
   type Id,
   newId,
   type Text as TextObject,
@@ -212,7 +214,7 @@ export function* seriesSteps(
           }
         : { type: "add-group", group: { id: group, name: fill.name(row, at) } },
     );
-    // The copies of the design, their references to each other kept among them.
+    // The copies of the objects of the design, by their originals.
     const copies = new Map<Id, Id>();
     for (const id of ids) {
       copies.set(
@@ -223,18 +225,6 @@ export function* seriesSteps(
     for (const id of ids) {
       const object = document.objects[id] as DrawObject;
       const copy = copies.get(id) as Id;
-      const relink = (other: Id) => copies.get(other) ?? other;
-      // Each reference to another object of the design goes to its copy.
-      const references = Object.fromEntries(
-        (["follows", "centres", "along", "arcFrom"] as const).flatMap((key) => {
-          const reference = (object as unknown as Record<string, { id: Id }>)[
-            key
-          ];
-          return reference
-            ? [[key, { ...reference, id: relink(reference.id) }]]
-            : [];
-        }),
-      );
       if (at === 0) {
         apply({
           type: "update-object",
@@ -250,8 +240,12 @@ export function* seriesSteps(
           layer: layer.id,
           index: layer.objects.length,
           object: {
-            ...object,
-            ...references,
+            // Each relation to another object of the design goes to its copy.
+            ...relatedCopy(document.objects, object, {
+              copyOf: (other) => copies.get(other),
+              matrix: IDENTITY,
+              stays: false,
+            }),
             ...withText(object, row, at),
             id: copy,
             name: `${object.name} ${at + 1}`,
