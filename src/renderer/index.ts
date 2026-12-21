@@ -3695,14 +3695,21 @@ async function nestLive(turn: boolean, sheet = false) {
       turn,
       sheet,
     );
+    const stayed = made
+      ? [
+          made.left > 0 ? text("inspector.nestLeft", { count: made.left }) : "",
+          made.kept > 0 ? text("inspector.nestKept", { count: made.kept }) : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
     const said =
-      made && made.left > 0
-        ? text("inspector.nestLeft", { count: made.left })
-        : made && made.plates !== platesOf(start)
-          ? made.plates > 1
-            ? text("plates.nested", { plates: made.plates })
-            : text("plates.nestedOne")
-          : null;
+      stayed ||
+      (made && made.plates !== platesOf(start)
+        ? made.plates > 1
+          ? text("plates.nested", { plates: made.plates })
+          : text("plates.nestedOne")
+        : null);
     if (said) {
       nested = { selected, said };
       sayNested(selection.join(" "));

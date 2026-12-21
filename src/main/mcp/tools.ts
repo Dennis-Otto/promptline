@@ -475,6 +475,7 @@ import {
 import { backEdit, oneSideEdit } from "../../shared/document/plate-sides.ts";
 import {
   addPlateEdit,
+  looseParts,
   namePlateEdit,
   nestParts,
   type PlateSummary,
@@ -8501,7 +8502,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; a plate of two sides (set_plate_back) takes no part and keeps those that it has, as its back is engraved onto them there; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took (left), how many stay on a plate of two sides (kept), how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
       ids: z
         .array(z.string())
@@ -8562,9 +8563,18 @@ export const TOOLS: readonly Tool[] = [
           return group ? [group.id] : [];
         }),
       );
+      const { parts, kept } = looseParts(
+        document,
+        nestParts(document, found, whole),
+      );
+      if (parts.length === 0) {
+        throw new DocumentError(
+          "All of them lie on a plate of two sides, which keeps its parts where they are, as its back is engraved onto them there: move them by hand with what is drawn on the back, or make the plate one of one side first.",
+        );
+      }
       const shared = sheet ? sharedSheet(sheet) : undefined;
       const ask: NestAsk = {
-        parts: nestParts(document, found, whole),
+        parts,
         gap,
         margin,
         turn,
@@ -8615,6 +8625,7 @@ export const TOOLS: readonly Tool[] = [
           ),
         ],
         left: made.left,
+        ...(kept > 0 ? { kept } : {}),
         turned: made.turned,
         plates: platesOf(after),
         parts: made.placed.map((part) => ({ ...part, plate: part.plate + 1 })),

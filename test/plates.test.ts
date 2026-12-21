@@ -29,6 +29,7 @@ import {
 } from "../src/shared/document/operations.ts";
 import {
   addPlateEdit,
+  looseParts,
   movedBy,
   type Nest,
   type NestSteps,
@@ -1141,6 +1142,121 @@ describe("nesting onto plates way by way", () => {
     assert.equal(single?.plates, 1);
     assert.equal(single?.label, "Nest 2 part(s)");
     assert.equal(platesOf(applyAll(two, single?.operations ?? []).document), 1);
+  });
+});
+
+describe("plates that differ", () => {
+  it("lay what the material on the bed has no room for onto the next plate", () => {
+    const zone = [
+      [
+        [0, 0],
+        [30, 0],
+        [30, 30],
+        [0, 30],
+      ] as [number, number][],
+    ];
+    const drawing = applyAll(board([square("a", 10, 10, 45)]), [
+      { type: "set-bed", bed: { shown: true, kept: false, zone } } as Operation,
+    ]).document;
+    // The piece on the bed takes nothing larger than itself; the plates after it are
+    // fresh material.
+    const small: Nest = (view, ids, at, around) =>
+      at === 0
+        ? { operations: [], left: ids.length, turned: 0 }
+        : byBoxes(view, ids, at, around);
+    const edit = plateNestEdit(drawing, [["a"]], small);
+    assert.deepEqual([edit?.plates, edit?.left], [2, 0]);
+    const after = applyAll(drawing, edit?.operations ?? []).document;
+    assert.deepEqual(plateObjects(after, 1), ["a"]);
+    // Kept to the first plate, or where even fresh material has no room, it is left.
+    assert.equal(plateNestEdit(drawing, [["a"]], small, 1)?.left, 1);
+    const huge = applyAll(drawing, [
+      {
+        type: "update-object",
+        id: "a",
+        patch: { width: 150, height: 150 },
+      } as Operation,
+    ]).document;
+    const none = plateNestEdit(huge, [["a"]], small);
+    assert.deepEqual([none?.plates, none?.left], [1, 1]);
+  });
+
+  it("lay a part too large for the first plate onto a later one with more room", () => {
+    const wide = { ...square("long", 1000, 10, 60), width: 400 } as DrawObject;
+    const drawing = applyAll(board([wide], 4), [
+      {
+        type: "set-artboard",
+        artboard: { width: 304.8, height: 304.8, machine: "c1" },
+      },
+      { type: "set-plates", plates: 4, machines: ["", "", "x1"] },
+    ]).document;
+    const tried: number[] = [];
+    const counted: Nest = (view, ids, at, around) => {
+      tried.push(at);
+      return byBoxes(view, ids, at, around);
+    };
+    const edit = plateNestEdit(drawing, [["long"]], counted);
+    const after = applyAll(drawing, edit?.operations ?? []).document;
+    assert.equal(plateOf(after, "long"), 2);
+    assert.deepEqual(tried, [0, 1, 2]);
+    // One that no plate has room for: none of those after the largest is tried.
+    tried.length = 0;
+    const longer = applyAll(drawing, [
+      { type: "update-object", id: "long", patch: { width: 700 } } as Operation,
+    ]).document;
+    assert.equal(plateNestEdit(longer, [["long"]], counted)?.left, 1);
+    assert.deepEqual(tried, [0, 1, 2]);
+    // A plate of two sides takes no part, however large it is.
+    const sided = applyAll(drawing, [
+      {
+        type: "set-plates",
+        plates: 4,
+        backs: [{ plate: 3, flip: "sideways", align: "jig" }],
+      },
+    ]).document;
+    tried.length = 0;
+    assert.equal(plateNestEdit(sided, [["long"]], counted)?.left, 1);
+    assert.deepEqual(tried, [0]);
+  });
+
+  it("keep the parts of a plate of two sides out of a nesting", () => {
+    const drawing = applyAll(
+      board(
+        [
+          square("front", 10, 10, 20),
+          square("back", STRIDE + 10, 10, 20),
+          square("loose", 2 * STRIDE + 10, 10, 20),
+          // Beside the plates, where parts wait for their place.
+          square("above", 10, -90, 20),
+          square("below", 10, 300, 20),
+          square("left", -90, 10, 20),
+          square("between", STRIDE + 95, 10, 20),
+        ],
+        3,
+      ),
+      [
+        {
+          type: "set-plates",
+          plates: 3,
+          backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+        },
+      ],
+    ).document;
+    assert.deepEqual(
+      looseParts(
+        drawing,
+        Object.keys(drawing.objects).map((id) => [id]),
+      ),
+      {
+        parts: [["loose"], ["above"], ["below"], ["left"], ["between"]],
+        kept: 2,
+      },
+    );
+    // A group stays whole where one of it lies there.
+    assert.deepEqual(looseParts(drawing, [["loose", "front"]]), {
+      parts: [],
+      kept: 1,
+    });
   });
 });
 

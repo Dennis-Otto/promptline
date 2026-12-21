@@ -9,7 +9,7 @@
  * alike.
  */
 import type { Box } from "./align.ts";
-import { boxOf } from "./check.ts";
+import { boxOf, boxSeen } from "./check.ts";
 import { jobTime } from "./job.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import {
@@ -531,6 +531,39 @@ export function nestParts(
     : all;
 }
 
+/**
+ * Whether an object lies on the sheet of a plate of two sides, rather than beside the
+ * plates, where a part waits for its place.
+ */
+function onTwoSides(document: Document, id: Id): boolean {
+  const at = plateOf(document, id);
+  const box = isTwoSided(document, at)
+    ? boxSeen(document.objects[id] as DrawObject)
+    : null;
+  if (!box) {
+    return false;
+  }
+  const { width, height } = plateArtboard(document, at);
+  const x = box.x + box.width / 2 - plateLeft(document, at);
+  const y = box.y + box.height / 2 - plateTop(document, at);
+  return x >= 0 && x <= width && y >= 0 && y <= height;
+}
+
+/**
+ * The parts of a drawing that a nesting may move, and how many stay: those that lie on a
+ * plate of two sides, as its back is drawn onto them. Moved, they would be cut on another
+ * plate without their back, and the back engraved where they no longer lie.
+ */
+export function looseParts(
+  document: Document,
+  parts: readonly Id[][],
+): { parts: Id[][]; kept: number } {
+  const loose = parts.filter(
+    (part) => !part.some((id) => onTwoSides(document, id)),
+  );
+  return { parts: loose, kept: parts.length - loose.length };
+}
+
 /** Of a nesting of a plate's view, the ids that it laid and the steps that put them onto the plate at its corner. */
 function placed(
   view: Document,
@@ -585,7 +618,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
   let used = 0;
   let last: Nested | null = null;
   for (let at = from; remaining.length > 0 && at < most; at += 1) {
-    // A plate of two sides keeps its parts where they are, as its back is drawn onto them.
+    // A plate of two sides takes none, as its back is drawn onto the parts that it has.
     if (isTwoSided(working, at)) {
       continue;
     }
@@ -632,8 +665,8 @@ export function* plateNestSteps<T extends Nested = Nested>(
     );
     if (onPlate.length === 0) {
       // A plate that takes nothing of what is left takes nothing on the next one either,
-      // unless what lies on it already is in the way.
-      if (staying.length > 0) {
+      // unless what lies on it already is in the way, or the next one has more room.
+      if (staying.length > 0 || roomLater(document, at, most)) {
         continue;
       }
       break;
@@ -669,6 +702,32 @@ export function* plateNestSteps<T extends Nested = Nested>(
     remnant: last?.remnant ?? null,
     rest: last?.rest ?? null,
   };
+}
+
+/**
+ * Whether a plate after one, counted from 0, may take a part that this one doesn't, both
+ * empty: this one is the piece of material that the camera found on the bed, which the
+ * others aren't, or one of them is made on a machine with a larger working area. Plates
+ * beyond the last are made on the artboard's machine, so the first of them stands for all.
+ */
+function roomLater(document: Document, at: number, most: number): boolean {
+  if (at + 1 >= most) {
+    return false;
+  }
+  if (at === bedPlate(document) && document.bed?.zone) {
+    return true;
+  }
+  const own = plateArtboard(document, at);
+  const last = Math.min(most - 1, Math.max(at + 1, platesOf(document)));
+  return Array.from({ length: last - at }, (_, k) => at + 1 + k).some(
+    (later) => {
+      const { width, height } = plateArtboard(document, later);
+      return (
+        !isTwoSided(document, later) &&
+        (width > own.width || height > own.height)
+      );
+    },
+  );
 }
 
 /** The free rectangle of a nesting of a plate's view, moved onto the plate at its corner. */

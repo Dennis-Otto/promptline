@@ -1334,10 +1334,11 @@ describe("the MCP server of the app", () => {
       ) as Promise<{
         left: number;
         plates: number;
+        kept: number;
       } | null>;
     fake.sent.length = 0;
     const made = await nest(["n0", "n1", "n2", "gone", 3], false);
-    assert.deepEqual(made, { left: 0, plates: 1 });
+    assert.deepEqual(made, { left: 0, plates: 1, kept: 0 });
     // One step of the user, and each way shown in the window, not in the chat.
     assert.equal(history.steps.length, steps + 1);
     assert.equal(history.steps.at(-1)?.author.kind, "user");
@@ -1366,6 +1367,24 @@ describe("the MCP server of the app", () => {
     history.undo();
     // Nothing to nest makes no step, nor does a call without a request.
     assert.equal(await nest("all", true), null);
+    // Nor do parts on a plate of two sides, which stay with the back drawn onto them.
+    history.commit({
+      label: "Two sides",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "set-plates",
+          plates: 2,
+          backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+        },
+      ],
+    });
+    assert.deepEqual(await nest(["n0", "n1", "n2"], true), {
+      left: 0,
+      plates: 2,
+      kept: 3,
+    });
+    history.undo();
     assert.equal(
       await (fake.handlers.get("nest")?.(
         ...([{}] as never[]),

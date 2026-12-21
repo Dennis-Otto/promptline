@@ -11,12 +11,7 @@ import { boxOf } from "./check.ts";
 import { followOperations } from "./follow.ts";
 import { type Document, type Id, platesOf } from "./model.ts";
 import { NEST_GAP, nestEdit } from "./nest.ts";
-import {
-  type NestProgress,
-  type NestResult,
-  nestJob,
-  throttled,
-} from "./nest-job.ts";
+import { type NestProgress, nestJob, throttled } from "./nest-job.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import {
   type CopyProgress,
@@ -28,6 +23,7 @@ import {
   personalLabel,
 } from "./personalize.ts";
 import { laidOnPieces, PIECE_MARGIN, piecesOnBed } from "./pieces.ts";
+import { looseParts } from "./plates.ts";
 import { singleLineFont } from "./single-line.ts";
 import type { OutlineFont } from "./text.ts";
 
@@ -169,23 +165,25 @@ export function* personalJob(
       plates: platesOf(document),
     };
   }
-  // A series has a copy at least, so that the nesting always has parts.
-  const nested = (yield* nestJob({
+  // A design on a plate of two sides stays there, as its back is drawn onto it, and only
+  // its copies are laid: none for a list of one name.
+  const stays = looseParts(document, [[...request.design]]).kept > 0;
+  const nested = yield* nestJob({
     document: settled,
-    parts: made.copies,
+    parts: stays ? made.copies.slice(1) : made.copies,
     gap: job.gap,
     margin: job.margin,
     turn: job.turn,
     limit: job.limit,
     budget: job.budget,
-  })) as NestResult;
+  });
   return {
     label,
-    operations: [...head, ...nested.operations],
+    operations: [...head, ...(nested?.operations ?? [])],
     lines,
     copies,
-    left: nested.left,
-    plates: nested.plates,
+    left: nested?.left ?? 0,
+    plates: nested?.plates ?? platesOf(document),
   };
 }
 

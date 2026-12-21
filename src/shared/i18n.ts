@@ -1888,6 +1888,8 @@ const EN = {
   "pick.cancel": "Cancel",
   "inspector.nestLeft":
     "{count} part(s) didn't fit onto the artboard and stay where they are.",
+  "inspector.nestKept":
+    "{count} part(s) stay on their plate of two sides, as the back is engraved onto them there.",
   "inspector.grid": "As a grid",
   "inspector.circle": "In a circle",
   "field.repeat.columns": "Columns",
@@ -5954,6 +5956,8 @@ const DE: Record<MessageKey, string> = {
   "pick.cancel": "Abbrechen",
   "inspector.nestLeft":
     "{count} Teil(e) passten nicht auf die Arbeitsfläche und bleiben, wo sie sind.",
+  "inspector.nestKept":
+    "{count} Teil(e) bleiben auf ihrer zweiseitigen Platte, weil dort ihre Rückseite graviert wird.",
   "inspector.grid": "Als Gitter",
   "inspector.circle": "Im Kreis",
   "field.repeat.columns": "Spalten",
