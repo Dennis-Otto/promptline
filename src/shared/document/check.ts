@@ -893,6 +893,36 @@ function boxesMeet(
 }
 
 /**
+ * The pairs of parts whose boxes meet, each pair and all of them in the order of the
+ * parts: from the left, each box is tried only against those that start before it ends,
+ * as a sheet has a group for each of its stickers, and a try of each against each took
+ * the check seconds.
+ */
+function meetingPairs(
+  parts: readonly string[],
+  bounds: ReadonlyMap<string, Bounds>,
+): [string, string][] {
+  const boxes = parts
+    .map((part, at) => ({ at, box: bounds.get(part) as Bounds }))
+    .sort((one, two) => one.box[0] - two.box[0]);
+  const pairs: [number, number][] = [];
+  boxes.forEach((one, index) => {
+    for (let next = index + 1; next < boxes.length; next += 1) {
+      const two = boxes[next] as (typeof boxes)[number];
+      if (two.box[0] > one.box[2]) {
+        break;
+      }
+      if (boxesMeet(one.box, two.box)) {
+        pairs.push([Math.min(one.at, two.at), Math.max(one.at, two.at)]);
+      }
+    }
+  });
+  return pairs
+    .sort((one, two) => one[0] - two[0] || one[1] - two[1])
+    .map(([one, two]) => [parts[one] as string, parts[two] as string]);
+}
+
+/**
  * The findings of the check, the errors first; `own` are the user's own machines,
  * which an artboard may name. Those that the user or the agent let stand stay out.
  */
@@ -1148,7 +1178,12 @@ export function checkReport(
             add("open-cut", [object.id], open.points.at(-1) as Point);
           }
         }
-        if (box && (box.width < TINY || box.height < TINY)) {
+        // A part is what a closed outline cuts out: a straight cut is as thin as a line.
+        if (
+          box &&
+          (box.width < TINY || box.height < TINY) &&
+          placed.some((line) => line.closed)
+        ) {
           add("tiny", [object.id], centre(box));
         }
       }
@@ -1277,8 +1312,6 @@ function partItems(
   const bounds = new Map(
     [...linesOf].map(([part, lines]) => [part, boundsOf(lines)]),
   );
-  const meet = (one: string, other: string) =>
-    boxesMeet(bounds.get(one) as Bounds, bounds.get(other) as Bounds);
   const found = new Set<string>();
   // The pairs of parts whose lines cross, which lie on each other in any case.
   const crossed = new Set<string>();
@@ -1355,8 +1388,8 @@ function partItems(
     for (const [part, lines] of linesOf) {
       if (
         reserved.has(part) ||
-        found.has(findingKey("reserved", [part, area])) ||
-        !meet(part, area)
+        !boxesMeet(bounds.get(part) as Bounds, bounds.get(area) as Bounds) ||
+        found.has(findingKey("reserved", [part, area]))
       ) {
         continue;
       }
@@ -1378,29 +1411,23 @@ function partItems(
   const groups = [...linesOf.keys()].filter(
     (part) => drawn.groups?.[part] !== undefined,
   );
-  for (const [index, one] of groups.entries()) {
-    for (const other of groups.slice(index + 1)) {
-      const key = findingKey("overlap", [one, other]);
-      if (crossed.has(key) || !meet(one, other)) {
-        continue;
-      }
-      const inner = within(one, other)
-        ? one
-        : within(other, one)
-          ? other
-          : null;
-      if (inner !== null) {
-        const line = (linesOf.get(inner) as PartLine[])[0] as PartLine;
-        const outer = (
-          linesOf.get(inner === one ? other : one) as PartLine[]
-        )[0] as PartLine;
-        once({
-          kind: "overlap",
-          key,
-          ids: [line.id, outer.id],
-          at: line.points[0] as Point,
-        });
-      }
+  for (const [one, other] of meetingPairs(groups, bounds)) {
+    const key = findingKey("overlap", [one, other]);
+    if (crossed.has(key)) {
+      continue;
+    }
+    const inner = within(one, other) ? one : within(other, one) ? other : null;
+    if (inner !== null) {
+      const line = (linesOf.get(inner) as PartLine[])[0] as PartLine;
+      const outer = (
+        linesOf.get(inner === one ? other : one) as PartLine[]
+      )[0] as PartLine;
+      once({
+        kind: "overlap",
+        key,
+        ids: [line.id, outer.id],
+        at: line.points[0] as Point,
+      });
     }
   }
   return items;
@@ -1532,16 +1559,36 @@ const SAME_LINE = 0.02;
  */
 export const PLACE_TOLERANCE = 2;
 
-/** Whether a finding of a kind at a point lies where one of its kind stood. */
-export function samePlace(
-  place: AcceptedPlace,
-  kind: string,
-  [x, y]: Point,
-): boolean {
-  return (
-    place.kind === kind &&
-    Math.hypot(place.x - x, place.y - y) <= PLACE_TOLERANCE
-  );
+/**
+ * Tells whether a finding of a kind at a point lies where one of its kind stood, among
+ * these places: sorted into cells as wide as the tolerance, so that thousands of
+ * findings are held against thousands of places at once.
+ */
+export function standsAmong(
+  places: readonly AcceptedPlace[],
+): (kind: string, point: Point) => boolean {
+  const cells = new Map<string, AcceptedPlace[]>();
+  const cellOf = (value: number) => Math.floor(value / PLACE_TOLERANCE);
+  for (const place of places) {
+    const key = `${place.kind} ${cellOf(place.x)} ${cellOf(place.y)}`;
+    const cell = cells.get(key);
+    if (cell) {
+      cell.push(place);
+    } else {
+      cells.set(key, [place]);
+    }
+  }
+  const beside = [-1, 0, 1];
+  return (kind, [x, y]) =>
+    beside.some((right) =>
+      beside.some((down) =>
+        cells
+          .get(`${kind} ${cellOf(x) + right} ${cellOf(y) + down}`)
+          ?.some(
+            (place) => Math.hypot(place.x - x, place.y - y) <= PLACE_TOLERANCE,
+          ),
+      ),
+    );
 }
 
 /**
@@ -1552,12 +1599,10 @@ export function samePlace(
 function report(items: readonly Item[], drawn: Document): CheckReport {
   const accepted = new Set(drawn.check?.accepted ?? []);
   const source = new Set(drawn.check?.source ?? []);
-  const places = drawn.check?.places ?? [];
+  const stood = standsAmong(drawn.check?.places ?? []);
   // Let stand by its key, or by a finding of its kind that stood where it lies.
   const stands = (item: Item) =>
-    accepted.has(item.key) ||
-    (item.at !== null &&
-      places.some((place) => samePlace(place, item.kind, item.at as Point)));
+    accepted.has(item.key) || (item.at !== null && stood(item.kind, item.at));
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     const from = source.has(item.key) && SOURCE_KINDS.includes(item.kind);
@@ -1569,7 +1614,12 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
       item.size ?? "",
       from ? "source" : "",
     ].join("\n");
-    groups.set(group, [...(groups.get(group) ?? []), item]);
+    const alike = groups.get(group);
+    if (alike) {
+      alike.push(item);
+    } else {
+      groups.set(group, [item]);
+    }
   }
   const findings: Finding[] = [];
   const kept: Finding[] = [];

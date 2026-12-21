@@ -240,8 +240,8 @@ export interface AlignMarks {
   readonly frames: readonly Id[];
 }
 
-/** The most objects that alignment marks frame. */
-export const MAX_FRAMED = 10_000;
+/** The most objects that alignment marks frame: more than a large drawing has on a plate. */
+export const MAX_FRAMED = 100_000;
 
 /** Why what alignment marks frame is wrong, or null for one that is right. */
 export function alignMarksProblem(marks: unknown): string | null {
