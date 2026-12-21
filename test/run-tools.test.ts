@@ -628,6 +628,35 @@ describe("run_tools", () => {
     assert.equal(refusedWith("export_svg", { ids: ["a"] }), null);
   });
 
+  it("lets a call change a layer by the name that a call before it gave it", async () => {
+    const { space, call } = workspace();
+    await call("run_tools", {
+      label: "A lid",
+      calls: [
+        { tool: "add_layer", args: { name: "Lid", process: "cut" } },
+        {
+          tool: "add_shape",
+          args: { kind: "rect", x: 0, y: 0, width: 5, height: 5, layer: "Lid" },
+        },
+        { tool: "update_layer", args: { id: "lid", kerf: 0.1 } },
+        { tool: "move_layer", args: { id: "Lid", position: 9 } },
+      ],
+    });
+    const { layers } = space.history.document;
+    assert.deepEqual([layers[0]?.name, layers[0]?.kerf], ["Lid", 0.1]);
+    assert.equal(space.history.steps.length, 1);
+    // Of two of one name, the call names one by its id; an unknown one is said.
+    call("add_layer", { name: "Lid", process: "score" });
+    assert.throws(
+      () => call("update_layer", { id: "Lid", kerf: 0.2 }),
+      /2 layers have the name Lid: .*name one by its id/,
+    );
+    assert.throws(
+      () => call("move_layer", { id: "Box", position: 0 }),
+      /The document has no layer Box\. Its layers: /,
+    );
+  });
+
   it("names each tool that it refuses, which is a tool of Promptline, in its description", () => {
     const run = TOOLS.find((each) => each.name === "run_tools") as Tool;
     for (const name of Object.keys(REFUSED)) {

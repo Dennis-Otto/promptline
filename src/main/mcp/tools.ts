@@ -393,6 +393,7 @@ import {
   type Generated,
   isReserved,
   type Layer,
+  layerOf,
   MAX_BLANK_MARGIN,
   MAX_CENTRE_DISTANCE,
   MAX_CHECK_MARKS,
@@ -8335,7 +8336,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
-      id: z.string(),
+      id: z.string().describe("The id or the name of the layer"),
       name: z.string().min(1).optional(),
       process: process.optional(),
       visible: z.boolean().optional(),
@@ -8381,18 +8382,18 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (
       workspace,
-      { id, kerf, laser, cutMode, module, c1, ironOn, ...rest },
+      { id: ref, kerf, laser, cutMode, module, c1, ironOn, ...rest },
     ) => {
-      const layer = workspace.history.document.layers.find(
-        (each) => each.id === id,
-      );
-      const tools = layer
-        ? c1LayerPatch(workspace.history.document, layer, {
-            process: rest.process,
-            c1,
-            ironOn,
-          })
-        : {};
+      const document = workspace.history.document;
+      // By its name too, as a later call of run_tools names a layer that an earlier one
+      // made, whose id it can't know yet.
+      const layer = layerOf(document, targetLayer(document, ref));
+      const { id } = layer;
+      const tools = c1LayerPatch(document, layer, {
+        process: rest.process,
+        c1,
+        ironOn,
+      });
       const patch = {
         ...(module === undefined ? {} : { module: module ?? undefined }),
         ...Object.fromEntries(
@@ -8419,7 +8420,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Moves a layer to a place in the order of the layers, counted from the top as get_document lists them: 0 is the top layer, whose objects cover those below. Cut and score lines show above everything whatever the order.",
     input: {
-      id: z.string(),
+      id: z.string().describe("The id or the name of the layer"),
       position: z
         .number()
         .int()
@@ -8427,12 +8428,10 @@ export const TOOLS: readonly Tool[] = [
         .describe("The place from the top: 0 for the top layer"),
     },
     readOnly: false,
-    run: (workspace, { id, position }) => {
+    run: (workspace, { id: ref, position }) => {
       const document = workspace.history.document;
-      const layer = document.layers.find((each) => each.id === id);
-      if (!layer) {
-        throw noSuchLayer(document, id);
-      }
+      const layer = layerOf(document, targetLayer(document, ref));
+      const { id } = layer;
       const count = document.layers.length;
       const index = Math.max(0, count - 1 - Math.min(position, count - 1));
       step(workspace, `Move the layer ${layer.name}`, [

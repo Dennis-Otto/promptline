@@ -7,6 +7,7 @@
 - A layer deleted with its objects takes their groups with it. Their names stayed taken, so that the agent couldn't draw a part again under its name.
 - Registration marks lie at the corners of the plate that the window shows, not always on the first, from the menu and in the chat, which may name another plate; `sticker_from_picture` puts them on the plate of its sticker.
 - What you lock, such as the outline of your material, stays where it is in the chat too: the agent can't change or delete it, nor a layer with it, unless it unlocks it first, and nesting lays the parts around it rather than moving it as a part.
+- The agent can draw a layer, its parts and its power or kerf in one go: `update_layer` and `move_layer` take a layer by its name, as every other tool does, where a new layer's id isn't known yet.
 
 ### Performance
 
