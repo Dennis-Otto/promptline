@@ -5,7 +5,7 @@
  * the MCP server group by it alike.
  */
 import type { Document, Id } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 
 /**
  * The moves that bring the objects of a group together on each of their layers, for
@@ -15,28 +15,25 @@ export function gatherMoves(
   document: Document,
   order: readonly Id[],
 ): Operation[] {
-  let running = document;
   const moves: Operation[] = [];
-  for (const { id: layer } of document.layers) {
-    const here = (at: Document) =>
-      (
-        at.layers.find(
-          (each) => each.id === layer,
-        ) as Document["layers"][number]
-      ).objects;
-    const members = order.filter((id) => here(document).includes(id));
+  for (const { id: layer, objects: lying } of document.layers) {
+    const here = new Set(lying);
+    const members = order.filter((id) => here.has(id));
+    // The layer as the moves so far leave it, which each move changes in its place: a
+    // drawing of its own for each took a group of thousands seconds.
+    const objects = [...lying];
     // From the top down, each goes right below the one above it.
     for (let at = members.length - 2; at >= 0; at -= 1) {
       const member = members[at] as Id;
-      const above = members[at + 1] as Id;
-      const objects = here(running);
-      if (objects[objects.indexOf(above) - 1] === member) {
+      const above = objects.indexOf(members[at + 1] as Id);
+      if (objects[above - 1] === member) {
         continue;
       }
-      const index = objects.filter((each) => each !== member).indexOf(above);
-      const move: Operation = { type: "move-object", id: member, layer, index };
-      running = apply(running, move).document;
-      moves.push(move);
+      // It comes from further down, so that the one above it goes down by one first.
+      const index = above - 1;
+      objects.splice(objects.indexOf(member), 1);
+      objects.splice(index, 0, member);
+      moves.push({ type: "move-object", id: member, layer, index });
     }
   }
   return moves;

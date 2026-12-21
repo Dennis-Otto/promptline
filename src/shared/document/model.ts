@@ -1349,9 +1349,12 @@ export function createDocument(
   };
 }
 
-/** A new id for an object or a layer of a kind, which the document doesn't have yet. */
-export function newId(document: Document, prefix: string): Id {
-  let n = 1;
+/**
+ * A new id for an object or a layer of a kind, which the document doesn't have yet: the
+ * first free number from the one given, as after another new id of the same step.
+ */
+export function newId(document: Document, prefix: string, from = 1): Id {
+  let n = from;
   while (
     document.objects[`${prefix}-${n}`] ||
     document.groups?.[`${prefix}-${n}`] ||

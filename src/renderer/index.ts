@@ -964,6 +964,7 @@ import {
   freeName,
   groupEdit,
   membersOf,
+  namedUnits,
   renameEdit,
   selectOnCanvas,
   tabbedSelection,
@@ -9125,10 +9126,11 @@ async function steer(
 }
 
 // The quick actions over the field of the chat: messages that fit the selection, sent
-// with it on a click, which the chat answers as if they were typed.
+// with it on a click, which the chat answers as if they were typed. A whole group goes
+// as the group: the agent takes the first hundred names alone.
 function selectionItems(): Pending[] {
   return current
-    ? stillThere(current, selection).flatMap((id) => {
+    ? namedUnits(current, stillThere(current, selection)).flatMap((id) => {
         const reference = referenceOf(id);
         return reference ? [{ object: reference }] : [];
       })
@@ -9987,26 +9989,10 @@ async function run(command: MenuCommand) {
     case "redo":
       await window.app[command]();
       return;
-    case "refer": {
+    case "refer":
       // A group whose members are all selected goes as the group, the rest one by one.
-      const chosen = stillThere(current, selection);
-      const whole = new Set(
-        chosen.flatMap((id) => {
-          const group = current?.objects[id]?.group;
-          const members = Object.values(current?.objects ?? {}).filter(
-            (each) => each.group === group,
-          );
-          return group && members.every((each) => chosen.includes(each.id))
-            ? [group]
-            : [];
-        }),
-      );
-      refer([
-        ...whole,
-        ...chosen.filter((id) => !whole.has(current?.objects[id]?.group ?? "")),
-      ]);
+      refer(namedUnits(current, stillThere(current, selection)));
       return;
-    }
     case "copy":
     case "cut":
       if (selection.length === 0) {

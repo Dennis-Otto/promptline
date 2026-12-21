@@ -13,7 +13,7 @@ import {
   newId,
   topOpenLayer,
 } from "../../shared/document/model.ts";
-import { apply, type Operation } from "../../shared/document/operations.ts";
+import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import type { ImportedShape } from "../../shared/document/svg-import.ts";
 import type { Edit } from "./shapes.ts";
@@ -135,21 +135,24 @@ export function pastedEdit(
   if (!layer || objects.length === 0) {
     return null;
   }
-  let working = document;
-  const operations: Operation[] = [];
-  const ids: Id[] = [];
-  for (const object of objects) {
-    const id = newId(working, object.kind);
-    const operation: Operation = {
+  // The ids as each would be new after the ones before it, without a drawing of its own
+  // for each: thousands of shapes kept the window still for seconds.
+  const numbers = new Map<string, number>();
+  const ids = objects.map(({ kind }) => {
+    const id = newId(document, kind, numbers.get(kind));
+    numbers.set(kind, Number(id.slice(kind.length + 1)) + 1);
+    return id;
+  });
+  const operations = objects.map(
+    (object, at): Operation => ({
       type: "add-object",
-      object: { ...object, id } as DrawObject,
+      object: { ...object, id: ids[at] } as DrawObject,
       layer: layer.id,
-      index: layer.objects.length + ids.length,
-    };
-    working = apply(working, operation).document;
-    operations.push(operation);
-    ids.push(id);
-  }
+      index: layer.objects.length + at,
+    }),
+  );
+  // A shape that the drawing doesn't take is refused before it goes.
+  applyAll(document, operations);
   return {
     edit: {
       label: `Paste ${named(ids.length, (objects[0] as { name: string }).name)}`,

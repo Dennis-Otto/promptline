@@ -1,3 +1,8 @@
+### Performance
+
+- Pasting, grouping and pointing the chat to thousands of objects no longer stops the window. Shapes pasted from another program came in 11 seconds for 4,000 and come in a tenth of a second, a group of 4,000 took 3 seconds, and *Add to Chat as Reference* on a group of 2,000 took 5 seconds.
+- The Tab key goes from object to object at once in a drawing of 10,000 objects, where each press took over 2 seconds.
+
 ### Bug fixes
 
 - An arrow key on the tab of a drawing goes to the next tab alone. It also nudged the selected object, and as the next drawing showed by then, it moved the object of the same number there.

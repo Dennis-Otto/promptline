@@ -217,4 +217,31 @@ describe("copy and paste with other programs", () => {
     const two = pastedEdit(document, { shapes: [...shapes, ...shapes] });
     assert.equal(two?.edit.label, "Paste 2 objects");
   });
+
+  it("gives each shape an id of its own, thousands of them within a moment", () => {
+    const document = welcomeDocument();
+    const [shape] = importSvg(SVG).shapes;
+    assert.ok(shape);
+    const taken = pastedEdit(document, { shapes: [shape] });
+    const before = applyAll(document, taken?.edit.operations ?? []).document;
+    const started = performance.now();
+    const made = pastedEdit(before, { shapes: Array(5_000).fill(shape) });
+    // Before, each took a drawing of its own: a quarter of a minute.
+    assert.ok(performance.now() - started < 5_000);
+    assert.equal(new Set(made?.ids).size, 5_000);
+    assert.equal(made?.ids.includes(taken?.ids[0] as string), false);
+    const after = applyAll(before, made?.edit.operations ?? []).document;
+    assert.equal(
+      Object.keys(after.objects).length,
+      Object.keys(before.objects).length + 5_000,
+    );
+    // A shape that no drawing takes is refused as before.
+    assert.throws(
+      () =>
+        pastedEdit(document, {
+          shapes: [{ ...shape, transform: [1, 0, 0, 1, Number.NaN, 0] }],
+        }),
+      /six finite numbers/,
+    );
+  });
 });
