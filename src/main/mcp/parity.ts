@@ -232,6 +232,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:act:layered": ["make_layered_picture"],
   "command:remove-background": ["remove_background"],
   "command:cut-out-object": ["cut_out_object"],
+  "command:read-text": ["read_text"],
   ...same(
     [
       "command:depth-map",

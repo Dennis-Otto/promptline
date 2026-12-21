@@ -73,7 +73,7 @@ export type DepthLook =
    */
   | {
       readonly kind: "model3d-download";
-      readonly model: "triposr" | "isnet" | "lines" | "sam";
+      readonly model: "triposr" | "isnet" | "lines" | "sam" | "text";
       readonly received: number;
       readonly total: number;
     }
@@ -100,6 +100,12 @@ export type DepthLook =
   | { readonly kind: "segment-done" }
   /** No object was cut out, and why, in the words that the agent reads. */
   | { readonly kind: "segment-failed"; readonly why: string }
+  /** Tesseract reads the text of a picture. */
+  | { readonly kind: "text" }
+  /** The text is read: how many lines of it. */
+  | { readonly kind: "text-done"; readonly lines: number }
+  /** No text was read, and why, in the words that the agent reads. */
+  | { readonly kind: "text-failed"; readonly why: string }
   /** The model of line drawings draws a picture as lines; on the GPU or not. */
   | { readonly kind: "lines"; readonly gpu: boolean }
   /** The picture is drawn as lines. */

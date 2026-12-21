@@ -285,6 +285,36 @@ describe("the bar of a 3D model of a picture", () => {
     );
   });
 
+  it("shows Tesseract downloading its language data, reading, and how it ended", () => {
+    assert.equal(
+      depthLookText(
+        { kind: "model3d-download", model: "text", received: 1, total: 4 },
+        "de",
+        0,
+      ).title,
+      "Sprachdaten von Tesseract werden geladen, einmalig",
+    );
+    assert.deepEqual(depthLookText({ kind: "text" }, "en", 0), {
+      title: "Tesseract reads the text…",
+      detail: "",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "text-done", lines: 3 }, "de", 0), {
+      title: "Text von Tesseract gelesen",
+      detail: "Zeilen: 3",
+      busy: false,
+    });
+    assert.deepEqual(depthLookText({ kind: "text-done", lines: 0 }, "en", 0), {
+      title: "No text found",
+      detail: "",
+      busy: false,
+    });
+    assert.deepEqual(
+      depthLookText({ kind: "text-failed", why: "offline" }, "en", 0),
+      { title: "No text read", detail: "offline", busy: false },
+    );
+  });
+
   it("shows TripoSR's stages, and where it runs", () => {
     assert.deepEqual(
       depthLookText(

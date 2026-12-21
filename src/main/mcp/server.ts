@@ -160,6 +160,8 @@ export interface McpOptions {
   readonly upscaleModel?: Workspace["upscaleModel"];
   /** Models of 3D of pictures, for add_3d_model. */
   readonly image3d?: Workspace["image3d"];
+  /** The text of a picture, for read_text. */
+  readonly readText?: Workspace["readText"];
   /** The keeper of the pictures at 500 pixels per inch, which exports wait for. */
   readonly ppi?: Workspace["ppi"];
   /** The port; 0 takes a free one. */
@@ -183,7 +185,7 @@ export const INSTRUCTIONS = [
   "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, parts on each other or nearer than the gap, lines on each other and parts too small to cut, and look at each place it names with render_preview and a region around it. What is meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had, let stand with acknowledge_findings rather than change it.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
   'For a depth map of a picture, for relief engraving, use make_depth_map; with method picture-model only where the user asks for the picture model ("über Claude" or "über Codex") or is unhappy with the local one.',
-  "What runs here on the computer comes first, as it is quick, costs nothing and keeps the user's pictures here: a background away with remove_background, whose ISNet cuts the subject of a photo out, one object of several on a photo with cut_out_object, whose SAM cuts out what lies at a point, a sticker of a photo with sticker_from_picture, a silhouette with vectorize_picture prepare silhouette, a line drawing of a picture with draw_as_lines or vectorize_picture prepare line-art, a depth map with make_depth_map, a model of 3D of a picture with add_3d_model method local. The picture model or an online service only where the user asks for it, where the result should look other than the picture, such as a cartoon or a new scene, or where the local way failed. Each takes what another made as it is: a picture that cut_out_object or remove_background cut out goes on to add_3d_model, draw_as_lines, vectorize_picture, sticker_from_picture and unfold_model without being cut out again, so chain them, such as cut_out_object, then add_3d_model.",
+  "What runs here on the computer comes first, as it is quick, costs nothing and keeps the user's pictures here: a background away with remove_background, whose ISNet cuts the subject of a photo out, one object of several on a photo with cut_out_object, whose SAM cuts out what lies at a point, a sticker of a photo with sticker_from_picture, a silhouette with vectorize_picture prepare silhouette, a line drawing of a picture with draw_as_lines or vectorize_picture prepare line-art, a depth map with make_depth_map, a model of 3D of a picture with add_3d_model method local, the text of a picture, such as of a sign or a label, with read_text, whose Tesseract reads it and with place writes it in its place as texts to engrave. The picture model or an online service only where the user asks for it, where the result should look other than the picture, such as a cartoon or a new scene, or where the local way failed. Each takes what another made as it is: a picture that cut_out_object or remove_background cut out goes on to add_3d_model, draw_as_lines, vectorize_picture, sticker_from_picture and unfold_model without being cut out again, so chain them, such as cut_out_object, then add_3d_model.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates, in rows of three from the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
@@ -494,6 +496,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       showDepth: options.showDepth,
       upscaleModel: options.upscaleModel,
       image3d: options.image3d,
+      readText: options.readText,
       ppi: options.ppi,
     });
     const transport = new StreamableHTTPServerTransport({

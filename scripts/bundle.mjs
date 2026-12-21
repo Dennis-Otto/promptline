@@ -235,6 +235,26 @@ copyFileSync(
   "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
   "dist/renderer/ort-wasm-simd-threaded.wasm",
 );
+// Tesseract.js, which reads the text of a picture, from the app's own files: the script
+// of its worker, and its core with SIMD and the LSTM alone, its glue and the WebAssembly
+// that the glue finds beside the worker, under the Apache License 2.0, whose text goes
+// with them; the page imports the rest at the first text read, and the language data
+// come from the folder of models.
+mkdirSync("dist/renderer/tesseract", { recursive: true });
+for (const [from, to] of [
+  ["tesseract.js/dist/worker.min.js", "worker.min.js"],
+  [
+    "tesseract.js-core/tesseract-core-simd-lstm.js",
+    "tesseract-core-simd-lstm.js",
+  ],
+  [
+    "tesseract.js-core/tesseract-core-simd-lstm.wasm",
+    "tesseract-core-simd-lstm.wasm",
+  ],
+  ["tesseract.js/LICENSE.md", "LICENSE.md"],
+]) {
+  copyFileSync(`node_modules/${from}`, `dist/renderer/tesseract/${to}`);
+}
 // The worker that nests off the main process, a script of its own, which the main
 // process reads and runs as text (src/main/nesting.ts), from the app's archive too.
 await build({

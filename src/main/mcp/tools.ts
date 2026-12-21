@@ -232,6 +232,7 @@ import {
 import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
 import {
+  type Author,
   type History,
   historyList,
   type Transaction,
@@ -631,6 +632,13 @@ import {
   textOutline,
 } from "../../shared/document/text.ts";
 import {
+  canvasBoxOf,
+  placedLine,
+  type ReadText,
+  SURE_ENOUGH,
+  textOfLines,
+} from "../../shared/document/text-read.ts";
+import {
   MAX_TRACE_COLORS,
   MIN_HOLE_AREA,
   MIN_TRACE_COLORS,
@@ -721,6 +729,7 @@ import {
   ISNET_MEGABYTES,
   LINES_MEGABYTES,
   SAM_MEGABYTES,
+  TEXT_MEGABYTES,
 } from "../image3d-model.ts";
 import { inlayShown } from "../inlay.ts";
 import {
@@ -1305,6 +1314,12 @@ export interface Workspace {
   readonly image3d?:
     | ((src: string, method: Image3dMethod) => Promise<Uint8Array>)
     | undefined;
+  /**
+   * The text of a picture, a data URL, which read_text reads: here on the computer by
+   * Tesseract in the window, which downloads its language data at the first; a
+   * DocumentError that says why not. Without it, the client reads none.
+   */
+  readonly readText?: ((src: string) => Promise<ReadText>) | undefined;
   /** The picture model that the user chose, off where none; without it, any. */
   readonly pictureModel?: DepthHost["pictureModel"];
   /** Shows the window how a depth map comes along; without it, nothing shows. */
@@ -14165,6 +14180,23 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "read_text",
+    title: "Read the text of a picture",
+    description: `Reads the text of a picture, named by its id or name, here on the computer by Tesseract, without the picture model, its quota or an upload: each line, in German or English, with how sure Tesseract is of it from 0 to 100 and its box in mm on the canvas, such as of a photo of a sign, a scanned label or a sketch with words. Read a text so rather than by looking at the picture: it costs nothing and gives where each line lies. Its language data download once (${TEXT_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then it takes a few seconds. place writes each line that it is sure of (${SURE_ENOUGH} or more) as a text in its place, its letters as large as fill the line's box, on the picture's layer right above it, in a font (Inter unless given), as one step; the picture stays, so that the texts can be checked against it, and hidden or removed after. Printed letters read well, handwriting and letters along a curve badly. Returns the text, its lines, and with place the ids of the texts written.`,
+    input: {
+      id: z.string().describe("The id or the name of the picture"),
+      place: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each line that Tesseract is sure of is written as a text in its place; false unless given",
+        ),
+      fontFamily,
+    },
+    readOnly: false,
+    run: (workspace, args) => readPictureText(workspace, args),
+  }),
+  tool({
     name: "make_depth_map",
     title: "Make a depth map",
     description:
@@ -17382,7 +17414,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, draw_as_lines, cut_out_object, vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, draw_as_lines, cut_out_object, read_text, vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -17960,6 +17992,109 @@ async function topperStep(
         ) as DrawObject)
       : (document.objects[made.added[0] as string] as DrawObject);
   return { group: path.group as string, path: path.id };
+}
+
+/**
+ * The text of a picture as Tesseract reads it here: its lines with how sure it is and
+ * their boxes in mm on the canvas, and with place each line that it is sure of written
+ * as a text in its place, on the picture's layer right above it, as one step of
+ * `author`; the agent's unless given.
+ */
+export async function readPictureText(
+  workspace: Workspace,
+  args: {
+    readonly id: string;
+    readonly place?: boolean | undefined;
+    readonly fontFamily?: string | undefined;
+  },
+  author: Author = { kind: "agent", client: workspace.client },
+): Promise<Record<string, unknown>> {
+  const before = workspace.history.document;
+  const picture = before.objects[objectId(before, args.id)] as DrawObject;
+  if (picture.kind !== "image") {
+    throw new DocumentError(
+      `${picture.name} is no picture; only the text of a picture is read.`,
+    );
+  }
+  if (!workspace.readText) {
+    throw new DocumentError(
+      "This client reads no text of pictures: only the window of Promptline does, with Tesseract.",
+    );
+  }
+  // The font first, so that one that isn't there fails before Tesseract reads.
+  const family = args.fontFamily ?? FONT_FAMILY;
+  const font = args.place ? await fontFor(workspace, before, family) : null;
+  const read = await workspace.readText(picture.src);
+  const lines = read.lines.map((line) => ({
+    text: line.text,
+    confidence: line.confidence,
+    box: canvasBoxOf(picture, line.box),
+  }));
+  const answer = { text: textOfLines(read), lines };
+  if (!font) {
+    return answer;
+  }
+  // The picture as it is now, as the user may have moved it while Tesseract read it.
+  let document = workspace.history.document;
+  const now = document.objects[picture.id];
+  if (now?.kind !== "image") {
+    throw new DocumentError(
+      `${picture.name} went while its text was read, so no text was written.`,
+    );
+  }
+  const single = isSingleLine(family);
+  const layer = layerHolding(document, now.id);
+  const operations: Operation[] = [];
+  const texts: string[] = [];
+  for (const line of read.lines) {
+    const placed =
+      line.confidence >= SURE_ENOUGH
+        ? placedLine(now, line, (text, fontSize) =>
+            textOutline(font, text, fontSize),
+          )
+        : null;
+    if (!placed) {
+      continue;
+    }
+    const id = newId(document, "text");
+    const operation: Operation = {
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.indexOf(now.id) + 1 + texts.length,
+      object: {
+        id,
+        kind: "text",
+        name: id,
+        transform: placed.transform,
+        style: single
+          ? { fill: null, stroke: "#000000", strokeWidth: SINGLE_LINE_STROKE }
+          : { fill: "#000000", stroke: null, strokeWidth: 0 },
+        process: null,
+        text: placed.text,
+        fontFamily: family,
+        fontSize: placed.fontSize,
+        d: placed.d,
+      },
+    };
+    document = applyAll(document, [operation]).document;
+    operations.push(operation);
+    texts.push(id);
+  }
+  if (texts.length === 0) {
+    return {
+      ...answer,
+      texts,
+      why: `No line was written: Tesseract is sure of none (${SURE_ENOUGH} or more), or found none.`,
+    };
+  }
+  workspace.changed(
+    workspace.history.commit({
+      label: `Write the text of ${now.name}`,
+      author,
+      operations,
+    }),
+  );
+  return { ...answer, texts };
 }
 
 /** The outline of a text in a font; a DocumentError where no glyph draws. */
