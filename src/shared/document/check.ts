@@ -1489,7 +1489,14 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
       item.size ?? "",
       from ? "source" : "",
     ].join("\n");
-    groups.set(group, [...(groups.get(group) ?? []), item]);
+    // Added to the list, not copied into a new one: thousands of parts too close to each
+    // other are tens of thousands of findings of one kind.
+    const known = groups.get(group);
+    if (known) {
+      known.push(item);
+    } else {
+      groups.set(group, [item]);
+    }
   }
   const findings: Finding[] = [];
   const kept: Finding[] = [];

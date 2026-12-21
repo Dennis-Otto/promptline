@@ -462,6 +462,44 @@ describe("the check of a large design", () => {
     // And never seconds, as the sets of pairs took.
     assert.ok(all < 20_000, `The check took ${Math.round(all)} ms.`);
   });
+
+  it("keeps its time to the number of findings of a kind", () => {
+    // Each object of a hidden layer is a finding of the same kind.
+    const hidden = (count: number) => {
+      const ids = Array.from({ length: count }, (_, at) => `part-${at}`);
+      const start = plate("cut", []);
+      return {
+        ...start,
+        layers: start.layers.map((layer) => ({
+          ...layer,
+          visible: false,
+          objects: ids,
+        })),
+        objects: Object.fromEntries(ids.map((id) => [id, path(id, "M0 0 H9")])),
+      };
+    };
+    const [few, many] = [hidden(10_000), hidden(40_000)];
+    // The quickest of three runs, as a busy computer slows one now and then.
+    const timeOf = (document: ReturnType<typeof hidden>) =>
+      Math.min(
+        ...[0, 1, 2].map(() => {
+          const started = performance.now();
+          const [finding] = checkDocument(document);
+          assert.equal(
+            finding?.places.length,
+            document.layers[0]?.objects.length,
+          );
+          return performance.now() - started;
+        }),
+      );
+    const quarter = timeOf(few);
+    const all = timeOf(many);
+    // Four times the findings take four times as long, not sixteen.
+    assert.ok(
+      all < quarter * 8 + 50,
+      `The check took ${Math.round(all)} ms for 40,000 findings and ${Math.round(quarter)} ms for 10,000.`,
+    );
+  });
 });
 
 describe("a picture too coarse for its size", () => {
