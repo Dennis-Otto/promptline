@@ -4,6 +4,7 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { fieldEdit, inspect } from "../src/renderer/inspector.ts";
 import { documentDxf } from "../src/shared/document/dxf.ts";
 import { History } from "../src/shared/document/history.ts";
+import { outlineLength } from "../src/shared/document/length.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -20,6 +21,7 @@ import {
   tabsProblem,
 } from "../src/shared/document/tabs.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
 
 /** A square of 10 mm, its outline 40 mm long. */
 const square: DrawObject = {
@@ -88,6 +90,46 @@ describe("holding tabs", () => {
       fontSize: 1,
     };
     assert.equal(tabbedPath(text as never, { count: 1, width: 1 }), null);
+    assert.equal(tabbedPolylines(text as never, { count: 1, width: 1 }), null);
+  });
+
+  it("leave an outline too short for them whole, so that its part goes to every machine", () => {
+    // A plate of 100 × 60 mm with a hole of 3 mm for a screw, too short for four gaps.
+    const plate = {
+      ...square,
+      kind: "path",
+      name: "Plate",
+      d: "M0 0 L100 0 L100 60 L0 60 Z M11 10 L12.5 11.5 L11 13 L9.5 11.5 Z",
+    } as never;
+    const tabs = { count: 4, width: 3 };
+    const lines = tabbedPolylines(plate, tabs);
+    assert.deepEqual(
+      lines?.map((line) => line.closed),
+      [false, false, false, false, true],
+    );
+    assert.match(
+      String(tabbedPath(plate, tabs)),
+      / M11 10 L12\.5 11\.5 L11 13 L9\.5 11\.5 Z$/,
+    );
+    const drawn = apply(createDocument(), {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: { ...(plate as DrawObject), tabs },
+    }).document;
+    const dxf = documentDxf(drawn);
+    assert.deepEqual(dxf.skipped, []);
+    assert.equal(dxf.dxf.split("\nPOLYLINE\n").length - 1, 5);
+    assert.deepEqual(documentXs(drawn, "Plate", 0, () => "id").skipped, []);
+    // Its cut is as long as the plate less its gaps and the hole whole.
+    assert.equal(
+      Math.round(outlineLength(drawn.objects.s as DrawObject) as number),
+      Math.round(320 - 12 + 4 * Math.hypot(1.5, 1.5)),
+    );
+    // Where none has the room, the shape goes whole, as on the canvas.
+    const small = documentDxf(withSquare({ tabs: { count: 4, width: 10 } }));
+    assert.deepEqual(small.skipped, []);
+    assert.equal(small.dxf.split("\nPOLYLINE\n").length - 1, 1);
   });
 
   it("are 1 to 100, each wider than 0 mm", () => {

@@ -2880,7 +2880,7 @@ const EN = {
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
   "xtool.leftWhy":
-    "Pictures don't go to xTool Studio yet: {names}. Export them as PNG and import them there.",
+    "xTool Studio takes no picture that can't be read, and no text without an outline: {names}.",
   "file.dxfKind": "DXF for laser software",
   "file.pngKind": "PNG picture, 300 dpi",
   "file.dxfWhy":
@@ -6956,7 +6956,7 @@ const DE: Record<MessageKey, string> = {
     "xTool Studio zeigt den neuen Stand in einem neuen Tab, „{tab}“. Den Tab „{earlier}“ mit dem alten Stand kannst du schließen, falls er noch offen ist.",
   "xtool.left": "xTool Studio hat alles bis auf {count} Objekt(e) bekommen.",
   "xtool.leftWhy":
-    "Bilder gehen noch nicht an xTool Studio: {names}. Exportiere sie als PNG und importiere sie dort.",
+    "xTool Studio nimmt keine Bilder, die sich nicht lesen lassen, und keine Texte ohne Kontur: {names}.",
   "file.dxfKind": "DXF für Laser-Software",
   "file.pngKind": "PNG-Bild, 300 dpi",
   "file.dxfWhy": "DXF nimmt keine Bilder und keine Texte ohne Kontur: {names}.",

@@ -5833,7 +5833,7 @@ export const TOOLS: readonly Tool[] = [
         .nullable()
         .optional()
         .describe(
-          "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; null takes them away",
+          "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; an outline too short for its gaps, such as a small hole, stays whole; null takes them away",
         ),
       process: process.nullable().optional(),
       ...shapeStyle,
