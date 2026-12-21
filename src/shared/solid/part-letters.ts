@@ -200,9 +200,11 @@ export function letterSets(
   if (asked) {
     const taken = new Set<SolidPart>();
     const sets = asked
-      .filter((part) => boxOfIds(document, memberIds(document, part.ids)))
+      .filter((part) =>
+        boxOfIds(document, memberIds(document, part.ids, { layers: true })),
+      )
       .map((part, at) => {
-        const ids = new Set(memberIds(document, part.ids));
+        const ids = new Set(memberIds(document, part.ids, { layers: true }));
         const parts = placed.filter(
           (each) => !taken.has(each) && ids.has(outlineObject(each)),
         );

@@ -8,3 +8,7 @@
   shows the others in their places, instead of a tangle of arrows.
 - A step looks from where it shows its parts, where the chat asked for a side that shows only their
   edges.
+
+### Bug fixes
+
+- A part of an assembly guide can be a whole layer, by its name, as the chat was told.

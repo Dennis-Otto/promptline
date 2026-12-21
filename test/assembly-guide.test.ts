@@ -174,6 +174,13 @@ describe("the parts of an assembly guide", () => {
         ["B", "Peg", 4],
       ],
     );
+    // A layer stands for its objects, by its id or its name.
+    assert.deepEqual(
+      guideParts(design, [{ name: "All", ids: ["Cut"], count: 1 }]).map(
+        ({ objects, width }) => [objects, width],
+      ),
+      [[["a", "b"], 145.25]],
+    );
     // What a step takes shows filled in the accent.
     const taken = partsPicture(design, ["b"], true)?.svg ?? "";
     assert.match(taken, /fill="#d6e6ff" stroke="none"/);

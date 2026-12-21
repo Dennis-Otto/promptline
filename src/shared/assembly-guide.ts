@@ -255,7 +255,7 @@ function drawnOf(
   ids: readonly string[],
   cut: ReadonlyMap<string, readonly SolidPart[]>,
 ): { readonly ids: readonly string[]; readonly copies: number } {
-  const objects = memberIds(document, ids);
+  const objects = memberIds(document, ids, { layers: true });
   const outlined = objects.flatMap((id) => cut.get(id) ?? []);
   const [first] = outlined;
   if (
@@ -341,7 +341,7 @@ export function guideParts(
       picture: picture.svg,
       width: picture.width,
       height: picture.height,
-      objects: memberIds(document, part.ids),
+      objects: memberIds(document, part.ids, { layers: true }),
     }));
   const plates = parts.map((part) => platesOf(part.objects));
   return new Set(plates.flat()).size > 1
