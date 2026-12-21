@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { contextMenu } from "../src/renderer/menu.ts";
+import type { Gradient } from "../src/shared/document/gradient.ts";
 import {
   documentMaterial,
   grainPath,
@@ -8,6 +9,7 @@ import {
   light,
   lookedObject,
   lookOf,
+  mixColour,
 } from "../src/shared/document/look.ts";
 import { MATERIALS, materialEdit } from "../src/shared/document/materials.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
@@ -29,6 +31,16 @@ const shape = (style: Partial<DrawObject["style"]>, more = {}) =>
     cornerRadius: 0,
     ...more,
   }) as DrawObject;
+
+/** A gradient from black to white. */
+const fade: Gradient = {
+  kind: "linear",
+  angle: 0,
+  stops: [
+    { offset: 0, color: "#000000" },
+    { offset: 1, color: "#ffffff" },
+  ],
+};
 
 describe("the look of a material", () => {
   it("knows each material, and the material of a document by the laser of its layers", () => {
@@ -77,7 +89,7 @@ describe("the look of a material", () => {
       lookedObject(shape({ fill: "#202020" }), "engrave-vector", wood)?.style,
       { fill: wood.engrave, stroke: wood.engrave, strokeWidth: 0.15 },
     );
-    // White stays the material; a gradient burns; no stroke stays none.
+    // White stays the material; a gradient burns whole; no stroke stays none.
     assert.deepEqual(
       lookedObject(
         shape({ fill: "#ffffff", stroke: null }),
@@ -88,19 +100,8 @@ describe("the look of a material", () => {
     );
     assert.deepEqual(
       lookedObject(
-        shape({
-          fill: null,
-          stroke: null,
-          gradient: {
-            kind: "linear",
-            angle: 0,
-            stops: [
-              { offset: 0, color: "#000000" },
-              { offset: 1, color: "#ffffff" },
-            ],
-          },
-        } as never),
-        "engrave-raster",
+        shape({ stroke: null, gradient: fade }),
+        "engrave-vector",
         wood,
       )?.style,
       { fill: wood.engrave, stroke: null, strokeWidth: 0.15 },
@@ -114,6 +115,45 @@ describe("the look of a material", () => {
     assert.equal(light("#f5f0e6"), true);
     assert.equal(light("#808080"), false);
     assert.equal(light("red"), false);
+  });
+
+  it("burns an engraving in greys as deep as each colour is dark, also along a gradient", () => {
+    assert.ok(wood);
+    const burnt = (style: Partial<DrawObject["style"]>) =>
+      lookedObject(shape(style), "engrave-raster", wood)?.style;
+    const fill = (color: string) => burnt({ fill: color })?.fill as string;
+    assert.equal(fill("#ffffff"), wood.sheet);
+    assert.equal(fill("#000000"), wood.engrave);
+    // A colour that doesn't read burns whole.
+    assert.equal(fill("red"), wood.engrave);
+    // Day, twilight and night of the sample: each darker than the one before.
+    const tones = ["#ffffff", "#a8845a", "#4a2c14", "#000000"].map((color) =>
+      Number.parseInt(fill(color).slice(1, 3), 16),
+    );
+    assert.deepEqual(
+      tones,
+      [...new Set(tones)].sort((a, b) => b - a),
+    );
+    // Lines burn the same way, at least as wide as the point of the laser.
+    assert.deepEqual(burnt({ stroke: "#808080" }), {
+      fill: null,
+      stroke: mixColour(wood.sheet, wood.engrave, 127 / 255),
+      strokeWidth: 0.15,
+    });
+    // A gradient keeps its stops, each in the tone of its grey.
+    assert.deepEqual(burnt({ fill: "#000000", stroke: null, gradient: fade }), {
+      fill: wood.engrave,
+      stroke: null,
+      strokeWidth: 0.15,
+      gradient: {
+        kind: "linear",
+        angle: 0,
+        stops: [
+          { offset: 0, color: wood.engrave },
+          { offset: 1, color: wood.sheet },
+        ],
+      },
+    });
   });
 
   it("draws the grain of wood within the sheet, the same each time", () => {

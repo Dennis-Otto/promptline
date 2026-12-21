@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { LOOKS as MATERIAL_LOOKS } from "../src/shared/document/look.ts";
+import {
+  LOOKS as MATERIAL_LOOKS,
+  mixColour,
+} from "../src/shared/document/look.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
 import {
@@ -14,7 +17,6 @@ import {
   MAX_FRAMES,
   MIN_FRAMES,
   MOST_PIXELS,
-  mixColour,
   PRODUCT_TYPES,
   type ProductAsk,
   productAngles,
@@ -411,6 +413,44 @@ describe("the look of a piece made of its material", () => {
           (layer) =>
             layer.kind === "svg" && layer.svg.includes(ply?.engrave ?? "?"),
         ),
+      ),
+    );
+  });
+
+  it("burns the greys of an engraving into a face as deep as they are, with its gradient", () => {
+    const document = boxDocument();
+    const mark: DrawObject = {
+      ...(document.objects.mark as DrawObject),
+      process: "engrave-raster",
+      style: {
+        fill: "#000000",
+        stroke: null,
+        strokeWidth: 0,
+        gradient: {
+          kind: "linear",
+          angle: 0,
+          stops: [
+            { offset: 0, color: "#000000" },
+            { offset: 1, color: "#808080" },
+          ],
+        },
+      },
+    };
+    const burnt = productDocument({
+      ...document,
+      objects: { ...document.objects, mark },
+    });
+    const ply = MATERIAL_LOOKS["plywood-3"];
+    assert.ok(ply);
+    const svg = solidModel(burnt, [])
+      .parts.flatMap((part) => part.front ?? [])
+      .map((layer) => (layer.kind === "svg" ? layer.svg : ""))
+      .join("");
+    assert.match(svg, /<linearGradient/);
+    assert.ok(svg.includes(`stop-color="${ply.engrave}"`));
+    assert.ok(
+      svg.includes(
+        `stop-color="${mixColour(ply.sheet, ply.engrave, 127 / 255)}"`,
       ),
     );
   });
