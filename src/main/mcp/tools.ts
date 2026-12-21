@@ -6631,7 +6631,7 @@ export const TOOLS: readonly Tool[] = [
     name: "insert_template",
     title: "Insert one of my templates",
     description:
-      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers of their processes, or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
+      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers that make them alike (the same process, kiss or die cut, tool and material ironed on), or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
     input: {
       name: z.string().min(1).describe("The name of the template"),
       values: z
