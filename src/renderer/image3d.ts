@@ -21,12 +21,25 @@ import {
   type Triposr,
 } from "../shared/crystal/image3d.ts";
 import { writeModel } from "../shared/crystal/mesh.ts";
+import {
+  type SamPart,
+  samInput,
+  samMask,
+  samPoint,
+} from "../shared/crystal/segment.ts";
+import { linesInput, linesPixels } from "../shared/document/lines.ts";
 import type { Pixels } from "../shared/png.ts";
 
 /** The addresses of TripoSR's files, as the app serves them from its folder of models. */
 export interface Image3dFiles {
   readonly graph: string;
   readonly data: string;
+  readonly decoder: string;
+}
+
+/** The addresses of SAM's files, as the app serves them from its folder of models. */
+export interface SamFiles {
+  readonly encoder: string;
   readonly decoder: string;
 }
 
@@ -38,6 +51,15 @@ export interface Image3dFiles {
 export type Image3dMessage =
   | { readonly type: "check"; readonly src: string }
   | { readonly type: "mask"; readonly src: string; readonly cutter: string }
+  | { readonly type: "lines"; readonly src: string; readonly model: string }
+  | {
+      readonly type: "segment";
+      readonly src: string;
+      readonly files: SamFiles;
+      /** The point, as shares of the picture's width and height. */
+      readonly point: readonly [number, number];
+      readonly part: SamPart;
+    }
   | {
       readonly type: "run";
       readonly src: string;
@@ -53,6 +75,10 @@ export type Image3dReply =
   | { readonly type: "checked"; readonly background: Background }
   /** The share of the subject in each pixel of ISNet's square, CUTOUT_SIZE on each side. */
   | { readonly type: "masked"; readonly mask: Float32Array }
+  /** The model of line drawings is at work, on the GPU or not. */
+  | { readonly type: "drawing"; readonly gpu: boolean }
+  /** The picture as lines, in grey on white, of the size that the worker read it at. */
+  | { readonly type: "drawn"; readonly pixels: Pixels }
   | ({ readonly type: "stage" } & Image3dProgress)
   | {
       readonly type: "done";
@@ -90,10 +116,34 @@ export interface RunningCutter {
   release(): Promise<void>;
 }
 
-/** What the worker needs of its scope: the pixels of a picture, ISNet from its file, and TripoSR from its files. */
+/** The model of line drawings as the worker runs it: the lines of a picture of a size, on the GPU or not, and how its session ends. */
+export interface RunningLiner {
+  readonly gpu: boolean;
+  draw(
+    input: Float32Array,
+    width: number,
+    height: number,
+  ): Promise<Float32Array>;
+  release(): Promise<void>;
+}
+
+/** SAM as the worker runs it: its three masks of the object at a point of a picture, on the GPU or not, and how its sessions end. */
+export interface RunningSam {
+  readonly gpu: boolean;
+  segment(input: Float32Array, point: [number, number]): Promise<Float32Array>;
+  release(): Promise<void>;
+}
+
+/** Why SAM cut nothing out: it found nothing at the point. */
+export const NOTHING_AT_POINT =
+  "SAM found no object at the point: point at the middle of the object, or ask for the whole of it";
+
+/** What the worker needs of its scope: the pixels of a picture, ISNet, the model of line drawings, SAM and TripoSR from their files. */
 export interface Image3dWorker {
   readonly pixels: (src: string) => Promise<Pixels>;
   readonly cutter: (file: string) => Promise<RunningCutter>;
+  readonly liner: (file: string) => Promise<RunningLiner>;
+  readonly sam: (files: SamFiles) => Promise<RunningSam>;
   readonly triposr: (files: Image3dFiles) => Promise<RunningTriposr>;
   /** The grids of the field: TripoSR's own, unless a test makes them smaller. */
   readonly steps?: FieldSteps;
@@ -122,6 +172,44 @@ export async function answerImage3d(
         post({ type: "masked", mask: await cutter.cut(cutoutInput(pixels)) });
       } finally {
         await cutter.release();
+      }
+      return;
+    }
+    if (message.type === "segment") {
+      const sam = await worker.sam(message.files);
+      try {
+        post({ type: "stage", stage: "cutting", gpu: sam.gpu });
+        const mask = samMask(
+          await sam.segment(samInput(pixels), samPoint(message.point)),
+          message.part,
+        );
+        post(
+          mask
+            ? { type: "masked", mask }
+            : { type: "failed", why: NOTHING_AT_POINT },
+        );
+      } finally {
+        await sam.release();
+      }
+      return;
+    }
+    if (message.type === "lines") {
+      const liner = await worker.liner(message.model);
+      try {
+        post({ type: "drawing", gpu: liner.gpu });
+        const { input, width, height } = linesInput(pixels);
+        const drawn = linesPixels(
+          await liner.draw(input, width, height),
+          width,
+          height,
+          pixels.width,
+          pixels.height,
+        );
+        post({ type: "drawn", pixels: drawn }, [
+          drawn.rgba.buffer as ArrayBuffer,
+        ]);
+      } finally {
+        await liner.release();
       }
       return;
     }
@@ -261,6 +349,18 @@ export async function maskOf(
   if ("why" in file) {
     return `${NO_CUTTER}: ${file.why}`;
   }
+  return askedMask(page, { type: "mask", src, cutter: file.model }, "ISNet");
+}
+
+/**
+ * The mask that a worker of its own answers a message with, by ISNet or by SAM, as it
+ * says at work, which ends with it; why not, as words for the agent.
+ */
+async function askedMask(
+  page: Pick<MaskPage, "worker" | "cutting">,
+  message: Image3dMessage,
+  model: string,
+): Promise<Float32Array | string> {
   const worker = page.worker();
   try {
     const reply = await new Promise<Image3dReply>((resolve) => {
@@ -274,17 +374,62 @@ export async function maskOf(
       worker.onerror = (event) =>
         resolve({
           type: "failed",
-          why: `the worker of ISNet stopped: ${event.message || "it said not why"}`,
+          why: `the worker of ${model} stopped: ${event.message || "it said not why"}`,
         });
-      worker.postMessage({ type: "mask", src, cutter: file.model });
+      worker.postMessage(message);
     });
     if (reply.type === "masked") {
       return reply.mask;
     }
-    return reply.type === "failed" ? reply.why : "ISNet gave no mask";
+    return reply.type === "failed" ? reply.why : `${model} gave no mask`;
   } finally {
     worker.terminate();
   }
+}
+
+/** What the page needs for SAM's mask of an object: a worker, SAM's files, and where it hears that SAM is at work. */
+export interface SegmentPage {
+  readonly worker: () => WorkerLike;
+  /** SAM's files, downloaded once by the main process; why not where they don't come. */
+  readonly files: () => Promise<SamFiles | { readonly why: string }>;
+  /** SAM cuts the object out, on the GPU or not. */
+  readonly cutting: (gpu: boolean) => void;
+}
+
+/** What precedes why SAM didn't come. */
+export const NO_SAM =
+  "SAM, which cuts out the object at a point here on the computer, didn't come";
+
+/**
+ * SAM's mask of the object at a point of a picture, the share of the object in each
+ * pixel of its square, by a worker of its own, which ends with it; why not, as words
+ * for the agent, where none comes.
+ */
+export async function segmentOf(
+  src: string,
+  point: readonly [number, number],
+  part: SamPart,
+  page: SegmentPage,
+): Promise<Float32Array | string> {
+  const files = await page.files();
+  if ("why" in files) {
+    return `${NO_SAM}: ${files.why}`;
+  }
+  return askedMask(page, { type: "segment", src, files, point, part }, "SAM");
+}
+
+/** SAM's files as the main process sent them, or why they didn't come. */
+export function samFilesOf(sent: unknown): SamFiles | { readonly why: string } {
+  const files = (sent ?? {}) as Record<string, unknown>;
+  if (typeof files.encoder === "string" && typeof files.decoder === "string") {
+    return { encoder: files.encoder, decoder: files.decoder };
+  }
+  return {
+    why:
+      typeof files.why === "string"
+        ? files.why
+        : "the main process gave no files of SAM",
+  };
 }
 
 /**

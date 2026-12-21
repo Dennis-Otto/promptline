@@ -1,6 +1,7 @@
 /**
  * The worker that makes a closed model of 3D of a picture with TripoSR, its subject
- * cut out by ISNet first where its background isn't clear, off the page, as
+ * cut out by ISNet first where its background isn't clear, or draws a picture as
+ * lines with the model of line drawings, off the page, as
  * image3d.ts asks it to: ONNX Runtime Web on the GPU through WebGPU where the
  * computer has one, else in WebAssembly on one thread, as a page without cross-origin
  * isolation can, which takes minutes. Its build with JSPI runs both, so that its
@@ -14,13 +15,17 @@ import {
   PLANES,
   TRIPOSR_SIZE,
 } from "../../shared/crystal/image3d.ts";
+import { SAM_MASK, SAM_SIZE } from "../../shared/crystal/segment.ts";
 import type { Pixels } from "../../shared/png.ts";
 import {
   answerImage3d,
   type Image3dFiles,
   type Image3dMessage,
   type RunningCutter,
+  type RunningLiner,
+  type RunningSam,
   type RunningTriposr,
+  type SamFiles,
 } from "../image3d.ts";
 
 const scope = globalThis as unknown as {
@@ -135,6 +140,94 @@ async function cutterOf(file: string): Promise<RunningCutter> {
   };
 }
 
+/** The session of the model of line drawings, on the GPU where it runs it, else in WebAssembly. */
+async function linerOf(file: string): Promise<RunningLiner> {
+  const bytes = await bytesOf(file);
+  const { gpu, opened: session } = await onGpuOrNot((providers) =>
+    ort.InferenceSession.create(bytes, {
+      executionProviders: providers,
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+    }),
+  );
+  return {
+    gpu,
+    draw: async (input, width, height) => {
+      const ran = await session.run({
+        image: new ort.Tensor("float32", input, [1, 3, height, width]),
+      });
+      const lines = ran.lines as ort.Tensor;
+      if (lines.size !== width * height) {
+        throw new Error(
+          "the model of line drawings gave lines of another size than it should",
+        );
+      }
+      return (await lines.getData()) as Float32Array;
+    },
+    release: () => session.release(),
+  };
+}
+
+/** SAM's two sessions, on the GPU where it runs them, else in WebAssembly. */
+async function samOf(files: SamFiles): Promise<RunningSam> {
+  const [encoderBytes, decoderBytes] = await Promise.all([
+    bytesOf(files.encoder),
+    bytesOf(files.decoder),
+  ]);
+  // One after the other, as the WebAssembly of ONNX Runtime with JSPI takes one call at a time.
+  const open = async (
+    providers: string[],
+  ): Promise<[ort.InferenceSession, ort.InferenceSession]> => {
+    const encoder = await ort.InferenceSession.create(encoderBytes, {
+      executionProviders: providers,
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+    });
+    const decoder = await ort.InferenceSession.create(decoderBytes, {
+      executionProviders: providers,
+      graphOptimizationLevel: "all",
+      logSeverityLevel: QUIET,
+    });
+    return [encoder, decoder];
+  };
+  const {
+    gpu,
+    opened: [encoder, decoder],
+  } = await onGpuOrNot(open);
+  return {
+    gpu,
+    segment: async (input, [x, y]) => {
+      const seen = await encoder.run({
+        pixel_values: new ort.Tensor("float32", input, [
+          1,
+          3,
+          SAM_SIZE,
+          SAM_SIZE,
+        ]),
+      });
+      const ran = await decoder.run({
+        image_embeddings: seen.image_embeddings as ort.Tensor,
+        image_positional_embeddings:
+          seen.image_positional_embeddings as ort.Tensor,
+        input_points: new ort.Tensor(
+          "float32",
+          Float32Array.of(x, y),
+          [1, 1, 1, 2],
+        ),
+        input_labels: new ort.Tensor("int64", BigInt64Array.of(1n), [1, 1, 1]),
+      });
+      const masks = ran.pred_masks as ort.Tensor;
+      if (masks.size !== 3 * SAM_MASK * SAM_MASK) {
+        throw new Error("SAM gave masks of another size than it should");
+      }
+      return (await masks.getData()) as Float32Array;
+    },
+    release: async () => {
+      await Promise.all([encoder.release(), decoder.release()]);
+    },
+  };
+}
+
 /** TripoSR's two sessions, on the GPU where it runs them, else in WebAssembly. */
 async function triposrOf(files: Image3dFiles): Promise<RunningTriposr> {
   const [graph, data, decoder] = await Promise.all([
@@ -207,7 +300,13 @@ scope.onmessage = (event) => {
   }
   void answerImage3d(
     event.data,
-    { pixels: pixelsOf, cutter: cutterOf, triposr: triposrOf },
+    {
+      pixels: pixelsOf,
+      cutter: cutterOf,
+      liner: linerOf,
+      sam: samOf,
+      triposr: triposrOf,
+    },
     (reply, transfer = []) => scope.postMessage(reply, transfer),
   );
 };

@@ -343,6 +343,25 @@ describe("the files of models", () => {
 });
 
 describe("a model made ready to unfold", () => {
+  it("refuses a face that names no point of the model, such as __proto__", () => {
+    const positions: Mesh["positions"] = [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
+    for (const corner of ["__proto__", "constructor", 3, -1, 0.5]) {
+      const mesh = {
+        positions,
+        triangles: [{ corners: [0, 1, corner] }],
+      } as unknown as Mesh;
+      assert.throws(
+        () => cleanMesh(mesh, 1e-6),
+        /A face of the model names a point it lacks/,
+      );
+    }
+    assert.equal(Object.hasOwn(Array.prototype, "0"), false);
+  });
+
   it("makes points one that lie on each other, and drops triangles without area or twice", () => {
     const mesh: Mesh = {
       positions: [

@@ -2021,6 +2021,110 @@ describe("the chat of the app", () => {
     assert.equal(steer({}, "s2", "Blue", []), false);
   });
 
+  it("answers a clear request about the one picture here, without the agent, which reads of it", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const history = new History(
+      applyAll(createDocument({ width: 100, height: 100 }), [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Hund",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 10,
+            height: 10,
+            src: "data:image/png;base64,AAAA",
+          },
+        },
+      ] as never).document,
+    );
+    startApp(fake.electron, paths, "linux", history, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    type Asked = [string, { id: number; request: Record<string, unknown> }];
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    const answer = (at: number, given: unknown) =>
+      fake.ipcListeners.get("geometry-answer")?.(
+        ...([
+          { sender: window.webContents },
+          asked()[at]?.[1].id,
+          given,
+        ] as never[]),
+      );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    // The picture pointed to with the message is the one that it means.
+    const freeing = fake.handlers.get("chat")?.(
+      ...([
+        event,
+        "Stell das bitte frei",
+        [],
+        [{ id: "photo", name: "Hund", kind: "image" }],
+      ] as never[]),
+    );
+    await until(() => asked().length === 1);
+    assert.equal(asked()[0]?.[1].request.kind, "background");
+    answer(0, {
+      label: "Remove the background of Hund",
+      operations: [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: { src: "data:image/png;base64,cut" },
+        },
+      ],
+    });
+    await freeing;
+    assert.equal(runs.length, 0);
+    const events = sent
+      .filter(([channel]) => channel === "chat-event")
+      .map(([, chat]) => chat as { type: string; text?: string });
+    assert.deepEqual(
+      events.map((each) => each.type),
+      ["tool", "tool-result", "text", "changes", "done"],
+    );
+    assert.match(
+      events[2]?.text ?? "",
+      /^Background of Hund removed, here on the computer, without the agent/,
+    );
+    assert.equal(
+      (history.document.objects.photo as { src: string }).src,
+      "data:image/png;base64,cut",
+    );
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    assert.deepEqual(log.entries[0], {
+      type: "user",
+      local: true,
+      prompt: "Stell das bitte frei",
+      chips: [{ name: "Hund", kind: "image" }],
+    });
+    // Where the tool fails here, the agent answers, and reads why and what ran before.
+    const drawing = fake.handlers.get("chat")?.(
+      ...([event, "Strichzeichnung"] as never[]),
+    );
+    await until(() => asked().length === 2);
+    answer(1, { unavailable: "offline" });
+    await drawing;
+    assert.equal(runs.length, 1);
+    assert.match(
+      runs[0]?.prompt ?? "",
+      /User: Stell das bitte frei\nAssistant: Background of Hund removed/,
+    );
+    assert.match(
+      runs[0]?.prompt ?? "",
+      /Promptline ran draw_as_lines on Hund here on the computer first, for this message, which failed: The geometry can't be computed: offline/,
+    );
+  });
+
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
     const fake = fakeElectron(false);
     const offered = recording
@@ -8395,6 +8499,10 @@ describe("models of 3D of pictures in the app", () => {
         PROMPTLINE_IMAGE3D_MODEL_SHA256: [sum, sum, sum].join(","),
         PROMPTLINE_CUTOUT_MODEL_URL: "https://models.test/isnet.onnx",
         PROMPTLINE_CUTOUT_MODEL_SHA256: sum,
+        PROMPTLINE_LINES_MODEL_URL: "https://models.test/lines.onnx",
+        PROMPTLINE_LINES_MODEL_SHA256: sum,
+        PROMPTLINE_SAM_MODEL_URL: "https://models.test/sam",
+        PROMPTLINE_SAM_MODEL_SHA256: [sum, sum].join(","),
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -8485,6 +8593,108 @@ describe("models of 3D of pictures in the app", () => {
       });
       const found = (await served?.({ url: file })) as Response;
       assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads the model of line drawings once for the window's worker and serves its checked file", async () => {
+    const models = tempFolder("promptline-lines-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const file = `app://bundle/models/lines-${sum.slice(0, 12)}/contour_fp32.onnx`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({ url: file })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("lines-model"), { model: file });
+      assert.deepEqual(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/")),
+        ["https://models.test/lines.onnx"],
+      );
+      assert.deepEqual(looks().at(-1), {
+        kind: "model3d-download",
+        model: "lines",
+        received: 4,
+        total: 4,
+      });
+      const found = (await served?.({ url: file })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads SAM once for the window's worker and serves its checked files", async () => {
+    const models = tempFolder("promptline-sam-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const folder = `app://bundle/models/sam-${sum.slice(0, 12)}`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({
+        url: `${folder}/vision_encoder.onnx`,
+      })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("sam-model"), {
+        encoder: `${folder}/vision_encoder.onnx`,
+        decoder: `${folder}/prompt_encoder_mask_decoder.onnx`,
+      });
+      assert.deepEqual(
+        fake.fetched
+          .filter((url) => url.startsWith("https://models.test/sam"))
+          .sort(),
+        [
+          "https://models.test/sam/prompt_encoder_mask_decoder.onnx",
+          "https://models.test/sam/vision_encoder.onnx",
+        ],
+      );
+      assert.equal(
+        (looks().at(-1) as { model?: string } | undefined)?.model,
+        "sam",
+      );
+      const found = (await served?.({
+        url: `${folder}/prompt_encoder_mask_decoder.onnx`,
+      })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no SAM, without a folder or where it doesn't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("sam-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-sam-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("sam-model")) as { why: string };
+      assert.match(
+        why.why,
+        /A file of SAM that downloaded .* its SHA-256 differs/,
+      );
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no model of line drawings, without a folder or where it doesn't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("lines-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-lines-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("lines-model")) as { why: string };
+      assert.match(
+        why.why,
+        /line drawings that downloaded .* its SHA-256 differs/,
+      );
     } finally {
       rmSync(models, { recursive: true, force: true });
     }

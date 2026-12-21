@@ -210,6 +210,81 @@ describe("the bar of a 3D model of a picture", () => {
     );
   });
 
+  it("shows the model of line drawings downloading, drawing, and how it ended", () => {
+    assert.deepEqual(
+      depthLookText(
+        {
+          kind: "model3d-download",
+          model: "lines",
+          received: 8_000_000,
+          total: 17_000_000,
+        },
+        "de",
+        0,
+      ),
+      {
+        title: "Modell für Strichzeichnungen wird geladen, einmalig",
+        detail: "8,0 von 17 MB",
+        share: 8_000_000 / 17_000_000,
+        busy: true,
+      },
+    );
+    assert.deepEqual(depthLookText({ kind: "lines", gpu: true }, "en", 0), {
+      title: "Drawing the picture as lines…",
+      detail: "on the graphics card",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "lines", gpu: false }, "de", 0), {
+      title: "Das Bild wird als Strichzeichnung gezeichnet …",
+      detail: "auf dem Prozessor",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "lines-done" }, "de", 0), {
+      title: "Bild als Strichzeichnung gezeichnet",
+      detail: "",
+      busy: false,
+    });
+    assert.deepEqual(
+      depthLookText({ kind: "lines-failed", why: "offline" }, "en", 0),
+      { title: "No line drawing", detail: "offline", busy: false },
+    );
+  });
+
+  it("shows SAM downloading, cutting the object out, and how it ended", () => {
+    assert.equal(
+      depthLookText(
+        {
+          kind: "model3d-download",
+          model: "sam",
+          received: 10_000_000,
+          total: 40_000_000,
+        },
+        "en",
+        0,
+      ).title,
+      "Loading SAM, which cuts out objects, once",
+    );
+    assert.deepEqual(depthLookText({ kind: "segment", gpu: true }, "de", 0), {
+      title: "SAM stellt das Objekt frei …",
+      detail: "auf der Grafikkarte",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "segment", gpu: false }, "en", 0), {
+      title: "SAM cuts the object out…",
+      detail: "on the processor",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "segment-done" }, "de", 0), {
+      title: "Objekt von SAM freigestellt",
+      detail: "",
+      busy: false,
+    });
+    assert.deepEqual(
+      depthLookText({ kind: "segment-failed", why: "offline" }, "en", 0),
+      { title: "No object cut out", detail: "offline", busy: false },
+    );
+  });
+
   it("shows TripoSR's stages, and where it runs", () => {
     assert.deepEqual(
       depthLookText(

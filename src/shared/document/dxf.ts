@@ -204,15 +204,17 @@ export function dxfName(name: string): string {
  * so that it goes to the thread of the work small and at once.
  */
 export function withoutPixels(document: Document): Document {
-  const objects: Record<Id, DrawObject> = {};
-  for (const [id, object] of Object.entries(document.objects)) {
-    if (object.kind === "image") {
+  // Made from the entries, which defines each id as a key of its own: an assignment of
+  // the id "__proto__" would set the prototype of the record and lose the object.
+  const objects: Record<Id, DrawObject> = Object.fromEntries(
+    Object.entries(document.objects).map(([id, object]): [Id, DrawObject] => {
+      if (object.kind !== "image") {
+        return [id, object];
+      }
       const { original: _original, unscaled: _unscaled, ...picture } = object;
-      objects[id] = { ...picture, src: "" };
-    } else {
-      objects[id] = object;
-    }
-  }
+      return [id, { ...picture, src: "" }];
+    }),
+  );
   const { fonts: _fonts, styleReference: _reference, ...rest } = document;
   return {
     ...rest,

@@ -274,12 +274,17 @@ import {
 import {
   IsnetModel,
   isnetSpec,
+  LinesModel,
+  linesSpec,
+  SamModel,
+  samSpec,
   TriposrModel,
   triposrSpec,
 } from "./image3d-model.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
+import { localRequestOf } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { putModel } from "./mcp/crystal-tools.ts";
@@ -1209,12 +1214,18 @@ export function startApp(
     // the app's own files otherwise.
     let triposr: TriposrModel | undefined;
     let isnet: IsnetModel | undefined;
+    let lines: LinesModel | undefined;
+    let sam: SamModel | undefined;
     protocol.handle(SCHEME, (request) => {
       const relative = modelPathOf(request.url);
       const file =
         relative === null
           ? resolveAppFile(paths.renderer, request.url)
-          : (triposr?.served(relative) ?? isnet?.served(relative) ?? null);
+          : (triposr?.served(relative) ??
+            isnet?.served(relative) ??
+            lines?.served(relative) ??
+            sam?.served(relative) ??
+            null);
       return file
         ? net.fetch(pathToFileURL(file).toString())
         : new Response("Not found", { status: 404 });
@@ -1899,6 +1910,24 @@ export function startApp(
           () => isnetSpec(environment),
         )
       : undefined;
+    // The model of line drawings, which draws a picture as clean lines, downloaded at
+    // the first line drawing, the same way.
+    lines = modelFolder
+      ? new LinesModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => linesSpec(environment),
+        )
+      : undefined;
+    // SlimSAM, which cuts out the object at a point of a picture, downloaded at the
+    // first object cut out, the same way.
+    sam = modelFolder
+      ? new SamModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => samSpec(environment),
+        )
+      : undefined;
     // The window's model of a picture, a GLB, which it says every few seconds that it
     // makes, while the bar shows each stage.
     const askImage3d = askPage<{ src: string }, Uint8Array>(
@@ -1963,6 +1992,46 @@ export function startApp(
         return { why: (error as Error).message };
       }
     });
+    // The file of the model of line drawings for the window's worker, downloaded where
+    // it isn't there, as the bar shows; why not where it doesn't come.
+    ipcMain.handle("lines-model", async () => {
+      if (!lines) {
+        return { why: "this app keeps no folder of models" };
+      }
+      try {
+        await lines.files((received, total) =>
+          showDepth({
+            kind: "model3d-download",
+            model: "lines",
+            received,
+            total,
+          }),
+        );
+        return lines.addresses();
+      } catch (error) {
+        return { why: (error as Error).message };
+      }
+    });
+    // SAM's files for the window's worker, downloaded where they aren't there, as the
+    // bar shows; why not where they don't come.
+    ipcMain.handle("sam-model", async () => {
+      if (!sam) {
+        return { why: "this app keeps no folder of models" };
+      }
+      try {
+        await sam.files((received, total) =>
+          showDepth({
+            kind: "model3d-download",
+            model: "sam",
+            received,
+            total,
+          }),
+        );
+        return sam.addresses();
+      } catch (error) {
+        return { why: (error as Error).message };
+      }
+    });
     // Models of 3D of pictures, here by the window or online by fal.ai with the user's key.
     const image3dHost: Image3dHost = {
       window: (src) => askImage3d({ src }),
@@ -1989,6 +2058,17 @@ export function startApp(
     };
     const image3d = (src: string, method: Image3dMethod) =>
       image3dOf(image3dHost, src, method);
+    // What runs here on the computer, without an agent: the button of the inspector, and
+    // a clear request of the chat. Each takes the models of the window, as a tool does.
+    const workHere = (): Workspace => ({
+      history,
+      client: "Promptline",
+      changed,
+      geometry: askGeometry,
+      work,
+      image3d,
+      shownPlate: () => opened.plate,
+    });
     // The model of a picture of a crystal, by the button of the inspector, as one step
     // of the user: its id, or null, as the bar says why.
     ipcMain.handle("picture-model3d", async (_event, request: unknown) => {
@@ -1996,14 +2076,7 @@ export function startApp(
       if (typeof id !== "string" || !(id in history.document.objects)) {
         return null;
       }
-      const workspace: Workspace = {
-        history,
-        client: "Promptline",
-        changed,
-        work,
-        image3d,
-        shownPlate: () => opened.plate,
-      };
+      const workspace = workHere();
       try {
         const made = await putModel(
           workspace,
@@ -3083,6 +3156,63 @@ export function startApp(
           writing = writingAfter(writing, raw);
           phones?.update();
         };
+        // A short, clear request about one picture runs here first, as the button would,
+        // without the agent and its quota; where its tool fails, the agent reads why
+        // with the message, and where it works, the agent reads of it with the next.
+        const local =
+          Array.isArray(files) &&
+          files.length === 0 &&
+          !chosen &&
+          limitAtEnd(chatLog.entries) < 0
+            ? localRequestOf(prompt, history.document, references)
+            : null;
+        let triedNote = "";
+        if (local) {
+          openTurn = null;
+          const { TOOLS } = await import("./mcp/tools.ts");
+          const tool = TOOLS.find(
+            (each) => each.name === local.tool,
+          ) as (typeof TOOLS)[number];
+          const before = history.steps.length;
+          try {
+            const result = await tool.run(workHere(), local.input as never);
+            chatLog = logged(chatLog, {
+              type: "user",
+              local: true,
+              prompt: prompt.trim(),
+              chips: references.map(({ name, kind }) => ({ name, kind })),
+            });
+            const id = `local-${Date.now().toString(36)}`;
+            emit({ type: "tool", id, name: local.tool, input: local.input });
+            emit({
+              type: "tool-result",
+              id,
+              ok: true,
+              text: JSON.stringify(result),
+            });
+            emit({
+              type: "text",
+              text: text("chat.localDone", {
+                what: text(`local.${local.tool}`, {
+                  name: local.picture.name,
+                }),
+              }),
+            });
+            const made = history.steps.slice(before);
+            if (made.length > 0) {
+              answers += 1;
+              const turn = `turn-${Date.now().toString(36)}-${answers}`;
+              history.markTurn(turn, made);
+              openTurn = { turn, count: made.length };
+              showTurns();
+              emit({ type: "changes", turn, count: made.length });
+            }
+            emit({ type: "done", ok: true, text: "" });
+            return;
+          } catch (error) {
+            triedNote = `\n\nPromptline ran ${local.tool} on ${local.picture.name} here on the computer first, for this message, which failed: ${(error as Error).message}`;
+          }
+        }
         // The agent of this message, and what it missed while the other answered.
         const agent: ChatAgent = settings.chatAgent;
         openTurn = null;
@@ -3317,6 +3447,7 @@ export function startApp(
             linkPaths,
           ) +
           lowNote +
+          triedNote +
           language;
         // The turn, once more with what the user wrote after its end, and once more
         // where Promptline's check finds new problems in it, which the agent fixes or
