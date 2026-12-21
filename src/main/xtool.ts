@@ -9,15 +9,38 @@
  * own, which opens in a new tab (Project.openInXtool).
  */
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync } from "node:fs";
 import path from "node:path";
+import { type Text, textOf } from "../shared/i18n.ts";
 
-/** What starts a program, as `child_process.spawn` does, detached from Promptline. */
-export type Launch = (program: string, args: readonly string[]) => void;
+/**
+ * What starts a program, as `child_process.spawn` does, detached from Promptline: null
+ * once it runs, else why the system didn't start it.
+ */
+export type Launch = (
+  program: string,
+  args: readonly string[],
+) => Promise<string | null>;
 
-/** Starts a program on its own, which goes on when Promptline quits. */
-export const launchDetached: Launch = (program, args) => {
-  spawn(program, [...args], { detached: true, stdio: "ignore" }).unref();
+/**
+ * Starts a program on its own, which goes on when Promptline quits. Windows refuses one
+ * that is set to run as an administrator, or that another program blocks: spawn throws
+ * for some of these, and tells others by an event, which without a listener would be an
+ * error of the whole main process.
+ */
+export const launchDetached: Launch = async (program, args) => {
+  try {
+    const child = spawn(program, [...args], {
+      detached: true,
+      stdio: "ignore",
+    });
+    await once(child, "spawn");
+    child.unref();
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
 };
 
 /**
@@ -48,18 +71,19 @@ export function xtoolProgram(
 }
 
 /**
- * Opens a file in xTool Studio; why not, where it isn't installed. On macOS the app
- * opens it, as a double click would. A test names a file in
+ * Opens a file in xTool Studio; why not, where it isn't installed or doesn't start. On
+ * macOS the app opens it, as a double click would. A test names a file in
  * PROMPTLINE_XTOOL_STAND_IN, which gets the path of each file in place of xTool
  * Studio, a line each, so that no test starts a real one.
  */
-export function openInXtool(
+export async function openInXtool(
   file: string,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
   exists: (file: string) => boolean,
   launch: Launch,
-): string | null {
+  text: Text = textOf("en"),
+): Promise<string | null> {
   const standIn = env.PROMPTLINE_XTOOL_STAND_IN;
   if (standIn) {
     appendFileSync(standIn, `${file}\n`);
@@ -67,12 +91,10 @@ export function openInXtool(
   }
   const program = xtoolProgram(platform, env, exists);
   if (!program) {
-    return "xTool Studio isn't installed where its installer puts it.";
+    return text("xtool.notInstalled");
   }
-  if (platform === "darwin") {
-    launch("open", ["-a", program, file]);
-  } else {
-    launch(program, [file]);
-  }
-  return null;
+  const why = await (platform === "darwin"
+    ? launch("open", ["-a", program, file])
+    : launch(program, [file]));
+  return why && text("xtool.notStarted", { why, file });
 }

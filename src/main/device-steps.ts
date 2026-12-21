@@ -30,7 +30,7 @@ import {
 } from "../shared/document/steps.ts";
 import { documentXs } from "../shared/document/xs.ts";
 import type { Text } from "../shared/i18n.ts";
-import type { MarksPlacedNote } from "./project.ts";
+import type { MarksPlacedNote, OpenInXtool } from "./project.ts";
 
 /** What xTool Studio opened: the name of its tab, and of the tab of the state before, where it was opened before. */
 export interface Opened {
@@ -136,7 +136,7 @@ export async function openOffsetTest(
   offsets: Offsets,
   text: Text,
   modules: ProcessModules,
-  open: (file: string) => string | null,
+  open: OpenInXtool,
 ): Promise<{ readonly file: string } | { readonly refused: string }> {
   const name = text(part === "print" ? "offset.printFile" : "offset.cutFile", {
     pair: pairName(pair).replace(" → ", "-"),
@@ -149,6 +149,6 @@ export async function openOffsetTest(
   await mkdir(folder, { recursive: true });
   const file = path.join(folder, `${name}.xs`);
   await writeFile(file, made.bytes);
-  const refused = open(file);
+  const refused = await open(file);
   return refused ? { refused } : { file };
 }

@@ -2876,6 +2876,10 @@ const EN = {
   "pass.hint.pick": "Click a colour of the picture.",
   "pass.hint.brush": "Paint over the picture.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
+  "xtool.notInstalled":
+    "xTool Studio isn't installed where its installer puts it.",
+  "xtool.notStarted":
+    "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
@@ -6952,6 +6956,10 @@ const DE: Record<MessageKey, string> = {
     "Der Scan zeigt nichts, was dem Bild in seiner Nähe gleicht.",
   "pass.hint.pick": "Klick auf eine Farbe des Bildes.",
   "pass.hint.brush": "Mal über das Bild.",
+  "xtool.notInstalled":
+    "xTool Studio ist nicht dort installiert, wo sein Installationsprogramm es ablegt.",
+  "xtool.notStarted":
+    "Das System hat xTool Studio nicht gestartet ({why}), etwa weil es als Administrator laufen soll oder ein Virenscanner es blockiert. Öffne die Datei dort selbst: {file}",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":

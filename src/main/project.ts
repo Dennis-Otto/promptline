@@ -133,7 +133,9 @@ export const PLATES_AT_ONCE = SIDE_THREADS;
 
 /** The commands of the menu File, which the page sends too. */
 /** What opens a file in xTool Studio: null where it did, else why not. */
-export type OpenInXtool = (file: string) => string | null;
+export type OpenInXtool = (
+  file: string,
+) => string | null | Promise<string | null>;
 
 /** What opening a design in xTool Studio did. */
 export interface XtoolOpened {
@@ -1078,7 +1080,7 @@ export class Project {
     }
     // The newest of its name now, whose tab the next state names as the one before.
     this.written.set(file, job.design);
-    const refused = this.#xtool(file);
+    const refused = await this.#xtool(file);
     if (refused) {
       return this.#notOpened(refused);
     }

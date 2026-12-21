@@ -3,6 +3,7 @@
 - *Save the files for xTool Studio* takes the pictures at their 500 PPI, where it took a picture that was still being brought to them as coarse as it came.
 - Opening in xTool Studio, saving for it and exporting never take the drawing of another tab that you open while they wait: they stop and say so. Nor does a file that you import go into another tab.
 - A part whose name has a line break or is very long opens in xTool Studio on its own, and files for xTool Studio that can't be made say why.
+- Where Windows doesn't start xTool Studio, such as one set to run as an administrator, Promptline says so and names the file, rather than showing an error of the system and saying that it opened.
 - A picture that you delete while Promptline downloads the model that makes pictures sharp no longer stops the others from being made sharp, and the bar above the canvas goes.
 
 ### Performance

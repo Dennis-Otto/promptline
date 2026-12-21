@@ -2323,7 +2323,14 @@ export function startApp(
         text,
         modulesOf(settings),
         (file) =>
-          openInXtool(file, platform, environment, existsSync, launchDetached),
+          openInXtool(
+            file,
+            platform,
+            environment,
+            existsSync,
+            launchDetached,
+            text,
+          ),
       );
     ipcMain.handle("workflow", (_event, raw: unknown) => {
       const ask = (raw ?? {}) as Record<string, unknown>;
@@ -4631,7 +4638,14 @@ export function startApp(
       chatHolder,
       pageKerf(askGeometry),
       (file) =>
-        openInXtool(file, platform, environment, existsSync, launchDetached),
+        openInXtool(
+          file,
+          platform,
+          environment,
+          existsSync,
+          launchDetached,
+          text,
+        ),
       paths.sample ?? null,
       work,
     );
