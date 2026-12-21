@@ -133,6 +133,14 @@ describe("gradients", () => {
     );
   });
 
+  it("run over a path of more points than a function takes arguments", () => {
+    const d = `M0 0 ${Array.from({ length: 200_000 }, (_, at) => `L${at % 50} ${at % 30}`).join(" ")} Z`;
+    assert.deepEqual(
+      localBox({ kind: "path", d } as DrawObject),
+      [0, 0, 49, 29],
+    );
+  });
+
   it("mix the colours between their stops", () => {
     const three: Gradient = {
       ...black,

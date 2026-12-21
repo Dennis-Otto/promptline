@@ -5,6 +5,7 @@
 - The prints in the pockets of a jig and on equal blanks are all as large: some came out a tenth smaller than the others.
 - Construction lines that are joined stay a construction line: they became a line that the laser cuts.
 - The template for a cap no longer cuts the base of its notch twice.
+- A gradient on a traced picture of very many points no longer breaks the canvas and the export as SVG.
 
 ### Performance
 

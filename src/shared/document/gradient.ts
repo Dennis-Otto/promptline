@@ -70,17 +70,20 @@ export function localBox(
     case "path":
     case "text": {
       const points = (object.d ? outlineOf(object.d)?.points : null) ?? [];
-      if (points.length === 0) {
+      const first = points[0];
+      if (!first) {
         return null;
       }
-      const xs = points.map(([x]) => x);
-      const ys = points.map(([, y]) => y);
-      return [
-        Math.min(...xs),
-        Math.min(...ys),
-        Math.max(...xs),
-        Math.max(...ys),
-      ];
+      // By a loop: a traced picture has more points than a function takes arguments.
+      let [left, top] = first;
+      let [right, bottom] = first;
+      for (const [x, y] of points) {
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+      return [left, top, right, bottom];
     }
   }
 }
