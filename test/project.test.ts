@@ -1039,9 +1039,14 @@ describe("the plates of an order, saved", () => {
     assert.ok(
       lost.asked.includes("failed The files of the order couldn't be saved."),
     );
-    // A plate that can't be written after one that was takes that one away again: a
-    // name longer than any system lets a file have.
+    // A plate that can't be written after one that was takes that one away again: with
+    // its own name, the name of the file is longer than any system lets one be.
     const half = project({ folder });
+    half.opened.resume({
+      file: null,
+      named: { title: "x".repeat(225) },
+      saved: 0,
+    });
     assert.equal(
       await half.opened.savePlates([plate, plate], ["", "x".repeat(300)]),
       null,
@@ -1120,10 +1125,13 @@ describe("the plates of an order, saved", () => {
         (_, at) => `Untitled – plate ${at + 1} of ${count}.xs`,
       ),
     );
-    // A plate that can't be made fails the save, the plates made meanwhile unwritten.
+    // A plate that can't be made fails the save, which the user is told, and takes the
+    // plate written before it away.
+    const answered = dialogs({ folder });
+    let plates = 0;
     const failing = new Project(
       new History(plate),
-      fake,
+      answered.fake,
       "0.1.0",
       () => {},
       undefined,
@@ -1134,14 +1142,20 @@ describe("the plates of an order, saved", () => {
       undefined,
       {
         run: async (job, input, progress) => {
-          if (job === "xs") {
+          plates += job === "xs" ? 1 : 0;
+          if (job === "xs" && plates > 1) {
             throw new Error("No thread");
           }
           return inlineWork.run(job, input, progress);
         },
       },
     );
-    await assert.rejects(failing.savePlates([plate, plate]), /No thread/);
+    assert.equal(await failing.savePlates([plate, plate]), null);
+    assert.ok(
+      answered.asked.includes(
+        "failed The files of the order couldn't be saved.",
+      ),
+    );
     assert.equal(readdirSync(folder).length, count);
   });
 });

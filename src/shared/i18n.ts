@@ -2897,6 +2897,8 @@ const EN = {
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.otherTab":
+    "Another tab was opened before Promptline was done. Go back to the tab of the drawing and start again.",
   "file.webpUnread":
     "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
   "file.importLeft": "{file} came in without some of its elements.",
@@ -6972,6 +6974,8 @@ const DE: Record<MessageKey, string> = {
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.otherTab":
+    "Es wurde ein anderer Tab geöffnet, bevor Promptline fertig war. Geh zurück in den Tab der Zeichnung und starte noch einmal.",
   "file.webpUnread":
     "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
