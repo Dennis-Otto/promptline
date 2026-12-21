@@ -3584,6 +3584,16 @@ function ratioEdit(
   };
 }
 
+/**
+ * The way along a side of a turned shape, by its share `along` in the direction that the
+ * side has unturned and its share `across`: the one of the two ways that leads away from
+ * the left edge, or the top one, so that this edge stays as the side grows.
+ */
+function forwards(along: number, across: number): [number, number] {
+  const back = Math.abs(along) > 1e-9 ? along < 0 : across < 0;
+  return back ? [-along, -across] : [along, across];
+}
+
 /** The size of a rectangle or an ellipse, whose left and top edges stay where they are. */
 function sizeEdit(
   document: Document,
@@ -3617,21 +3627,20 @@ function sizeEdit(
     return null;
   }
   const radius = value / 2;
-  const [a, b, c, d, e, f] = object.transform;
-  if (key === "width") {
-    return radius === object.radiusX
-      ? null
-      : patchEdit(id, label, {
-          radiusX: radius,
-          transform: [a, b, c, d, e - object.radiusX + radius, f],
-        });
+  const wide = key === "width";
+  const before = wide ? object.radiusX : object.radiusY;
+  if (radius === before) {
+    return null;
   }
-  return radius === object.radiusY
-    ? null
-    : patchEdit(id, label, {
-        radiusY: radius,
-        transform: [a, b, c, d, e, f - object.radiusY + radius],
-      });
+  // Its middle goes along the side that grows, as the ellipse is turned.
+  const [a, b, c, d, e, f] = object.transform;
+  const [along, across] = wide ? forwards(a, b) : forwards(d, c);
+  const [x, y] = wide ? [along, across] : [across, along];
+  const grown = radius - before;
+  return patchEdit(id, label, {
+    [wide ? "radiusX" : "radiusY"]: radius,
+    transform: [a, b, c, d, e + x * grown, f + y * grown],
+  });
 }
 
 function patchEdit(id: Id, label: string, patch: ObjectPatch): Edit {

@@ -4,3 +4,4 @@
 - A value typed for an object is of that object, also where a click on another one follows right away: the other one took it before, and a click beside every object lost it.
 - A button of the inspector pressed right after a value typed does what it says. Its click got lost where the value drew the inspector anew meanwhile.
 - A button, a list and a box of the inspector reached by the keyboard keep the focus after they were used.
+- The width or height typed for a turned ellipse no longer moves it to the side: its left or top edge stays, as that of one that isn't turned.
