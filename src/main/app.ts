@@ -188,6 +188,7 @@ import {
 } from "./agents/codex.ts";
 import {
   askCodex,
+  CODEX_RULES_FILE,
   CODEX_TOKEN_VARIABLE,
   type CodexModel,
   codexModels,
@@ -957,8 +958,11 @@ export interface AgentHost {
     command: string,
     environment?: Readonly<Record<string, string>>,
   ): ReturnType<Spawn>;
-  /** Writes the configuration where only the user may read it, and returns its path. */
-  configFile(content: string): string;
+  /**
+   * Writes a file into the folder that the agents run in, where only the user may read
+   * it, the configuration of MCP unless named, and returns its path.
+   */
+  configFile(content: string, name?: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
   attachments(files: readonly Attachment[]): string[];
   /**
@@ -3562,6 +3566,11 @@ export function startApp(
         if (agent === "codex" && !codex) {
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
+        }
+        if (codex) {
+          // The rules of the server, of which Codex reads only the first line.
+          const { RULES } = await import("./mcp/server.ts");
+          agents.configFile(RULES, CODEX_RULES_FILE);
         }
         const stopping = new AbortController();
         turn = stopping;

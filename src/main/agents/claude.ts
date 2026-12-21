@@ -405,10 +405,13 @@ export function mcpConfig(url: string, token: string): string {
 /**
  * What the process of Claude Code gets beside its arguments: the tools of Promptline
  * at once, not behind a search for them, which would cost a round of the model at
- * every message.
+ * every message, and the rules of the server and the descriptions of its tools whole:
+ * Claude Code cuts each after 2,048 characters unless told, which left the agent 6 of
+ * the 43 rules.
  */
 export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
   ENABLE_TOOL_SEARCH: "false",
+  CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
 };
 
 /**

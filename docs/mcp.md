@@ -329,6 +329,7 @@ The chat on the right sends each message to the `claude` that you installed and 
 - with `--resume` where a new process takes over the chat, so that one chat is one session of Claude Code;
 - without the tools and skills of Claude Code itself (`--tools`, `--disable-slash-commands`), only Read where files go with the message, which makes each request about a tenth as long;
 - with the tools of Promptline at once (`ENABLE_TOOL_SEARCH=false`), not behind a search for them that would cost a round of the model at every message; the server makes their list once for all the agents that connect;
+- with the rules of the server and the descriptions of its tools whole (`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`): Claude Code cuts each after 2,048 characters unless told. Codex shows its model only the first line of the rules, so the chat lays them into the folder that Codex runs in as `promptline-rules.md`, which it reads as the instructions of a project (`project_doc_fallback_filenames`). The rules that matter most come first, for a client of your own that cuts them, such as Claude Code in a terminal: start it with the same variable to give it all of them;
 - at the pace that the list under the chat chooses: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
 
 ### Files with a message
