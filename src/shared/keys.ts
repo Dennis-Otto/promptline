@@ -38,10 +38,7 @@ export type KeySaved = "saved" | "empty" | "no-keychain" | "invalid";
  * it in the browser, it took longer than it may, or OpenRouter gave no key.
  */
 export type SignedIn =
-  | Exclude<KeySaved, "empty" | "invalid">
-  | "cancelled"
-  | "timeout"
-  | "failed";
+  Exclude<KeySaved, "empty" | "invalid"> | "cancelled" | "timeout" | "failed";
 
 /**
  * The credit of a key of OpenRouter in US dollars, as the settings show it: what is
