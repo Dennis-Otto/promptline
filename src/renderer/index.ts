@@ -435,6 +435,7 @@ import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
+import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
@@ -15581,6 +15582,16 @@ async function layeredStep(
     : null;
 }
 
+/**
+ * Why the page couldn't do what the main process asked, for its answer: the failure goes
+ * into the report of problems, and a trap of CanvasKit starts the canvas again.
+ */
+function failedHere(why: unknown, what: string): string {
+  keepProblem(why);
+  renewKit?.(why);
+  return `the window couldn't ${what}: ${failureMessage(why)}`;
+}
+
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 // The document of a request comes as a patch on the last one that the page got, else
@@ -15592,7 +15603,9 @@ window.app.onGeometry((carried) => {
     window.app.answerGeometry(id, MISSED_BASE);
     return;
   }
-  void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
+  void answered(
+    answerOf(asked, request, () => window.app.geometryProgress(id)),
+    (why) => ({ unavailable: failedHere(why, "make the step") }),
     (answer) => window.app.answerGeometry(id, answer),
   );
 });
@@ -17039,8 +17052,10 @@ window.app.onCompare((carried) => {
     window.app.answerCompare(id, MISSED_BASE);
     return;
   }
-  void compareAnswer(asked, request).then((answer) =>
-    window.app.answerCompare(id, answer),
+  void answered(
+    compareAnswer(asked, request),
+    (why) => failedHere(why, "compare the methods"),
+    (answer) => window.app.answerCompare(id, answer),
   );
 });
 /** The previews that the chat asked for, of the methods that the sheet made, or why there are none. */

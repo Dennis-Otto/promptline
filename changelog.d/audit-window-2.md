@@ -1,6 +1,7 @@
 ### Bug fixes
 
 - The inspector no longer stands still after a slider, such as the bend of a text, is dragged and brought back to where it was.
+- When the window can't make a step that the assistant asked for, the assistant hears why at once, instead of waiting up to 15 minutes and being told that the shapes are too detailed.
 
 ### Performance
 
