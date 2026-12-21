@@ -1,0 +1,221 @@
+/**
+ * A message of the chat that Promptline answers here on the computer, without the agent
+ * and its quota: one short, clear request about one picture, such as "stell das frei",
+ * "als Strichzeichnung" or "make a depth map", which runs the tool that the agent would
+ * call, at once. A message that asks for more, names something else or is unclear goes
+ * to the agent, as does one whose local tool fails, with why.
+ */
+import type { ObjectReference } from "../shared/attachments.ts";
+import type { Document } from "../shared/document/model.ts";
+
+/** What a message asks of the tools here: the tool, its input, and the picture. */
+export interface LocalRequest {
+  readonly tool:
+    | "remove_background"
+    | "draw_as_lines"
+    | "make_depth_map"
+    | "vectorize_picture"
+    | "add_3d_model";
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly picture: { readonly id: string; readonly name: string };
+}
+
+/** The most words that a message here has, so that a longer one goes to the agent. */
+const MOST_WORDS = 9;
+
+/**
+ * Words that ask nothing of their own, which a request may have round it: politeness,
+ * articles, pronouns of the picture, and the verbs that only say "do".
+ */
+const FILLERS = new Set([
+  "bitte",
+  "mal",
+  "doch",
+  "jetzt",
+  "kannst",
+  "könntest",
+  "du",
+  "mir",
+  "das",
+  "es",
+  "den",
+  "die",
+  "der",
+  "dem",
+  "des",
+  "ein",
+  "eine",
+  "einer",
+  "einem",
+  "einen",
+  "ihn",
+  "sie",
+  "daraus",
+  "davon",
+  "von",
+  "vom",
+  "aus",
+  "in",
+  "zu",
+  "zur",
+  "als",
+  "hier",
+  "bild",
+  "foto",
+  "mach",
+  "mache",
+  "machen",
+  "erstelle",
+  "erstellen",
+  "erzeuge",
+  "erzeugen",
+  "zeichne",
+  "zeichnen",
+  "wandle",
+  "umwandeln",
+  "verwandle",
+  "um",
+  "please",
+  "can",
+  "could",
+  "you",
+  "me",
+  "now",
+  "the",
+  "a",
+  "an",
+  "it",
+  "this",
+  "that",
+  "of",
+  "from",
+  "into",
+  "as",
+  "picture",
+  "photo",
+  "image",
+  "make",
+  "create",
+  "draw",
+  "turn",
+  "convert",
+]);
+
+/** The requests, each as sets of the words that ask for it, in any order. */
+const REQUESTS: readonly {
+  readonly tool: LocalRequest["tool"];
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly words: readonly (readonly string[])[];
+}[] = [
+  {
+    tool: "remove_background",
+    input: {},
+    words: [
+      ["hintergrund", "entfernen"],
+      ["hintergrund", "entferne"],
+      ["hintergrund", "weg"],
+      ["hintergrund", "löschen"],
+      ["hintergrund", "lösche"],
+      ["hintergrund", "raus"],
+      ["freistellen"],
+      ["stell", "frei"],
+      ["stelle", "frei"],
+      ["remove", "background"],
+      ["background", "away"],
+      ["cut", "out"],
+    ],
+  },
+  {
+    tool: "draw_as_lines",
+    input: {},
+    words: [
+      ["strichzeichnung"],
+      ["linienzeichnung"],
+      ["line", "drawing"],
+      ["lines"],
+    ],
+  },
+  {
+    tool: "make_depth_map",
+    input: {},
+    words: [["tiefenkarte"], ["depth", "map"]],
+  },
+  {
+    tool: "vectorize_picture",
+    input: {},
+    words: [["vektorisieren"], ["vektorisiere"], ["vectorize"], ["vectorise"]],
+  },
+  {
+    tool: "add_3d_model",
+    input: { method: "local" },
+    words: [["3d"], ["3d", "modell"], ["3d", "model"], ["3d-modell"]],
+  },
+];
+
+/** The words of a message, in small letters, without its punctuation. */
+function wordsOf(prompt: string): string[] {
+  return prompt
+    .toLowerCase()
+    .replace(/[.,!?;:"„“”'’()]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
+ * What a message asks of the tools here, where it asks one thing of one picture: the
+ * picture that it names, else the one picture that it points to, else the one picture
+ * of the drawing; null where it asks for more, or for no picture, or the picture is
+ * unclear, so that the agent answers it. A model of 3D only in a crystal.
+ */
+export function localRequestOf(
+  prompt: string,
+  document: Document,
+  references: readonly ObjectReference[],
+): LocalRequest | null {
+  const words = wordsOf(prompt);
+  if (words.length === 0 || words.length > MOST_WORDS) {
+    return null;
+  }
+  const pictures = Object.values(document.objects).flatMap((object) =>
+    object.kind === "image" ? [{ id: object.id, name: object.name }] : [],
+  );
+  // The words that ask, without those round them and the name of a picture.
+  const named = pictures.filter((picture) => {
+    const name = wordsOf(picture.name);
+    return (
+      name.length > 0 &&
+      words.some((_, at) => name.every((word, of) => words[at + of] === word))
+    );
+  });
+  const nameWords = new Set(named.flatMap((picture) => wordsOf(picture.name)));
+  const asking = words.filter(
+    (word) => !FILLERS.has(word) && !nameWords.has(word),
+  );
+  const key = [...new Set(asking)].sort().join(" ");
+  const request = REQUESTS.find((each) =>
+    each.words.some((set) => [...set].sort().join(" ") === key),
+  );
+  if (!request) {
+    return null;
+  }
+  if (request.tool === "add_3d_model" && !document.artboard.crystal) {
+    return null;
+  }
+  const pointed = references.filter((reference) => reference.kind === "image");
+  const picture =
+    named.length === 1
+      ? named[0]
+      : named.length === 0 && pointed.length === 1
+        ? pictures.find((each) => each.id === pointed[0]?.id)
+        : named.length === 0 && pointed.length === 0 && pictures.length === 1
+          ? pictures[0]
+          : undefined;
+  if (!picture) {
+    return null;
+  }
+  const input =
+    request.tool === "add_3d_model"
+      ? { picture: picture.id, ...request.input }
+      : { id: picture.id, ...request.input };
+  return { tool: request.tool, input, picture };
+}

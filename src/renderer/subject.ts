@@ -13,6 +13,11 @@ import type { Remade } from "./picture-work.ts";
 
 /** What removing a background needs of the window. */
 export interface BackgroundWork {
+  /**
+   * Where the background is clear already, as SAM, ISNet or a PNG left it: "clear", or
+   * the silhouette of its own clear pixels where one was asked; null where it isn't.
+   */
+  readonly kept: () => Promise<Remade | "clear" | null>;
   /** The picture with its plain background clear; null where its edge shows no one colour. */
   readonly plain: () => Promise<Remade | null>;
   /** ISNet's mask of the subject of the picture, or why none came. */
@@ -28,18 +33,29 @@ export const NOTHING_FOUND =
   "ISNet found no subject in the picture to cut out: give it one whose subject stands out from what is round it";
 
 /**
- * The picture with its background gone, as the method says, and how: plain, or by
- * ISNet; why not, as words for the agent, where ISNet didn't come or found nothing;
- * null where a plain background was asked for and there is none.
+ * The picture with its background gone, as the method says, and how: plain, by ISNet,
+ * or kept as it is where it is clear already, so that no model cuts out again what
+ * another cut out; why not, as words for the agent, where ISNet didn't come or found
+ * nothing; null where a plain background was asked for and there is none.
  */
 export async function clearedBy(
   method: BackgroundMethod,
   work: BackgroundWork,
 ): Promise<
-  | { readonly made: Remade; readonly by: "plain" | "subject" }
+  | { readonly made: Remade; readonly by: "plain" | "subject" | "kept" }
+  | { readonly kept: true }
   | { readonly why: string }
   | null
 > {
+  if (method !== "plain") {
+    const kept = await work.kept();
+    if (kept === "clear") {
+      return { kept: true };
+    }
+    if (kept) {
+      return { made: kept, by: "kept" };
+    }
+  }
   if (method !== "subject") {
     const plain = await work.plain();
     if (plain || method === "plain") {

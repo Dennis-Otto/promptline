@@ -1,3 +1,4 @@
+import type { SamPart } from "./crystal/segment.ts";
 /**
  * Geometry that the chat asks for and that only the window can do, as CanvasKit runs
  * in its page: shapes combined, contours at a distance (around what a picture shows),
@@ -105,6 +106,19 @@ export type GeometryRequest =
       readonly method: BackgroundMethod;
       /** Whether the subject becomes one solid black silhouette on white, as for vectorize_picture. */
       readonly silhouette?: boolean;
+    }
+  | {
+      /** The object at a point of the one picture cut out, here by SAM, the rest made clear. */
+      readonly kind: "object";
+      readonly ids: readonly string[];
+      /** The point, as shares of the picture's width and height from its top left corner. */
+      readonly point: readonly [number, number];
+      readonly part: SamPart;
+    }
+  | {
+      /** The one picture drawn again as clean lines, here by the model of line drawings. */
+      readonly kind: "lines";
+      readonly ids: readonly string[];
     }
   | {
       /**

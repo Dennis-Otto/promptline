@@ -84,6 +84,8 @@ export type ChatEntry =
       readonly agent?: ChatAgent;
       /** Written while the agent worked, which read it at its next step. */
       readonly steered?: true;
+      /** Answered here on the computer, without an agent, which reads of it later. */
+      readonly local?: true;
     }
   | {
       readonly type: "text";
@@ -240,7 +242,9 @@ export const MAX_HANDOFF = 12_000;
  */
 export function missedTurns(log: ChatLog, agent: ChatAgent): string {
   const users = log.entries.flatMap((entry, at) =>
-    entry.type === "user" ? [{ at, agent: entry.agent ?? "claude" }] : [],
+    entry.type === "user"
+      ? [{ at, agent: entry.local ? "local" : (entry.agent ?? "claude") }]
+      : [],
   );
   // Where it has a session, from the first message after its own last one.
   const lastOwn = sessionOf(log, agent)
@@ -316,6 +320,7 @@ export function entryFrom(raw: unknown): ChatEntry | null {
               ? { agent: entry.agent as ChatAgent }
               : {}),
             ...(entry.steered === true ? { steered: true as const } : {}),
+            ...(entry.local === true ? { local: true as const } : {}),
           };
     }
     case "text": {

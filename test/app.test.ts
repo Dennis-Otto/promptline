@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
@@ -1300,7 +1300,7 @@ describe("the MCP server of the app", () => {
 
   it("nests the window's selection beside it, shows each way, and ends where asked", async () => {
     const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, PHONE_HERE);
     await fake.becomeReady();
     const [options] = fake.served;
     assert.ok(options);
@@ -1758,8 +1758,29 @@ async function eventsUntil(events: Response, part: string) {
   return parts();
 }
 
-/** Waits until a test holds, a few seconds at most. */
-/** Turns the phone on in the app and pairs one: its requests, and the extras of its page. */
+/**
+ * Where a test turns the phone of its app on: on this computer alone and at a port of
+ * its own, never at the port of Promptline in the home network, where the phone of the
+ * user could reach it and where the next test, at the same address, could get the
+ * connection of the server before it, which is gone.
+ */
+const PHONE_HERE = {
+  PROMPTLINE_PHONE_HOST: "127.0.0.1",
+  PROMPTLINE_PHONE_PORT: "0",
+} as const;
+
+/** The apps whose phone is paired, which quit once their test is done, also where it failed. */
+const pairedApps = new Set<() => Promise<void>>();
+afterEach(async () => {
+  for (const quit of pairedApps) {
+    await quit();
+  }
+});
+
+/**
+ * Turns the phone on in the app and pairs one: its requests, the extras of its page,
+ * and the quit of the app, which ends its server once, by the test or after it.
+ */
 async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   const on = (await fake.handlers.get("phone-set")?.(
     ...([{}, true] as never[]),
@@ -1781,14 +1802,19 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
     return (await eventsUntil(events, "extras"))[0]?.extras;
   };
   const quit = async () => {
+    if (!pairedApps.delete(quit)) {
+      return;
+    }
     fake.appListeners.get("will-quit")?.(
       ...([{ preventDefault: () => {} }] as never[]),
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
   };
+  pairedApps.add(quit);
   return { ask, extras, quit };
 }
 
+/** Waits until a test holds, a few seconds at most. */
 async function until(holds: () => boolean) {
   for (let at = 0; at < 200 && !holds(); at += 1) {
     await new Promise((done) => setTimeout(done, 10));
@@ -2019,6 +2045,110 @@ describe("the chat of the app", () => {
     await answer("the window couldn't read the WebP: broken", 1);
     assert.equal(await steered, false);
     assert.equal(steer({}, "s2", "Blue", []), false);
+  });
+
+  it("answers a clear request about the one picture here, without the agent, which reads of it", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const history = new History(
+      applyAll(createDocument({ width: 100, height: 100 }), [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Hund",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 10,
+            height: 10,
+            src: "data:image/png;base64,AAAA",
+          },
+        },
+      ] as never).document,
+    );
+    startApp(fake.electron, paths, "linux", history, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    type Asked = [string, { id: number; request: Record<string, unknown> }];
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    const answer = (at: number, given: unknown) =>
+      fake.ipcListeners.get("geometry-answer")?.(
+        ...([
+          { sender: window.webContents },
+          asked()[at]?.[1].id,
+          given,
+        ] as never[]),
+      );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    // The picture pointed to with the message is the one that it means.
+    const freeing = fake.handlers.get("chat")?.(
+      ...([
+        event,
+        "Stell das bitte frei",
+        [],
+        [{ id: "photo", name: "Hund", kind: "image" }],
+      ] as never[]),
+    );
+    await until(() => asked().length === 1);
+    assert.equal(asked()[0]?.[1].request.kind, "background");
+    answer(0, {
+      label: "Remove the background of Hund",
+      operations: [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: { src: "data:image/png;base64,cut" },
+        },
+      ],
+    });
+    await freeing;
+    assert.equal(runs.length, 0);
+    const events = sent
+      .filter(([channel]) => channel === "chat-event")
+      .map(([, chat]) => chat as { type: string; text?: string });
+    assert.deepEqual(
+      events.map((each) => each.type),
+      ["tool", "tool-result", "text", "changes", "done"],
+    );
+    assert.match(
+      events[2]?.text ?? "",
+      /^Background of Hund removed, here on the computer, without the agent/,
+    );
+    assert.equal(
+      (history.document.objects.photo as { src: string }).src,
+      "data:image/png;base64,cut",
+    );
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    assert.deepEqual(log.entries[0], {
+      type: "user",
+      local: true,
+      prompt: "Stell das bitte frei",
+      chips: [{ name: "Hund", kind: "image" }],
+    });
+    // Where the tool fails here, the agent answers, and reads why and what ran before.
+    const drawing = fake.handlers.get("chat")?.(
+      ...([event, "Strichzeichnung"] as never[]),
+    );
+    await until(() => asked().length === 2);
+    answer(1, { unavailable: "offline" });
+    await drawing;
+    assert.equal(runs.length, 1);
+    assert.match(
+      runs[0]?.prompt ?? "",
+      /User: Stell das bitte frei\nAssistant: Background of Hund removed/,
+    );
+    assert.match(
+      runs[0]?.prompt ?? "",
+      /Promptline ran draw_as_lines on Hund here on the computer first, for this message, which failed: The geometry can't be computed: offline/,
+    );
   });
 
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
@@ -3383,7 +3513,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -3510,7 +3640,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -3836,7 +3966,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home, ...PHONE_HERE },
       agents,
     );
     await fake.becomeReady();
@@ -8395,6 +8525,10 @@ describe("models of 3D of pictures in the app", () => {
         PROMPTLINE_IMAGE3D_MODEL_SHA256: [sum, sum, sum].join(","),
         PROMPTLINE_CUTOUT_MODEL_URL: "https://models.test/isnet.onnx",
         PROMPTLINE_CUTOUT_MODEL_SHA256: sum,
+        PROMPTLINE_LINES_MODEL_URL: "https://models.test/lines.onnx",
+        PROMPTLINE_LINES_MODEL_SHA256: sum,
+        PROMPTLINE_SAM_MODEL_URL: "https://models.test/sam",
+        PROMPTLINE_SAM_MODEL_SHA256: [sum, sum].join(","),
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -8485,6 +8619,108 @@ describe("models of 3D of pictures in the app", () => {
       });
       const found = (await served?.({ url: file })) as Response;
       assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads the model of line drawings once for the window's worker and serves its checked file", async () => {
+    const models = tempFolder("promptline-lines-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const file = `app://bundle/models/lines-${sum.slice(0, 12)}/contour_fp32.onnx`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({ url: file })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("lines-model"), { model: file });
+      assert.deepEqual(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/")),
+        ["https://models.test/lines.onnx"],
+      );
+      assert.deepEqual(looks().at(-1), {
+        kind: "model3d-download",
+        model: "lines",
+        received: 4,
+        total: 4,
+      });
+      const found = (await served?.({ url: file })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads SAM once for the window's worker and serves its checked files", async () => {
+    const models = tempFolder("promptline-sam-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const folder = `app://bundle/models/sam-${sum.slice(0, 12)}`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({
+        url: `${folder}/vision_encoder.onnx`,
+      })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("sam-model"), {
+        encoder: `${folder}/vision_encoder.onnx`,
+        decoder: `${folder}/prompt_encoder_mask_decoder.onnx`,
+      });
+      assert.deepEqual(
+        fake.fetched
+          .filter((url) => url.startsWith("https://models.test/sam"))
+          .sort(),
+        [
+          "https://models.test/sam/prompt_encoder_mask_decoder.onnx",
+          "https://models.test/sam/vision_encoder.onnx",
+        ],
+      );
+      assert.equal(
+        (looks().at(-1) as { model?: string } | undefined)?.model,
+        "sam",
+      );
+      const found = (await served?.({
+        url: `${folder}/prompt_encoder_mask_decoder.onnx`,
+      })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no SAM, without a folder or where it doesn't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("sam-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-sam-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("sam-model")) as { why: string };
+      assert.match(
+        why.why,
+        /A file of SAM that downloaded .* its SHA-256 differs/,
+      );
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no model of line drawings, without a folder or where it doesn't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("lines-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-lines-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("lines-model")) as { why: string };
+      assert.match(
+        why.why,
+        /line drawings that downloaded .* its SHA-256 differs/,
+      );
     } finally {
       rmSync(models, { recursive: true, force: true });
     }
@@ -8941,7 +9177,7 @@ describe("the pictures of the chat in the app", () => {
   });
 
   it("takes the style, the cancel and a spot to remake from the phone", async () => {
-    const { fake, history, options, folder } = await started({});
+    const { fake, history, options, folder } = await started(PHONE_HERE);
     const phone = await pairedPhone(fake);
     try {
       const made = (await options.generate?.("a fox", 1, [])) as {

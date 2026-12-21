@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import {
   clearedPicture,
+  keptPicture,
   subjectPicture,
 } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
@@ -171,7 +172,7 @@ describe("a background removed in the window", () => {
   /** A CanvasKit that reads a picture of its own size, dark in the middle of white, or busy; and writes PNG. */
   function fakeKit(
     own: readonly [number, number],
-    { decodes = true, busy = false, encodes = true } = {},
+    { decodes = true, busy = false, encodes = true, clear = false } = {},
   ) {
     const calls: string[] = [];
     class Paint {
@@ -209,6 +210,8 @@ describe("a background removed in the window", () => {
                     y < (3 * height) / 4;
                   if (middle || (busy && (x + y) % 2 === 0)) {
                     rgba.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+                  } else if (clear) {
+                    rgba[(y * width + x) * 4 + 3] = 0;
                   }
                 }
               }
@@ -279,6 +282,25 @@ describe("a background removed in the window", () => {
     }
   });
 
+  it("keeps a picture whose background is clear already, and makes its silhouette of its own pixels", () => {
+    const clear = fakeKit([8, 8], { clear: true });
+    assert.equal(keptPicture(clear.kit, picture, false), true);
+    assert.deepEqual(
+      keptPicture(fakeKit([8, 8], { clear: true }).kit, picture, true),
+      {
+        src: "data:image/png;base64,AQID",
+      },
+    );
+    // Not clear, nothing to read, or nothing written.
+    for (const kit of [
+      fakeKit([8, 8]).kit,
+      fakeKit([8, 8], { clear: true, decodes: false }).kit,
+      fakeKit([8, 8], { clear: true, encodes: false }).kit,
+    ]) {
+      assert.equal(keptPicture(kit, picture, true), null);
+    }
+  });
+
   it("removes nothing where it can't read the picture or write it, or the edge is busy", () => {
     assert.equal(
       clearedPicture(fakeKit([8, 8], { decodes: false }).kit, picture, 0.12, 1),
@@ -318,6 +340,15 @@ describe("removing a background from the menu and the chat", () => {
       !contextMenu({ ...state, picture: false })
         .flatMap((item) => ("separator" in item ? [] : [item.id]))
         .includes("remove-background"),
+    );
+    // The object under the right click, where it was on the picture.
+    assert.ok(!ids.includes("cut-out-object"));
+    const here = contextMenu({ ...state, pictureHere: true }, "de").flatMap(
+      (item) => ("separator" in item ? [] : [item]),
+    );
+    assert.equal(
+      here.find((item) => item.id === "cut-out-object")?.label,
+      "Objekt hier freistellen",
     );
     assert.equal(
       stepLabel("Remove the background of Muster", "de"),
@@ -408,6 +439,11 @@ describe("removing a background from the menu and the chat", () => {
       call({ id: "line" }),
       /only a picture has a background/,
     );
+    // Clear already, as SAM or ISNet left it: nothing changes, and no step.
+    const steps = space.history.steps.length;
+    answer = { label: "Remove the background of Muster", operations: [] };
+    assert.deepEqual(await call({ id: "photo" }), { id: "photo" });
+    assert.equal(space.history.steps.length, steps);
     answer = null;
     await assert.rejects(
       call({ id: "photo", method: "plain" }),

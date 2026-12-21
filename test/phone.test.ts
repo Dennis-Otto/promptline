@@ -27,6 +27,7 @@ import {
   MAX_OBJECTS,
   MAX_PROMPT,
   messageOf,
+  PORT_TRIES,
   pageBuild,
   photoOf,
 } from "../src/main/phone/server.ts";
@@ -1131,7 +1132,12 @@ describe("the server of the phone", () => {
     const { running: first } = await served();
     const { running: second } = await served({ port: first.port });
     try {
-      assert.equal(second.port, first.port + 1);
+      // The next free one: the port after the first, unless a test file that runs
+      // beside this one has that one now, as Windows gives out free ports in order.
+      assert.ok(
+        second.port > first.port && second.port < first.port + PORT_TRIES,
+        `${second.port} after ${first.port}`,
+      );
       await assert.rejects(served({ host: "256.1.1.1" }));
     } finally {
       await second.close();

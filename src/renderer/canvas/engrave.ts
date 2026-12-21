@@ -58,7 +58,10 @@ import {
   type VectorizeMode,
   vectorized,
 } from "../../shared/document/vectorize.ts";
-import type { Pixels as PicturePixels } from "../../shared/png.ts";
+import {
+  hasClearBackground,
+  type Pixels as PicturePixels,
+} from "../../shared/png.ts";
 import type { DepthPixels, EstimateDepth } from "../depth.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Dither } from "./ditherer.ts";
@@ -263,6 +266,27 @@ export function subjectPicture(
     return null;
   }
   const src = pixelsUrl(kit, silhouette ? silhouetteOf(subject) : subject);
+  return src ? { src } : null;
+}
+
+/**
+ * A picture whose background is clear already, as SAM, ISNet or a PNG left it, kept as
+ * it is: true, or one solid black silhouette on white of its own clear pixels where
+ * asked; null where its background isn't clear, or CanvasKit can't.
+ */
+export function keptPicture(
+  kit: Kit,
+  picture: Picture,
+  silhouette: boolean,
+): { src: string } | true | null {
+  const own = ownPixels(kit, picture);
+  if (!own || !hasClearBackground(own)) {
+    return null;
+  }
+  if (!silhouette) {
+    return true;
+  }
+  const src = pixelsUrl(kit, silhouetteOf(own));
   return src ? { src } : null;
 }
 

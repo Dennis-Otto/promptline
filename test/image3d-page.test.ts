@@ -11,16 +11,34 @@ import {
   maskOf,
   NEEDS_CUTTING,
   NO_CUTTER,
+  NO_SAM,
   NO_SUBJECT,
+  NOTHING_AT_POINT,
   NOTHING_CUT,
   NOTHING_SEEN,
   type RunningCutter,
+  type RunningLiner,
+  type RunningSam,
   type RunningTriposr,
+  type SamFiles,
+  type SegmentPage,
+  samFilesOf,
+  segmentOf,
   type WorkerLike,
 } from "../src/renderer/image3d.ts";
+import {
+  drawnBy,
+  type LinesPage,
+  type LinesWork,
+  lineDrawingOf,
+  linesFileOf,
+  NO_LINER,
+  NOT_PLACED,
+} from "../src/renderer/line-drawing.ts";
 import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import { PLANES, RADIUS, THRESHOLD } from "../src/shared/crystal/image3d.ts";
 import { readModel } from "../src/shared/crystal/mesh.ts";
+import type { DepthLook } from "../src/shared/depth-look.ts";
 import type { Pixels } from "../src/shared/png.ts";
 
 const FILES = {
@@ -131,12 +149,16 @@ async function replies(
   triposr: () => Promise<RunningTriposr>,
   cutter: (file: string) => Promise<RunningCutter> = async () =>
     assert.fail("no photo to cut"),
+  liner: (file: string) => Promise<RunningLiner> = async () =>
+    assert.fail("no picture to draw as lines"),
+  sam: (files: SamFiles) => Promise<RunningSam> = async () =>
+    assert.fail("no object to cut out"),
 ): Promise<{ reply: Image3dReply; transfer: number }[]> {
   const sent: { reply: Image3dReply; transfer: number }[] = [];
   const steps = { coarse: 12, fine: 2, chunk: 500 };
   await answerImage3d(
     message,
-    { pixels, cutter, triposr, steps },
+    { pixels, cutter, liner, sam, triposr, steps },
     (reply, transfer = []) => sent.push({ reply, transfer: transfer.length }),
   );
   return sent;
@@ -369,7 +391,7 @@ describe("the page's model of a picture", () => {
             if (message.type === "check") {
               return [{ type: "checked", background }];
             }
-            cutters.push(message.cutter);
+            cutters.push((message as { cutter: string | null }).cutter);
             return [{ type: "failed", why: "made" }];
           }, ended),
         cutter: async () => cutter,
@@ -585,5 +607,329 @@ describe("ISNet's mask of a picture alone", () => {
     );
     // Each worker ended; none started where ISNet didn't come.
     assert.equal(ended.length, 5);
+  });
+});
+
+describe("a picture drawn as lines by the worker", () => {
+  /** The address of the model's file, as the main process serves it. */
+  const MODEL = "app://bundle/models/lines/contour_fp32.onnx";
+
+  it("is what the model draws, of the picture's size, after its stage, and ends the model", async () => {
+    const released: string[] = [];
+    const given: { file: string; width: number; height: number }[] = [];
+    const liner =
+      (fail: boolean) =>
+      async (file: string): Promise<RunningLiner> => ({
+        gpu: false,
+        draw: async (input, width, height) => {
+          given.push({ file, width, height });
+          assert.equal(input.length, 3 * width * height);
+          if (fail) {
+            throw new Error("the GPU went away");
+          }
+          // Paper where the picture is light, a line where it is dark.
+          return Float32Array.from({ length: width * height }, (_, at) =>
+            (input[at] as number) > 0.9 ? 1 : 0,
+          );
+        },
+        release: async () => {
+          released.push("liner released");
+        },
+      });
+    const sent = await replies(
+      { type: "lines", src: "data:,", model: MODEL },
+      async () => disc("white"),
+      async () => assert.fail("no TripoSR for lines"),
+      undefined,
+      liner(false),
+    );
+    assert.deepEqual(given, [{ file: MODEL, width: 24, height: 24 }]);
+    assert.deepEqual(sent[0], {
+      reply: { type: "drawing", gpu: false },
+      transfer: 0,
+    });
+    const drawn = sent[1];
+    assert.ok(drawn?.reply.type === "drawn");
+    assert.equal(drawn.transfer, 1);
+    const { width, height, rgba } = drawn.reply.pixels;
+    assert.deepEqual([width, height], [24, 24]);
+    // The disc dark in the middle, the paper white at the corner, every pixel opaque.
+    assert.deepEqual([...rgba.slice(0, 4)], [255, 255, 255, 255]);
+    const middle = (12 * 24 + 12) * 4;
+    assert.deepEqual([...rgba.slice(middle, middle + 4)], [0, 0, 0, 255]);
+    assert.deepEqual(released, ["liner released"]);
+    // Where the model fails, it says why, and ends.
+    const failed = await replies(
+      { type: "lines", src: "data:,", model: MODEL },
+      async () => disc("white"),
+      async () => assert.fail("no TripoSR for lines"),
+      undefined,
+      liner(true),
+    );
+    assert.deepEqual(failed.at(-1)?.reply, {
+      type: "failed",
+      why: "the GPU went away",
+    });
+    assert.deepEqual(released, ["liner released", "liner released"]);
+  });
+
+  it("comes to the page from a worker of its own, which ends with it", async () => {
+    const ended: string[] = [];
+    const drawing: boolean[] = [];
+    const pixels = disc("white");
+    const page = (answers: Image3dReply[]): LinesPage => ({
+      worker: () => fakeWorker(() => answers, ended),
+      model: async () => ({ model: MODEL }),
+      drawing: (gpu) => drawing.push(gpu),
+    });
+    assert.equal(
+      await lineDrawingOf(
+        "data:,",
+        page([
+          { type: "drawing", gpu: true },
+          { type: "drawn", pixels },
+        ]),
+      ),
+      pixels,
+    );
+    assert.deepEqual(drawing, [true]);
+    // Why not: the model didn't come, it failed, it answered otherwise, or its worker stopped.
+    assert.equal(
+      await lineDrawingOf("data:,", {
+        ...page([]),
+        model: async () => ({ why: "offline" }),
+      }),
+      `${NO_LINER}: offline`,
+    );
+    assert.equal(
+      await lineDrawingOf(
+        "data:,",
+        page([{ type: "failed", why: "too large" }]),
+      ),
+      "too large",
+    );
+    assert.equal(
+      await lineDrawingOf(
+        "data:,",
+        page([{ type: "checked", background: "busy" }]),
+      ),
+      "the model of line drawings gave no lines",
+    );
+    const stopped = (message?: string): LinesPage => ({
+      ...page([]),
+      worker: () => {
+        const worker = fakeWorker(() => [], ended);
+        worker.postMessage = () =>
+          queueMicrotask(() =>
+            worker.onerror?.(message === undefined ? {} : { message }),
+          );
+        return worker;
+      },
+    });
+    assert.equal(
+      await lineDrawingOf("data:,", stopped("out of memory")),
+      "the worker of the model of line drawings stopped: out of memory",
+    );
+    assert.equal(
+      await lineDrawingOf("data:,", stopped()),
+      "the worker of the model of line drawings stopped: it said not why",
+    );
+    assert.equal(ended.length, 5);
+  });
+
+  it("takes the model's file as the main process sent it, or says why not", () => {
+    assert.deepEqual(linesFileOf({ model: MODEL }), { model: MODEL });
+    assert.deepEqual(linesFileOf({ why: "offline" }), { why: "offline" });
+    assert.deepEqual(linesFileOf(null), {
+      why: "the main process gave no file of the model of line drawings",
+    });
+  });
+
+  it("puts the picture made of the lines in place, with the bar's look of how it ended", async () => {
+    const looks: DepthLook[] = [];
+    const pixels = disc("white");
+    const work = (
+      lines: Pixels | string,
+      made: string | null,
+    ): LinesWork<string> => ({
+      lines: async () => lines,
+      made: async (given) => {
+        assert.equal(given, pixels);
+        return made;
+      },
+      shown: (look) => looks.push(look),
+    });
+    assert.deepEqual(await drawnBy(work(pixels, "drawn")), { made: "drawn" });
+    assert.deepEqual(await drawnBy(work("offline", null)), {
+      why: "offline",
+    });
+    assert.deepEqual(await drawnBy(work(pixels, null)), { why: NOT_PLACED });
+    assert.deepEqual(looks, [
+      { kind: "lines-done" },
+      { kind: "lines-failed", why: "offline" },
+      { kind: "lines-failed", why: NOT_PLACED },
+    ]);
+  });
+});
+
+describe("the object at a point cut out by SAM in the worker", () => {
+  const SAM_FILES = {
+    encoder: "app://bundle/models/sam/vision_encoder.onnx",
+    decoder: "app://bundle/models/sam/prompt_encoder_mask_decoder.onnx",
+  };
+  /** SAM that finds a disc of a radius at the point, and the same at half and a quarter of it. */
+  const discSam =
+    (released: string[], seen: [number, number][], radius = 64) =>
+    async (files: SamFiles): Promise<RunningSam> => {
+      assert.deepEqual(files, SAM_FILES);
+      return {
+        gpu: true,
+        segment: async (input, point) => {
+          assert.equal(input.length, 3 * 1024 * 1024);
+          seen.push(point);
+          const plane = 256 * 256;
+          return Float32Array.from({ length: 3 * plane }, (_, at) => {
+            const mask = Math.floor(at / plane);
+            const pixel = at % plane;
+            const inside =
+              Math.hypot((pixel % 256) - 128, Math.floor(pixel / 256) - 128) <
+              radius / 2 ** ([1, 0, 2][mask] as number);
+            return inside ? 8 : -8;
+          });
+        },
+        release: async () => {
+          released.push("sam released");
+        },
+      };
+    };
+
+  it("gives the mask of the part asked, after its stage, and ends SAM", async () => {
+    const released: string[] = [];
+    const seen: [number, number][] = [];
+    const sent = await replies(
+      {
+        type: "segment",
+        src: "data:,",
+        files: SAM_FILES,
+        point: [0.5, 0.25],
+        part: "whole",
+      },
+      async () => disc(false),
+      async () => assert.fail("no TripoSR for an object"),
+      undefined,
+      undefined,
+      discSam(released, seen),
+    );
+    assert.deepEqual(seen, [[512, 256]]);
+    assert.deepEqual(sent[0]?.reply, {
+      type: "stage",
+      stage: "cutting",
+      gpu: true,
+    });
+    const masked = sent[1]?.reply;
+    assert.ok(masked?.type === "masked");
+    assert.equal(masked.mask.length, CUTOUT_SIZE * CUTOUT_SIZE);
+    assert.ok((masked.mask[512 * 1024 + 512] as number) > 0.99);
+    assert.ok((masked.mask[0] as number) < 0.01);
+    assert.deepEqual(released, ["sam released"]);
+    // Nothing at the point: why, and SAM ends all the same.
+    const empty = await replies(
+      {
+        type: "segment",
+        src: "data:,",
+        files: SAM_FILES,
+        point: [0.5, 0.5],
+        part: "detail",
+      },
+      async () => disc(false),
+      async () => assert.fail("no TripoSR for an object"),
+      undefined,
+      undefined,
+      discSam(released, seen, 0),
+    );
+    assert.deepEqual(empty.at(-1)?.reply, {
+      type: "failed",
+      why: NOTHING_AT_POINT,
+    });
+    assert.deepEqual(released, ["sam released", "sam released"]);
+  });
+
+  it("comes to the page from a worker of its own, which ends with it", async () => {
+    const ended: string[] = [];
+    const cutting: boolean[] = [];
+    const mask = Float32Array.of(0.5);
+    const asked: Image3dMessage[] = [];
+    const page = (answers: Image3dReply[]): SegmentPage => ({
+      worker: () =>
+        fakeWorker((message) => {
+          asked.push(message);
+          return answers;
+        }, ended),
+      files: async () => SAM_FILES,
+      cutting: (gpu) => cutting.push(gpu),
+    });
+    assert.equal(
+      await segmentOf(
+        "data:,",
+        [0.2, 0.3],
+        "part",
+        page([
+          { type: "stage", stage: "cutting", gpu: false },
+          { type: "masked", mask },
+        ]),
+      ),
+      mask,
+    );
+    assert.deepEqual(asked, [
+      {
+        type: "segment",
+        src: "data:,",
+        files: SAM_FILES,
+        point: [0.2, 0.3],
+        part: "part",
+      },
+    ]);
+    assert.deepEqual(cutting, [false]);
+    assert.equal(
+      await segmentOf("data:,", [0, 0], "whole", {
+        ...page([]),
+        files: async () => ({ why: "offline" }),
+      }),
+      `${NO_SAM}: offline`,
+    );
+    assert.equal(
+      await segmentOf(
+        "data:,",
+        [0, 0],
+        "whole",
+        page([{ type: "drawing", gpu: true }]),
+      ),
+      "SAM gave no mask",
+    );
+    const stopped: SegmentPage = {
+      ...page([]),
+      worker: () => {
+        const worker = fakeWorker(() => [], ended);
+        worker.postMessage = () =>
+          queueMicrotask(() => worker.onerror?.({ message: "out of memory" }));
+        return worker;
+      },
+    };
+    assert.equal(
+      await segmentOf("data:,", [0, 0], "whole", stopped),
+      "the worker of SAM stopped: out of memory",
+    );
+    assert.equal(ended.length, 3);
+  });
+
+  it("takes SAM's files as the main process sent them, or says why not", () => {
+    assert.deepEqual(samFilesOf(SAM_FILES), SAM_FILES);
+    assert.deepEqual(samFilesOf({ encoder: "a" }), {
+      why: "the main process gave no files of SAM",
+    });
+    assert.deepEqual(samFilesOf({ why: "offline" }), { why: "offline" });
+    assert.deepEqual(samFilesOf(undefined), {
+      why: "the main process gave no files of SAM",
+    });
   });
 });

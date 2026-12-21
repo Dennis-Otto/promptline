@@ -173,9 +173,153 @@ export function isnetSpec(env: NodeJS.ProcessEnv): IsnetSpec {
 /** The words of ISNet where it failed to download. */
 export const ISNET_WORDS: ModelWords = {
   offline: (why) =>
-    `ISNet, the model that cuts the subject out of a photo, didn't download from github.com (${why}). Promptline downloads its 179 MB once, at the first model of a picture whose background isn't clear: check the connection to the internet and try again, give a picture with a clear background, or make the model with method online.`,
+    `ISNet, the model that cuts the subject out of a photo, didn't download from github.com (${why}). Promptline downloads its 179 MB once, the first time it cuts a subject out: check the connection to the internet and try again, or give a picture with a clear background.`,
   mismatch:
-    "The file of ISNet that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, give a picture with a clear background, or make the model with method online.",
+    "The file of ISNet that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, or give a picture with a clear background.",
+};
+
+/**
+ * The ONNX export of the three styles of Informative Drawings, by Caroline Chan, Frédo
+ * Durand and Phillip Isola, under the MIT License, whose card names the weights and the
+ * export that it comes from.
+ */
+export const LINES_CARD =
+  "https://huggingface.co/ipsilondev/informative-drawings-onnx";
+
+/** The model of line drawings has one file, its graph with its weights. */
+export type LinesPart = "model";
+
+/** The model of line drawings: the folder of its file in the folder of models, and the file. */
+export type LinesSpec = LargeSpec<LinesPart>;
+
+/**
+ * The contour style of Informative Drawings as ONNX, 17 MB in 32-bit floats, which
+ * draws a picture as clean lines, on the GPU in a moment and on the processor in some
+ * seconds: from a pinned revision, checked by its SHA-256.
+ */
+export const LINES: LinesSpec = {
+  folder: "lines-ad2afcd1",
+  parts: {
+    model: {
+      url: "https://huggingface.co/ipsilondev/informative-drawings-onnx/resolve/8b82fc0163faed5e4e2c002c51cfa9cdaddee1cc/contour_fp32.onnx",
+      sha256:
+        "ad2afcd1c5df459e2ff8e23dee888fc68b8b7b22dd3752f9e36f94acd19622a4",
+      bytes: 17_185_981,
+      file: "contour_fp32.onnx",
+    },
+  },
+};
+
+/** How large the model of line drawings is, in MB, as the agent reads it. */
+export const LINES_MEGABYTES = Math.round(LINES.parts.model.bytes / 1e6);
+
+/**
+ * The model that the environment names: PROMPTLINE_LINES_MODEL_URL, the address of its
+ * file, and PROMPTLINE_LINES_MODEL_SHA256, its checksum, as the end-to-end test does
+ * with a tiny model of its own; Informative Drawings otherwise.
+ */
+export function linesSpec(env: NodeJS.ProcessEnv): LinesSpec {
+  const url = env.PROMPTLINE_LINES_MODEL_URL;
+  const sum = (env.PROMPTLINE_LINES_MODEL_SHA256 ?? "").toLowerCase();
+  if (!url || !/^[0-9a-f]{64}$/.test(sum)) {
+    return LINES;
+  }
+  return {
+    folder: `lines-${sum.slice(0, 12)}`,
+    parts: {
+      model: { url, sha256: sum, bytes: 0, file: LINES.parts.model.file },
+    },
+  };
+}
+
+/** The words of the model of line drawings where it failed to download. */
+export const LINES_WORDS: ModelWords = {
+  offline: (why) =>
+    `The model of line drawings didn't download from huggingface.co (${why}). Promptline downloads its 17 MB once, at the first line drawing: check the connection to the internet and try again.`,
+  mismatch:
+    "The file of the model of line drawings that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
+};
+
+/**
+ * SlimSAM, a Segment Anything of Meta made smaller by its authors, as ONNX in the
+ * export of Transformers.js, under the Apache License 2.0.
+ */
+export const SAM_CARD = "https://huggingface.co/Xenova/slimsam-77-uniform";
+
+/** The revision of SlimSAM that Promptline downloads, as its files can change. */
+const SAM_REVISION = "5850ab45f587c112167512ffef949107115e26a0";
+
+/** SAM's files: the encoder that sees the picture once, and the decoder of each point. */
+export const SAM_PARTS = ["encoder", "decoder"] as const;
+export type SamPart = (typeof SAM_PARTS)[number];
+
+/** SlimSAM: the folder of its files in the folder of models, and each file. */
+export type SamSpec = LargeSpec<SamPart>;
+
+/**
+ * SlimSAM as ONNX, 40 MB, which cuts out the object at a point of a picture, the
+ * picture seen in a few seconds and each point in a moment: pinned to a revision, each
+ * file checked by its SHA-256.
+ */
+export const SAM: SamSpec = {
+  folder: "sam-9f843327",
+  parts: {
+    encoder: {
+      url: `${SAM_CARD}/resolve/${SAM_REVISION}/onnx/vision_encoder.onnx`,
+      sha256:
+        "9f8433273a6750b587779baa0cf5508111001bf7e7acfcf585d370139fd366d0",
+      bytes: 23_276_014,
+      file: "vision_encoder.onnx",
+    },
+    decoder: {
+      url: `${SAM_CARD}/resolve/${SAM_REVISION}/onnx/prompt_encoder_mask_decoder.onnx`,
+      sha256:
+        "f4514391764fbd56e08e119060d874ecd7d52994bfb1968af159e12d4943b5bb",
+      bytes: 16_557_892,
+      file: "prompt_encoder_mask_decoder.onnx",
+    },
+  },
+};
+
+/** How large SlimSAM is, in MB, as the agent reads it. */
+export const SAM_MEGABYTES = Math.round(
+  (SAM.parts.encoder.bytes + SAM.parts.decoder.bytes) / 1e6,
+);
+
+/**
+ * The model that the environment names: PROMPTLINE_SAM_MODEL_URL, the address of a
+ * folder with the two files under their names, and PROMPTLINE_SAM_MODEL_SHA256, their
+ * checksums with a comma between, as the end-to-end test does with a tiny model of its
+ * own; SlimSAM otherwise.
+ */
+export function samSpec(env: NodeJS.ProcessEnv): SamSpec {
+  const url = env.PROMPTLINE_SAM_MODEL_URL?.replace(/\/+$/, "");
+  const sums = (env.PROMPTLINE_SAM_MODEL_SHA256 ?? "").toLowerCase().split(",");
+  if (
+    !url ||
+    sums.length !== SAM_PARTS.length ||
+    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
+  ) {
+    return SAM;
+  }
+  const parts = Object.fromEntries(
+    SAM_PARTS.map((part, index) => {
+      const file = SAM.parts[part].file;
+      return [
+        part,
+        { url: `${url}/${file}`, sha256: sums[index], bytes: 0, file },
+      ];
+    }),
+  ) as Record<SamPart, DepthModelSpec>;
+  return { folder: `sam-${(sums[0] as string).slice(0, 12)}`, parts };
+}
+
+/** The words of SlimSAM where it failed to download. */
+export const SAM_WORDS: ModelWords = {
+  offline: (why) =>
+    `SAM, the model that cuts out the object at a point of a picture, didn't download from huggingface.co (${why}). Promptline downloads its 40 MB once, at the first object cut out: check the connection to the internet and try again.`,
+  mismatch:
+    "A file of SAM that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
 };
 
 /** A file that is written as it comes, beside its place first. */
@@ -428,6 +572,30 @@ export class TriposrModel extends LargeModel<TriposrPart> {
     files: LargeFiles = largeDisk,
   ) {
     super(folder, fetch, spec, TRIPOSR_WORDS, files);
+  }
+}
+
+/** The model of line drawings in the folder of models, its file downloaded once it is first asked for. */
+export class LinesModel extends LargeModel<LinesPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => LinesSpec = () => LINES,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, LINES_WORDS, files);
+  }
+}
+
+/** SlimSAM in the folder of models, its files downloaded once they are first asked for. */
+export class SamModel extends LargeModel<SamPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => SamSpec = () => SAM,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, SAM_WORDS, files);
   }
 }
 

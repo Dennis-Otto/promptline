@@ -438,6 +438,10 @@ export const COMMANDS: readonly Command[] = [
     acts: ["background"],
     words: "words.background",
   }),
+  menu("cut-out-object", "menu.cutOutObject", "picture", {
+    acts: ["background"],
+    words: "words.background",
+  }),
   menu("depth-map", "menu.depthMap", "picture", {
     acts: ["depth"],
     words: "words.depth",
