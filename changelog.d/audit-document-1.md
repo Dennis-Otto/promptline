@@ -5,6 +5,7 @@
 - **Break Apart takes shapes apart that only lie in each other's box**, as a star beside a crescent or a part in the notch of an L, and leaves a ring, which is one shape, as it is. The pieces of a helper or of an area kept free stay so, where they became lines to cut before, and keep their tabs; so does a text whose holes are filled.
 - **Aligning one object keeps it on its plate.** Centred or lined up alone, an object on the second plate jumped onto the first; it now lines up on the plate that it lies on.
 - **Aligning leaves locked objects where they are**, and lines the others up on them, in the window and in the chat.
+- **A text on a curve stays in its place when both are moved together.** It slid along the curve a little with every drag. A text along a plaque runs round its outer edge, not round a small hole in it.
 
 ### Performance
 
