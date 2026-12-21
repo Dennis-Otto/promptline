@@ -28,6 +28,7 @@ import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { dataPaths } from "./data-paths.ts";
 import { marksCutter, marksLaser, type StandInHost } from "./marks-stand-in.ts";
 import { MaterialStore } from "./material-store.ts";
 import { o1Printer } from "./o1/index.ts";
@@ -350,27 +351,11 @@ startApp(
     autoUpdater: lateUpdater(),
   },
   {
+    ...dataPaths(app.getPath("userData")),
     renderer: path.join(here, "..", "renderer"),
     sample: path.join(here, "..", "examples", "Promptline.promptline"),
     preload: path.join(here, "..", "preload", "index.cjs"),
     confirmPreload: path.join(here, "..", "preload", "confirm.cjs"),
-    settings: path.join(app.getPath("userData"), "settings.json"),
-    window: path.join(app.getPath("userData"), "window.json"),
-    recent: path.join(app.getPath("userData"), "recent.json"),
-    limits: path.join(app.getPath("userData"), "agent-limits.json"),
-    written: path.join(app.getPath("userData"), "xtool-files.json"),
-    recipes: path.join(app.getPath("userData"), "recipes.json"),
-    templates: path.join(app.getPath("userData"), "templates"),
-    models: path.join(app.getPath("userData"), "models"),
-    recovery: path.join(app.getPath("userData"), "recovery.promptline"),
-    mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
-    fontCache: path.join(app.getPath("userData"), "font-cache.json"),
-    chatFiles: path.join(app.getPath("userData"), "chat-files"),
-    phones: path.join(app.getPath("userData"), "phones.json"),
-    phoneCertificate: path.join(
-      app.getPath("userData"),
-      "phone-certificate.json",
-    ),
     nestWorker: path.join(here, "nest-worker.cjs"),
   },
   undefined,
