@@ -8591,7 +8591,7 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   // A message that waited over the field goes into the chat where the agent read it.
   if (entry.type === "steered") {
     steerList.querySelector(`[data-steer="${CSS.escape(entry.id)}"]`)?.remove();
-    steerFiles.delete(entry.id);
+    steerItems.delete(entry.id);
   }
   if (entry.type === "delta") {
     showDelta(entry.kind, entry.text);
@@ -9046,12 +9046,12 @@ async function send(
     const unread = rows.map(
       (row) => row.querySelector(".steer-text")?.textContent ?? "",
     );
-    // Their files wait again for the next message.
+    // Their files and objects wait again for the next message.
     const back = rows.flatMap(
-      (row) => steerFiles.get(row.dataset.steer ?? "") ?? [],
+      (row) => steerItems.get(row.dataset.steer ?? "") ?? [],
     );
     steerList.replaceChildren();
-    steerFiles.clear();
+    steerItems.clear();
     if (unread.length > 0) {
       input.value = [...unread, input.value.trim()].filter(Boolean).join("\n");
     }
@@ -9065,8 +9065,8 @@ async function send(
 }
 
 let steers = 0;
-/** The files of the messages written meanwhile by their ids, until the agent read them. */
-const steerFiles = new Map<string, Pending[]>();
+/** What goes with the messages written meanwhile by their ids, until the agent read them. */
+const steerItems = new Map<string, Pending[]>();
 /** The files of the items, as a message takes them, a sketch with its note. */
 function sentFiles(items: readonly Pending[]): Promise<Attachment[]> {
   return Promise.all(
@@ -9093,7 +9093,7 @@ function showWorking(working: boolean) {
 /**
  * Gives the turn that runs a message, with its files and the objects of the items that
  * are still there. Where the turn ended just then, it goes as a message of its own;
- * where it can't go, it comes back into the field, its files with it.
+ * where it can't go, it comes back into the field, its files and objects with it.
  */
 async function steer(
   prompt: string,
@@ -9113,7 +9113,7 @@ async function steer(
     "beforeend",
     steerHtml(id, prompt, text, kept.map(chipOf)),
   );
-  steerFiles.set(id, files);
+  steerItems.set(id, kept);
   const taken = await window.app.steerChat(
     id,
     prompt,
@@ -9122,11 +9122,11 @@ async function steer(
     await sentFiles(files),
   );
   if (!taken) {
-    steerFiles.delete(id);
+    steerItems.delete(id);
     steerList.querySelector(`[data-steer="${id}"]`)?.remove();
     if (document.body.classList.contains("thinking")) {
       input.value = [prompt, input.value.trim()].filter(Boolean).join("\n");
-      pending = [...files, ...pending];
+      pending = [...kept, ...pending];
       showPending();
     } else {
       void send(prompt, kept, choice);
