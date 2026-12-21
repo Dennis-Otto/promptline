@@ -4,4 +4,5 @@
 - **Saving on leaving:** what still changes while Promptline saves a project that you close is saved too.
 - **After a crash:** the copy of the changes that weren't saved stays until you answered whether to restore it, also where you close the window or nobody answers for two minutes, and what comes back is kept again at once. A copy that you don't want back or that can't be read whole stays as `recovery-old.promptline` in the data of the app.
 - **Broken data:** where Promptline can't read its settings, recipes, materials or keys, it says so once and keeps the broken file, instead of writing over it.
+- **Offset between devices:** the second test of the offset between the O1 and the X1 or the C1 opens in a tab of its own in xTool Studio, named after the offset kept. xTool Studio showed the lines of the first test again where its tab was still open, so that the offset was added twice.
 - **Paid pictures:** the monthly budget holds over a restart. Promptline forgot at every start what the month had cost already.

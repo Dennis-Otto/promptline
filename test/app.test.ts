@@ -8310,7 +8310,7 @@ describe("a project on several devices in the app", () => {
     const cut = (await served.openOffsetTest?.("o1>c1", "cut")) as {
       file: string;
     };
-    assert.match(cut.file, /Offset test O1-C1 – lines\.xs$/);
+    assert.match(cut.file, /Offset test O1-C1 – lines \(x 0\.5, y 0\)\.xs$/);
   });
 });
 

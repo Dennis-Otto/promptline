@@ -85,7 +85,7 @@ A print of the O1 lies a little off in the X1 or the C1 however carefully you la
 2. **Lines.** Lay the print into the X1 or the C1 as you will lay your prints. *Open the Lines of the X1 in xTool Studio* opens a line beside each printed one, each group at an offset of its own from −2 to +2 mm, and a cross on each printed cross. The X1 scores them, and the C1 kiss cuts them into the top layer.
 3. **Read.** Enter the number of the line group with the greatest overlap, in X and in Y, as xTool Studio's calibration of the C1 asks. *Keep* keeps the offset for the pair.
 
-A second test starts from the offset kept, so it measures what is left and makes it finer. Where a group at the end matched, the offset may be larger still: make the test again. The bar of the steps shows the offset kept, and *Forget* forgets it. Promptline starts no job and contacts no device: each part only opens in xTool Studio. The chat does the same with `measure_device_offset`.
+A second test starts from the offset kept, which its file names, so it measures what is left and makes it finer. Where a group at the end matched, the offset may be larger still: make the test again. The bar of the steps shows the offset kept, and *Forget* forgets it. Promptline starts no job and contacts no device: each part only opens in xTool Studio. The chat does the same with `measure_device_offset`.
 
 ## A quote for a job
 
