@@ -6,3 +6,7 @@
 - A button of the inspector or of a layer pressed right after a value typed does what it says. Its click got lost where the value drew the panel anew meanwhile.
 - A button, a list and a box of the inspector reached by the keyboard keep the focus after they were used.
 - The width or height typed for a turned ellipse no longer moves it to the side: its left or top edge stays, as that of one that isn't turned.
+
+### Performance
+
+- The inspector no longer waits for half a second at each change where thousands of objects are selected and thousands lie on a hidden layer.
