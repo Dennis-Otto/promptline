@@ -225,13 +225,48 @@ export function duplicateEdit(
   );
 }
 
-/** The step that pastes what copy kept, a little beside where it was. */
+/** What tells the shape of a copy from that of another object in its place. */
+const SHAPE = [
+  "kind",
+  "d",
+  "text",
+  "width",
+  "height",
+  "radiusX",
+  "radiusY",
+  "src",
+] as const;
+
+/**
+ * The step that pastes what copy kept, a little beside where it was; as much further on
+ * for each paste of it that lies there already, as a second one right on the first
+ * would look like one and be cut twice.
+ */
 export function pasteEdit(
   document: Document,
   copied: readonly Copied[],
   offset = COPY_OFFSET,
 ): { edit: Step; ids: Id[] } | null {
-  return copiesEdit(document, copied, offset, offset, "Paste");
+  const first = copied[0]?.object;
+  const objects = Object.values(document.objects);
+  const pasted = (by: number) => {
+    const [a, b, c, d, e, f] = (first as DrawObject).transform;
+    const place = [a, b, c, d, e + by, f + by];
+    return objects.some(
+      (object) =>
+        object.transform.every((value, at) => value === place[at]) &&
+        SHAPE.every(
+          (key) =>
+            (object as unknown as Record<string, unknown>)[key] ===
+            (first as unknown as Record<string, unknown>)[key],
+        ),
+    );
+  };
+  let times = 1;
+  while (first && offset !== 0 && pasted(offset * times)) {
+    times += 1;
+  }
+  return copiesEdit(document, copied, offset * times, offset * times, "Paste");
 }
 
 export type Arrangement = "front" | "forward" | "backward" | "back";
