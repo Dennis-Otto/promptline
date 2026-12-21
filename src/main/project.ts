@@ -30,6 +30,7 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  freshIds,
   MAX_PLATES,
   newId,
   plateArtboard,
@@ -452,16 +453,8 @@ export class Project {
       return fail(this.#text("file.importEmpty"));
     }
     const document = this.#history.document;
-    const layer = newId(document, "layer");
-    const taken = new Set(Object.keys(document.objects));
-    const idFor = (kind: string) => {
-      let number = 1;
-      while (taken.has(`${kind}-${number}`) || `${kind}-${number}` === layer) {
-        number += 1;
-      }
-      taken.add(`${kind}-${number}`);
-      return `${kind}-${number}`;
-    };
+    const fresh = freshIds(document);
+    const layer = fresh("layer");
     const operations: Operation[] = [
       {
         type: "add-layer",
@@ -480,7 +473,7 @@ export class Project {
           type: "add-object",
           layer,
           index,
-          object: { ...shape, id: idFor(shape.kind), process: null },
+          object: { ...shape, id: fresh(shape.kind), process: null },
         }),
       ),
     ];

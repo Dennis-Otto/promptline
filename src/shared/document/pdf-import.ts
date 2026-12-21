@@ -13,6 +13,7 @@ import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
+  freshIds,
   type Id,
   type Layer,
   MAX_PLATES,
@@ -462,19 +463,7 @@ export function pdfImportEdit(
   if (shapes.length + pictures.length === 0) {
     throw new Error("It has no shapes that Promptline can draw.");
   }
-  const used = new Set([
-    ...Object.keys(document.objects),
-    ...Object.keys(document.groups ?? {}),
-    ...document.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (kind: string) => {
-    let n = 1;
-    while (used.has(`${kind}-${n}`)) {
-      n += 1;
-    }
-    used.add(`${kind}-${n}`);
-    return `${kind}-${n}`;
-  };
+  const fresh = freshIds(document);
   const colors = given
     ? []
     : [...new Set(shapes.map((shape) => colorKey(shape.style)))];

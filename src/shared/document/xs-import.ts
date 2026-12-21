@@ -30,6 +30,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  freshIds,
   type Group,
   type Id,
   MAX_PLATES,
@@ -1114,20 +1115,8 @@ export function xsImportEdit(
       .map((id) => [id, plateOf(project, id)] as const),
   );
   const kept = (id: Id) => (plateOfObject.get(id) as number) < room;
-  const taken = new Set([
-    ...Object.keys(target.objects),
-    ...Object.keys(target.groups ?? {}),
-    ...target.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (id: Id) => {
-    const prefix = id.replace(/-\d+$/, "");
-    let count = 1;
-    while (taken.has(`${prefix}-${count}`)) {
-      count += 1;
-    }
-    taken.add(`${prefix}-${count}`);
-    return `${prefix}-${count}`;
-  };
+  const next = freshIds(target);
+  const fresh = (id: Id) => next(id.replace(/-\d+$/, ""));
   // The groups of the objects that come.
   const used = new Set(
     [...plateOfObject.keys()]
