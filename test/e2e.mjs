@@ -37,6 +37,7 @@ import { filledModules, readQr } from "./code-raster.ts";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
+import { inspectorFieldSteps } from "./e2e-inspector-fields.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
@@ -7589,6 +7590,7 @@ async function pointerSteps(page, app) {
     await textToolSteps(page, mod);
     await spacePanSteps(page, layers);
     await undoKeySteps(page, mod, layers);
+    await inspectorFieldSteps(page, layers, { expect });
   } finally {
     await clearProbes(page, layers);
   }

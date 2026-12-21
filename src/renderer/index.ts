@@ -679,6 +679,11 @@ import {
   variablesOf,
 } from "./inspector.ts";
 import {
+  InspectorPress,
+  InspectorRedraw,
+  takenOnLeaving,
+} from "./inspector-redraw.ts";
+import {
   alignedText,
   bedToggled,
   blanksText,
@@ -2910,6 +2915,9 @@ let panelsAt = 0;
 let panelsTook = 0;
 /** The panels of a frame of a drag that they skipped, which follow a moment later. */
 let panelsLater: ReturnType<typeof setTimeout> | undefined;
+/** A press on the inspector, and the panels that wait for its click. */
+const inspectorPress = new InspectorPress();
+let panelsPressed: (() => void) | null = null;
 /**
  * Shows the inspector, the quick actions and the start page for a drawing. While a drag
  * goes on, panels that take long follow it a few times a second, and the frame they
@@ -2918,6 +2926,13 @@ let panelsLater: ReturnType<typeof setTimeout> | undefined;
 function showPanels(shown: Document, selected: readonly string[]) {
   const now = performance.now();
   clearTimeout(panelsLater);
+  panelsPressed = null;
+  const pressed = inspectorPress.wait(now);
+  if (pressed > 0) {
+    panelsPressed = () => showPanels(shown, selected);
+    panelsLater = setTimeout(panelsPressed, pressed);
+    return;
+  }
   if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
     panelsLater = setTimeout(
       () => showPanels(shown, selected),
@@ -2968,10 +2983,13 @@ function paintSwatches(root: ParentNode) {
 }
 
 /**
- * Shows the values of the selection in the inspector. A field with the focus keeps it,
- * and a field that the user is typing in keeps what they typed.
+ * Shows the values of the selection in the inspector. A control with the focus keeps it,
+ * and a field that the user is typing in keeps what they typed (inspector-redraw.ts).
  */
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
+const inspectorRedraw = new InspectorRedraw();
+/** The tab and the selection that the inspector shows. */
+let inspectorShows = "";
 /** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
 let keepRatio = false;
 /** How many pieces the price in the inspector is reckoned for. */
@@ -2999,11 +3017,6 @@ function priceNow(shown: Document) {
   return price;
 }
 function showInspector(shown: Document, selected: readonly string[]) {
-  const focused =
-    document.activeElement instanceof HTMLInputElement &&
-    inspector.contains(document.activeElement)
-      ? document.activeElement
-      : null;
   // With nothing selected, the time of the job and the order of the cuts wait while the
   // chat hides the inspector, as the price does.
   const resting = selected.length === 0 && inspector.hidden;
@@ -3056,7 +3069,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       ),
     ].map((input) => input.dataset.act),
   );
-  inspector.innerHTML =
+  const html =
     selectedPointHtml(shown) +
     inspectorHtml(
       withPassUi(
@@ -3071,8 +3084,18 @@ function showInspector(shown: Document, selected: readonly string[]) {
       keepRatio,
       openGroups(),
     );
-  // What is selected anew fades in; a change of the same selection doesn't move.
   const inspected = selected.join(" ");
+  const shows = `${shownTab} ${inspected}`;
+  inspectorRedraw.draw(
+    inspector,
+    document.activeElement as HTMLElement | null,
+    shows === inspectorShows,
+    () => {
+      inspector.innerHTML = html;
+    },
+  );
+  inspectorShows = shows;
+  // What is selected anew fades in; a change of the same selection doesn't move.
   if (inspected !== lastInspected) {
     lastInspected = inspected;
     animate(inspector, "refresh");
@@ -3085,15 +3108,6 @@ function showInspector(shown: Document, selected: readonly string[]) {
   sayNested(inspected);
   paintSwatches(inspector);
   paintGradient(inspector);
-  const again =
-    focused &&
-    inspector.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
-  if (focused && again) {
-    if (focused.value !== focused.defaultValue) {
-      again.value = focused.value;
-    }
-    again.focus();
-  }
   // A text just written: its words, selected to type over. What was typed before the
   // field came goes in as though typed there, and Enter or Escape then leave it.
   if (pendingText && shown.objects[pendingText]) {
@@ -4496,20 +4510,57 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     }
   }
 });
+/**
+ * The field that a key goes to: where the key itself drew the inspector anew, as for a
+ * step that waited for its frame, the field that took the place of its target.
+ */
+function fieldOfKey(event: KeyboardEvent): EventTarget | null {
+  return event.target instanceof Element && !event.target.isConnected
+    ? document.activeElement
+    : event.target;
+}
 // Enter in a field of the inspector takes its value and leaves it, as Tab would, so
 // that the next Ctrl+Z undoes in the document.
 inspector.addEventListener("keydown", (event) => {
-  const input = event.target as HTMLInputElement;
+  const input = fieldOfKey(event);
   if (
     event.key === "Enter" &&
     input instanceof HTMLInputElement &&
     input.type !== "checkbox" &&
-    !input.closest(".parameters")
+    (input !== event.target || !input.closest(".parameters"))
   ) {
     // Leaving the field takes its value, once.
     input.blur();
   }
 });
+// A press on the inspector finds the button that it began on, whatever step comes
+// meanwhile.
+inspector.addEventListener(
+  "pointerdown",
+  () => inspectorPress.begin(performance.now()),
+  { capture: true },
+);
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(type, () =>
+    // The click comes with the end of the press, before the page does more.
+    setTimeout(() => {
+      inspectorPress.end();
+      panelsPressed?.();
+    }),
+  );
+}
+// A press on the canvas leaves the field first, whose value is of the object selected
+// until then: the browser takes the focus away only once the press selected another.
+canvas.addEventListener(
+  "pointerdown",
+  () => {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && inspector.contains(field)) {
+      field.blur();
+    }
+  },
+  { capture: true },
+);
 
 // While the parameters are offered under a field, the arrow keys go through them, Enter
 // and Tab take the one marked and Escape closes them, before anything else takes the keys.
@@ -4713,15 +4764,12 @@ addEventListener("keydown", (event) => {
   }
   // Escape in a field of the inspector puts its value back and leaves it; the words of
   // a text keep what was typed, as in xTool Studio, and leaving takes them.
-  if (
-    event.key === "Escape" &&
-    event.target instanceof HTMLInputElement &&
-    inspector.contains(event.target)
-  ) {
-    if (event.target.name !== "text") {
-      event.target.value = event.target.defaultValue;
+  const left = event.key === "Escape" ? fieldOfKey(event) : null;
+  if (left instanceof HTMLInputElement && inspector.contains(left)) {
+    if (left.name !== "text") {
+      left.value = left.defaultValue;
     }
-    event.target.blur();
+    left.blur();
     return;
   }
   if (pen.draft && !keys.inField) {
@@ -9464,9 +9512,11 @@ addEventListener(
 // and a value that the field doesn't take says why.
 inspector.addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
-  if (!current) {
+  // The browser takes the value of a field that a redraw takes away, typed by half.
+  if (!current || inspectorRedraw.drawing) {
     return;
   }
+  inspectorRedraw.taken();
   // A field of the stack of prints of a picture on the O1.
   const passInput = input.closest<HTMLInputElement>("[data-pass-field]");
   if (passInput) {
@@ -11075,20 +11125,13 @@ function insertCompletion(index: number) {
     start + chosen.name.length,
   );
   closeVariables();
-  // Set by the page, the value takes leaving the field to commit, once: where the
-  // field sends its own change, that one.
-  const own = () => {
-    field.removeEventListener("blur", commitOnce);
-  };
-  const commitOnce = () => {
-    field.removeEventListener("change", own);
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  field.addEventListener("change", own, { once: true });
-  field.addEventListener("blur", commitOnce, { once: true });
+  // Set by the page, the value takes leaving the field, or Enter, to commit.
+  inspectorRedraw.typed(field);
+  takenOnLeaving(field);
 }
 inspector.addEventListener("input", (event) => {
   const field = event.target;
+  inspectorRedraw.typed(field);
   if (field instanceof HTMLInputElement && field.dataset.formula) {
     offerVariables(field);
   }

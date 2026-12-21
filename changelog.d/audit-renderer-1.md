@@ -1,0 +1,6 @@
+### Bug fixes
+
+- What you type into the inspector stays yours while the drawing changes, as while an agent works. Half a number typed became a step of its own, Tab left the next field without its selection, so that 50 typed over a height of 30 made 5030, and the second parameter changed put its value into the first.
+- A value typed for an object is of that object, also where a click on another one follows right away: the other one took it before, and a click beside every object lost it.
+- A button of the inspector pressed right after a value typed does what it says. Its click got lost where the value drew the inspector anew meanwhile.
+- A button, a list and a box of the inspector reached by the keyboard keep the focus after they were used.
