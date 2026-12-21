@@ -758,6 +758,50 @@ describe("the O1's own scan of its board", () => {
     ]);
   });
 
+  it("looks at the lid and the board once more after the answer, and asks anew for another board", async () => {
+    /** An O1 whose lid or board changes while the user is asked for the first time. */
+    const changing = (change: Json) => {
+      let answers = 0;
+      return printerOn(
+        { pallet: 1 },
+        {
+          link: (o1) => ({
+            connect: (token) => o1.connect(token),
+            close: () => o1.close(),
+            request: async (method, url, options) => {
+              const said = await o1.request(method, url, options);
+              if (url !== PERIPHERALS) {
+                return said;
+              }
+              answers += 1;
+              return answers > 1 ? { ...said, ...change } : said;
+            },
+            nextEvent: (path, timeout, matches) =>
+              o1.nextEvent(path, timeout, matches),
+            download: (type, name) => o1.download(type, name),
+          }),
+        },
+      );
+    };
+    const open = changing({ lid: true });
+    await assert.rejects(
+      open.printer.scanBoard(async () => true),
+      (error: LaserError) => error.problem === "lid-open",
+    );
+    assert.equal(urls(open.o1).includes(SCAN_PATHS.measureStart), false);
+    // The small board in place of the large one: the user is asked for it too, and
+    // here says no.
+    const other = changing({ pallet: 2 });
+    const asked: string[] = [];
+    const scan = await other.printer.scanBoard(async (board) => {
+      asked.push(board);
+      return asked.length === 1;
+    });
+    assert.equal(scan, null);
+    assert.deepEqual(asked, ["o1", "o1-small"]);
+    assert.equal(urls(other.o1).includes(SCAN_PATHS.measureStart), false);
+  });
+
   it("refuses an open lid, a board that it doesn't scan, an O1 that works, and one not paired", async () => {
     const refused = async (
       setup: ReturnType<typeof printerOn>,

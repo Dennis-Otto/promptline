@@ -5,6 +5,7 @@
 - Aligning the camera of the X1 no longer loses a pairing that the X1 renewed in the meantime, and a device that you unpair while it works stays unpaired.
 - An X1 or an O1 that takes the connection but never answers no longer stays busy until Promptline starts again: after some seconds the window says that it doesn't answer, and you can try again.
 - On a Linux without a keyring, a paired X1, O1 or C1 works until Promptline closes, instead of asking to be paired again at once.
+- Before a scan starts, Promptline looks once more after your answer: a mat taken out of the C1, a job that it began, a lid of the O1 opened or its board changed in the meantime no longer goes unnoticed.
 - Another X1 paired in place of the first starts with its own alignment instead of the one that the test cross found for the first.
 
 ### Performance
