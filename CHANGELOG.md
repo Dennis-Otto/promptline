@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.47.0](https://github.com/Dennis-Otto/promptline/compare/v1.46.0...v1.47.0) (2026-12-21)
+
+
+### Features
+
+* **guide:** check each step, say what to hold, map the plates and show the finished piece on the cover ([#681](https://github.com/Dennis-Otto/promptline/issues/681)) ([c666bde](https://github.com/Dennis-Otto/promptline/commit/c666bdef11aabd638f0aea53d1a00bf102e7a789))
+
+
+### Bug fixes
+
+* **guide:** lift each part the way that it goes in, and refuse steps that pass through earlier parts ([#676](https://github.com/Dennis-Otto/promptline/issues/676)) ([2bdc850](https://github.com/Dennis-Otto/promptline/commit/2bdc850d1d0c6b582d79e125d5fc188f0affe7a9))
+
 ## [1.46.0](https://github.com/Dennis-Otto/promptline/compare/v1.45.0...v1.46.0) (2026-12-21)
 
 ### Features
