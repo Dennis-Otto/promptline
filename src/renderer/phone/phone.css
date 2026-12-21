@@ -2377,6 +2377,12 @@ body[data-paired="false"] .tabs {
 .guide-note.warning {
   background: color-mix(in srgb, var(--failure) 16%, var(--panel));
 }
+.guide-note.hold {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.guide-part.before {
+  opacity: 0.55;
+}
 .guide-finish {
   margin-top: 14px;
   padding: 12px;

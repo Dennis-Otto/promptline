@@ -275,10 +275,13 @@ describe("the assembly guide of a drawing of two sides", () => {
     });
     assert.match(
       pages[0] ?? "",
-      /<h3>Schritt 1<\/h3><p>Platte 1 lasern, die Vorderseite/,
+      /<div class="progress">Schritt 1 von 2<\/div><div class="do"><p>Platte 1 lasern, die Vorderseite/,
     );
     assert.match(pages[0] ?? "", /festkleben/);
-    assert.match(pages[0] ?? "", /<h3>Schritt 2<\/h3><p>Deckel aufsetzen/);
+    assert.match(
+      pages[0] ?? "",
+      /<div class="progress">Schritt 2 von 2<\/div><div class="do"><p>Deckel aufsetzen/,
+    );
     // A back whose front makes nothing yet has no step to turn it over.
     const empty = applyAll(drawing(), [
       { type: "remove-object", id: "lid" },
