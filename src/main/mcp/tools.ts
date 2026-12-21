@@ -4936,9 +4936,26 @@ function gradientOf(
   return value ? { ...value, angle: value.angle ?? 0 } : value;
 }
 
-/** The layer that holds an object, which every object has. */
+/** The layer of each object, by the list of the layers of a document, which no step changes in place. */
+const holders = new WeakMap<Document["layers"], Map<string, Layer>>();
+
+/**
+ * The layer that holds an object, which every object has, from one pass over the layers
+ * for all of them: a search for each of 5,000 objects took stack_objects two seconds.
+ */
 function layerHolding(document: Document, id: string): Layer {
-  return document.layers.find((layer) => layer.objects.includes(id)) as Layer;
+  const known = holders.get(document.layers);
+  const holding =
+    known ??
+    new Map(
+      document.layers.flatMap((layer) =>
+        layer.objects.map((each) => [each, layer] as const),
+      ),
+    );
+  if (!known) {
+    holders.set(document.layers, holding);
+  }
+  return holding.get(id) as Layer;
 }
 
 /**
