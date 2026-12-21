@@ -9,6 +9,7 @@ import {
   sizeOnly,
 } from "../src/shared/document/check.ts";
 import { pictureSize } from "../src/shared/document/image.ts";
+import { outlineBox } from "../src/shared/document/measure.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -130,9 +131,71 @@ describe("the outline of path data", () => {
     assert.equal(boxOf(bare as DrawObject), null);
     assert.ok(boxOf(welcome.objects.title as DrawObject));
   });
+
+  it("measures arcs and curves as far as they reach, however they are written and turned", () => {
+    const [cos, sin] = [Math.cos(0.7), Math.sin(0.7)];
+    const turned = [cos, sin, -sin, cos, 5, 6] as const;
+    const data = [
+      // A circle, and a plate with round corners, of arcs.
+      "M100 60 A40 40 0 1 1 20 60 A40 40 0 1 1 100 60 Z",
+      "M12 2 H92 A10 10 0 0 1 102 12 V52 A10 10 0 0 1 92 62 H12 A10 10 0 0 1 2 52 V12 A10 10 0 0 1 12 2 Z",
+      // Flags without spaces, as Lucide writes them, and numbers with an exponent.
+      "M600 10a5 5 0 00-10 0 5 5 0 0010 0z",
+      "M0 0 L10 1e1 1e-3 2 Z",
+      // Curves whose handles lie beyond them, on one side, on both, and of a loop.
+      "M10 40 C60 -60 110 -60 160 40 L160 60 Z",
+      "M0 0 C40 -40 -20 60 20 20",
+      "M0 0 C60 20 -40 20 20 0 S 40 40 9 9",
+      "M0 0 Q30 50 60 0 T 120 0",
+      // Handles beyond the ends of a curve that never turns back.
+      "M0 0 C10 11 0 -1 10 10",
+    ];
+    for (const d of data) {
+      for (const transform of [[1, 0, 0, 1, 0, 0] as const, turned]) {
+        const object = { ...path("p", d), transform } as DrawObject;
+        const box = boxOf(object);
+        const outline = outlineBox(object);
+        assert.ok(box && outline, d);
+        for (const [one, two] of [
+          [box.x, outline.x],
+          [box.y, outline.y],
+          [box.x + box.width, outline.x + outline.width],
+          [box.y + box.height, outline.y + outline.height],
+        ] as const) {
+          assert.ok(Math.abs(one - two) < 0.02, `${d}: ${one}, not ${two}`);
+        }
+      }
+    }
+    // A turned circle is as wide as it was, not as the square around it.
+    const circle = {
+      ...(welcomeDocument().objects.circle as DrawObject),
+      transform: turned,
+    } as DrawObject;
+    assert.ok(Math.abs((boxOf(circle)?.width ?? 0) - 80) < 1e-9);
+  });
 });
 
 describe("the check for the machine", () => {
+  it("finds what lies off the artboard by its arcs, not by their radii", () => {
+    const outline = (d: string) =>
+      ({ ...path("p", d), transform: [1, 0, 0, 1, 0, 0] }) as DrawObject;
+    // A plate with round corners flush with the artboard of 100 × 100 mm.
+    const plateOf = (x: number) =>
+      outline(
+        `M${x + 10} 0 H${x + 90} A10 10 0 0 1 ${x + 100} 10 V100 H${x} V10 A10 10 0 0 1 ${x + 10} 0 Z`,
+      );
+    assert.deepEqual(kinds(plate("cut", [plateOf(0)])), []);
+    assert.deepEqual(kinds(plate("cut", [plateOf(1)])), [["outside", ["p"]]]);
+    // Flags without spaces between them are read as well.
+    assert.deepEqual(
+      kinds(plate("cut", [outline("M600 10a5 5 0 00-10 0 5 5 0 0010 0z")])),
+      [["outside", ["p"]]],
+    );
+    assert.deepEqual(kinds(plate("cut", [outline("M60 10a5 5 0 00-10 0")])), [
+      ["open-cut", ["p"]],
+    ]);
+  });
+
   it("finds what reaches beyond the artboard, the errors first", () => {
     const document = plate("cut", [
       path("open", "M0 0 L5 5"),

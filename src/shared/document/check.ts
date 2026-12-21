@@ -53,6 +53,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { parsePath } from "./path-data.ts";
 import { argumentsOf, EXPONENT, NUMBER, pathTokens } from "./path-tokens.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
@@ -265,8 +266,8 @@ export const FINEST = 0.1;
  */
 const KEPT = 20_000;
 
-/** The outline of path data, kept for the next check. */
-const keptOutline = kept((d) => outlineOf(d), KEPT);
+/** What the box of path data comes from, kept for the next box of the same data elsewhere. */
+const keptHull = kept(hullOf, KEPT);
 
 /**
  * The outlines of each object on the artboard by all that they come from, as its
@@ -502,49 +503,129 @@ export function seedBoxes(document: Document, numbers: Float64Array): void {
   });
 }
 
-function boxAt(object: DrawObject): ObjectBox | null {
-  let local: readonly (readonly [number, number])[];
-  switch (object.kind) {
-    case "rect":
-    case "image":
-      local = [
-        [0, 0],
-        [object.width, object.height],
-        [object.width, 0],
-        [0, object.height],
-      ];
-      break;
-    case "ellipse":
-      local = [
-        [-object.radiusX, -object.radiusY],
-        [object.radiusX, object.radiusY],
-        [object.radiusX, -object.radiusY],
-        [-object.radiusX, object.radiusY],
-      ];
-      break;
-    case "path":
-    case "text": {
-      const outline = object.d ? keptOutline(object.d) : null;
-      if (!outline || outline.points.length === 0) {
-        return null;
+/**
+ * What the box of path data comes from: the points that its lines and its curves join,
+ * and of each curve its two ends with its two handles between them, all in a row.
+ */
+interface Hull {
+  readonly points: Float64Array;
+  readonly curves: Float64Array;
+}
+
+/** The points and the curves of path data; null for data that isn't a path of SVG or draws nothing. */
+function hullOf(d: string): Hull | null {
+  const parts = parsePath(d) ?? [];
+  const points: number[] = [];
+  const curves: number[] = [];
+  for (const { anchors, closed } of parts) {
+    anchors.forEach((from, at) => {
+      points.push(...from.at);
+      const to = at + 1 < anchors.length ? anchors[at + 1] : anchors[0];
+      // The reader gives each curve both of its handles.
+      if (to && from.out && to.in && (closed || at + 1 < anchors.length)) {
+        curves.push(...from.at, ...from.out, ...to.in, ...to.at);
       }
-      local = outline.points;
-      break;
+    });
+  }
+  return points.length > 0
+    ? { points: Float64Array.from(points), curves: Float64Array.from(curves) }
+    : null;
+}
+
+/**
+ * Tells how far a cubic curve reaches on an axis beyond its ends, by its places there:
+ * where it turns back. Its handles lie beyond the curve, and the curve goes beyond its
+ * ends only where a handle does.
+ */
+function reaches(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+  tell: (place: number) => void,
+): void {
+  const low = Math.min(p0, p3);
+  const high = Math.max(p0, p3);
+  if (p1 >= low && p1 <= high && p2 >= low && p2 <= high) {
+    return;
+  }
+  // The roots of its derivative, a t² + 2 b t + c, by the form that keeps its digits;
+  // none for a curve that never turns back, whose root of a number below 0 is no number.
+  const a = p3 - p0 + 3 * (p1 - p2);
+  const b = p0 - 2 * p1 + p2;
+  const c = p1 - p0;
+  const q = -(b + (b < 0 ? -1 : 1) * Math.sqrt(b * b - a * c));
+  for (const t of [q / a, c / q]) {
+    if (t > 0 && t < 1) {
+      const u = 1 - t;
+      tell(
+        u * u * u * p0 +
+          3 * u * u * t * p1 +
+          3 * u * t * t * p2 +
+          t * t * t * p3,
+      );
     }
   }
+}
+
+function boxAt(object: DrawObject): ObjectBox | null {
   const [a, b, c, d, e, f] = object.transform;
+  if (object.kind === "ellipse") {
+    // As far as it reaches however it is turned, not the corners of the box around it.
+    const across = Math.hypot(a * object.radiusX, c * object.radiusY);
+    const down = Math.hypot(b * object.radiusX, d * object.radiusY);
+    return { x: e - across, y: f - down, width: 2 * across, height: 2 * down };
+  }
   // The least and the greatest of the points, one by one, which a path of many
   // thousands of points gives without a list of each.
-  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [px, py] of local) {
-    const placedX = a * px + c * py + e;
-    const placedY = b * px + d * py + f;
-    x = Math.min(x, placedX);
-    y = Math.min(y, placedY);
-    right = Math.max(right, placedX);
-    bottom = Math.max(bottom, placedY);
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  const across = (x: number) => {
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+  };
+  const down = (y: number) => {
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  };
+  const reach = (x: number, y: number) => {
+    across(a * x + c * y + e);
+    down(b * x + d * y + f);
+  };
+  if (object.kind === "rect" || object.kind === "image") {
+    reach(0, 0);
+    reach(object.width, object.height);
+    reach(object.width, 0);
+    reach(0, object.height);
+  } else {
+    const hull = object.d ? keptHull(object.d) : null;
+    if (!hull) {
+      return null;
+    }
+    const { points, curves } = hull;
+    for (let at = 0; at < points.length; at += 2) {
+      reach(points[at] as number, points[at + 1] as number);
+    }
+    // How far each curve reaches as it lies on the artboard.
+    const on = (at: number, over: number, under: number, by: number) =>
+      over * (curves[at] as number) + under * (curves[at + 1] as number) + by;
+    for (let at = 0; at < curves.length; at += 8) {
+      reaches(
+        on(at, a, c, e),
+        on(at + 2, a, c, e),
+        on(at + 4, a, c, e),
+        on(at + 6, a, c, e),
+        across,
+      );
+      reaches(
+        on(at, b, d, f),
+        on(at + 2, b, d, f),
+        on(at + 4, b, d, f),
+        on(at + 6, b, d, f),
+        down,
+      );
+    }
   }
-  return { x, y, width: right - x, height: bottom - y };
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** How far apart the points are, in mm, at which a line is tested against the zone of the material. */
@@ -1059,14 +1140,13 @@ export function checkReport(
           object.generator?.type !== "hinge" &&
           object.generator?.type !== "puzzle" &&
           !(object.group && document.groups?.[object.group]?.weeding) &&
-          layer.cutMode !== "kiss" &&
-          keptOutline(object.d)?.closed === false
+          layer.cutMode !== "kiss"
         ) {
           // Where the first open line ends, which is where it stays open.
-          const end = placed
-            .filter((line) => !line.closed)
-            .flatMap((line) => line.points.slice(-1))[0] as Point;
-          add("open-cut", [object.id], end);
+          const open = placed.find((line) => !line.closed);
+          if (open) {
+            add("open-cut", [object.id], open.points.at(-1) as Point);
+          }
         }
         if (box && (box.width < TINY || box.height < TINY)) {
           add("tiny", [object.id], centre(box));

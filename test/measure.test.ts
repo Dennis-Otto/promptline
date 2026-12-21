@@ -156,11 +156,11 @@ describe("the box of what is drawn", () => {
       d: "M0 40 C0 0 40 0 40 40 Z",
       transform: [1, 0, 0, 1, 10, 10],
     } as DrawObject;
-    const loose = boxOf(arch);
+    const checked = boxOf(arch);
     const tight = outlineBox(arch);
-    assert.ok(loose && tight);
-    // The handles reach to the top of the box of check, 10 mm above the arch.
-    assert.equal(loose.y, 10);
+    assert.ok(checked && tight);
+    // The handles reach 10 mm above the arch, which the box of the check leaves out too.
+    assert.equal(checked.y, 20);
     near(tight.y, 20, 0.05);
     near(tight.height, 30, 0.05);
     assert.deepEqual([tight.x, tight.width], [10, 40]);
