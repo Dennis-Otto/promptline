@@ -10,6 +10,7 @@ import {
   phoneCertificate,
   RENEW_DAYS,
 } from "../src/main/phone/certificate.ts";
+import { PORT_TRIES } from "../src/main/phone/server.ts";
 import { call, folder, served } from "./phone-helpers.ts";
 
 const DAY = 86_400_000;
@@ -209,7 +210,12 @@ describe("the HTTPS bridge to Safari", () => {
       certificate,
     });
     try {
-      assert.equal(second.port, first.port + 1);
+      // The next free port after the page's: the one after it, unless a test file that
+      // runs beside this one has that one now, as Windows gives out free ports in order.
+      assert.ok(
+        second.port > first.port && second.port < first.port + PORT_TRIES,
+        `${second.port} after ${first.port}`,
+      );
       assert.ok((second.securePort as number) > second.port);
     } finally {
       await second.close();
