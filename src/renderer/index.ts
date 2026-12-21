@@ -678,6 +678,7 @@ import {
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
+import { KeptLast } from "./kept-last.ts";
 import {
   alignedText,
   bedToggled,
@@ -881,6 +882,7 @@ import {
   plateWhat,
   wheelAcross,
 } from "./plate-bar.ts";
+import { fieldsSay, PreviewPace } from "./preview-pace.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { type KeyRefusal, providerKeysHtml } from "./provider-keys-view.ts";
 import {
@@ -1605,7 +1607,17 @@ let looking: Document | null = null;
 // last made from (see previewSheet).
 let sheetPreview: (() => SheetMade | Promise<SheetMade>) | null = null;
 let sheetPreviewRun = 0;
-let sheetPreviewFrame = 0;
+// When it is made anew: at the next frame, or once the keys rest where it takes long.
+const previewPace = new PreviewPace(() => void showSheetPreview(), {
+  frame: (run) => {
+    const asked = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(asked);
+  },
+  rest: (run, ms) => {
+    const asked = setTimeout(run, ms);
+    return () => clearTimeout(asked);
+  },
+});
 let sheetPreviewBase: Document | null = null;
 // Whether the slider of a bent text moves, while the inspector stays as it is.
 let bending = false;
@@ -2948,7 +2960,7 @@ function paint(shown: Document) {
   }
   // A document changed under an open sheet, by an agent or by undo: its preview anew.
   if (sheetPreview && shown !== sheetPreviewBase) {
-    scheduleSheetPreview();
+    previewPace.ask();
   }
   const drawn = draw(looking ?? shown);
   // The picture of the tab, while WebGL still holds the drawing, which it clears once shown.
@@ -13112,6 +13124,9 @@ let orderDesign: string[] = [];
 let orderShown = 0;
 // Whether the files of the order are being saved, while the button waits.
 let orderSaving = false;
+// The order as reckoned last, which the buttons take from the preview: hundreds of
+// copies take a moment to nest.
+const orderKept = new KeptLast<Order | string>();
 /** The view of all the plates side by side, left of the sheet, as their number changes. */
 function showOrderPlates(plates: number) {
   if (!current || plates === orderShown) {
@@ -13147,24 +13162,30 @@ function orderNow(): Order | string {
   if (font) {
     return text("order.noFont", { font });
   }
-  return orderOf(
-    current,
-    design,
-    {
-      rows: field("rows").value,
-      each: field("each").valueAsNumber,
-      gap: field("gap").valueAsNumber,
-      turn: field("turn").checked,
-    },
-    (object, words) =>
-      outline(
-        words,
-        object.fontSize,
-        straightLayout(object),
-        object.fontFamily,
+  const shown = current;
+  const form = {
+    rows: field("rows").value,
+    each: field("each").valueAsNumber,
+    gap: field("gap").valueAsNumber,
+    turn: field("turn").checked,
+  };
+  return orderKept.of(
+    [shown, orderDesign, ...Object.values(form), settings, locale],
+    () =>
+      orderOf(
+        shown,
+        design,
+        form,
+        (object, words) =>
+          outline(
+            words,
+            object.fontSize,
+            straightLayout(object),
+            object.fontFamily,
+          ),
+        settings,
+        locale,
       ),
-    settings,
-    locale,
   );
 }
 const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
@@ -13371,6 +13392,7 @@ orderForm
   });
 // Closed, the view goes back to the artboard where it showed several plates.
 orderSheet.addEventListener("close", () => {
+  orderKept.forget();
   if (orderShown > 1) {
     fitArtboard();
   }
@@ -17077,15 +17099,6 @@ layeredForm.addEventListener("submit", (event) => {
 // the canvas beside the sheet while it is open and as the numbers change; nothing is a
 // step until its button. A refusal shows nothing, and says why only on the button.
 type SheetMade = Edit | string | null;
-/** Makes the preview anew at the next frame, once however often it is asked. */
-function scheduleSheetPreview() {
-  if (!sheetPreviewFrame) {
-    sheetPreviewFrame = requestAnimationFrame(() => {
-      sheetPreviewFrame = 0;
-      void showSheetPreview();
-    });
-  }
-}
 /** Makes the sheet preview what `made` makes; the returned function shows it now. */
 function previewSheet(
   sheet: HTMLDialogElement,
@@ -17093,15 +17106,24 @@ function previewSheet(
   made: () => SheetMade | Promise<SheetMade>,
 ): () => void {
   sheet.classList.add("previews");
+  // What the fields said as the preview was asked for last.
+  let said = "";
+  const says = () => fieldsSay(form.elements as Iterable<HTMLInputElement>);
   const show = () => {
     if (!sheet.open) {
       return;
     }
     sheetPreview = made;
-    scheduleSheetPreview();
+    said = says();
+    previewPace.ask();
   };
   form.addEventListener("input", show);
-  form.addEventListener("change", show);
+  // Leaving a field says again what its last key said, for which the preview is made.
+  form.addEventListener("change", () => {
+    if (says() !== said) {
+      show();
+    }
+  });
   sheet.addEventListener("close", () => {
     if (sheetPreview === made) {
       endSheetPreview();
@@ -17117,6 +17139,7 @@ async function showSheetPreview() {
     return;
   }
   sheetPreviewBase = base;
+  const started = performance.now();
   let shown: Document | null = null;
   try {
     const made = await make();
@@ -17133,12 +17156,14 @@ async function showSheetPreview() {
   looking = shown;
   draw(looking ?? base);
   canvas.dataset.previewing = String(looking !== null);
+  previewPace.took(performance.now() - started);
 }
 /** Ends the preview; the canvas shows the document again, unless a step comes at once. */
 function endSheetPreview(repaintNow = true) {
   sheetPreview = null;
   sheetPreviewBase = null;
   sheetPreviewRun += 1;
+  previewPace.end();
   delete canvas.dataset.previewing;
   if (looking) {
     looking = null;
