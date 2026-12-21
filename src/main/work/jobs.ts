@@ -128,11 +128,17 @@ import { readXtool } from "../../shared/document/xcs-import.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import type { XsNames, XsRead } from "../../shared/document/xs-import.ts";
 import {
+  finishedDraft,
+  type RegionEdit,
+  regionFiles,
+} from "../../shared/drafts.ts";
+import {
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
+import { regionEditOf } from "../region-job.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
 import { digestOf } from "../written-files.ts";
@@ -402,6 +408,22 @@ export const JOBS = {
   }): XsRead => readXtool(name, bytes, names),
   /** A picture as a PNG, such as one of a page of a PDF, on one of the threads side by side. */
   png: (pixels: Pixels): Uint8Array => encodePng(pixels),
+  /** What an edit of a region of a picture starts from, read from the PNGs of the picture and its mask, as regionEditOf. */
+  regionEdit: ({ bytes, mask }: { bytes: Uint8Array; mask: Uint8Array }) =>
+    regionEditOf(bytes, decodePng(mask)),
+  /** The PNGs that an edit of a region goes to a picture model with, as regionFiles. */
+  regionFiles: ({ edit, marked }: { edit: RegionEdit; marked: boolean }) =>
+    regionFiles(edit, marked),
+  /** A new picture as its request wants it, as finishedDraft, on one of the threads side by side. */
+  finishedDraft: ({
+    bytes,
+    clear,
+    edit,
+  }: {
+    bytes: Uint8Array;
+    clear: boolean;
+    edit?: RegionEdit | undefined;
+  }) => finishedDraft(bytes, clear, edit),
   /** The keys of the findings that the shapes of a file bring, as sourceKeys finds them. */
   sourceKeys: ({
     document,

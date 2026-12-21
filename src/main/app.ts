@@ -1604,6 +1604,7 @@ export function startApp(
       },
       attached,
       convert: convertWebp,
+      work,
       // Each request in a folder of the app's data, as the user chooses of its
       // pictures and places them later, after a start too.
       folder: folders.pictures,
@@ -1756,13 +1757,14 @@ export function startApp(
     );
     // One region of a picture of the chat remade, in the window or on the phone: a job
     // of the picture model, whose new pictures keep the rest exactly.
-    const changeRegion = (raw: unknown) => {
+    const changeRegion = async (raw: unknown) => {
       const ask = regionAskOf(raw);
       return ask
         ? startRegionEdit(
             {
               read: attached.read,
               generate,
+              work,
               start: (count, make, hooks) =>
                 pictureJobs.start(count, make, hooks),
             },
@@ -4427,7 +4429,7 @@ export function startApp(
             if (!slide) {
               return { ok: false, message: text("region.gone") };
             }
-            const started = changeRegion({
+            const started = await changeRegion({
               file: slide.path,
               mask: new Uint8Array(Buffer.from(action.mask, "base64")),
               prompt: action.prompt,
