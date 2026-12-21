@@ -50,13 +50,6 @@ export interface UcpLink {
   close(): void;
 }
 
-/** Seals the token of the pairing where the system can, and opens it again. */
-export interface Sealing {
-  /** The token sealed, or null where the system can't seal it: then it isn't kept. */
-  seal(text: string): string | null;
-  open(sealed: string): string;
-}
-
 /** What the app keeps of the paired C1. */
 export interface CutterRecord {
   readonly ip: string;

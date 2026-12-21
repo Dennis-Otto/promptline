@@ -3,19 +3,17 @@
 // name the C1 that was paired; UDP for mDNS to find it; and its record in a file, the
 // token encrypted where the system can. The unit tests cover the Cutter with fakes.
 import { createSocket } from "node:dgram";
-import { readFileSync, writeFileSync } from "node:fs";
 import { Agent, request } from "node:https";
 import path from "node:path";
 import { checkServerIdentity, type PeerCertificate } from "node:tls";
 import type { Rgba } from "../../shared/camera/lens.ts";
+import { recordStore, type Sealing } from "../device-record.ts";
 import type { Work } from "../work/jobs.ts";
 import type { Udp } from "../x1/discovery.ts";
 import { LaserError } from "../x1/link.ts";
 import {
   Cutter,
   type CutterRecord,
-  type CutterStore,
-  type Sealing,
   type UcpLink,
   xtoolHost,
 } from "./cutter.ts";
@@ -168,35 +166,6 @@ function udp(): Udp {
   };
 }
 
-/** The record in a file, its token sealed where the system can, otherwise not kept. */
-function store(file: string, sealing: Sealing): CutterStore {
-  return {
-    read() {
-      try {
-        const raw = JSON.parse(readFileSync(file, "utf8")) as CutterRecord & {
-          secret?: string;
-        };
-        const token = raw.secret ? sealing.open(raw.secret) : "";
-        const { secret: _secret, ...record } = raw;
-        return { ...record, token };
-      } catch {
-        return null;
-      }
-    },
-    write(record) {
-      if (!record) {
-        writeFileSync(file, "null\n", { mode: 0o600 });
-        return;
-      }
-      const { token, ...rest } = record;
-      const secret = token ? (sealing.seal(token) ?? undefined) : undefined;
-      writeFileSync(file, `${JSON.stringify({ ...rest, secret }, null, 2)}\n`, {
-        mode: 0o600,
-      });
-    },
-  };
-}
-
 /**
  * The C1 of the user, its record in the folder of the app's data; while the end-to-end
  * test names its words in PROMPTLINE_C1_STAND_IN, a stand-in that is paired already,
@@ -211,7 +180,10 @@ export function c1Cutter(
   sealing: Sealing,
   work?: Work,
 ): Cutter {
-  const kept = store(path.join(userData, "c1.json"), sealing);
+  const kept = recordStore<CutterRecord>(
+    path.join(userData, "c1.json"),
+    sealing,
+  );
   const standIn = () => process.env.PROMPTLINE_C1_STAND_IN;
   let device: { words: string; c1: StandInC1 } | null = null;
   // One stand-in for its words, so that its scans stay from one link to the next.
