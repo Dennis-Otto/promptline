@@ -197,6 +197,10 @@ export function usageAnswer(
   line: string,
   now: number = Date.now(),
 ): { readonly id: string; readonly limits: AgentLimits | null } | null {
+  // Each line of the stream is asked first: only one that has the id is read for it.
+  if (!line.includes(USAGE_REQUEST)) {
+    return null;
+  }
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(line) as Record<string, unknown>;
@@ -487,16 +491,42 @@ export function withTreeKill<
   });
 }
 
-/** Lines of text from a stream of chunks, which may split a line anywhere. */
-export async function* lines(
-  chunks: AsyncIterable<string | Buffer>,
+/**
+ * The text of a stream of chunks, which may split it anywhere: also a letter of several
+ * bytes, such as an umlaut, whose bytes one decoder keeps until the rest of them came.
+ */
+export async function* decoded(
+  chunks: AsyncIterable<string | Uint8Array>,
 ): AsyncGenerator<string> {
-  let rest = "";
+  const decoder = new TextDecoder();
   for await (const chunk of chunks) {
-    const parts = (rest + chunk.toString()).split("\n");
-    rest = parts.pop() as string;
-    yield* parts.filter((part) => part.trim());
+    yield typeof chunk === "string"
+      ? chunk
+      : decoder.decode(chunk, { stream: true });
   }
+  yield decoder.decode();
+}
+
+/**
+ * Lines of text from a stream of chunks, which may split a line anywhere. A line that
+ * isn't whole yet is kept in its pieces, and joined once: one of 20 MB, as a message
+ * with its files that Claude Code says again, comes in 300 of them.
+ */
+export async function* lines(
+  chunks: AsyncIterable<string | Uint8Array>,
+): AsyncGenerator<string> {
+  let pieces: string[] = [];
+  for await (const text of decoded(chunks)) {
+    const [first, ...others] = text.split("\n") as [string, ...string[]];
+    pieces.push(first);
+    const last = others.pop();
+    if (last !== undefined) {
+      const whole = [pieces.join(""), ...others];
+      pieces = [last];
+      yield* whole.filter((line) => line.trim());
+    }
+  }
+  const rest = pieces.join("");
   if (rest.trim()) {
     yield rest;
   }

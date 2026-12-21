@@ -4,7 +4,9 @@
 - A model that you changed in SolidCraft and saved is never written over by the next build: your file stays, the new model goes beside it, such as into `Box (2).sc`, and Promptline says so. The first build of a project from an older Promptline goes beside its file too, as Promptline can't tell whether you changed that one.
 - Where you close SolidCraft while Promptline builds in it, the build ends and says so. Before, Promptline opened SolidCraft again, went on in an empty design and saved a model that lacked the parts built until then.
 - **Stop** also works right after you sent a message, while the agent still starts, takes another model or loads the links of the message. Before, it was lost then, and the agent went through its whole turn and changed the drawing.
+- Umlauts, dashes and emojis in long answers of the agents and their tools stay whole: some came as � before, where a long answer reached Promptline in parts.
 
 ### Performance
 
 - After a turn round the 3D model, Promptline finds the model in the pictures of SolidCraft's window two to three times as fast, and the window answers meanwhile. Before, it stood still for up to some seconds with a large screen.
+- A large file that you give the agent while it works no longer slows the window: Claude Code says each message again, and Promptline reads one of 20 MB in 0.03 s instead of over a second.

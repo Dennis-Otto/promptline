@@ -520,6 +520,47 @@ function chatWith(taken: (model: string) => boolean | null = () => true) {
   return { chat, started, processes };
 }
 
+describe("the lines of an agent", () => {
+  /** The lines of a text whose bytes come in chunks of a size. */
+  const inChunks = async (text: string, size: number) => {
+    const bytes = Buffer.from(text);
+    const read: string[] = [];
+    const chunked = async function* () {
+      for (let at = 0; at < bytes.length; at += size) {
+        yield bytes.subarray(at, at + size);
+      }
+    };
+    for await (const line of lines(chunked())) {
+      read.push(line);
+    }
+    return read;
+  };
+
+  it("keep their letters wherever a chunk ends, also in the middle of one", async () => {
+    const said = ["Größe für 3 Flächen – fertig 🦊", "", "  ", "Ä", "end"];
+    for (let size = 1; size < 40; size += 1) {
+      assert.deepEqual(
+        await inChunks(said.join("\n"), size),
+        ["Größe für 3 Flächen – fertig 🦊", "Ä", "end"],
+        `chunks of ${size} bytes`,
+      );
+      assert.deepEqual(await inChunks(`${said.join("\n")}\n`, size), [
+        "Größe für 3 Flächen – fertig 🦊",
+        "Ä",
+        "end",
+      ]);
+    }
+    // A stream that ends in the middle of a letter says so in its place.
+    const cut = Buffer.from("aß").subarray(0, 2);
+    const read: string[] = [];
+    for await (const line of lines(chunks(cut))) {
+      read.push(line);
+    }
+    assert.deepEqual(read, ["a\ufffd"]);
+    assert.deepEqual(await inChunks("", 1), []);
+  });
+});
+
 describe("the chat with Claude Code in one process", () => {
   it("keeps one process for the messages of a chat, each a line of its input", async () => {
     const { chat, started, processes } = chatWith();

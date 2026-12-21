@@ -14,6 +14,7 @@ import {
   type AgentProcess,
   agentTurn,
   type ChatEvent,
+  decoded,
   lines,
   SERVER,
 } from "./claude.ts";
@@ -391,8 +392,8 @@ export async function codexModels(child: AgentProcess): Promise<CodexModel[]> {
     }
   })();
   let json = "";
-  for await (const chunk of child.stdout) {
-    json += chunk.toString();
+  for await (const text of decoded(child.stdout)) {
+    json += text;
   }
   await drained;
   await exit;
