@@ -357,11 +357,15 @@ export interface AppApi {
   onChatReplaced(listener: (message: ChatMessage) => void): void;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
-  /** Commits a step by hand; null, or why the document refused it. */
+  /**
+   * Commits a step by hand, of the drawing of a tab by its id; null, or why the document
+   * refused it, as where another tab shows meanwhile.
+   */
   edit(
     label: string,
     operations: readonly Operation[],
     joins?: string,
+    tab?: number,
   ): Promise<string | null>;
   /** Takes the newest step back, whoever made it; its label, or null without one. */
   undo(): Promise<string | null>;

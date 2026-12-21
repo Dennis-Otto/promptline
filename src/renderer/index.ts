@@ -1560,6 +1560,11 @@ renewKit = (reason) => {
 };
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
+/**
+ * The tab whose drawing `current` is, which each step by hand names: the main process
+ * may show another already, whose ids name other objects.
+ */
+let currentTab: number | undefined;
 // The picture of each tab with a large drawing, taken after each drawing, which shows
 // at once when its tab is chosen again, on a layer above the canvas, while the drawing
 // itself follows a moment later.
@@ -3259,6 +3264,7 @@ async function commit(edit: Edit | null): Promise<boolean> {
     edit.label,
     edit.operations,
     edit.joins,
+    currentTab,
   );
   if (refused) {
     console.warn(`The document refused "${edit.label}":`, refused);
@@ -3478,6 +3484,9 @@ function showTabs(list: TabList) {
   // of another tab without its document takes it up here.
   if (list.active !== shownTab) {
     const first = shownTab === null;
+    if (first) {
+      currentTab = list.active;
+    }
     enterTab(list.active, first ? undefined : current);
     if (!first) {
       repaint();
@@ -3913,6 +3922,7 @@ const documents = new DocumentStream(
   () => window.app.documentWhole(),
   (changed, message) => {
     shownRevision = message.revision;
+    currentTab = message.tab;
     // The document of another tab takes up its tab first, and is drawn once, in its view.
     const switched =
       message.tab !== undefined &&
@@ -3968,6 +3978,7 @@ const documents = new DocumentStream(
   // without drawing a large drawing again for a title that changed.
   (message) => {
     shownRevision = message.revision;
+    currentTab = message.tab;
     void showHistory();
   },
   // The steps of a run, such as of run_tools, show once a frame where each takes long.

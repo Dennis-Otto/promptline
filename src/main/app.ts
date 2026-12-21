@@ -4056,12 +4056,17 @@ export function startApp(
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
-      const { label, operations, joins } = (request ?? {}) as Record<
+      const { label, operations, joins, tab } = (request ?? {}) as Record<
         string,
         unknown
       >;
       if (typeof label !== "string" || !Array.isArray(operations)) {
         return "A step needs a label and a list of operations.";
+      }
+      // The page made it from the drawing of a tab: where another tab shows meanwhile, its
+      // ids name other objects, as those of every drawing count from 1.
+      if (typeof tab === "number" && tab !== tabs?.active) {
+        return "The step is of the drawing of another tab.";
       }
       try {
         changed(

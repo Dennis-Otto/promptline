@@ -145,8 +145,9 @@ contextBridge.exposeInMainWorld("app", {
         label: string,
         operations: unknown,
         joins?: string,
+        tab?: number,
     ): Promise<string | null> =>
-        ipcRenderer.invoke("edit", { label, operations, joins }),
+        ipcRenderer.invoke("edit", { label, operations, joins, tab }),
     undo: (): Promise<string | null> => ipcRenderer.invoke("undo"),
     redo: (): Promise<string | null> => ipcRenderer.invoke("redo"),
     history: (): Promise<unknown> => ipcRenderer.invoke("history"),

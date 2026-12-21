@@ -5251,6 +5251,61 @@ describe("the steps by hand", () => {
     assert.equal(fake.sent.length, 0);
   });
 
+  it("refuses a step of the drawing of another tab, whose ids name other objects", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history as History;
+    const call = (channel: string, request?: unknown) =>
+      fake.handlers.get(channel)?.(...([{}, request] as never[]));
+    const active = () => (call("tabs") as { active: number }).active;
+    const rect = {
+      id: "rect-1",
+      kind: "rect",
+      name: "Rectangle",
+      transform: [1, 0, 0, 1, 10, 10],
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: null,
+      width: 20,
+      height: 20,
+      cornerRadius: 0,
+    };
+    const add = (tab?: number) =>
+      call("edit", {
+        label: "Rectangle",
+        operations: [
+          { type: "add-object", layer: "layer-1", index: 0, object: rect },
+        ],
+        tab,
+      });
+    const first = active();
+    assert.equal(add(first), null);
+    // The first object of each drawing drawn by hand has the same id.
+    await call("project", "new-tab");
+    assert.notEqual(active(), first);
+    assert.equal(add(active()), null);
+    const nudge = (tab?: number) =>
+      call("edit", {
+        label: "Move",
+        operations: [
+          {
+            type: "update-object",
+            id: "rect-1",
+            patch: { transform: [1, 0, 0, 1, 11, 10] },
+          },
+        ],
+        tab,
+      });
+    // The window still showed the first tab as its key came.
+    assert.match(String(nudge(first)), /another tab/);
+    assert.equal(history.steps.length, 1);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 10);
+    // Of the tab that shows, and of none said, a step is taken as before.
+    assert.equal(nudge(active()), null);
+    assert.equal(nudge(), null);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 11);
+  });
+
   it("joins the nudges in a row of the page into one step", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
