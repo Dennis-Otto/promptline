@@ -33,7 +33,11 @@ import {
   REQUEST_TIMEOUT,
   X1Link,
 } from "../src/main/x1/link.ts";
-import { MAX_MESSAGE, webSocketOver } from "../src/main/x1/websocket.ts";
+import {
+  HANDSHAKE_TIME,
+  MAX_MESSAGE,
+  webSocketOver,
+} from "../src/main/x1/websocket.ts";
 import { FakeClock, FakeX1, type Json, settle } from "./x1-fakes.ts";
 
 describe("the frames of the X1", () => {
@@ -332,6 +336,30 @@ describe("the WebSocket to the X1", () => {
     const closed = webSocketOver(closing.socket, "h", "/", "o");
     closing.socket.emit("close");
     await assert.rejects(closed, /closed the connection/);
+  });
+
+  it("gives up on a laser that takes the connection but never answers the handshake", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const { socket } = pair();
+    const opening = webSocketOver(socket, "h", "/", "o", "a2V5");
+    // A part of an answer is none.
+    socket.push(Buffer.from("HTTP/1.1 101 OK\r\n"));
+    test.mock.timers.tick(HANDSHAKE_TIME);
+    await assert.rejects(opening, /didn't answer in time/);
+    assert.equal(socket.destroyed, true);
+    // The link says that the laser is out of reach, so that whoever asked goes on.
+    const link = new X1Link(
+      () => webSocketOver(pair().socket, "h", "/", "o"),
+      new FakeClock(),
+      "UTC",
+    );
+    const connecting = assert.rejects(
+      link.connect("token-1"),
+      (error: unknown) => (error as LaserError).problem === "unreachable",
+    );
+    test.mock.timers.tick(HANDSHAKE_TIME);
+    await connecting;
+    assert.equal(link.connected, false);
   });
 });
 

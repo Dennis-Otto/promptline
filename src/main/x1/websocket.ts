@@ -12,6 +12,8 @@ export const MAX_MESSAGE = 64 * 1024 * 1024;
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /** The longest answer to the handshake. */
 const MAX_HEAD = 16 * 1024;
+/** How long the answer to the handshake may take, in ms, as long as the connection itself. */
+export const HANDSHAKE_TIME = 8000;
 
 /** What a connection hands on: each message, and why it closed. */
 export interface Listener {
@@ -179,7 +181,9 @@ class Link implements WebSocketLink {
 
 /**
  * A WebSocket over a socket open to a host, at a path, from an origin: the handshake,
- * which the answer's key proves, then the connection; why not, as an Error.
+ * which the answer's key proves, then the connection; why not, as an Error. A laser
+ * that takes the connection but never answers fails too, once the time is over:
+ * otherwise whoever waits for the socket would keep the laser busy for good.
  */
 export function webSocketOver(
   socket: Duplex,
@@ -188,10 +192,17 @@ export function webSocketOver(
   origin: string,
   key: string = randomBytes(16).toString("base64"),
   mask: () => Uint8Array = () => randomBytes(4),
+  time: number = HANDSHAKE_TIME,
 ): Promise<WebSocketLink> {
   return new Promise((resolve, reject) => {
     let head: Buffer = Buffer.alloc(0);
+    const timer = setTimeout(
+      () => fail("The laser took the connection, but didn't answer in time."),
+      time,
+    );
+    timer.unref();
     const stop = () => {
+      clearTimeout(timer);
       socket.off("data", onData);
       socket.off("error", onError);
       socket.off("close", onClose);
