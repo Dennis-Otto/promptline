@@ -5,3 +5,7 @@
 - Aligning the camera of the X1 no longer loses a pairing that the X1 renewed in the meantime, and a device that you unpair while it works stays unpaired.
 - An X1 or an O1 that takes the connection but never answers no longer stays busy until Promptline starts again: after some seconds the window says that it doesn't answer, and you can try again.
 - Another X1 paired in place of the first starts with its own alignment instead of the one that the test cross found for the first.
+
+### Performance
+
+- Photos and the live video of the X1 cost Promptline a tenth of the work to receive, and a camera that goes on sending after its live video was closed costs none.

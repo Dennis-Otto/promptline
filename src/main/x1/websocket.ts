@@ -12,6 +12,8 @@ export const MAX_MESSAGE = 64 * 1024 * 1024;
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /** The longest answer to the handshake. */
 const MAX_HEAD = 16 * 1024;
+/** How long the laser has to end its side of a connection that Promptline closed, in ms. */
+export const CLOSE_TIME = 2000;
 /** How long the answer to the handshake may take, in ms, as long as the connection itself. */
 export const HANDSHAKE_TIME = 8000;
 
@@ -34,7 +36,11 @@ export interface WebSocketLink {
 
 class Link implements WebSocketLink {
   closed = false;
-  #buffer: Buffer = Buffer.alloc(0);
+  /** The bytes of the frame that isn't whole yet, as they came, and how many they are. */
+  #chunks: Buffer[] = [];
+  #held = 0;
+  /** How many bytes that frame takes at least, so that its chunks are joined once, not with each. */
+  #needed = 2;
   #parts: Buffer[] = [];
   #size = 0;
   #listener: Listener | null = null;
@@ -93,6 +99,10 @@ class Link implements WebSocketLink {
       this.#write(8, new Uint8Array([0x03, 0xe8]));
       this.socket.end();
       this.end("closed", false);
+      // A laser that goes on sending, as a video, or never ends its side, is cut off.
+      const timer = setTimeout(() => this.socket.destroy(), CLOSE_TIME);
+      timer.unref();
+      this.socket.once("close", () => clearTimeout(timer));
     }
   }
 
@@ -102,6 +112,7 @@ class Link implements WebSocketLink {
       return;
     }
     this.closed = true;
+    this.#chunks = [];
     if (destroy) {
       this.socket.destroy();
     }
@@ -111,21 +122,33 @@ class Link implements WebSocketLink {
 
   /** Reads the frames that the bytes complete. */
   feed(bytes: Buffer): void {
+    // What still comes after the end is for nobody.
+    if (this.closed || bytes.length === 0) {
+      return;
+    }
+    this.#chunks.push(bytes);
+    this.#held += bytes.length;
+    if (this.#held < this.#needed) {
+      return;
+    }
     let buffer =
-      this.#buffer.length > 0 ? Buffer.concat([this.#buffer, bytes]) : bytes;
-    while (!this.closed && buffer.length >= 2) {
+      this.#chunks.length > 1 ? Buffer.concat(this.#chunks, this.#held) : bytes;
+    this.#needed = 2;
+    while (buffer.length >= 2) {
       const first = buffer[0] as number;
       const second = buffer[1] as number;
       let length = second & 0x7f;
       let at = 2;
       if (length === 126) {
         if (buffer.length < 4) {
+          this.#needed = 4;
           break;
         }
         length = buffer.readUInt16BE(2);
         at = 4;
       } else if (length === 127) {
         if (buffer.length < 10) {
+          this.#needed = 10;
           break;
         }
         length = Number(buffer.readBigUInt64BE(2));
@@ -139,6 +162,7 @@ class Link implements WebSocketLink {
       const mask = at;
       at += masked ? 4 : 0;
       if (buffer.length < at + length) {
+        this.#needed = at + length;
         break;
       }
       const payload = Buffer.from(buffer.subarray(at, at + length));
@@ -165,7 +189,8 @@ class Link implements WebSocketLink {
       this.#parts.push(payload);
       this.#size += length;
       if (first & 0x80) {
-        const message = Buffer.concat(this.#parts);
+        const message =
+          this.#parts.length > 1 ? Buffer.concat(this.#parts) : payload;
         this.#parts = [];
         this.#size = 0;
         if (this.#listener) {
@@ -173,9 +198,15 @@ class Link implements WebSocketLink {
         } else {
           this.#waiting.push(message);
         }
+        // Who hears the message may close the connection.
+        if (this.closed) {
+          return;
+        }
       }
     }
-    this.#buffer = Buffer.from(buffer);
+    // The rest alone is kept, not the bytes of the frames before it.
+    this.#chunks = buffer.length > 0 ? [Buffer.from(buffer)] : [];
+    this.#held = buffer.length;
   }
 }
 

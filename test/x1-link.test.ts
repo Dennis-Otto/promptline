@@ -34,6 +34,7 @@ import {
   X1Link,
 } from "../src/main/x1/link.ts";
 import {
+  CLOSE_TIME,
   HANDSHAKE_TIME,
   MAX_MESSAGE,
   webSocketOver,
@@ -266,6 +267,74 @@ describe("the WebSocket to the X1", () => {
     const closes: string[] = [];
     link.listen({ message: () => undefined, close: (why) => closes.push(why) });
     assert.deepEqual(closes, ["closed"]);
+  });
+
+  /** A connection that stands, over a socket whose other end the test plays. */
+  async function opened() {
+    const { socket, written } = pair();
+    const opening = webSocketOver(socket, "h", "/", "o", "a2V5");
+    socket.push(
+      Buffer.from(
+        `HTTP/1.1 101 OK\r\nSec-WebSocket-Accept: ${accept("a2V5")}\r\n\r\n`,
+      ),
+    );
+    return { socket, written, link: await opening };
+  }
+
+  it("joins the parts of a large message once, however small they come", async (test) => {
+    const { socket, link } = await opened();
+    const messages: Uint8Array[] = [];
+    link.listen({
+      message: (data) => messages.push(data),
+      close: () => undefined,
+    });
+    const photo = Uint8Array.from({ length: 200_000 }, (_, at) => at % 251);
+    const frame = Buffer.concat([
+      serverFrame(2, photo),
+      serverFrame(2, new Uint8Array([1])),
+    ]);
+    const joined = test.mock.method(Buffer, "concat");
+    for (let at = 0; at < frame.length; at += 1000) {
+      socket.emit("data", frame.subarray(at, at + 1000));
+    }
+    // Not with each of the two hundred parts.
+    assert.equal(joined.mock.callCount(), 1);
+    assert.deepEqual(
+      messages.map((data) => new Uint8Array(data)),
+      [photo, new Uint8Array([1])],
+    );
+  });
+
+  it("passes over what still comes once it is closed, and cuts off a laser that doesn't end its side", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const { socket, link } = await opened();
+    const messages: number[][] = [];
+    const closes: string[] = [];
+    link.listen({
+      message: (data) => {
+        messages.push([...data]);
+        link.close();
+      },
+      close: (why) => closes.push(why),
+    });
+    // Closed by who hears the first message: the second, whole or not, is for nobody.
+    const more = serverFrame(2, new Uint8Array([2]));
+    socket.emit(
+      "data",
+      Buffer.concat([serverFrame(2, new Uint8Array([1])), more]),
+    );
+    socket.emit("data", more);
+    assert.deepEqual(messages, [[1]]);
+    assert.deepEqual(closes, ["closed"]);
+    assert.equal(socket.destroyed, false);
+    test.mock.timers.tick(CLOSE_TIME);
+    assert.equal(socket.destroyed, true);
+    // One that ends its side at once needs no cut.
+    const other = await opened();
+    other.link.close();
+    other.socket.emit("close");
+    test.mock.timers.tick(CLOSE_TIME);
+    assert.equal(other.socket.destroyed, false);
   });
 
   it("ends where the socket fails or closes, or a message is too large", async () => {
