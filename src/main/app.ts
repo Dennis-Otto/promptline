@@ -63,7 +63,7 @@ import {
 } from "../shared/document/device-offset.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
-import { isWebp } from "../shared/document/image.ts";
+import { needsWindow } from "../shared/document/image.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -3323,11 +3323,11 @@ export function startApp(
         picked: unknown,
         raw: unknown,
       ) => {
-        // A WebP among them as the PNG or the JPEG that the window makes of it first,
+        // A WebP among them, or a photo to be turned, as the window writes it first,
         // and the message to the agent where it still works then.
         const sent = attachmentsOf(raw, text);
         return typeof sent !== "string" &&
-          sent.some((file) => isWebp(file.data))
+          sent.some((file) => needsWindow(file.data))
           ? readableFiles(sent, convertWebp).then((files) =>
               steer(id, prompt, pointed, picked, files),
             )

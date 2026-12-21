@@ -6,6 +6,7 @@
 - Construction lines that are joined stay a construction line: they became a line that the laser cuts.
 - The template for a cap no longer cuts the base of its notch twice.
 - A gradient on a traced picture of very many points no longer breaks the canvas and the export as SVG.
+- Upright photos of a phone come in upright: they were squeezed into a lying frame, on the canvas and in the engraving.
 
 ### Performance
 

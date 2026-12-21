@@ -563,6 +563,43 @@ describe("the project of the window", () => {
     assert.equal(without.canUndo, false);
   });
 
+  it("imports a photo of a phone, stored lying, upright as the window writes it, else as it is", async () => {
+    // A JPEG of 4 × 3 pixels whose Exif says to turn it by a quarter.
+    const frame = (width: number, height: number) =>
+      `ffc0001108${[height, width].map((side) => side.toString(16).padStart(4, "0")).join("")}03`;
+    const lying = Buffer.from(
+      `ffd8ffe100224578696600004d4d002a0000000800010112000300000001000600000000${"0000"}${frame(4, 3)}`,
+      "hex",
+    );
+    const upright = Buffer.from(`ffd8${frame(3, 4)}`, "hex");
+    const file = path.join(folder, "IMG_1.jpg");
+    writeFileSync(file, lying);
+    const { history, opened } = project({ importFrom: file });
+    opened.convertWebp = async () => ({
+      bytes: new Uint8Array(upright),
+      ending: "jpg",
+    });
+    const picture = () => {
+      const top = history.document.layers.at(-1);
+      const object = history.document.objects[top?.objects[0] as string];
+      assert.ok(object?.kind === "image");
+      return object;
+    };
+    assert.equal(await opened.import(), true);
+    assert.ok(picture().height > picture().width);
+    assert.equal(
+      picture().src,
+      `data:image/jpeg;base64,${upright.toString("base64")}`,
+    );
+    // Where the window can't, it comes in as it is.
+    opened.convertWebp = async () => ({ unavailable: "closed" });
+    assert.equal(await opened.import(), true);
+    assert.equal(
+      picture().src,
+      `data:image/jpeg;base64,${lying.toString("base64")}`,
+    );
+  });
+
   it("imports nothing when the user cancels, and says why an import fails", async () => {
     assert.equal(await project({}).opened.import(), false);
     // Nothing to draw, no SVG, and a place out of every range, which the document refuses.

@@ -98,6 +98,15 @@ const jpeg = (width: number, height: number) =>
     0,
   ]);
 
+/** A photo of 4 × 3 pixels that its Exif says to turn by a quarter (6). */
+const lying = new Uint8Array([
+  0xff,
+  0xd8,
+  ...[0xff, 0xe1, 0, 34, ...latin("Exif\0\0MM"), 0, 42, 0, 0, 0, 8],
+  ...[0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0],
+  ...jpeg(4, 3).slice(2),
+]);
+
 describe("the header of a WebP", () => {
   it("tells a WebP by its frame of RIFF", () => {
     assert.equal(isWebp(webp(vp8(1, 1))), true);
@@ -237,6 +246,29 @@ describe("a WebP made a PNG or a JPEG by the window", () => {
     assert.deepEqual(await again, { bytes: png, ending: "png" });
   });
 
+  it("has the page write a photo to be turned as an upright JPEG", async () => {
+    const fake = fakePage();
+    const convert = pageWebp(fake.ipc, () => fake.page);
+    const asked = convert(lying);
+    assert.deepEqual(fake.sent, [
+      ["webp", { id: 1, bytes: lying, type: "image/jpeg" }],
+    ]);
+    const upright = jpeg(3, 4);
+    fake.answer(1, upright);
+    assert.deepEqual(await asked, { bytes: upright, ending: "jpg" });
+    assert.deepEqual(
+      await readableFile({ name: "IMG_1.JPG", data: lying }, async () => ({
+        bytes: upright,
+        ending: "jpg",
+      })),
+      { name: "IMG_1.jpg", data: upright },
+    );
+    // One without a frame is no picture that the window reads.
+    assert.deepEqual(await convert(lying.slice(0, 40)), {
+      unavailable: "it is no WebP that Promptline reads",
+    });
+  });
+
   it("says why not: the page couldn't, wrote another type, or the WebP is none it reads or too large", async () => {
     const fake = fakePage();
     const convert = pageWebp(fake.ipc, () => fake.page);
@@ -350,6 +382,8 @@ describe("a WebP written again by the page", () => {
       ["close"],
       ["write", { type: "image/jpeg", quality: 0.92 }],
     ]);
+    await webpAs(lying, "image/jpeg", page);
+    assert.deepEqual(calls[5], ["read", "image/jpeg", [...lying]]);
   });
 
   it("says why where the page can't read it", async () => {
