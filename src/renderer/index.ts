@@ -797,6 +797,7 @@ import {
   type MenuCommand,
   type MenuState,
 } from "./menu.ts";
+import { endsBadly, sendInTurn } from "./message-run.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
 import type { ModelProbe, ModelView } from "./model3d/index.ts";
 import type { MeshWorker } from "./model3d/mesher.ts";
@@ -8798,6 +8799,9 @@ setInterval(() => {
 }, 1000);
 window.app.onChatEvent((event) => {
   showEntry(event);
+  if (event.type === "done" || endsBadly(event)) {
+    turnFailed = endsBadly(event);
+  }
   // A task that a limit stopped: no Try again, which the limit would stop again.
   if (event.type === "limit") {
     for (const row of messages.querySelectorAll(".retry-row")) {
@@ -8998,6 +9002,7 @@ async function send(
   );
   // The message goes on with a task that a limit stopped, which no longer waits.
   closeLimit();
+  turnFailed = false;
   lastMessage = { prompt, items, choice };
   // The agent likely works on a picture of the drawing, or on one it is sent: the
   // worker of the pictures loads CanvasKit while it thinks.
@@ -9257,11 +9262,33 @@ recipeForm.addEventListener("submit", () => {
 });
 /** The recipe whose words in braces the sheet asks for. */
 let runningRecipe: Recipe | null = null;
-/** Sends the messages one after another, each after the turn of the one before. */
+/** Whether the turn that ended last was stopped, failed or ran into a limit. */
+let turnFailed = false;
+/**
+ * Once no turn runs any more, whether the last ended well; its last events may reach
+ * the window only a moment after its end.
+ */
+async function endedWell(): Promise<boolean> {
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  } while (document.body.classList.contains("thinking"));
+  return !turnFailed;
+}
+/**
+ * Sends the messages one after another, each after the turn of the one before; after
+ * one that was stopped or failed no more, which the chat says.
+ */
 async function sendAll(prompts: readonly string[]) {
   showPanel("chat");
-  for (const prompt of prompts) {
-    await send(prompt, []);
+  const count = await sendInTurn(
+    prompts,
+    (prompt) => send(prompt, []),
+    endedWell,
+  );
+  if (count > 0) {
+    show(
+      `<li class="message note">${escapeHtml(text("recipe.stopped", { count }))}</li>`,
+    );
   }
 }
 function runRecipe(id: string) {

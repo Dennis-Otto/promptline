@@ -3486,6 +3486,8 @@ const EN = {
   "recipe.values": "Values of the recipe",
   "recipe.delete": "Delete the recipe {name}",
   "recipe.saved": "Saved the recipe “{name}”.",
+  "recipe.stopped":
+    "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
   "chat.review":
     "Promptline's check found {count} new problem(s); the assistant fixes them or leaves what is meant so.",
   "settings.selfCheck": "Assistant checks its work",
@@ -7582,6 +7584,8 @@ const DE: Record<MessageKey, string> = {
   "recipe.values": "Werte des Rezepts",
   "recipe.delete": "Rezept {name} löschen",
   "recipe.saved": "Rezept „{name}“ gespeichert.",
+  "recipe.stopped":
+    "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",
   "chat.review":
     "Die Prüfung von Promptline fand {count} neue(s) Problem(e); der Assistent behebt sie oder lässt, was so gewollt ist.",
   "settings.selfCheck": "Assistent prüft seine Arbeit",
