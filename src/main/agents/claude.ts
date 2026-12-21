@@ -748,10 +748,6 @@ export class ClaudeChat {
     steering?: Steering,
     blocks: readonly MessageBlock[] = [],
   ): AsyncGenerator<ChatEvent> {
-    if (signal?.aborted) {
-      yield { type: "done", ok: false, text: "" };
-      return;
-    }
     // One message at a time, so that a second one can't start a second process.
     const before = this.#queue;
     const { promise, resolve: release } = Promise.withResolvers<void>();
@@ -759,6 +755,11 @@ export class ClaudeChat {
     this.#turning += 1;
     try {
       await before;
+      // Stopped before its turn came: no process starts for it.
+      if (signal?.aborted) {
+        yield { type: "done", ok: false, text: "" };
+        return;
+      }
       yield* this.#turn(prompt, turn, text, signal, steering, blocks);
     } finally {
       this.#turning -= 1;
@@ -811,6 +812,13 @@ export class ClaudeChat {
     // The messages of the user that Claude Code has on its input and didn't read yet.
     const unread: Steer[] = [];
     for (;;) {
+      // Stopped while its process started or took another model: a signal that ended
+      // already tells nobody, so it is asked. The process, which got nothing of the
+      // message, waits for the next.
+      if (signal?.aborted) {
+        yield { type: "done", ok: false, text: "" };
+        return;
+      }
       const asked = live;
       const waited = asked.turns > 0 || asked.warm === true;
       asked.turns += 1;

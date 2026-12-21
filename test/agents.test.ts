@@ -833,6 +833,50 @@ describe("the chat with Claude Code in one process", () => {
     assert.equal(made[1]?.state.kills, 1);
   });
 
+  it("sends nothing of a message that is stopped while its process takes another model or the one before runs", async () => {
+    const stop = new AbortController();
+    const made = liveProcess((row) => {
+      if (row.type === "user") {
+        return recorded;
+      }
+      // The stop button comes while Claude Code still takes the model.
+      stop.abort();
+      return [
+        JSON.stringify({
+          type: "control_response",
+          response: { subtype: "success", request_id: row.request_id },
+        }),
+      ];
+    });
+    let spawned = 0;
+    const chat = new ClaudeChat(() => {
+      spawned += 1;
+      return made.child;
+    });
+    const asked = () => made.written.filter((row) => row.type === "user");
+    chat.warm({ ...TURN, model: "opus" });
+    const haiku = { ...TURN, model: "haiku" };
+    const stopped = [{ type: "done", ok: false, text: "" }];
+    assert.deepEqual(
+      await collect(chat.turn("Draw", haiku, undefined, stop.signal)),
+      stopped,
+    );
+    assert.equal(asked().length, 0);
+    // The process got nothing of it, and takes the next message.
+    assert.equal(made.state.kills, 0);
+    const waiting = new AbortController();
+    const both = Promise.all([
+      collect(chat.turn("Draw a box", haiku)),
+      collect(chat.turn("And a lid", haiku, undefined, waiting.signal)),
+    ]);
+    waiting.abort();
+    const [first, second] = await both;
+    assert.equal(first.at(-1)?.type, "done");
+    assert.deepEqual(second, stopped);
+    assert.equal(spawned, 1);
+    assert.equal(asked().length, 1);
+  });
+
   it("hands a stopped message to no new process, though the one that waited said nothing yet", async () => {
     let users = 0;
     const made = liveProcess((row) =>

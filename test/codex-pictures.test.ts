@@ -357,6 +357,23 @@ describe("the pictures of Codex", () => {
     signal.abort();
     await running;
     assert.equal(stopped.seen.killed, true);
+    // A job cancelled before its run, as while the program is looked up, runs nothing.
+    let spawned = 0;
+    assert.deepEqual(
+      await generatePictures(
+        (args) => {
+          spawned += 1;
+          return stopped.spawn(args);
+        },
+        job,
+        "/t",
+        "/h",
+        () => [],
+        signal.signal,
+      ),
+      { files: [] },
+    );
+    assert.equal(spawned, 0);
     // A run that ends by itself isn't stopped when its job is cancelled later.
     const ended = codex([started]);
     const later = new AbortController();
