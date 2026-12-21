@@ -496,6 +496,7 @@ import {
 } from "../../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
+  plateSheet,
   REGISTRATION_LAYERS,
   registrationEdit,
   stickerEdit,
@@ -7087,21 +7088,37 @@ export const TOOLS: readonly Tool[] = [
     name: "add_registration_marks",
     title: "Add registration marks",
     description:
-      "Adds registration marks for print and cut: filled circles at the corners of the artboard on a layer to print, which the camera of the C1, or of a laser after a printer, finds to lay the cut onto the print. Three leave the corner at the bottom right free, so that the camera knows which way the sheet lies. Returns their group.",
+      "Adds registration marks for print and cut: filled circles at the corners of a plate, the one shown unless given, on a layer to print, which the camera of the C1, or of a laser after a printer, finds to lay the cut onto the print. Three leave the corner at the bottom right free, so that the camera knows which way the sheet lies. Returns their group.",
     input: {
       count: z.union([z.literal(3), z.literal(4)]).optional(),
       size: mm("The diameter of a mark, 5 unless given").positive().optional(),
       margin: mm("The distance of a mark from the edges, 5 unless given")
         .min(0)
         .optional(),
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate, by its number counted from 1 or its name; the one that the window shows unless given",
+        ),
     },
     readOnly: false,
-    run: (workspace, { count, size, margin }) => {
-      const made = registrationEdit(workspace.history.document, {
-        count: count ?? DEFAULT_REGISTRATION.count,
-        size: size ?? DEFAULT_REGISTRATION.size,
-        margin: margin ?? DEFAULT_REGISTRATION.margin,
-      });
+    run: (workspace, { count, size, margin, plate }) => {
+      const document = workspace.history.document;
+      const made = registrationEdit(
+        document,
+        {
+          count: count ?? DEFAULT_REGISTRATION.count,
+          size: size ?? DEFAULT_REGISTRATION.size,
+          margin: margin ?? DEFAULT_REGISTRATION.margin,
+        },
+        undefined,
+        plateSheet(
+          document,
+          plate === undefined
+            ? shownPlate(workspace)
+            : plateNamed(document, plate),
+        ),
+      );
       step(workspace, made.label, made.operations);
       return { group: made.group };
     },
@@ -15179,7 +15196,10 @@ export const TOOLS: readonly Tool[] = [
           REGISTRATION_LAYERS.includes(layer.name) && layer.objects.length > 0,
       );
       if (marks !== false && !marked) {
-        toolOf("add_registration_marks").run(workspace, {} as never);
+        // On the plate of the sticker, whichever the window shows.
+        toolOf("add_registration_marks").run(workspace, {
+          plate: plateOf(workspace.history.document, picture.id) + 1,
+        } as never);
       }
       return {
         background: freed === true ? "removed" : "kept",

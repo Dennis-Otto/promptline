@@ -5,6 +5,7 @@
 - What you change while the agent waits for the window stays: a part that you moved no longer gets its contour or its sticker where it had been, and a picture that you cropped not its old pixels back. The agent makes the call again of the object as it is now.
 - A CSV of names or orders that Excel saved with a German Windows keeps its umlauts in the chat too: *Müller* was engraved as *M�ller*. A name with a comma in quotes, such as "Müller, Anna", stays one name.
 - A layer deleted with its objects takes their groups with it. Their names stayed taken, so that the agent couldn't draw a part again under its name.
+- Registration marks lie at the corners of the plate that the window shows, not always on the first, from the menu and in the chat, which may name another plate; `sticker_from_picture` puts them on the plate of its sticker.
 
 ### Performance
 
