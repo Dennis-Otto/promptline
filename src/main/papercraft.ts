@@ -1,9 +1,18 @@
 /**
- * Papercraft as the window and the chat make it: a model, of a shape, a file of STL or
- * OBJ, a body of SolidCraft or the drawing's own 3D view, unfolded in the work thread,
+ * Papercraft as the window and the chat make it: a model, of a shape, a file of STL,
+ * OBJ, PLY, 3MF, AMF or GLB, a picture's model of 3D, made here by TripoSR where it has
+ * none, a body of SolidCraft or the drawing's own 3D view, unfolded in the work thread,
  * its pieces laid onto the drawing one by one as the canvas shows them, nested onto
  * sheets, and the whole as one step. The same for the window and for the chat.
  */
+
+import {
+  type Mesh as CrystalMesh,
+  ModelError,
+  modelFormatOf,
+  readModel,
+} from "../shared/crystal/mesh.ts";
+import { model3dOf } from "../shared/crystal/model3d.ts";
 import {
   type Document,
   DocumentError,
@@ -14,6 +23,7 @@ import { lookOf, type NestProgress } from "../shared/document/nest-job.ts";
 import { applyAll, type Operation } from "../shared/document/operations.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import {
+  MAX_FILE_TRIANGLES,
   modelFormat,
   type ObjMaterial,
   objLibraries,
@@ -22,7 +32,7 @@ import {
   readStl,
 } from "../shared/papercraft/formats.ts";
 import { convexHull3d, plateMesh } from "../shared/papercraft/hull.ts";
-import type { Mesh, Vec3 } from "../shared/papercraft/mesh.ts";
+import type { Mesh, Triangle, Vec3 } from "../shared/papercraft/mesh.ts";
 import type { Unfolding } from "../shared/papercraft/model.ts";
 import {
   DEFAULT_SHEETS,
@@ -51,7 +61,9 @@ export type PaperSource =
   | { readonly kind: "shape"; readonly shape: Shape }
   | { readonly kind: "file"; readonly file: string }
   | { readonly kind: "solidcraft"; readonly body?: string | undefined }
-  | { readonly kind: "design"; readonly part?: string | undefined };
+  | { readonly kind: "design"; readonly part?: string | undefined }
+  /** A picture of the drawing by its id: the model of 3D that it holds, or one of its subject made first. */
+  | { readonly kind: "picture"; readonly id: Id };
 
 /** What papercraft is asked, from the window or the chat. */
 export interface PaperAsk {
@@ -98,6 +110,8 @@ export interface PaperHost {
     | undefined;
   /** The drawing's 3D view, of its parts. */
   readonly model?: (() => SolidModel) | undefined;
+  /** The model of 3D of the subject of a picture, made here by TripoSR, as a GLB. */
+  readonly image3d?: ((src: string) => Promise<Uint8Array>) | undefined;
   /** The pixels of a picture other than a PNG, such as a JPEG; null where it can't read it. */
   readonly pixels?: ((bytes: Uint8Array) => Pixels | null) | undefined;
   readonly work: Work;
@@ -137,8 +151,17 @@ export function fileModel(
   pixels?: (bytes: Uint8Array) => Pixels | null,
 ): { mesh: Mesh; pictures: (Pixels | null)[] } {
   const format = modelFormat(file);
+  const other = format === null ? modelFormatOf(file) : null;
+  if (other !== null) {
+    return {
+      mesh: fromCrystal(read(() => readModel(bytes, other))),
+      pictures: [],
+    };
+  }
   if (format === null) {
-    throw new DocumentError("Papercraft reads files of STL and OBJ.");
+    throw new DocumentError(
+      "Papercraft reads files of STL, OBJ, PLY, 3MF, AMF and GLB.",
+    );
   }
   try {
     if (format === "stl") {
@@ -163,6 +186,92 @@ export function fileModel(
   } catch (error) {
     throw new DocumentError((error as Error).message);
   }
+}
+
+/** A model that the crystal's readers read, or why not, as words for the agent. */
+function read(reading: () => CrystalMesh): CrystalMesh {
+  try {
+    return reading();
+  } catch (error) {
+    if (error instanceof ModelError || error instanceof RangeError) {
+      throw new DocumentError(error.message);
+    }
+    throw error;
+  }
+}
+
+/**
+ * A model as the crystal reads it, of a file or of a picture, as papercraft takes it:
+ * its points and its triangles, no more than a file may hold; why not where it has no
+ * triangles, as a cloud of points.
+ */
+export function fromCrystal(mesh: CrystalMesh): Mesh {
+  const count = mesh.triangles.length / 3;
+  if (count === 0) {
+    throw new DocumentError(
+      "The model has no triangles to unfold: it is a cloud of points, which makes no paper.",
+    );
+  }
+  if (count > MAX_FILE_TRIANGLES) {
+    throw new DocumentError(
+      `The model holds ${count} triangles, more than the ${MAX_FILE_TRIANGLES} that papercraft reads.`,
+    );
+  }
+  const positions: Vec3[] = [];
+  for (let at = 0; at < mesh.positions.length; at += 3) {
+    positions.push([
+      mesh.positions[at] as number,
+      mesh.positions[at + 1] as number,
+      mesh.positions[at + 2] as number,
+    ]);
+  }
+  const triangles: Triangle[] = [];
+  for (let at = 0; at < mesh.triangles.length; at += 3) {
+    triangles.push({
+      corners: [
+        mesh.triangles[at] as number,
+        mesh.triangles[at + 1] as number,
+        mesh.triangles[at + 2] as number,
+      ],
+    });
+  }
+  return { positions, triangles };
+}
+
+/**
+ * The model of a picture of the drawing: the one that it holds, as add_3d_model made,
+ * else one of its subject made here by TripoSR; and what the user should know of it.
+ */
+async function pictureModel(
+  host: PaperHost,
+  id: Id,
+): Promise<{ mesh: Mesh; name: string; note: string | null }> {
+  const picture = host.history.document.objects[id];
+  if (picture?.kind !== "image") {
+    throw new DocumentError(
+      `${picture?.name ?? id} is no picture; give a picture, or its model of 3D, to unfold.`,
+    );
+  }
+  if (picture.model) {
+    const held = model3dOf(picture.model);
+    if (!held.mesh) {
+      throw new DocumentError(
+        `The model of ${picture.name} is joined of several, which papercraft doesn't unfold as one: unfold each of its models alone, or the file it came from.`,
+      );
+    }
+    return { mesh: fromCrystal(held.mesh), name: picture.name, note: null };
+  }
+  if (!host.image3d) {
+    throw new DocumentError(
+      "This client makes no models of pictures: only the chat of Promptline does.",
+    );
+  }
+  const glb = await host.image3d(picture.original ?? picture.src);
+  return {
+    mesh: fromCrystal(read(() => readModel(glb, "glb"))),
+    name: picture.name,
+    note: `TripoSR made the model of ${picture.name} here first, from its subject.`,
+  };
 }
 
 /** A model of the drawing's 3D view: the hull round all its parts, or one part as a plate. */
@@ -272,6 +381,13 @@ export async function makePaper(
       host.pixels,
     ));
     name = (source.file.split(/[\\/]/).pop() as string).replace(/\.[^.]*$/, "");
+  } else if (source.kind === "picture") {
+    const held = await pictureModel(host, source.id);
+    mesh = held.mesh;
+    name = held.name;
+    if (held.note) {
+      notes.push(held.note);
+    }
   } else if (source.kind === "solidcraft") {
     if (!host.solidcraft) {
       throw new DocumentError("This client has no SolidCraft.");

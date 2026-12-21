@@ -15,12 +15,23 @@ import {
   NOTHING_CUT,
   NOTHING_SEEN,
   type RunningCutter,
+  type RunningLiner,
   type RunningTriposr,
   type WorkerLike,
 } from "../src/renderer/image3d.ts";
+import {
+  drawnBy,
+  type LinesPage,
+  type LinesWork,
+  lineDrawingOf,
+  linesFileOf,
+  NO_LINER,
+  NOT_PLACED,
+} from "../src/renderer/line-drawing.ts";
 import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import { PLANES, RADIUS, THRESHOLD } from "../src/shared/crystal/image3d.ts";
 import { readModel } from "../src/shared/crystal/mesh.ts";
+import type { DepthLook } from "../src/shared/depth-look.ts";
 import type { Pixels } from "../src/shared/png.ts";
 
 const FILES = {
@@ -131,12 +142,14 @@ async function replies(
   triposr: () => Promise<RunningTriposr>,
   cutter: (file: string) => Promise<RunningCutter> = async () =>
     assert.fail("no photo to cut"),
+  liner: (file: string) => Promise<RunningLiner> = async () =>
+    assert.fail("no picture to draw as lines"),
 ): Promise<{ reply: Image3dReply; transfer: number }[]> {
   const sent: { reply: Image3dReply; transfer: number }[] = [];
   const steps = { coarse: 12, fine: 2, chunk: 500 };
   await answerImage3d(
     message,
-    { pixels, cutter, triposr, steps },
+    { pixels, cutter, liner, triposr, steps },
     (reply, transfer = []) => sent.push({ reply, transfer: transfer.length }),
   );
   return sent;
@@ -369,7 +382,7 @@ describe("the page's model of a picture", () => {
             if (message.type === "check") {
               return [{ type: "checked", background }];
             }
-            cutters.push(message.cutter);
+            cutters.push((message as { cutter: string | null }).cutter);
             return [{ type: "failed", why: "made" }];
           }, ended),
         cutter: async () => cutter,
@@ -585,5 +598,167 @@ describe("ISNet's mask of a picture alone", () => {
     );
     // Each worker ended; none started where ISNet didn't come.
     assert.equal(ended.length, 5);
+  });
+});
+
+describe("a picture drawn as lines by the worker", () => {
+  /** The address of the model's file, as the main process serves it. */
+  const MODEL = "app://bundle/models/lines/contour_fp32.onnx";
+
+  it("is what the model draws, of the picture's size, after its stage, and ends the model", async () => {
+    const released: string[] = [];
+    const given: { file: string; width: number; height: number }[] = [];
+    const liner =
+      (fail: boolean) =>
+      async (file: string): Promise<RunningLiner> => ({
+        gpu: false,
+        draw: async (input, width, height) => {
+          given.push({ file, width, height });
+          assert.equal(input.length, 3 * width * height);
+          if (fail) {
+            throw new Error("the GPU went away");
+          }
+          // Paper where the picture is light, a line where it is dark.
+          return Float32Array.from({ length: width * height }, (_, at) =>
+            (input[at] as number) > 0.9 ? 1 : 0,
+          );
+        },
+        release: async () => {
+          released.push("liner released");
+        },
+      });
+    const sent = await replies(
+      { type: "lines", src: "data:,", model: MODEL },
+      async () => disc("white"),
+      async () => assert.fail("no TripoSR for lines"),
+      undefined,
+      liner(false),
+    );
+    assert.deepEqual(given, [{ file: MODEL, width: 24, height: 24 }]);
+    assert.deepEqual(sent[0], {
+      reply: { type: "drawing", gpu: false },
+      transfer: 0,
+    });
+    const drawn = sent[1];
+    assert.ok(drawn?.reply.type === "drawn");
+    assert.equal(drawn.transfer, 1);
+    const { width, height, rgba } = drawn.reply.pixels;
+    assert.deepEqual([width, height], [24, 24]);
+    // The disc dark in the middle, the paper white at the corner, every pixel opaque.
+    assert.deepEqual([...rgba.slice(0, 4)], [255, 255, 255, 255]);
+    const middle = (12 * 24 + 12) * 4;
+    assert.deepEqual([...rgba.slice(middle, middle + 4)], [0, 0, 0, 255]);
+    assert.deepEqual(released, ["liner released"]);
+    // Where the model fails, it says why, and ends.
+    const failed = await replies(
+      { type: "lines", src: "data:,", model: MODEL },
+      async () => disc("white"),
+      async () => assert.fail("no TripoSR for lines"),
+      undefined,
+      liner(true),
+    );
+    assert.deepEqual(failed.at(-1)?.reply, {
+      type: "failed",
+      why: "the GPU went away",
+    });
+    assert.deepEqual(released, ["liner released", "liner released"]);
+  });
+
+  it("comes to the page from a worker of its own, which ends with it", async () => {
+    const ended: string[] = [];
+    const drawing: boolean[] = [];
+    const pixels = disc("white");
+    const page = (answers: Image3dReply[]): LinesPage => ({
+      worker: () => fakeWorker(() => answers, ended),
+      model: async () => ({ model: MODEL }),
+      drawing: (gpu) => drawing.push(gpu),
+    });
+    assert.equal(
+      await lineDrawingOf(
+        "data:,",
+        page([
+          { type: "drawing", gpu: true },
+          { type: "drawn", pixels },
+        ]),
+      ),
+      pixels,
+    );
+    assert.deepEqual(drawing, [true]);
+    // Why not: the model didn't come, it failed, it answered otherwise, or its worker stopped.
+    assert.equal(
+      await lineDrawingOf("data:,", {
+        ...page([]),
+        model: async () => ({ why: "offline" }),
+      }),
+      `${NO_LINER}: offline`,
+    );
+    assert.equal(
+      await lineDrawingOf(
+        "data:,",
+        page([{ type: "failed", why: "too large" }]),
+      ),
+      "too large",
+    );
+    assert.equal(
+      await lineDrawingOf(
+        "data:,",
+        page([{ type: "checked", background: "busy" }]),
+      ),
+      "the model of line drawings gave no lines",
+    );
+    const stopped = (message?: string): LinesPage => ({
+      ...page([]),
+      worker: () => {
+        const worker = fakeWorker(() => [], ended);
+        worker.postMessage = () =>
+          queueMicrotask(() =>
+            worker.onerror?.(message === undefined ? {} : { message }),
+          );
+        return worker;
+      },
+    });
+    assert.equal(
+      await lineDrawingOf("data:,", stopped("out of memory")),
+      "the worker of the model of line drawings stopped: out of memory",
+    );
+    assert.equal(
+      await lineDrawingOf("data:,", stopped()),
+      "the worker of the model of line drawings stopped: it said not why",
+    );
+    assert.equal(ended.length, 5);
+  });
+
+  it("takes the model's file as the main process sent it, or says why not", () => {
+    assert.deepEqual(linesFileOf({ model: MODEL }), { model: MODEL });
+    assert.deepEqual(linesFileOf({ why: "offline" }), { why: "offline" });
+    assert.deepEqual(linesFileOf(null), {
+      why: "the main process gave no file of the model of line drawings",
+    });
+  });
+
+  it("puts the picture made of the lines in place, with the bar's look of how it ended", async () => {
+    const looks: DepthLook[] = [];
+    const pixels = disc("white");
+    const work = (
+      lines: Pixels | string,
+      made: string | null,
+    ): LinesWork<string> => ({
+      lines: async () => lines,
+      made: async (given) => {
+        assert.equal(given, pixels);
+        return made;
+      },
+      shown: (look) => looks.push(look),
+    });
+    assert.deepEqual(await drawnBy(work(pixels, "drawn")), { made: "drawn" });
+    assert.deepEqual(await drawnBy(work("offline", null)), {
+      why: "offline",
+    });
+    assert.deepEqual(await drawnBy(work(pixels, null)), { why: NOT_PLACED });
+    assert.deepEqual(looks, [
+      { kind: "lines-done" },
+      { kind: "lines-failed", why: "offline" },
+      { kind: "lines-failed", why: NOT_PLACED },
+    ]);
   });
 });

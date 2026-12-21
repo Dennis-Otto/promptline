@@ -425,6 +425,7 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a) => `Formel von ${field(a)} entfernen`,
   ],
   [/^Remove the background of (.+)$/, (a) => `Hintergrund von ${a} entfernen`],
+  [/^Draw (.+) as lines$/, (a) => `${a} als Strichzeichnung zeichnen`],
   [/^Make (.+) sharper$/, (a) => `${a} scharf vergrößern`],
   [/^Remove (.+)$/, (a) => `${a} entfernen`],
   [/^Set the (.+) by a formula$/, (a) => `${field(a)} per Formel setzen`],

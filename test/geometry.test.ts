@@ -188,6 +188,11 @@ describe("the geometry of the window", () => {
         },
         "the window didn't make the picture within 0.005 s",
       ],
+      // The model of line drawings downloads the first time, and draws on the processor.
+      [
+        { kind: "lines", ids: ["a"] },
+        "the window didn't make the picture within 0.0001 minutes",
+      ],
     ] as const) {
       assert.deepEqual(await ask(asked as GeometryRequest, document), {
         unavailable: why,

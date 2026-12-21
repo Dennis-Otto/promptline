@@ -8395,6 +8395,8 @@ describe("models of 3D of pictures in the app", () => {
         PROMPTLINE_IMAGE3D_MODEL_SHA256: [sum, sum, sum].join(","),
         PROMPTLINE_CUTOUT_MODEL_URL: "https://models.test/isnet.onnx",
         PROMPTLINE_CUTOUT_MODEL_SHA256: sum,
+        PROMPTLINE_LINES_MODEL_URL: "https://models.test/lines.onnx",
+        PROMPTLINE_LINES_MODEL_SHA256: sum,
         PROMPTLINE_FAL_URL: "https://fal.test",
       },
       undefined,
@@ -8485,6 +8487,52 @@ describe("models of 3D of pictures in the app", () => {
       });
       const found = (await served?.({ url: file })) as Response;
       assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads the model of line drawings once for the window's worker and serves its checked file", async () => {
+    const models = tempFolder("promptline-lines-");
+    try {
+      const { fake, handle, looks } = await started(models);
+      const file = `app://bundle/models/lines-${sum.slice(0, 12)}/contour_fp32.onnx`;
+      const served = fake.protocolHandler();
+      const before = (await served?.({ url: file })) as Response;
+      assert.equal(before.status, 404);
+      assert.deepEqual(await handle("lines-model"), { model: file });
+      assert.deepEqual(
+        fake.fetched.filter((url) => url.startsWith("https://models.test/")),
+        ["https://models.test/lines.onnx"],
+      );
+      assert.deepEqual(looks().at(-1), {
+        kind: "model3d-download",
+        model: "lines",
+        received: 4,
+        total: 4,
+      });
+      const found = (await served?.({ url: file })) as Response;
+      assert.equal(await found.text(), "file");
+    } finally {
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("says why there is no model of line drawings, without a folder or where it doesn't download", async () => {
+    const none = await started();
+    assert.deepEqual(await none.handle("lines-model"), {
+      why: "this app keeps no folder of models",
+    });
+    const models = tempFolder("promptline-lines-");
+    try {
+      const broken = await started(models);
+      (broken.fake.electron.net as { fetch: unknown }).fetch = async () =>
+        new Response("other");
+      const why = (await broken.handle("lines-model")) as { why: string };
+      assert.match(
+        why.why,
+        /line drawings that downloaded .* its SHA-256 differs/,
+      );
     } finally {
       rmSync(models, { recursive: true, force: true });
     }

@@ -107,6 +107,11 @@ export type GeometryRequest =
       readonly silhouette?: boolean;
     }
   | {
+      /** The one picture drawn again as clean lines, here by the model of line drawings. */
+      readonly kind: "lines";
+      readonly ids: readonly string[];
+    }
+  | {
       /**
        * The one picture cut to the closed outlines of a part or a shape, in mm on the
        * artboard, filled even-odd: clear outside them, engraved again where it was

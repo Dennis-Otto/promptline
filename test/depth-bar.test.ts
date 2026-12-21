@@ -210,6 +210,46 @@ describe("the bar of a 3D model of a picture", () => {
     );
   });
 
+  it("shows the model of line drawings downloading, drawing, and how it ended", () => {
+    assert.deepEqual(
+      depthLookText(
+        {
+          kind: "model3d-download",
+          model: "lines",
+          received: 8_000_000,
+          total: 17_000_000,
+        },
+        "de",
+        0,
+      ),
+      {
+        title: "Modell für Strichzeichnungen wird geladen, einmalig",
+        detail: "8,0 von 17 MB",
+        share: 8_000_000 / 17_000_000,
+        busy: true,
+      },
+    );
+    assert.deepEqual(depthLookText({ kind: "lines", gpu: true }, "en", 0), {
+      title: "Drawing the picture as lines…",
+      detail: "on the graphics card",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "lines", gpu: false }, "de", 0), {
+      title: "Das Bild wird als Strichzeichnung gezeichnet …",
+      detail: "auf dem Prozessor",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "lines-done" }, "de", 0), {
+      title: "Bild als Strichzeichnung gezeichnet",
+      detail: "",
+      busy: false,
+    });
+    assert.deepEqual(
+      depthLookText({ kind: "lines-failed", why: "offline" }, "en", 0),
+      { title: "No line drawing", detail: "offline", busy: false },
+    );
+  });
+
   it("shows TripoSR's stages, and where it runs", () => {
     assert.deepEqual(
       depthLookText(
