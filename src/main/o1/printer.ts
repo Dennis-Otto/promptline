@@ -69,9 +69,12 @@ export interface PrinterStore {
   write(record: PrinterRecord | null): void;
 }
 
-/** A scan of a board that xTool Studio keeps: its bytes, and when it was made. */
+/**
+ * A scan of a board that xTool Studio keeps: when it was made, and what reads its bytes,
+ * which only a scan not read before takes.
+ */
 export interface StudioScan {
-  readonly bytes: Uint8Array;
+  readonly read: () => Uint8Array;
   readonly taken: Date;
 }
 
@@ -390,7 +393,21 @@ export class Printer {
         "xTool Studio keeps no scan of the O1's board yet.",
       );
     }
-    const raw = this.deps.codec.decode(scan.bytes);
+    const read = this.#studio;
+    if (read && read.taken === scan.taken.getTime()) {
+      return read.scan;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = scan.read();
+    } catch {
+      // Studio took the file away or still writes it.
+      throw new LaserError(
+        "transfer",
+        "xTool Studio's scan of the O1's board can't be read just now.",
+      );
+    }
+    const raw = this.deps.codec.decode(bytes);
     const image = raw ? boardCrop(raw) : null;
     if (!(raw && image)) {
       throw new LaserError(
@@ -399,10 +416,6 @@ export class Printer {
       );
     }
     // The large board's scan is more than three times as long as the small one's.
-    const read = this.#studio;
-    if (read && read.taken === scan.taken.getTime()) {
-      return read.scan;
-    }
     const found = await this.#onBoard(
       image,
       boardScale(raw),

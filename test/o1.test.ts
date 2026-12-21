@@ -312,8 +312,12 @@ describe("the O1 of the user", () => {
     const { printer, pictures, setScan, asked, encoded } = service();
     await assert.rejects(() => printer.lastScan(), problem("no-scan"));
     assert.deepEqual(asked, [null]);
+    let reads = 0;
     setScan({
-      bytes: new Uint8Array([7]),
+      read: () => {
+        reads += 1;
+        return new Uint8Array([7]);
+      },
       taken: new Date("2026-12-12T10:00:00Z"),
     });
     await assert.rejects(() => printer.lastScan(), problem("transfer"));
@@ -339,17 +343,27 @@ describe("the O1 of the user", () => {
     assert.equal(scan.zone.length, 1);
     assert.equal(scan.blanks?.length, 1);
     assert.equal(typeof scan.time, "number");
-    // The same scan of Studio again takes no new search.
+    // The same scan of Studio again takes no new search, and isn't read again.
+    assert.equal(reads, 3);
     assert.equal(await printer.lastScan(), scan);
+    assert.equal(reads, 3);
     assert.deepEqual([encoded[0]?.width, encoded[0]?.height], [660, 244]);
     assert.equal(printer.picture(scan.photo.src), null);
     assert.equal(printer.picture("no data URL"), null);
     // Paired, it asks xTool Studio for the scans of the O1 of its serial number.
     const paired = service(PAIRED);
-    paired.setScan({ bytes: new Uint8Array([1]), taken: new Date(0) });
+    paired.setScan({ read: () => new Uint8Array([1]), taken: new Date(0) });
     paired.pictures.set(1, boardPicture(420));
     assert.equal((await paired.printer.lastScan()).board, "o1");
     assert.deepEqual(paired.asked, ["O1-SERIAL"]);
+    // One that Studio took away, or still writes, says to try again.
+    paired.setScan({
+      read: () => {
+        throw new Error("EBUSY");
+      },
+      taken: new Date(1),
+    });
+    await assert.rejects(() => paired.printer.lastScan(), problem("transfer"));
   });
 });
 
@@ -417,11 +431,11 @@ describe("xTool Studio's scans of the O1's board", () => {
         { recursive: true },
       );
       const newest = studioScan(root, null);
-      assert.deepEqual([...(newest?.bytes ?? [])], [2]);
+      assert.deepEqual([...(newest?.read() ?? [])], [2]);
       assert.equal(newest?.taken.getTime(), 3_000_000);
-      assert.deepEqual([...(studioScan(root, "B")?.bytes ?? [])], [3]);
+      assert.deepEqual([...(studioScan(root, "B")?.read() ?? [])], [3]);
       // An O1 that Studio keeps nothing of: the newest of any.
-      assert.deepEqual([...(studioScan(root, "C")?.bytes ?? [])], [2]);
+      assert.deepEqual([...(studioScan(root, "C")?.read() ?? [])], [2]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

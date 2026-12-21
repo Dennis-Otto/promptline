@@ -909,11 +909,18 @@ describe("the O1's own scan of its board", () => {
       height,
     };
     const bytes = codec.jpeg(picture);
-    setStudio({ bytes, taken: new Date(clock.now() - 60_000) });
+    let reads = 0;
+    const read = () => {
+      reads += 1;
+      return bytes;
+    };
+    setStudio({ read, taken: new Date(clock.now() - 60_000) });
     assert.equal(await printer.lastScan(), own);
-    setStudio({ bytes, taken: new Date(clock.now()) });
+    setStudio({ read, taken: new Date(clock.now()) });
     assert.equal(await printer.lastScan(), own);
-    setStudio({ bytes, taken: new Date(clock.now() + 60_000) });
+    // Studio's older scans were looked at by their time alone.
+    assert.equal(reads, 0);
+    setStudio({ read, taken: new Date(clock.now() + 60_000) });
     const studio = await printer.lastScan();
     assert.notEqual(studio, own);
     assert.equal(
