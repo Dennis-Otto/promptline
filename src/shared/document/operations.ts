@@ -308,19 +308,26 @@ function checkWhole(document: Document): void {
   }
 }
 
-/** The operations on one object, which a draft applies in place. */
-type ObjectOperation = Extract<
+/** The operations that a draft applies itself: those on one object, and a group taken away. */
+type DraftOperation = Extract<
   Operation,
-  { type: "add-object" | "remove-object" | "update-object" | "move-object" }
+  {
+    type:
+      | "add-object"
+      | "remove-object"
+      | "update-object"
+      | "move-object"
+      | "remove-group";
+  }
 >;
 
 /**
- * Applies an operation other than one on an object to a whole document, or throws a
- * DocumentError and changes nothing.
+ * Applies any other operation to a whole document, or throws a DocumentError and changes
+ * nothing.
  */
 function applyWhole(
   document: Document,
-  operation: Exclude<Operation, ObjectOperation>,
+  operation: Exclude<Operation, DraftOperation>,
 ): Applied {
   switch (operation.type) {
     case "set-document": {
@@ -748,22 +755,6 @@ function applyWhole(
         inverse: { type: "remove-group", id },
       };
     }
-    case "remove-group": {
-      const group = groupOf(document, operation.id);
-      const members = Object.values(document.objects).filter(
-        (object) => object.group === group.id,
-      );
-      if (members.length > 0) {
-        throw new DocumentError(
-          `The group ${group.id} holds ${members.length} object(s); take them out first.`,
-        );
-      }
-      const { [group.id]: _removed, ...groups } = document.groups ?? {};
-      return {
-        document: { ...document, groups },
-        inverse: { type: "add-group", group },
-      };
-    }
     case "update-group": {
       const group = groupOf(document, operation.id);
       const { patch } = operation;
@@ -907,6 +898,8 @@ class Draft {
   #changed = new Set<Id>();
   /** Whether an id took another place in the order than at the end since. */
   #reordered = false;
+  /** How many objects each group holds, once a group was taken away. */
+  #members: Map<Id, number> | null = null;
 
   constructor(document: Document) {
     this.#document = document;
@@ -941,10 +934,12 @@ class Draft {
         return this.#move(operation);
       case "add-group":
       case "update-group":
-      case "remove-group":
         return this.#regroup(operation);
+      case "remove-group":
+        return this.#removeGroup(operation);
       default: {
         const applied = applyWhole(this.done(), operation);
+        this.#members = null;
         this.#document = applied.document;
         this.#kept = applied.document;
         return applied.inverse;
@@ -958,15 +953,53 @@ class Draft {
    * record of all objects again after each of them.
    */
   #regroup(
-    operation: Extract<
-      Operation,
-      { type: "add-group" | "update-group" | "remove-group" }
-    >,
+    operation: Extract<Operation, { type: "add-group" | "update-group" }>,
   ): Operation {
     this.#thaw();
     const applied = applyWhole(this.#document, operation);
     this.#document = applied.document;
     return applied.inverse;
+  }
+
+  #removeGroup(
+    operation: Extract<Operation, { type: "remove-group" }>,
+  ): Operation {
+    const group = groupOf(this.#document, operation.id);
+    const members = this.#membersOf(group.id);
+    if (members > 0) {
+      throw new DocumentError(
+        `The group ${group.id} holds ${members} object(s); take them out first.`,
+      );
+    }
+    this.#thaw();
+    // The document has groups, as it has this one.
+    const { [group.id]: _removed, ...groups } = this.#document
+      .groups as NonNullable<Document["groups"]>;
+    this.#document.groups = groups;
+    return { type: "add-group", group };
+  }
+
+  /**
+   * How many objects a group holds, counted for all groups at the first that the run
+   * takes away: a look through all objects for each group took the step that ungroups a
+   * drawing of 10,000 objects seconds.
+   */
+  #membersOf(group: Id): number {
+    if (!this.#members) {
+      this.#members = new Map();
+      for (const object of Object.values(this.#document.objects)) {
+        this.#counted(object, 1);
+      }
+    }
+    return this.#members.get(group) ?? 0;
+  }
+
+  /** Counts an object that comes to its group or leaves it, once the groups are counted. */
+  #counted(object: DrawObject | undefined, by: 1 | -1): void {
+    if (this.#members && object?.group) {
+      const count = this.#members.get(object.group) ?? 0;
+      this.#members.set(object.group, count + by);
+    }
   }
 
   /** Starts a copy of the draft's own once it changes a document that it handed out. */
@@ -1005,6 +1038,11 @@ class Draft {
       this.#reordered = true;
     }
     this.#changed.add(object.id);
+    this.#counted(
+      Object.hasOwn(objects, object.id) ? objects[object.id] : undefined,
+      -1,
+    );
+    this.#counted(object, 1);
     put(objects, object.id, object);
   }
 
@@ -1072,6 +1110,7 @@ class Draft {
     this.#objectsOn(at).splice(index, 1);
     const objects = this.#objects();
     this.#changed.add(operation.id);
+    this.#counted(object, -1);
     delete objects[operation.id];
     return { type: "add-object", object, layer, index };
   }

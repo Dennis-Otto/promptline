@@ -15,3 +15,4 @@
 - **Duplicate, paste and repeat of a large selection take a moment, not minutes.** 3,000 objects took 5 seconds and 200 groups 13, with the window frozen. The same goes for the copy of a layer, for the pen and the shape tools in a drawing with thousands of paths called *Path 1*, *Path 2* and so on, and for designs laid onto many blanks or into a jig.
 - **Break Apart and a right click on a traced picture are quick again.** A picture of 5,000 parts took 10 seconds to break apart, and a second for each right click.
 - **The check of a sheet with thousands of groups**, such as a sticker each, takes a fraction of a second, where it took four.
+- **Ungrouping a large drawing** of 500 groups takes a tenth of a second instead of three.

@@ -878,6 +878,48 @@ describe("applyAll", () => {
     // A run in the square of 20000 took minutes; in their number, well under a second.
     assert.ok(performance.now() - started < 5_000);
   });
+
+  it("takes a group away once the run left it empty, and counts its objects as it goes", () => {
+    const grouped = applyAll(sample(), [
+      { type: "add-group", group: { id: "g", name: "G" } },
+      { type: "add-group", group: { id: "h", name: "H" } },
+      { type: "update-object", id: "r", patch: { group: "g" } },
+    ]).document;
+    const gone = (id: string): Operation => ({ type: "remove-group", id });
+    const { document, inverses } = applyAll(grouped, [
+      gone("h"),
+      { type: "add-group", group: { id: "i", name: "I" } },
+      { type: "update-object", id: "r", patch: { group: "i" } },
+      gone("g"),
+      { type: "add-object", object: rect("x"), layer: "layer-1", index: 0 },
+      { type: "update-object", id: "x", patch: { group: "i" } },
+      { type: "remove-object", id: "r" },
+      { type: "update-layer", id: "layer-1", patch: { name: "Front" } },
+      { type: "update-object", id: "x", patch: { group: null } },
+      gone("i"),
+    ]);
+    assert.deepEqual(document.groups, {});
+    assert.deepEqual(applyAll(document, inverses).document, grouped);
+    // One that holds an object, or two that came in the run, stays.
+    assert.throws(
+      () => applyAll(grouped, [gone("h"), gone("g")]),
+      /The group g holds 1 object\(s\); take them out first/,
+    );
+    assert.throws(
+      () =>
+        applyAll(grouped, [
+          gone("h"),
+          {
+            type: "add-object",
+            object: { ...rect("x"), group: "g" },
+            layer: "layer-1",
+            index: 0,
+          },
+          gone("g"),
+        ]),
+      /holds 2 object/,
+    );
+  });
 });
 
 describe("History", () => {
