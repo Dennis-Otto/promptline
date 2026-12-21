@@ -32,6 +32,7 @@ import {
   scanCutEdit,
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
+import { SAM_PARTS } from "../../shared/crystal/segment.ts";
 import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
 import {
   acknowledgeEdit,
@@ -245,6 +246,7 @@ import {
   type PictureSize,
   pictureMm,
   pictureSize,
+  pointOnPicture,
   withinPicture,
 } from "../../shared/document/image.ts";
 import {
@@ -715,7 +717,11 @@ import {
   type ReadGuide,
 } from "../guide-pdf.ts";
 import type { Image3dMethod } from "../image3d.ts";
-import { ISNET_MEGABYTES, LINES_MEGABYTES } from "../image3d-model.ts";
+import {
+  ISNET_MEGABYTES,
+  LINES_MEGABYTES,
+  SAM_MEGABYTES,
+} from "../image3d-model.ts";
 import { inlayShown } from "../inlay.ts";
 import {
   fillShown,
@@ -14044,7 +14050,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "remove_background",
     title: "Remove a background",
-    description: `Makes the background of a picture, named by its id or name, clear, here on the computer, without the picture model, its quota or an upload. method auto, the default, clears a plain background at once and has ISNet cut the subject of any other out, as of a photo; plain clears only the colour of its edge; subject has ISNet cut the subject out whatever the background, such as a product on a white table with its shadow, or a person before a wall. A plain background is the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. ISNet downloads once (${ISNET_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a second on the graphics card or some on the processor, and keeps the edge of the subject soft. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. Only where ISNet can't come, or the user asks for it, generate_pictures frees the subject with the picture model. Returns the id.`,
+    description: `Makes the background of a picture, named by its id or name, clear, here on the computer, without the picture model, its quota or an upload. method auto, the default, clears a plain background at once and has ISNet cut the subject of any other out, as of a photo; plain clears only the colour of its edge; subject has ISNet cut the subject out whatever the background, such as a product on a white table with its shadow, or a person before a wall. A picture whose background is clear already, as cut_out_object or ISNet left it, keeps it whatever the method: nothing is cut out again, and no step is made. A plain background is the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. ISNet downloads once (${ISNET_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then takes a second on the graphics card or some on the processor, and keeps the edge of the subject soft. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. Only where ISNet can't come, or the user asks for it, generate_pictures frees the subject with the picture model. Returns the id.`,
     input: {
       id: z.string(),
       tolerance: z
@@ -14092,6 +14098,44 @@ export const TOOLS: readonly Tool[] = [
         method === "plain"
           ? `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already; method subject has ISNet cut its subject out.`
           : `${picture.name} couldn't be read, so nothing of it was cut out.`,
+      );
+      return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "cut_out_object",
+    title: "Cut out the object at a point",
+    description: `Cuts out the object at a point of a picture, named by its id or name, here on the computer, without the picture model, its quota or an upload: SAM (Segment Anything, as SlimSAM) finds the object at the point and makes the rest of the picture clear, so that one of several things on a photo stays, such as one cup of a table, one person of a group, or one flower of a bunch, where remove_background would keep them all. x and y are the point in mm on the artboard, as render_preview and list_objects give positions: on the middle of the object, not its edge. part takes the whole object (the default), a part of it, or a detail, as SAM sees three sizes of what lies there. SAM downloads once (${SAM_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then sees the picture in a few seconds. An engraved picture is engraved again. One step; the user's right click on a selected picture offers the same, Cut Out the Object Here. Returns the id.`,
+    input: {
+      id: z.string().describe("The id or the name of the picture"),
+      x: mm("The point across, on the artboard"),
+      y: mm("The point down, on the artboard"),
+      part: z
+        .enum(SAM_PARTS)
+        .optional()
+        .describe(
+          "whole (the default), part or detail of what lies at the point",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, x, y, part }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only an object of a picture is cut out.`,
+        );
+      }
+      const point = pointOnPicture(picture, [x, y]);
+      if (!point) {
+        throw new DocumentError(
+          `The point ${x}, ${y} mm lies outside ${picture.name}: give a point on the object, within the picture.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        { kind: "object", ids: [picture.id], point, part: part ?? "whole" },
+        `${picture.name} couldn't be read, so nothing of it was cut out.`,
       );
       return { id: picture.id };
     },
@@ -17338,7 +17382,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, draw_as_lines, vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, export_crystal, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, draw_as_lines, cut_out_object, vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save, quote_price with pdf); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -17641,6 +17685,10 @@ async function geometryStep(
         added,
       )
     : [];
+  if (answer.operations.length + extra.length === 0) {
+    // Nothing to change, as a picture whose background is clear already: no step.
+    return { added };
+  }
   const after = step(workspace, answer.label, [...answer.operations, ...extra]);
   return { added, ...boxAfter(after, added) };
 }

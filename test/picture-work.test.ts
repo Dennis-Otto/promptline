@@ -9,6 +9,7 @@ import {
   depthMade,
   engravePicture,
   engravePictureBy,
+  keptPicture,
   ownPixels,
   pictureColors,
   pictureDrawing,
@@ -270,6 +271,53 @@ describe("the work on pictures, off the page", () => {
           lines: undefined,
           mask: new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE),
         },
+        tools(),
+      ),
+      null,
+    );
+    // Clear already, as SAM or ISNet left it: kept, or its silhouette of its own pixels.
+    const cutAlready = picture({
+      src: urlOf(
+        Uint8Array.from({ length: 40 * 20 * 4 }, (_, at) => {
+          const x = (at >> 2) % 40;
+          const y = Math.floor(at / 4 / 40);
+          const inside = x > 10 && x < 30 && y > 5 && y < 15;
+          return at % 4 === 3 ? (inside ? 255 : 0) : 80;
+        }),
+        40,
+        20,
+      ),
+    });
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "kept",
+          picture: cutAlready,
+          silhouette: false,
+          lines: undefined,
+        },
+        tools(),
+      ),
+      "clear",
+    );
+    assert.deepEqual(
+      await pictureWorkDone(
+        {
+          kind: "kept",
+          picture: cutAlready,
+          silhouette: true,
+          lines: undefined,
+        },
+        tools(),
+      ),
+      {
+        src: (keptPicture(kit, cutAlready, true) as { src: string }).src,
+        engraved: null,
+      },
+    );
+    assert.equal(
+      await pictureWorkDone(
+        { kind: "kept", picture: clear, silhouette: true, lines: undefined },
         tools(),
       ),
       null,

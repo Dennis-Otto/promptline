@@ -250,6 +250,41 @@ describe("the bar of a 3D model of a picture", () => {
     );
   });
 
+  it("shows SAM downloading, cutting the object out, and how it ended", () => {
+    assert.equal(
+      depthLookText(
+        {
+          kind: "model3d-download",
+          model: "sam",
+          received: 10_000_000,
+          total: 40_000_000,
+        },
+        "en",
+        0,
+      ).title,
+      "Loading SAM, which cuts out objects, once",
+    );
+    assert.deepEqual(depthLookText({ kind: "segment", gpu: true }, "de", 0), {
+      title: "SAM stellt das Objekt frei …",
+      detail: "auf der Grafikkarte",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "segment", gpu: false }, "en", 0), {
+      title: "SAM cuts the object out…",
+      detail: "on the processor",
+      busy: true,
+    });
+    assert.deepEqual(depthLookText({ kind: "segment-done" }, "de", 0), {
+      title: "Objekt von SAM freigestellt",
+      detail: "",
+      busy: false,
+    });
+    assert.deepEqual(
+      depthLookText({ kind: "segment-failed", why: "offline" }, "en", 0),
+      { title: "No object cut out", detail: "offline", busy: false },
+    );
+  });
+
   it("shows TripoSR's stages, and where it runs", () => {
     assert.deepEqual(
       depthLookText(

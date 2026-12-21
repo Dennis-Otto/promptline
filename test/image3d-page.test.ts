@@ -11,12 +11,19 @@ import {
   maskOf,
   NEEDS_CUTTING,
   NO_CUTTER,
+  NO_SAM,
   NO_SUBJECT,
+  NOTHING_AT_POINT,
   NOTHING_CUT,
   NOTHING_SEEN,
   type RunningCutter,
   type RunningLiner,
+  type RunningSam,
   type RunningTriposr,
+  type SamFiles,
+  type SegmentPage,
+  samFilesOf,
+  segmentOf,
   type WorkerLike,
 } from "../src/renderer/image3d.ts";
 import {
@@ -144,12 +151,14 @@ async function replies(
     assert.fail("no photo to cut"),
   liner: (file: string) => Promise<RunningLiner> = async () =>
     assert.fail("no picture to draw as lines"),
+  sam: (files: SamFiles) => Promise<RunningSam> = async () =>
+    assert.fail("no object to cut out"),
 ): Promise<{ reply: Image3dReply; transfer: number }[]> {
   const sent: { reply: Image3dReply; transfer: number }[] = [];
   const steps = { coarse: 12, fine: 2, chunk: 500 };
   await answerImage3d(
     message,
-    { pixels, cutter, liner, triposr, steps },
+    { pixels, cutter, liner, sam, triposr, steps },
     (reply, transfer = []) => sent.push({ reply, transfer: transfer.length }),
   );
   return sent;
@@ -760,5 +769,167 @@ describe("a picture drawn as lines by the worker", () => {
       { kind: "lines-failed", why: "offline" },
       { kind: "lines-failed", why: NOT_PLACED },
     ]);
+  });
+});
+
+describe("the object at a point cut out by SAM in the worker", () => {
+  const SAM_FILES = {
+    encoder: "app://bundle/models/sam/vision_encoder.onnx",
+    decoder: "app://bundle/models/sam/prompt_encoder_mask_decoder.onnx",
+  };
+  /** SAM that finds a disc of a radius at the point, and the same at half and a quarter of it. */
+  const discSam =
+    (released: string[], seen: [number, number][], radius = 64) =>
+    async (files: SamFiles): Promise<RunningSam> => {
+      assert.deepEqual(files, SAM_FILES);
+      return {
+        gpu: true,
+        segment: async (input, point) => {
+          assert.equal(input.length, 3 * 1024 * 1024);
+          seen.push(point);
+          const plane = 256 * 256;
+          return Float32Array.from({ length: 3 * plane }, (_, at) => {
+            const mask = Math.floor(at / plane);
+            const pixel = at % plane;
+            const inside =
+              Math.hypot((pixel % 256) - 128, Math.floor(pixel / 256) - 128) <
+              radius / 2 ** ([1, 0, 2][mask] as number);
+            return inside ? 8 : -8;
+          });
+        },
+        release: async () => {
+          released.push("sam released");
+        },
+      };
+    };
+
+  it("gives the mask of the part asked, after its stage, and ends SAM", async () => {
+    const released: string[] = [];
+    const seen: [number, number][] = [];
+    const sent = await replies(
+      {
+        type: "segment",
+        src: "data:,",
+        files: SAM_FILES,
+        point: [0.5, 0.25],
+        part: "whole",
+      },
+      async () => disc(false),
+      async () => assert.fail("no TripoSR for an object"),
+      undefined,
+      undefined,
+      discSam(released, seen),
+    );
+    assert.deepEqual(seen, [[512, 256]]);
+    assert.deepEqual(sent[0]?.reply, {
+      type: "stage",
+      stage: "cutting",
+      gpu: true,
+    });
+    const masked = sent[1]?.reply;
+    assert.ok(masked?.type === "masked");
+    assert.equal(masked.mask.length, CUTOUT_SIZE * CUTOUT_SIZE);
+    assert.ok((masked.mask[512 * 1024 + 512] as number) > 0.99);
+    assert.ok((masked.mask[0] as number) < 0.01);
+    assert.deepEqual(released, ["sam released"]);
+    // Nothing at the point: why, and SAM ends all the same.
+    const empty = await replies(
+      {
+        type: "segment",
+        src: "data:,",
+        files: SAM_FILES,
+        point: [0.5, 0.5],
+        part: "detail",
+      },
+      async () => disc(false),
+      async () => assert.fail("no TripoSR for an object"),
+      undefined,
+      undefined,
+      discSam(released, seen, 0),
+    );
+    assert.deepEqual(empty.at(-1)?.reply, {
+      type: "failed",
+      why: NOTHING_AT_POINT,
+    });
+    assert.deepEqual(released, ["sam released", "sam released"]);
+  });
+
+  it("comes to the page from a worker of its own, which ends with it", async () => {
+    const ended: string[] = [];
+    const cutting: boolean[] = [];
+    const mask = Float32Array.of(0.5);
+    const asked: Image3dMessage[] = [];
+    const page = (answers: Image3dReply[]): SegmentPage => ({
+      worker: () =>
+        fakeWorker((message) => {
+          asked.push(message);
+          return answers;
+        }, ended),
+      files: async () => SAM_FILES,
+      cutting: (gpu) => cutting.push(gpu),
+    });
+    assert.equal(
+      await segmentOf(
+        "data:,",
+        [0.2, 0.3],
+        "part",
+        page([
+          { type: "stage", stage: "cutting", gpu: false },
+          { type: "masked", mask },
+        ]),
+      ),
+      mask,
+    );
+    assert.deepEqual(asked, [
+      {
+        type: "segment",
+        src: "data:,",
+        files: SAM_FILES,
+        point: [0.2, 0.3],
+        part: "part",
+      },
+    ]);
+    assert.deepEqual(cutting, [false]);
+    assert.equal(
+      await segmentOf("data:,", [0, 0], "whole", {
+        ...page([]),
+        files: async () => ({ why: "offline" }),
+      }),
+      `${NO_SAM}: offline`,
+    );
+    assert.equal(
+      await segmentOf(
+        "data:,",
+        [0, 0],
+        "whole",
+        page([{ type: "drawing", gpu: true }]),
+      ),
+      "SAM gave no mask",
+    );
+    const stopped: SegmentPage = {
+      ...page([]),
+      worker: () => {
+        const worker = fakeWorker(() => [], ended);
+        worker.postMessage = () =>
+          queueMicrotask(() => worker.onerror?.({ message: "out of memory" }));
+        return worker;
+      },
+    };
+    assert.equal(
+      await segmentOf("data:,", [0, 0], "whole", stopped),
+      "the worker of SAM stopped: out of memory",
+    );
+    assert.equal(ended.length, 3);
+  });
+
+  it("takes SAM's files as the main process sent them, or says why not", () => {
+    assert.deepEqual(samFilesOf(SAM_FILES), SAM_FILES);
+    assert.deepEqual(samFilesOf({ encoder: "a" }), {
+      why: "the main process gave no files of SAM",
+    });
+    assert.deepEqual(samFilesOf({ why: "offline" }), { why: "offline" });
+    assert.deepEqual(samFilesOf(undefined), {
+      why: "the main process gave no files of SAM",
+    });
   });
 });

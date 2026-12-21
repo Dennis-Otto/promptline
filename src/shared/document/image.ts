@@ -371,6 +371,43 @@ export function backgroundEdit(
 }
 
 /**
+ * The step that puts a picture with one object cut out in the place of its pixels,
+ * engraved again where it was engraved; null for anything but a picture.
+ */
+export function objectEdit(
+  document: Document,
+  id: Id,
+  cleared: string,
+  engraved: string | null,
+): { label: string; operations: Operation[] } | null {
+  const edit = backgroundEdit(document, id, cleared, engraved);
+  return (
+    edit && {
+      label: `Cut out an object of ${document.objects[id]?.name}`,
+      operations: edit.operations,
+    }
+  );
+}
+
+/**
+ * Where a point of the artboard, in mm, lies on a picture, as shares of its width and
+ * its height from its top left corner; null where it lies outside the picture.
+ */
+export function pointOnPicture(
+  picture: Picture,
+  point: readonly [number, number],
+): [number, number] | null {
+  const [a, b, c, d, e, f] = picture.transform;
+  const det = a * d - b * c;
+  const [x, y] = [point[0] - e, point[1] - f];
+  const across = (d * x - c * y) / det / picture.width;
+  const down = (a * y - b * x) / det / picture.height;
+  return across >= 0 && across <= 1 && down >= 0 && down <= 1
+    ? [across, down]
+    : null;
+}
+
+/**
  * The step that puts a picture's line drawing in the place of its pixels, engraved
  * again where it was engraved; null for anything but a picture.
  */

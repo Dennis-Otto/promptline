@@ -240,6 +240,88 @@ export const LINES_WORDS: ModelWords = {
     "The file of the model of line drawings that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
 };
 
+/**
+ * SlimSAM, a Segment Anything of Meta made smaller by its authors, as ONNX in the
+ * export of Transformers.js, under the Apache License 2.0.
+ */
+export const SAM_CARD = "https://huggingface.co/Xenova/slimsam-77-uniform";
+
+/** The revision of SlimSAM that Promptline downloads, as its files can change. */
+const SAM_REVISION = "5850ab45f587c112167512ffef949107115e26a0";
+
+/** SAM's files: the encoder that sees the picture once, and the decoder of each point. */
+export const SAM_PARTS = ["encoder", "decoder"] as const;
+export type SamPart = (typeof SAM_PARTS)[number];
+
+/** SlimSAM: the folder of its files in the folder of models, and each file. */
+export type SamSpec = LargeSpec<SamPart>;
+
+/**
+ * SlimSAM as ONNX, 40 MB, which cuts out the object at a point of a picture, the
+ * picture seen in a few seconds and each point in a moment: pinned to a revision, each
+ * file checked by its SHA-256.
+ */
+export const SAM: SamSpec = {
+  folder: "sam-9f843327",
+  parts: {
+    encoder: {
+      url: `${SAM_CARD}/resolve/${SAM_REVISION}/onnx/vision_encoder.onnx`,
+      sha256:
+        "9f8433273a6750b587779baa0cf5508111001bf7e7acfcf585d370139fd366d0",
+      bytes: 23_276_014,
+      file: "vision_encoder.onnx",
+    },
+    decoder: {
+      url: `${SAM_CARD}/resolve/${SAM_REVISION}/onnx/prompt_encoder_mask_decoder.onnx`,
+      sha256:
+        "f4514391764fbd56e08e119060d874ecd7d52994bfb1968af159e12d4943b5bb",
+      bytes: 16_557_892,
+      file: "prompt_encoder_mask_decoder.onnx",
+    },
+  },
+};
+
+/** How large SlimSAM is, in MB, as the agent reads it. */
+export const SAM_MEGABYTES = Math.round(
+  (SAM.parts.encoder.bytes + SAM.parts.decoder.bytes) / 1e6,
+);
+
+/**
+ * The model that the environment names: PROMPTLINE_SAM_MODEL_URL, the address of a
+ * folder with the two files under their names, and PROMPTLINE_SAM_MODEL_SHA256, their
+ * checksums with a comma between, as the end-to-end test does with a tiny model of its
+ * own; SlimSAM otherwise.
+ */
+export function samSpec(env: NodeJS.ProcessEnv): SamSpec {
+  const url = env.PROMPTLINE_SAM_MODEL_URL?.replace(/\/+$/, "");
+  const sums = (env.PROMPTLINE_SAM_MODEL_SHA256 ?? "").toLowerCase().split(",");
+  if (
+    !url ||
+    sums.length !== SAM_PARTS.length ||
+    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
+  ) {
+    return SAM;
+  }
+  const parts = Object.fromEntries(
+    SAM_PARTS.map((part, index) => {
+      const file = SAM.parts[part].file;
+      return [
+        part,
+        { url: `${url}/${file}`, sha256: sums[index], bytes: 0, file },
+      ];
+    }),
+  ) as Record<SamPart, DepthModelSpec>;
+  return { folder: `sam-${(sums[0] as string).slice(0, 12)}`, parts };
+}
+
+/** The words of SlimSAM where it failed to download. */
+export const SAM_WORDS: ModelWords = {
+  offline: (why) =>
+    `SAM, the model that cuts out the object at a point of a picture, didn't download from huggingface.co (${why}). Promptline downloads its 40 MB once, at the first object cut out: check the connection to the internet and try again.`,
+  mismatch:
+    "A file of SAM that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later.",
+};
+
 /** A file that is written as it comes, beside its place first. */
 export interface FileSink {
   add(chunk: Uint8Array): void;
@@ -502,6 +584,18 @@ export class LinesModel extends LargeModel<LinesPart> {
     files: LargeFiles = largeDisk,
   ) {
     super(folder, fetch, spec, LINES_WORDS, files);
+  }
+}
+
+/** SlimSAM in the folder of models, its files downloaded once they are first asked for. */
+export class SamModel extends LargeModel<SamPart> {
+  constructor(
+    folder: string,
+    fetch: (url: string) => Promise<Fetched>,
+    spec: () => SamSpec = () => SAM,
+    files: LargeFiles = largeDisk,
+  ) {
+    super(folder, fetch, spec, SAM_WORDS, files);
   }
 }
 

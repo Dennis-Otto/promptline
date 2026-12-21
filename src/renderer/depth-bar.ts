@@ -113,7 +113,9 @@ export function depthLookText(
             ? "model3d.look.downloadIsnet"
             : look.model === "lines"
               ? "lines.look.download"
-              : "model3d.look.download",
+              : look.model === "sam"
+                ? "segment.look.download"
+                : "model3d.look.download",
         ),
         detail: text("depth.look.megabytes", {
           received: megabytes(look.received, locale),
@@ -143,6 +145,20 @@ export function depthLookText(
     case "cutout-failed":
       return {
         title: text("cutout.look.failed"),
+        detail: look.why,
+        busy: false,
+      };
+    case "segment":
+      return {
+        title: text("segment.look.cutting"),
+        detail: text(look.gpu ? "model3d.look.gpu" : "cutout.look.cpu"),
+        busy: true,
+      };
+    case "segment-done":
+      return { title: text("segment.look.done"), detail: "", busy: false };
+    case "segment-failed":
+      return {
+        title: text("segment.look.failed"),
         detail: look.why,
         busy: false,
       };

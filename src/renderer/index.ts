@@ -69,6 +69,7 @@ import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { ChatStream } from "../shared/chat-patch.ts";
+import type { SamPart } from "../shared/crystal/segment.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import {
@@ -202,6 +203,8 @@ import {
   cropEdit,
   isWebp,
   linesEdit,
+  objectEdit,
+  pointOnPicture,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -636,6 +639,8 @@ import {
   image3dFilesOf,
   makeImage3d,
   maskOf,
+  samFilesOf,
+  segmentOf,
   type WorkerLike,
 } from "./image3d.ts";
 import {
@@ -887,6 +892,7 @@ import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
+import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
@@ -3223,7 +3229,7 @@ function fitOnPage(job: NonNullable<typeof fitting>) {
  * Whether the document took it.
  */
 async function commit(edit: Edit | null): Promise<boolean> {
-  if (!edit) {
+  if (!edit || edit.operations.length === 0) {
     return false;
   }
   const refused = await window.app.edit(
@@ -5021,6 +5027,7 @@ async function backgroundStep(
   }
   const lines = machineLines(shown);
   const cleared = await clearedBy(silhouette ? "subject" : method, {
+    kept: () => pictureJobs({ kind: "kept", picture, silhouette, lines }),
     plain: () =>
       pictureJobs({ kind: "background", picture, tolerance, upscale, lines }),
     mask: () =>
@@ -5044,9 +5051,53 @@ async function backgroundStep(
   if (cleared && "why" in cleared) {
     return { unavailable: cleared.why };
   }
+  if (cleared && "kept" in cleared) {
+    // Clear already, as SAM or ISNet left it: nothing to change, and no step.
+    return {
+      label: `Remove the background of ${picture.name}`,
+      operations: [],
+    };
+  }
   return cleared
     ? backgroundEdit(shown, id, cleared.made.src, cleared.made.engraved)
     : null;
+}
+/**
+ * The step that cuts out the object at a point of a picture here by SAM, the rest made
+ * clear, engraved again where it was engraved; why not where it can't.
+ */
+async function objectStep(
+  shown: Document,
+  id: string,
+  point: readonly [number, number],
+  part: SamPart,
+): Promise<Edit | { readonly unavailable: string } | null> {
+  const picture = shown.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const lines = machineLines(shown);
+  const cut = await segmentedBy({
+    mask: () =>
+      segmentOf(picture.original ?? picture.src, point, part, {
+        worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+        files: async () => samFilesOf(await window.app.samModel()),
+        cutting: (gpu) => showDepthLook({ kind: "segment", gpu }),
+      }),
+    cut: (mask) =>
+      pictureJobs({
+        kind: "background",
+        picture,
+        tolerance: BACKGROUND_TOLERANCE,
+        upscale: 1,
+        lines,
+        mask,
+      }),
+    shown: showDepthLook,
+  });
+  return "why" in cut
+    ? { unavailable: cut.why }
+    : objectEdit(shown, id, cut.made.src, cut.made.engraved);
 }
 /**
  * The step that puts a picture's line drawing in its place, drawn here by the model of
@@ -10020,6 +10071,26 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "cut-out-object": {
+      // The object under the right click, as SAM sees it, alone on the picture.
+      const only = stillThere(current, selection);
+      const picture = current.objects[only[0] as string];
+      const point =
+        only.length === 1 && picture?.kind === "image" && menuPoint
+          ? pointOnPicture(picture, menuPoint)
+          : null;
+      const made = point
+        ? await objectStep(current, only[0] as string, point, "whole")
+        : null;
+      if (
+        made &&
+        !("unavailable" in made) &&
+        current?.objects[only[0] as string] === picture
+      ) {
+        await commit(made);
+      }
+      return;
+    }
     case "remove-background": {
       const only = stillThere(current, selection);
       const picture = current.objects[only[0] as string];
@@ -10689,6 +10760,19 @@ let menuPoint: [number, number] | null = null;
  * What the context menu of the canvas depends on, which the palette lists too: with the
  * point of a right click, whether a hole or a part of a path lies there.
  */
+/** Whether a point of the artboard lies on the one picture selected. */
+function onPictureSelected(
+  shown: Document,
+  at: [number, number] | null,
+): boolean {
+  const picture =
+    selection.length === 1 ? shown.objects[selection[0] as string] : undefined;
+  return (
+    at !== null &&
+    picture?.kind === "image" &&
+    pointOnPicture(picture, at) !== null
+  );
+}
 function canvasMenuState(
   shown: Document,
   at: [number, number] | null = null,
@@ -10717,6 +10801,7 @@ function canvasMenuState(
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",
+    pictureHere: onPictureSelected(shown, at),
     depthMap:
       selection.length === 1
         ? depthOf(shown.objects[selection[0] as string])
@@ -15559,6 +15644,17 @@ async function answerOf(
       request.upscale,
       request.method,
       request.silhouette,
+    );
+    if (made && "unavailable" in made) {
+      return made;
+    }
+    edit = made;
+  } else if (request.kind === "object") {
+    const made = await objectStep(
+      asked,
+      request.ids[0] as string,
+      request.point,
+      request.part,
     );
     if (made && "unavailable" in made) {
       return made;

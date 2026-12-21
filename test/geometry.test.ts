@@ -193,6 +193,11 @@ describe("the geometry of the window", () => {
         { kind: "lines", ids: ["a"] },
         "the window didn't make the picture within 0.0001 minutes",
       ],
+      // SAM downloads the first time, and sees the picture on the processor.
+      [
+        { kind: "object", ids: ["a"], point: [0.5, 0.5], part: "whole" },
+        "the window didn't make the picture within 0.0001 minutes",
+      ],
     ] as const) {
       assert.deepEqual(await ask(asked as GeometryRequest, document), {
         unavailable: why,

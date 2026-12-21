@@ -50,6 +50,11 @@ export async function image3dSteps(
       PROMPTLINE_CUTOUT_MODEL_SHA256: sha("isnet.onnx"),
       PROMPTLINE_LINES_MODEL_URL: `http://127.0.0.1:${server.address().port}/lines.onnx`,
       PROMPTLINE_LINES_MODEL_SHA256: sha("lines.onnx"),
+      PROMPTLINE_SAM_MODEL_URL: `http://127.0.0.1:${server.address().port}`,
+      PROMPTLINE_SAM_MODEL_SHA256: [
+        sha("vision_encoder.onnx"),
+        sha("prompt_encoder_mask_decoder.onnx"),
+      ].join(","),
     },
   );
   const client = await mcpClient(page, "e2e-image3d");
@@ -377,6 +382,46 @@ export async function image3dSteps(
         sketchedShown.objects[sketched.id]?.kind === "path",
       `vectorize_picture with line-art answered ${JSON.stringify(sketched)}.`,
     );
+    // One object of a photo cut out here by the stand-in of SAM at a point in mm, SAM
+    // downloaded first; and what SAM cut out keeps its clear background, as no model
+    // cuts out again what another cut out.
+    expect(
+      !(await photo("cup-photo", "Cup", 10, true)),
+      "The photo was refused.",
+    );
+    const segmenting = Date.now();
+    const segmented = await call("cut_out_object", { id: "Cup", x: 25, y: 25 });
+    const bySam = Date.now() - segmenting;
+    const cup = await alphaOf("cup-photo");
+    const barTitle = () =>
+      page.evaluate(
+        () => document.querySelector("#depth-look .title")?.textContent ?? "",
+      );
+    const samTitle = await barTitle();
+    expect(
+      segmented.id === "cup-photo" &&
+        cup.corner[3] < 20 &&
+        cup.middle[3] > 200 &&
+        ["Object cut out by SAM", "Objekt von SAM freigestellt"].includes(
+          samTitle,
+        ),
+      `cut_out_object answered ${JSON.stringify(segmented)}, the photo ${JSON.stringify(cup)}, the bar ${samTitle}.`,
+    );
+    const cutSrc = (await page.evaluate(() => window.app.document())).objects[
+      "cup-photo"
+    ].src;
+    const kept = await call("remove_background", { id: "Cup" });
+    const keptSrc = (await page.evaluate(() => window.app.document())).objects[
+      "cup-photo"
+    ].src;
+    const keptTitle = await barTitle();
+    expect(
+      kept.id === "cup-photo" && keptSrc === cutSrc && keptTitle === samTitle,
+      `remove_background after SAM answered ${JSON.stringify(kept)}, the picture ${keptSrc === cutSrc ? "kept" : "changed"}, the bar ${keptTitle}.`,
+    );
+    console.log(
+      `SAM cut one object out of a photo in ${bySam} ms, downloaded first, and remove_background kept what it cut out.`,
+    );
     console.log(
       `A photo became a model of 3D by the button in ${byButton} ms, ISNet and TripoSR downloaded first, and by add_3d_model in ${byChat} ms, ${answer.triangles} triangles; joined with a base in ${byJoin} ms; ISNet cut a subject out in ${byCut} ms; a photo drawn as lines in ${byLines} ms, its model downloaded first.`,
     );
@@ -399,13 +444,15 @@ export async function image3dSteps(
       delete process.env.PROMPTLINE_CUTOUT_MODEL_SHA256;
       delete process.env.PROMPTLINE_LINES_MODEL_URL;
       delete process.env.PROMPTLINE_LINES_MODEL_SHA256;
+      delete process.env.PROMPTLINE_SAM_MODEL_URL;
+      delete process.env.PROMPTLINE_SAM_MODEL_SHA256;
     });
     server.close();
   }
 }
 
 /**
- * Stand-ins of TripoSR, ISNet and the model of line drawings in ONNX, of a few kilobytes, so that no test
+ * Stand-ins of TripoSR, ISNet, the model of line drawings and SAM in ONNX, of a few kilobytes, so that no test
  * downloads them. TripoSR's planes hold where each of their cells lies, as x and y in
  * the first two channels of each, whatever the picture, and its decoder gives a
  * density that is TripoSR's threshold on a ball of half its radius round the middle,
@@ -416,7 +463,7 @@ export async function image3dSteps(
  */
 function tinyModels(protoField) {
   const message = (...fields) => Buffer.concat(fields);
-  const valueInfo = (name, dims) =>
+  const valueInfo = (name, dims, type = 1) =>
     message(
       protoField(1, name),
       protoField(
@@ -424,7 +471,7 @@ function tinyModels(protoField) {
         protoField(
           1,
           message(
-            protoField(1, 1),
+            protoField(1, type),
             protoField(
               2,
               message(
@@ -468,7 +515,17 @@ function tinyModels(protoField) {
       ...attributes.map(([name, value]) =>
         protoField(
           5,
-          message(protoField(1, name), protoField(3, value), protoField(20, 2)),
+          Array.isArray(value)
+            ? message(
+                protoField(1, name),
+                ...value.map((each) => protoField(8, each)),
+                protoField(20, 7),
+              )
+            : message(
+                protoField(1, name),
+                protoField(3, value),
+                protoField(20, 2),
+              ),
         ),
       ),
     );
@@ -552,7 +609,67 @@ function tinyModels(protoField) {
     protoField(11, valueInfo("image", [1, 3, "height", "width"])),
     protoField(12, valueInfo("lines", [1, 1, "height", "width"])),
   );
+  // The stand-in of SAM: its encoder sees how dark each 4 × 4 pixels of the picture
+  // are, in SAM's colours from the mean of ImageNet, and its decoder gives that as each
+  // of its three masks, whatever the point, of which it adds only naught.
+  const samEncoder = message(
+    protoField(
+      1,
+      node("Conv", ["pixel_values", "dark", "middle"], "image_embeddings", [
+        ["kernel_shape", [4, 4]],
+        ["strides", [4, 4]],
+      ]),
+    ),
+    protoField(
+      1,
+      node(
+        "Mul",
+        ["image_embeddings", "nought"],
+        "image_positional_embeddings",
+      ),
+    ),
+    protoField(2, "sam-encoder"),
+    protoField(5, tensor("dark", [1, 3, 4, 4], Array(48).fill(-1 / 12))),
+    protoField(5, tensor("middle", [1], [1])),
+    protoField(5, tensor("nought", [], [0])),
+    protoField(11, valueInfo("pixel_values", [1, 3, 1024, 1024])),
+    protoField(12, valueInfo("image_embeddings", [1, 1, 256, 256])),
+    protoField(12, valueInfo("image_positional_embeddings", [1, 1, 256, 256])),
+  );
+  const samDecoder = message(
+    protoField(
+      1,
+      node("Add", ["image_embeddings", "image_positional_embeddings"], "seen"),
+    ),
+    protoField(
+      1,
+      node("ReduceSum", ["input_points"], "pointed", [["keepdims", 0]]),
+    ),
+    protoField(1, node("Cast", ["input_labels"], "labelled", [["to", 1]])),
+    protoField(1, node("ReduceSum", ["labelled"], "label", [["keepdims", 0]])),
+    protoField(1, node("Add", ["pointed", "label"], "asked")),
+    protoField(1, node("Mul", ["asked", "nought"], "none")),
+    protoField(1, node("Add", ["seen", "none"], "mask")),
+    protoField(
+      1,
+      node("Concat", ["mask", "mask", "mask"], "masks", [["axis", 1]]),
+    ),
+    protoField(1, node("Reshape", ["masks", "five"], "pred_masks")),
+    protoField(1, node("Identity", ["scores"], "iou_scores")),
+    protoField(2, "sam-decoder"),
+    protoField(5, tensor("nought", [], [0])),
+    protoField(5, tensor("five", [5], [1, 1, 3, 256, 256], true)),
+    protoField(5, tensor("scores", [1, 1, 3], [0.9, 0.8, 0.7])),
+    protoField(11, valueInfo("image_embeddings", [1, 1, 256, 256])),
+    protoField(11, valueInfo("image_positional_embeddings", [1, 1, 256, 256])),
+    protoField(11, valueInfo("input_points", [1, 1, 1, 2])),
+    protoField(11, valueInfo("input_labels", [1, 1, 1], 7)),
+    protoField(12, valueInfo("iou_scores", [1, 1, 3])),
+    protoField(12, valueInfo("pred_masks", [1, 1, 3, 256, 256])),
+  );
   return {
+    "vision_encoder.onnx": model(samEncoder),
+    "prompt_encoder_mask_decoder.onnx": model(samDecoder),
     "triplane_q8.onnx": model(planes),
     "triplane_q8.onnx.data": Buffer.from("weights that no node reads"),
     "decoder.onnx": model(decoder),

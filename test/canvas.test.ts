@@ -2364,6 +2364,7 @@ describe("mount", () => {
     image3dModel: async () => null,
     image3dCutter: async () => null,
     linesModel: async () => null,
+    samModel: async () => null,
     pictureModel3d: async () => null,
     printPass: async () => null,
     upscaleModel: async () => null,
