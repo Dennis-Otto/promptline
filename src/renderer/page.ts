@@ -1517,6 +1517,14 @@ export function nestLookText(
       detail: text("combine.look.pairs", { done: look.done, of: look.of }),
     };
   }
+  if (look.kind === "smoothing") {
+    return {
+      title: text("smooth.look.title"),
+      detail: text("smooth.look.paths", {
+        count: formatNumber(locale, look.count),
+      }),
+    };
+  }
   if (look.kind === "unfolding") {
     return {
       title: text("papercraft.look.title"),

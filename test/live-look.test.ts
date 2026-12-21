@@ -118,6 +118,17 @@ describe("what a nesting tries, in words", () => {
     );
   });
 
+  it("says how many paths are made smooth", () => {
+    assert.deepEqual(
+      nestLookText({ kind: "smoothing", document: board, count: 120 }, "de"),
+      { title: "Glättet Pfade", detail: "120 Pfade" },
+    );
+    assert.deepEqual(
+      nestLookText({ kind: "smoothing", document: board, count: 12 }, "en"),
+      { title: "Smoothing paths", detail: "12 paths" },
+    );
+  });
+
   it("counts the photos of a detail photo taken so far, then joins them", () => {
     assert.deepEqual(
       nestLookText(

@@ -1,5 +1,6 @@
 ### Performance
 
+- *Smooth Paths* takes a tenth of the time, and works off the window for many or long paths, which says above the canvas that it does. A thousand small shapes of a traced picture stopped the window for 14 seconds.
 - Pasting, grouping and pointing the chat to thousands of objects no longer stops the window. Shapes pasted from another program came in 11 seconds for 4,000 and come in a tenth of a second, a group of 4,000 took 3 seconds, and *Add to Chat as Reference* on a group of 2,000 took 5 seconds.
 - The Tab key goes from object to object at once in a drawing of 10,000 objects, where each press took over 2 seconds.
 

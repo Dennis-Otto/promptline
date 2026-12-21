@@ -921,6 +921,7 @@ import {
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { sliderSteps } from "./slider-steps.ts";
+import { type SmoothWorker, smoothOffPage, stillAsked } from "./smoother.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
   nextSheetDevice,
@@ -10220,10 +10221,7 @@ async function run(command: MenuCommand) {
     }
     case "smooth-paths": {
       // The steps of pixels and jagged lines become curves, within a tolerance from their steps.
-      const made = smoothEdit(current, stillThere(current, selection));
-      if (made && made.operations.length > 0) {
-        await commit(made);
-      }
+      await smoothPaths(current, stillThere(current, selection));
       return;
     }
     case "edit-points": {
@@ -14670,6 +14668,42 @@ async function combineShown(
     }
   }
   return edit;
+}
+/** Whether a worker makes paths smooth now, which a second command then leaves be. */
+let smoothing = false;
+/**
+ * Makes the paths among ids smooth, as one step: a few on the page at once, many by a
+ * worker off it, while the canvas says so; those that changed meanwhile stay.
+ */
+async function smoothPaths(asked: Document, ids: readonly string[]) {
+  if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
+    await commit(smoothEdit(asked, ids));
+    return;
+  }
+  if (smoothing) {
+    return;
+  }
+  smoothing = true;
+  showNestLook(
+    { kind: "smoothing", document: asked, count: ids.length },
+    false,
+  );
+  try {
+    const made = await smoothOffPage(
+      () => new Worker("smooth.js") as unknown as SmoothWorker,
+      asked,
+      ids,
+    );
+    if (made && current) {
+      await commit({
+        ...made,
+        operations: stillAsked(made.operations, asked, current),
+      });
+    }
+  } finally {
+    smoothing = false;
+    showNestLook(null, false);
+  }
 }
 /** Whether the window combines shapes now, which a second Combine then leaves be. */
 let combiningShapes = false;
