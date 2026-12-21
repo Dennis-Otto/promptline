@@ -37,7 +37,7 @@ import {
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { srcPixels } from "../../shared/document/sharpness.ts";
-import { turnedFront } from "../../shared/document/sides.ts";
+import { type Turned, turnedFront } from "../../shared/document/sides.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
 import { variantShift, variantsOf } from "../../shared/document/variants.ts";
 import type { Pixels } from "../../shared/png.ts";
@@ -1213,6 +1213,9 @@ function drawBackdrop(
 /** The colour of what the plate of a back shows of its front, turned over. */
 export const TURNED = "#0a84ff";
 
+/** The path data of a front turned over, kept for it as long as it stays the same. */
+const turnedPaths = new WeakMap<Turned, string>();
+
 /**
  * The front of each back turned over onto its plate: the blank as a frame, the line
  * that it turns over about, and the outlines of the front's parts, in thin lines of
@@ -1235,17 +1238,20 @@ function drawTurnedFronts(
       kit.XYWHRect(blank.x, blank.y, blank.width, blank.height),
       line,
     );
-    const d = [
-      `M${axis[0][0]} ${axis[0][1]}L${axis[1][0]} ${axis[1][1]}`,
-      ...outlines.map(
-        (points) => `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`,
-      ),
-    ].join("");
-    const path = kit.Path.MakeFromSVGString(d);
+    let d = turnedPaths.get(turned);
+    if (d === undefined) {
+      d = [
+        `M${axis[0][0]} ${axis[0][1]}L${axis[1][0]} ${axis[1][1]}`,
+        ...outlines.map(
+          (points) => `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`,
+        ),
+      ].join("");
+      turnedPaths.set(turned, d);
+    }
+    const path = keptPath(kit, d);
     if (path) {
       line.setAlphaf(0.7);
       canvas.drawPath(path, line);
-      path.delete();
     }
     line.delete();
   }

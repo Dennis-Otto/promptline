@@ -40,6 +40,7 @@ import {
   plateIndex,
   plateObjects,
   plateOf,
+  same,
 } from "./plate-objects.ts";
 import { isTwoSided, sideJob } from "./sides.ts";
 import { variantsOf } from "./variants.ts";
@@ -151,20 +152,22 @@ export function plateDocument(document: Document, at: number): Document {
   // The plate as made for a drawing before, where all that it is made of is the same:
   // a step changes a plate or two of a drawing of many, and what was worked out of the
   // others, such as the time of their jobs, stays known for them.
-  const of = isTwoSided(document, at) ? null : plateInputs(document, at);
+  // A back's job cuts what its front does, so it is made of both plates.
+  const of = [
+    ...(backAt(document, at) ? plateInputs(document, at - 1) : []),
+    ...plateInputs(document, at),
+  ];
   const last = lastPlates.get(at) ?? [];
-  const kept = of ? last.find((one) => same(one.of, of)) : undefined;
+  const kept = last.find((one) => same(one.of, of));
   const plate = kept?.plate ?? plateAlone(document, at);
-  if (of) {
-    // The newest first, the one asked for longest ago going first.
-    lastPlates.set(
-      at,
-      [kept ?? { of, plate }, ...last.filter((one) => one !== kept)].slice(
-        0,
-        KEPT_PLATES,
-      ),
-    );
-  }
+  // The newest first, the one asked for longest ago going first.
+  lastPlates.set(
+    at,
+    [kept ?? { of, plate }, ...last.filter((one) => one !== kept)].slice(
+      0,
+      KEPT_PLATES,
+    ),
+  );
   made.set(at, plate);
   return plate;
 }
@@ -182,18 +185,11 @@ const lastPlates = new Map<
 /** How many plates made of each plate are kept, the drawing's and its steps' jobs. */
 const KEPT_PLATES = 4;
 
-/** Whether two lists hold the very same things in the same order. */
-function same(one: readonly unknown[], other: readonly unknown[]): boolean {
-  return (
-    one.length === other.length && one.every((each, at) => each === other[at])
-  );
-}
-
 /**
- * What a plate of one side is made of alone: every field of the drawing but its layers
+ * What a plate is made of alone: every field of the drawing but its layers
  * and objects, which name its machine, its place and its bed; each layer but its
  * objects, with those of the plate on it; and the objects of the plate in the order of
- * the drawing's. A plate of two sides takes the other side too, and is made anew.
+ * the drawing's. The plate of a back takes its front's too.
  */
 function plateInputs(document: Document, at: number): unknown[] {
   const index = plateIndex(document);
