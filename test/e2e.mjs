@@ -4354,6 +4354,28 @@ async function steps(page, app) {
     [textId, half],
     { timeout: 5_000 },
   );
+  // Brought back to where it began, the slider sends no change, as Chromium has it: the
+  // inspector follows the selection again all the same once the pointer is let go.
+  const bent = await arcOf();
+  await bendSlider.evaluate((input) => {
+    const began = input.value;
+    for (const value of ["20", "40", began]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    input.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await bendSlider.waitFor({ state: "detached", timeout: 5_000 });
+  expect(
+    (await arcOf()) === bent,
+    "The slider brought back to where it began bent the text.",
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click(`#layers .node[data-object="${textId}"]`);
+  await page.click('[data-panel="inspector"]');
+  await bendSlider.waitFor({ state: "visible", timeout: 5_000 });
   // It takes the radius of a circle where it stands, and follows it.
   const circle = await page.evaluate(
     async () =>

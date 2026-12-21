@@ -915,6 +915,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
+import { SliderHold } from "./slider-hold.ts";
 import { sliderSteps } from "./slider-steps.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
@@ -1619,11 +1620,9 @@ const previewPace = new PreviewPace(() => void showSheetPreview(), {
   },
 });
 let sheetPreviewBase: Document | null = null;
-// Whether the slider of a bent text moves, while the inspector stays as it is.
-let bending = false;
-// Whether a slider of the adjustments of a picture moves, while the inspector stays
-// as it is and the canvas shows the picture adjusted so far.
-let adjusting = false;
+// Whether the slider of a bent text or of the adjustments of a picture moves, while the
+// inspector stays as it is and the canvas shows the text or the picture so far.
+const sliderHold = new SliderHold();
 /** The steps of a slider of the adjustments in a row, which undo takes back as one. */
 let sliding: NudgeRun | null = null;
 // The object under the pointer that a click would take while a side, a curve or another
@@ -2906,7 +2905,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
   // The inspector stays while a marker of a gradient or the slider of a bend or of an
   // adjustment moves, and while the view alone moves, which changes nothing it shows.
-  if (frame === "whole" && !(draggedStop || bending || adjusting)) {
+  if (frame === "whole" && !(draggedStop || sliderHold.held)) {
     showPanels(shown, selected);
   }
   const flushed = performance.now();
@@ -9583,7 +9582,7 @@ inspector.addEventListener("change", (event) => {
   // A slider of the adjustments, let go: the picture engraved so as one step.
   const slider = sliderKey(input.name);
   if (slider) {
-    adjusting = false;
+    sliderHold.end();
     const id = stillThere(current, selection)[0] as string;
     // The steps of one slider in a row, as its arrow keys make them, undo takes back as one.
     sliding = nudgeRun(sliding, [id, slider], performance.now());
@@ -9669,7 +9668,7 @@ inspector.addEventListener("change", (event) => {
   }
   // The angle of a bent text, from its slider, as one step when it is let go.
   if (input.name === "bend-angle") {
-    bending = false;
+    sliderHold.end();
     const made = bendTo(snapBend(Number(input.value)));
     if (made) {
       void commit(made);
@@ -14490,7 +14489,7 @@ async function showAdjusted(id: string, raster: Raster) {
     return;
   }
   adjustBusy = true;
-  while (adjustNext && adjusting && current) {
+  while (adjustNext && sliderHold.held && current) {
     const next = adjustNext;
     adjustNext = null;
     const picture = current.objects[next.id];
@@ -14504,7 +14503,7 @@ async function showAdjusted(id: string, raster: Raster) {
             most: ADJUSTING_PIXELS,
           })
         : null;
-    if (src && adjusting && current?.objects[next.id] === picture) {
+    if (src && sliderHold.held && current?.objects[next.id] === picture) {
       draw(
         applyAll(current, [
           {
@@ -16187,7 +16186,7 @@ inspector.addEventListener("input", (event) => {
   if (!(key && id && picture?.kind === "image" && picture.raster)) {
     return;
   }
-  adjusting = true;
+  sliderHold.move();
   const value = valueOfSlider(key, Number(input.value));
   const typed = input.parentElement?.querySelector<HTMLInputElement>(
     `input[name="${key}"]`,
@@ -16205,7 +16204,7 @@ inspector.addEventListener("input", (event) => {
   if (input.name !== "bend-angle" || !current) {
     return;
   }
-  bending = true;
+  sliderHold.move();
   // The angle beside it follows, straight near the middle as letting go makes it.
   const snapped = snapBend(Number(input.value));
   const typed = input.parentElement?.querySelector<HTMLInputElement>(
@@ -16219,6 +16218,20 @@ inspector.addEventListener("input", (event) => {
     draw(applyAll(current, made.operations).document);
   }
 });
+
+// A slider brought back to where it began sends no change: the inspector follows the
+// selection again all the same, once the pointer is let go wherever it is.
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(
+    type,
+    () =>
+      sliderHold.pointerUp(
+        () => repaint(),
+        (run) => setTimeout(run),
+      ),
+    { capture: true },
+  );
+}
 
 /** The outline of a text in a font that the page has read, or null before it is. */
 function outline(

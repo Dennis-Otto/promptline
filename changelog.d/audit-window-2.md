@@ -1,3 +1,7 @@
+### Bug fixes
+
+- The inspector no longer stands still after a slider, such as the bend of a text, is dragged and brought back to where it was.
+
 ### Performance
 
 - Orders and series of many copies are made about a hundred times faster: the sheet of the order no longer freezes for seconds to half a minute with 200 to 500 rows.
