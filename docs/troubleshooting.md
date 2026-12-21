@@ -11,7 +11,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **Windows says *Windows protected your PC*.** The installer has no signature yet. *More info*, then *Run anyway*.
 - **macOS doesn't open the app, or calls it damaged.** It has no signature of Apple yet. [Open an unsigned installer](releases.md#open-an-unsigned-installer) says how to allow it.
 - **Linux doesn't start the AppImage.** Make it executable first: `chmod +x promptline-*.AppImage`.
-- **It says *Promptline couldn't start its canvas*.** The canvas needs WebGL, which comes with the driver of the graphics card. Update the driver, or check that a virtual machine or a remote session offers WebGL.
+- **It says *Promptline couldn't start its canvas*.** Start Promptline again, and update the driver of the graphics card. If it stays, [report it](#report-a-problem) with the reason that it names.
 - **You closed the setup too early.** *Setup of the first start…* in the settings opens it again.
 
 ## The chat
@@ -26,7 +26,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 
 ## The machine
 
-- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, which xTool Studio shows.
+- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, as your router lists it.
 - **Pairing ends without a link.** Press the button on the device while the window waits for it.
 - **The certificate of the device changed.** Remove the device with the bin in its row and pair it again.
 - **The camera of the X1 is busy.** Its live video goes to one program at a time. Close it in xTool Studio or Home Assistant, then *Try again*.
@@ -51,7 +51,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **A model doesn't download.** The first use of each model needs the internet and a moment ([What runs on your computer](pictures.md#what-runs-on-your-computer)). Try again later.
 - **The picture model refuses a motif.** It does so by its own rules, which Promptline can't switch off. Send a picture of the motif yourself and vectorize it.
 - **No new pictures come.** The budget of the month in the settings may be reached, or the credit of the key used up; the row of the job says which.
-- **The 3D view doesn't start.** It needs WebGL, as the canvas does. The crystal keeps its sizes and its export without it.
+- **The 3D view doesn't start.** It needs WebGL, which comes with the driver of the graphics card and which some virtual machines and remote sessions lack. The canvas draws without it, and a crystal keeps its sizes and its export.
 - **SolidCraft isn't installed.** You need it only to build the model in a CAD app; the 3D view, the guides and the product pictures work without it.
 
 ## The phone
