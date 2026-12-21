@@ -4686,7 +4686,29 @@ async function steps(page, app) {
     buttons.map((button) => button.textContent).join(),
   );
   expect(order === "Don't Save,Cancel,Save", `The sheet offers ${order}.`);
+  // A note of the page, as that a drawing without a print takes no alignment marks,
+  // waits for the answer rather than taking the place of the question.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "align-marks",
+    ),
+  );
+  await page.waitForTimeout(200);
+  expect(
+    (await page.textContent("#alert-title")) === asked,
+    "A note of the page took the place of the question about the changes.",
+  );
   await page.click('#alert button[data-answer="2"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#alert")?.open &&
+      document.querySelector("#alert-title")?.textContent ===
+        "No alignment marks",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForSelector("#alert[open]", { state: "detached" });
   expect(
     (await title()) === "Untitled — Edited",

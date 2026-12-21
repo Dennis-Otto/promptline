@@ -435,6 +435,7 @@ import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
+import { AlertTurns } from "./alert-turns.ts";
 import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
@@ -13936,30 +13937,19 @@ function askPage(
   detail: string,
   button: string,
 ): Promise<boolean> {
-  alertSheet.innerHTML = alertHtml({
-    kind: "warning",
-    message,
-    detail,
-    buttons: [button, text("file.cancel")],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  return new Promise((resolve) => {
-    alertSheet.onclick = (event) => {
-      const chosen = (event.target as HTMLElement).closest<HTMLElement>(
-        "button[data-answer]",
-      );
-      if (chosen) {
-        alertSheet.onclose = null;
-        alertSheet.close();
-        resolve(chosen.dataset.answer === "0");
-      }
-    };
-    alertSheet.oncancel = null;
-    alertSheet.onclose = () => resolve(false);
-    alertSheet.showModal();
-    alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
-  });
+  return new Promise((resolve) =>
+    alertTurns.ask(
+      {
+        kind: "warning",
+        message,
+        detail,
+        buttons: [button, text("file.cancel")],
+        defaultId: 0,
+        cancelId: 1,
+      },
+      (response) => resolve(response === 0),
+    ),
+  );
 }
 // The sheet of the materials: the library on the left, the one chosen on the right,
 // each change of a field kept at once; a new one starts from the one shown.
@@ -14331,41 +14321,45 @@ layerList.addEventListener("dragend", () => {
 // An alert of the main process, as a sheet of the page: a button answers it, Escape
 // answers Cancel, Enter the default button, which has the focus.
 const alertSheet = document.querySelector("#alert") as HTMLDialogElement;
-let answerShown: ((response: number) => void) | null = null;
-window.app.onAlert((alert) => {
-  // A new alert answers one still open with its Cancel.
-  answerShown?.(-1);
-  alertSheet.innerHTML = alertHtml(alert);
-  let answered = false;
-  const answer = (response: number) => {
-    if (answered) {
-      return;
-    }
-    answered = true;
-    answerShown = null;
-    if (alertSheet.open) {
-      alertSheet.close();
-    }
-    window.app.answerAlert(alert.id, response < 0 ? alert.cancelId : response);
-  };
-  answerShown = answer;
-  alertSheet.onclick = (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
-      "button[data-answer]",
-    );
-    if (button) {
-      answer(Number(button.dataset.answer));
-    }
-  };
-  alertSheet.oncancel = (event) => {
-    event.preventDefault();
-    answer(alert.cancelId);
-  };
-  // Chromium may close it on Escape without a cancel event: that answers Cancel too.
-  alertSheet.onclose = () => answer(alert.cancelId);
-  alertSheet.showModal();
+// The questions of the main process and those of the page take turns in it, each until
+// it is answered; the main process asking anew answers its question before with Cancel.
+const alertTurns = new AlertTurns((request) => {
+  if (!request) {
+    alertSheet.close();
+    return;
+  }
+  alertSheet.innerHTML = alertHtml(request);
+  if (!alertSheet.open) {
+    alertSheet.showModal();
+  }
   alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
 });
+alertSheet.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "button[data-answer]",
+  );
+  if (button) {
+    alertTurns.answered(Number(button.dataset.answer));
+  }
+});
+alertSheet.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  alertTurns.answered();
+});
+// Chromium may close it on Escape without a cancel event: that answers Cancel too. The
+// event of a sheet closed here comes later, when it may show the next alert already.
+alertSheet.addEventListener("close", () => {
+  if (!alertSheet.open) {
+    alertTurns.answered();
+  }
+});
+window.app.onAlert((alert) =>
+  alertTurns.ask(
+    alert,
+    (response) => window.app.answerAlert(alert.id, response),
+    true,
+  ),
+);
 
 // The frame of the selection, which scales and turns it.
 /** The box around the boxes, or null without any. */
@@ -19272,22 +19266,17 @@ function placeMarks() {
 
 /** A note of the page that what it was asked can't be done, as an alert with OK. */
 function tell(message: string, detail: string) {
-  alertSheet.innerHTML = alertHtml({
-    kind: "error",
-    message,
-    detail,
-    buttons: [text("file.ok")],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  alertSheet.onclick = (event) => {
-    if ((event.target as HTMLElement).closest("button[data-answer]")) {
-      alertSheet.close();
-    }
-  };
-  alertSheet.oncancel = null;
-  alertSheet.onclose = null;
-  alertSheet.showModal();
+  alertTurns.ask(
+    {
+      kind: "error",
+      message,
+      detail,
+      buttons: [text("file.ok")],
+      defaultId: 0,
+      cancelId: 0,
+    },
+    () => {},
+  );
 }
 
 // Peel tabs for die-cut stickers: each selected closed shape gets its tab, cut
