@@ -473,7 +473,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -17123,7 +17123,8 @@ async function phoneGuideSteps(page, app) {
  * A block of K9 crystal in the window: the chat makes the artboard its front, puts a
  * ring into it as a body, and shows it in 3D, where the sheet says the size of the
  * block and its points, a drag turns it freely, a double click brings back its view and
- * an arrow key turns it; the file for xTool Studio holds the points.
+ * an arrow key turns it; the file for xTool Studio holds the points. Without WebGL the
+ * sheet shows no view and says why, and keeps the facts and the export.
  */
 async function crystalSteps(page) {
   const client = await mcpClient(page, "e2e-crystal");
@@ -17174,6 +17175,40 @@ async function crystalSteps(page) {
         /[1-9][\d.,]* (points|Punkte)/.test(facts),
       `The sheet of the crystal says ${facts}.`,
     );
+    // A system without WebGL, as a server of the CI without a graphics card, shows no
+    // view, says why, and keeps the facts and the export, which need none.
+    const webgl = await page.evaluate(() =>
+      Boolean(document.createElement("canvas").getContext("webgl2")),
+    );
+    if (!webgl) {
+      const sheet = await page.evaluate(() => {
+        const at = document.querySelector("#crystal-sheet");
+        return {
+          note: at.querySelector(".crystal3d-note")?.textContent ?? "",
+          views: at.querySelectorAll(".crystal3d-view").length,
+          canvas: at.querySelectorAll("canvas").length,
+          stage: at.querySelector(".crystal3d-stage").hidden,
+          export: Boolean(at.querySelector("[data-crystal-export]")),
+        };
+      });
+      expect(
+        /WebGL/.test(sheet.note) &&
+          sheet.views === 0 &&
+          sheet.canvas === 0 &&
+          sheet.stage &&
+          sheet.export,
+        `The sheet of the crystal without WebGL shows ${JSON.stringify(sheet)}.`,
+      );
+      const file = await call("export_crystal", {});
+      expect(
+        file.points > 0 && /Keep size/.test(file.place),
+        `export_crystal answered ${JSON.stringify(file).slice(0, 300)}.`,
+      );
+      console.log("Crystal: this system has no WebGL, and the sheet says so.");
+      await page.click("#crystal-sheet .sheet-buttons button");
+      await page.waitForSelector("#crystal-sheet", { state: "hidden" });
+      return;
+    }
     const chosen = () =>
       page.locator("#crystal-sheet .crystal3d-view.chosen").count();
     expect((await chosen()) === 1, "The sheet shows the crystal from a view.");

@@ -85,10 +85,13 @@ export function pageGeometry(
   sharpen: number = SHARPEN_TIMEOUT,
   carry?: Carry,
 ): AskGeometry {
-  // A picture made larger and sharp takes the model minutes, and a subject cut out
-  // ISNet's download the first time; everything else seconds.
+  // A picture made larger and sharp takes the model minutes, a subject cut out ISNet's
+  // download the first time, and a line drawing its model on the processor; everything
+  // else seconds.
   const long = (request: GeometryRequest) =>
     request.kind === "upscale" ||
+    request.kind === "lines" ||
+    request.kind === "object" ||
     (request.kind === "ppi" && request.method === "model") ||
     (request.kind === "background" && request.method !== "plain");
   const allowed = (request: GeometryRequest) =>
@@ -136,7 +139,9 @@ export function pageGeometry(
           unavailable:
             request.kind === "upscale" ||
             request.kind === "ppi" ||
-            request.kind === "background"
+            request.kind === "background" ||
+            request.kind === "lines" ||
+            request.kind === "object"
               ? `the window didn't make the picture within ${long(request) ? `${sharpen / 60_000} minutes` : `${timeout / 1000} s`}`
               : `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
         }

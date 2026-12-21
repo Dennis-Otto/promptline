@@ -16,6 +16,7 @@ function work(
   plain: Remade | null,
   mask: Float32Array | string,
   subject: Remade | null,
+  kept: Remade | "clear" | null = null,
 ): { work: BackgroundWork; did: string[]; shown: DepthLook[] } {
   const did: string[] = [];
   const shown: DepthLook[] = [];
@@ -23,6 +24,10 @@ function work(
     did,
     shown,
     work: {
+      kept: async () => {
+        did.push("kept");
+        return kept;
+      },
       plain: async () => {
         did.push("plain");
         return plain;
@@ -47,14 +52,14 @@ describe("a background removed in the window", () => {
       made: PLAIN,
       by: "plain",
     });
-    assert.deepEqual(quick.did, ["plain"]);
+    assert.deepEqual(quick.did, ["kept", "plain"]);
     assert.deepEqual(quick.shown, []);
     const photo = work(null, Float32Array.of(1, 1), CUT);
     assert.deepEqual(await clearedBy("auto", photo.work), {
       made: CUT,
       by: "subject",
     });
-    assert.deepEqual(photo.did, ["plain", "mask", "subject 2"]);
+    assert.deepEqual(photo.did, ["kept", "plain", "mask", "subject 2"]);
     assert.deepEqual(photo.shown, [{ kind: "cutout-done" }]);
   });
 
@@ -72,7 +77,30 @@ describe("a background removed in the window", () => {
       made: CUT,
       by: "subject",
     });
-    assert.deepEqual(subject.did, ["mask", "subject 1"]);
+    assert.deepEqual(subject.did, ["kept", "mask", "subject 1"]);
+  });
+
+  it("keeps a background that SAM or ISNet cleared already, and makes its silhouette of its own pixels", async () => {
+    const clear = work(PLAIN, Float32Array.of(1), CUT, "clear");
+    for (const method of ["auto", "subject"] as const) {
+      assert.deepEqual(await clearedBy(method, clear.work), { kept: true });
+    }
+    assert.deepEqual(clear.did, ["kept", "kept"]);
+    assert.deepEqual(clear.shown, []);
+    const SILHOUETTE: Remade = {
+      src: "data:image/png;base64,silhouette",
+      engraved: null,
+    };
+    const silhouette = work(null, Float32Array.of(1), CUT, SILHOUETTE);
+    assert.deepEqual(await clearedBy("subject", silhouette.work), {
+      made: SILHOUETTE,
+      by: "kept",
+    });
+    assert.deepEqual(silhouette.did, ["kept"]);
+    // Plain asks only for the colour of the edge.
+    const plain = work(null, Float32Array.of(1), CUT, "clear");
+    assert.equal(await clearedBy("plain", plain.work), null);
+    assert.deepEqual(plain.did, ["plain"]);
   });
 
   it("says why, here and above the canvas, where ISNet didn't come or found nothing", async () => {
@@ -80,7 +108,7 @@ describe("a background removed in the window", () => {
     assert.deepEqual(await clearedBy("auto", missing.work), {
       why: "ISNet didn't come: offline",
     });
-    assert.deepEqual(missing.did, ["plain", "mask"]);
+    assert.deepEqual(missing.did, ["kept", "plain", "mask"]);
     assert.deepEqual(missing.shown, [
       { kind: "cutout-failed", why: "ISNet didn't come: offline" },
     ]);
