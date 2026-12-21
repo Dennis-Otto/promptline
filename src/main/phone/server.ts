@@ -1289,23 +1289,25 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   // The HTTPS bridge: iOS hands x-safari-https links to Safari, never x-safari-http
   // ones. It only sends a link to Safari on to the page, over HTTP at the address that
   // the phone reached, never one that a header names; anything else it doesn't know.
+  // Any device of the network reaches it unpaired, and what it throws nobody catches:
+  // the code is matched, not parsed, as an address that is none, such as "//[", threw.
   const sendOn = (request: IncomingMessage, response: ServerResponse) => {
-    const code =
-      new URL(request.url as string, "https://phone").searchParams.get("c") ??
-      "";
-    const local = (request.socket.localAddress as string).replace(
-      /^::ffff:/,
-      "",
-    );
+    const code = /^\/handover\?c=([\w-]{16,64})(?:&|$)/.exec(
+      request.url as string,
+    )?.[1];
+    // A caller that hung up has no address any more, neither its own nor ours.
     if (
       !privateAddress(request.socket.remoteAddress) ||
       request.method !== "GET" ||
-      !(request.url as string).startsWith("/handover?") ||
-      !/^[\w-]{16,64}$/.test(code)
+      !code
     ) {
       response.writeHead(404, { "cache-control": "no-store" }).end();
       return;
     }
+    const local = (request.socket.localAddress as string).replace(
+      /^::ffff:/,
+      "",
+    );
     response
       .writeHead(302, {
         ...NO_REFERRER,

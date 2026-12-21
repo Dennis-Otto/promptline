@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { connect } from "node:tls";
 import {
   CERTIFICATE_DAYS,
   madeCertificate,
@@ -184,6 +185,41 @@ describe("the HTTPS bridge to Safari", () => {
       }
       // The page itself stays plain HTTP, as before.
       assert.equal((await call(running.port, "GET", "/api/hello")).status, 401);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("answers a request whose address is none, and goes on, as any device of the network may send one", async () => {
+    const certificate = madeCertificate(["127.0.0.1"]);
+    const { running } = await served({ certificate });
+    /** The first line that the bridge answers a line of a request, as it came. */
+    const answered = (line: string) =>
+      new Promise<string>((resolve, reject) => {
+        const socket = connect(
+          {
+            host: "127.0.0.1",
+            port: running.securePort as number,
+            ca: certificate.cert,
+          },
+          () => socket.write(`${line} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`),
+        );
+        socket.once("data", (data: Buffer) => {
+          socket.destroy();
+          resolve(data.toString().split("\r\n")[0] as string);
+        });
+        socket.once("error", reject);
+      });
+    try {
+      // What no URL can be made of threw in the main process, where nobody caught it.
+      for (const line of ["GET //[", "GET http://[", "OPTIONS *"]) {
+        assert.equal(await answered(line), "HTTP/1.1 404 Not Found", line);
+      }
+      // A link to Safari goes on after it, whatever a browser puts behind its code.
+      assert.equal(
+        await answered(`GET /handover?c=${"A".repeat(32)}&from=app`),
+        "HTTP/1.1 302 Found",
+      );
     } finally {
       await running.close();
     }
