@@ -4,10 +4,12 @@
  * back. A project saved or closed as the user wanted leaves no copy. The copy is packed
  * and written beside the window's work, never in its way: a large project with its
  * pictures takes a second or more to pack, which would leave the window frozen. A copy
- * of what the last one holds already isn't packed again.
+ * of what the last one holds already isn't packed again. A copy that the user didn't
+ * want back, or that couldn't be read, stays under another name until the next such one.
  */
-import { readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 /** How often the copy is kept, in milliseconds. */
 export const RECOVERY_INTERVAL = 2 * 60 * 1000;
@@ -22,6 +24,12 @@ export interface RecoveryStore {
   save(bytes: () => Promise<Uint8Array>): Promise<boolean>;
   load(): Uint8Array | null;
   clear(): void;
+  /**
+   * Keeps the copy that is there under another name, in place of the one kept so
+   * before; with `keep`, where it is too, as what was read of it isn't written again
+   * yet. Where the copy lies now.
+   */
+  setAside(keep?: boolean): string;
   /** How often the copy was dropped, which a copy kept before it no longer is. */
   readonly clears: number;
 }
@@ -33,6 +41,8 @@ export interface RecoveryStore {
  */
 export function recoveryFile(file: string): RecoveryStore {
   const part = `${file}.part`;
+  const { dir, name, ext } = path.parse(file);
+  const old = path.join(dir, `${name}-old${ext}`);
   let cleared = 0;
   return {
     save: async (bytes) => {
@@ -69,6 +79,14 @@ export function recoveryFile(file: string): RecoveryStore {
     clear: () => {
       cleared += 1;
       rmSync(file, { force: true });
+    },
+    setAside: (keep = false) => {
+      try {
+        (keep ? copyFileSync : renameSync)(file, old);
+        return old;
+      } catch {
+        return file;
+      }
     },
     get clears() {
       return cleared;

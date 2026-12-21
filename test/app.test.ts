@@ -42,6 +42,7 @@ import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
+import { filesPutAside } from "../src/main/write-whole.ts";
 import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
@@ -51,7 +52,7 @@ import { type Mesh, writeModel } from "../src/shared/crystal/mesh.ts";
 import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
 import { crystalArtboard } from "../src/shared/document/crystal.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
-import { packProject } from "../src/shared/document/file.ts";
+import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
 import {
@@ -403,6 +404,13 @@ function fakeElectron(
     atommCookie: (cookie: Record<string, string>) =>
       cookieChanged?.(...([{}, cookie, "explicit", false] as never[])),
   };
+}
+
+/** The page of the first window shows. */
+function pageLoads(fake: ReturnType<typeof fakeElectron>) {
+  const window = fake.windows[0];
+  assert.ok(window);
+  (window.contentsListeners.get("did-finish-load") as () => void)();
 }
 
 const paths = {
@@ -6260,7 +6268,18 @@ describe("the project of the app", () => {
       await title?.(...([{}, undefined] as never[])),
       "Untitled — Edited",
     );
-    assert.throws(() => readFileSync(file), /ENOENT/);
+    // The copy stays until a new one of what came back takes its place, at once and
+    // not only in two minutes: what broke the app before may break it again.
+    const left = readFileSync(file);
+    for (let at = 0; at < 1000 && left.equals(readFileSync(file)); at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      unpackProjectFile(readFileSync(file)).document.layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible,
+      false,
+    );
     // Every two minutes the changes are kept, packed and written beside the window's work.
     ticks[0]?.();
     // It is packed asynchronously, which takes its time on a busy computer; the
@@ -6278,7 +6297,161 @@ describe("the project of the app", () => {
     assert.throws(() => readFileSync(file), /ENOENT/);
   });
 
-  it("drops a copy that is broken or that the user discards, and a window without changes leaves none", async () => {
+  it("keeps the copy that a crash left until the user answers, over a closed window and the next copy", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    const copy = packProject(welcomeDocument(), "0.1.0");
+    writeFileSync(file, copy);
+    const fake = fakeElectron(false);
+    const ticks: (() => void)[] = [];
+    let answer: (response: { response: number }) => void = () => {};
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "darwin",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      (run) => ticks.push(run),
+    );
+    await fake.becomeReady();
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const window = fake.windows[0];
+    assert.ok(window);
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    await settled();
+    // Nobody answers for two minutes.
+    ticks[0]?.();
+    await settled();
+    assert.ok(copy.every((byte, at) => readFileSync(file)[at] === byte));
+    // The window closes, and its question with it.
+    (window.listeners.get("close") as (event: object) => void)({
+      preventDefault: () => assert.fail("asked for a window without changes"),
+    });
+    fake.windows.length = 0;
+    answer({ response: 1 });
+    await settled();
+    assert.equal(existsSync(file), true);
+    // The next window offers it again.
+    fake.appListeners.get("activate")?.();
+    pageLoads(fake);
+    await settled();
+    answer({ response: 0 });
+    for (
+      let at = 0;
+      at < 1000 &&
+      (await fake.handlers.get("project")?.(...([{}] as never[]))) ===
+        "Untitled";
+      at += 1
+    ) {
+      await settled();
+    }
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}] as never[])),
+      "Untitled — Edited",
+    );
+  });
+
+  it("brings back the tabs that can be read, and keeps a copy that can't be read whole, which it says", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    writeFileSync(
+      file,
+      zipSync({
+        "tabs.json": strToU8("2"),
+        "tab-1.promptline": strToU8("broken"),
+        "tab-2.promptline": packProject(welcomeDocument(), "0.1.0"),
+      }),
+    );
+    const copy = readFileSync(file);
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (
+        _window: unknown,
+        options: { message: string; detail: string },
+      ) => {
+        boxes.push(`${options.message} ${options.detail}`);
+        return { response: 0 };
+      };
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    pageLoads(fake);
+    for (let at = 0; at < 1000 && boxes.length < 2; at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const old = path.join(folder, "recovery-old.promptline");
+    assert.equal(
+      boxes[1],
+      `Not all changes could be restored. Promptline kept the copy that it couldn't read whole as ${old}.`,
+    );
+    assert.deepEqual(readFileSync(old), copy);
+    // The tab that came back is kept anew.
+    assert.equal(
+      unpackProjectFile(readFileSync(file)).document.layers.length,
+      welcomeDocument().layers.length,
+    );
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}] as never[])),
+      "Untitled — Edited",
+    );
+  });
+
+  it("says once which files of its data were broken, and keeps them under another name", async () => {
+    const folder = tempFolder("promptline-broken-");
+    const settings = path.join(folder, "settings.json");
+    writeFileSync(settings, '{"theme": "da');
+    filesPutAside();
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (
+        _window: unknown,
+        options: { message: string; detail: string },
+      ) => {
+        boxes.push(`${options.message} ${options.detail}`);
+        return { response: 0 };
+      };
+    startApp(
+      fake.electron,
+      { ...paths, settings },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    const loaded = fake.windows[0]?.contentsListeners.get(
+      "did-finish-load",
+    ) as () => void;
+    loaded();
+    loaded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(boxes.length, 1);
+    assert.match(
+      boxes[0] ?? "",
+      /^Promptline couldn't read some of its own data\. .* settings\.json\.broken-/,
+    );
+    const [broken] = readdirSync(folder);
+    assert.equal(
+      readFileSync(path.join(folder, String(broken)), "utf8"),
+      '{"theme": "da',
+    );
+  });
+
+  it("puts a copy that is broken or that the user discards aside, and a window without changes leaves none", async () => {
     const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     for (const [answer, bytes] of [
@@ -6302,6 +6475,11 @@ describe("the project of the app", () => {
       (window.contentsListeners.get("did-finish-load") as () => void)();
       await new Promise((resolve) => setTimeout(resolve, 20));
       assert.throws(() => readFileSync(file), /ENOENT/);
+      // The last such copy stays under another name.
+      assert.deepEqual(
+        readFileSync(path.join(folder, "recovery-old.promptline")),
+        Buffer.from(bytes),
+      );
       assert.equal(fake.served[0]?.history.steps.length, 0);
       // Without changes, a close drops a copy that a tick left.
       writeFileSync(file, "left");

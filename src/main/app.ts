@@ -402,7 +402,12 @@ import {
   writeRecent,
 } from "./recent.ts";
 import { readRecipes, writeRecipes } from "./recipe-file.ts";
-import { RECOVERY_INTERVAL, recoveryFile, recoveryKeeper } from "./recovery.ts";
+import {
+  RECOVERY_INTERVAL,
+  type RecoveryStore,
+  recoveryFile,
+  recoveryKeeper,
+} from "./recovery.ts";
 import { regionAskOf, startRegionEdit } from "./region-job.ts";
 import { reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
@@ -437,6 +442,7 @@ import {
   writePlacement,
 } from "./window-state.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
+import { filesPutAside } from "./write-whole.ts";
 import { writtenFiles } from "./written-files.ts";
 import { laserHandlers } from "./x1/ipc.ts";
 import type { Laser } from "./x1/laser.ts";
@@ -1039,6 +1045,16 @@ export function startApp(
     });
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
+  // Whether the copy that a crash left still waits for the user's answer: until then,
+  // neither a window that closes nor the next copy takes its place.
+  let copyWaits = false;
+  /** What a page that shows brings, once the app is ready: the copy, then the projects given. */
+  let pageShows: () => void;
+  const dropCopy = () => {
+    if (!copyWaits) {
+      recovery?.clear();
+    }
+  };
   // Each step puts the texts along a curve onto it, in the fonts that the app knows.
   history.layout = mainLayout;
   // Each step brings the points pinned on another object along to where it is now.
@@ -1169,18 +1185,19 @@ export function startApp(
       }
       if (leaving || !tabs?.dirty) {
         // Closed as the user wanted: no copy for after a crash.
-        recovery?.clear();
+        dropCopy();
         return;
       }
       event.preventDefault();
       void (tabs as Tabs).mayLeave().then((may) => {
         if (may) {
           leaving = true;
-          recovery?.clear();
+          dropCopy();
           window.close();
         }
       });
     });
+    window.webContents.once("did-finish-load", () => pageShows());
     void window.loadURL(START_URL);
   };
 
@@ -5139,65 +5156,95 @@ export function startApp(
       platform,
     }));
     // One new document to work on; the sample opens from its start page or the menu.
-    // A copy that a crash left is offered back once the page shows, then dropped; the
-    // changes are kept every two minutes from now on.
+    // A copy that a crash left is offered back once the page shows; the changes are
+    // kept every two minutes from then on.
     const left = recovery?.load() ?? null;
-    openWindow();
-    started = true;
+    copyWaits = left !== null;
     // The projects given to open, once the page shows and a copy that a crash left
     // was offered back, which would take the place of a project opened before.
     const openGiven = () =>
       given.ready((file) => tabbed.open(() => opened.open(file)));
-    if (recovery && left) {
-      BrowserWindow.getAllWindows()[0]?.webContents.once(
-        "did-finish-load",
-        () =>
-          void dialogs
-            .recover()
-            .then(async (restore) => {
-              if (restore) {
-                try {
-                  // Each tab with changes comes back in a tab of its own, read off
-                  // the main process, as a large project takes long to read.
-                  for (const [index, copy] of unpackTabs(left).entries()) {
-                    const restored = await work.run("unpack", copy);
-                    if (index > 0) {
-                      tabbed.add();
-                    }
-                    opened.restore(restored.document, restored.chat);
-                  }
-                } catch (error) {
-                  console.warn("The copy of the changes was broken:", error);
-                }
-              }
-              recovery.clear();
-            })
-            .finally(openGiven),
-      );
-    } else {
-      BrowserWindow.getAllWindows()[0]?.webContents.once(
-        "did-finish-load",
-        openGiven,
-      );
+    const keepCopy = recovery ? recoveryKeeper(recovery) : null;
+    const version = app.getVersion();
+    const keep = async () => {
+      if (!copyWaits) {
+        await keepCopy?.({
+          get dirty() {
+            return tabbed.dirty;
+          },
+          // The same documents and chats as in the copy before need no new one.
+          get parts() {
+            return tabbed.unsavedParts();
+          },
+          packed: () => tabbed.packed(version, work),
+        });
+      }
+    };
+    if (keepCopy) {
+      every(() => void keep(), RECOVERY_INTERVAL);
     }
-    if (recovery) {
-      const version = app.getVersion();
-      const keep = recoveryKeeper(recovery);
-      every(
-        () =>
-          void keep({
-            get dirty() {
-              return tabbed.dirty;
-            },
-            // The same documents and chats as in the copy before need no new one.
-            get parts() {
-              return tabbed.unsavedParts();
-            },
-            packed: () => tabbed.packed(version, work),
-          }),
-        RECOVERY_INTERVAL,
-      );
-    }
+    /**
+     * Offers the copy back. What the user doesn't want back, or what can't be read,
+     * stays under another name; what comes back is kept anew at once, before the copy
+     * that it came from goes, as what broke the app before may break it again.
+     */
+    const offerCopy = async (store: RecoveryStore, copy: Uint8Array) => {
+      if (!(await dialogs.recover())) {
+        // A window closed without an answer leaves the copy for the next one.
+        if (BrowserWindow.getAllWindows().length > 0) {
+          store.setAside();
+          copyWaits = false;
+        }
+        return;
+      }
+      let broken = 0;
+      let restored = 0;
+      for (const packed of unpackTabs(copy)) {
+        try {
+          // Each tab with changes comes back in a tab of its own, read off the main
+          // process, as a large project takes long to read.
+          const { document, chat } = await work.run("unpack", packed);
+          if (!opened.pristine) {
+            tabbed.add();
+          }
+          opened.restore(document, chat);
+          restored += 1;
+        } catch (error) {
+          broken += 1;
+          console.warn("A copy of the changes was broken:", error);
+        }
+      }
+      copyWaits = false;
+      if (broken === 0) {
+        await keep();
+      } else {
+        const kept = store.setAside(restored > 0);
+        await keep();
+        await dialogs.failed(
+          text("file.notRestored"),
+          text("file.notRestoredDetail", { file: kept }),
+        );
+      }
+    };
+    /** Says once which files of the app's data were broken and are put aside. */
+    const sayPutAside = async () => {
+      const files = filesPutAside();
+      if (files.length > 0) {
+        await dialogs.warned(
+          text("file.putAside"),
+          text("file.putAsideDetail", { files: files.join(", ") }),
+        );
+      }
+    };
+    pageShows = () =>
+      void (async () => {
+        if (recovery && left && copyWaits) {
+          await offerCopy(recovery, left);
+        }
+        await sayPutAside();
+      })().finally(openGiven);
+    openWindow();
+    started = true;
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         openWindow();

@@ -2,4 +2,6 @@
 
 - **Saving:** a project, the settings, the recipes, the library of materials and the saved keys are written whole or not at all. A crash, a full disk or a power cut while Promptline saves leaves the file as it was before, not half of it.
 - **Saving on leaving:** what still changes while Promptline saves a project that you close is saved too.
+- **After a crash:** the copy of the changes that weren't saved stays until you answered whether to restore it, also where you close the window or nobody answers for two minutes, and what comes back is kept again at once. A copy that you don't want back or that can't be read whole stays as `recovery-old.promptline` in the data of the app.
+- **Broken data:** where Promptline can't read its settings, recipes, materials or keys, it says so once and keeps the broken file, instead of writing over it.
 - **Paid pictures:** the monthly budget holds over a restart. Promptline forgot at every start what the month had cost already.

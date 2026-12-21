@@ -2190,6 +2190,12 @@ const EN = {
     "Promptline closed with changes that weren't saved. It kept a copy, which it opens without a file, for you to save where you want.",
   "file.restore": "Restore",
   "file.dontRestore": "Discard",
+  "file.notRestored": "Not all changes could be restored.",
+  "file.notRestoredDetail":
+    "Promptline kept the copy that it couldn't read whole as {file}.",
+  "file.putAside": "Promptline couldn't read some of its own data.",
+  "file.putAsideDetail":
+    "It starts without what these files held, and kept them in its data under the names {files}.",
   "file.cancel": "Cancel",
   "file.ok": "OK",
   "file.notSaved": "{file} couldn't be saved.",
@@ -6256,6 +6262,12 @@ const DE: Record<MessageKey, string> = {
     "Promptline wurde mit nicht gespeicherten Änderungen beendet. Es hat eine Kopie behalten, die es ohne Datei öffnet, damit du sie speicherst, wo du willst.",
   "file.restore": "Wiederherstellen",
   "file.dontRestore": "Verwerfen",
+  "file.notRestored": "Nicht alle Änderungen ließen sich wiederherstellen.",
+  "file.notRestoredDetail":
+    "Promptline hat die Kopie, die es nicht ganz lesen konnte, als {file} behalten.",
+  "file.putAside": "Promptline konnte einige seiner eigenen Daten nicht lesen.",
+  "file.putAsideDetail":
+    "Es startet ohne das, was in diesen Dateien stand, und hat sie in seinen Daten unter den Namen {files} behalten.",
   "file.cancel": "Abbrechen",
   "file.ok": "OK",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
