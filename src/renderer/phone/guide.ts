@@ -5,6 +5,7 @@
  * Where the user is and the ticks stay on the phone, for each version of a guide.
  * What decides is here, as plain functions; index.ts wires them to the page.
  */
+import { onPlates } from "../../shared/guide-plates.ts";
 import type { Text } from "../../shared/i18n.ts";
 import {
   guidePartAddress,
@@ -90,15 +91,27 @@ export function progressHtml(
   return `<span class="guide-count">${escapeHtml(text("guide.progress", { n: progress.at + 1, count: steps }))}</span><span class="guide-ticks">${escapeHtml(text("guide.ticks", { count: done, all: steps }))}</span><div class="guide-marks" aria-hidden="true">${marks}</div>`;
 }
 
-/** A part as a step names it: its letter, its outline, its name and how many. */
-function partChipHtml(key: string, part: PhoneGuide["parts"][number]): string {
-  return `<li class="guide-part"><span class="guide-letter">${escapeHtml(part.letter)}</span><img class="guide-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}${part.count > 1 ? ` <b>${part.count}×</b>` : ""}</span></li>`;
+/**
+ * A part as a step names it: its letter, its outline, its name and how many, of the
+ * step where its view counts them, else of the guide; a part that a counted step names
+ * without a count lies there from a step before, paler.
+ */
+function partChipHtml(
+  key: string,
+  part: PhoneGuide["parts"][number],
+  counts: Readonly<Record<string, number>> | undefined,
+  text: Text,
+): string {
+  const many = counts === undefined ? part.count : counts[part.letter];
+  const before = counts !== undefined && many === undefined;
+  const from = before ? "" : onPlates(part.plates, text);
+  return `<li class="guide-part${before ? " before" : ""}"><span class="guide-letter">${escapeHtml(part.letter)}</span><img class="guide-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}${many !== undefined && (many > 1 || counts !== undefined) ? ` <b>${many}×</b>` : ""}</span>${from ? `<small>${escapeHtml(from)}</small>` : ""}</li>`;
 }
 
 /**
  * The words of a step under its pictures: what to do, the parts that it takes with
- * their letters and outlines, its tip and its caution, and the last word of the
- * guide under its last step.
+ * their letters and outlines, what to hold, its tip and its caution, and the last
+ * word of the guide under its last step.
  */
 export function stepHtml(
   guide: PhoneGuide,
@@ -120,9 +133,9 @@ export function stepHtml(
     .join("");
   const parts = step.parts.flatMap((letter) => {
     const part = guide.parts.find((each) => each.letter === letter);
-    return part ? [partChipHtml(key, part)] : [];
+    return part ? [partChipHtml(key, part, step.counts, text)] : [];
   });
-  const note = (kind: "tip" | "warning", said: string | undefined) =>
+  const note = (kind: "tip" | "warning" | "hold", said: string | undefined) =>
     said
       ? `<p class="guide-note ${kind}"><b>${escapeHtml(text(`guide.${kind}`))}</b><span>${escapeHtml(said)}</span></p>`
       : "";
@@ -130,7 +143,7 @@ export function stepHtml(
     at === guide.steps.length - 1 && guide.finish
       ? `<div class="guide-finish"><h3>${escapeHtml(text("guide.done"))}</h3><p class="guide-finish-text">${escapeHtml(guide.finish)}</p></div>`
       : "";
-  return `<h3 class="guide-step-title">${escapeHtml(text("guide.step", { n: at + 1 }))}</h3><div class="guide-words" lang="${guide.language}">${words}</div>${parts.length > 0 ? `<ul class="guide-uses">${parts.join("")}</ul>` : ""}${note("tip", step.tip)}${note("warning", step.warning)}${finish}`;
+  return `<h3 class="guide-step-title">${escapeHtml(text("guide.step", { n: at + 1 }))}</h3><div class="guide-words" lang="${guide.language}">${words}</div>${parts.length > 0 ? `<ul class="guide-uses">${parts.join("")}</ul>` : ""}${note("hold", step.hold)}${note("tip", step.tip)}${note("warning", step.warning)}${finish}`;
 }
 
 /**
@@ -170,7 +183,7 @@ export function needHtml(guide: PhoneGuide, key: string, text: Text): string {
   const parts = guide.parts
     .map(
       (part) =>
-        `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${mm(part.width)} × ${mm(part.height)} mm</small></li>`,
+        `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${escapeHtml([`${mm(part.width)} × ${mm(part.height)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</small></li>`,
     )
     .join("");
   const lettered = guide.lettered

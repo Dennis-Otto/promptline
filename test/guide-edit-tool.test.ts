@@ -130,6 +130,7 @@ describe("the chat tool make_assembly_guide, which keeps what it is made of", ()
       {
         ...first.kept.source,
         parts: first.kept.source.parts.map((part) => part.letter),
+        plates: first.kept.source.plates?.map((plate) => plate.number),
         design: typeof first.kept.source.design,
       },
       {
@@ -143,6 +144,8 @@ describe("the chat tool make_assembly_guide, which keeps what it is made of", ()
         cover: nameOf(1),
         design: "string",
         parts: ["A", "B"],
+        // The plate that the parts are cut from, with their letters, to find them.
+        plates: [1],
         steps: [
           {
             text: "Lay A.",
@@ -161,6 +164,16 @@ describe("the chat tool make_assembly_guide, which keeps what it is made of", ()
         finish: "Done.",
       },
     );
+    assert.deepEqual(
+      [
+        ...(first.kept.source.plates?.[0]?.svg.matchAll(/>(\w+)<\/text>/g) ??
+          []),
+      ]
+        .map((match) => match[1])
+        .sort(),
+      ["A", "B"],
+    );
+    assert.match(first.html, /<h2>Where the parts lie<\/h2>/);
     assert.deepEqual(
       [...first.kept.pictures.keys()],
       [nameOf(1), nameOf(2), nameOf(3), nameOf(6)],
@@ -242,7 +255,10 @@ describe("the chat tool edit_assembly_guide", () => {
       [...now.kept.pictures.keys()].sort(),
       [nameOf(1), nameOf(2), nameOf(3), nameOf(4), nameOf(6)].sort(),
     );
-    assert.match(now.html, /<h3>Schritt 3<\/h3><p>Glue\.<\/p>/);
+    assert.match(
+      now.html,
+      /<div class="progress">Schritt 3 von \d+<\/div><div class="do"><p>Glue\.<\/p>/,
+    );
   });
 
   it("takes a guide by its file or its name, a new title, tools and cover; an empty picture the whole design", async () => {

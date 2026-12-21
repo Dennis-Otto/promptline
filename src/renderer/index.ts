@@ -8102,11 +8102,15 @@ function guideStepOf(element: Element): number {
     : -1;
 }
 function openGuidePicker(picking: Picking) {
+  if (!guideEdited) {
+    return;
+  }
   guidePicking = picking;
   guidePicker.innerHTML = pickerHtml(
     guideChoices,
     picking,
-    guideEdited?.design ?? null,
+    guideEdited,
+    guideUrl,
     text,
   );
   guidePicker.hidden = false;
