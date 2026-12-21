@@ -117,13 +117,7 @@ export interface Laser {
 
 /** A value of a laser, as the layers panel and xTool Studio's own panel show them. */
 export type LaserField =
-  | "power"
-  | "speed"
-  | "passes"
-  | "lines"
-  | "dpi"
-  | "dot"
-  | "beam";
+  "power" | "speed" | "passes" | "lines" | "dpi" | "dot" | "beam";
 
 /**
  * The values that the X1 takes for a process on a module, as xTool Studio's own panel

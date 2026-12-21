@@ -31,8 +31,7 @@ const opentype = opentypeJs as unknown as {
 
 /** An object of a PDF: a dictionary or another value as text, or a stream with its dictionary. */
 export type PdfObject =
-  | string
-  | { readonly dict: string; readonly stream: string | Uint8Array };
+  string | { readonly dict: string; readonly stream: string | Uint8Array };
 
 /** pt from mm: a PDF measures in 1/72 inch. */
 export const pt = (mm: number): number => (mm * 72) / 25.4;

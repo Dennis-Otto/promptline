@@ -14,11 +14,7 @@ import { isSingleLine, SINGLE_LINE_FAMILIES } from "./single-line.ts";
 
 /** The kinds of what the check finds about the tools of the C1. */
 export type C1FindingKind =
-  | "fill-open"
-  | "pen-outline"
-  | "tool-unlisted"
-  | "iron-on"
-  | "iron-on-picture";
+  "fill-open" | "pen-outline" | "tool-unlisted" | "iron-on" | "iron-on-picture";
 
 /** One thing that the check finds: its kind, its objects and the layer that it is about. */
 export interface C1Item {

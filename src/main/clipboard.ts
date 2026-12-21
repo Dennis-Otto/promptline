@@ -65,8 +65,7 @@ const PDF_TYPE =
 
 /** A PDF on the clipboard: a file copied in a file manager, by its path, or the data of one that a program copied. */
 export type ClipboardPdf =
-  | { readonly file: string }
-  | { readonly bytes: Uint8Array };
+  { readonly file: string } | { readonly bytes: Uint8Array };
 
 /** The PDF that the clipboard holds, a file before data; null without one. */
 export async function clipboardPdf(
