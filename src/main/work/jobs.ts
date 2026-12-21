@@ -107,7 +107,10 @@ import {
   passPixels,
   smallerSize,
 } from "../../shared/document/pass-mask.ts";
-import { registerOnScan } from "../../shared/document/pass-register.ts";
+import {
+  type Registered,
+  registerOnScan,
+} from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
 import {
   type PersonalRequest,
@@ -692,20 +695,32 @@ export const JOBS = {
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,
   ): BlanksFound => findBlanks(photo, scale, { board, point, progress }),
-  /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
+  /**
+   * Where a picture lies best on its print on the scan of the board, as registerOnScan,
+   * the picture at most `side` pixels on its longer side; a PNG read here first;
+   * "unreadable" where the picture or the scan can't be read.
+   */
   registerPrint: ({
     source,
+    side,
     picture,
     mirror,
     scan,
     box,
   }: {
-    source: Pixels;
+    source: PassSource;
+    side: number;
     picture: Placed;
     mirror: boolean;
-    scan: Pixels;
+    scan: PassSource;
     box: Box;
-  }) => registerOnScan(source, picture, mirror, scan, box),
+  }): Registered | "unreadable" | null => {
+    const small = smallOf(source, side);
+    const board = readSource(scan);
+    return small && board
+      ? registerOnScan(small, picture, mirror, board, box)
+      : "unreadable";
+  },
 };
 
 export type Jobs = typeof JOBS;

@@ -7,4 +7,4 @@
 ### Performance
 
 - Files of many shapes come in at once: an SVG of 10,000 paths, which held all windows for more than four seconds, and a PDF of 20,000, which held them for a quarter of a minute.
-- The windows go on answering while a scanned PDF of many pages or a large project of xTool Studio comes in, which held them for seconds.
+- The windows go on answering while a scanned PDF of many pages or a large project of xTool Studio comes in, which held them for seconds, and while a picture is aligned to its print, for a second or more.
