@@ -1,4 +1,6 @@
 ### Bug fixes
 
+- A photo and the live video of the X1's overview camera, and the alignment of the camera, lie right where the bed of the X1 stands raised, so that a design no longer lands beside its material there.
+- Where the connection to the X1 breaks off during a measurement, Promptline says that the bed may still stand raised and what lowers it.
 - Aligning the camera of the X1 no longer loses a pairing that the X1 renewed in the meantime, and a device that you unpair while it works stays unpaired.
 - Another X1 paired in place of the first starts with its own alignment instead of the one that the test cross found for the first.

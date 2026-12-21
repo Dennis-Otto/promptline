@@ -786,6 +786,18 @@ describe("the X1 of the user", () => {
         Math.abs(raised.alignment[1] - ay) < 0.6,
       `${raised.alignment}`,
     );
+    // The bed raised by 30 mm: the crosses spread for that, and the bed of the record,
+    // where the X1 has it down, stays where it is.
+    const lifted = service(PAIRED);
+    lifted.x1.coordinate = { x: 100, y: 50, v: 30 };
+    lifted.photos.set(1, crossPhoto(ALIGNMENT, BED_Z - 3 - 30));
+    const level = await lifted.laser.alignCamera(3);
+    assert.ok(Math.abs(level.bedZ - BED_Z) < 1.5, `${level.bedZ}`);
+    assert.ok(
+      Math.abs(level.alignment[0] - ax) < 0.6 &&
+        Math.abs(level.alignment[1] - ay) < 0.6,
+      `${level.alignment}`,
+    );
     // One cross alone says the offset, not the height.
     const one = service(PAIRED);
     one.photos.set(

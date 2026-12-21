@@ -2575,6 +2575,8 @@ const EN = {
     "The C1 has no scan yet: start one with Start scan, at the C1 or in xTool Studio.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
+  "laser.problemBedRaised":
+    "The measurement broke off, and the bed of the {device} may still stand raised. Measure the height again, here or in xTool Studio: that lowers the bed first.",
   "laser.problemLidOpen":
     "The lid of the {device} is open: close it and try again.",
   "laser.problemBusy":
@@ -6645,6 +6647,8 @@ const DE: Record<MessageKey, string> = {
     "Der C1 hat noch keinen Scan: Starte einen mit „Scan starten“, am C1 oder in xTool Studio.",
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
+  "laser.problemBedRaised":
+    "Die Messung ist abgebrochen, und das Bett des {device} steht vielleicht noch angehoben. Miss die Höhe noch einmal, hier oder in xTool Studio: Das senkt das Bett zuerst ab.",
   "laser.problemLidOpen":
     "Der Deckel des {device} ist offen: Schließe ihn und versuche es noch einmal.",
   "laser.problemBusy":
