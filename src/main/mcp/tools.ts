@@ -8430,7 +8430,7 @@ export const TOOLS: readonly Tool[] = [
     name: "align_objects",
     title: "Align or distribute objects",
     description:
-      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved and the box of them all after it, in mm.",
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the plate that it lies on. A locked object stays where it is, and the others line up on it. Returns the ids that moved, those that stayed as they are locked, and the box of them all after it, in mm.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
@@ -8445,8 +8445,10 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const found = idsOf(document, ids);
       const made = alignEdit(document, found, how, boxOf, gap);
+      const held = found.filter((id) => document.objects[id]?.locked);
+      const locked = held.length > 0 ? { locked: held } : {};
       if (!made) {
-        return { moved: [] };
+        return { moved: [], ...locked };
       }
       const after = step(workspace, made.label, made.operations);
       return {
@@ -8454,6 +8456,7 @@ export const TOOLS: readonly Tool[] = [
         moved: made.operations.map(
           (operation) => (operation as { id: string }).id,
         ),
+        ...locked,
         ...boxAfter(after, found),
       };
     },
