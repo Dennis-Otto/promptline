@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   areaGrid,
   FreeGrid,
+  outlinesOfObject,
   placeArea,
   plateGrid,
 } from "../src/shared/document/free-place.ts";
@@ -240,6 +241,44 @@ describe("the free space of an area", () => {
 });
 
 describe("the free space of a plate and of a part", () => {
+  it("leaves out an area kept free, such as a clamp, on a plate and on a part", () => {
+    const clamp = rect("clamp", 100, 50, 100, 100, {
+      helper: true,
+      reserved: true,
+    });
+    const document = drawing([clamp], [rect("part", 80, 40, 200, 120)]);
+    const off = ({ x, y, width, height }: Bounds) =>
+      x + width <= 100.8 || x >= 199.2 || y + height <= 50.8 || y >= 149.2;
+    const plate = plateGrid(drawing([clamp]), 0).place(40, 40, "centre", 0);
+    assert.ok(plate && off(plate), JSON.stringify(plate));
+    const area = {
+      name: "part",
+      plate: 0,
+      loops: outlinesOfObject(document.objects.part as DrawObject).loops,
+      own: ["part"],
+    };
+    const part = areaGrid(document, area).place(40, 40, "centre", 0);
+    assert.ok(part && off(part), JSON.stringify(part));
+  });
+
+  it("asks a zone of the material of thousands of points at once", () => {
+    // A slice of a branch, whose edge a photo of the bed gives point by point.
+    const slice = Array.from({ length: 4000 }, (_, at): Point => {
+      const angle = (at / 2000) * Math.PI;
+      const radius = 80 + 2 * Math.sin(angle * 40);
+      return [150 + radius * Math.cos(angle), 100 + radius * Math.sin(angle)];
+    });
+    const document = drawing([], [], {
+      bed: { shown: false, kept: false, zone: [slice] },
+    });
+    const started = performance.now();
+    const free = plateGrid(document, 0).largest();
+    // It took 20 seconds while each cell was asked for each of the points.
+    assert.ok(performance.now() - started < 5000);
+    near(free?.width ?? 0, 111, 6);
+    near(free?.height ?? 0, 111, 6);
+  });
+
   it("is a plate's, without what lies on it, within the zone of the material, helpers left out", () => {
     const zone: Point[] = [
       [0, 0],

@@ -7,6 +7,7 @@
 - The template for a cap no longer cuts the base of its notch twice.
 - A gradient on a traced picture of very many points no longer breaks the canvas and the export as SVG.
 - Upright photos of a phone come in upright: they were squeezed into a lying frame, on the canvas and in the engraving.
+- Objects placed in the free space keep off the areas kept free, such as a clamp, where the check then found them.
 
 ### Performance
 
@@ -14,3 +15,4 @@
 - A living hinge of thousands of slits, or a hatch of a DXF, no longer freezes the window for seconds at each change while it is selected, and thousands of lines join at once.
 - The preview of an iron-on template with printed pieces, such as a set of round badges, shows in about a second where it took five.
 - The preview of an inlay of hundreds of shapes shows many times faster, half a second for 500 shapes with their numbers.
+- Finding a free place on material that the camera found, such as slices of a branch, takes a moment where it took seconds.
