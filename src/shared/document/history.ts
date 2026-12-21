@@ -610,14 +610,3 @@ export function historyList(history: History): HistoryList {
       : {}),
   };
 }
-
-/**
- * The document after a transaction, without committing it: what the proposal mode
- * shows beside the document as it is, before the user takes the step or leaves it.
- */
-export function propose(
-  document: Document,
-  transaction: Transaction,
-): Document {
-  return applyAll(document, transaction.operations).document;
-}
