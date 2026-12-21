@@ -36,6 +36,7 @@ import {
   OPENAI_MODEL,
   openaiPictures,
 } from "./openai-pictures.ts";
+import { OPENROUTER, openRouterPictures } from "./openrouter.ts";
 import type { JobRun, Made } from "./picture-jobs.ts";
 import type { ConvertWebp } from "./webp.ts";
 
@@ -507,6 +508,54 @@ export async function googleKeyPictures(
         info,
         { prompt, from, shape: request.shape, clear: request.clear },
         folder,
+        run?.signal,
+        `picture-${number}`,
+      ),
+  );
+}
+
+/**
+ * Asks OpenRouter for pictures for the chat, with the user's key of OpenRouter, by one
+ * of its models of Google or OpenAI, a request for each draft, side by side; their
+ * files and what they cost, or why there are none.
+ */
+export async function openRouterKeyPictures(
+  host: PictureHost,
+  key: string | null,
+  fetcher: Fetcher,
+  model:
+    | "openrouter-nano-banana-3"
+    | "openrouter-nano-banana-pro"
+    | "openrouter-gpt-image",
+  request: PictureRequest,
+  run?: JobRun,
+  server = OPENROUTER,
+): Promise<Made> {
+  if (!key) {
+    return {
+      why: "No key of OpenRouter is saved: the user signs in to OpenRouter in the settings, under Pictures.",
+    };
+  }
+  const info = PICTURE_CATALOG[model];
+  const folder = host.folder();
+  // An edit of a region goes as the picture and the picture with the region marked, as
+  // the API of images takes no mask.
+  const from = sources(request, true);
+  const prompt = promptOf(request, true);
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "openrouter", info.model),
+    folder,
+    (number) =>
+      openRouterPictures(
+        fetcher,
+        key,
+        info,
+        { prompt, from, shape: request.shape, clear: request.clear },
+        folder,
+        server,
         run?.signal,
         `picture-${number}`,
       ),

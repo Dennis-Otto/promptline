@@ -1,7 +1,8 @@
 /**
  * The picture models of the chat and what their pictures cost: ChatGPT through Codex,
- * which the user's plan pays, and the APIs of OpenAI and Google with the user's own
- * key, which charge for each picture in US dollars by its tokens. The prices are those
+ * which the user's plan pays, and the APIs of OpenAI and Google, with the user's own
+ * key or through OpenRouter, which charge for each picture in US dollars by its
+ * tokens. The prices are those
  * of the pages of the providers on PRICED; the chat shows what a job will cost before
  * it starts, what it cost once it is done, and keeps the month within the budget of
  * the settings (docs/decisions, "Pictures show what they cost").
@@ -12,8 +13,8 @@ import type { PictureModel } from "./settings.ts";
 /** The day that the prices below were read on the pages of the providers. */
 export const PRICED = "2026-12-20";
 
-/** Who makes the pictures of a model: ChatGPT through Codex, or the API of OpenAI or of Google. */
-export type PictureProvider = "chatgpt" | "openai" | "google";
+/** Who makes the pictures of a model: ChatGPT through Codex, the API of OpenAI or of Google, or OpenRouter. */
+export type PictureProvider = "chatgpt" | "openai" | "google" | "openrouter";
 
 /** What a provider charges, in US dollars for a million tokens of each kind. */
 export interface TokenRates {
@@ -41,6 +42,11 @@ export interface PictureModelInfo {
   readonly each?: number;
   /** Whether the model makes a clear background itself, as a PNG with alpha. */
   readonly clear?: true;
+  /**
+   * The size that Promptline asks where the model takes one, the smallest and cheapest:
+   * it upscales a picture where it grows.
+   */
+  readonly resolution?: string;
 }
 
 /** The picture models that make pictures, with what they cost. */
@@ -66,6 +72,29 @@ export const PICTURE_CATALOG: Readonly<
     model: "gemini-3-pro-image",
     rates: { input: 2, text: 12, image: 120 },
     each: 0.134,
+  },
+  // The same models through OpenRouter, at the prices of their providers; OpenRouter
+  // charges for its credit instead, and tells what each request cost.
+  "openrouter-nano-banana-3": {
+    provider: "openrouter",
+    model: "google/gemini-nano-banana-3",
+    rates: { input: 1.5, text: 7.5, image: 30 },
+    each: 0.0336,
+    clear: true,
+    resolution: "1K",
+  },
+  "openrouter-nano-banana-pro": {
+    provider: "openrouter",
+    model: "google/gemini-3-pro-image",
+    rates: { input: 2, text: 12, image: 120 },
+    each: 0.134,
+    resolution: "1K",
+  },
+  "openrouter-gpt-image": {
+    provider: "openrouter",
+    model: "openai/gpt-image-2.6-sunburst",
+    rates: { input: 5, pictures: 8, text: 5, image: 30 },
+    clear: true,
   },
 };
 

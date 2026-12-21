@@ -7282,6 +7282,31 @@ body.thinking .quick-actions {
   color: var(--accent);
 }
 
+/* The sign-in at OpenRouter with a click, in the accent, and what it does below it;
+   with its key, what is left of its credit. */
+#settings #provider-keys .key-form .key-sign-in {
+  grid-column: 2;
+  justify-self: end;
+  border-color: transparent;
+  background: var(--accent);
+  color: white;
+}
+
+#settings #provider-keys .key-form .key-sign-in:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#settings #provider-keys .key-form .sign-in-hint,
+#settings #provider-keys .key-form .credit {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+#settings #provider-keys .key-form .credit {
+  font-variant-numeric: tabular-nums;
+}
+
 /* The budget of the pictures of a month below the keys, with what this month cost. */
 #settings #provider-keys .budget-form {
   margin-top: 12px;

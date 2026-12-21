@@ -394,6 +394,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type {
+  CreditLook,
   KeyProvider,
   KeysListed,
   PictureSpendLook,
@@ -11841,10 +11842,27 @@ let keysListed: KeysListed = {
   available: false,
   openai: false,
   google: false,
+  openrouter: false,
   fal: false,
 };
 // What the pictures of the user's own keys cost this month, below the keys.
 let pictureSpend: PictureSpendLook | null = null;
+// What is left of the credit of OpenRouter, and whether its sign-in waits for the browser.
+let openRouterCredit: CreditLook | null = null;
+let signingIn = false;
+/** The section of the keys as it stands, with why a key was refused and whether the budget was. */
+function keysSectionHtml(
+  refused: KeyRefusal | null = null,
+  budgetRefused = false,
+) {
+  return providerKeysHtml(keysListed, locale, {
+    refused,
+    spend: pictureSpend,
+    budgetRefused,
+    credit: openRouterCredit,
+    signingIn,
+  });
+}
 // The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
 // too, a double click brings back its width at first; the settings keep the width.
 const grip = document.querySelector("#sidebar-grip") as HTMLElement;
@@ -11938,12 +11956,7 @@ function applySettings(next: Settings) {
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
-      providerKeysSection.innerHTML = providerKeysHtml(
-        keysListed,
-        locale,
-        null,
-        pictureSpend,
-      );
+      providerKeysSection.innerHTML = keysSectionHtml();
     }
   }
   showSetup();
@@ -12229,13 +12242,17 @@ async function showProviderKeys(
     window.app.providerKeys(),
     window.app.pictureSpend(),
   ]);
-  providerKeysSection.innerHTML = providerKeysHtml(
-    keysListed,
-    locale,
-    refused,
-    pictureSpend,
-    budgetRefused,
-  );
+  if (!keysListed.openrouter) {
+    openRouterCredit = null;
+  }
+  providerKeysSection.innerHTML = keysSectionHtml(refused, budgetRefused);
+  // The credit of OpenRouter comes after, as OpenRouter answers.
+  if (keysListed.openrouter) {
+    openRouterCredit = await window.app.openRouterCredit();
+    if (keysListed.openrouter) {
+      providerKeysSection.innerHTML = keysSectionHtml(refused, budgetRefused);
+    }
+  }
 }
 // A key goes into the keychain and leaves its field at once; the page never reads it
 // back. The budget of the pictures is a setting, kept as the field is left.
@@ -12266,14 +12283,23 @@ providerKeysSection.addEventListener("click", async (event) => {
     keysListed = await window.app.removeProviderKey(
       button.dataset.removeKey as KeyProvider,
     );
-    providerKeysSection.innerHTML = providerKeysHtml(
-      keysListed,
-      locale,
-      null,
-      pictureSpend,
-    );
+    if (!keysListed.openrouter) {
+      openRouterCredit = null;
+    }
+    providerKeysSection.innerHTML = keysSectionHtml();
   } else if (button?.dataset.keyPage) {
     void window.app.openKeyPage(button.dataset.keyPage as KeyProvider);
+  } else if (button?.dataset.creditPage) {
+    void window.app.openRouterCreditPage();
+  } else if (button?.dataset.signIn && !signingIn) {
+    // The sign-in waits for the browser, and says so, until OpenRouter gave a key or not.
+    signingIn = true;
+    providerKeysSection.innerHTML = keysSectionHtml();
+    const saved = await window.app.signInOpenRouter();
+    signingIn = false;
+    await showProviderKeys(
+      saved === "saved" ? null : { provider: "openrouter", saved },
+    );
   }
 });
 // A token shows only while the sheet is open, which it was made in.
