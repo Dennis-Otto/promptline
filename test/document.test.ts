@@ -918,6 +918,17 @@ describe("History", () => {
     assert.equal(history.document.layers[1]?.objects.length, 0);
     assert.equal(history.redo(), "Add two");
     assert.deepEqual(history.document.layers[1]?.objects, ["a", "b"]);
+    // What a step led to goes and comes with it, however often.
+    const newest = history.steps.at(-1);
+    assert.ok(newest);
+    history.extend(newest, [
+      { type: "update-object", id: "a", patch: { name: "Sharp" } },
+    ]);
+    for (const _time of [1, 2, 3]) {
+      history.undo();
+      history.redo();
+      assert.equal(history.document.objects.a?.name, "Sharp");
+    }
     history.undo();
     history.undo();
     assert.deepEqual(history.document, start);

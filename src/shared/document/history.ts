@@ -564,7 +564,8 @@ export class History {
     }
     const { document, inverses } = applyAll(this.#document, allOf(step));
     this.#document = document;
-    this.#done.push({ transaction: step.transaction, inverses });
+    // With what the step led to, which the next undo and redo take with it again.
+    this.#done.push({ ...step, inverses });
     this.#revision += 1;
     return step.transaction.label;
   }
