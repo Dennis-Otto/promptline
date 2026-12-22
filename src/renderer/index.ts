@@ -3571,6 +3571,7 @@ function showTabs(list: TabList) {
 function enterTab(id: number, shown: Document | undefined) {
   if (shownTab !== null) {
     tabViews.set(shownTab, { view, selection });
+    endChoices();
   }
   shownTab = id;
   pictureTab = id;
@@ -3600,6 +3601,34 @@ function enterTab(id: number, shown: Document | undefined) {
   }
 }
 /**
+ * Ends what the user was about to do in the tab shown before, such as cropping a picture
+ * or choosing a side: it names its object by an id, and the drawing of the next tab has
+ * another object of the same id, which it would change.
+ */
+function endChoices() {
+  cancelGesture();
+  cropping = null;
+  delete canvas.dataset.cropping;
+  points = null;
+  relating = null;
+  constraintProblem = null;
+  measuring = null;
+  showMeasured();
+  followPicking = null;
+  followHover = null;
+  centrePicking = null;
+  arcFromPicking = null;
+  alongPicking = null;
+  pickHover = null;
+  // The choice of a place on the bed is of the machine, not of the drawing: it stays.
+  if (!(tracePicking || measurePicking)) {
+    showPickHint(null);
+  }
+  pen.draft = null;
+  pen.hover = null;
+  pen.dragging = false;
+}
+/**
  * Shows a tab as chosen at once, before its document comes from the main process: a
  * large one takes a moment, and the click shouldn't seem to go nowhere meanwhile.
  */
@@ -3623,11 +3652,14 @@ docTabs.addEventListener("click", (event) => {
   if (close) {
     void window.app.closeTab(Number(close.dataset.closeTab));
   } else if (target.closest("[data-new-tab]")) {
+    void endPath();
     void window.app.project("new-tab");
   } else {
     const tab = target.closest<HTMLElement>("[data-tab]");
     const id = Number(tab?.dataset.tab);
     if (tab && id !== shownTab) {
+      // A path of the pen that isn't ended ends in its own drawing.
+      void endPath();
       // While the agent works, the tab stays: it doesn't seem chosen for a moment.
       if (!document.body.classList.contains("thinking")) {
         pressTab(id);
@@ -3671,6 +3703,11 @@ docTabs.addEventListener("pointerdown", (event) => {
 });
 docTabs.addEventListener("pointermove", (event) => {
   if (!tabDrag) {
+    return;
+  }
+  // The button was let go outside of the bar, which didn't hear it.
+  if (event.buttons === 0) {
+    tabDrag = null;
     return;
   }
   const dx = event.clientX - tabDrag.startX;
@@ -3724,6 +3761,7 @@ docTabs.addEventListener("keydown", (event) => {
     if (document.activeElement) {
       heldFocus.hold(document.activeElement);
     }
+    void endPath();
     void window.app.project(
       event.key === "ArrowRight" ? "next-tab" : "previous-tab",
     );
@@ -4165,6 +4203,8 @@ function chooseTool(tool: Tool) {
   if (tool !== "pen") {
     void endPath();
   }
+  const changed = canvas.dataset.activeTool !== tool;
+  const edited = tool !== "select" && points !== null;
   if (tool !== "select") {
     points = null;
   }
@@ -4174,6 +4214,18 @@ function chooseTool(tool: Tool) {
     button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
   }
   canvas.dataset.activeTool = tool;
+  if (changed) {
+    showMeasured();
+    // The handles, the points and the measure of the tool before go from the canvas, and
+    // the fields of a point from the inspector.
+    requestAnimationFrame(() => {
+      if (edited) {
+        repaint();
+      } else if (!gesture) {
+        liveRedraw();
+      }
+    });
+  }
 }
 
 function showPanel(panel: Panel) {
@@ -4828,12 +4880,16 @@ addEventListener("keydown", (event) => {
   const file = fileForKey(keys, appearance.platform);
   if (file) {
     event.preventDefault();
+    if (file === "new" || file === "open") {
+      void endPath();
+    }
     void window.app.project(file);
     return;
   }
   const tabCommand = tabForKey(keys, appearance.platform);
   if (tabCommand) {
     event.preventDefault();
+    void endPath();
     void window.app.project(tabCommand);
     return;
   }
@@ -4861,6 +4917,7 @@ addEventListener("keydown", (event) => {
   }
   // Escape ends cropping before it does anything else.
   if (event.key === "Escape" && cropping) {
+    cancelGesture();
     setCropping(null);
     return;
   }
@@ -4874,7 +4931,7 @@ addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !picking && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
-      gesture = null;
+      cancelGesture();
     } else {
       selection = [];
     }
@@ -5063,6 +5120,18 @@ const snappedIn = (event: PointerEvent, shown: View) => {
   const step = snapStep();
   return step ? snapToGrid(point, step) : point;
 };
+/** Gives up a drag that goes on: nothing of it stays, neither its guides and its tag nor the points as it dragged them. */
+function cancelGesture() {
+  gesture = null;
+  guides = [];
+  distances = [];
+  snapMark = null;
+  sizeTag.hidden = true;
+  delete canvas.dataset.panning;
+  if (points) {
+    points.preview = null;
+  }
+}
 // Cropping a picture: its button starts it, a drag frames the part to keep, Escape ends it.
 let cropping: string | null = null;
 function setCropping(id: string | null) {
@@ -12620,9 +12689,14 @@ async function endPath() {
   if (!(draft && current)) {
     return;
   }
+  const tab = currentTab;
   const edit = pathEdit(current, draft, freeName(current, text("kind.path")));
   if (edit) {
     await commit(edit);
+    // Another tab was chosen meanwhile, whose selection is its own.
+    if (tab !== currentTab) {
+      return;
+    }
     const added = edit.operations[0];
     selection = added?.type === "add-object" ? [added.object.id] : [];
   }
@@ -15523,6 +15597,12 @@ addEventListener(
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
+      // The drag of a point is given up first, and the point goes back.
+      if (gesture) {
+        cancelGesture();
+        repaint();
+        return;
+      }
       // A relation that waits for its other side ends first, then the points.
       if (relating) {
         relating = null;
