@@ -591,6 +591,26 @@ describe("assembling the parts", () => {
     assert.ok(box("wall 2").max[2] <= box("base").max[2]);
   });
 
+  it("leaves a part loose whose two tabs fit but whose foot runs into the base", () => {
+    const made = drawing();
+    made.path(
+      "Base",
+      `M0 0H120V80H0Z${rect(20, 38, 20, T)}${rect(80, 38, 20, T)}`,
+      0,
+      0,
+    );
+    // Both tabs lead to the same place, which one try refuses for both.
+    made.path(
+      "Foot",
+      "M0 0H100V50H90V53H70V50H60V58H40V50H30V53H10V50H0Z",
+      200,
+      0,
+    );
+    const done = assembleParts(made.document, solidParts(made.document), T);
+    assert.deepEqual(done.loose, ["Base", "Foot"]);
+    assert.deepEqual(done.groups, []);
+  });
+
   it("puts on a part that one finger didn't hold once another part holds it as well", () => {
     // A base with a mortise and a gap in its right edge; a wall in the mortise; a shelf
     // from the wall to an end, which stands in the gap and takes the tab of the shelf.

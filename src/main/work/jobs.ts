@@ -125,6 +125,15 @@ import {
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
+import {
+  type AssembleRequest,
+  assembleParts,
+} from "../../shared/solid/assemble.ts";
+import {
+  type LetterRequest,
+  letterEdit,
+} from "../../shared/solid/part-letters.ts";
+import { solidParts } from "../../shared/solid/parts.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
@@ -497,6 +506,29 @@ export const JOBS = {
   /** The picture of the front of a model as a PNG, and its size as it lies (model3d.ts). */
   modelPicture: ({ model, longest }: { model: ModelOf; longest: number }) =>
     modelMade(model, longest),
+  /**
+   * The parts of a drawing put together in 3D by their joints, as assemble_parts puts
+   * them (assemble.ts): a second and more for a kit of some hundred parts.
+   */
+  assemble: ({
+    document,
+    thickness,
+    on,
+  }: {
+    document: Document;
+    thickness: number;
+    on: NonNullable<AssembleRequest["on"]>;
+  }) => assembleParts(document, solidParts(document), thickness, { on }),
+  /** The letters of the parts of an assembled piece, as label_parts scores them (part-letters.ts). */
+  letters: ({
+    document,
+    thickness,
+    request,
+  }: {
+    document: Document;
+    thickness: number;
+    request: LetterRequest;
+  }) => letterEdit(document, thickness, request),
   /** The GIF of an animation of SolidCraft's window, as gifOf: for many frames, seconds. */
   gif: ({
     frames,

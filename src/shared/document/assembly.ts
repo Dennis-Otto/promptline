@@ -188,13 +188,16 @@ function dot(a: Vector, b: Vector): number {
 
 /** A vector turned by an angle about a unit axis, anticlockwise as one looks from its tip. */
 function turned(vector: Vector, axis: Vector, degrees: number): Vector {
+  // In plain numbers: the search of assemble_parts turns many thousands of vectors.
   const angle = (degrees * Math.PI) / 180;
-  const [x, y, z] = plus(
-    times(vector, Math.cos(angle)),
-    times(cross(axis, vector), Math.sin(angle)),
-    times(axis, dot(axis, vector) * (1 - Math.cos(angle))),
-  );
-  return [clean(x), clean(y), clean(z)];
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const [a, b, c] = cross(axis, vector);
+  const along = dot(axis, vector) * (1 - cos);
+  return [
+    clean(vector[0] * cos + a * sin + axis[0] * along),
+    clean(vector[1] * cos + b * sin + axis[1] * along),
+    clean(vector[2] * cos + c * sin + axis[2] * along),
+  ];
 }
 
 /** A direction of length 1. */
@@ -334,21 +337,26 @@ export function worldBox(
   size: { readonly width: number; readonly height: number },
   thickness: number,
 ): { readonly min: Vector; readonly max: Vector } {
-  const frame = frameOf(placement);
-  const points: Point[] = [
-    [0, 0],
-    [size.width, 0],
-    [0, size.height],
-    [size.width, size.height],
-  ];
-  const corners = [0, thickness].flatMap((depth) =>
-    points.map((point) => worldPoint(frame, point, depth)),
-  );
-  const axis = (at: 0 | 1 | 2, pick: (...values: number[]) => number) =>
-    pick(...corners.map((corner) => corner[at]));
+  const { origin: o, x, down, normal: n } = frameOf(placement);
+  // Each corner is the sum of a way along x, one down and one into the material: the
+  // least of the sums is that of the least of each, as worldPoint adds them.
+  const least = (at: 0 | 1 | 2) =>
+    clean(
+      o[at] +
+        Math.min(0, x[at] * size.width) +
+        Math.min(0, down[at] * size.height) -
+        Math.max(0, n[at] * thickness),
+    );
+  const most = (at: 0 | 1 | 2) =>
+    clean(
+      o[at] +
+        Math.max(0, x[at] * size.width) +
+        Math.max(0, down[at] * size.height) -
+        Math.min(0, n[at] * thickness),
+    );
   return {
-    min: [axis(0, Math.min), axis(1, Math.min), axis(2, Math.min)],
-    max: [axis(0, Math.max), axis(1, Math.max), axis(2, Math.max)],
+    min: [least(0), least(1), least(2)],
+    max: [most(0), most(1), most(2)],
   };
 }
 

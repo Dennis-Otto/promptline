@@ -842,11 +842,7 @@ import {
   narrower,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
-import {
-  assembleParts,
-  groupThickness,
-  withAssembled,
-} from "../../shared/solid/assemble.ts";
+import { groupThickness, withAssembled } from "../../shared/solid/assemble.ts";
 import { buildParts, type ChosenPart } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
@@ -876,7 +872,6 @@ import {
   LETTER_SIZE,
   type LetterMismatch,
   type LetterPlace,
-  letterEdit,
 } from "../../shared/solid/part-letters.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import {
@@ -2518,6 +2513,19 @@ function noLayersHiddenForViews(workspace: Workspace): void {
   if (hidden.length > 0) {
     throw new DocumentError(
       `You hid the layers ${hidden.map((layer) => `${layer.name} (${layer.id})`).join(", ")} yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views. Only where the user asked in so many words for views without the engravings, give show_3d their words in bare: the view leaves them out, and the design stays as it is.`,
+    );
+  }
+}
+
+/** Refuses a step that a thread worked out from a design that the user changed meanwhile. */
+function sameDesign(
+  workspace: Workspace,
+  document: Document,
+  meanwhile: string,
+): void {
+  if (workspace.history.document !== document) {
+    throw new DocumentError(
+      `The design changed while ${meanwhile}, so nothing changed: call it again.`,
     );
   }
 }
@@ -10699,12 +10707,17 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, args) => {
+    run: async (workspace, args) => {
       const document = workspace.history.document;
       const thickness =
         buildThickness(document, libraryOf(workspace)) ??
         checkThickness(document);
-      const edit = letterEdit(document, thickness, args);
+      const edit = await (workspace.work ?? inlineWork).run("letters", {
+        document: withoutPixels(document),
+        thickness,
+        request: args,
+      });
+      sameDesign(workspace, document, "the places of the letters were found");
       const named = (part: SolidPart) => `${part.name} (${part.id})`;
       const roomless = edit.places.filter((place) => !place.spot);
       if (edit.operations.length === 0) {
@@ -10986,7 +10999,12 @@ export const TOOLS: readonly Tool[] = [
       }
       const said = buildThickness(document, libraryOf(workspace));
       const thickness = said ?? groupThickness(document) ?? SHOWN_THICKNESS;
-      const done = assembleParts(document, parts, thickness, { on: mounts });
+      const done = await (workspace.work ?? inlineWork).run("assemble", {
+        document: withoutPixels(document),
+        thickness,
+        on: mounts,
+      });
+      sameDesign(workspace, document, "its parts were put together");
       const after = step(workspace, "Assemble the parts in 3D", [
         {
           type: "set-assembly",

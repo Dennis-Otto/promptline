@@ -13,3 +13,4 @@
 - An animation of the assembly of a large kit no longer holds the window for ten seconds and more: a kit of 150 parts takes one second, and the pictures of the steps of an assembly guide take a quarter of their time.
 - The paper round a design in 3D comes at once: the window stood still for 7 seconds with 20 round parts, and for 15 seconds with 100.
 - The 3D view and the list of parts of a large kit come sooner after a project opens: the outlines of 500 parts are read three times as fast, and moving parts keeps less of their former places in memory.
+- *Assemble in 3D* takes half the time for a large kit, and the window keeps answering while the chat puts a kit together or letters its parts: 500 parts held it for 8 and 4 seconds.
