@@ -462,6 +462,10 @@ describe("a text along a curve", () => {
       inspect(gone, ["label"], () => null).bend?.along?.label,
       "Runs along ring",
     );
+    // Told no place and no distance, it is in the middle of its curve and on it.
+    const bare = inspect(along(board(), { id: "ring" }), ["label"], () => null)
+      .bend?.along;
+    assert.deepEqual([bare?.at, bare?.offset, bare?.flip], ["50", "0", false]);
   });
 });
 
@@ -718,6 +722,18 @@ describe("a text that takes the radius of another object", () => {
     assert.equal(
       inspect(withoutRing(taken), ["label"], () => null).bend?.arcFrom?.label,
       "Radius of ring",
+    );
+    // Told no distance, its radius is that of the ring.
+    const same = applyAll(taken, [
+      {
+        type: "update-object",
+        id: "label",
+        patch: { arcFrom: { id: "ring" }, arc: 40 },
+      },
+    ]).document;
+    assert.equal(
+      inspect(same, ["label"], () => null).bend?.arcFrom?.offset,
+      "0",
     );
   });
 });

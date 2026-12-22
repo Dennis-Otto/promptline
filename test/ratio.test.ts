@@ -62,6 +62,11 @@ describe("keeping the proportions", () => {
     const line: PathBounds = () => [0, 0, 100, 0];
     assert.ok(typeof sized("width", "50", ["star"], line) !== "string");
     assert.ok(typeof sized("height", "5", ["star"], line) !== "string");
+    // An upright line has no width that its height could follow: neither changes.
+    assert.equal(
+      sized("width", "50", ["star"], () => [0, 0, 0, 100]),
+      null,
+    );
   });
 
   it("keeps a side that rounds to the same hundredth of a mm", () => {

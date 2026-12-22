@@ -128,6 +128,16 @@ describe("following a side from the window", () => {
         turn: "",
       },
     );
+    // A turn of its own to the side, which its field shows.
+    assert.equal(
+      inspect(
+        plate({ id: "panel", side: 1, at: 0.5, turn: 22.5 }),
+        ["hole"],
+        bounds,
+        "de",
+      ).follow?.turn,
+      "22,5",
+    );
     // Several objects, or none, show neither.
     assert.equal(inspect(plate(), ["hole", "panel"], bounds).follow, undefined);
     assert.equal(

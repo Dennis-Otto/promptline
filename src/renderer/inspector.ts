@@ -902,7 +902,7 @@ function artboardInspection(
   document: Document,
   locale: Locale,
   own: readonly Machine[],
-): Inspection {
+): PlateInspection {
   const text = textOf(locale);
   const mm = (value: number) => formatNumber(locale, formatMm(value));
   const { width, height } = document.artboard;
@@ -1109,9 +1109,12 @@ function sideActions(document: Document, locale: Locale, plate: number) {
   ];
 }
 
+/** What the inspector shows of a plate, which always has buttons of its own. */
+type PlateInspection = Inspection & { readonly actions: readonly Action[] };
+
 /** An inspection of a plate with the buttons of its sides after its own, where the drawing has several plates. */
 function withSides(
-  inspection: Inspection,
+  inspection: PlateInspection,
   document: Document,
   locale: Locale,
   plate: number,
@@ -1121,7 +1124,7 @@ function withSides(
       ? sideActions(document, locale, plate)
       : [];
   return sides.length > 0
-    ? { ...inspection, actions: [...(inspection.actions ?? []), ...sides] }
+    ? { ...inspection, actions: [...inspection.actions, ...sides] }
     : inspection;
 }
 
