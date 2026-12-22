@@ -14,6 +14,7 @@
 - **Requests that run here:** Stop ends a line drawing, a background or a depth map that Promptline makes itself, and the tab stays until it is done. A depth map asked for in the chat is made here now, without the agent.
 - **Taking back an answer** takes back all steps of the agent and none of yours, also where you undid or drew something while it worked.
 - **New pictures after a restart** come below your message. The first ones of each start joined an old slideshow far up in the chat, and those past eight were in the chat nowhere.
+- **Signing in at Atomm:** its window no longer gets your drawing with each step, and a question of Promptline shows in its own window, where it waited unseen in that of Atomm before. Closing Promptline closes it too.
 - **The chat counts as changes:** a project in which you only talked, or had pictures made, asks before it closes, and a crash leaves a copy of it. Its chat was lost without a word.
 - **Opening while the agent works:** a project that you double-click or choose meanwhile opens once the agent is done, and the chat says so. Nothing happened before.
 - **Offset between devices:** the second test of the offset between the O1 and the X1 or the C1 opens in a tab of its own in xTool Studio, named after the offset kept. xTool Studio showed the lines of the first test again where its tab was still open, so that the offset was added twice.

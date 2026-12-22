@@ -428,9 +428,11 @@ function chatOf(fake: ReturnType<typeof fakeElectron>): ChatLog {
   return log() as ChatLog;
 }
 
-/** The user closes the first window: whether it goes at once, without a question. */
-function closes(fake: ReturnType<typeof fakeElectron>): boolean {
-  const window = fake.windows[0];
+/** The user closes the first window, or the one given: whether it goes at once, without a question. */
+function closes(
+  fake: ReturnType<typeof fakeElectron>,
+  window = fake.windows[0],
+): boolean {
   assert.ok(window);
   let prevented = false;
   (window.listeners.get("close") as (event: object) => void)({
@@ -6717,6 +6719,7 @@ describe("the project of the app", () => {
     (window.listeners.get("close") as (event: object) => void)({
       preventDefault: () => assert.fail("asked for a window without changes"),
     });
+    window.listeners.get("closed")?.();
     fake.windows.length = 0;
     answer({ response: 1 });
     await settled();
@@ -6872,6 +6875,39 @@ describe("the project of the app", () => {
       });
       assert.throws(() => readFileSync(file), /ENOENT/);
     }
+  });
+
+  it("keeps the drawing and its questions from the window of Atomm's sign-in, which goes with that of the drawing", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    void fake.served[0]?.atomm?.signIn("https://www.atomm.com/project/1");
+    const [window, atomm] = fake.windows;
+    assert.ok(window && atomm);
+    assert.equal(atomm.url, "https://www.atomm.com/project/1");
+    const got: unknown[][] = [];
+    atomm.webContents.send = (...args: unknown[]) => got.push(args);
+    // Atomm's window lies in front, and counts as the first.
+    fake.windows.reverse();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    window.loading = false;
+    atomm.loading = false;
+    assert.equal(closes(fake, window), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(got, []);
+    assert.ok(fake.sent.some(([channel]) => channel === "alert"));
+    // A second start brings the window of the drawing to the front.
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, [], process.cwd()] as never[]),
+    );
+    assert.deepEqual([window.focused, atomm.focused], [1, 0]);
+    // The window of the drawing closed, the app ends, though Atomm's is still open.
+    window.listeners.get("closed")?.();
+    assert.ok(fake.calls.includes("quit"));
+    // Its sign-in, which would wait for minutes, ends with it.
+    atomm.onceListeners.get("closed")?.();
   });
 
   it("quits on macOS once the window that held the quit up may close, and stays where the user cancels", async () => {
@@ -7309,15 +7345,16 @@ describe("the phone in the home network", () => {
         fake.sent.find(([channel]) => channel === "phone-prompt"),
         ["phone-prompt", { prompt: "A star", files: [], objects: [] }],
       );
-      // Without the window of the drawing, such as while it reloads, it goes nowhere.
-      const window = fake.windows[0] as { url?: string | undefined };
-      const shown = window.url;
-      window.url = "about:blank";
+      // Without the window of the drawing, though another is open, it goes nowhere.
+      const [window] = fake.windows.splice(0, 1);
+      assert.ok(window);
+      const other = new fake.electron.BrowserWindow({});
       await ask(port, "POST", "/api/chat", {
         cookie,
         body: JSON.stringify({ prompt: "Lost", files: [] }),
       });
-      window.url = shown;
+      other.destroy();
+      fake.windows.splice(0, 1, window);
       assert.equal(
         fake.sent.filter(([channel]) => channel === "phone-prompt").length,
         1,

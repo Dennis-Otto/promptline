@@ -1039,11 +1039,21 @@ export function startApp(
   // SolidCraft, which builds the design in 3D in its window; none in most tests.
   solidcraft?: SolidcraftHost,
 ): void {
+  // The windows of the drawing. Others are open at times, such as those of the sign-in at
+  // Atomm, which show pages of others, or the hidden one that prints a guide: they get
+  // neither the drawing nor a question, and don't keep the app open.
+  const ofDrawing = new WeakSet<Electron.BrowserWindow>();
+  const appWindows = () =>
+    electron.BrowserWindow.getAllWindows().filter((each) =>
+      ofDrawing.has(each),
+    );
+  /** The window of the drawing, null while there is none. */
+  const appWindow = () => appWindows()[0] ?? null;
   // Each build in SolidCraft shows in the chat of each window how far it has come.
   const solid =
     solidcraft &&
     chatProgress(solidcraft, (event) => {
-      for (const window of electron.BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("chat-event", event);
       }
     });
@@ -1119,6 +1129,13 @@ export function startApp(
   // Atomm, xTool's community of projects, for the agent, with the user's own sign-in
   // there in a window of its own, which shows only Atomm and the accounts of its sign-in.
   const atomm = atommAccount(electron, () => windowText("atomm.signIn"));
+  /** The window of the drawing closed: the agent ends, and the app with it, but on macOS. */
+  const lastClosed = () => {
+    claude?.close();
+    if (platform !== "darwin" || quitting) {
+      app.quit();
+    }
+  };
   const openWindow = (): void => {
     // Maximized the first time, and afterwards as the user left the window.
     const placed: Placement = paths.window
@@ -1142,6 +1159,14 @@ export function startApp(
         sandbox: true,
         webSecurity: true,
       },
+    });
+    ofDrawing.add(window);
+    window.on("closed", () => {
+      // The windows that are left, such as that of the sign-in at Atomm, go with it.
+      ofDrawing.delete(window);
+      if (appWindow() === null) {
+        lastClosed();
+      }
     });
     // It shows once its page is drawn, maximized or in its place, without a flash.
     window.once("ready-to-show", () => {
@@ -1227,7 +1252,7 @@ export function startApp(
     if (!started) {
       return;
     }
-    const window = BrowserWindow.getAllWindows()[0];
+    const window = appWindow();
     if (!window) {
       openWindow();
       return;
@@ -1264,12 +1289,7 @@ export function startApp(
   app.on("before-quit", () => {
     quitting = true;
   });
-  app.on("window-all-closed", () => {
-    claude?.close();
-    if (platform !== "darwin" || quitting) {
-      app.quit();
-    }
-  });
+  app.on("window-all-closed", () => lastClosed());
 
   void app.whenReady().then(() => {
     // Nothing but full screen, which the live picture of the sheet asks for.
@@ -1345,7 +1365,7 @@ export function startApp(
       if (paths.settings) {
         writeSettings(paths.settings, settings);
       }
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("settings-changed", settings);
       }
       return checked;
@@ -1374,7 +1394,7 @@ export function startApp(
     let looking: Document | null = null;
     const showLook = (look: NestLook | null) => {
       looking = look?.document ?? null;
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         // What the look changes in the document that the window has, as a step sends
         // it: a try moves a few parts, not the pictures of the drawing.
         if (!look) {
@@ -1396,7 +1416,7 @@ export function startApp(
       const shown = JSON.stringify(turns);
       if (shown !== turnsShown) {
         turnsShown = shown;
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("turns-changed", turns);
         }
       }
@@ -1410,7 +1430,7 @@ export function startApp(
     // The title of the project and the tabs, each with whether it has changes; on macOS
     // the window marks its changes and its file too.
     const showTitles = () => {
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("project-changed", project?.title);
         window.webContents.send("tabs-changed", tabs?.list());
         if (platform === "darwin" && project) {
@@ -1437,7 +1457,7 @@ export function startApp(
         changeSettings({ bedPhotoShown: true });
       }
       photoSeen = { tab, taken: document.bed?.photo?.taken };
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send(
           "document-changed",
           feed.message(window.webContents, document, about()),
@@ -1462,7 +1482,7 @@ export function startApp(
         if (state.state === "error") {
           leaving = discards;
         }
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("update-changed", state);
         }
       },
@@ -1538,7 +1558,7 @@ export function startApp(
     });
     // The menu looks at once, and opens the sheet of the update to say what it found.
     const checkUpdates = () => {
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("update-open");
       }
       void updates.check();
@@ -1558,8 +1578,8 @@ export function startApp(
       () => fontFolders(platform, environment, homedir()),
       paths.fontCache ?? null,
     );
-    // The window that answers what only it computes: the first, while there is one.
-    const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
+    // The window that answers what only it computes.
+    const pageWindow = appWindow;
     // The document of each request goes to the window as a patch on the last one of the
     // tab that the window got, not whole with all its pictures: 29 MB at M for each
     // picture of the agent.
@@ -1724,7 +1744,7 @@ export function startApp(
       if (tabs?.dirty !== dirty) {
         showTitles();
       }
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("chat-event", event);
       }
     };
@@ -1753,7 +1773,7 @@ export function startApp(
         const drawing = drawingOf(event.id);
         jobDrawings.set(event.id, drawing);
         if (drawing === history.drawing) {
-          for (const window of BrowserWindow.getAllWindows()) {
+          for (const window of appWindows()) {
             window.webContents.send("chat-event", event);
           }
         }
@@ -1988,7 +2008,7 @@ export function startApp(
         )
       : undefined;
     const showDepth = (look: DepthLook | null) => {
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("depth-progress", look);
       }
     };
@@ -1996,9 +2016,7 @@ export function startApp(
     // window's worker makes still pictures where a phone plays no video.
     const phoneLive = live
       ? new PhoneLive(live.live, live.clock, (on) => {
-          const window = BrowserWindow.getAllWindows().find((each) =>
-            each.webContents.getURL().startsWith(START_URL),
-          );
+          const window = appWindow();
           window?.webContents.send("live-frames", on);
         })
       : null;
@@ -2012,19 +2030,17 @@ export function startApp(
             live.channel,
             history,
             (status) => {
-              for (const window of BrowserWindow.getAllWindows()) {
+              for (const window of appWindows()) {
                 window.webContents.send("laser-live-state", status);
               }
             },
             (request) => {
-              const window = BrowserWindow.getAllWindows().find((each) =>
-                each.webContents.getURL().startsWith(START_URL),
-              );
+              const window = appWindow();
               window?.webContents.send("live-view", {
                 camera: request.camera,
                 on: request.on,
               });
-              return window !== undefined;
+              return window !== null;
             },
             live.clock,
             // The still pictures of the window's worker, for a phone that plays no video.
@@ -2645,7 +2661,7 @@ export function startApp(
                 });
                 const type =
                   shown.view.kind === "picture" ? "image/jpeg" : "image/gif";
-                for (const window of BrowserWindow.getAllWindows()) {
+                for (const window of appWindows()) {
                   window.webContents.send("chat-event", {
                     type: "views",
                     title,
@@ -2678,7 +2694,7 @@ export function startApp(
       // glides to it and marks it, and the phone follows by its extras.
       showPlate: (at) => {
         opened.plate = at;
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("plate-shown", opened.plate);
         }
       },
@@ -2691,7 +2707,7 @@ export function startApp(
       },
       // The crystal in 3D in each window, which the user turns, from a view.
       showCrystal: (view) => {
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("crystal-shown", view);
         }
       },
@@ -2699,7 +2715,7 @@ export function startApp(
       offerModel: (title) => {
         const event = { type: "model", title } as const;
         chatLog = logged(chatLog, event);
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("chat-event", event);
         }
       },
@@ -2708,7 +2724,7 @@ export function startApp(
       noteProgress: (progress) => {
         const event = { type: "progress", ...progress } as const;
         chatLog = logged(chatLog, event);
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("chat-event", event);
         }
         phones?.update();
@@ -2726,7 +2742,7 @@ export function startApp(
       confirmMove: (move) => dialogs.measure(move),
       // A scan that the agent started shows its steps in each window, as the window's.
       scanProgress: (device, progress) => {
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("scan-progress", device, progress);
         }
       },
@@ -2914,7 +2930,7 @@ export function startApp(
       }
       knownLimits = kept;
       limitsChanged = true;
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("agent-limits", knownLimits);
       }
     };
@@ -3005,7 +3021,7 @@ export function startApp(
         }
         openTurn = null;
         told.clear();
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send(
             "chat-replaced",
             chatFeed.message(window.webContents, tabs?.active, moved),
@@ -3046,7 +3062,7 @@ export function startApp(
         const src = pictureUrl(bytes);
         keepStyle(file);
         chatLog = logged(chatLog, { type: "picture", src });
-        for (const window of BrowserWindow.getAllWindows()) {
+        for (const window of appWindows()) {
           window.webContents.send("chat-event", { type: "picture", src });
         }
         // A picture drawn for a part goes onto that part, cut to its outline.
@@ -4244,7 +4260,7 @@ export function startApp(
         showLook,
         (at) => {
           opened.plate = at;
-          for (const window of BrowserWindow.getAllWindows()) {
+          for (const window of appWindows()) {
             window.webContents.send("plate-shown", at);
           }
         },
@@ -4491,7 +4507,7 @@ export function startApp(
     // The phone in the home network, as docs/phone.md says: its page shows the chat and
     // the canvas, and a message of it goes to the window, which sends it as its own.
     const toWindows = (channel: string, payload?: unknown) => {
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send(channel, payload);
       }
     };
@@ -4509,12 +4525,6 @@ export function startApp(
       (answer) => (typeof answer === "string" ? answer : null),
     );
     const paired = new PairedPhones(paths.phones ?? null);
-    // The window of the drawing, not another one such as that which asks before the
-    // X1 moves, which a message of the phone goes to.
-    const drawingWindow = () =>
-      BrowserWindow.getAllWindows().find((each) =>
-        each.webContents.getURL().startsWith(START_URL),
-      );
     const phone = new PhoneControl(
       paired,
       {
@@ -4557,7 +4567,7 @@ export function startApp(
         // An assembly guide of the chat, which the phone shows step by step.
         guide: (file) => keptGuideOf(file),
         prompt: (prompt, files, objects) =>
-          drawingWindow()?.webContents.send("phone-prompt", {
+          appWindow()?.webContents.send("phone-prompt", {
             prompt,
             files,
             objects,
@@ -4629,7 +4639,7 @@ export function startApp(
           // as if it was clicked there.
           if (action.type === "choose") {
             const slide = slideOf(chatLog, { key: action.key });
-            const window = drawingWindow();
+            const window = appWindow();
             if (!slide || !window) {
               return { ok: false };
             }
@@ -4779,10 +4789,7 @@ export function startApp(
     });
     const dialogs = electronDialogs(
       dialog,
-      () =>
-        BrowserWindow.getFocusedWindow() ??
-        BrowserWindow.getAllWindows()[0] ??
-        null,
+      appWindow,
       text,
       pageAlerts(ipcMain),
       paths.confirmPreload
@@ -4907,7 +4914,7 @@ export function startApp(
     const chatNote = (said: string) => {
       const note = { type: "note" as const, text: said };
       chatLog = logged(chatLog, note);
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("chat-event", note);
       }
     };
@@ -5109,7 +5116,7 @@ export function startApp(
     // photo of the bed or from a picture file. A change answers with the library after
     // it, or why it didn't happen, and each window hears of it, an agent's too.
     materials.onChange((view) => {
-      for (const window of BrowserWindow.getAllWindows()) {
+      for (const window of appWindows()) {
         window.webContents.send("materials", view);
       }
     });
@@ -5278,41 +5285,27 @@ export function startApp(
           ? Menu.buildFromTemplate(
               menuBar(
                 run,
-                () =>
-                  BrowserWindow.getFocusedWindow()?.webContents.send(
-                    "open-settings",
-                  ),
+                () => appWindow()?.webContents.send("open-settings"),
                 text,
                 recentMenu,
                 checkUpdates,
+                () => appWindow()?.webContents.send("menu-command", "devices"),
                 () =>
-                  BrowserWindow.getFocusedWindow()?.webContents.send(
-                    "menu-command",
-                    "devices",
-                  ),
-                () =>
-                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                  appWindow()?.webContents.send(
                     "menu-command",
                     "report-problem",
                   ),
                 () =>
-                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                  appWindow()?.webContents.send(
                     "menu-command",
                     "prepare-order",
                   ),
+                () => appWindow()?.webContents.send("menu-command", "phone"),
                 () =>
-                  BrowserWindow.getFocusedWindow()?.webContents.send(
-                    "menu-command",
-                    "phone",
-                  ),
-                () =>
-                  BrowserWindow.getFocusedWindow()?.webContents.send(
-                    "menu-command",
-                    "materials",
-                  ),
+                  appWindow()?.webContents.send("menu-command", "materials"),
                 solid
                   ? () =>
-                      BrowserWindow.getFocusedWindow()?.webContents.send(
+                      appWindow()?.webContents.send(
                         "menu-command",
                         "solidcraft",
                       )
@@ -5407,7 +5400,7 @@ export function startApp(
     const offerCopy = async (store: RecoveryStore, copy: Uint8Array) => {
       if (!(await dialogs.recover())) {
         // A window closed without an answer leaves the copy for the next one.
-        if (BrowserWindow.getAllWindows().length > 0) {
+        if (appWindow()) {
           store.setAside();
           copyWaits = false;
         }
@@ -5462,7 +5455,7 @@ export function startApp(
     openWindow();
     started = true;
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!appWindow()) {
         openWindow();
       }
     });
