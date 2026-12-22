@@ -385,6 +385,17 @@ describe("the fonts of a document", () => {
       /data URL/,
     );
     assert.match(String(fontProblem(" ", null)), /family/);
+    // A family named like what every object of JavaScript has is one like any other.
+    for (const family of ["constructor", "__proto__"]) {
+      const odd = apply(document, {
+        type: "set-font",
+        family,
+        font: { family, src },
+      });
+      assert.deepEqual(Object.keys(odd.document.fonts ?? {}), [family]);
+      const undone = apply(odd.document, odd.inverse).document;
+      assert.deepEqual(Object.keys(undone.fonts ?? {}), []);
+    }
     // A project file keeps them.
     const file = packProject(added.document, "0.1.0");
     assert.equal(unpackProject(file).fonts?.Mine?.src, src);

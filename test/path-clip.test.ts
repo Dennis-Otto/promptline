@@ -129,6 +129,25 @@ describe("a convex clip", () => {
     );
   });
 
+  it("isn't a star drawn in one line, which turns one way all along but twice round", () => {
+    const star = [0, 2, 4, 1, 3].map((at): Point => {
+      const angle = (at * 2 * Math.PI) / 5;
+      return [50 + 50 * Math.sin(angle), 50 - 50 * Math.cos(angle)];
+    });
+    assert.equal(convexPolygon([polygon(...star)]), null);
+    assert.equal(convexPolygon([polygon(...[...star].reverse())]), null);
+    // The five corners one after the other are one, as is one of many sides.
+    const round = (corners: number) =>
+      polygon(
+        ...Array.from({ length: corners }, (_, at): Point => {
+          const angle = (at * 2 * Math.PI) / corners;
+          return [Math.cos(angle), Math.sin(angle)];
+        }),
+      );
+    assert.equal(convexPolygon([round(5)])?.length, 5);
+    assert.equal(convexPolygon([round(360)])?.length, 360);
+  });
+
   it("cuts lines to their runs inside, and fills along its edges", () => {
     const clip = convexPolygon([square(0, 0, 10)]) as Point[];
     assert.deepEqual(
@@ -279,6 +298,30 @@ describe("a clip of any shape", () => {
     assert.equal(within([square(-5, -5, 40)], region, true, false), "some");
     assert.equal(within([square(-5, -5, 40)], region, false, false), "none");
     assert.equal(within([square(10, 10, 5)], region, true, true), "none");
+  });
+
+  it("shows a fill round a hole of it only in part", () => {
+    const holed = (evenOdd: boolean, hole: Subpath) => ({
+      polygons: [flatten(square(0, 0, 100)), flatten(hole)],
+      evenOdd,
+    });
+    const hole = square(40, 40, 20);
+    const around = [square(10, 10, 80)];
+    assert.equal(within(around, holed(true, hole), true, false), "some");
+    // Its line alone, a fill beside the hole, or a square of the clip that is no hole.
+    assert.equal(within(around, holed(true, hole), false, false), "all");
+    assert.equal(
+      within([square(10, 10, 20)], holed(true, hole), true, false),
+      "all",
+    );
+    assert.equal(within(around, holed(false, hole), true, false), "all");
+    // A first point drawn twice, and a hole that is no more than a point.
+    const twice = polygon([40, 40], [40, 40], [60, 40], [60, 60], [40, 60]);
+    assert.equal(within(around, holed(true, twice), true, false), "some");
+    assert.equal(
+      within(around, holed(true, polygon([50, 50], [50, 50])), true, false),
+      "all",
+    );
   });
 
   it("makes the pixels outside it see-through, and counts those that stay", () => {

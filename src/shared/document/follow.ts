@@ -9,7 +9,14 @@
 import { boxOf } from "./check.ts";
 import { nextPoint, pointsOf } from "./constraints.ts";
 import { objectIndex } from "./lineage.ts";
-import type { Centre, Document, DrawObject, Follow } from "./model.ts";
+import {
+  type Centre,
+  type Document,
+  type DrawObject,
+  type Follow,
+  type Id,
+  MAX_FOLLOW_OFFSET,
+} from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Point, parsePath } from "./path-data.ts";
 
@@ -270,11 +277,31 @@ export function followOperations(document: Document): Operation[] {
   // Each step asks, and most objects follow nothing: only those that follow are looked at.
   const operations: Operation[] = [];
   for (const id of followers(document.objects)) {
-    operations.push(
-      ...followMove(document, document.objects[id] as DrawObject),
-    );
+    if (!inRing(document, id)) {
+      operations.push(
+        ...followMove(document, document.objects[id] as DrawObject),
+      );
+    }
   }
   return operations;
+}
+
+/**
+ * Whether an object follows itself through others, such as two that each keep their
+ * centre on the other. None of them has a place to go to: each stays where it was put,
+ * where they moved on together at every step, whatever it changed.
+ */
+function inRing(document: Document, id: Id): boolean {
+  const seen = new Set<Id>();
+  for (let at: Id | undefined = id; at !== undefined && !seen.has(at); ) {
+    seen.add(at);
+    const object: DrawObject | undefined = document.objects[at];
+    at = object?.follows?.id ?? object?.centres?.id;
+    if (at === id) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The ids of the objects that follow a side or keep their centre on another. */
@@ -515,8 +542,8 @@ export function nearestSide(
 
 /**
  * What an object follows with one of its numbers typed anew: the share of the side in
- * percent, from 0 to 100, the distance across it in mm, at most 1000 either way, where
- * 0 keeps the centre on the side, or the angle to it in degrees, at most 360 either
+ * percent, from 0 to 100, the distance across it in mm, at most MAX_FOLLOW_OFFSET either
+ * way, where 0 keeps the centre on the side, or the angle to it in degrees, at most 360 either
  * way, where none keeps its own angle; null for a number out of its range or none.
  */
 export function followWith(
@@ -543,7 +570,7 @@ export function followWith(
   }
   const { offset: _, ...rest } = follow;
   const offset = Math.round(value * 100) / 100 + 0;
-  return Math.abs(offset) <= 1000
+  return Math.abs(offset) <= MAX_FOLLOW_OFFSET
     ? { ...rest, ...(offset ? { offset } : {}) }
     : null;
 }

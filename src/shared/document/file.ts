@@ -220,9 +220,8 @@ export function documentFrom(data: unknown): Document {
       // The step of the parameter says what is wrong with its expression.
     }
     for (const name of names) {
-      const other = parameters[name];
-      if (other) {
-        visit(other, [...path, parameter.name]);
+      if (Object.hasOwn(parameters, name)) {
+        visit(parameters[name] as Parameter, [...path, parameter.name]);
       }
     }
     ordered.push(parameter);

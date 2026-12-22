@@ -230,6 +230,34 @@ describe("a picture laid onto its print on the scan", () => {
     assert.ok(found.residual <= 0.5, `residual ${found.residual}`);
   });
 
+  it("finds the print of a picture that its transform scales, as well as of any other", () => {
+    for (const scale of [0.25, 4, 10]) {
+      const scaled = {
+        transform: [scale, 0, 0, scale, 30, 40] as Matrix,
+        width: 40 / scale,
+        height: 30 / scale,
+      };
+      const truth = turnedAbout(placed.transform, [50, 55], 1.5, 3.2, -2.4);
+      const found = registerOnScan(
+        source,
+        scaled,
+        false,
+        scanOf(truth, false),
+        box,
+      );
+      assert.ok(found, `scaled by ${scale}`);
+      assert.ok(Math.abs(found.turn - 1.5) <= 0.2, `turn ${found.turn}`);
+      assert.ok(
+        Math.hypot(found.dx - 3.2, found.dy + 2.4) < 0.4,
+        `${found.dx}, ${found.dy} scaled by ${scale}`,
+      );
+      assert.equal(
+        Math.round(Math.hypot(found.transform[0], found.transform[1]) * 1000),
+        scale * 1000,
+      );
+    }
+  });
+
   it("leaves the parts without edges out of the residual", () => {
     const left = drawn(400, 300, (x, y) =>
       x < 200 && source.rgba[(y * 400 + x) * 4 + 3]

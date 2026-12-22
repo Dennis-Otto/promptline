@@ -36,6 +36,7 @@ import {
   laserProblem,
 } from "./materials.ts";
 import type { Mechanism } from "./mechanism.ts";
+import { goneIds } from "./named-ids.ts";
 import { type PrintPasses, printPassesProblem } from "./print-passes.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
@@ -164,8 +165,14 @@ export interface Centre {
   readonly dy?: number;
 }
 
-/** The farthest an object keeps its centre from the centre of another, in mm each way. */
+/**
+ * The farthest an object keeps its centre from the centre of another, in mm each way:
+ * farther than two plates of a drawing lie apart, so that either may go onto any plate.
+ */
 export const MAX_CENTRE_DISTANCE = 10_000;
+
+/** The farthest an object keeps from the side that it follows, in mm either way, as far for the same reason. */
+export const MAX_FOLLOW_OFFSET = MAX_CENTRE_DISTANCE;
 
 /** Why a relation to the centre of another object is wrong, or null for one that is right. */
 export function centreProblem(centres: unknown, self: Id): string | null {
@@ -192,11 +199,12 @@ export function followProblem(follows: unknown, self: Id): string | null {
     raw.at >= 0 &&
     raw.at <= 1 &&
     (raw.offset === undefined ||
-      (typeof raw.offset === "number" && Math.abs(raw.offset) <= 1000)) &&
+      (typeof raw.offset === "number" &&
+        Math.abs(raw.offset) <= MAX_FOLLOW_OFFSET)) &&
     (raw.turn === undefined ||
       (typeof raw.turn === "number" && Math.abs(raw.turn) <= 360))
     ? null
-    : "it names another path, a point where a side starts, a share of its length from 0 to 1, a distance from the side of at most 1000 mm, and an angle to it of at most 360°";
+    : `it names another path, a point where a side starts, a share of its length from 0 to 1, a distance from the side of at most ${MAX_FOLLOW_OFFSET} mm, and an angle to it of at most 360°`;
 }
 
 /** A named parameter of the document, whose expression formulas refer to. */
@@ -955,13 +963,15 @@ export function plateNamesProblem(names: unknown): string | null {
 
 /**
  * A name for a plate as the plates keep it: on one line, spaces in a row as one and
- * none at its ends, at most MAX_PLATE_NAME characters; "" for none.
+ * none at its ends, at most MAX_PLATE_NAME characters, never half of an emoji; "" for
+ * none.
  */
 export function tidyPlateName(name: string): string {
   return name
     .replace(/[\p{Cc}\s]+/gu, " ")
     .trim()
     .slice(0, MAX_PLATE_NAME)
+    .replace(/[\uD800-\uDBFF]$/, "")
     .trim();
 }
 
@@ -1377,10 +1387,15 @@ export function createDocument(
   };
 }
 
-/** A new id for an object or a layer of a kind, which the document doesn't have yet. */
+/**
+ * A new id for an object or a layer of a kind, which the document neither has nor names
+ * for something that is gone (goneIds).
+ */
 export function newId(document: Document, prefix: string): Id {
+  const gone = goneIds(document);
   let n = 1;
   while (
+    gone.has(`${prefix}-${n}`) ||
     document.objects[`${prefix}-${n}`] ||
     document.groups?.[`${prefix}-${n}`] ||
     document.layers.some((layer) => layer.id === `${prefix}-${n}`)
@@ -1401,8 +1416,9 @@ export function topOpenLayer(document: Document): Layer | null {
 }
 
 /**
- * The top layer of a process that isn't locked, or a new one of that process under a
- * name, which goes on top of the others; `added` says which.
+ * The top layer of a process that is neither locked nor hidden, or a new one of that
+ * process under a name, which goes on top of the others; `added` says which. What goes
+ * onto a hidden layer nobody sees, and no export or job takes it.
  */
 export function processLayer(
   document: Document,
@@ -1411,7 +1427,9 @@ export function processLayer(
 ): { layer: Layer; added: boolean } {
   const found = [...document.layers]
     .reverse()
-    .find((layer) => layer.process === process && !layer.locked);
+    .find(
+      (layer) => layer.process === process && layer.visible && !layer.locked,
+    );
   return found
     ? { layer: found, added: false }
     : {

@@ -171,7 +171,8 @@ function oldParsePath(d: string): Draft[] | null {
   let lastQuad: Point | null = null;
   const take = (count: number): number[] | null => {
     const values = tokens.slice(index, index + count).map(Number);
-    if (values.length < count || values.some(Number.isNaN)) {
+    // Not as it was: a number too large to be a place is none.
+    if (values.length < count || !values.every(Number.isFinite)) {
       return null;
     }
     index += count;

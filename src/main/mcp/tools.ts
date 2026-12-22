@@ -407,6 +407,7 @@ import {
   MAX_BLANK_MARGIN,
   MAX_CENTRE_DISTANCE,
   MAX_CHECK_MARKS,
+  MAX_FOLLOW_OFFSET,
   MAX_GUIDES,
   MAX_KERF,
   MAX_PLATE_NAME,
@@ -14757,8 +14758,8 @@ export const TOOLS: readonly Tool[] = [
       offset: mm(
         "How far from the side across it, inside a path drawn clockwise where positive",
       )
-        .min(-1000)
-        .max(1000)
+        .min(-MAX_FOLLOW_OFFSET)
+        .max(MAX_FOLLOW_OFFSET)
         .optional(),
       turn: z
         .number()
@@ -17484,7 +17485,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_parameter",
     title: "Set a parameter",
     description:
-      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain.',
+      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain, and a value that a field or a shape can\'t take, such as a width of 0, with the object that it names.',
     input: {
       name: z
         .string()

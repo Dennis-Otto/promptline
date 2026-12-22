@@ -688,8 +688,9 @@ describe("the new ids of a step", () => {
     });
     const ids = Array.from({ length: 5000 }, () => counted.next("path"));
     assert.equal(ids.at(-1), "path-5003");
-    // Once for each number, those of the two objects among them; the group is no object.
-    assert.equal(looked, 5003);
+    // Once for each number, those of the two objects among them, the group no object, and
+    // once at the start for each of the two, for what it names.
+    assert.equal(looked, 5005);
   });
 
   it("gives the copies of a paste onto a locked or missing layer the top open one", () => {
