@@ -20,7 +20,8 @@ export interface CrystalTexts {
 /** The views that the sheet offers as buttons, and the one chosen, if any. */
 export interface CrystalViews {
   readonly names: readonly ViewName[];
-  readonly chosen: ViewName;
+  /** The view that shows; null once the crystal was turned by hand. */
+  readonly chosen: ViewName | null;
 }
 
 /** A number of mm in the language of the window, to a tenth. */
@@ -75,7 +76,7 @@ export function crystalControls(
     ? views.names
         .map(
           (name) =>
-            `<button type="button" class="crystal3d-view${name === views.chosen ? " chosen" : ""}" data-crystal-view="${name}">${escapeHtml(text(`crystal.view.${name}` as MessageKey))}</button>`,
+            `<button type="button" class="crystal3d-view${name === views.chosen ? " chosen" : ""}" aria-pressed="${name === views.chosen}" data-crystal-view="${name}">${escapeHtml(text(`crystal.view.${name}` as MessageKey))}</button>`,
         )
         .join("")
     : "";
@@ -90,4 +91,57 @@ export function crystalControls(
       ${warnings.map((warning) => `<p class="crystal3d-warning">${escapeHtml(warning)}</p>`).join("")}
       ${turning}
       <p class="crystal3d-note" aria-live="polite"></p>`;
+}
+
+/** What the controls need of a button of theirs. */
+interface ControlButton {
+  readonly dataset: Readonly<Record<string, string | undefined>>;
+  readonly classList: { toggle(name: string, on: boolean): unknown };
+  setAttribute(name: string, value: string): void;
+  focus(): void;
+}
+
+/** The controls under the view, as far as they are written anew. */
+export interface CrystalButtons {
+  innerHTML: string;
+  querySelectorAll(selector: string): Iterable<ControlButton>;
+}
+
+/**
+ * Marks the button of the view chosen, or none once the crystal was turned by hand, and
+ * leaves the others and the keyboard where they are.
+ */
+export function markView(
+  controls: Pick<CrystalButtons, "querySelectorAll">,
+  chosen: ViewName | null,
+): void {
+  for (const button of controls.querySelectorAll("[data-crystal-view]")) {
+    const pressed = button.dataset.crystalView === chosen;
+    button.classList.toggle("chosen", pressed);
+    button.setAttribute("aria-pressed", String(pressed));
+  }
+}
+
+/**
+ * Writes the controls anew, as a change of the drawing does, and gives the keyboard back
+ * to the button that had it, `held`, or to none.
+ */
+export function rewriteControls(
+  controls: CrystalButtons,
+  html: string,
+  held: Pick<ControlButton, "dataset"> | null,
+): void {
+  controls.innerHTML = html;
+  if (!held) {
+    return;
+  }
+  for (const button of controls.querySelectorAll("button")) {
+    if (
+      button.dataset.crystalView === held.dataset.crystalView &&
+      button.dataset.crystalExport === held.dataset.crystalExport
+    ) {
+      button.focus();
+      return;
+    }
+  }
 }

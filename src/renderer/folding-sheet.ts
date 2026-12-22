@@ -153,7 +153,7 @@ export function foldingSheetHtml(
     `<div class="settings-group">${fields}${fold}</div>` +
     (kind === "box" ? "" : wordsHtml(kind, locale)) +
     `<p class="hint">${escapeHtml(text(`folding.hint.${kind}`))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-folding="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("folding.make"))}</button></div>`
   );

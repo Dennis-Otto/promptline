@@ -99,7 +99,7 @@ export function stickerSheetHtml(
     length("border", text("stickerSheet.border"), start.border, "border") +
     `<label class="setting"><span>${escapeHtml(text("stickerSheet.marks"))}</span><input type="checkbox" role="switch" name="marks"${start.marks ? " checked" : ""}></label></div>` +
     `<p class="hint">${escapeHtml(stickerSheetHint(values, locale))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-sticker-sheet="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("stickerSheet.make"))}</button></div>`
   );

@@ -76,6 +76,7 @@ function fakeConfirms(
   const confirm = windowConfirms({
     ipc,
     accent: () => (options.accent === undefined ? "#ff2d55" : options.accent),
+    locale: () => "de",
     open: (owner) => {
       owners.push(owner);
       if (options.fail) {
@@ -153,7 +154,11 @@ describe("the window of a question", () => {
     assert.equal(CONFIRM_URL, "app://bundle/confirm.html");
     assert.deepEqual(fake.owners, [main]);
     // The page asks for the question, with the accent of the system.
-    assert.deepEqual(fake.request(10), { ...question, accent: "#ff2d55" });
+    assert.deepEqual(fake.request(10), {
+      ...question,
+      accent: "#ff2d55",
+      locale: "de",
+    });
     // Another page asks nothing, and its height and answer change nothing.
     assert.equal(fake.request(99), null);
     fake.fit(99, 300);
@@ -170,7 +175,11 @@ describe("the window of a question", () => {
   it("gives the app's own accent where the system has none", async () => {
     const fake = fakeConfirms({ accent: null });
     const asked = fake.confirm(main, question);
-    assert.deepEqual(fake.request(10), { ...question, accent: null });
+    assert.deepEqual(fake.request(10), {
+      ...question,
+      accent: null,
+      locale: "de",
+    });
     fake.answer(10, 1);
     assert.equal(await asked, 1);
   });

@@ -41,7 +41,7 @@ export function stretchSheetHtml(
     `<label class="setting"><span>${escapeHtml(text("stretch.at"))}</span>` +
     `<span class="with-unit"><input name="at" value="${escapeHtml(at)}" inputmode="decimal" autocomplete="off" placeholder="${escapeHtml(text("stretch.auto"))}"><span class="unit">mm</span></span></label></div>` +
     `<p class="hint">${escapeHtml(text("stretch.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-stretch="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("stretch.make"))}</button></div>`
   );

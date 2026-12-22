@@ -39,7 +39,7 @@ export function vinylSheetHtml(locale: Locale = "en"): string {
     `<label class="setting"><span>${escapeHtml(text("vinyl.margin"))}</span><span class="with-unit"><input name="margin" value="${escapeHtml(formatNumber(locale, DEFAULT_VINYL.margin))}" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("vinyl.iron"))}</span><input type="checkbox" role="switch" name="iron"></label></div>` +
     `<p class="hint">${escapeHtml(text("vinyl.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-vinyl="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("vinyl.make"))}</button></div>`
   );

@@ -42,7 +42,7 @@ export function layeredSheetHtml(
     `<label class="setting"><span>${say("layered.frame")}</span><input name="frame" value="${choice.frame}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
     `<div class="layered-preview" role="img" aria-label="${say("layered.preview")}"></div>` +
-    `<p class="refusal" hidden></p>` +
+    `<p class="refusal" role="alert" hidden></p>` +
     `<div class="sheet-buttons"><button type="button" value="cancel">${say("file.cancel")}</button>` +
     `<button type="submit" class="primary">${say("layered.make")}</button></div>`
   );

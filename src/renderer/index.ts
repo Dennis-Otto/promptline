@@ -454,6 +454,7 @@ import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
 import { AlertTurns } from "./alert-turns.ts";
+import { Announcer } from "./announcer.ts";
 import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
@@ -625,7 +626,7 @@ import {
 import type { TilePlace, TileView } from "./compare-sheet.ts";
 import type { CrystalView, ViewName } from "./crystal3d/index.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
-import { depthLookText } from "./depth-bar.ts";
+import { depthLookText, depthSaid } from "./depth-bar.ts";
 import {
   dropIndex,
   type TabList,
@@ -921,6 +922,7 @@ import {
   phoneSheetHtml,
   pictureType,
 } from "./phone-sheet.ts";
+import { pricedActions, pricedItems, pricedLabel } from "./picture-cost.ts";
 import {
   type PictureHere,
   type PictureWorker,
@@ -1124,6 +1126,7 @@ import {
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
 import { type PicturePage, webpAs } from "./webp.ts";
+import { entryOf, nextPart, TABBABLE, WINDOW_PARTS } from "./window-parts.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1687,6 +1690,11 @@ let currentTab: number | undefined;
 // Whose the next key is (keys.ts): the canvas's, or that of a control that the keyboard
 // brought the focus to, by Tab or by the arrows of its bar.
 const heldFocus = new HeldFocus();
+/** What a screen reader says of the chat and of the bars over the canvas, line by line. */
+const announcer = new Announcer<HTMLElement>(
+  document.querySelector("#chat-status") as HTMLElement,
+  () => document.createElement("div"),
+);
 addEventListener(
   "keydown",
   (event) => {
@@ -1701,6 +1709,63 @@ addEventListener(
 addEventListener("focusin", (event) =>
   heldFocus.focused(event.target as Element),
 );
+/** The control that had the focus last in each part of the window, by the part. */
+const lastIn = new Map<string, HTMLElement>();
+addEventListener("focusin", (event) => {
+  const control = event.target as HTMLElement;
+  const home = WINDOW_PARTS.find(({ part }) => control.closest(part));
+  if (home) {
+    lastIn.set(home.part, control);
+  }
+});
+/** What takes the focus in a part of the window that shows; the part itself for the canvas. */
+function controlsOf({ part, start }: (typeof WINDOW_PARTS)[number]) {
+  const home = document.querySelector<HTMLElement>(part);
+  const controls = !home
+    ? []
+    : start === null
+      ? [home]
+      : [...home.querySelectorAll<HTMLElement>(TABBABLE)];
+  return controls.filter((control) =>
+    control.checkVisibility({ visibilityProperty: true }),
+  );
+}
+// F6 goes to the next part of the window, Shift+F6 to the one before: past the objects of
+// the canvas and the controls of the others, which Tab goes through one by one.
+addEventListener("keydown", (event) => {
+  if (
+    event.key !== "F6" ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    document.querySelector("dialog[open]")
+  ) {
+    return;
+  }
+  event.preventDefault();
+  const controls = WINDOW_PARTS.map(controlsOf);
+  const to = nextPart(
+    controls.map((each) => each.length > 0),
+    WINDOW_PARTS.findIndex(({ part }) => document.activeElement?.closest(part)),
+    event.shiftKey,
+  );
+  const { part, start } = WINDOW_PARTS[
+    to ?? 0
+  ] as (typeof WINDOW_PARTS)[number];
+  const control =
+    to === null
+      ? undefined
+      : entryOf(
+          controls[to] as HTMLElement[],
+          lastIn.get(part),
+          (each) => start !== null && each.matches(start),
+        );
+  if (control) {
+    // Its ring shows, and its keys are its own, as after Tab.
+    heldFocus.hold(control);
+    control.focus();
+  }
+});
 addEventListener(
   "pointerdown",
   (event) => {
@@ -1820,7 +1885,6 @@ function showPickHint(
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "pick-hint";
-    bar.setAttribute("role", "status");
     const words = document.createElement("span");
     const go = document.createElement("button");
     go.type = "button";
@@ -1839,6 +1903,7 @@ function showPickHint(
     canvas.parentElement?.append(bar);
   }
   bar.hidden = hint === null;
+  announcer.bar(bar.id, hint);
   pickAction = action?.run ?? null;
   const [words, go, cancel] = bar.children as unknown as HTMLElement[];
   (words as HTMLElement).textContent = hint ?? "";
@@ -3315,21 +3380,25 @@ function showInspector(shown: Document, selected: readonly string[]) {
   // chat hides the inspector, as the price does.
   const resting = selected.length === 0 && inspector.hidden;
   const inspection = withTestView(
-    inspect(
-      shown,
-      selected,
-      measure,
-      locale,
-      contourDistance,
-      repeatFields,
-      spacingGap,
-      roundRadius,
-      widthOf,
-      settings.machines,
-      capOf,
-      plateShown,
-      !resting,
-      (family) => fonts.get(family) ?? null,
+    pricedActions(
+      inspect(
+        shown,
+        selected,
+        measure,
+        locale,
+        contourDistance,
+        repeatFields,
+        spacingGap,
+        roundRadius,
+        widthOf,
+        settings.machines,
+        capOf,
+        plateShown,
+        !resting,
+        (family) => fonts.get(family) ?? null,
+      ),
+      settings.pictureModel,
+      text,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );
@@ -4129,7 +4198,6 @@ function showNestLook(look: NestLook | null, chat = true) {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "nest-look";
-    bar.setAttribute("role", "status");
     bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="try"></span><button type="button" class="nest-stop" data-tip="${escapeHtml(text("nest.look.stop"))}" aria-label="${escapeHtml(text("nest.look.stop"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
     (bar.querySelector(".nest-stop") as HTMLElement).addEventListener(
       "click",
@@ -4139,6 +4207,8 @@ function showNestLook(look: NestLook | null, chat = true) {
   }
   const words = look ? nestLookText(look, locale, text) : null;
   bar.hidden = words === null;
+  // What it does, once: the tries that it counts are for the eye.
+  announcer.bar(bar.id, words?.title ?? null);
   // Only a nesting, a series or a detail photo can be ended; a search for a size ends
   // with its tool.
   const stop = bar.querySelector(".nest-stop") as HTMLElement;
@@ -4204,7 +4274,6 @@ function showDepthLook(look: DepthLook | null) {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "depth-look";
-    bar.setAttribute("role", "status");
     bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="depth-detail"></span><progress max="1"></progress><button type="button" class="depth-remake"></button><button type="button" class="depth-close" data-tip="${escapeHtml(text("depth.look.close"))}" aria-label="${escapeHtml(text("depth.look.close"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
     (bar.querySelector(".depth-remake") as HTMLElement).addEventListener(
       "click",
@@ -4224,6 +4293,7 @@ function showDepthLook(look: DepthLook | null) {
   }
   const words = look ? depthLookText(look, locale, Date.now(), text) : null;
   bar.hidden = words === null;
+  announcer.bar(bar.id, words && depthSaid(words));
   bar.toggleAttribute("data-busy", words?.busy === true);
   (bar.querySelector(".ring") as HTMLElement).hidden = !words?.busy;
   (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
@@ -4234,7 +4304,9 @@ function showDepthLook(look: DepthLook | null) {
   meter.value = words?.share ?? 0;
   const remake = bar.querySelector(".depth-remake") as HTMLElement;
   remake.hidden = words?.remake === undefined;
-  remake.textContent = words?.remake ?? "";
+  remake.textContent = words?.remake
+    ? pricedLabel(words.remake, settings.pictureModel, text)
+    : "";
   (bar.querySelector(".depth-close") as HTMLElement).hidden =
     !words || words.busy;
   if (look?.kind === "drawing" || look?.kind === "model3d-online") {
@@ -9113,15 +9185,10 @@ function endLive() {
     }
   }
 }
-/** What a screen reader says of the chat, as the list itself says nothing (chat-said.ts). */
-const chatStatus = document.querySelector("#chat-status") as HTMLElement;
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   showPendingChat();
-  const said = chatSaid(entry, text);
-  if (said) {
-    chatStatus.textContent = said;
-  }
+  announcer.say(chatSaid(entry, text));
   // Whatever the agent does next ends the word that it says nothing.
   for (const row of messages.querySelectorAll(".stall-row")) {
     row.remove();
@@ -9582,6 +9649,7 @@ async function send(
   offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
   showWorking(true);
+  announcer.say(workingText(settings, locale));
   let unreadIds: readonly string[] | undefined;
   try {
     unreadIds = await window.app.chat(
@@ -11505,7 +11573,11 @@ canvas.addEventListener("contextmenu", (event) => {
   menuPoint = pointIn(event, view);
   void window.app.contextMenu(
     menuHere(
-      contextMenu(canvasMenuState(current, menuPoint), locale),
+      pricedItems(
+        contextMenu(canvasMenuState(current, menuPoint), locale),
+        settings.pictureModel,
+        text,
+      ),
       bracketKeys(),
     ),
   );
@@ -20201,12 +20273,12 @@ function showBuilt(words: string) {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "solid-built";
-    bar.setAttribute("role", "status");
     canvas.parentElement?.append(bar);
   }
   const shown = bar;
   shown.textContent = words;
   shown.hidden = false;
+  announcer.say(words);
   clearTimeout(builtShown);
   builtShown = setTimeout(() => {
     shown.hidden = true;

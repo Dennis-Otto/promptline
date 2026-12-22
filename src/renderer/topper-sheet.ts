@@ -60,7 +60,7 @@ export function topperSheetHtml(locale: Locale = "en"): string {
     `${numbers.slice(1).join("")}` +
     // A bar under the letters, as a topper has one unless asked otherwise.
     `<label class="setting"><span>${escapeHtml(text("topper.bar"))}</span><input type="checkbox" role="switch" name="bar" checked></label></div>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-topper="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("topper.make"))}</button></div>`
   );

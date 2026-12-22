@@ -18,6 +18,14 @@ describe("what a screen reader says of the chat", () => {
       "Done: - the lid_2 Part Size",
     );
     assert.equal(chatSaid({ type: "text", text: "**" }, text), null);
+    // A link by its words, not letter by letter by its address.
+    assert.equal(
+      chatSaid(
+        { type: "text", text: "See [the plan](https://x.test/a?b=1) [1]." },
+        text,
+      ),
+      "See the plan [1].",
+    );
     assert.equal(
       chatSaid({ type: "note", text: "Pictures cancelled." }, text),
       "Pictures cancelled.",
@@ -49,13 +57,35 @@ describe("what a screen reader says of the chat", () => {
     }
   });
 
-  it("leaves the words that stream, the tools and the end of a turn be", () => {
+  it("says that pictures and files came, and that the agent is done", () => {
+    const picture = { path: "/p/a.png" };
+    for (const [entry, said] of [
+      [{ type: "picture", src: "data:," }, "1 picture in the chat."],
+      [
+        { type: "pictures", pictures: [picture, picture] },
+        "2 pictures in the chat.",
+      ],
+      [
+        { type: "views", title: "The box from the front", pictures: [picture] },
+        "The box from the front",
+      ],
+      [{ type: "views", title: "", pictures: [picture] }, null],
+      [
+        { type: "download", file: "/f/Box.pdf", name: "Box.pdf", size: 3 },
+        "The file Box.pdf is in the chat.",
+      ],
+      [{ type: "done", ok: true, text: "Done" }, "The agent is done."],
+    ] as const) {
+      assert.equal(chatSaid(entry as never, text), said);
+    }
+  });
+
+  it("leaves the words that stream and the tools be", () => {
     for (const entry of [
       { type: "delta", kind: "text", text: "The l" },
       { type: "thinking", text: "Checking the sizes" },
       { type: "tool", id: "1", name: "undo", input: {} },
       { type: "tool-result", id: "1", ok: true, text: "" },
-      { type: "done", ok: true, text: "Done" },
       { type: "user", prompt: "Hi", chips: [] },
     ] as const) {
       assert.equal(chatSaid(entry, text), null);

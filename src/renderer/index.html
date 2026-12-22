@@ -17,17 +17,25 @@
          worker draws it, and the view moves it. -->
     <canvas id="live-layer" aria-hidden="true" hidden></canvas>
     <!-- The content: the canvas fills the window, beneath everything else. -->
+    <!-- biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: the canvas takes Tab, the arrows and the letters of the tools itself, which a screen reader leaves to an application alone. -->
     <canvas
       id="canvas"
       tabindex="0"
+      role="application"
       aria-label="Canvas"
+      aria-describedby="canvas-help"
       data-i18n-label="window.canvas"
       data-active-tool="select"
     ></canvas>
+    <!-- How the keyboard works on the canvas, for a screen reader. -->
+    <p id="canvas-help" data-i18n="window.canvasHelp" hidden>
+      Tab selects the next object, the arrow keys move it, F6 goes on to the next part of the window.
+    </p>
     <!-- What Tab selected on the canvas, said to a screen reader. -->
     <p id="canvas-status" class="visually-hidden" role="status" aria-live="polite"></p>
-    <!-- Each whole message of the chat, for a screen reader (chat-said.ts). -->
-    <p id="chat-status" class="visually-hidden" role="status" aria-live="polite"></p>
+    <!-- Each whole message of the chat and each stage of a bar over the canvas, one line
+         after the other, for a screen reader (announcer.ts, chat-said.ts). -->
+    <div id="chat-status" class="visually-hidden" role="log" aria-live="polite"></div>
     <!-- The start page of an empty tab: the question of the chat first, then ideas, recipes and projects. -->
     <section id="start-page" class="glass" aria-label="Start" hidden></section>
     <!-- The marks of the constraints of the path whose points are edited, above the canvas. -->
@@ -42,8 +50,10 @@
     <canvas id="ruler-y" class="ruler" aria-hidden="true"></canvas>
     <div id="ruler-corner" aria-hidden="true">mm</div>
 
-    <!-- The size of a shape being drawn or scaled, or how far a move goes, beside the pointer. -->
-    <output id="size-tag" class="glass" hidden></output>
+    <!-- The size of a shape being drawn or scaled, or how far a move goes, beside the pointer.
+         An output is a live region by itself: read out, it would speak with every move of
+         the pointer, as would where the pointer is in the status bar. -->
+    <output id="size-tag" class="glass" aria-live="off" hidden></output>
     <!-- The distances of a move to the objects beside it, each on its line. -->
     <div id="distance-tags" aria-hidden="true"></div>
     <!-- The status bar: where the pointer is, the zoom, the grid, and the photo of the bed. -->
@@ -58,10 +68,10 @@
         class="readout"
         title="The position of the pointer on the artboard"
         data-i18n-title="status.pointer"
-        ><span class="axis">X</span><output id="cursor-x">–</output></span
+        ><span class="axis">X</span><output id="cursor-x" aria-live="off">–</output></span
       >
       <span class="readout"
-        ><span class="axis">Y</span><output id="cursor-y">–</output></span
+        ><span class="axis">Y</span><output id="cursor-y" aria-live="off">–</output></span
       >
       <span class="unit">mm</span>
       <output
@@ -559,6 +569,7 @@
           type="button"
           role="tab"
           data-panel="chat"
+          aria-controls="panel-chat"
           title="Chat"
           data-i18n-title="panels.chat"
           aria-selected="true"
@@ -570,6 +581,7 @@
           type="button"
           role="tab"
           data-panel="layers"
+          aria-controls="panel-layers"
           title="Layers"
           data-i18n-title="panels.layers"
           aria-selected="false"
@@ -581,6 +593,7 @@
           type="button"
           role="tab"
           data-panel="inspector"
+          aria-controls="panel-inspector"
           title="Inspector"
           data-i18n-title="panels.inspector"
           aria-selected="false"
@@ -592,6 +605,7 @@
           type="button"
           role="tab"
           data-panel="history"
+          aria-controls="panel-history"
           title="History"
           data-i18n-title="panels.history"
           aria-selected="false"
@@ -603,6 +617,7 @@
           type="button"
           role="tab"
           data-panel="features"
+          aria-controls="panel-features"
           title="Features"
           data-i18n-title="panels.features"
           aria-selected="false"
@@ -695,8 +710,9 @@
             <i data-lucide="arrow-down"></i>
           </button>
         </div>
-        <!-- While the agent works: three dots that pulse, below the last message. -->
-        <p class="working" role="status">
+        <!-- While the agent works: three dots that pulse, below the last message. A screen
+             reader hears it as the message goes, by #chat-status. -->
+        <p class="working">
           <span class="dots" aria-hidden="true"
             ><span class="dot"></span><span class="dot"></span
             ><span class="dot"></span></span

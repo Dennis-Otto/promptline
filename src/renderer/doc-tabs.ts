@@ -58,9 +58,11 @@ export function tabsHtml(list: TabList, locale: Locale = "en"): string {
         const shown = names[index] as string;
         const name = escapeHtml(shown);
         const close = escapeHtml(text("tabs.closeNamed", { name: shown }));
+        const edited = tab.dirty ? escapeHtml(text("tabs.edited")) : "";
         return (
           `<div class="doc-tab" role="tab" data-tab="${tab.id}" aria-selected="${active}" tabindex="${active ? 0 : -1}"` +
-          ` title="${name}${tab.dirty ? ` — ${escapeHtml(text("tabs.edited"))}` : ""}">` +
+          // Its name for a screen reader, without that of the button that closes it.
+          ` aria-label="${name}${edited && `, ${edited}`}" title="${name}${edited && ` — ${edited}`}">` +
           `<span class="doc-name">${name}</span>` +
           (tab.dirty
             ? '<span class="doc-dirty" aria-hidden="true"></span>'

@@ -45,7 +45,13 @@ import {
   TURN_RATE,
   zoomed,
 } from "../model3d/orbit.ts";
-import { type CrystalTexts, crystalControls, mmOf } from "./facts.ts";
+import {
+  type CrystalTexts,
+  crystalControls,
+  markView,
+  mmOf,
+  rewriteControls,
+} from "./facts.ts";
 
 /** The crystal as the main process makes it for the view. */
 export interface CrystalScene {
@@ -173,17 +179,26 @@ function measureLines(a: Vector, b: Vector, tick: Vector): number[] {
 
 /** Saves the crystal by the button of the export, and says in the note where its file went. */
 async function exportFrom(controls: HTMLElement, options: CrystalViewOptions) {
-  const note = controls.querySelector(
-    ".crystal3d-note[aria-live]",
-  ) as HTMLElement;
+  let said: string;
   try {
     const name = await options.exportFile();
-    note.textContent = name ? options.text("crystal.exported", { name }) : "";
+    said = name ? options.text("crystal.exported", { name }) : "";
   } catch (error) {
-    note.textContent = options.text("crystal.failed", {
+    said = options.text("crystal.failed", {
       reason: error instanceof Error ? error.message : String(error),
     });
   }
+  // Only now, as a change of the drawing meanwhile wrote the controls anew.
+  const note = controls.querySelector(".crystal3d-note[aria-live]");
+  if (note) {
+    note.textContent = said;
+  }
+}
+
+/** The button of the controls that has the keyboard, if any. */
+function heldIn(controls: HTMLElement): HTMLElement | null {
+  const held = document.activeElement;
+  return held instanceof HTMLElement && controls.contains(held) ? held : null;
 }
 
 /**
@@ -198,7 +213,11 @@ function mountFacts(
   options: CrystalViewOptions,
 ): CrystalView {
   const say = (crystal: CrystalScene) => {
-    controls.innerHTML = crystalControls(crystal, options, null);
+    rewriteControls(
+      controls,
+      crystalControls(crystal, options, null),
+      heldIn(controls),
+    );
   };
   const onClick = (event: Event) => {
     if ((event.target as HTMLElement).closest("[data-crystal-export]")) {
@@ -255,6 +274,8 @@ export function mountCrystal(
 
   let crystal = first;
   let view: ViewName = "angle";
+  /** Whether the crystal was turned by hand since, so that it shows none of the views. */
+  let turned = false;
   let orbit: Orbit = orbitOf(crystal.block, view, 1);
   let fitted = false;
   let pending = 0;
@@ -399,10 +420,14 @@ export function mountCrystal(
 
   /** What it says under the view: the size of the block and of the engraving, the points and what was left out. */
   const say = () => {
-    controls.innerHTML = crystalControls(crystal, options, {
-      names: Object.keys(VIEWS) as ViewName[],
-      chosen: view,
-    });
+    rewriteControls(
+      controls,
+      crystalControls(crystal, options, {
+        names: Object.keys(VIEWS) as ViewName[],
+        chosen: turned ? null : view,
+      }),
+      heldIn(controls),
+    );
   };
 
   const draw = () => {
@@ -452,9 +477,8 @@ export function mountCrystal(
    */
   const turnFreely = (dx: number, dy: number) => {
     // Turned by hand, it shows none of the views any more.
-    for (const chosen of controls.querySelectorAll(".crystal3d-view.chosen")) {
-      chosen.classList.remove("chosen");
-    }
+    turned = true;
+    markView(controls, null);
     camera.updateMatrixWorld();
     const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
     const across = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
@@ -526,11 +550,12 @@ export function mountCrystal(
   };
   const look = (name: ViewName) => {
     view = name;
+    turned = false;
     world.quaternion.identity();
     const { width, height } = size();
     orbit = orbitOf(crystal.block, view, width / height);
     fitted = true;
-    say();
+    markView(controls, name);
     redraw();
   };
   const onClick = async (event: Event) => {
@@ -553,6 +578,8 @@ export function mountCrystal(
   canvas.addEventListener("dblclick", onDouble);
   canvas.addEventListener("keydown", onKey);
   canvas.tabIndex = 0;
+  // The arrow keys turn it, which a screen reader leaves to an application alone.
+  canvas.setAttribute("role", "application");
   canvas.setAttribute("aria-label", text("crystal.hint"));
   controls.addEventListener("click", onClick);
   // The system took the drawing away for a while, as when its GPU started again: three.js

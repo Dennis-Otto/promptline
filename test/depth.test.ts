@@ -10,7 +10,7 @@ import {
   type DepthWorker,
   depthEstimator,
 } from "../src/renderer/depth.ts";
-import { depthLookText } from "../src/renderer/depth-bar.ts";
+import { depthLookText, depthSaid } from "../src/renderer/depth-bar.ts";
 import {
   type Inspection,
   inspect,
@@ -840,7 +840,7 @@ describe("the bar of a depth map", () => {
     );
     assert.equal(
       de({ kind: "download", received: 2_350_000, total: 0 }).detail,
-      "2,4 von 0,0 MB",
+      "2,4 MB",
     );
     assert.equal(de({ kind: "download", received: 5, total: 0 }).share, 0);
     assert.equal(de({ kind: "download", received: 9, total: 3 }).share, 1);
@@ -877,6 +877,32 @@ describe("the bar of a depth map", () => {
     assert.equal(
       depthLookText({ kind: "failed", reason: "picture" }, "en", 0).detail,
       "The picture model made none: ",
+    );
+  });
+});
+
+describe("what a screen reader says of the bar of a depth map", () => {
+  it("is each stage once, and at the end what came of it", () => {
+    const said = (look: Parameters<typeof depthLookText>[0], now = 0) =>
+      depthSaid(depthLookText(look, "en", now));
+    const downloading = said({ kind: "download", received: 1, total: 9 });
+    assert.equal(downloading, "Loading the depth model…");
+    // Neither the megabytes nor the seconds that it counts.
+    assert.equal(
+      said({ kind: "download", received: 8, total: 9 }),
+      downloading,
+    );
+    assert.equal(
+      said({ kind: "drawing", started: 0 }, 1000),
+      said({ kind: "drawing", started: 0 }, 65_000),
+    );
+    assert.equal(
+      said({ kind: "done", id: "a", method: "local" }),
+      "Depth map made",
+    );
+    assert.match(
+      said({ kind: "failed", reason: "picture", why: "No quota." }),
+      /^No depth map: The picture model made none: No quota\.$/,
     );
   });
 });

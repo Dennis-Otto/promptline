@@ -73,7 +73,7 @@ export function testGridSheetHtml(
     `<label class="setting"><span>${escapeHtml(text("grid.cell"))}</span><span class="with-unit">${field("cell", typed.cell ?? 10)}<span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.gap"))}</span><span class="with-unit">${field("gap", typed.gap ?? 4)}<span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.label"))}</span><input name="title" class="title" value="${escapeHtml(typed.title ?? "")}" maxlength="60" autocomplete="off" placeholder="${escapeHtml(placeholder)}"></label>` +
-    `</div><p class="grid-summary"></p><p class="refusal" hidden></p>` +
+    `</div><p class="grid-summary"></p><p class="refusal" role="alert" hidden></p>` +
     `<div class="alert-buttons"><button type="button" data-grid="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("grid.make"))}</button></div>`
   );

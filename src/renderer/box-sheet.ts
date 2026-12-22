@@ -48,7 +48,7 @@ export function boxSheetHtml(locale: Locale = "en"): string {
     `<label class="setting"><span>${escapeHtml(text("box.outer"))}</span><input type="checkbox" role="switch" name="outer"></label>` +
     `<label class="setting"><span>${escapeHtml(text("box.lid"))}</span><input type="checkbox" role="switch" name="lid"></label>` +
     `<label class="setting"><span>${escapeHtml(text("box.hinged"))}</span><input type="checkbox" role="switch" name="hinged"></label></div>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-box="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("box.make"))}</button></div>`
   );

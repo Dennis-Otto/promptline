@@ -26,6 +26,7 @@ if (request) {
       document.documentElement.style.setProperty(name, value);
     }
   }
+  document.documentElement.lang = request.locale;
   document.title = request.message;
   box.innerHTML = alertHtml(request);
   let answered = false;
