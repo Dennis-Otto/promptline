@@ -14,6 +14,18 @@ describe("the bar of a tab that stays", () => {
       /bleibt vorerst offen/,
     );
   });
+
+  it("says that the window closes once a device brought its head home", () => {
+    assert.deepEqual(depthLookText({ kind: "closing" }, "en", 0), {
+      title: "Promptline closes in a moment",
+      detail: "The device brings its head home first.",
+      busy: true,
+    });
+    assert.match(
+      depthLookText({ kind: "closing" }, "de", 0).title,
+      /schließt gleich/,
+    );
+  });
 });
 
 describe("the bar of a picture made sharp", () => {

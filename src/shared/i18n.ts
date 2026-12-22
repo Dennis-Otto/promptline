@@ -1289,6 +1289,8 @@ const EN = {
     "Not sent: Promptline on the computer can't be reached. Your message is still here. Tap Send again once Promptline is back.",
   "phone.notSentLarge":
     "Not sent: the photos are too large together. Take one away and send again.",
+  "phone.notSentNoWindow":
+    "Not sent: the window of Promptline isn't open on the computer. Your message is still here. Tap Send again once the window is open.",
   "phone.notSentRefused": "Not sent: Promptline didn't take the message.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
@@ -2394,6 +2396,11 @@ const EN = {
   "file.openKind": "Promptline, xTool Studio and xTool Creative Space projects",
   "file.unsaved": "Do you want to save the changes to {name}?",
   "file.lost": "Your changes are lost if you don't save them.",
+  "file.changedOutside":
+    "{name} was changed elsewhere since you opened or saved it here.",
+  "file.changedOutsideDetail":
+    "Another computer, another program or another tab wrote the file, such as through a synced folder. If you save over it, those changes are lost.",
+  "file.saveOver": "Save Over It",
   "file.saveButton": "Save",
   "file.dontSave": "Don't Save",
   "file.recoverTitle": "Restore the changes that weren't saved?",
@@ -2414,6 +2421,10 @@ const EN = {
     "The agent works on your message. What it has drawn so far stays in the project.",
   "leave.pictures":
     "Pictures are still being made. What the provider was asked for already it may charge all the same.",
+  "leave.device":
+    "A device moves its head for Promptline. It finishes that and brings its head home first, which can take a minute or two.",
+  "leave.closing": "Promptline closes in a moment",
+  "leave.closingWhy": "The device brings its head home first.",
   "leave.stop": "Stop and Close",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
@@ -5826,6 +5837,8 @@ const DE: Record<MessageKey, string> = {
     "Nicht gesendet: Promptline auf dem Computer ist nicht erreichbar. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald Promptline wieder da ist.",
   "phone.notSentLarge":
     "Nicht gesendet: Die Fotos sind zusammen zu groß. Nimm eines weg und sende noch einmal.",
+  "phone.notSentNoWindow":
+    "Nicht gesendet: Das Fenster von Promptline ist auf dem Computer nicht offen. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald das Fenster offen ist.",
   "phone.notSentRefused":
     "Nicht gesendet: Promptline hat die Nachricht nicht angenommen.",
   "phone.replies": "Antworten zum Senden",
@@ -6951,6 +6964,11 @@ const DE: Record<MessageKey, string> = {
     "Promptline-, xTool-Studio- und xTool-Creative-Space-Projekte",
   "file.unsaved": "Möchtest du die Änderungen an „{name}“ speichern?",
   "file.lost": "Deine Änderungen gehen verloren, wenn du sie nicht speicherst.",
+  "file.changedOutside":
+    "„{name}“ wurde anderswo geändert, seit du es hier geöffnet oder gespeichert hast.",
+  "file.changedOutsideDetail":
+    "Ein anderer Computer, ein anderes Programm oder ein anderer Tab hat die Datei geschrieben, etwa über einen synchronisierten Ordner. Speicherst du darüber, gehen diese Änderungen verloren.",
+  "file.saveOver": "Überschreiben",
   "file.saveButton": "Speichern",
   "file.dontSave": "Nicht speichern",
   "file.recoverTitle": "Nicht gespeicherte Änderungen wiederherstellen?",
@@ -6971,6 +6989,10 @@ const DE: Record<MessageKey, string> = {
     "Der Agent arbeitet an deiner Nachricht. Was er bis jetzt gezeichnet hat, bleibt im Projekt.",
   "leave.pictures":
     "Es entstehen noch Bilder. Was beim Anbieter schon angefragt ist, kann er trotzdem berechnen.",
+  "leave.device":
+    "Ein Gerät bewegt gerade für Promptline seinen Kopf. Es bringt das zu Ende und fährt den Kopf erst zurück, was ein bis zwei Minuten dauern kann.",
+  "leave.closing": "Promptline schließt gleich",
+  "leave.closingWhy": "Das Gerät fährt erst seinen Kopf zurück.",
   "leave.stop": "Anhalten und schließen",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",

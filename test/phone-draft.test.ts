@@ -73,6 +73,7 @@ describe("the message that waits on the phone", () => {
   it("says why it wasn't sent", () => {
     assert.equal(unsentKey(null), "phone.notSentAway");
     assert.equal(unsentKey(413), "phone.notSentLarge");
-    assert.equal(unsentKey(503), "phone.notSentRefused");
+    assert.equal(unsentKey(503), "phone.notSentNoWindow");
+    assert.equal(unsentKey(400), "phone.notSentRefused");
   });
 });

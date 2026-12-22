@@ -4,11 +4,13 @@
  * use. The others are parked, with their steps, their file and their chat, and a tab
  * that is chosen takes their place, so that nothing else needs to know of tabs.
  */
+import path from "node:path";
 import { unzipSync } from "fflate";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import type { History, HistoryState } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { ChatHolder, Project, ProjectState } from "./project.ts";
+import { sameFile } from "./recent.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 
 /** What the tabs do, from the menus, the keys and the tab bar. */
@@ -40,6 +42,12 @@ export interface TabList {
   readonly active: number;
 }
 
+/**
+ * Reads a project and puts it into the tab worked on, once `place` says that it may:
+ * right before it takes the place of what is there. Whether it opened.
+ */
+export type Load = (place: () => boolean) => Promise<boolean>;
+
 interface Parked {
   readonly history: HistoryState;
   readonly project: ProjectState;
@@ -64,6 +72,7 @@ export class Tabs {
   /** Whether such work keeps the tab, which it is about, until it is done. */
   #held = false;
   readonly #later: (() => void) | undefined;
+  readonly #platform: string;
 
   /**
    * @param fresh the document of a new tab, in the language of the moment.
@@ -71,6 +80,7 @@ export class Tabs {
    * @param busy whether an agent works on the document now, which keeps the tab.
    * @param later says that a project opens once the tab is free, as an agent keeps it;
    *   without it, a project that needs a tab of its own doesn't open meanwhile.
+   * @param platform the system, on which the case of a file's name tells files apart or not.
    */
   constructor(
     history: History,
@@ -80,7 +90,9 @@ export class Tabs {
     changed: () => void,
     busy: () => boolean,
     later?: () => void,
+    platform: string = process.platform,
   ) {
+    this.#platform = platform;
     this.#history = history;
     this.#project = project;
     this.#chat = chat;
@@ -282,13 +294,27 @@ export class Tabs {
     });
   }
 
+  /** The tab whose project has the file, undefined where none has. */
+  #holding(file: string): number | undefined {
+    return this.#ids.find((id) => {
+      const parked = this.#parked.get(id);
+      const has = parked ? parked.project.file : this.#project.file;
+      return (
+        has !== null &&
+        sameFile(path.resolve(has), path.resolve(file), this.#platform)
+      );
+    });
+  }
+
   /**
    * Opens a project in a tab: the one worked on where it is new as it began, else a
    * new one, which goes again if the project doesn't open. While an agent keeps the
-   * tab, it opens once the agent is done.
+   * tab, it opens once the agent is done. The project of a file that a tab has already
+   * shows in that tab, with its changes, and a new tab that it was opened from goes: in
+   * two tabs, each save of the one wrote over what the other had saved.
    */
-  async open(load: () => Promise<boolean>): Promise<boolean> {
-    const opened = await this.#alone(() => this.#open(load));
+  async open(load: Load, file?: string): Promise<boolean> {
+    const opened = await this.#alone(() => this.#open(load, file));
     if (opened !== null) {
       return opened;
     }
@@ -299,27 +325,56 @@ export class Tabs {
     while (this.#busy()) {
       await new Promise((resolve) => setTimeout(resolve, FREE_EVERY).unref());
     }
-    return this.open(load);
+    return this.open(load, file);
   }
 
   /** Whether the project opened, or null where an agent keeps the tab. */
-  async #open(load: () => Promise<boolean>): Promise<boolean | null> {
-    if (this.#project.pristine) {
-      return load();
+  async #open(load: Load, file?: string): Promise<boolean | null> {
+    const there = file === undefined ? undefined : this.#holding(file);
+    if (there !== undefined) {
+      const from = this.#active;
+      if (there === from) {
+        return true;
+      }
+      if (this.#busy()) {
+        return null;
+      }
+      // A new tab as it began goes, whose place the project would have taken.
+      const blank = this.#project.pristine;
+      if (blank) {
+        this.#ids.splice(this.#ids.indexOf(from), 1);
+      }
+      this.#show(there);
+      if (blank) {
+        this.#parked.delete(from);
+      }
+      return true;
     }
-    const added = this.#insert(this.#new());
-    if (added === null) {
+    const added = this.#pristine ? null : this.#insert(this.#new());
+    if (added === null && !this.#pristine) {
       return null;
     }
+    let kept = false;
+    // A large project takes seconds to read, and the window answers meanwhile: what the
+    // user drew or wrote in the tab by then stays, and the project gets one of its own.
+    const place = () => {
+      kept = !this.#pristine && this.#insert(this.#new()) === null;
+      return !kept;
+    };
     let opened = false;
     try {
-      opened = await load();
+      opened = await load(place);
     } finally {
-      if (!opened) {
+      if (!opened && added !== null && this.#pristine) {
         this.#drop(added);
       }
     }
-    return opened;
+    return kept ? null : opened;
+  }
+
+  /** Whether the tab worked on is new as it began, and nothing at work changes it. */
+  get #pristine(): boolean {
+    return this.#project.pristine && !this.#busy();
   }
 
   /**

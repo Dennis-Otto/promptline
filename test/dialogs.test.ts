@@ -165,6 +165,25 @@ describe("the dialogs of the project", () => {
     });
   });
 
+  it("ask what to do with a file that was changed elsewhere, and cancel where nothing was answered", async () => {
+    for (const [response, answer] of [
+      [0, "save-as"],
+      [1, "over"],
+      [2, "cancel"],
+      [7, "cancel"],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(dialog, () => window);
+      assert.equal(await dialogs.over("Box"), answer);
+      const [box] = calls;
+      assert.ok(box);
+      const asked = box[1] as Record<string, unknown>;
+      assert.match(String(asked.message), /^Box was changed elsewhere since/);
+      assert.deepEqual(asked.buttons, ["Save As…", "Save Over It", "Cancel"]);
+      assert.deepEqual([asked.defaultId, asked.cancelId], [0, 2]);
+    }
+  });
+
   it("ask in the page where it can, and in a message box where it can't", async () => {
     const asked: unknown[] = [];
     const inPage =

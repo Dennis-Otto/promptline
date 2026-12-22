@@ -4,7 +4,9 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -17,6 +19,7 @@ import {
   PICTURE_DPI,
   PLATES_AT_ONCE,
   Project,
+  type SaveOver,
   type Unsaved,
 } from "../src/main/project.ts";
 import { inlineWork, packTabs, type Work } from "../src/main/work/jobs.ts";
@@ -39,6 +42,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { MAX_PDF_OBJECTS } from "../src/shared/document/pdf-import.ts";
+import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { MAX_XS } from "../src/shared/document/xs-import.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -184,6 +188,9 @@ function dialogs(answers: {
   exportTo?: string | null;
   importFrom?: string | null;
   folder?: string | null;
+  over?: SaveOver;
+  /** Runs while the user is asked about a file changed elsewhere. */
+  asking?: (() => void) | undefined;
 }) {
   const asked: string[] = [];
   const fake: Dialogs = {
@@ -198,6 +205,11 @@ function dialogs(answers: {
     unsaved: async (name) => {
       asked.push(`unsaved ${name}`);
       return answers.unsaved ?? "cancel";
+    },
+    over: async (name) => {
+      asked.push(`over ${name}`);
+      answers.asking?.();
+      return answers.over ?? "cancel";
     },
     failed: async (message) => {
       asked.push(`failed ${message}`);
@@ -333,6 +345,81 @@ describe("the project of the window", () => {
     const again = project({ save: `${file}.promptline` });
     assert.equal(await again.opened.run("save-as"), true);
     assert.equal(again.opened.file, `${file}.promptline`);
+  });
+
+  it("asks before it saves over a file that someone else wrote since, and saves over it, elsewhere or not", async () => {
+    const file = path.join(folder, "Shared.promptline");
+    const theirs = packProject(startDocument(), "0.1.0");
+    const answers: Parameters<typeof project>[0] = { open: file };
+    writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    const { history, opened, asked } = project(answers);
+    assert.equal(await opened.run("open"), true);
+    history.commit(hide);
+    asked.length = 0;
+    // As it was opened, and as it was saved here: no question, also for two at once.
+    assert.equal(await opened.run("save"), true);
+    history.undo();
+    assert.deepEqual(
+      await Promise.all([opened.run("save"), opened.run("save")]),
+      [true, true],
+    );
+    assert.deepEqual(asked, []);
+    // Another computer wrote it: Cancel leaves its file as it is, and the project changed.
+    writeFileSync(file, theirs);
+    history.redo();
+    assert.equal(await opened.run("save"), false);
+    assert.deepEqual(asked, ["over Shared"]);
+    assert.deepEqual(readFileSync(file), Buffer.from(theirs));
+    assert.equal(opened.dirty, true);
+    // Save As goes elsewhere, and the file of the other stays.
+    answers.over = "save-as";
+    answers.save = path.join(folder, "Mine.promptline");
+    assert.equal(await opened.run("save"), true);
+    assert.deepEqual(readFileSync(file), Buffer.from(theirs));
+    assert.equal(opened.name, "Mine");
+    // Over it, as the user chose, also where another tab shows by the answer.
+    const mine = opened.file as string;
+    writeFileSync(mine, theirs);
+    answers.over = "over";
+    const saved = history.document;
+    const parked = opened.park();
+    answers.asking = () => {
+      opened.resume({ file: null, named: { title: "Other" }, saved: -1 });
+    };
+    asked.length = 0;
+    assert.equal(await opened.run("save"), true);
+    assert.deepEqual(asked, ["over Mine"]);
+    assert.deepEqual(unpackProject(readFileSync(mine)), saved);
+    assert.equal(opened.name, "Other");
+    // Back in its tab, the file is as it was saved then. Save As would save the other tab.
+    opened.resume(parked);
+    asked.length = 0;
+    answers.asking = undefined;
+    assert.equal(await opened.run("save"), true);
+    assert.deepEqual(asked, []);
+    writeFileSync(mine, theirs);
+    answers.over = "save-as";
+    answers.asking = () => {
+      opened.resume({ file: null, named: { title: "Other" }, saved: -1 });
+    };
+    assert.equal(await opened.run("save"), false);
+    assert.deepEqual(asked, ["over Mine"]);
+  });
+
+  it("asks nothing where a file only got another time, or is gone", async () => {
+    const file = path.join(folder, "Synced.promptline");
+    const { opened, history, asked } = project({ save: file });
+    assert.equal(await opened.run("save"), true);
+    asked.length = 0;
+    // A drive of the network or a program that syncs gives it another time.
+    utimesSync(file, new Date(1), new Date(1));
+    history.commit(hide);
+    assert.equal(await opened.run("save"), true);
+    rmSync(file);
+    history.undo();
+    assert.equal(await opened.run("save"), true);
+    assert.equal(existsSync(file), true);
+    assert.deepEqual(asked, []);
   });
 
   it("leaves the project of another tab as it is, where a tab is chosen while a save is packed", async () => {

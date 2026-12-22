@@ -4872,6 +4872,11 @@ async function steps(page, app) {
     name,
     { timeout: 5_000 },
   );
+  const tabNames = () =>
+    page.evaluate(async () =>
+      (await window.app.tabs()).tabs.map((tab) => tab.name).join(),
+    );
+  const openTabsFirst = await tabNames();
   await page.evaluate(() => window.app.project("new"));
   await page.waitForFunction(
     () => document.querySelector("#title")?.textContent === "Untitled",
@@ -4879,7 +4884,7 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
   // A new document comes in a tab of its own, with a layer to cut and one to
-  // engrave; the project opened takes the place of that new tab.
+  // engrave; the project opened shows in the tab that has it, and the new one goes.
   const fresh = await page.$$eval("#layers .layer", (rows) => rows.length);
   expect(fresh === 2, `A new document has ${fresh} layers, not 2.`);
   await page.evaluate(() => window.app.project("open"));
@@ -4889,6 +4894,11 @@ async function steps(page, app) {
       document.querySelectorAll("#layers .layer").length === 2,
     name,
     { timeout: 5_000 },
+  );
+  const openTabsThen = await tabNames();
+  expect(
+    openTabsThen === openTabsFirst,
+    `The project opened again changed the tabs from ${openTabsFirst} to ${openTabsThen}.`,
   );
 
   // A picture of the project goes into the file as an entry of its own, its bytes

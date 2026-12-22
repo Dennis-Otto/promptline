@@ -58,5 +58,8 @@ export function unsentKey(status: number | null): MessageKey {
   if (status === null) {
     return "phone.notSentAway";
   }
+  if (status === 503) {
+    return "phone.notSentNoWindow";
+  }
   return status === 413 ? "phone.notSentLarge" : "phone.notSentRefused";
 }

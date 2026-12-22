@@ -66,6 +66,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 ## Something is lost
 
 - **After a crash,** the next start offers the changes that weren't saved, from a copy that is at most two minutes old.
+- **The file was changed elsewhere,** such as on another computer through a synced folder: *Save* asks before it writes over it. *Save As…* keeps both.
 - **After a wrong step,** undo takes it back, and the panel *History* goes to any step since you opened the project.
 
 ## Report a problem

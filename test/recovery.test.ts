@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { recoveryFile, recoveryKeeper } from "../src/main/recovery.ts";
@@ -20,6 +20,11 @@ describe("the copy for after a crash", () => {
     store.clear();
     assert.throws(() => readFileSync(file), /ENOENT/);
     store.clear();
+    // One that the system doesn't let go, here a folder of its name, breaks nothing.
+    const held = path.join(folder, "held.promptline");
+    mkdirSync(held);
+    recoveryFile(held).clear();
+    assert.equal(existsSync(held), true);
     // A folder that is gone keeps no copy, and nothing breaks.
     const lost = recoveryFile(path.join(folder, "gone", "recovery.promptline"));
     await lost.save(made([1]));

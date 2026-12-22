@@ -67,7 +67,7 @@ The button in the title bar names the device that the drawing is set up for, *xT
 
   Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag, which goes once you [tested it on yours](#a-checklist-for-the-first-tests).
 - **Testing.** *Test My Devices…* under the list leads you through a test of everything that is marked, [step by step](#a-checklist-for-the-first-tests).
-- **While it runs.** A photo or a scan takes from seconds up to some minutes. The project that it is for stays open meanwhile, and the bar above the canvas says so where you choose another tab; you may look at another plate, as the photo or the scan lies under the plate that you started it for.
+- **While it runs.** A photo or a scan takes from seconds up to some minutes. The project that it is for stays open meanwhile, and the bar above the canvas says so where you choose another tab; you may look at another plate, as the photo or the scan lies under the plate that you started it for. Where you close Promptline while the head of an X1 or an O1 moves, it asks, and closes once the device has brought its head home, and the X1 its bed down.
 
 ## A project on several devices
 

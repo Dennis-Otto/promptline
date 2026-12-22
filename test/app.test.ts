@@ -49,6 +49,7 @@ import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { filesPutAside } from "../src/main/write-whole.ts";
 import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
@@ -1760,6 +1761,19 @@ describe("the MCP server of the app", () => {
       ),
       /There is no font Probe Unknown Sans/,
     );
+    // Where the user goes on in another tab at once, it waits for its own.
+    const own = history.steps.length;
+    const away = ask("personalize", {
+      design: ["name"],
+      rows: [{ Name: "Fred" }],
+      layout: "rows",
+    });
+    await ask("project", "new-tab");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(history.steps.length, 0);
+    await ask("tab-select", 1);
+    assert.equal((await away)?.copies, 1);
+    assert.equal(history.steps.length, own + 1);
     // Escape ends it, and nothing changes.
     const before = history.steps.length;
     fake.sent.length = 0;
@@ -2744,7 +2758,7 @@ describe("the chat of the app", () => {
       "linux",
       undefined,
       fake.mcp,
-      {},
+      PHONE_HERE,
       agents,
       undefined,
       undefined,
@@ -2776,6 +2790,20 @@ describe("the chat of the app", () => {
       } finally {
         windows.getFocusedWindow = focused;
       }
+      // Nor does it go where the page of a phone is in front, which shows the answer.
+      const phone = await pairedPhone(fake);
+      const events = await phone.ask("GET", "/api/events");
+      await phone.ask("POST", "/api/seen", { visible: true });
+      windows.getFocusedWindow = () => null;
+      try {
+        await chat?.(...([event, "And one more"] as never[]));
+        await new Promise((done) => setTimeout(done, 50));
+      } finally {
+        windows.getFocusedWindow = focused;
+        await events.body?.cancel();
+        await phone.quit();
+      }
+      assert.equal(home.asked.length, 1);
       assert.deepEqual(home.asked[0], {
         url: "/api/services/notify/mobile_app_test",
         auth: "Bearer ha-token",
@@ -3240,6 +3268,215 @@ describe("the chat of the app", () => {
     assert.equal(runs.length, 4);
   });
 
+  it("gives a problem back once in a chat, anew in another, and never the pictures of the message again", async () => {
+    const fake = fakeElectron(false);
+    const runs: (readonly string[])[] = [];
+    let draws = false;
+    const agents: AgentHost = {
+      attachments: (files) => files.map((file) => `/agent/${file.name}`),
+      configFile: () => "mcp.json",
+      // Codex, which puts a part beyond the artboard where the test says so.
+      spawn: (args) => {
+        runs.push(args);
+        if (draws) {
+          draws = false;
+          fake.served[0]?.history.commit({
+            label: "Add a part",
+            author: { kind: "agent", client: "Codex" },
+            operations: [
+              {
+                type: "add-object",
+                layer: "layer-1",
+                index: 0,
+                object: {
+                  id: "far",
+                  kind: "rect",
+                  name: "Far",
+                  transform: [1, 0, 0, 1, 900, 10],
+                  style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+                  process: null,
+                  width: 20,
+                  height: 10,
+                  cornerRadius: 0,
+                },
+              },
+            ],
+          });
+        }
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: chunks(
+            readFileSync("test/fixtures/codex-add-rect.jsonl", "utf8"),
+          ),
+          stderr: chunks(""),
+          kill: () => {},
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(0));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    call("set-settings", { chatAgent: "codex" });
+    /** A message after which Codex draws the part: how often it ran for it. */
+    const say = async () => {
+      runs.length = 0;
+      draws = true;
+      await fake.handlers.get("chat")?.(
+        ...([
+          { sender: { send: () => {} } },
+          "A part like this",
+          [{ name: "fox.png", data: new Uint8Array([1]) }],
+        ] as never[]),
+      );
+      return runs.length;
+    };
+    assert.equal(await say(), 2);
+    assert.deepEqual(
+      runs.map((args) => args.includes("--image")),
+      [true, false],
+    );
+    // The user takes it away, and it comes again: Codex heard of it in this chat.
+    call("edit", {
+      label: "Delete",
+      operations: [{ type: "remove-object", id: "far" }],
+    });
+    assert.equal(await say(), 1);
+    await call("project", "new-tab");
+    assert.equal(await say(), 2);
+  });
+
+  it("counts only the steps of its own agent as those of an answer, not those of another client", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    const spawn = agents.spawn;
+    const making: AgentHost = {
+      ...agents,
+      spawn: (args, command) => {
+        for (const [client, name] of [
+          ["Claude Code", "Cut"],
+          ["Terminal", "Cut it"],
+        ] as const) {
+          fake.served[0]?.history.commit({
+            label: "Rename",
+            author: { kind: "agent", client },
+            operations: [
+              { type: "update-layer", id: "layer-1", patch: { name } },
+            ],
+          });
+        }
+        return spawn(args, command);
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, making);
+    await fake.becomeReady();
+    await fake.handlers.get("chat")?.(
+      ...([{ sender: { send: () => {} } }, "Name it"] as never[]),
+    );
+    const changes = chatOf(fake).entries.at(-1);
+    assert.equal(changes?.type === "changes" && changes.count, 1);
+  });
+
+  it("hands a task to the other agent only while no limit stops that one, and again once it worked", async () => {
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const limited = "You've hit your session limit";
+    const stopped = [
+      { type: "system", subtype: "init", session_id: "s-1" },
+      {
+        type: "assistant",
+        error: "rate_limit",
+        message: { content: [{ type: "text", text: limited }] },
+      },
+      { type: "result", subtype: "success", is_error: true, result: limited },
+    ];
+    const failed = "You've hit your usage limit. Try again later.";
+    const codexStopped = [
+      { type: "thread.started", thread_id: "thread-9" },
+      { type: "error", message: failed },
+      { type: "turn.failed", error: { message: failed } },
+    ];
+    let works = false;
+    let stops = false;
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: (args) => {
+        if (stops && args[0] === "auth") {
+          fake.handlers.get("chat-stop")?.();
+        }
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: chunks(
+            args[0] === "auth"
+              ? '{"loggedIn":true}'
+              : args[0] === "login"
+                ? ""
+                : args[0] === "exec"
+                  ? codexStopped.map(line).join("")
+                  : works
+                    ? recording
+                    : stopped.map(line).join(""),
+          ),
+          stderr: chunks(""),
+          kill: () => {},
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(0));
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    /** Sends a message to an agent: the last entry of the chat after it. */
+    const say = async (agent: "claude" | "codex") => {
+      fake.handlers.get("set-settings")?.(
+        ...([{}, { chatAgent: agent }] as never[]),
+      );
+      await fake.handlers.get("chat")?.(
+        ...([{ sender: { send: () => {} } }, "Go on"] as never[]),
+      );
+      const {
+        type,
+        agent: by,
+        other,
+      } = chatOf(fake).entries.at(-1) as {
+        type: string;
+        agent?: string;
+        other?: string;
+      };
+      return [type, by, other];
+    };
+    assert.deepEqual(await say("claude"), ["limit", "claude", "codex"]);
+    // Both stopped, with no time of either: neither hands the task to the other.
+    assert.deepEqual(await say("codex"), ["limit", "codex", undefined]);
+    works = true;
+    assert.equal((await say("claude"))[0], "done");
+    assert.deepEqual(await say("codex"), ["limit", "codex", "claude"]);
+    // Stopped while the other agent is asked: the task goes on with nobody.
+    stops = true;
+    assert.notEqual((await say("codex"))[0], "limit");
+  });
+
   it("says under each task what it cost, and keeps the limits of the plans that the agents told", async () => {
     const folder = tempFolder("promptline-usage-");
     const home = path.join(folder, "codex");
@@ -3492,8 +3729,10 @@ describe("the chat of the app", () => {
       attachments: () => [],
       configFile: () => "mcp.json",
       spawn: (args) => {
-        // Codex, signed in, which stops at its own limit at once.
+        // Codex, signed in, which stops at its own limit at once. The user wants another
+        // tab while it is asked, which waits until the chat of this one is complete.
         if (args[0] === "login") {
+          void fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
           return closing("");
         }
         if (args[0] === "exec") {
@@ -3681,6 +3920,7 @@ describe("the chat of the app", () => {
       ),
     );
     assert.equal(log().session, "s-1");
+    assert.equal(tabsOf(fake).length, 1);
     // The window that stopped it, used up, though Claude Code told no share of it.
     const told = fake.sent
       .filter(([channel]) => channel === "agent-limits")
@@ -4382,6 +4622,18 @@ describe("the chat of the app", () => {
       "Quote Box.pdf",
     );
     assert.equal(options?.quoteRates?.().currency, "EUR");
+    // Of a client outside the chat, for whom the user needn't wait: into the chat of the
+    // project that it quotes, though another tab shows once it is printed.
+    const quoting = options?.offerQuote?.("<p>Quote</p>", "Quote Lid.pdf");
+    await call("project", "new-tab");
+    await quoting;
+    assert.deepEqual((call("chat-log") as ChatLog).entries, []);
+    call("tab-select", 1);
+    const quotedLast = (call("chat-log") as ChatLog).entries.at(-1);
+    assert.equal(
+      quotedLast?.type === "download" && quotedLast.name,
+      "Quote Lid.pdf",
+    );
     // Saved as a new version by the rules of make_assembly_guide.
     const draft = {
       from: guide,
@@ -4971,8 +5223,14 @@ describe("the chat of the app", () => {
       "chat-event",
       { type: "done", ok: false, text: "" },
     ]);
-    // A stopped turn keeps its session for the next message.
+    // A stopped turn keeps its session for the next message, and so does one that goes
+    // on with it.
     const log = fake.handlers.get("chat-log") as () => ChatLog;
+    assert.equal(log().session, "s-9");
+    const next = fake.handlers.get("chat")?.(...([event, "Go on"] as never[]));
+    await new Promise((resolve) => setImmediate(resolve));
+    stop?.();
+    await next;
     assert.equal(log().session, "s-9");
   });
 
@@ -5572,6 +5830,15 @@ describe("the chat of the app", () => {
         ok: false,
         later: 0,
       });
+      // The bar and the older entries are those of the chat that shows, not of another tab.
+      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.equal((await extras()).turn.count, 1);
+      const older = async () =>
+        (await ask("GET", "/api/older?before=9&chat=0")).status;
+      assert.equal(await older(), 200);
+      await call("project", "new-tab");
+      assert.equal((await extras()).turn, null);
+      assert.equal(await older(), 409);
       // The window looks at the drawing as it is for an answer it doesn't know.
       const { document: now } = call("turn-before", 1) as {
         document: { layers: unknown[] };
@@ -6894,6 +7161,148 @@ describe("the project of the app", () => {
     assert.equal(layers().at(-1)?.name, "Sticker");
   });
 
+  it("shows a project that a tab has already in that tab, with its changes, however it is opened again", async () => {
+    const folder = tempFolder("promptline-twice-");
+    const box = path.join(folder, "Box.promptline");
+    const lid = path.join(folder, "Lid.promptline");
+    for (const file of [box, lid]) {
+      writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    }
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    pageLoads(fake);
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const active = () => (call("tabs") as TabList).active;
+    await call("drop-file", box);
+    call("edit", { label: "Hide", operations: hide });
+    await call("drop-file", lid);
+    assert.equal(active(), 2);
+    // Dropped, opened from the menu, and by a double click, which may write its case
+    // another way on Windows: each shows the tab with the changes.
+    const shown = () =>
+      tabsOf(fake).map(({ name, dirty }) => `${name} ${dirty}`);
+    const back = () => {
+      assert.equal(active(), 1);
+      assert.deepEqual(shown(), ["Box true", "Lid false"]);
+      call("tab-select", 2);
+    };
+    assert.equal(await call("drop-file", box), true);
+    back();
+    (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
+      async () => ({ canceled: false, filePaths: [box] });
+    await call("project", "open");
+    back();
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, [box.toUpperCase()], folder] as never[]),
+    );
+    await until(() => active() === 1);
+    back();
+  });
+
+  it("keeps what the user draws while a project is read, which then gets a tab of its own", async () => {
+    const folder = tempFolder("promptline-reading-");
+    const file = path.join(folder, "Large.promptline");
+    writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    // Read once the test says so, as a large project takes seconds.
+    let read: () => void = () => {};
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    let begun = false;
+    const work: Work = {
+      run: async (job, input, progress) => {
+        if (job === "open") {
+          begun = true;
+          await reading;
+        }
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      work,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const opening = call("drop-file", file);
+    await until(() => begun);
+    call("edit", { label: "Hide", operations: hide });
+    read();
+    assert.equal(await opening, true);
+    assert.deepEqual(
+      tabsOf(fake).map(({ name, dirty }) => `${name} ${dirty}`),
+      ["Untitled true", "Large false"],
+    );
+    call("tab-select", 1);
+    assert.deepEqual(
+      fake.served[0]?.history.steps.map((step) => step.label),
+      ["Hide"],
+    );
+  });
+
+  it("asks about changes, saves and applies settings also where its own small files can't be written", async () => {
+    const folder = tempFolder("promptline-full-");
+    const [window, recent, settings] = ["window", "recent", "settings"].map(
+      (name) => path.join(folder, `${name}.json`),
+    ) as [string, string, string];
+    const recovery = path.join(folder, "recovery.promptline");
+    const problems = new Problems(null);
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, window, recent, settings, recovery },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      problems,
+    );
+    await fake.becomeReady();
+    // Folders in the place of the files, which take none, as a full disk does.
+    for (const file of [window, recent, settings, recovery]) {
+      mkdirSync(file);
+    }
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    call("set-settings", { gridShown: false });
+    assert.equal((call("settings") as Settings).gridShown, false);
+    assert.equal(fake.sent.at(-1)?.[0], "settings-changed");
+    const file = path.join(folder, "Box.promptline");
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({ canceled: false, filePath: file });
+    assert.equal(await call("project", "save"), "Box");
+    assert.equal(problems.list().length, 2);
+    call("edit", { label: "Hide", operations: hide });
+    // The window asked about nothing and closed where its place couldn't be kept.
+    assert.equal(closes(fake), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(fake.windows[0]?.closed, 0);
+    fake.answer(1);
+    assert.equal(closes(fake), false);
+    await until(() => fake.windows[0]?.closed === 1);
+    assert.equal(closes(fake), true);
+  });
+
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {
     const folder = tempFolder("promptline-recent-");
     const recentFile = path.join(folder, "recent.json");
@@ -6945,9 +7354,13 @@ describe("the project of the app", () => {
       async () => ({ canceled: false, filePath: kept });
     await fake.handlers.get("project")?.(...([{}, "save-as"] as never[]));
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
-    // Opened again from the list, it stays where it is.
+    // Opened again from the list, it stays where it is: in its tab, in the place of the
+    // new one, and in the list.
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(fake.windows[0]?.represented, "");
     recentItems()[0]?.click?.();
-    await new Promise((done) => setTimeout(done, 200));
+    await until(() => fake.windows[0]?.represented === kept);
+    assert.equal(tabsOf(fake).length, 1);
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), [kept]);
     recentItems().at(-1)?.click?.();
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
@@ -7151,6 +7564,107 @@ describe("the project of the app", () => {
     assert.throws(() => readFileSync(file), /ENOENT/);
   });
 
+  it("brings a tab of a crash back beside the one that an agent works in by then, never in its place", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    const named = (name: string) =>
+      packProject(
+        applyAll(welcomeDocument(), [
+          { type: "update-layer", id: "engrave", patch: { name } },
+        ]).document,
+        "0.1.0",
+      );
+    writeFileSync(
+      file,
+      zipSync({
+        "tabs.json": strToU8("2"),
+        "tab-1.promptline": named("First"),
+        "tab-2.promptline": named("Second"),
+      }),
+    );
+    // The second tab is read once the test says so, as a large one takes seconds.
+    let read: () => void = () => {};
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    let unpacked = 0;
+    const work: Work = {
+      run: async (job, input, progress) => {
+        if (job === "unpack") {
+          unpacked += 1;
+          if (unpacked === 2) {
+            await reading;
+          }
+        }
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    let end: () => void = () => {};
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      // An agent that works until the test ends it.
+      spawn: () =>
+        ({
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+            yield "";
+          })(),
+          stderr: (async function* () {})(),
+          kill: () => {},
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(0));
+          },
+        }) as unknown as AgentProcess,
+    };
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      agents,
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      work,
+    );
+    await fake.becomeReady();
+    fake.answer(0);
+    pageLoads(fake);
+    await until(() => unpacked === 2);
+    const layer = () =>
+      (fake.handlers.get("document")?.() as Document | undefined)?.layers.find(
+        (each) => each.id === "engrave",
+      )?.name;
+    assert.equal(layer(), "First");
+    const chat = fake.handlers.get("chat")?.(
+      ...([{ sender: { send: () => {} } }, "Draw a circle"] as never[]),
+    );
+    read();
+    const note = "The project opens in a tab of its own once the work";
+    await until(() =>
+      chatOf(fake).entries.some(
+        (entry) => entry.type === "note" && entry.text.startsWith(note),
+      ),
+    );
+    assert.equal(layer(), "First");
+    end();
+    await chat;
+    await until(() => tabsOf(fake).length === 2);
+    assert.equal(layer(), "Second");
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.equal(layer(), "First");
+    assert.equal(chatOf(fake).entries[0]?.type, "user");
+  });
+
   it("keeps the copy that a crash left until the user answers, over a closed window and the next copy", async () => {
     const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
@@ -7210,6 +7724,15 @@ describe("the project of the app", () => {
       await fake.handlers.get("project")?.(...([{}] as never[])),
       "Untitled — Edited",
     );
+    // Answered once: a window after it asks nothing, and brings nothing back again.
+    answer = () => assert.fail("not asked yet");
+    const answered = answer;
+    fake.windows.length = 0;
+    fake.appListeners.get("activate")?.();
+    pageLoads(fake);
+    await settled();
+    assert.equal(answer, answered);
+    assert.equal(tabsOf(fake).length, 1);
   });
 
   it("brings back the tabs that can be read, and keeps a copy that can't be read whole, which it says", async () => {
@@ -7526,6 +8049,162 @@ describe("the project of the app", () => {
     assert.equal(closes(fake), true);
   });
 
+  it("asks again about an agent that a phone set to work while the window asked about its changes", async () => {
+    const fake = fakeElectron(false);
+    let end: () => void = () => {};
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: () =>
+        ({
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+            yield "";
+          })(),
+          stderr: (async function* () {})(),
+          kill: () => end(),
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") setImmediate(() => listener(0));
+          },
+        }) as unknown as AgentProcess,
+    };
+    const work = "Promptline is still at work. Stop it and close?";
+    const save = "Do you want to save the changes to Untitled?";
+    const boxes: string[] = [];
+    let chat: unknown;
+    // Don't Save, while the message of a phone comes; then Cancel, and Stop and Close.
+    const answers = [1, 1, 1, 0, 1];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (_window: unknown, options: { message: string }) => {
+        boxes.push(options.message);
+        chat ??= fake.handlers.get("chat")?.(
+          ...([{ sender: { send: () => {} } }, "Draw a star"] as never[]),
+        );
+        return { response: answers.shift() };
+      };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    assert.equal(closes(fake), false);
+    await until(() => boxes.length === 2);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(boxes, [save, work]);
+    assert.equal(fake.windows[0]?.closed, 0);
+    // The agent works on; closed again, the window goes once it stopped.
+    answers.splice(0, 1);
+    assert.equal(closes(fake), false);
+    await until(() => fake.windows[0]?.closed === 1);
+    assert.deepEqual(boxes, [save, work, work, save]);
+    await chat;
+  });
+
+  it("lets a device that moves its head bring it home before the window closes or the app quits", async () => {
+    let busy = false;
+    let cancelled = 0;
+    const status = () => ({
+      paired: true,
+      ip: null,
+      name: null,
+      serial: null,
+      busy,
+    });
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    const laser: NonNullable<Parameters<typeof startApp>[8]> = {
+      status,
+      discover: async () => [],
+      pair: async () => status(),
+      forget: () => {},
+      capture: unused,
+      alignCamera: unused,
+      measureHeights: async () => [],
+      straightAgain: async () => null,
+      captureMeasured: unused,
+      captureMosaic: unused,
+      cancelMosaic: () => {
+        cancelled += 1;
+      },
+    };
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    let answer = 1;
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (_window: unknown, options: { detail: string }) => {
+        boxes.push(options.detail);
+        return { response: answer };
+      };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      laser,
+    );
+    await fake.becomeReady();
+    /** The user lets the X1 take a detail photo, or not. */
+    const mosaic = async (may: boolean) => {
+      answer = may ? 0 : 1;
+      await fake.served[0]?.confirmMove?.({
+        kind: "mosaic",
+        stops: 4,
+        seconds: 27,
+      });
+      boxes.length = 0;
+    };
+    // Busy with what moves no head, such as its pairing: nothing to ask.
+    await mosaic(false);
+    busy = true;
+    assert.equal(closes(fake), true);
+    await mosaic(true);
+    // A scan of the C1 that the user doesn't want changes nothing of it.
+    answer = 1;
+    await fake.served[0]?.confirmMove?.({ kind: "c1-scan" });
+    boxes.length = 0;
+    assert.equal(closes(fake), false);
+    await until(() => boxes.length === 1);
+    assert.match(boxes[0] ?? "", /^A device moves its head for Promptline\./);
+    assert.deepEqual([cancelled, fake.windows[0]?.closed], [0, 0]);
+    // Stop and Close: the detail photo ends, and the window says what it waits for.
+    answer = 0;
+    fake.sent.length = 0;
+    assert.equal(closes(fake), false);
+    await until(() => cancelled === 1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(fake.sent, [["depth-progress", { kind: "closing" }]]);
+    assert.equal(fake.windows[0]?.closed, 0);
+    busy = false;
+    await until(() => fake.windows[0]?.closed === 1);
+    assert.deepEqual(fake.sent.at(-1), ["depth-progress", null]);
+    // Without a window that asks, as on macOS, the app waits as it quits.
+    await mosaic(true);
+    busy = true;
+    let prevented = 0;
+    const quit = () =>
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => (prevented += 1) }] as never[]),
+      );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const before = quits();
+    quit();
+    assert.equal(prevented, 1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(quits(), before);
+    busy = false;
+    await until(() => quits() === before + 1);
+    quit();
+    assert.equal(prevented, 1);
+  });
+
   it("asks about changes before the installer of an update ends the app", async () => {
     const fake = fakeElectron(true);
     startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
@@ -7599,6 +8278,12 @@ describe("the project of the app", () => {
     assert.equal(window.closed, 1);
     close(event);
     assert.equal(prevented, 2);
+    // On macOS the app goes on: the next window has the changes still, and asks again.
+    fake.windows.length = 0;
+    fake.appListeners.get("activate")?.();
+    fake.answer(2);
+    assert.equal(tabsOf(fake)[0]?.dirty, true);
+    assert.equal(closes(fake), false);
   });
 
   it("closes a window with changes at once in a run that says so, as tests and scripts do", async () => {
@@ -7909,24 +8594,38 @@ describe("the phone in the home network", () => {
       assert.equal((await pdf.arrayBuffer()).byteLength, 8);
       rmSync(guide);
       assert.equal((await ask(port, "GET", link)).status, 404);
-      // A message goes to the window, which sends it as its own.
-      const sent = await ask(port, "POST", "/api/chat", {
-        cookie,
-        body: JSON.stringify({ prompt: "A star", files: [] }),
-      });
-      assert.equal(sent.status, 202);
+      // A message goes to the window, which sends it as its own; not to a page that
+      // still loads or broke down, which would lose it: the phone keeps it, and sends it
+      // again under the same id.
+      const shown = fake.windows[0];
+      assert.ok(shown);
+      const send = async (prompt: string) =>
+        (
+          await ask(port, "POST", "/api/chat", {
+            cookie,
+            body: JSON.stringify({ prompt, files: [], id: "message-1" }),
+          })
+        ).status;
+      assert.equal(await send("A star"), 503);
+      shown.loading = false;
+      shown.crashed = true;
+      assert.equal(await send("A star"), 503);
+      shown.crashed = false;
+      assert.equal(await send("A star"), 202);
+      assert.equal(await send("A star"), 202);
       assert.deepEqual(
         fake.sent.find(([channel]) => channel === "phone-prompt"),
         ["phone-prompt", { prompt: "A star", files: [], objects: [] }],
       );
-      // Without the window of the drawing, though another is open, it goes nowhere.
+      // Without the window of the drawing, though another is open, the phone hears so.
       const [window] = fake.windows.splice(0, 1);
       assert.ok(window);
       const other = new fake.electron.BrowserWindow({});
-      await ask(port, "POST", "/api/chat", {
+      const refused = await ask(port, "POST", "/api/chat", {
         cookie,
-        body: JSON.stringify({ prompt: "Lost", files: [] }),
+        body: JSON.stringify({ prompt: "Not lost", files: [] }),
       });
+      assert.equal(refused.status, 503);
       other.destroy();
       fake.windows.splice(0, 1, window);
       assert.equal(
@@ -9197,6 +9896,16 @@ describe("the prints of the O1 from the window", () => {
     assert.ok(Math.abs(found.dx - 2) <= 0.3, String(found.dx));
     assert.equal(history.steps.at(-1)?.label, "Align to the print");
     assert.equal(history.steps.at(-1)?.author.kind, "user");
+    // Another tab chosen before it is found: the picture moves once its own shows again.
+    call("undo");
+    const steps = history.steps.length;
+    const again = call("print-pass", { do: "align", id: "night" });
+    await call("project", "new-tab");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(history.steps.length, 0);
+    call("tab-select", 1);
+    assert.ok(Math.abs(((await again) as { dx: number }).dx - 2) <= 0.3);
+    assert.equal(history.steps.length, steps + 1);
   });
 
   it("opens each print as its step where the X1 cuts the plate out after, and measures what the masks cover", async () => {
@@ -9422,6 +10131,82 @@ describe("a project on several devices in the app", () => {
       file: string;
     };
     assert.match(cut.file, /Offset test O1-C1 – lines \(x 0\.5, y 0\)\.xs$/);
+  });
+
+  it("opens nothing where another drawing shows by the answer, whose steps have the same keys", async () => {
+    const folder = tempFolder("promptline-steps-away-");
+    const standIn = path.join(folder, "opened.txt");
+    const fake = fakeElectron(false);
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    let asked = 0;
+    // The user goes on in a copy of the project before the answer, as by the menu bar.
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async () => {
+        asked += 1;
+        call("tab-action", "duplicate", 1);
+        return { response: 0 };
+      };
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Box.promptline"),
+      });
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(printThenCut()),
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: standIn },
+    );
+    await fake.becomeReady();
+    assert.equal(
+      await call("workflow", { type: "open-step", key: "0:x1" }),
+      null,
+    );
+    assert.equal(asked, 1);
+    assert.equal(tabsOf(fake).length, 2);
+    assert.equal(existsSync(standIn), false);
+  });
+});
+
+describe("the photo of the bed that the toggle hides", () => {
+  it("shows itself where it is new to the drawing, not where another tab with one shows", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const shown = () => (call("settings") as Settings).bedPhotoShown;
+    call("set-settings", { bedPhotoShown: false });
+    call("edit", {
+      label: "Photo",
+      operations: [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src: "data:image/png;base64,ZmFy",
+              x: 0,
+              y: 0,
+              width: 300,
+              height: 200,
+              taken: "2026-12-15T09:00:00.000Z",
+              camera: "far",
+              thickness: 3,
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(shown(), true);
+    call("set-settings", { bedPhotoShown: false });
+    await call("project", "new-tab");
+    call("tab-select", 1);
+    assert.equal(shown(), false);
   });
 });
 
@@ -10183,6 +10968,48 @@ describe("depth maps in the app", () => {
     assert.deepEqual(log(), []);
     fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
     assert.deepEqual(log(), ["pictures", "note"]);
+  });
+
+  it("puts pictures whose drawing a project replaced into the chat that shows, so that none is lost", async () => {
+    const folder = tempFolder("promptline-replaced-");
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(
+      standIn,
+      Buffer.from(PIXEL.slice(PIXEL.indexOf(",") + 1), "base64"),
+    );
+    const file = path.join(folder, "Other.promptline");
+    writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {
+      PROMPTLINE_PICTURE_STAND_IN: standIn,
+    });
+    await fake.becomeReady();
+    const served = fake.served[0];
+    let begin: () => void = () => {};
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const job = served?.pictureJobs?.start(1, async (run) => {
+      await begun;
+      return (
+        (await served.generate?.("a fox", 1, [], undefined, { run })) ?? {
+          why: "none",
+        }
+      );
+    });
+    assert.ok(job);
+    // The project opens in the place of the new document that the pictures are for.
+    await fake.handlers.get("drop-file")?.(...([{}, file] as never[]));
+    assert.deepEqual(
+      tabsOf(fake).map((tab) => tab.name),
+      ["Other"],
+    );
+    begin();
+    await served?.pictureJobs?.wait(job);
+    assert.deepEqual(
+      chatOf(fake).entries.map((entry) => entry.type),
+      ["pictures"],
+    );
   });
 
   it("offers a product picture that the window drew in the chat of its own project", async () => {
@@ -11076,6 +11903,16 @@ describe("the pictures of the chat in the app", () => {
       assert.match(asked.job, /^pictures-\d+$/);
       const done = await options.pictureJobs?.wait(asked.job);
       assert.ok(done && "files" in done);
+      // Asked for just before another tab: what it makes and costs goes into its own chat.
+      const chat = () => handle("chat-log") as ChatLog;
+      const said = chat().entries.length;
+      const spot = handle("region-edit", { file, mask: MASK, prompt: "x" });
+      await handle("project", "new-tab");
+      const { job } = (await spot) as { job: string };
+      await options.pictureJobs?.wait(job);
+      assert.deepEqual(chat().entries, []);
+      assert.equal(handle("tab-select", 1), true);
+      assert.ok(chat().entries.length > said);
       assert.deepEqual(
         await handle("region-edit", { file, mask: MASK, prompt: "" }),
         { problem: "mask" },
