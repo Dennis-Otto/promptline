@@ -9,6 +9,7 @@
  * joints sit tight. Plain functions, so that the window and the chat make the same.
  */
 
+import { drawnMembers, type Member } from "./drawn-order.ts";
 import {
   type Document,
   type DrawObject,
@@ -343,16 +344,10 @@ export function boxEdit(
   return { label: `Add ${title}`, operations, group, panels: ids };
 }
 
-/** The panels of a group in the order of the layers, which is the order they were added in. */
-function panelsOf(document: Document, group: Id): { layer: Id; id: Id }[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects
-      .filter((id) => {
-        const object = document.objects[id] as DrawObject;
-        return object.group === group && object.kind === "path";
-      })
-      .map((id) => ({ layer: layer.id, id })),
-  );
+/** The panels of the box of a group, in the order in which its numbers draw them. */
+export function panelsOf(document: Document, group: Id): Member[] {
+  const size = document.groups?.[group]?.box;
+  return drawnMembers(document, group, size ? boxPanels(size) : []);
 }
 
 /**

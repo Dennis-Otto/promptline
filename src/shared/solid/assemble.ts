@@ -25,9 +25,10 @@ import {
   worldPoint,
 } from "../document/assembly.ts";
 import { zoneTest } from "../document/bed.ts";
-import { type BoxSize, boxPanels } from "../document/box.ts";
+import { type BoxSize, boxPanels, panelsOf } from "../document/box.ts";
 import {
   type BoxContext,
+  kitMembers,
   type Mechanism,
   mechanismAssembly,
 } from "../document/mechanism.ts";
@@ -288,16 +289,6 @@ function movedJoint(joint: Joint, by: Vector): Joint {
   };
 }
 
-/** The paths of a group in the order of the layers, which is the order they were added in. */
-function membersOf(document: Document, group: Id): Id[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => {
-      const object = document.objects[id] as DrawObject;
-      return object.group === group && object.kind === "path";
-    }),
-  );
-}
-
 /** The part of an object, where it gives one. */
 function partOfObject(
   parts: readonly SolidPart[],
@@ -352,7 +343,7 @@ function buildBox(
 ): BoxBuilt | null {
   const size = group.box;
   const panels = boxPanels({ ...size, kerf: 0 });
-  const members = membersOf(document, group.id);
+  const members = panelsOf(document, group.id).map(({ id }) => id);
   const wanted = boxPlacements(size);
   if (members.length !== panels.length) {
     return null;
@@ -414,7 +405,7 @@ function buildKit(
   box: BoxBuilt | null,
   thickness: number,
 ): KitBuilt | null {
-  const members = membersOf(document, group.id).flatMap((id) => {
+  const members = kitMembers(document, group.id).flatMap(({ id }) => {
     const part = partOfObject(parts, id);
     return part ? [{ id, part }] : [];
   });

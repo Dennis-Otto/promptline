@@ -9,10 +9,12 @@ import {
   type BoxSize,
   boxEdit,
   boxPanels,
+  boxRebuild,
 } from "../src/shared/document/box.ts";
 import { checkDocument } from "../src/shared/document/check.ts";
 import { generatorPath } from "../src/shared/document/generator.ts";
 import { History } from "../src/shared/document/history.ts";
+import { cutOrderEdit } from "../src/shared/document/job.ts";
 import {
   kerfFits,
   kerfPlan,
@@ -25,6 +27,7 @@ import {
   type Mechanism,
   mechanismEdit,
   mechanismParts,
+  mechanismRebuild,
 } from "../src/shared/document/mechanism.ts";
 import {
   createDocument,
@@ -395,6 +398,80 @@ describe("the measured kerf for the whole design", () => {
 });
 
 describe("the fits that take the kerf of their groups", () => {
+  it("tells the panels and the parts by their outlines, also once the cuts were ordered", () => {
+    let document = createDocument({ width: 1200, height: 1200 });
+    const add = (operations: readonly Operation[]) => {
+      document = applyAll(document, operations).document;
+    };
+    add([{ type: "update-layer", id: "layer-1", patch: { process: "cut" } }]);
+    const box = boxEdit(document, BOX, { x: 10, y: 10, layer: "layer-1" });
+    add(box.operations);
+    const hinge = mechanismEdit(document, HINGE, {
+      x: 10,
+      y: 500,
+      layer: "layer-1",
+    });
+    add(hinge.operations);
+    const assembled = (drawn: Document) => {
+      const parts = solidParts(drawn);
+      const done = assembleParts(drawn, parts, 3, {});
+      const name = new Map(parts.map((part) => [part.id, part.name]));
+      return Object.entries(withAssembled(undefined, done, 3).parts).map(
+        ([id, placement]) => [name.get(id), placement] as const,
+      );
+    };
+    // The panels as a nesting may lay them, the last near the corner where the cuts begin.
+    add(
+      box.panels.map((id, at) => ({
+        type: "update-object",
+        id,
+        patch: { transform: [1, 0, 0, 1, 700 - at * 110, 10 + (at % 2) * 100] },
+      })),
+    );
+    const before = document;
+    const order = cutOrderEdit(document);
+    assert.ok(order);
+    add(order.operations);
+    assert.notDeepEqual(
+      pathsOf(document, box.group).map((path) => path.id),
+      pathsOf(before, box.group).map((path) => path.id),
+    );
+    const byName = (a: readonly unknown[], b: readonly unknown[]) =>
+      String(a[0]).localeCompare(String(b[0]));
+    assert.deepEqual(
+      [...assembled(document)].sort(byName),
+      [...assembled(before)].sort(byName),
+    );
+    const plan = kerfPlan(document, 0.2);
+    assert.deepEqual(plan.left, []);
+    assert.equal(plan.changes.length, 2);
+    // Each panel and part keeps its name with its own outline.
+    const outlines = (drawn: Document) =>
+      Object.fromEntries(
+        [...pathsOf(drawn, box.group), ...pathsOf(drawn, hinge.group)].map(
+          (path) => [path.name, path.d],
+        ),
+      );
+    const grown = outlines(applyAll(document, plan.operations).document);
+    assert.deepEqual(
+      grown,
+      outlines(applyAll(before, kerfPlan(before, 0.2).operations).document),
+    );
+    for (const rebuilt of [
+      boxRebuild(document, box.group, { ...BOX, kerf: 0.2 }),
+      mechanismRebuild(document, hinge.group, { ...HINGE, kerf: 0.2 }),
+    ]) {
+      const now = outlines(applyAll(document, rebuilt.operations).document);
+      const names = Object.keys(now).filter((name) =>
+        name.startsWith(rebuilt.label.replace("Change ", "")),
+      );
+      assert.ok(names.length > 2);
+      for (const name of names) {
+        assert.equal(now[name], grown[name], name);
+      }
+    }
+  });
+
   it("find no web too thin and no pin that doesn't fit once a box with its hinge, latch and lock takes another kerf", () => {
     let document = createDocument({ width: 1200, height: 1200 });
     const add = (operations: readonly Operation[]) => {
