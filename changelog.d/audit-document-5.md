@@ -4,3 +4,7 @@
 - **A template is cut as it was saved.** Put into another drawing, a sticker sheet went onto the first layer that cuts: its kiss cuts went through the backing, and heat transfer vinyl was no longer mirrored. It now goes only onto a layer that cuts it alike, else onto one of its own.
 - **A template and a variant keep their alignment marks.** The marks of the copy still framed the objects of the original, so laying the cut onto the print by its marks moved other lines than the cut of the design. The depth map of a relief stays with its picture as well.
 - **Scaled curves are cut round.** A text made larger by its handles, or a drawing whose file scales it, went to xTool Studio and into a DXF as a polygon with visible corners, a circle of 40 mm as few as six. Its curves are now within 0.02 mm at any size.
+
+### Performance
+
+- **A traced SVG comes in at once.** A drawing of 2,000 shapes in one path, filled by the rule of even and odd as Inkscape and Illustrator write it, held the window up for 9 seconds, one of 5,000 for 40. It now takes less than one.

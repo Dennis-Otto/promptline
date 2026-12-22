@@ -158,6 +158,11 @@ describe("the lines of curves", () => {
       count(shape({ kind: "path", d }, [0.8001, 0.6, -0.6, 0.8001, 0, 0])),
       count(shape({ kind: "path", d })),
     );
+    // A dot smaller than a line may stray keeps its four.
+    assert.equal(
+      count(shape({ kind: "ellipse", radiusX: 0.01, radiusY: 0.01 })),
+      4,
+    );
     // A shape flattened to a line, or to nothing, still has its lines.
     assert.ok(count(shape({ kind: "path", d }, [0, 0, 0, 0, 0, 0])) >= 8);
   });
