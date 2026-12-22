@@ -626,6 +626,32 @@ describe("the new ids of a step", () => {
     );
   });
 
+  it("come from the function alone, each looked for from the last of its kind", () => {
+    const document = applyAll(
+      drawing(rect("path-2", 0, 0, 1, 1), rect("path-4", 0, 0, 1, 1)),
+      [{ type: "add-group", group: { id: "path-1", name: "Set" } }],
+    ).document;
+    const { next } = newIds(document);
+    assert.deepEqual(
+      ["path", "layer", "path", "rect", "path", "layer"].map(next),
+      ["path-3", "layer-2", "path-5", "rect-1", "path-6", "layer-3"],
+    );
+    let looked = 0;
+    const counted = newIds({
+      ...document,
+      objects: new Proxy(document.objects, {
+        get: (objects, id) => {
+          looked += 1;
+          return objects[id as Id];
+        },
+      }),
+    });
+    const ids = Array.from({ length: 5000 }, () => counted.next("path"));
+    assert.equal(ids.at(-1), "path-5003");
+    // Once for each number, those of the two objects among them; the group is no object.
+    assert.equal(looked, 5003);
+  });
+
   it("gives the copies of a paste onto a locked or missing layer the top open one", () => {
     const document = plaque();
     const copied = copyOf(document, ["plaque"]).map((each) => ({
