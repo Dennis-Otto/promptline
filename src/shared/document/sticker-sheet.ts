@@ -422,7 +422,12 @@ function times(one: Matrix, two: Matrix): Matrix {
   ];
 }
 
-/** The links of an object to another, which a copy keeps to the copy of the other. */
+/**
+ * The links of an object to another, which a copy keeps to the copy of the other. One to
+ * an object that has no copy goes, as it would take each copy back onto that one, or
+ * onto the next shape drawn with its id; only the radius that a text bends by stays,
+ * which moves nothing.
+ */
 const LINKS = ["follows", "centres", "along", "arcFrom"] as const;
 
 /**
@@ -614,8 +619,9 @@ export function stickerSheetEdit(
       type: "add-group",
       group: { id: group, name: `${names.sticker} ${number}` },
     });
+    // With a peel tab, the cut of a contour is a new outline with its tab, not a copy.
     const copies = new Map(
-      sticker.objects.map((id) => [
+      (peel === "tab" ? prints : sticker.objects).map((id) => [
         id,
         fresh((document.objects[id] as DrawObject).kind),
       ]),
@@ -627,8 +633,14 @@ export function stickerSheetEdit(
       const links = Object.fromEntries(
         LINKS.flatMap((key) => {
           const link = (object as unknown as Record<string, { id: Id }>)[key];
+          const other =
+            link &&
+            (copies.get(link.id) ??
+              (key === "arcFrom" && !sticker.objects.includes(link.id)
+                ? link.id
+                : undefined));
           return link
-            ? [[key, { ...link, id: copies.get(link.id) ?? link.id }]]
+            ? [[key, other ? { ...link, id: other } : undefined]]
             : [];
         }),
       );
