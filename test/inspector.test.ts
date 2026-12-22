@@ -14,8 +14,9 @@ import {
   PALETTE,
   parseColor,
   parseMm,
+  steppedNumber,
 } from "../src/renderer/inspector.ts";
-import type { PathBounds } from "../src/renderer/tools/select.ts";
+import { boundsOf, type PathBounds } from "../src/renderer/tools/select.ts";
 import type { Edit } from "../src/renderer/tools/shapes.ts";
 import type { Machine } from "../src/shared/document/machines.ts";
 import {
@@ -108,6 +109,10 @@ describe("the inspector", () => {
       y: "20",
       width: "260",
       height: "160",
+      // The two have neither a colour nor a stroke in common.
+      fill: "",
+      stroke: "",
+      strokeWidth: "",
     });
     assert.equal(
       inspect(welcome, ["title", "title"], bounds)?.detail,
@@ -184,13 +189,72 @@ describe("a value typed into the inspector", () => {
     assert.equal(parseMm(" 12,5 "), 12.5);
     assert.equal(parseMm("-3"), -3);
     assert.equal(parseMm(".5"), 0.5);
-    assert.equal(parseMm("12mm"), null);
     assert.equal(parseMm(""), null);
     assert.equal(parseColor("FF0000"), "#ff0000");
     assert.equal(parseColor("#00ff00"), "#00ff00");
     assert.equal(parseColor(" none "), null);
     assert.equal(parseColor(""), null);
     assert.equal(parseColor("red"), undefined);
+    // Three digits are each twice, and none is said as the empty field says it.
+    assert.equal(parseColor("#F0a"), "#ff00aa");
+    assert.equal(parseColor("Keine", "de"), null);
+    assert.equal(parseColor("keine"), undefined);
+  });
+
+  it("reads a sum, and a length in cm or inches, and nothing that means two lengths", () => {
+    for (const [typed, mm] of [
+      ["90 mm", 90],
+      ["12mm", 12],
+      ["9 cm", 90],
+      ["9,5 cm", 95],
+      ["-3cm", -30],
+      ["1 in", 25.4],
+      ["3/8 in", 9.525],
+      ['3/8"', 9.525],
+      ["1 1/2 Zoll", 38.1],
+      ["90/2", 45],
+      ["90/2 + 5", 50],
+      ["=90/2", 45],
+      ["(90 - 3) / 2 mm", 43.5],
+      ["1,5 * 2", 3],
+      ["100/3", 33.3333],
+    ] as const) {
+      assert.equal(parseMm(typed), mm, typed);
+    }
+    for (const typed of [
+      // The first part of the sum could be mm.
+      "90 + 5 cm",
+      // More than now, or 5?
+      "+5",
+      // Of what?
+      "50 %",
+      "1 1/2",
+      "10 20",
+      "1.234,5",
+      "1/0",
+      "width/2",
+      "mm",
+      "cm",
+      "90 min",
+      "45°",
+    ]) {
+      assert.equal(parseMm(typed), null, typed);
+    }
+    // In a field, as a plain number is.
+    assert.equal(
+      (
+        after(fieldEdit(welcome, ["frame"], "width", "9 cm", bounds)).objects
+          .frame as Rect
+      ).width,
+      90,
+    );
+    assert.match(
+      String(fieldEdit(welcome, ["frame"], "x", "links", bounds, "de")),
+      /etwa 12,5, eine Rechnung, etwa 90\/2, oder eine Zahl in cm oder Zoll/,
+    );
+    // An arrow key steps what a sum makes, but no formula, which it would take away.
+    assert.equal(steppedNumber("90/2", "ArrowUp", {}), "46");
+    assert.equal(steppedNumber("=90/2", "ArrowUp", {}), null);
   });
 
   it("moves the selection to an x or a y", () => {
@@ -321,6 +385,93 @@ describe("a value typed into the inspector", () => {
     ]);
   });
 
+  it("keeps the left and the top edge of a flipped or turned rectangle as it grows", () => {
+    const frame = welcome.objects.frame as Rect;
+    /** The box of the frame, 40 × 20 mm, under a transform, once a side is 60 mm. */
+    const grown = (
+      [a, b, c, d]: readonly [number, number, number, number],
+      key: "width" | "height",
+      formula = false,
+    ) => {
+      const turned: Document = {
+        ...welcome,
+        objects: {
+          ...welcome.objects,
+          frame: {
+            ...frame,
+            width: 40,
+            height: 20,
+            transform: [a, b, c, d, 100, 100],
+          },
+        },
+      };
+      const edit = fieldEdit(
+        turned,
+        ["frame"],
+        key,
+        formula ? "=60" : "60",
+        bounds,
+      ) as Edit;
+      const made = applyAll(turned, edit.operations).document.objects.frame;
+      const box = boundsOf(made as Rect, bounds);
+      return [box?.x, box?.y, box?.width, box?.height];
+    };
+    for (const formula of [false, true]) {
+      // As it was drawn, from its own corner.
+      assert.deepEqual(
+        grown([1, 0, 0, 1], "width", formula),
+        [100, 100, 60, 20],
+      );
+      // Flipped side to side, its corner is at the right: the left edge stays.
+      assert.deepEqual(
+        grown([-1, 0, 0, 1], "width", formula),
+        [60, 100, 60, 20],
+      );
+      // Flipped upside down, and turned half round.
+      assert.deepEqual(
+        grown([1, 0, 0, -1], "height", formula),
+        [100, 80, 40, 60],
+      );
+      assert.deepEqual(
+        grown([-1, 0, 0, -1], "width", formula),
+        [60, 80, 60, 20],
+      );
+      // A quarter round, its height goes to the right and its width down.
+      assert.deepEqual(
+        grown([0, 1, -1, 0], "height", formula),
+        [80, 100, 60, 40],
+      );
+      assert.deepEqual(
+        grown([0, 1, -1, 0], "width", formula),
+        [80, 100, 20, 60],
+      );
+    }
+  });
+
+  it("says that a locked object is locked rather than drop its new place or size", () => {
+    const locked = applyAll(welcome, [
+      { type: "update-object", id: "frame", patch: { locked: true } },
+    ]).document;
+    for (const [key, typed] of [
+      ["x", "30"],
+      ["width", "90"],
+      ["rotation", "45"],
+      ["cornerRadius", "2"],
+    ] as const) {
+      assert.match(
+        String(fieldEdit(locked, ["frame"], key, typed, bounds, "de")),
+        /^Frame ist gesperrt/,
+      );
+    }
+    // Its colours aren't, and of two objects the one that isn't locked takes the place.
+    assert.ok(fieldEdit(locked, ["frame"], "stroke", "#ff0000", bounds));
+    const moved = fieldEdit(locked, ["frame", "circle"], "x", "30", bounds);
+    assert.deepEqual(
+      (moved as Edit).operations.map((each) => "id" in each && each.id),
+      ["circle"],
+    );
+  });
+
   it("changes nothing when the value stays, or the object has no such field", () => {
     for (const [id, key, typed] of [
       ["frame", "width", "260"],
@@ -352,6 +503,115 @@ describe("a value typed into the inspector", () => {
     const wide = fieldEdit(welcome, ["circle"], "strokeWidth", "0,75", bounds);
     assert.equal((wide as Edit).label, "Change the stroke width");
     assert.equal(after(wide).objects.circle?.style.strokeWidth, 0.75);
+  });
+
+  it("shows the colours and the stroke of several objects, and where they differ", () => {
+    const looks = (document: Document, ids: string[], locale?: "de") =>
+      inspect(document, ids, bounds, locale)
+        .fields.filter((each) =>
+          ["fill", "stroke", "strokeWidth"].includes(each.key),
+        )
+        .map((each) => [each.key, each.value, each.placeholder]);
+    const style = {
+      fill: "#ffff00",
+      stroke: "#000000",
+      strokeWidth: 0.5,
+    };
+    const alike = applyAll(
+      welcome,
+      ["frame", "circle"].map((id) => ({
+        type: "update-object" as const,
+        id,
+        patch: { style },
+      })),
+    ).document;
+    assert.deepEqual(looks(alike, ["frame", "circle"]), [
+      ["fill", "#ffff00", undefined],
+      ["stroke", "#000000", undefined],
+      ["strokeWidth", "0.5", undefined],
+    ]);
+    // Another width, none for a colour, and a gradient that begins with the same colour.
+    const other = applyAll(alike, [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: {
+          style: {
+            ...style,
+            stroke: null,
+            strokeWidth: 1,
+            gradient: {
+              kind: "linear",
+              angle: 0,
+              stops: [
+                { offset: 0, color: "#ffff00" },
+                { offset: 1, color: "#800080" },
+              ],
+            },
+          },
+        },
+      },
+    ]).document;
+    assert.deepEqual(looks(other, ["frame", "circle"], "de"), [
+      ["fill", "", "Verschieden"],
+      ["stroke", "", "Verschieden"],
+      ["strokeWidth", "", "Verschieden"],
+    ]);
+    const html = inspectorHtml(inspect(other, ["frame", "circle"], bounds));
+    assert.match(
+      html,
+      /class="swatch mixed" data-pick="fill"[^>]*><\/button><input name="fill" [^>]*placeholder="Mixed"/,
+    );
+    // None for all of them is none, not mixed.
+    const none = after(
+      fieldEdit(welcome, ["frame", "circle"], "fill", "", bounds),
+    );
+    assert.match(
+      inspectorHtml(inspect(none, ["frame", "circle"], bounds)),
+      /class="swatch none" data-pick="fill"[^>]*><\/button><input name="fill" [^>]*placeholder="None"/,
+    );
+  });
+
+  it("leaves the pictures of a selection out of its colours", () => {
+    const photo = (id: string): Picture => ({
+      id,
+      kind: "image",
+      name: id,
+      transform: [1, 0, 0, 1, 10, 20],
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      process: null,
+      width: 40,
+      height: 30,
+      src: "data:image/png;base64,AAAA",
+    });
+    const document = applyAll(
+      welcome,
+      ["one", "two"].map((id) => ({
+        type: "add-object" as const,
+        layer: "engrave",
+        index: 0,
+        object: photo(id),
+      })),
+    ).document;
+    const keys = (ids: string[]) =>
+      inspect(document, ids, bounds).fields.map((each) => each.key);
+    assert.ok(!keys(["one", "two"]).includes("fill"));
+    assert.ok(keys(["one", "frame"]).includes("fill"));
+    const edit = fieldEdit(
+      document,
+      ["one", "frame"],
+      "stroke",
+      "#ff0000",
+      bounds,
+    );
+    assert.deepEqual(
+      (edit as Edit).operations.map((each) => "id" in each && each.id),
+      ["frame"],
+    );
+    assert.equal(
+      fieldEdit(document, ["one", "two"], "stroke", "#ff0000", bounds),
+      null,
+    );
   });
 
   it("says what a field takes when the value doesn't fit", () => {
@@ -439,6 +699,8 @@ describe("a value typed into the inspector", () => {
     });
     assert.equal(typed("artboardWidth", "300"), null);
     assert.match(String(typed("artboardWidth", "0")), /mehr als 0 mm/);
+    // Rounded to a hundredth, it would be none, which no drawing takes.
+    assert.match(String(typed("artboardWidth", "0,004")), /mehr als 0 mm/);
     assert.match(String(typed("artboardHeight", "breit")), /Zahl/);
     assert.equal(artboardEdit(welcome, 300.001, 200), null);
   });
@@ -594,6 +856,19 @@ describe("a value typed into the inspector", () => {
         ["machineLines", "10"],
       ],
     );
+    // Its name takes no arrows of a number, which its other fields have, and the button
+    // that deletes it says so, as each button does.
+    const ownHtml = inspectorHtml(own);
+    assert.match(
+      ownHtml,
+      /data-act="remove-machine" title="Delete this machine of yours; the artboard keeps its size">/,
+    );
+    assert.match(
+      inspectorHtml({ ...own, actions: [{ act: "new", label: "New" }] }),
+      /<button type="button" data-act="new">New<\/button>/,
+    );
+    assert.doesNotMatch(ownHtml, /<input name="machineName"[^>]*inputmode/);
+    assert.match(ownHtml, /<input name="machineLines"[^>]*inputmode/);
     assert.deepEqual(
       own.actions?.map((action) => [action.act, action.pressed]),
       [

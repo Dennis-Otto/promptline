@@ -176,9 +176,10 @@ describe("scaling the selection", () => {
     );
   });
 
-  it("leaves a path that CanvasKit can't read, and text, in their transforms", () => {
+  it("leaves a path that CanvasKit can't read, and a text without an outline yet, in their transforms", () => {
     const broken = applyAll(welcome, [
       { type: "update-object", id: "star", patch: { d: "M 9 9" } },
+      { type: "update-object", id: "title", patch: { d: undefined } },
     ]).document;
     const edit = transformEdit(
       broken,
@@ -194,6 +195,59 @@ describe("scaling the selection", () => {
       transformEdit(welcome, [], [2, 0, 0, 2, 0, 0], "x", transformPath),
       null,
     );
+  });
+
+  it("makes the font of a text larger, with its spacing and its arc, so that its size is true", () => {
+    const outlined = (patch: object) =>
+      applyAll(welcome, [
+        {
+          type: "update-object",
+          id: "title",
+          patch: { d: "M 0 0 L 10 0", fontSize: 10, ...patch },
+        },
+      ]).document;
+    const scaled = (
+      document: Document,
+      matrix: readonly [number, number, number, number, number, number],
+    ) => {
+      const made = object(
+        after(
+          transformEdit(document, ["title"], matrix, "Scale", transformPath),
+          document,
+        ),
+        "title",
+      );
+      assert.ok(made.kind === "text");
+      return made;
+    };
+    const larger = scaled(
+      outlined({ letterSpacing: 0.5, arc: -40 }),
+      [2, 0, 0, 2, 0, 0],
+    );
+    assert.deepEqual(
+      [larger.fontSize, larger.letterSpacing, larger.arc],
+      [20, 1, -80],
+    );
+    assert.deepEqual(larger.transform.slice(0, 4), [1, 0, 0, 1]);
+    assert.equal(larger.d, "M 0 0 L 10 0 scaled 2 2");
+    // Without either, neither comes; a turn alone leaves the font as it is.
+    const plain = scaled(outlined({}), [0.5, 0, 0, 0.5, 0, 0]);
+    assert.equal(plain.fontSize, 5);
+    assert.ok(!("arc" in plain) && !("letterSpacing" in plain));
+    const turned = scaled(outlined({}), [0, 1, -1, 0, 0, 0]);
+    assert.deepEqual(
+      [turned.fontSize, ...turned.transform.slice(0, 4)],
+      [10, 0, 1, -1, 0],
+    );
+    // Stretched one way, no size of a font says it.
+    const wide = scaled(outlined({}), [2, 0, 0, 1, 0, 0]);
+    assert.deepEqual([wide.fontSize, wide.transform[0]], [10, 2]);
+    // By the radius of another object, the history bends it.
+    const bent = scaled(
+      outlined({ arc: 40, arcFrom: { id: "circle" } }),
+      [2, 0, 0, 2, 0, 0],
+    );
+    assert.deepEqual([bent.fontSize, bent.transform[0]], [10, 2]);
   });
 
   it("keeps a shear in the transform, as no width or height holds it", () => {

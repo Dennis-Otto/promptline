@@ -3,7 +3,8 @@
  * on the canvas and in the chat alike.
  *
  * A change of size goes into the shapes themselves, not into their transforms: a
- * rectangle gets its new width and height, an ellipse its radii, a path new points.
+ * rectangle gets its new width and height, an ellipse its radii, a path new points, a
+ * text a larger font where it grows the same both ways.
  * So a line to cut keeps the width of its stroke at every size, as a laser needs it,
  * and the transforms keep only a turn, a flip and a place. The window moves the points
  * of paths with CanvasKit; elsewhere the path data moves them.
@@ -15,7 +16,7 @@ import {
   generatorProblem,
   scaledGenerator,
 } from "./generator.ts";
-import type { Document, DrawObject, Id, Matrix } from "./model.ts";
+import type { Document, DrawObject, Id, Matrix, Text } from "./model.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
 import { transformedPath } from "./path-data.ts";
 
@@ -81,6 +82,37 @@ function stretchOf(length: number, own: number): number {
 }
 
 /**
+ * The change of a text that is scaled the same both ways: a larger font, with its
+ * spacing, its arc and its outline, so that its size says how large it is. Null where
+ * the scale stays in the transform: before the font gave its outline, and for a text that
+ * runs along a curve or takes the radius of another object, which the history lays out by
+ * them.
+ */
+function sizedText(
+  text: Text,
+  scale: number,
+  transformPath: TransformPath,
+): ObjectPatch | null {
+  if (scale === 1) {
+    return {};
+  }
+  const d =
+    text.d === undefined || text.along || text.arcFrom
+      ? null
+      : transformPath(text.d, [scale, 0, 0, scale, 0, 0]);
+  return d === null
+    ? null
+    : {
+        d,
+        fontSize: tidy(text.fontSize * scale),
+        ...(text.letterSpacing === undefined
+          ? {}
+          : { letterSpacing: tidy(text.letterSpacing * scale) }),
+        ...(text.arc === undefined ? {} : { arc: tidy(text.arc * scale) }),
+      };
+}
+
+/**
  * The change of an object that a matrix on the artboard makes. Where the matrix
  * turns and scales without shearing, the scale goes into the shape and the turn
  * and the flip stay in its transform; a shear stays in the transform as it is.
@@ -103,13 +135,20 @@ function transformedObject(
   const across = -c * sin + d * cos;
   const orthogonal =
     Math.abs(shear) <= 1e-9 * Math.max(1, Math.abs(across)) && scaleX > 0;
-  if (!orthogonal || object.kind === "text") {
+  if (!orthogonal) {
     return { transform: tidyMatrix(full) };
   }
   const flip = across < 0 ? -1 : 1;
   const sy = stretchOf(Math.abs(across), Math.hypot(ownC, ownD));
   const transform = tidyMatrix([cos, sin, -sin * flip, cos * flip, e, f]);
   switch (object.kind) {
+    case "text": {
+      const sized =
+        Math.abs(scaleX - sy) <= 1e-9
+          ? sizedText(object, scaleX, transformPath)
+          : null;
+      return sized ? { ...sized, transform } : { transform: tidyMatrix(full) };
+    }
     case "rect":
       return {
         transform,
@@ -175,6 +214,55 @@ function transformedObject(
       return { transform, d, generator: scaledGenerator(generator, scaleX) };
     }
   }
+}
+
+/**
+ * The change that gives a rectangle, an ellipse or a picture a width or a height in mm,
+ * along the side of the shape as it is turned, its left edge staying, or its top one:
+ * also of one that is flipped or turned round, whose own corner is the edge on the
+ * other side. Null for another object, and where it is as large already.
+ */
+export function resizedPatch(
+  object: DrawObject,
+  key: "width" | "height",
+  size: number,
+): ObjectPatch | null {
+  const wide = key === "width";
+  const before =
+    object.kind === "ellipse"
+      ? 2 * (wide ? object.radiusX : object.radiusY)
+      : object.kind === "rect" || object.kind === "image"
+        ? object[key]
+        : null;
+  if (before === null || size === before) {
+    return null;
+  }
+  const [a, b, c, d, e, f] = object.transform;
+  // The way of the side on the artboard, and whether it leads to the left, or straight up.
+  const [x, y] = wide ? [a, b] : [c, d];
+  const [along, across] = wide ? [a, b] : [d, c];
+  const back = Math.abs(along) > 1e-9 ? along < 0 : across < 0;
+  const grown = size - before;
+  // The middle of an ellipse goes half as far as it grows, away from the edge that
+  // stays; the corner of a rectangle stays, or goes where the side leads back.
+  const share = object.kind === "ellipse" ? (back ? -0.5 : 0.5) : back ? -1 : 0;
+  return {
+    ...(object.kind === "ellipse"
+      ? { [wide ? "radiusX" : "radiusY"]: size / 2 }
+      : { [key]: size }),
+    ...(share === 0
+      ? {}
+      : {
+          transform: [
+            a,
+            b,
+            c,
+            d,
+            tidy(e + share * grown * x),
+            tidy(f + share * grown * y),
+          ],
+        }),
+  };
 }
 
 /** The step that applies a matrix on the artboard to the objects; null without any. */

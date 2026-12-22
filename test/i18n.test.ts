@@ -321,10 +321,10 @@ describe("the page in German", () => {
     assert.match(picker, /Weitere Farben …/);
     assert.equal(
       fieldEdit(welcome, ["frame"], "x", "links", bounds, "de"),
-      "Eine Länge ist eine Zahl in mm, etwa 12,5.",
+      "Eine Länge ist eine Zahl in mm, etwa 12,5, eine Rechnung, etwa 90/2, oder eine Zahl in cm oder Zoll, etwa 9 cm.",
     );
     for (const [key, typed, message] of [
-      ["fill", "rot", "Eine Farbe ist #rrggbb, oder leer für keine."],
+      ["fill", "rot", "Eine Farbe ist #rrggbb oder #rgb, oder leer für keine."],
       ["strokeWidth", "-1", "Eine Kontur ist 0 mm breit oder mehr."],
       ["cornerRadius", "-1", "Ecken sind 0 mm rund oder mehr."],
       ["width", "0", "Eine Größe ist mehr als 0 mm."],

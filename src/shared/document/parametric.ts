@@ -23,6 +23,7 @@ import {
 } from "./generator.ts";
 import type { Document, DrawObject, Id, Parameter } from "./model.ts";
 import { type ObjectPatch, type Operation, own, put } from "./operations.ts";
+import { resizedPatch } from "./transform.ts";
 
 /** The fields that take a formula. */
 export const FORMULA_KEYS = [
@@ -133,30 +134,9 @@ export function formulaPatch(
       ? { cornerRadius: size }
       : null;
   }
-  if (size <= 0) {
-    return null;
-  }
-  if (object.kind === "rect" || object.kind === "image") {
-    return size === object[key as "width" | "height"] ? null : { [key]: size };
-  }
-  if (object.kind === "ellipse") {
-    const radius = size / 2;
-    if (key === "width") {
-      return radius === object.radiusX
-        ? null
-        : {
-            radiusX: radius,
-            transform: [a, b, c, d, tidy(e - object.radiusX + radius), f],
-          };
-    }
-    return radius === object.radiusY
-      ? null
-      : {
-          radiusY: radius,
-          transform: [a, b, c, d, e, tidy(f - object.radiusY + radius)],
-        };
-  }
-  return null;
+  return size <= 0
+    ? null
+    : resizedPatch(object, key as "width" | "height", size);
 }
 
 /**

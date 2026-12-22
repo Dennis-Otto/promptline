@@ -94,7 +94,11 @@ import {
   foldingRebuild,
   selectedFolding,
 } from "../shared/document/folding.ts";
-import { type FormulaError, isFormula } from "../shared/document/formula.ts";
+import {
+  evaluate,
+  type FormulaError,
+  isFormula,
+} from "../shared/document/formula.ts";
 import {
   type Generator,
   generatorPath,
@@ -135,6 +139,7 @@ import {
   selectedMechanism,
 } from "../shared/document/mechanism.ts";
 import {
+  type Artboard,
   backAt,
   type Crystal,
   type CrystalLook,
@@ -173,7 +178,12 @@ import {
   oneSideEdit,
   twoSidedProblem,
 } from "../shared/document/plate-sides.ts";
-import { plateMachineEdit } from "../shared/document/plates.ts";
+import {
+  artboardOperations,
+  movedBy,
+  placesOf,
+  plateMachineEdit,
+} from "../shared/document/plates.ts";
 import { atPpi, PICTURE_PPI, ppiOf } from "../shared/document/ppi.ts";
 import type { Price } from "../shared/document/price.ts";
 import { partsOf } from "../shared/document/refs.ts";
@@ -192,7 +202,7 @@ import {
   LINE_HEIGHT,
   TEXT_ALIGNS,
 } from "../shared/document/text.ts";
-import { scaleAbout } from "../shared/document/transform.ts";
+import { resizedPatch, scaleAbout } from "../shared/document/transform.ts";
 import {
   formatNumber,
   type Locale,
@@ -398,8 +408,9 @@ function sheetActions(document: Document, locale: Locale): Action[] {
 }
 
 /** What the actions of the inspector do, by their names, as their tooltips say; each action has one here or its own. */
-const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
+const ACT_HINTS: Readonly<Partial<Record<string, MessageKey>>> = {
   swap: "hint.swap",
+  "remove-machine": "hint.removeMachine",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
   "nest:sheet": "hint.nestSheet",
@@ -878,6 +889,53 @@ function severalDetail(
   return between.overlap
     ? text("inspector.sizeOverlap", size)
     : text("inspector.sizeApart", { ...size, gap: mm(between.outline) });
+}
+
+/** The objects of a selection that have a fill and a stroke: all but the pictures. */
+function painted(document: Document, ids: readonly Id[]): Id[] {
+  return ids.filter((id) => document.objects[id]?.kind !== "image");
+}
+
+/**
+ * The fill, the stroke and its width of several objects, each as all of them have it, or
+ * empty and said so where they differ; none for pictures alone, which have neither.
+ */
+function styleFields(
+  document: Document,
+  ids: readonly Id[],
+  text: Text,
+  mm: (value: number) => string,
+): Field[] {
+  const styles = painted(document, ids).map(
+    (id) => (document.objects[id] as DrawObject).style,
+  );
+  const [first] = styles;
+  if (!first) {
+    return [];
+  }
+  const each = (
+    key: "fill" | "stroke" | "strokeWidth",
+    kind: Field["kind"],
+    value: string,
+  ): Field =>
+    styles.every(
+      (style) =>
+        style[key] === first[key] &&
+        // A fill of a gradient is another than its first colour alone.
+        (key !== "fill" ||
+          JSON.stringify(style.gradient ?? null) ===
+            JSON.stringify(first.gradient ?? null)),
+    )
+      ? field(key, value, kind, text)
+      : {
+          ...field(key, "", kind, text),
+          placeholder: text("inspector.mixed"),
+        };
+  return [
+    each("fill", "color", first.fill ?? ""),
+    each("stroke", "color", first.stroke ?? ""),
+    each("strokeWidth", "mm", mm(first.strokeWidth)),
+  ];
 }
 
 function field(
@@ -1726,7 +1784,7 @@ export function crystalActEdit(
     }
     return {
       label: `Make the crystal ${width} × ${height} × ${depth} mm`,
-      operations: [{ type: "set-artboard", artboard: next }],
+      operations: artboardOperations(document, next),
     };
   }
   const ids = stillThere(document, selection);
@@ -1797,7 +1855,7 @@ function crystalFieldEdit(
     }
     return {
       label: `Set the ${name} of the crystal`,
-      operations: [{ type: "set-artboard", artboard: next }],
+      operations: artboardOperations(document, next),
     };
   }
   const ids = stillThere(document, selection);
@@ -2048,7 +2106,12 @@ function inspectPlain(
       kind: "several",
       title: text("inspector.objects", { count: ids.length }),
       detail: box ? severalDetail(document, ids, box, text, mm) : "",
-      fields: [...position, ...boxSize, ...diameter],
+      fields: [
+        ...position,
+        ...boxSize,
+        ...diameter,
+        ...styleFields(document, ids, text, mm),
+      ],
       iconsTitle: text("boolean.title"),
       actions: [
         ...BOOLEAN_OPS.map((op) => ({
@@ -2381,6 +2444,13 @@ export const MAX_PRIMARY = 5;
 /** The fields that belong to the laser rather than to the shape. */
 const LASER_FIELDS: readonly string[] = ["tabs", "tabWidth"];
 
+/** The fields of words rather than of a number, which the arrow keys would step. */
+const WORD_FIELDS: ReadonlySet<FieldKey> = new Set([
+  "text",
+  "topperText",
+  "machineName",
+]);
+
 /** The modes of engraving a picture, which one pop-up button chooses. */
 const ENGRAVE_MODES: readonly string[] = ["none", ...RASTER_MODES];
 
@@ -2427,7 +2497,7 @@ export function inspectorHtml(
     // The swatch of a colour is a button, which opens the picker of colours.
     const swatch =
       each.kind === "color"
-        ? `<button type="button" class="swatch${each.value ? "" : " none"}" data-pick="${each.key}"` +
+        ? `<button type="button" class="swatch${each.value ? "" : each.placeholder ? " mixed" : " none"}" data-pick="${each.key}"` +
           `${each.value ? ` data-color="${escapeHtml(each.value)}"` : ""}` +
           ` aria-label="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" title="${escapeHtml(text("inspector.choose", { field: within(each.label, locale) }))}" aria-haspopup="dialog"></button>`
         : "";
@@ -2437,17 +2507,17 @@ export function inspectorHtml(
         : each.kind === "deg"
           ? '<span class="unit">°</span>'
           : "";
+    // An empty colour is none, unless the objects have several.
+    const empty =
+      each.placeholder ??
+      (each.kind === "color" ? text("inspector.none") : null);
     const placeholder =
-      each.kind === "color"
-        ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
-        : each.placeholder
-          ? ` placeholder="${escapeHtml(each.placeholder)}"`
-          : "";
+      empty === null ? "" : ` placeholder="${escapeHtml(empty)}"`;
     return (
       `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
       // A field that takes a formula offers the parameters as "=" begins one.
       // A swatch before it takes the label, so the field says its name itself.
-      `${swatch}<input name="${each.key}"${swatch ? ` aria-label="${escapeHtml(each.label)}"` : ""} value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.key === "text" || each.key === "topperText" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
+      `${swatch}<input name="${each.key}"${swatch ? ` aria-label="${escapeHtml(each.label)}"` : ""} value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || WORD_FIELDS.has(each.key) ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
       // The chain in the width keeps the proportions of the size.
       (each.key === "width" &&
       inspection.fields.some((other) => other.key === "height")
@@ -2465,8 +2535,11 @@ export function inspectorHtml(
     (each) => each.key === "tabs" && each.value !== "0",
   );
   // Each action with a tooltip of what it does, as its name alone doesn't say it.
-  const hintOf = (action: Action) =>
-    ` title="${escapeHtml(action.hint ?? text(ACT_HINTS[action.act] as MessageKey))}"`;
+  const hintOf = (action: Action) => {
+    const key = ACT_HINTS[action.act];
+    const hint = action.hint ?? (key && text(key));
+    return hint ? ` title="${escapeHtml(hint)}"` : "";
+  };
   const actionHtml = (action: Action) =>
     action.check
       ? `<label class="action-check"${hintOf(action)}><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
@@ -2937,15 +3010,15 @@ const ALIGN_ICONS: Record<Alignment, IconNode> = {
 };
 
 /**
- * The step that sets the size of the artboard, to a hundredth of a mm, and the machine
- * that it names, which it keeps unless told, null for none; null where both stay.
+ * The artboard of another size, to a hundredth of a mm, and of the machine that it
+ * names; null where both stay.
  */
-export function artboardEdit(
+function artboardOf(
   document: Document,
   width: number,
   height: number,
-  machine: string | null = document.artboard.machine ?? null,
-): Edit | null {
+  machine: string | null,
+): Artboard | null {
   const size = {
     width: Math.round(width * 100) / 100,
     height: Math.round(height * 100) / 100,
@@ -2969,16 +3042,27 @@ export function artboardEdit(
     artboard.crystal && machine === artboard.machine
       ? { crystal: artboard.crystal }
       : {};
-  return {
-    label: `Set the artboard to ${formatMm(size.width)} × ${formatMm(size.height)} mm`,
-    operations: [
-      {
-        type: "set-artboard",
-        artboard:
-          machine === null ? size : { ...size, machine, ...cup, ...crystal },
-      },
-    ],
-  };
+  return machine === null ? size : { ...size, machine, ...cup, ...crystal };
+}
+
+/**
+ * The step that sets the size of the artboard, to a hundredth of a mm, and the machine
+ * that it names, which it keeps unless told, null for none; null where both stay. The
+ * plates after the first and the drafts of variants go along with what lies on them.
+ */
+export function artboardEdit(
+  document: Document,
+  width: number,
+  height: number,
+  machine: string | null = document.artboard.machine ?? null,
+): Edit | null {
+  const artboard = artboardOf(document, width, height, machine);
+  return (
+    artboard && {
+      label: `Set the artboard to ${formatMm(artboard.width)} × ${formatMm(artboard.height)} mm`,
+      operations: artboardOperations(document, artboard),
+    }
+  );
 }
 
 /**
@@ -3012,7 +3096,10 @@ export function cupEdit(
       : `${formatMm(cup.top)}/${formatMm(cup.bottom)}`;
   return {
     label: `Lay the artboard round a cup of ${diameters} mm`,
-    operations: [{ type: "set-artboard", artboard }, ...bedAway(document)],
+    operations: [
+      ...artboardOperations(document, artboard),
+      ...bedAway(document),
+    ],
   };
 }
 
@@ -3031,41 +3118,60 @@ function cupActEdit(document: Document, act: string): Edit | null {
     ? null
     : {
         label: "Hold the cup another way",
-        operations: [{ type: "set-artboard", artboard }],
+        operations: artboardOperations(document, artboard),
       };
 }
 
 /**
- * The step that fits the artboard around every object with a margin: the objects
- * move so that the content starts at the margin, and the artboard takes its size.
- * Null without an object, or where it fits already.
+ * The step that fits the artboard around what is drawn with a margin: the objects,
+ * locked ones too, move so that the content starts at the margin, and the artboard takes
+ * its size. Of several plates, or drafts of variants, each starts at the margin of its
+ * own place, and the artboard takes the largest; a plate on a machine of its own stays as
+ * it is. Null without an object, or where it fits already.
  */
 export function fitEdit(
   document: Document,
   pathBounds: PathBounds,
   margin: number = FIT_MARGIN,
 ): Edit | null {
-  const ids = Object.keys(document.objects);
-  const box = boxOf(document, ids, pathBounds);
-  if (!box) {
+  const places = placesOf(document).map((place) => ({
+    ...place,
+    box: place.artboard ? boxOf(document, place.ids, pathBounds) : null,
+  }));
+  const boxes = places.flatMap(({ box }) => (box ? [box] : []));
+  if (boxes.length === 0) {
     return null;
   }
-  const moved = moveEdit(document, ids, margin - box.x, margin - box.y, true);
-  const size = artboardEdit(
+  const side = (length: number) =>
+    Math.ceil((length + 2 * margin) * 10 - 1e-6) / 10;
+  const artboard = artboardOf(
     document,
-    Math.ceil((box.width + 2 * margin) * 10) / 10,
-    Math.ceil((box.height + 2 * margin) * 10) / 10,
+    side(Math.max(...boxes.map((box) => box.width))),
+    side(Math.max(...boxes.map((box) => box.height))),
+    document.artboard.machine ?? null,
   );
-  if (!(moved || size)) {
-    return null;
-  }
-  return {
-    label: "Fit the artboard to the content",
-    operations: [...(moved?.operations ?? []), ...(size?.operations ?? [])],
-  };
+  const after = artboard ? { ...document, artboard } : document;
+  const operations = places.flatMap(({ ids, corner, box }) => {
+    const [left, top] = corner(document);
+    const [newLeft, newTop] = corner(after);
+    // As exact as a place is kept, so that what lies there already doesn't move.
+    const [by, down] = [
+      box ? newLeft + margin - box.x : newLeft - left,
+      box ? newTop + margin - box.y : newTop - top,
+    ].map((each) => Math.round(each * 10_000) / 10_000) as [number, number];
+    return by === 0 && down === 0 ? [] : movedBy(document, ids, by, down);
+  });
+  return artboard || operations.length > 0
+    ? {
+        label: "Fit the artboard to the content",
+        operations: [
+          ...operations,
+          ...(artboard ? [{ type: "set-artboard" as const, artboard }] : []),
+        ],
+      }
+    : null;
 }
 
-/** The numbers of a box that its fields change. */
 /** The numbers of a cake topper by the fields that show them. */
 const TOPPER_KEYS = {
   topperText: "text",
@@ -3111,6 +3217,7 @@ export function topperChange(
     : { group, topper: changed };
 }
 
+/** The numbers of a box that its fields change. */
 const BOX_KEYS = {
   boxWidth: "width",
   depth: "depth",
@@ -3217,7 +3324,7 @@ export function actionEdit(
   if (moved) {
     return {
       label: `Set the artboard to ${formatMm(moved.width)} × ${formatMm(moved.height)} mm`,
-      operations: [{ type: "set-artboard", artboard: moved }],
+      operations: artboardOperations(document, moved),
     };
   }
   const edit = artboardEdit(
@@ -3272,7 +3379,7 @@ export function ownMachineField(
   locale: Locale,
 ): Machine[] | string {
   const text = textOf(locale);
-  const number = Number(value.trim().replace(",", "."));
+  const number = parseMm(value) ?? Number.NaN;
   const [low, high] =
     key === "machineFinest" ? MACHINE_RANGES.finest : MACHINE_RANGES.linesPerMm;
   if (key === "machineName") {
@@ -3280,7 +3387,7 @@ export function ownMachineField(
     if (name === "" || name.length > 60) {
       return text("refused.machineName");
     }
-  } else if (!(Number.isFinite(number) && number >= low && number <= high)) {
+  } else if (!(number >= low && number <= high)) {
     return text("refused.machineNumber", {
       low: formatNumber(locale, low),
       high: formatNumber(locale, high),
@@ -3375,7 +3482,7 @@ export function steppedNumber(
   { shift = false, alt = false }: { shift?: boolean; alt?: boolean },
   locale: Locale = "en",
 ): string | null {
-  const value = parseMm(text);
+  const value = isFormula(text) ? null : parseMm(text);
   const way = key === "ArrowUp" ? 1 : key === "ArrowDown" ? -1 : 0;
   if (value === null || way === 0) {
     return null;
@@ -3387,21 +3494,76 @@ export function steppedNumber(
   );
 }
 
-/** A number as typed, with a point or a comma, or null for anything else. */
-export function parseMm(text: string): number | null {
-  const trimmed = text.trim().replace(",", ".");
-  return /^-?(\d+\.?\d*|\.\d+)$/.test(trimmed) ? Number(trimmed) : null;
-}
+/** How many mm a unit is, by what the user writes after a number: centimetres, inches. */
+const UNITS: Readonly<Record<string, number>> = {
+  cm: 10,
+  in: 25.4,
+  inch: 25.4,
+  zoll: 25.4,
+  '"': 25.4,
+  "″": 25.4,
+};
 
-/** A colour as typed, with or without its #, as #rrggbb; null for none, undefined for no colour. */
-export function parseColor(text: string): string | null | undefined {
-  const trimmed = text.trim().toLowerCase();
-  if (trimmed === "" || trimmed === "none") {
+/** What a unit but mm stands after: one number, or a fraction such as 3/8 or 1 1/2. */
+const MEASURED = /^(?:-?[\d.,]+(?:\s*\/\s*\d+)?|\d+\s+\d+\s*\/\s*\d+)$/;
+
+/**
+ * A number as typed, with a point or a comma, in mm where it is a length; also a sum,
+ * such as 90/2 + 5, and a length in cm or inches, such as 9 cm or 3/8 in. Null for
+ * anything else, such as a sum in inches, as its first part could be in mm.
+ */
+export function parseMm(text: string): number | null {
+  const trimmed = text.trim();
+  const plain = trimmed.replace(",", ".");
+  if (/^-?(\d+\.?\d*|\.\d+)$/.test(plain)) {
+    return Number(plain);
+  }
+  const [, typed, unit = "mm"] = /^(.*?)\s*(mm|cm|inch|in|zoll|["″])?$/is.exec(
+    trimmed,
+  ) as unknown as [string, string, string | undefined];
+  const factor = UNITS[unit.toLowerCase()];
+  // A plus in front may mean so much more than now, which a field doesn't know.
+  if (typed.startsWith("+") || (factor && !MEASURED.test(typed))) {
     return null;
   }
-  const hex = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
-  return /^[0-9a-f]{6}$/.test(hex) ? `#${hex}` : undefined;
+  try {
+    const value = factor
+      ? factor * evaluate(typed.replace(/^(\d+)\s+/, "$1+"), new Map())
+      : evaluate(typed, new Map());
+    return Math.round(value * 10_000) / 10_000 + 0;
+  } catch {
+    return null;
+  }
 }
+
+/**
+ * A colour as typed, with or without its #, in six digits or in three, as #rrggbb; null
+ * for none, empty or by its word in the language, undefined for no colour.
+ */
+export function parseColor(
+  text: string,
+  locale: Locale = "en",
+): string | null | undefined {
+  const trimmed = text.trim().toLowerCase();
+  const none = textOf(locale)("inspector.none").toLowerCase();
+  if (trimmed === "" || trimmed === "none" || trimmed === none) {
+    return null;
+  }
+  const hex = trimmed.replace(/^#/, "");
+  return /^[0-9a-f]{6}$/.test(hex)
+    ? `#${hex}`
+    : /^[0-9a-f]{3}$/.test(hex)
+      ? `#${hex.replace(/./g, "$&$&")}`
+      : undefined;
+}
+
+/** The fields that a locked object takes all the same, as they change neither its place nor its shape. */
+const LOOK_FIELDS: ReadonlySet<FieldKey> = new Set([
+  "fill",
+  "stroke",
+  "strokeWidth",
+  "partThickness",
+]);
 
 /**
  * The step that sets a field of the selection to what the user typed: an Edit, a
@@ -3418,6 +3580,19 @@ export function fieldEdit(
   keepRatio = false,
 ): Edit | string | null {
   const text = textOf(locale);
+  // A locked object keeps its place, its size and its shape, as on the canvas; of
+  // several, those that aren't locked take the value.
+  const chosen = stillThere(document, selection);
+  if (
+    chosen.length > 0 &&
+    !LOOK_FIELDS.has(key) &&
+    chosen.every((id) => document.objects[id]?.locked)
+  ) {
+    const [first] = chosen;
+    return text("refused.locked", {
+      name: (document.objects[first as Id] as DrawObject).name,
+    });
+  }
   if (key.startsWith("crystal")) {
     return crystalFieldEdit(document, selection, key, typed, locale);
   }
@@ -3630,7 +3805,8 @@ export function fieldEdit(
     if (value === null) {
       return text("refused.length", { example: formatNumber(locale, "12.5") });
     }
-    if (value <= 0) {
+    // As the artboard keeps it, to a hundredth of a mm.
+    if (!(value >= 0.01)) {
       return text("refused.size");
     }
     const { width, height } = document.artboard;
@@ -3643,7 +3819,7 @@ export function fieldEdit(
     return null;
   }
   if (key === "fill" || key === "stroke") {
-    const color = parseColor(typed);
+    const color = parseColor(typed, locale);
     if (color === undefined) {
       return text("refused.color");
     }
@@ -3740,7 +3916,7 @@ function styleEdit<K extends "fill" | "stroke" | "strokeWidth">(
   key: K,
   value: Style[K],
 ): Edit | null {
-  const changed = ids.filter((id) => {
+  const changed = painted(document, ids).filter((id) => {
     const style = (document.objects[id] as DrawObject).style;
     return style[key] !== value || (key === "fill" && Boolean(style.gradient));
   });
@@ -3800,17 +3976,7 @@ function ratioEdit(
   };
 }
 
-/**
- * The way along a side of a turned shape, by its share `along` in the direction that the
- * side has unturned and its share `across`: the one of the two ways that leads away from
- * the left edge, or the top one, so that this edge stays as the side grows.
- */
-function forwards(along: number, across: number): [number, number] {
-  const back = Math.abs(along) > 1e-9 ? along < 0 : across < 0;
-  return back ? [-along, -across] : [along, across];
-}
-
-/** The size of a rectangle or an ellipse, whose left and top edges stay where they are. */
+/** The size of a rectangle, an ellipse or a picture, whose left and top edges stay where they are (resizedPatch). */
 function sizeEdit(
   document: Document,
   id: Id,
@@ -3833,30 +3999,8 @@ function sizeEdit(
   if (value <= 0) {
     return text("refused.size");
   }
-  const label = `Change the ${key}`;
-  if (object.kind === "rect" || object.kind === "image") {
-    return value === object[key]
-      ? null
-      : patchEdit(id, label, { [key]: value });
-  }
-  if (object.kind !== "ellipse") {
-    return null;
-  }
-  const radius = value / 2;
-  const wide = key === "width";
-  const before = wide ? object.radiusX : object.radiusY;
-  if (radius === before) {
-    return null;
-  }
-  // Its middle goes along the side that grows, as the ellipse is turned.
-  const [a, b, c, d, e, f] = object.transform;
-  const [along, across] = wide ? forwards(a, b) : forwards(d, c);
-  const [x, y] = wide ? [along, across] : [across, along];
-  const grown = radius - before;
-  return patchEdit(id, label, {
-    [wide ? "radiusX" : "radiusY"]: radius,
-    transform: [a, b, c, d, e + x * grown, f + y * grown],
-  });
+  const patch = resizedPatch(object, key, value);
+  return patch && patchEdit(id, `Change the ${key}`, patch);
 }
 
 function patchEdit(id: Id, label: string, patch: ObjectPatch): Edit {

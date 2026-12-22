@@ -10,8 +10,14 @@ import {
   type LayeredMode,
   type LayeredOptions,
 } from "../shared/document/layered.ts";
-import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import {
+  formatNumber,
+  type Locale,
+  type MessageKey,
+  textOf,
+} from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
+import { parseMm } from "./inspector.ts";
 
 const MODE_KEYS: Record<LayeredMode, MessageKey> = {
   levels: "layered.modeLevels",
@@ -39,7 +45,7 @@ export function layeredSheetHtml(
     `<div class="settings-group">` +
     `<label class="setting"><span>${say("layered.count")}</span><select name="count">${counts}</select></label>` +
     `<label class="setting"><span>${say("layered.mode")}</span><select name="mode">${modes}</select></label>` +
-    `<label class="setting"><span>${say("layered.frame")}</span><input name="frame" value="${choice.frame}" inputmode="decimal" autocomplete="off" class="short"></label>` +
+    `<label class="setting"><span>${say("layered.frame")}</span><input name="frame" value="${formatNumber(locale, choice.frame)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
     `<div class="layered-preview" role="img" aria-label="${say("layered.preview")}"></div>` +
     `<p class="refusal" hidden></p>` +
@@ -58,12 +64,12 @@ export function readLayeredSheet(
   const mode = LAYERED_MODES.includes(values.mode as LayeredMode)
     ? (values.mode as LayeredMode)
     : "levels";
-  const frame = Number(String(values.frame ?? "").replace(",", "."));
+  const frame = parseMm(values.frame ?? "") ?? Number.NaN;
   const [narrowest, widest] = LAYERED_LIMITS.frame;
   if (!(frame >= narrowest && frame <= widest)) {
     return textOf(locale)("layered.refusedFrame", {
-      narrowest,
-      widest,
+      narrowest: formatNumber(locale, narrowest),
+      widest: formatNumber(locale, widest),
     });
   }
   return { count, mode, frame };

@@ -1002,11 +1002,14 @@ const EN = {
   "field.strokeWidth": "Stroke width",
   "field.rotation": "Angle",
   "inspector.none": "None",
+  "inspector.mixed": "Mixed",
   "inspector.choose": "Choose the {field}",
   "inspector.picker": "The {field}",
   "inspector.more": "More colours…",
-  "refused.color": "A colour is #rrggbb, or empty for none.",
-  "refused.length": "A length is a number of mm, such as {example}.",
+  "refused.color": "A colour is #rrggbb or #rgb, or empty for none.",
+  "refused.length":
+    "A length is a number of mm, such as {example}, a sum, such as 90/2, or a number of cm or inches, such as 9 cm.",
+  "refused.number": "This takes a number, such as {example}.",
   "refused.stroke": "A stroke is 0 mm wide or more.",
   "refused.corners": "Corners are 0 mm round or more.",
   "refused.size": "A size is more than 0 mm.",
@@ -1958,6 +1961,8 @@ const EN = {
     "The first job scores four corners round the blank onto what it lies on, which the blank goes back into turned over",
   "hint.oneSide":
     "Plate {at} is engraved on one side again; the plate of its back goes where it is empty",
+  "hint.removeMachine":
+    "Delete this machine of yours; the artboard keeps its size",
   "hint.saveMachine":
     "Keep this size as a machine of your own, beside those of xTool, with its finest detail and lines per mm",
   "hint.swap": "Swap width and height: portrait or landscape",
@@ -5601,11 +5606,14 @@ const DE: Record<MessageKey, string> = {
   "field.strokeWidth": "Konturstärke",
   "field.rotation": "Winkel",
   "inspector.none": "Keine",
+  "inspector.mixed": "Verschieden",
   "inspector.choose": "{field} wählen",
   "inspector.picker": "{field}",
   "inspector.more": "Weitere Farben …",
-  "refused.color": "Eine Farbe ist #rrggbb, oder leer für keine.",
-  "refused.length": "Eine Länge ist eine Zahl in mm, etwa {example}.",
+  "refused.color": "Eine Farbe ist #rrggbb oder #rgb, oder leer für keine.",
+  "refused.length":
+    "Eine Länge ist eine Zahl in mm, etwa {example}, eine Rechnung, etwa 90/2, oder eine Zahl in cm oder Zoll, etwa 9 cm.",
+  "refused.number": "Hier passt nur eine Zahl, etwa {example}.",
   "refused.stroke": "Eine Kontur ist 0 mm breit oder mehr.",
   "refused.corners": "Ecken sind 0 mm rund oder mehr.",
   "refused.size": "Eine Größe ist mehr als 0 mm.",
@@ -6575,6 +6583,8 @@ const DE: Record<MessageKey, string> = {
     "Der erste Auftrag ritzt vier Ecken um den Rohling auf die Unterlage, in die der Rohling gewendet zurückkommt",
   "hint.oneSide":
     "Platte {at} wird wieder einseitig graviert; die Platte ihrer Rückseite geht, wo sie leer ist",
+  "hint.removeMachine":
+    "Diese eigene Maschine löschen; die Arbeitsfläche behält ihre Größe",
   "hint.saveMachine":
     "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",

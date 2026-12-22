@@ -10596,6 +10596,65 @@ inspector.addEventListener("change", (event) => {
   }
 });
 inspector.addEventListener("submit", (event) => event.preventDefault());
+/**
+ * Says below each field of the inspector that refused its value why: the tooltip alone
+ * reaches only a mouse that rests on the field, and neither the keyboard nor a finger.
+ */
+function showRefusals() {
+  const refused = new Map(
+    [
+      ...inspector.querySelectorAll<HTMLInputElement>(
+        '.field input[aria-invalid="true"]',
+      ),
+    ].map((input) => {
+      // A field of a button beside it says only that its number isn't one, or is too small.
+      const why =
+        input.title ||
+        (parseMm(input.value) !== null
+          ? text("refused.size")
+          : input.closest(".field-mm")
+            ? text("refused.length", { example: formatNumber(locale, "12.5") })
+            : text("refused.number", { example: "90" }));
+      return [input.name, { input, why }] as const;
+    }),
+  );
+  for (const line of inspector.querySelectorAll<HTMLElement>(
+    ".field-refused",
+  )) {
+    const name = line.dataset.field ?? "";
+    if (refused.get(name)?.why === line.textContent) {
+      refused.delete(name);
+    } else {
+      line.remove();
+    }
+  }
+  for (const [name, { input, why }] of refused) {
+    const field = input.closest<HTMLElement>(".field") as HTMLElement;
+    const said = document.createElement("p");
+    said.className = "field-refused";
+    said.dataset.field = name;
+    said.setAttribute("role", "alert");
+    said.textContent = why;
+    // Below its row, whose other field, such as the height beside a width, stays there.
+    const beside = field.nextElementSibling;
+    (beside instanceof HTMLElement &&
+    beside.matches(".field") &&
+    beside.offsetTop === field.offsetTop
+      ? beside
+      : field
+    ).after(said);
+  }
+}
+// A press that left the field finds its button where it was, so the line waits for its end.
+new MutationObserver(() => {
+  if (!panelPress.holds("refusals", showRefusals)) {
+    showRefusals();
+  }
+}).observe(inspector, {
+  attributes: true,
+  attributeFilter: ["aria-invalid"],
+  subtree: true,
+});
 
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
@@ -12569,7 +12628,8 @@ inspector.addEventListener("click", (event) => {
       field,
       field === "stop" ? (pick.dataset.color ?? "") : (input?.value ?? ""),
       locale,
-      field === "fill"
+      // Of several objects, whose fills may differ, the picker takes a colour alone.
+      field === "fill" && current && stillThere(current, selection).length === 1
         ? ((
             inspector.querySelector<HTMLElement>(
               '.gradient-kind [aria-pressed="true"]',
