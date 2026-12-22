@@ -903,7 +903,7 @@ import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
-import { keysOf, shortcutsHtml } from "./shortcuts.ts";
+import { keysOf, menuHere, shortcutsHtml, typesBrackets } from "./shortcuts.ts";
 import {
   distanceText,
   offsetText,
@@ -9380,6 +9380,7 @@ function showPalette() {
     paletteActive,
     locale,
     appearance.platform === "darwin",
+    bracketKeys(),
   );
   paletteInput.setAttribute(
     "aria-activedescendant",
@@ -10788,7 +10789,10 @@ canvas.addEventListener("contextmenu", (event) => {
   }
   menuPoint = pointIn(event, view);
   void window.app.contextMenu(
-    contextMenu(canvasMenuState(current, menuPoint), locale),
+    menuHere(
+      contextMenu(canvasMenuState(current, menuPoint), locale),
+      bracketKeys(),
+    ),
   );
 });
 /**
@@ -12393,9 +12397,25 @@ settingsSheet
   .querySelector("[data-close]")
   ?.addEventListener("click", () => settingsSheet.close());
 // The sheet of the shortcuts, in the language and with the keys of the system.
+/** What the keys of the user's keyboard type, as the browser tells it; none until it does. */
+let keyLayout: readonly string[] = [];
+async function readKeyLayout() {
+  const { keyboard } = navigator as Navigator & {
+    readonly keyboard?: { getLayoutMap(): Promise<Map<string, string>> };
+  };
+  const layout = await keyboard?.getLayoutMap().catch(() => null);
+  keyLayout = [...(layout?.values() ?? [])];
+}
+void readKeyLayout();
+// Another layout chosen in the system holds once the window is back in front.
+window.addEventListener("focus", () => void readKeyLayout());
+/** Whether the shortcuts show with "[" and "]", or with Page Up and Page Down in their place. */
+function bracketKeys(): boolean {
+  return typesBrackets(keyLayout, locale);
+}
 function openShortcuts() {
   (shortcutsSheet.querySelector(".shortcut-list") as HTMLElement).innerHTML =
-    shortcutsHtml(appearance.platform, locale);
+    shortcutsHtml(appearance.platform, locale, bracketKeys());
   shortcutsSheet.showModal();
 }
 shortcutsSheet

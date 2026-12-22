@@ -16,6 +16,11 @@
   choose another kind: it went back to the thickness of the drawing, so the parts didn't fit. The sheet
   of the material test keeps the size of a cell, the gap and the title, and *Test* of the push in the
   sheet of the phone keeps an address that you haven't saved yet.
+- Bring forward and send backward have keys that every keyboard types: Ctrl+Page Up and Ctrl+Page Down,
+  with Shift all the way to the front or the back. Ctrl+] and Ctrl+[ work as before, but a German
+  keyboard can't type them; the menus and the shortcuts of F1 show the ones that yours has.
+- The sheet of the shortcuts (F1) names every shortcut, also those of the tabs, the settings, *Join*,
+  *Paste in Place*, the real size and the search of the chat.
 
 ### Performance
 

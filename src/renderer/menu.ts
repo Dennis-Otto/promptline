@@ -382,7 +382,8 @@ export function commandForKey(
   if (event.inField) {
     return null;
   }
-  // Shift+] gives } on many keyboards, and Shift+[ gives {.
+  // Shift+] gives } on many keyboards, and Shift+[ gives {; a keyboard that types them
+  // with AltGr, such as a German one, has Page Up and Page Down instead.
   switch (event.key.toLowerCase()) {
     case "d":
       return event.shiftKey ? null : "duplicate";
@@ -394,9 +395,11 @@ export function commandForKey(
       return event.shiftKey ? null : "join";
     case "]":
     case "}":
+    case "pageup":
       return event.shiftKey ? "front" : "forward";
     case "[":
     case "{":
+    case "pagedown":
       return event.shiftKey ? "back" : "backward";
     case "c":
       return mac || event.shiftKey ? null : "copy";
