@@ -3103,6 +3103,16 @@ async function steps(page, app) {
     newest.step > 0 && newest.who === "You",
     `The history shows the newest step as ${JSON.stringify(newest)}.`,
   );
+  // The names of the steps stand below each other at the left.
+  const lefts = await page.$$eval("#history .step .label", (labels) => [
+    ...new Set(
+      labels.map((label) => Math.round(label.getBoundingClientRect().left)),
+    ),
+  ]);
+  expect(
+    lefts.length === 1,
+    `The steps of the history start at ${lefts.join(", ")} px.`,
+  );
   await page.click(`#history [data-step="${newest.step - 1}"]`);
   await page.waitForFunction(
     (n) => document.querySelector("#layers .layer .count")?.textContent === n,
