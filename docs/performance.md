@@ -121,7 +121,7 @@ Every one of these changes gives the same drawing, the same files and the same f
 
 ## What is left
 
-- **Opening a large project, the rest of it.** At size L the first of it shows after 0.6 s on a desktop computer, of which two fifths are the way of its pictures from the file into the window as text. Sending the drawing first and its pictures after it would save half of that, but every step on a picture would have to wait for them. A project that comes back after a crash still draws at once, as does a tab chosen before all of its drawing was drawn.
+- **Opening a large project, the rest of it.** At size L the first of it shows after 0.6 s on a desktop computer, and after 0.4 s where the same drawing has no pictures: they come from the file into the window as text, with the drawing. The drawing could go first and its pictures after it, but every step on a picture, an export and a copy would have to wait for them. A project that comes back after a crash still draws at once, as does a tab chosen before all of its drawing was drawn.
 - **The order of the cuts.** While the inspector shows, it reckons the best order after each step, 15 to 30 ms at L. Starting from the order before saved nothing, as a small move changes most of the way.
 - **Pictures in memory.** The drawing holds each picture as text in memory. [Decision 0548](decisions/0548-the-project-file-keeps-each-picture-as-an-entry-of-its-own.md) says why it stays so for now: a step sends the window only the pictures that it changed.
 - **A new picture.** A step that brings one sends it whole to the window, close to a megabyte at 500 PPI.
