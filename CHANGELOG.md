@@ -7,6 +7,29 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.48.0](https://github.com/Dennis-Otto/promptline/compare/v1.47.0...v1.48.0) (2026-12-22)
+
+
+### Features
+
+* **guide:** chapters, close looks at small parts, one arrow for many alike, and looks that show the step ([#683](https://github.com/Dennis-Otto/promptline/issues/683)) ([b47f17f](https://github.com/Dennis-Otto/promptline/commit/b47f17fbadf0173599f5a7bd3e8c40a3bed5f655))
+
+
+### Bug fixes
+
+* **3d:** show, assemble and engrave models as they are, and keep New Tab in reach ([#699](https://github.com/Dennis-Otto/promptline/issues/699)) ([028281b](https://github.com/Dennis-Otto/promptline/commit/028281bd2d73adc304bb41f94e37a77781f3cf34))
+* **chat:** give the agents all rules, stop them for good, and never cut vinyl with a laser ([#688](https://github.com/Dennis-Otto/promptline/issues/688)) ([97afe99](https://github.com/Dennis-Otto/promptline/commit/97afe99daad3f4c9746c826cc41d9b9d44829957))
+* **devices:** lay photos and scans where they belong, and let no device stay busy ([#687](https://github.com/Dennis-Otto/promptline/issues/687)) ([0554fe1](https://github.com/Dennis-Otto/promptline/commit/0554fe15af1056174ea8c6b387db886d8165273f))
+* **document:** cut, copy and import drawings as they are drawn, in large ones at once ([#693](https://github.com/Dennis-Otto/promptline/issues/693)) ([9dac5c4](https://github.com/Dennis-Otto/promptline/commit/9dac5c485a3387bc7990469c317f6a194f3751d8))
+* guard the phone's server, keep models changed in SolidCraft, and stop agents reliably ([#685](https://github.com/Dennis-Otto/promptline/issues/685)) ([ae1e405](https://github.com/Dennis-Otto/promptline/commit/ae1e405e0f34839c3f721780bbec33b8814d0313))
+* lose no work when Promptline closes, crashes or works for another tab ([#691](https://github.com/Dennis-Otto/promptline/issues/691)) ([1154e44](https://github.com/Dennis-Otto/promptline/commit/1154e44ebd482e4063d1263b9728a08dbd581c57))
+* **window:** send keys, typing and questions where the user is, in the window and on the phone ([#695](https://github.com/Dennis-Otto/promptline/issues/695)) ([4249622](https://github.com/Dennis-Otto/promptline/commit/42496229cf407427818a0bf2ea4708bb81f9eeec))
+
+
+### Performance
+
+* **canvas:** draw in software where only the processor computes WebGL ([#697](https://github.com/Dennis-Otto/promptline/issues/697)) ([d80f18b](https://github.com/Dennis-Otto/promptline/commit/d80f18b2099d0eb828151daa4cbe68c6ba2a77d3))
+
 ## [1.47.0](https://github.com/Dennis-Otto/promptline/compare/v1.46.0...v1.47.0) (2026-12-21)
 
 ### Features
