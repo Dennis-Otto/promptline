@@ -215,6 +215,8 @@ export interface PhoneGuide {
     readonly count: number;
     readonly width: number;
     readonly height: number;
+    /** The numbers of the plates that it is cut from, where the design has several. */
+    readonly plates?: readonly number[];
   }[];
   readonly steps: readonly GuideStepSource[];
 }
@@ -229,13 +231,16 @@ export function phoneGuide(source: GuideSource): PhoneGuide {
     ...(source.finish === undefined ? {} : { finish: source.finish }),
     ...(source.lettered ? { lettered: true as const } : {}),
     tools: source.tools,
-    parts: source.parts.map(({ letter, name, count, width, height }) => ({
-      letter,
-      name,
-      count,
-      width,
-      height,
-    })),
+    parts: source.parts.map(
+      ({ letter, name, count, width, height, plates }) => ({
+        letter,
+        name,
+        count,
+        width,
+        height,
+        ...(plates === undefined ? {} : { plates }),
+      }),
+    ),
     steps: source.steps,
   };
 }

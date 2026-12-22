@@ -132,7 +132,8 @@ describe("the views of the steps of an assembly guide", () => {
         },
       ],
     } as never);
-    // One call of the window for all five views, at the size of a guide.
+    // One call of the window for all five views and the piece for the cover, at the size
+    // of a guide.
     assert.equal(asked.length, 1);
     const [request] = asked;
     assert.ok(request);
@@ -145,6 +146,7 @@ describe("the views of the steps of an assembly guide", () => {
         [["bottom", "front", "lid"], ["lid"]],
         [["bottom", "front", "lid"], []],
         [["bottom", "front"], ["bottom"]],
+        [["bottom", "front", "lid"], []],
       ],
     );
     // The new parts lifted with their arrows, unless the view says otherwise.
@@ -153,7 +155,7 @@ describe("the views of the steps of an assembly guide", () => {
     assert.equal(Object.keys(request.plans[3]?.moves ?? {}).length, 3);
     assert.ok(request.model.parts.some((part) => part.front !== null));
     // Each picture kept as a file of the chat, and in the guide first of its step.
-    assert.equal(kept.length, 5);
+    assert.equal(kept.length, 6);
     const [first] = offered;
     assert.ok(first);
     const plans = request.plans;
@@ -174,8 +176,12 @@ describe("the views of the steps of an assembly guide", () => {
     );
     assert.equal(
       first.html.match(/<img src="data:image\/jpeg;base64,/g)?.length,
-      5,
+      6,
     );
+    // The finished piece in 3D, all closed and in its place, on the cover.
+    assert.equal(first.kept.source.cover, null);
+    assert.equal(first.kept.source.piece, drawnName(plans[5]));
+    assert.deepEqual(request.plans[5]?.moves, {});
     // The agent sees the sheet of the views, and which step each picture is.
     const { files, text } = sheetOf(answer);
     assert.deepEqual(files, [
@@ -184,6 +190,7 @@ describe("the views of the steps of an assembly guide", () => {
       "/chat/tool/still-3.jpg",
       "/chat/tool/still-4.jpg",
       "/chat/tool/still-5.jpg",
+      "/chat/tool/still-6.jpg",
     ]);
     assert.equal(text.file, "/chat/guides/1/Box.pdf");
     assert.equal(text.steps, 6);
@@ -201,11 +208,47 @@ describe("the views of the steps of an assembly guide", () => {
         [3, "/chat/tool/still-3.jpg", 3],
         [5, "/chat/tool/still-4.jpg", 3],
         [6, "/chat/tool/still-5.jpg", 2],
+        [undefined, "/chat/tool/still-6.jpg", 3],
       ],
     );
     assert.deepEqual(text.pictures[1].new, ["Front"]);
     assert.equal(text.pictures[3].new, undefined);
-    assert.match(text.note, /the 5 pictures of the views small, numbered/);
+    assert.equal(text.pictures[5].cover, true);
+    assert.match(text.note, /the 6 pictures of the views small, numbered/);
+  });
+
+  it("go without the piece on a cover with a picture of its own, and a guide without views draws the piece alone", async () => {
+    assert.ok(make);
+    const own = chat();
+    await make.run(own.workspace, {
+      title: "Box",
+      picture: photo(3),
+      steps: BOX_STEPS,
+    } as never);
+    assert.equal(own.asked[0]?.plans.length, 3);
+    assert.equal(own.offered[0]?.kept.source.piece, undefined);
+    assert.equal(own.offered[0]?.kept.source.cover, nameOf(3));
+    const steps = [{ text: "Put it together.", pictures: [photo(1)] }];
+    const alone = chat();
+    await make.run(alone.workspace, { title: "Box", steps } as never);
+    assert.deepEqual(
+      alone.asked.map((request) => request.plans.length),
+      [1],
+    );
+    assert.equal(
+      alone.offered[0]?.kept.source.piece,
+      drawnName(alone.asked[0]?.plans[0]),
+    );
+    // Without the window, or a window that draws none, the parts on their plates.
+    for (const other of [
+      chat(assembledBox(), { stills: undefined }),
+      chat(assembledBox(), {}, "WebGL isn't available"),
+      chat({ ...assembledBox(), assembly: undefined } as unknown as Document),
+    ]) {
+      await make.run(other.workspace, { title: "Box", steps } as never);
+      assert.equal(other.offered[0]?.kept.source.piece, undefined);
+      assert.match(other.offered[0]?.kept.source.design ?? "", /id="bottom"/);
+    }
   });
 
   it("are drawn without the engravings only by the user's words, and say it of one view", async () => {
@@ -217,7 +260,8 @@ describe("the views of the steps of an assembly guide", () => {
     const answer = await make.run(workspace, {
       title: "Box",
       bare: words,
-      steps: [{ text: "Lay the bottom down.", view: { focus: [1] } }],
+      picture: photo(1),
+      steps: [{ text: "Put the box together.", view: { focus: [1, 2, 3] } }],
     } as never);
     assert.ok(
       asked[0]?.model.parts.every(
@@ -440,6 +484,264 @@ describe("the 3D pictures of render_3d", () => {
       {
         message:
           /^The pictures wait for 2 things, which all need mending before you call it again: \(1\) This client draws no 3D pictures: .* \(2\) The focus lies beyond the parts shown: picture 1 names part 9/,
+      },
+    );
+  });
+});
+
+/**
+ * The box with its parts placed in another order: the bottom, the lid, which holds
+ * only once the front is on, and the front; or with places of its own.
+ */
+function boxInOrder(places: Partial<typeof BOX_PARTS> = {}): Document {
+  const { bottom, front, lid } = { ...BOX_PARTS, ...places };
+  return {
+    ...assembledBox(null),
+    assembly: { parts: { bottom, lid, front } as typeof BOX_PARTS },
+  };
+}
+
+/** Why make_assembly_guide refuses a guide, all its reasons. */
+async function refusedWith(
+  document: Document,
+  args: Record<string, unknown>,
+): Promise<string> {
+  assert.ok(make);
+  try {
+    await make.run(chat(document).workspace, {
+      title: "Box",
+      ...args,
+    } as never);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  assert.fail("The guide was made.");
+}
+
+describe("the steps of an assembly guide by their views", () => {
+  it("name the parts that each puts on, count them, and say what to hold until a later part holds it", async () => {
+    assert.ok(make);
+    const { workspace, offered } = chat(boxInOrder());
+    const answer = await make.run(workspace, {
+      title: "Box",
+      language: "de",
+      steps: [
+        { text: "Lay the bottom down.", view: { focus: [1] } },
+        { text: "Hold the lid over it.", view: { focus: [2] } },
+        { text: "Put the front on.", parts: ["C", "A"], view: { focus: [3] } },
+      ],
+    } as never);
+    const source = offered[0]?.kept.source;
+    assert.deepEqual(
+      source?.steps.map(({ parts, counts, hold }) => ({ parts, counts, hold })),
+      [
+        { parts: ["A"], counts: { A: 1 }, hold: undefined },
+        {
+          parts: ["B"],
+          counts: { B: 1 },
+          hold: "Teil B hält erst, wenn Teil C sitzt: halte es bis dahin fest.",
+        },
+        // The bottom, which it names besides, lies there from the first step.
+        { parts: ["C", "A"], counts: { C: 1 }, hold: undefined },
+      ],
+    );
+    // The agent learns which steps say what to hold.
+    assert.deepEqual(sheetOf(answer).text.holds, [
+      {
+        step: 2,
+        hold: "Teil B hält erst, wenn Teil C sitzt: halte es bis dahin fest.",
+      },
+    ]);
+    const html = offered[0]?.html ?? "";
+    assert.match(
+      html,
+      /<div class="note hold"><b>Festhalten<\/b><span>Teil B hält erst/,
+    );
+    assert.match(html, /<div class="use before"><span class="letter">A</);
+    assert.match(html, /<span class="many">1×<\/span>/);
+    assert.match(html, /<div class="progress">Schritt 3 von 3<\/div>/);
+  });
+
+  it("tell nothing of a view that looks again, or of one of the whole piece", async () => {
+    assert.ok(make);
+    const { workspace, offered } = chat(boxInOrder());
+    await make.run(workspace, {
+      title: "Box",
+      steps: [
+        { text: "Lay the bottom down.", view: { focus: [1] } },
+        { text: "Hold the lid over it.", view: { focus: [2] } },
+        {
+          text: "Look at both from the front.",
+          view: { parts: 2, focus: [1, 2], look: "front", lift: false },
+        },
+        { text: "Put the front on.", view: { focus: [3] } },
+      ],
+    } as never);
+    assert.deepEqual(
+      offered[0]?.kept.source.steps.map((step) => [
+        step.counts,
+        step.hold !== undefined,
+      ]),
+      [
+        [{ A: 1 }, false],
+        [{ B: 1 }, true],
+        [undefined, false],
+        [{ C: 1 }, false],
+      ],
+    );
+    const whole = chat(boxInOrder());
+    await make.run(whole.workspace, {
+      title: "Box",
+      picture: photo(1),
+      steps: [{ text: "Look at it.", view: {} }],
+    } as never);
+    assert.deepEqual(whole.offered[0]?.kept.source.steps[0]?.parts, []);
+    assert.equal(whole.offered[0]?.kept.source.steps[0]?.counts, undefined);
+  });
+
+  it("refuse a step that doesn't name all that it puts on, and a part that nothing holds", async () => {
+    const message = await refusedWith(
+      boxInOrder({ lid: { at: [0, 60, 90], facing: "up", turn: 0 } }),
+      {
+        steps: [
+          { text: "Lay the bottom down.", view: { focus: [1] } },
+          { text: "Hold the lid.", parts: ["A"], view: { focus: [2] } },
+          { text: "Put the front on.", view: { focus: [3] } },
+        ],
+      },
+    );
+    assert.match(
+      message,
+      /Step 2 puts on Lid B \(part 2\) new, which its parts don't name: name them, or leave its parts out, and the guide takes them from its view\./,
+    );
+    assert.match(
+      message,
+      /Step 2 puts on Lid B \(part 2\), which nothing holds, also once all the parts are on: place it where it touches what holds it, with place_parts\./,
+    );
+    // The lid in the air lies wrong as well, as the fit finds it.
+    assert.match(
+      message,
+      /The guide waits while parts lie wrong, as its pictures would show them and the piece wouldn't go together: Lid: it touches no other part\..* Place them right with place_parts/,
+    );
+  });
+
+  it("refuse parts that no step puts on, a part put on twice, and parts that no step takes", async () => {
+    // The bottom and the front as one part, A, which no step puts on whole.
+    const parts = [
+      { name: "Shell", ids: ["bottom", "front"] },
+      { name: "Lid", ids: ["lid"] },
+    ];
+    const unput = await refusedWith(assembledBox(), {
+      parts,
+      steps: [
+        { text: "Put the lid on.", view: { parts: 3, focus: [3] } },
+        { text: "Look again.", view: { focus: [3] } },
+      ],
+    });
+    assert.match(
+      unput,
+      /No step puts on Shell A \(parts 1–2\): give each a step whose view has it in focus, .*; a copy of the piece that the guide shows once, as a plate cuts several, leave out with leave_out of place_parts\./,
+    );
+    assert.match(
+      unput,
+      /Step 2 puts on Lid B \(part 3\), which the picture of step 1 shows in place already: put each part on in one step/,
+    );
+    // Parts that forget the lid, which the model has, by its own name.
+    const forgotten = await refusedWith(assembledBox(), {
+      parts: [{ name: "Shell", ids: ["bottom", "front"] }],
+      steps: [
+        { text: "Lay it down.", parts: ["A"], pictures: [photo(1)] },
+        { text: "Put the lid on.", view: { focus: [3] } },
+      ],
+    });
+    assert.match(
+      forgotten,
+      /The parts of the guide leave out Lid \(part 3\), which the model has: add each to a part of parts, or leave it out of the build with leave_out of place_parts, with why\./,
+    );
+    const named = await refusedWith(assembledBox(), {
+      steps: [
+        { text: "Lay the bottom down.", parts: ["A"], pictures: [photo(1)] },
+      ],
+    });
+    assert.match(
+      named,
+      /No step takes Lid B, Front C: give each part a step that takes it, or leave it out of parts\./,
+    );
+  });
+
+  it("refuse parts that lie inside each other, as the fit finds them", async () => {
+    const message = await refusedWith(assembledBox(null), {
+      steps: [{ text: "Put it together.", view: { focus: [1, 2, 3] } }],
+    }).catch(() => "");
+    assert.equal(message, "");
+    const sunk = await refusedWith(
+      {
+        ...assembledBox(null),
+        assembly: {
+          parts: {
+            ...BOX_PARTS,
+            front: { at: [0, 0, 41], facing: "front", turn: 0 },
+            lid: { at: [0, 60, 44], facing: "up", turn: 0 },
+          },
+        },
+      },
+      { steps: [{ text: "Put it together.", view: { focus: [1, 2, 3] } }] },
+    );
+    assert.match(
+      sunk,
+      /^The guide waits while parts lie wrong, as its pictures would show them and the piece wouldn't go together: Bottom: \d+ mm of its fingers and edges lie inside another part\. Front: \d+ mm of its fingers and edges lie inside another part\. Place them right with place_parts, whose fit says the same without a build\.$/,
+    );
+  });
+
+  it("count the parts of a view that an edit draws anew, and say what to hold", async () => {
+    assert.ok(make);
+    assert.ok(edit);
+    const { workspace, offered } = chat(boxInOrder());
+    await make.run(workspace, {
+      title: "Box",
+      steps: [
+        { text: "Lay the bottom down.", view: { focus: [1] } },
+        { text: "Put the lid and the front on.", view: { focus: [2, 3] } },
+      ],
+    } as never);
+    assert.deepEqual(offered[0]?.kept.source.steps[1]?.counts, { B: 1, C: 1 });
+    await edit.run(workspace, {
+      steps: [
+        { op: "change", step: 2, view: { focus: [2] } },
+        {
+          op: "add",
+          after: 2,
+          text: "Put the front on.",
+          view: { focus: [3] },
+        },
+      ],
+    } as never);
+    assert.deepEqual(
+      offered[1]?.kept.source.steps.map(({ parts, counts, hold }) => ({
+        parts,
+        counts,
+        hold,
+      })),
+      [
+        { parts: ["A"], counts: { A: 1 }, hold: undefined },
+        {
+          parts: ["B", "C"],
+          counts: { B: 1 },
+          hold: "Part B holds only once part C is on: hold it until then.",
+        },
+        { parts: ["C"], counts: { C: 1 }, hold: undefined },
+      ],
+    );
+    await assert.rejects(
+      async () =>
+        edit.run(workspace, {
+          steps: [
+            { op: "change", step: 3, parts: ["A"], view: { focus: [3] } },
+          ],
+        } as never),
+      {
+        message:
+          /Change 1 puts on Front C \(part 3\) new, which its parts don't name/,
       },
     );
   });
