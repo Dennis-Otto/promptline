@@ -997,9 +997,11 @@ describe("the chat with Claude Code in one process", () => {
     const stuck = liveProcess(() => recorded);
     const waiting = new ClaudeChat(() => ({ ...stuck.child, kill: () => {} }));
     await collect(waiting.turn("x", TURN));
-    const before = Date.now();
-    await waiting.end(20);
-    assert.ok(Date.now() - before < 1000);
+    // Of two timers of one process, the shorter one rings first however busy it is.
+    const late = new Promise((resolve) => {
+      setTimeout(resolve, 1000, "late").unref();
+    });
+    assert.equal(await Promise.race([waiting.end(20), late]), undefined);
     assert.equal(waiting.running, false);
   });
 
