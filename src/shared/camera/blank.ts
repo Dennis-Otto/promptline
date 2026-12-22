@@ -28,6 +28,7 @@ import {
 } from "./blank-find.ts";
 import { fitLoop, type Primitive } from "./blank-fit.ts";
 import type { Rgba } from "./lens.ts";
+import { partAround } from "./material.ts";
 
 /** A point in mm from the corner of the scan. */
 export type Point = readonly [number, number];
@@ -104,13 +105,15 @@ const OWN_COLOUR = 20;
 
 /** The loops of a rough blank in mm, its material on their right, y down, outline first. */
 function roughLoops(blank: RoughBlank, cells: Cells): Point[][] {
-  const mask = new Uint8Array(cells.width * cells.height);
-  for (const at of blank.cells) {
-    mask[at] = 1;
-  }
+  // The blank alone, not all of the board for each of many blanks.
+  const part = partAround(blank.cells, cells.width, cells.height, 0);
   const size = cells.step / cells.scale;
-  return loopsOf(mask, cells.width, cells.height)
-    .map((loop) => loop.map(([x, y]): Point => [x * size, y * size]))
+  return loopsOf(part.cells, part.width, part.height)
+    .map((loop) =>
+      loop.map(
+        ([x, y]): Point => [(x + part.left) * size, (y + part.top) * size],
+      ),
+    )
     .sort((one, two) => Math.abs(turning(two)) - Math.abs(turning(one)));
 }
 
@@ -236,7 +239,10 @@ export function rimsOf(
   );
 }
 
-/** A blank from its rims, its shape fitted; null where no rim shows enough of it. */
+/**
+ * A blank from its rims, the outline's first, its shape fitted; null where the scan shows
+ * too little of its outline, as a hole that shows is no outline.
+ */
 export function blankOf(
   photo: Rgba,
   scale: number,
@@ -245,7 +251,7 @@ export function blankOf(
   stripes: Stripes,
 ): Blank | null {
   const loops = rims.filter((rim) => rim.points.length >= 12);
-  if (loops.length === 0) {
+  if (loops.length === 0 || loops[0] !== rims[0]) {
     return null;
   }
   // Fitted, then read once more along the shape so found, and fitted again.
