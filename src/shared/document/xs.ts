@@ -343,6 +343,13 @@ export function xsMachineFrom(
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
+/**
+ * A number of a matrix, which stands for the thousands of pixels of a picture: rounded
+ * to a ten-thousandth, as a length is, the mm of each pixel laid a picture of 330 mm
+ * 0.3 mm beside the line that cuts it.
+ */
+const exact = (value: number) => Math.round(value * 1e10) / 1e10 + 0;
+
 const toInt = (color: string) => Number.parseInt(color.slice(1), 16);
 
 function apply(matrix: Matrix, [x, y]: Point): Point {
@@ -373,8 +380,8 @@ function xsPlacement([a, b, c, d]: Matrix): {
   }
   return {
     angle: tidy((turn * 180) / Math.PI),
-    scale: { x: tidy(Math.hypot(a, b)), y: tidy(Math.hypot(c, d)) },
-    skew: { x: Math.round(lean * 1e10) / 1e10 + 0, y: 0 },
+    scale: { x: exact(Math.hypot(a, b)), y: exact(Math.hypot(c, d)) },
+    skew: { x: exact(lean), y: 0 },
   };
 }
 
@@ -468,7 +475,14 @@ function pictureDisplay(
         alignment: 0.5,
       },
       effects: [],
-      transform: [tidy(a * sx), tidy(b * sx), tidy(c * sy), tidy(d * sy), x, y],
+      transform: [
+        exact(a * sx),
+        exact(b * sx),
+        exact(c * sy),
+        exact(d * sy),
+        x,
+        y,
+      ],
       width: tidy(object.width * Math.hypot(a, b)),
       height: tidy(object.height * Math.hypot(c, d)),
       isFill: true,
