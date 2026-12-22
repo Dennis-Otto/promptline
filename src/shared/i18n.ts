@@ -1300,6 +1300,10 @@ const EN = {
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
   "phone.failed": "Not done: Promptline on the computer can't be reached.",
+  "phone.linkOn": "Connected to Promptline",
+  "phone.linkConnecting": "Connecting to Promptline …",
+  "phone.linkOff": "Not connected to Promptline",
+  "phone.sending": "Sending …",
   "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
   "phone.notSentAway":
@@ -1341,6 +1345,8 @@ const EN = {
   "phone.bedPhotoTaken": "The photo of the bed is under the drawing.",
   "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "phone.look": "As lasered, in the material",
+  "phone.lookFailed":
+    "The picture as lasered didn't come. You see the plain drawing.",
   "phone.project": "Project",
   "phone.tabRefused":
     "Not now: an agent or a device is at work, or the tab was closed.",
@@ -5913,6 +5919,10 @@ const DE: Record<MessageKey, string> = {
   "phone.awayRetry": "Erneut versuchen",
   "phone.failed":
     "Nicht erledigt: Promptline auf dem Computer ist nicht erreichbar.",
+  "phone.linkOn": "Mit Promptline verbunden",
+  "phone.linkConnecting": "Verbindung mit Promptline …",
+  "phone.linkOff": "Nicht mit Promptline verbunden",
+  "phone.sending": "Wird gesendet …",
   "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
@@ -5956,6 +5966,8 @@ const DE: Record<MessageKey, string> = {
   "phone.bedPhotoTaken": "Das Foto des Betts liegt unter der Zeichnung.",
   "phone.bedPhotoFailed": "Kein Foto des Betts: {message}",
   "phone.look": "Wie gelasert, im Material",
+  "phone.lookFailed":
+    "Das Bild wie gelasert kam nicht. Du siehst die Zeichnung.",
   "phone.project": "Projekt",
   "phone.tabRefused":
     "Gerade nicht: Ein Agent oder ein Gerät arbeitet, oder der Tab wurde geschlossen.",

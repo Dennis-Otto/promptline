@@ -60,7 +60,7 @@ export function priceHtml(price: Price, locale: Locale = "en"): string {
       ? [
           [
             text("quote.margin", { rate: formatNumber(locale, price.margin) }),
-            euros(cents(price.total) - shown, locale),
+            euros(cents(cents(price.total) - shown), locale),
           ] as [string, string],
         ]
       : []),
