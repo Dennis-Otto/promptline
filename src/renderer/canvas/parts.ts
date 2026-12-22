@@ -44,7 +44,7 @@ export class Parts {
    * Draws the next part onto the surface: of the drawing before this part where it
    * shows the same in the same view on the same surface, else of one that `begin` begins.
    *
-   * @param enough says when the part has taken long enough
+   * @param start starts the part once the picture of those before lies there, and gives what says when it has taken long enough
    * @param put draws the picture of the parts before onto the surface
    * @param of the tab that is drawn, whose picture the scenes keep
    * @param flush how long the last drawing took to reach the screen, in ms
@@ -55,7 +55,7 @@ export class Parts {
     view: View,
     shows: readonly unknown[],
     begin: () => DrawingRun,
-    enough: () => boolean,
+    start: () => () => boolean,
     put: (image: KitImage) => void,
     of: unknown,
     flush = 0,
@@ -68,7 +68,7 @@ export class Parts {
       this.#free();
     }
     const run = going?.run ?? begin();
-    const done = run.go(enough);
+    const done = run.go(start());
     const { drawn } = run;
     const took = (going?.took ?? 0) + this.#now() - started;
     if (going && !going.scene) {

@@ -27,6 +27,8 @@ import {
   idleCpu,
   installProbes,
   measure,
+  pageNow,
+  projectShown,
   removeProbes,
   settled,
   startFrames,
@@ -52,8 +54,12 @@ import {
  * that they come from.
  */
 export const GUARD_BUDGETS = {
-  /** From asking to open the project until the canvas drew it. */
+  /** From asking to open the project until the canvas drew the first of its objects. */
+  openFirstMs: 2_000,
+  /** From asking to open the project until the canvas drew all of it. */
   openMs: 3_000,
+  /** The longest that the page was busy at once until the panels showed the project too. */
+  openTaskMs: 1_000,
   /** From asking to open the project until its chat of 500 entries showed. */
   openChatMs: 3_500,
   /** One part moved by the window, until the canvas drew it, the middle of three. */
@@ -275,22 +281,30 @@ export async function performanceGuardSteps(page, app, { folder }) {
       });
     }, file);
     await page.click('[data-panel="chat"]');
-    const asked = performance.now();
+    const asked = await pageNow(page);
     void page.evaluate(() => window.app.project("open"));
-    await page.waitForFunction(
-      () =>
-        document.querySelector("#title")?.textContent === "Guard M" &&
-        Number(document.querySelector("#canvas").dataset.objects) > 0,
-      null,
-      { timeout: 120_000, polling: 20 },
-    );
-    seen.openMs = Math.round(performance.now() - asked);
-    await page.waitForFunction(
-      () => document.querySelector("#messages .message.user") !== null,
-      null,
-      { timeout: 120_000, polling: 20 },
-    );
-    seen.openChatMs = Math.round(performance.now() - asked);
+    // The chat comes while the canvas still draws, so both are waited for at once.
+    const [opened, chat] = await Promise.all([
+      projectShown(
+        page,
+        "Guard M",
+        Object.keys(drawing.objects).length,
+        120_000,
+      ),
+      page
+        .waitForFunction(
+          () =>
+            document.querySelector("#messages .message.user") !== null &&
+            performance.now(),
+          null,
+          { timeout: 120_000, polling: "raf" },
+        )
+        .then((at) => at.jsonValue()),
+    ]);
+    seen.openFirstMs = Math.round(opened.firstAt - asked);
+    seen.openMs = Math.round(opened.allAt - asked);
+    seen.openTaskMs = opened.longestTaskMs;
+    seen.openChatMs = Math.round(chat - asked);
     await page.waitForFunction(
       () => document.querySelector("#canvas").dataset.decoding === "0",
       null,

@@ -95,6 +95,7 @@ function canvas(each: number, timed = true) {
   const parts = timed ? new Parts(() => time) : new Parts();
   const begun: number[] = [];
   let surface = surfaceOf();
+  // As the window does on a canvas without a graphics card, as this one is.
   const put = (
     image: Parameters<Parameters<Parts["next"]>[6]>[0],
     view: View,
@@ -105,6 +106,8 @@ function canvas(each: number, timed = true) {
       { image, view },
       view,
       LIGHT.background,
+      null,
+      true,
     );
   return {
     scenes,
@@ -127,12 +130,20 @@ function canvas(each: number, timed = true) {
           begun.push(Object.keys(document.objects).length);
           return drawingRun(kit, surface.getCanvas(), document, view);
         },
+        // From when the picture of the parts before lies there: how long that took is
+        // nothing of the part.
         () => {
-          time += 1;
-          left -= 1;
-          return left <= 0;
+          left = each;
+          return () => {
+            time += 1;
+            left -= 1;
+            return left <= 0;
+          };
         },
-        (image) => put(image, view),
+        (image) => {
+          left = 0;
+          put(image, view);
+        },
         tab,
         flush,
       );

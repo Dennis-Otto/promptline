@@ -314,6 +314,42 @@ export async function settled(page) {
   });
 }
 
+/**
+ * Waits for a project that opens in the tab that shows: until the canvas showed the
+ * first of its objects, and until it showed all of them, `count`; each as the page's
+ * clock has it, with the longest that the page was busy at once until the panels showed
+ * the project too, in ms.
+ */
+export async function projectShown(page, name, count, timeout = 600_000) {
+  const from = await pageNow(page);
+  const canvas = (of) =>
+    page
+      .waitForFunction(
+        ([name, least]) => {
+          const { dataset } = document.querySelector("#canvas");
+          return (
+            document.querySelector("#title")?.textContent === name &&
+            Number(dataset.objects) >= least &&
+            performance.now()
+          );
+        },
+        [name, of],
+        { timeout, polling: "raf" },
+      )
+      .then((shown) => shown.jsonValue());
+  const first = await canvas(1);
+  const all = await canvas(count);
+  await page.waitForFunction(
+    () => !("coming" in document.querySelector("#canvas").dataset),
+    null,
+    { timeout, polling: "raf" },
+  );
+  // The long tasks come a moment after they end.
+  await settled(page);
+  const { longestTaskMs } = await longTasks(page, from);
+  return { firstAt: first, allAt: all, longestTaskMs };
+}
+
 /** How many times the canvas drew so far. */
 export function drawsNow(page) {
   return page.evaluate(() => window.__bench.draws);

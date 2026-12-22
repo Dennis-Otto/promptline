@@ -6,6 +6,7 @@ import {
   AHEAD_LONGEST,
   Opening,
   type OpeningWork,
+  PART_MOST,
   PART_MS,
   pagePace,
 } from "../src/renderer/opening.ts";
@@ -179,6 +180,51 @@ describe("a project that opens", () => {
     assert.equal(enough(), false);
     wait(1);
     assert.equal(enough(), true);
+  });
+
+  it("takes longer parts where the frame around each takes long, up to a tenth of a second", () => {
+    let time = 0;
+    const waiting: (() => void)[] = [];
+    const shown = new Opening({
+      now: () => time,
+      frame: (run) => waiting.push(run),
+      soon: (run) => waiting.push(run),
+    });
+    // Each part draws until it is enough, in a frame that takes so long besides.
+    const parts: number[] = [];
+    let around = 0;
+    shown.begin({
+      draw() {
+        const enough = shown.part();
+        const started = time;
+        do {
+          time += 1;
+        } while (!enough());
+        parts.push(time - started);
+        time += around;
+      },
+      *follow() {
+        const enough = shown.part();
+        time += PART_MS;
+        parts.push(enough() ? -1 : 0);
+        yield undefined;
+      },
+      settle() {},
+    });
+    for (around of [5, 30, 80, 0, 0]) {
+      waiting.shift()?.();
+      waiting.shift()?.();
+    }
+    // By what the frame before took: 40 ms, then twice 30, a tenth of a second, and 40 again.
+    assert.deepEqual(parts, [PART_MS, PART_MS, 60, PART_MOST, PART_MS]);
+    // What follows takes no longer parts for it.
+    around = 90;
+    waiting.shift()?.();
+    waiting.shift()?.();
+    shown.drew();
+    waiting.shift()?.();
+    waiting.shift()?.();
+    assert.equal(parts.at(-1), -1);
   });
 
   it("goes by the frames and the clock of the page", async () => {

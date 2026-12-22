@@ -524,6 +524,7 @@ import {
   panelsDue,
   panelsWait,
   REST,
+  type Scene,
   Scenes,
   sameView,
 } from "./canvas/scene.ts";
@@ -2770,6 +2771,17 @@ function draw(shown: Document, frame: Frame = "whole") {
     came || frame === "part"
       ? null
       : scenes.usable(surface, shows, frame === "view" ? null : view);
+  /** Puts a picture of a drawing onto the canvas, where the view shows it now. */
+  const putPicture = (picture: Pick<Scene, "image" | "view">) =>
+    drawScene(
+      kit,
+      surface.getCanvas(),
+      picture,
+      view as View,
+      colors.background,
+      hole,
+      drawing.renderer === "software",
+    );
   const drawingOf = (document: Document, part: DrawPart | null = null) =>
     [
       kit,
@@ -2848,7 +2860,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   const stepped = before && anew ? ([before, anew] as const) : null;
   let drawn: Drawn;
   if (scene) {
-    drawScene(kit, surface.getCanvas(), scene, view, colors.background, hole);
+    putPicture(scene);
     drawn = scene.drawn;
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
@@ -2872,9 +2884,9 @@ function draw(shown: Document, frame: Frame = "whole") {
     // The others count as in the drawing as it began, less what the moved ones count.
     const others = { objects: 0, skipped: 0 };
     if (under) {
-      drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
+      putPicture(under);
     } else if (start && lifting) {
-      drawScene(kit, surface.getCanvas(), start, view, colors.background, hole);
+      putPicture(start);
       surface.getCanvas().save();
       surface
         .getCanvas()
@@ -2917,7 +2929,7 @@ function draw(shown: Document, frame: Frame = "whole") {
     // A step that changed a few objects of a slow drawing: the picture of the drawing
     // before it, and anew only where they were and are; or where pictures came.
     const [before, { drawings, step }] = stepped;
-    drawScene(kit, surface.getCanvas(), before, view, colors.background, hole);
+    putPicture(before);
     drawn = before.drawn;
     const drawAnew = (
       region: Region,
@@ -2976,29 +2988,14 @@ function draw(shown: Document, frame: Frame = "whole") {
       view,
       shows,
       () => drawingRun(...drawingOf(shown)),
-      opening.part(),
-      (image) =>
-        drawScene(
-          kit,
-          surface.getCanvas(),
-          { image, view: view as View },
-          view as View,
-          colors.background,
-          hole,
-        ),
+      () => opening.part(),
+      (image) => putPicture({ image, view: view as View }),
       shownTab,
       lastFlush,
     );
     if (part.over) {
       // Begun anew for another view or after a step: what showed stays until it is back.
-      drawScene(
-        kit,
-        surface.getCanvas(),
-        part.over,
-        view,
-        colors.background,
-        hole,
-      );
+      putPicture(part.over);
     }
     if (part.done) {
       opening.drew();
@@ -4285,6 +4282,7 @@ const documents = new DocumentStream(
     const project = "opened" in message ? message.opened : null;
     if (switched || project) {
       opening.end();
+      openedProject = null;
       parts.drop(scenes);
       decodedSrcs = new Set();
     }

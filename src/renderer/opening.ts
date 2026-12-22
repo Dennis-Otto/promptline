@@ -12,6 +12,13 @@
 /** How long one part of the work may hold up the page, in ms. */
 export const PART_MS = 40;
 
+/**
+ * How long a part of the drawing may take at most where the frame around it takes long, as
+ * where a canvas without a graphics card puts the picture of the parts before under it: a
+ * part of twice that time, so that the drawing doesn't take much longer than at once.
+ */
+export const PART_MOST = 100;
+
 /** How long what follows the drawing waits at most for what the thread that read the project works out, in ms. */
 export const AHEAD_LONGEST = 3000;
 
@@ -57,6 +64,10 @@ export class Opening {
   #run: Run | null = null;
   #drawing = false;
   #ahead = false;
+  /** How long the frame around the last part took beyond the part, in ms. */
+  #around = 0;
+  /** How long the last part took so far. */
+  #took = 0;
 
   constructor(pace: OpeningPace) {
     this.#pace = pace;
@@ -78,6 +89,7 @@ export class Opening {
     this.#run = run;
     this.#drawing = true;
     this.#ahead = false;
+    this.#around = 0;
     this.#next(run);
   }
 
@@ -100,7 +112,11 @@ export class Opening {
   /** Says whether a part that starts now has taken long enough. */
   part(): () => boolean {
     const started = this.#pace.now();
-    return () => this.#pace.now() - started >= PART_MS;
+    const most = Math.min(PART_MOST, Math.max(PART_MS, 2 * this.#around));
+    return () => {
+      this.#took = this.#pace.now() - started;
+      return this.#took >= most;
+    };
   }
 
   /** The next part once the frame of the one before is on the screen: drawn within that frame, it would hold it back. */
@@ -113,9 +129,13 @@ export class Opening {
       return;
     }
     if (this.#drawing) {
+      const started = this.#pace.now();
+      this.#took = 0;
       run.work.draw();
+      this.#around = this.#pace.now() - started - this.#took;
       this.#next(run);
     } else {
+      this.#around = 0;
       this.#follow(run, run.work.follow());
     }
   }
