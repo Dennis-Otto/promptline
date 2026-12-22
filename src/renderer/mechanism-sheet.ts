@@ -7,13 +7,14 @@
 import { plateGrid } from "../shared/document/free-place.ts";
 import { boxOfIds } from "../shared/document/measure.ts";
 import {
+  KIT_THICKNESS,
   keptMechanism,
+  kitRefusal,
   MECHANISM_KINDS,
   type Mechanism,
   type MechanismKind,
   mechanismDefaults,
   mechanismEdit,
-  mechanismRefusal,
 } from "../shared/document/mechanism.ts";
 import {
   type Document,
@@ -66,12 +67,14 @@ const FIELDS: Record<MechanismKind, readonly Field[]> = {
 
 /**
  * What the sheet starts with: the thickness of the material, and the kerf of its layer
- * if any; or the numbers of a hinge or a lock that it changes.
+ * if any; or the numbers of a hinge or a lock that it changes; and what the user typed
+ * before choosing another kind, of which the thickness, the play and the kerf stay.
  */
 export interface MechanismSheetStart {
   readonly thickness: number;
   readonly kerf?: number | undefined;
   readonly mechanism?: Mechanism | undefined;
+  readonly typed?: Readonly<Record<string, string>> | undefined;
 }
 
 /** A field as HTML: its label, its input with its value or what empty means, its unit. */
@@ -82,9 +85,10 @@ function fieldHtml(
   label: string,
   hint: string | null,
 ): string {
+  // The code of a lock is digits, no number for arrows to step, which lose its first 0.
   const kind =
     field.name === "code"
-      ? ' inputmode="numeric" maxlength="6"'
+      ? ' maxlength="6"'
       : field.unit === ""
         ? ' inputmode="numeric"'
         : ' inputmode="decimal"';
@@ -110,9 +114,13 @@ export function mechanismSheetHtml(
   start: MechanismSheetStart = { thickness: 3 },
 ): string {
   const text = textOf(locale);
+  // The numbers of the kind fit the thickness typed, where it is one that a kit takes.
+  const typed = start.typed ?? {};
+  const thick = parseMm(typed.thickness ?? "") ?? 0;
+  const [thinnest, thickest] = KIT_THICKNESS;
   const defaults = mechanismDefaults(
     kind,
-    start.thickness,
+    thick >= thinnest && thick <= thickest ? thick : start.thickness,
   ) as unknown as Record<string, number | string | undefined>;
   const values: Record<string, string> = {
     thickness: formatMm(start.thickness),
@@ -134,6 +142,9 @@ export function mechanismSheetHtml(
         values[field.name] = "";
       }
     }
+  }
+  for (const { name } of COMMON) {
+    values[name] = typed[name] ?? (values[name] as string);
   }
   const kinds = MECHANISM_KINDS.map(
     (each) =>
@@ -162,8 +173,8 @@ export function mechanismSheetHtml(
 }
 
 /**
- * The mechanism from the values of the form, or why it isn't one: a field without a
- * number, in the language, or what the numbers leave too thin, as the kit says it.
+ * The mechanism from the values of the form, or why it isn't one, in the language: a
+ * field without a number, or what the numbers leave too thin, as the kit says it.
  */
 export function readMechanismSheet(
   values: Readonly<Record<string, string | boolean>>,
@@ -196,7 +207,19 @@ export function readMechanismSheet(
   }
   const mechanism = numbers as unknown as Mechanism;
   // What the chat refuses, the sheet refuses too: a web too thin, a fit too tight.
-  return mechanismRefusal(mechanism) ?? keptMechanism(mechanism);
+  const refusal = kitRefusal(mechanism);
+  if (!refusal) {
+    return keptMechanism(mechanism);
+  }
+  return text(
+    refusal.key,
+    Object.fromEntries(
+      Object.entries(refusal.values ?? {}).map(([name, value]) => [
+        name,
+        formatNumber(locale, formatMm(value)),
+      ]),
+    ),
+  );
 }
 
 /** The form of the sheet of a living hinge as HTML, in the language: which way its line runs, the radius and the angle of its bend. */

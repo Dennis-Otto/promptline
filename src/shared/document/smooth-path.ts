@@ -17,7 +17,7 @@ import {
   parsePath,
   toPathData,
 } from "./path-data.ts";
-import { SegmentGrid } from "./region.ts";
+import { type Bounds, boundsOf, SegmentGrid, toSegment } from "./region.ts";
 import { fitLine, fitLoop, type Segment } from "./vectorize.ts";
 
 /** The tolerance in mm where none is given and the path shows no steps: a tenth of a mm. */
@@ -336,6 +336,53 @@ function linesOf(points: readonly Point[], closed: boolean): [Point, Point][] {
     );
 }
 
+/** Whether a point lies within a tolerance of a short line, whose ends count for themselves. */
+function touches(
+  point: Point,
+  [from, to]: [Point, Point],
+  tolerance: number,
+): boolean {
+  return (
+    toSegment(point, from, to) <= tolerance ||
+    Math.hypot(point[0] - from[0], point[1] - from[1]) <= tolerance ||
+    Math.hypot(point[0] - to[0], point[1] - to[1]) <= tolerance
+  );
+}
+
+/** How many of the next short lines are looked at first for the next point. */
+const AHEAD = 6;
+
+/**
+ * Whether every point lies within a tolerance of the short lines. Both run side by side,
+ * so the line near a point is the one near the point before or one of the next; only a
+ * point that none of these is near goes to the grid of them all.
+ */
+function within(
+  points: readonly Point[],
+  lines: readonly [Point, Point][],
+  tolerance: number,
+): boolean {
+  let grid: SegmentGrid | null = null;
+  let at = 0;
+  return points.every((point) => {
+    for (let step = 0; step < Math.min(AHEAD, lines.length); step += 1) {
+      const next = (at + step) % lines.length;
+      if (touches(point, lines[next] as [Point, Point], tolerance)) {
+        at = next;
+        return true;
+      }
+    }
+    grid ??= new SegmentGrid(lines, tolerance * 2);
+    for (const line of grid.near(point, point, tolerance * 1.5)) {
+      if (touches(point, line, tolerance)) {
+        at = lines.indexOf(line);
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 /** Whether every point of one line lies within a tolerance of the other, both ways. */
 function near(
   one: readonly Point[],
@@ -343,14 +390,10 @@ function near(
   closed: boolean,
   tolerance: number,
 ): boolean {
-  const reach = tolerance * 1.5;
-  const within = (points: readonly Point[], of: readonly Point[]) => {
-    const grid = new SegmentGrid(linesOf(of, closed), tolerance * 2);
-    return points.every(
-      (point) => grid.distance(point, point, reach) <= tolerance,
-    );
-  };
-  return within(one, two) && within(two, one);
+  return (
+    within(one, linesOf(two, closed), tolerance) &&
+    within(two, linesOf(one, closed), tolerance)
+  );
 }
 
 /**
@@ -362,13 +405,8 @@ function near(
  */
 export function smoothPart(part: Draft, tolerance: number): Draft | null {
   const flat = pointsAlong(part, tolerance / 4);
-  const xs = flat.map(([x]) => x);
-  const ys = flat.map(([, y]) => y);
-  const size = Math.hypot(
-    Math.max(...xs) - Math.min(...xs),
-    Math.max(...ys) - Math.min(...ys),
-  );
-  if (size < 4 * tolerance) {
+  const { width, height } = boundsOf([flat]) as Bounds;
+  if (Math.hypot(width, height) < 4 * tolerance) {
     return null;
   }
   // In steps of the spacing, as the fit takes the edges of pixels, two to a tolerance.

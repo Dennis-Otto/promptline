@@ -99,9 +99,7 @@ function round(path: DrawObject, rx: number, ry: number): Way {
     place,
     along,
     nearest: (point) => {
-      const turn =
-        Math.atan2(point[1] / (ry || 1), point[0] / (rx || 1)) / (2 * Math.PI);
-      const at = turn < 0 ? turn + 1 : turn;
+      const at = nearestOnEllipse(rx, ry, place, point);
       const on = place(at);
       return {
         at,
@@ -110,6 +108,51 @@ function round(path: DrawObject, rx: number, ry: number): Way {
       };
     },
   };
+}
+
+/** How many places round an ellipse are tried before the best of them is made finer. */
+const TRIES = 64;
+
+/**
+ * The share of the turn at which an ellipse comes nearest to a point: on a circle where
+ * the point lies from the centre, on another ellipse where the line to the point stands
+ * upright on it, so that a distance across it leads back to the point.
+ */
+function nearestOnEllipse(
+  rx: number,
+  ry: number,
+  place: (at: number) => Point,
+  point: Point,
+): number {
+  if (rx === ry) {
+    const turn = Math.atan2(point[1], point[0]) / (2 * Math.PI);
+    return turn < 0 ? turn + 1 : turn;
+  }
+  const away = (at: number) => {
+    const [x, y] = place(at);
+    return Math.hypot(point[0] - x, point[1] - y);
+  };
+  let best = 0;
+  let least = away(0);
+  const look = (at: number) => {
+    const far = away(at);
+    if (far < least) {
+      best = at;
+      least = far;
+      return true;
+    }
+    return false;
+  };
+  for (let at = 1; at < TRIES; at += 1) {
+    look(at / TRIES);
+  }
+  // Half a step either way, then half of that, down to less than a millionth of a turn.
+  for (let step = 0.5 / TRIES; step > 1e-7; ) {
+    if (!(look(best - step) || look(best + step))) {
+      step /= 2;
+    }
+  }
+  return best < 0 ? best + 1 : best;
 }
 
 /**
@@ -259,19 +302,22 @@ function followMove(document: Document, object: DrawObject): Operation[] {
   }
   const dx = target[0] - (box.x + box.width / 2);
   const dy = target[1] - (box.y + box.height / 2);
+  const [a, b, c, d, e, f] = turned;
+  const [x, y] = [tidy(e + dx), tidy(f + dy)];
+  // There already, as near as the numbers of a place are kept: a third of a mm is never
+  // reached to the last digit, and moving to the same number at each step would make
+  // each object that follows a new one, whatever the step changed.
   if (
-    Math.abs(dx) < 1e-6 &&
-    Math.abs(dy) < 1e-6 &&
-    turned === object.transform
+    turned === object.transform &&
+    ((x === e && y === f) || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6))
   ) {
     return [];
   }
-  const [a, b, c, d, e, f] = turned;
   return [
     {
       type: "update-object",
       id: object.id,
-      patch: { transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)] },
+      patch: { transform: [a, b, c, d, x, y] },
     },
   ];
 }

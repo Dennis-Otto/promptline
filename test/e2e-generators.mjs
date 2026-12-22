@@ -172,7 +172,7 @@ export async function generatorSteps(
   await page.click('#mechanism-form button[type="submit"]');
   const tight = await refused("#mechanism-form");
   expect(
-    /more play/.test(await tight.jsonValue()),
+    /needs 0\.1 mm of play/.test(await tight.jsonValue()),
     `The sheet refused too little play with ${await tight.jsonValue()}.`,
   );
   await page.fill('#mechanism-form input[name="clearance"]', "0.2");

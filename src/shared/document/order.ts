@@ -11,6 +11,7 @@ import { jobTime } from "./job.ts";
 import {
   type Document,
   DocumentError,
+  type DrawObject,
   type Id,
   MAX_PLATES,
   type Matrix,
@@ -230,11 +231,14 @@ export function orderPlan(
     });
     const by = plateCornerOf(document, plates.length - 1);
     for (const id of onPlate.flat()) {
+      const { transform, formulas } = settled.objects[id] as DrawObject;
       operations.push({
         type: "update-object",
         id,
         patch: {
-          transform: shifted(settled.objects[id]?.transform as Matrix, by),
+          transform: shifted(transform, by),
+          // Without those of its place, which the nesting let go.
+          ...(formulas ? { formulas } : {}),
         },
       });
     }

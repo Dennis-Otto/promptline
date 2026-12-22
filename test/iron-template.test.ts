@@ -53,6 +53,7 @@ import {
 import { vinylEdit } from "../src/shared/document/vinyl.ts";
 import { objectLines } from "../src/shared/document/weeding.ts";
 import { decodePng } from "../src/shared/png.ts";
+import { germanRefusal } from "./refused.ts";
 
 const C1 = { width: 304.8, height: 304.8, machine: "c1" } as const;
 
@@ -455,6 +456,10 @@ describe("the templates of a design", () => {
       () => templatePlan(badge("dark-paper", 13.5), kids),
       /no margin of 1.9 mm/,
     );
+    assert.match(
+      germanRefusal(() => templatePlan(badge("dark-paper", 13.5), kids)),
+      /^Teil 1 von .+ ist bedruckt .+ keine 1,9 mm für eine Kerbe/,
+    );
     // A picture that bled keeps its notch outside what it shows.
     const picture = {
       id: "photo",
@@ -506,10 +511,39 @@ describe("the templates of a design", () => {
     assert.equal(back.garment.edge.kind, "neck");
   });
 
+  it("have an outline that crosses itself nowhere, so that nothing is cut twice", () => {
+    const side = (a: Point, b: Point, c: Point) =>
+      Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    for (const garment of IRON_GARMENTS) {
+      const { outline } = templatePlan(twoColours(), {
+        ...kids,
+        garment,
+        size: defaultGarmentSize(garment),
+      }).sheets[0] as { outline: readonly Point[] };
+      const sides = outline.map((from, at): [Point, Point] => [
+        from,
+        outline[(at + 1) % outline.length] as Point,
+      ]);
+      for (const [at, [a, b]] of sides.entries()) {
+        for (const [c, d] of sides.slice(at + 1)) {
+          assert.ok(
+            side(a, b, c) * side(a, b, d) >= 0 ||
+              side(c, d, a) * side(c, d, b) >= 0,
+            `${garment}: ${a} to ${b} crosses ${c} to ${d}`,
+          );
+        }
+      }
+    }
+  });
+
   it("refuse nothing ironed on and a design too wide", () => {
     assert.throws(
       () => templatePlan(createDocument(C1), kids),
       /No layer cuts a material ironed onto fabric/,
+    );
+    assert.match(
+      germanRefusal(() => templatePlan(createDocument(C1), kids)),
+      /^Keine Ebene schneidet etwas zum Aufbügeln/,
     );
     const wide = applyAll(twoColours(), [
       {
@@ -521,6 +555,12 @@ describe("the templates of a design", () => {
     assert.throws(
       () => templatePlan(wide, { ...kids, placement: "left-chest" }),
       /more than 35 % of the/,
+    );
+    assert.match(
+      germanRefusal(() =>
+        templatePlan(wide, { ...kids, placement: "left-chest" }),
+      ),
+      /^Das Motiv ist 150 mm breit, mehr als 35 % der \d+ mm des Kleidungsstücks/,
     );
   });
 
@@ -628,10 +668,38 @@ describe("the step that makes the templates", () => {
         }),
       /or make the template of plywood on the X1/,
     );
+    assert.match(
+      germanRefusal(() =>
+        ironTemplateEdit(tall, { ...kids, garment: "pillow", size: "50x50" }),
+      ),
+      /mehr als die 304,8 × 304,8 mm, die der C1 schneidet: .+ näher an den Rand, oder nimm eine Schablone aus Sperrholz/,
+    );
+    const taller = applyAll(tall, [
+      {
+        type: "update-object",
+        id: "star",
+        patch: { transform: [1, 0, 0, 14, 60, 20] },
+      },
+    ]).document;
+    assert.match(
+      germanRefusal(() =>
+        ironTemplateEdit(taller, {
+          ...kids,
+          garment: "pillow",
+          size: "50x50",
+          material: "acrylic",
+        }),
+      ),
+      /mehr als die 615 × 320 mm, die der X1 schneidet: .+ näher an den Rand\.$/,
+    );
     const many = applyAll(twoColours(), [
       { type: "set-plates", plates: 49 },
     ]).document;
     assert.throws(() => ironTemplateEdit(many, kids), /more plates/);
+    assert.equal(
+      germanRefusal(() => ironTemplateEdit(many, kids)),
+      "2 weitere Platten sind zu viele: Eine Zeichnung hat höchstens 50.",
+    );
   });
 
   it("cuts the printed pieces anew with their notch", () => {
@@ -772,9 +840,23 @@ describe("the sheet of the template", () => {
       garment: "tote",
       size: defaultGarmentSize("tote"),
     });
-    assert.equal(typeof readIronTemplateSheet({ clearance: "2" }), "string");
-    assert.equal(typeof readIronTemplateSheet({ distance: "x" }), "string");
-    assert.equal(typeof readIronTemplateSheet({ width: "5" }), "string");
+    assert.deepEqual(readIronTemplateSheet({ width: "500" }), {
+      ...DEFAULT_IRON_TEMPLATE,
+      size: defaultGarmentSize(DEFAULT_IRON_TEMPLATE.garment),
+      width: 500,
+    });
+    assert.equal(
+      readIronTemplateSheet({ clearance: "2" }, "de"),
+      "Spiel um ein Teil: eine Zahl von 0,3 bis 0,5 mm.",
+    );
+    assert.equal(
+      readIronTemplateSheet({ distance: "x" }, "de"),
+      "Abstand zum Kragen: eine Zahl von 10 bis 400 mm.",
+    );
+    assert.equal(
+      readIronTemplateSheet({ width: "5" }),
+      "Garment width: a number from 100 to 1000 mm.",
+    );
   });
 });
 
@@ -813,6 +895,20 @@ describe("the edges of the templates", () => {
       [0, 20],
     ];
     assert.ok(fitsWindow(nicked, grown(nicked, 0.5)));
+  });
+
+  it("notches each piece away from the print of its neighbours too, of a hundred as of one", () => {
+    const print = (x: number, y: number) =>
+      objectLines(dot("p", x, y, 13, "#000000"))[0]?.points as Point[];
+    const alone = notched(circle, [print(0, 0)], 0.4) as Point[];
+    // Those far away change nothing, in whatever order they come.
+    const others = Array.from({ length: 100 }, (_, at) =>
+      print(100 + 40 * (at % 10), 40 * Math.floor(at / 10)),
+    );
+    assert.deepEqual(notched(circle, [...others, print(0, 0)], 0.4), alone);
+    // One nearer than the piece's own turns the notch away from it.
+    const [notch] = notched(circle, [print(-8, 0)], 0.4) as Point[];
+    assert.ok((notch as Point)[0] > 0, `${notch}`);
   });
 
   it("notches either way round, by the first place where all are as clear, and around a flat print", () => {
@@ -942,6 +1038,17 @@ describe("the edges of the templates", () => {
           distance: 10,
         }),
       /comes over the brim/,
+    );
+    assert.equal(
+      germanRefusal(() =>
+        templatePlan(wide, {
+          ...kids,
+          garment: "cap",
+          size: "56-60",
+          distance: 10,
+        }),
+      ),
+      "Teil 1 von Cut ragt über den Schirm oder die Kerbe des Mittelbruchs: Setze das Motiv weiter weg davon.",
     );
   });
 

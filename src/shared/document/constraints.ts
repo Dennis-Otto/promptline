@@ -10,7 +10,7 @@
  * the solver, which loads its WASM once.
  */
 import { objectIndex } from "./lineage.ts";
-import type { Document, DrawObject, Id, Path } from "./model.ts";
+import type { Document, DrawObject, Id, Matrix, Path } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
 
@@ -263,6 +263,59 @@ export function constraintsAfterRemove(
       ? []
       : [renumbered(each, moved)],
   );
+}
+
+/**
+ * The constraints of a path that a matrix on the artboard transforms, its points scaled
+ * by sx across and sy down: a length, a distance and the place of a pin go with the
+ * points, as the next change of a point would pull the path back to the old numbers
+ * otherwise; and where a pin keeps a distance from a point of an object that `along`
+ * says the matrix transforms too, that distance goes with both. Scaled more one way than
+ * the other, a side keeps no angle, no size of another side and no symmetry that it has
+ * lost. The result lies in place of the old ones, undefined where none is left.
+ */
+export function transformedConstraints(
+  d: string,
+  constraints: readonly SideConstraint[],
+  [sx, sy]: Point,
+  world: Matrix,
+  along: (id: Id) => boolean,
+): SideConstraint[] | undefined {
+  const parts = parsePath(d) ?? [];
+  const before = pointsOf(parts);
+  const scaled = ([x, y]: Point): Point => [x * sx, y * sy];
+  const after = before.map(scaled);
+  const span = (points: readonly Point[], { from, to }: SolverSide) => {
+    const [a, b] = [points[from] as Point, points[to] as Point];
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+  };
+  const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
+  const kept = constraints.flatMap((each): SideConstraint[] => {
+    const [side] = solverSides(parts, [each]);
+    const { at, length, on, offset } = each;
+    const grown =
+      side && span(before, side) > 0
+        ? span(after, side) / span(before, side)
+        : Math.sqrt(sx * sy);
+    const next: SideConstraint = {
+      ...each,
+      ...(at ? { at: scaled(at) } : {}),
+      ...(length === undefined ? {} : { length: tidy(length * grown) }),
+      ...(on && offset && along(on.id)
+        ? {
+            offset: [
+              tidy(world[0] * offset[0] + world[2] * offset[1]),
+              tidy(world[1] * offset[0] + world[3] * offset[1]),
+            ] as const,
+          }
+        : {}),
+    };
+    return Math.abs(sx - sy) < 1e-9 ||
+      solverSides(parts, [next]).every((one) => holds(after, one))
+      ? [next]
+      : [];
+  });
+  return kept.length > 0 ? kept : undefined;
 }
 
 /** A direction turned by an angle in radians, as the axes of the document turn. */

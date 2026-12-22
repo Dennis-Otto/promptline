@@ -14,15 +14,11 @@
  * (kerfTestHint). Plain functions, so that the window and the chat do it alike.
  */
 import { boxPanels, keptBox } from "./box.ts";
+import { type Drawn, drawnMembers } from "./drawn-order.ts";
 import { chosenMaterial } from "./material-library.ts";
 import type { Material } from "./materials.ts";
-import {
-  keptMechanism,
-  type Mechanism,
-  mechanismParts,
-  mechanismRefusal,
-} from "./mechanism.ts";
-import type { Document, DrawObject, Group, Id } from "./model.ts";
+import { keptMechanism, kitPaths, mechanismRefusal } from "./mechanism.ts";
+import type { Document, Group, Id } from "./model.ts";
 import { apply, type Operation } from "./operations.ts";
 import { parameterEdit } from "./parametric.ts";
 
@@ -66,25 +62,6 @@ const KERF_NAME = /^(kerf|fuge)$/i;
 /** A plain number of mm, as a parameter's own kerf is. */
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
-/** The paths of a group in the order of the layers, which is the order its numbers drew them in. */
-function groupPaths(document: Document, group: Id): { id: Id; d: string }[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.flatMap((id) => {
-      const object = document.objects[id] as DrawObject;
-      return object.group === group && object.kind === "path"
-        ? [{ id, d: object.d }]
-        : [];
-    }),
-  );
-}
-
-/** The path data that the numbers of a kit draw, each part's outline and then its marks. */
-function kitPaths(m: Mechanism): string[] {
-  return mechanismParts(m).flatMap((part) =>
-    part.marks ? [part.d, part.marks] : [part.d],
-  );
-}
-
 /** The numbers of a group with another kerf, without one for none. */
 function withKerf<T extends { readonly kerf?: number | undefined }>(
   numbers: T,
@@ -117,17 +94,17 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     group: Group,
     kind: "box" | "mechanism",
     from: number,
-    drawn: readonly string[],
-    next: () => { patch: Partial<Group>; paths: readonly string[] } | string,
+    drawn: readonly Drawn[],
+    next: () => { patch: Partial<Group>; paths: readonly Drawn[] } | string,
   ) => {
-    const members = groupPaths(document, group.id);
+    const members = drawnMembers(document, group.id, drawn);
     // A group whose parts were all deleted has nothing to draw.
     if (members.length === 0) {
       return;
     }
     if (
       members.length !== drawn.length ||
-      members.some((member, at) => member.d !== drawn[at])
+      members.some((member, at) => member.d !== drawn[at]?.d)
     ) {
       left.push({
         kind,
@@ -155,7 +132,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
       run({
         type: "update-object",
         id: member.id,
-        patch: { d: made.paths[at] as string },
+        patch: { d: (made.paths[at] as Drawn).d },
       });
     });
     changes.push({ kind, id: group.id, name: group.name, from, to: kerf });
@@ -165,16 +142,10 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     const kit = group.mechanism;
     if (box && (box.kerf ?? 0) > 0 && box.kerf !== kerf) {
       const size = keptBox(withKerf(box, kerf));
-      redraw(
-        group,
-        "box",
-        box.kerf as number,
-        boxPanels(box).map((panel) => panel.d),
-        () => ({
-          patch: { box: size },
-          paths: boxPanels(size).map((panel) => panel.d),
-        }),
-      );
+      redraw(group, "box", box.kerf as number, boxPanels(box), () => ({
+        patch: { box: size },
+        paths: boxPanels(size),
+      }));
     } else if (kit && (kit.kerf ?? 0) > 0 && kit.kerf !== kerf) {
       const m = keptMechanism(withKerf(kit, kerf));
       redraw(group, "mechanism", kit.kerf as number, kitPaths(kit), () => {

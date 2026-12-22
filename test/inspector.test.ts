@@ -230,6 +230,97 @@ describe("a value typed into the inspector", () => {
     assert.deepEqual([flat.radiusY, flat.transform[5]], [10, 70]);
   });
 
+  it("names each control beside another in one label, which names only its first", () => {
+    const text = {
+      ...inspect(welcome, ["title"], bounds),
+      bend: { direction: "up", degrees: 90, radius: "10" },
+    } as const;
+    for (const inspection of [
+      text,
+      inspect(welcome, ["frame"], bounds),
+      inspect(welcome, ["star"], bounds),
+      inspect(welcome, [], bounds),
+    ]) {
+      const html = inspectorHtml(inspection);
+      for (const [, label] of html.matchAll(
+        /<label\b[^>]*>([\s\S]*?)<\/label>/g,
+      )) {
+        const controls = (label as string).match(
+          /<(?:input|select|button)\b[^>]*>/g,
+        );
+        for (const control of (controls ?? []).slice(1)) {
+          assert.match(control, / aria-label="[^"]+"/);
+        }
+      }
+    }
+    assert.match(
+      inspectorHtml(inspect(welcome, ["frame"], bounds, "de"), "de"),
+      /<input name="fill" aria-label="Füllung"/,
+    );
+    assert.match(
+      inspectorHtml(text, "de"),
+      /<input name="bend-degrees" [^>]*aria-label="Winkel"/,
+    );
+  });
+
+  it("sizes a turned ellipse along its own side, the edge at the left or the top staying", () => {
+    const circle = welcome.objects.circle as Ellipse;
+    /** The end of a side that stays, and the one that moves, of an ellipse turned by degrees and widened. */
+    const ends = (degrees: number, key: "width" | "height") => {
+      const turn = (degrees * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      const turned: Document = {
+        ...welcome,
+        objects: {
+          ...welcome.objects,
+          circle: {
+            ...circle,
+            radiusX: 20,
+            radiusY: 10,
+            transform: [cos, sin, -sin, cos, 100, 100],
+          },
+        },
+      };
+      const edit = fieldEdit(turned, ["circle"], key, "60", bounds) as Edit;
+      const made = applyAll(turned, edit.operations).document.objects
+        .circle as Ellipse;
+      const { radiusX, radiusY } = made;
+      const [a, b, c, d, e, f] = made.transform;
+      const [x, y, radius] =
+        key === "width" ? [a, b, radiusX] : [c, d, radiusY];
+      assert.equal(radius, 30);
+      return [
+        [e - x * radius, f - y * radius],
+        [e + x * radius, f + y * radius],
+      ].map((end) => end.map((each) => Math.round(each * 100) / 100 + 0));
+    };
+    // Unturned: from 80 to the right, and from 90 down.
+    assert.deepEqual(ends(0, "width"), [
+      [80, 100],
+      [140, 100],
+    ]);
+    // A quarter round, its width goes down from its top at 80, no way to the side.
+    assert.deepEqual(ends(90, "width"), [
+      [100, 80],
+      [100, 140],
+    ]);
+    // Its height goes to the right from its left edge at 90.
+    assert.deepEqual(ends(90, "height"), [
+      [150, 100],
+      [90, 100],
+    ]);
+    // Upside down, the left edge stays all the same.
+    assert.deepEqual(ends(180, "width"), [
+      [140, 100],
+      [80, 100],
+    ]);
+    // Askew, along the side.
+    assert.deepEqual(ends(45, "width"), [
+      [85.86, 85.86],
+      [128.28, 128.28],
+    ]);
+  });
+
   it("changes nothing when the value stays, or the object has no such field", () => {
     for (const [id, key, typed] of [
       ["frame", "width", "260"],
@@ -302,13 +393,13 @@ describe("a value typed into the inspector", () => {
     const html = inspectorHtml(inspection, "de");
     assert.match(
       html,
-      /<div class="actions"><button type="button" data-act="machine:x1" title="Die Zeichenfläche zum Arbeitsbereich des xTool X1 machen: 615 × 320 mm[^"]*" aria-pressed="false">X1<\/button>/,
+      /<div class="actions"><button type="button" data-act="machine:x1" title="Die Arbeitsfläche zum Arbeitsbereich des xTool X1 machen: 615 × 320 mm[^"]*" aria-pressed="false">X1<\/button>/,
     );
     assert.match(html, /data-act="machine:c1"[^>]*>C1<\/button>/);
     // The O1 by its board, in the language of the window.
     assert.match(
       html,
-      /data-act="machine:o1-small" title="Die Zeichenfläche zum Arbeitsbereich des xTool O1 · kleine Platte machen: 330 × 122 mm[^"]*" aria-pressed="false">O1 · kleine Platte<\/button>/,
+      /data-act="machine:o1-small" title="Die Arbeitsfläche zum Arbeitsbereich des xTool O1 · kleine Platte machen: 330 × 122 mm[^"]*" aria-pressed="false">O1 · kleine Platte<\/button>/,
     );
     assert.match(html, /data-act="machine:o1-rotary"[^>]*>O1 · Drehaufsatz</);
     assert.doesNotMatch(html, /preset:|>A4<|>A3</);

@@ -308,6 +308,22 @@ describe("peel tabs", () => {
       closed: false,
     };
     assert.equal(near(across, loop, 0), true);
+    // One beside, over or under it is near by the space between them alone, which their
+    // boxes tell; one in the notch of another is near by its lines alone.
+    for (const [x, y] of [
+      [22, 0],
+      [-22, 0],
+      [0, 22],
+      [0, -22],
+    ] as const) {
+      const other = { points: square(x, y), closed: true };
+      assert.equal(near(other, loop, 2), false, `${x}, ${y}`);
+      assert.equal(near(other, loop, 2.1), true, `${x}, ${y}`);
+    }
+    const notch = { points: square(8, 8, 4), closed: true };
+    assert.equal(near(notch, loop, 7), false);
+    assert.equal(near(notch, loop, 9), true);
+    assert.equal(near({ points: [], closed: true }, loop, 100), false);
   });
 
   it("go on each outer outline of a shape, its holes and open lines kept", () => {

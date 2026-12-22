@@ -5,6 +5,7 @@
  */
 
 import { stillThere } from "../../shared/document/copies.ts";
+import { polylines } from "../../shared/document/dxf.ts";
 import type {
   Document,
   DrawObject,
@@ -18,10 +19,11 @@ import type { Box, Edit } from "./shapes.ts";
 
 export { stillThere };
 
+/** Left, top, right and bottom, in mm. */
+type Bounds = readonly [number, number, number, number];
+
 /** The bounds of SVG path data in mm, left, top, right and bottom, as CanvasKit measures them. */
-export type PathBounds = (
-  d: string,
-) => readonly [number, number, number, number] | null;
+export type PathBounds = (d: string) => Bounds | null;
 
 /** The bounds of an object in its own coordinates; null for one that the canvas doesn't draw yet. */
 function localBounds(
@@ -111,22 +113,109 @@ function toLocal(
   return [(d * dx - c * dy) / determinant, (a * dy - b * dx) / determinant];
 }
 
+/** How much larger a transform makes lengths, on average both ways. */
+const scaleOf = ([a, b, c, d]: Matrix) => Math.sqrt(Math.abs(a * d - b * c));
+
+/** Whether an object shows an area: its fill or its gradient. */
+const filled = ({ style }: DrawObject) =>
+  style.fill !== null || Boolean(style.gradient);
+
+/** The distance of a point to the line of an ellipse round the origin, near enough close to it. */
+function toEllipse(x: number, y: number, rx: number, ry: number): number {
+  const [across, down] = [Math.abs(x / rx), Math.abs(y / ry)];
+  const radius = Math.hypot(across, down);
+  // Straight across and straight down to the line where it lies so, and along the way
+  // that the distance grows the fastest, as beyond the tip of a flat ellipse.
+  return Math.min(
+    across < 1
+      ? Math.abs(ry * Math.sqrt(1 - across * across) - Math.abs(y))
+      : Infinity,
+    down < 1
+      ? Math.abs(rx * Math.sqrt(1 - down * down) - Math.abs(x))
+      : Infinity,
+    radius > 0
+      ? (Math.abs(radius - 1) * radius) / Math.hypot(across / rx, down / ry)
+      : Infinity,
+  );
+}
+
 /**
- * Whether the point, in mm, hits the object: inside it when it is filled, and within
- * the tolerance of its outline either way. A path is hit within its bounds.
+ * How a point on the artboard lies to the line of a path: how far it is from it, and
+ * whether the path fills it, by the winding number as the canvas does.
  */
-export function hits(
+function toLines(
+  object: DrawObject,
+  [px, py]: readonly [number, number],
+): { distance: number; inside: boolean } {
+  const [a, b, c, d, e, f] = object.transform;
+  let nearest = Infinity;
+  let winding = 0;
+  for (const { points, closed } of polylines(object) ?? []) {
+    // From each point to the next, and from the last to the first, whose side counts for
+    // the area alone where the line is open.
+    const [lx, ly] = points.at(-1) as readonly [number, number];
+    let x0 = a * lx + c * ly + e - px;
+    let y0 = b * lx + d * ly + f - py;
+    for (let at = 0; at < points.length; at += 1) {
+      const [x, y] = points[at] as readonly [number, number];
+      const x1 = a * x + c * y + e - px;
+      const y1 = b * x + d * y + f - py;
+      const [dx, dy] = [x1 - x0, y1 - y0];
+      if (y0 > 0 !== y1 > 0 && x0 - (y0 * dx) / dy > 0) {
+        winding += y1 > y0 ? 1 : -1;
+      }
+      if (at > 0 || closed) {
+        const length = dx * dx + dy * dy;
+        const t =
+          length > 0
+            ? Math.max(0, Math.min(1, -(x0 * dx + y0 * dy) / length))
+            : 0;
+        const away = (x0 + t * dx) ** 2 + (y0 + t * dy) ** 2;
+        nearest = Math.min(nearest, away);
+      }
+      x0 = x1;
+      y0 = y1;
+    }
+  }
+  return { distance: Math.sqrt(nearest), inside: winding !== 0 };
+}
+
+/**
+ * What a click at a point takes of an object: what it shows there, its line within the
+ * tolerance or its area where it is filled; or, of a path that shows nothing there, the
+ * area that its line encloses, or the box round it. Null where it lies elsewhere.
+ */
+export type Hit = "shown" | "enclosed" | "box" | null;
+
+/** What a click at a point, in mm, takes of an object, within a tolerance in mm of its line. */
+export function hitOf(
   object: DrawObject,
   point: readonly [number, number],
   tolerance: number,
   pathBounds: PathBounds,
-): boolean {
+): Hit {
+  const scale = scaleOf(object.transform);
+  const wide =
+    tolerance +
+    (object.style.stroke ? (object.style.strokeWidth / 2) * scale : 0);
+  // Its box first, kept for the object, as most of thousands lie elsewhere.
+  const box = boundsOf(object, pathBounds);
+  if (
+    box === null ||
+    point[0] < box.x - wide ||
+    point[1] < box.y - wide ||
+    point[0] > box.x + box.width + wide ||
+    point[1] > box.y + box.height + wide
+  ) {
+    return null;
+  }
   const local = toLocal(object.transform, point[0], point[1]);
   if (!local) {
-    return false;
+    return null;
   }
   const [x, y] = local;
-  const filled = object.style.fill !== null;
+  // How far a click reaches in the object's own mm: a line is as wide as it draws.
+  const reach = wide / scale;
   switch (object.kind) {
     case "rect": {
       const inside =
@@ -138,28 +227,51 @@ export function hits(
             Math.max(-x, 0, x - object.width),
             Math.max(-y, 0, y - object.height),
           );
-      return (filled && inside) || outline <= tolerance;
+      return (filled(object) && inside) || outline <= reach ? "shown" : null;
     }
     case "ellipse": {
-      const radius = Math.hypot(x / object.radiusX, y / object.radiusY);
-      const edge =
-        Math.abs(radius - 1) * Math.min(object.radiusX, object.radiusY);
-      return (filled && radius <= 1) || edge <= tolerance;
+      const { radiusX, radiusY } = object;
+      const inside = Math.hypot(x / radiusX, y / radiusY) <= 1;
+      return (filled(object) && inside) ||
+        toEllipse(x, y, radiusX, radiusY) <= reach
+        ? "shown"
+        : null;
     }
-    case "path":
+    case "path": {
+      const { distance, inside } = toLines(object, point);
+      return (filled(object) && inside) || distance <= wide
+        ? "shown"
+        : inside
+          ? "enclosed"
+          : "box";
+    }
     case "text": {
-      const bounds = object.d ? pathBounds(object.d) : null;
-      return (
-        bounds !== null &&
-        x >= bounds[0] - tolerance &&
-        y >= bounds[1] - tolerance &&
-        x <= bounds[2] + tolerance &&
-        y <= bounds[3] + tolerance
-      );
+      // Between its letters, a text is taken all the same.
+      const [left, top, right, bottom] = pathBounds(
+        object.d as string,
+      ) as Bounds;
+      return x >= left - reach &&
+        y >= top - reach &&
+        x <= right + reach &&
+        y <= bottom + reach
+        ? "shown"
+        : null;
     }
     case "image":
-      return x >= 0 && y >= 0 && x <= object.width && y <= object.height;
+      return x >= 0 && y >= 0 && x <= object.width && y <= object.height
+        ? "shown"
+        : null;
   }
+}
+
+/** Whether a click at a point, in mm, takes the object where nothing else lies there. */
+export function hits(
+  object: DrawObject,
+  point: readonly [number, number],
+  tolerance: number,
+  pathBounds: PathBounds,
+): boolean {
+  return hitOf(object, point, tolerance, pathBounds) !== null;
 }
 
 /**
@@ -174,8 +286,11 @@ function solidCell(document: Document, object: DrawObject): boolean {
 }
 
 /**
- * The top object under the point, in mm, on a layer that is visible and not locked;
- * null where there is none. A cell of a material test is hit inside as though filled.
+ * The top object under the point, in mm, on a layer that is visible and not locked:
+ * the first that shows something there, its line or its area; else the top path whose
+ * line encloses the point, else the one whose box holds it, so that what lies in a
+ * contour is picked by a click on it, and the contour by one beside. Null where there
+ * is none. A cell of a material test is hit inside as though filled.
  */
 export function objectAt(
   document: Document,
@@ -183,6 +298,8 @@ export function objectAt(
   tolerance: number,
   pathBounds: PathBounds,
 ): Id | null {
+  let enclosed: Id | null = null;
+  let boxed: Id | null = null;
   for (const layer of [...document.layers].reverse()) {
     if (!layer.visible || layer.locked) {
       continue;
@@ -196,12 +313,18 @@ export function objectAt(
         object.style.fill === null && solidCell(document, object)
           ? { ...object, style: { ...object.style, fill: "#000000" } }
           : object;
-      if (hits(shown, point, tolerance, pathBounds)) {
+      const hit = hitOf(shown, point, tolerance, pathBounds);
+      if (hit === "shown") {
         return id;
+      }
+      if (hit === "enclosed") {
+        enclosed ??= id;
+      } else if (hit === "box") {
+        boxed ??= id;
       }
     }
   }
-  return null;
+  return enclosed ?? boxed;
 }
 
 /** The selection after a click on an object, or on nothing; Shift adds or takes away. */
@@ -238,8 +361,10 @@ function snap(value: number): number {
 }
 
 /**
- * The step that moves the objects by dx, dy mm, to a tenth of a mm unless exact, as
- * where they line up with others; null when it moves nothing.
+ * The step that moves the objects by dx, dy mm: to where the first of them lies on a
+ * tenth of a mm, or, exact, as far as asked, as an arrow key, a place typed, or where
+ * they line up with others. All go the same way, so that they stay as they lie to each
+ * other: a hole in the middle of its part stays there. Null when it moves nothing.
  */
 export function moveEdit(
   document: Document,
@@ -252,9 +377,16 @@ export function moveEdit(
   const [x, y] = [round(dx), round(dy)];
   // A locked object stays where it is.
   ids = ids.filter((id) => !document.objects[id]?.locked);
-  if (ids.length === 0 || (x === 0 && y === 0)) {
+  const first = document.objects[ids[0] as Id];
+  if (!first || (x === 0 && y === 0)) {
     return null;
   }
+  const way = (by: number, from: number) =>
+    exact || by === 0 ? by : snap(from + by) - from;
+  const [across, down] = [
+    way(x, first.transform[4]),
+    way(y, first.transform[5]),
+  ];
   return {
     label: `Move ${named(document, ids)}`,
     operations: ids.map((id) => {
@@ -262,7 +394,9 @@ export function moveEdit(
       return {
         type: "update-object",
         id,
-        patch: { transform: [a, b, c, d, round(e + x), round(f + y)] },
+        patch: {
+          transform: [a, b, c, d, exactly(e + across), exactly(f + down)],
+        },
       };
     }),
   };

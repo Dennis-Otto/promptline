@@ -443,7 +443,14 @@ export function passAct(
     case "remove":
       return edited(picture, withoutPass(passes, at), {
         ...ui,
-        active: Math.max(0, Math.min(ui.active, passes.passes.length - 2)),
+        // The pass being edited stays it, also where one before it goes.
+        active: Math.max(
+          0,
+          Math.min(
+            at < ui.active ? ui.active - 1 : ui.active,
+            passes.passes.length - 2,
+          ),
+        ),
         tool: passes.passes.length > 1 ? ui.tool : null,
       });
     case "mirror":
@@ -643,6 +650,19 @@ export function strokeEdit(
     })),
     ui,
   );
+}
+
+/**
+ * The tool that the canvas has over the picture selected, for its cursor: the one of
+ * the stack, as long as the stack is that of this picture, which `of` names, and has
+ * passes; none over anything else that is selected since.
+ */
+export function toolOver(
+  ui: PassUi,
+  of: string,
+  picture: Pick<Picture, "id" | "passes"> | null,
+): PassTool | null {
+  return picture?.passes && picture.id === of ? ui.tool : null;
 }
 
 /**

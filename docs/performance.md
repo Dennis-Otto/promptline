@@ -45,6 +45,10 @@ A project of size L, with 10,000 paths, 45 pictures on 10 plates and a chat of 2
 
 Size XL, twice as large as L, hasn't been measured since 1.34, when it took 137 s to open. The full tables of 1.34, with the sizes S and XL, the memory and the bytes sent to the page, stand in [this page as version 1.46 had it](https://github.com/Dennis-Otto/promptline/blob/v1.46.0/docs/performance.md).
 
+Three operations hold what grew with the square of the drawing before: `many` duplicates, groups and deletes 500 parts by the commands of the window, `count_fits` counts how many more of a part fit, and `import` brings in an SVG with half as many paths as the project has. Each takes its step back.
+
+`--profile` records a profile of the CPU of the page and of the main process for the operations named, and lists the functions that took the most time, with and without what they called.
+
 ## What made it slow
 
 Profiles of 1.34 named the causes. Most came down to one thing: each step read the whole drawing again, its pictures included.
@@ -96,6 +100,7 @@ The project L of the audit of the 3D view: 10,190 objects on 10 plates, 45 pictu
 - **A picture is known by a hash** worked out once for each picture, in the key of each part of a build (`partSignature`, `src/main/solidcraft/build.ts`), where the key read all the bytes of its pictures each time: 100 ms of each build with 45 pictures. A changed picture changes the key as before.
 - **The 3D view gets the parts that changed** (`src/shared/solid/model-delta.ts`): the main process keeps the last model that it sent each window, and sends each part that the window has by its place in that model.
 - **The parts come apart only when the slider moves:** while the view shows the model assembled, it doesn't work out the ways of the parts, which took the page more than a second when it opened the flat design and a tenth of a second after each edit.
+- **The 3D pictures of a guide are written in a worker** (`src/renderer/canvas-file.ts`): on the thread of the page, Chromium writes a canvas as a file only while the page rests, and starts after a second where it never does. So the 37 pictures of a car of 156 parts took 2 s in a page at rest and 45 s in one with 20 ms of work in each frame, such as an answer that streams or a live video; now they take 2.2 and 2.8 s. Nothing on the window's thread writes a canvas by `toBlob` or `convertToBlob` any more but where the worker fails.
 - **What is left** of a move with the view open is the paint of the canvas (`showInspector`, `cutOrder`), not the 3D view, whose own work after a move is about 10 ms.
 
 ## The guard

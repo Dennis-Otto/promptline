@@ -18,20 +18,45 @@ export interface OutlineFont {
   hasChar?(character: string): boolean;
 }
 
+/** A character that draws nothing by itself, such as a soft hyphen or the joiner of two others. */
+const UNSEEN = /\p{Default_Ignorable_Code_Point}/u;
+
+/** How many spaces a tab is as wide as. */
+const TAB = 4;
+
+/** The breaks of the lines of a text, as Windows, macOS and older programs write them. */
+const BREAK = /\r\n?|\n/;
+
+/**
+ * The characters of a line that a font draws: a letter and its accent as one where
+ * there is one, a tab as spaces, a space that the font lacks, such as the narrow one of
+ * "z. B.", as its own, and nothing for what draws nothing. Each of them drew the empty
+ * box that a font has for a character it lacks.
+ */
+function charactersOf(font: OutlineFont, line: string): string[] {
+  return [...line.normalize("NFC")].flatMap((character) =>
+    character === "\t"
+      ? Array.from({ length: TAB }, () => " ")
+      : UNSEEN.test(character)
+        ? []
+        : /\s/u.test(character) && font.hasChar?.(character) === false
+          ? [" "]
+          : [character],
+  );
+}
+
 /**
  * The characters of words that a font lacks, each once in the order they come, such as
  * the ł of a Polish name in a font of Western letters: it would draw an empty box in
  * their place. Spaces and breaks of lines draw nothing in any font, so they count as there.
  */
 export function missingCharacters(font: OutlineFont, words: string): string[] {
-  return [
-    ...new Set(
-      [...words].filter(
-        (character) =>
-          !/\s/u.test(character) && font.hasChar?.(character) === false,
-      ),
-    ),
-  ];
+  const characters = words
+    .split(BREAK)
+    .flatMap((line) => charactersOf(font, line));
+  return [...new Set(characters)].filter(
+    (character) => character !== " " && font.hasChar?.(character) === false,
+  );
 }
 
 export interface OutlineGlyph {
@@ -135,11 +160,11 @@ export function laidLines(
   scale: number,
   spacing: number,
 ): { glyphs: { glyph: OutlineGlyph; x: number }[]; width: number }[] {
-  return text.split("\n").map((line) => {
+  return text.split(BREAK).map((line) => {
     const glyphs: { glyph: OutlineGlyph; x: number }[] = [];
     let x = 0;
     let previous: OutlineGlyph | null = null;
-    for (const character of line) {
+    for (const character of charactersOf(font, line)) {
       const glyph = font.charToGlyph(character);
       if (previous) {
         x += font.getKerningValue(previous, glyph) * scale + spacing;
@@ -271,8 +296,15 @@ function arcOutline(
   const top = font.ascender * scale;
   lines.forEach(({ glyphs, width }, row) => {
     // The circle of this line: a line further down lies closer to the centre of a
-    // top arc, and further from that of a bottom one.
-    const around = radius - row * fontSize * lineHeight;
+    // top arc, and further from that of a bottom one. One that would lie on the centre
+    // or beyond it runs round it as closely as its letters go, rather than nowhere.
+    const around =
+      radius < 0
+        ? radius - row * fontSize * lineHeight
+        : Math.max(
+            radius - row * fontSize * lineHeight,
+            Math.min(radius, fontSize / 2),
+          );
     const offset =
       align === "center"
         ? (widest - width) / 2

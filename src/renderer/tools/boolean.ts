@@ -221,9 +221,42 @@ export async function combinedLive(
 }
 
 /**
+ * What a path keeps of the shape whose place it takes, beside its name, its style and
+ * its process: which variant it is a draft of, its holding tabs, how it lies in a
+ * crystal, and whether it is locked or only helps to draw. A path that lost its variant
+ * lay beside the artboard for good, and one made of helpers was cut.
+ */
+export function keptOf(object: DrawObject): Partial<DrawObject> {
+  return {
+    ...(object.locked ? { locked: true } : {}),
+    ...(object.helper ? { helper: true } : {}),
+    ...(object.reserved ? { reserved: true } : {}),
+    ...(object.tabs ? { tabs: object.tabs } : {}),
+    ...(object.crystal ? { crystal: object.crystal } : {}),
+    ...(object.variant ? { variant: object.variant } : {}),
+  } as Partial<DrawObject>;
+}
+
+/**
+ * What the path of a combination keeps of the bottom one of its shapes: it only helps to
+ * draw, or keeps its area free, where all of them do.
+ */
+function keptOfAll(
+  document: Document,
+  order: readonly Id[],
+): Partial<DrawObject> {
+  const objects = order.map((id) => document.objects[id] as DrawObject);
+  return keptOf({
+    ...(objects[0] as DrawObject),
+    helper: objects.every((object) => object.helper === true),
+    reserved: objects.every((object) => object.reserved === true),
+  });
+}
+
+/**
  * The step that puts the path of a combination in the place of the shapes that it
  * took in, from the bottom one up: the bottom object gives the path its layer, its
- * place in it, its name, its style and its process.
+ * place in it, its name, its style and its process, and what keptOf says.
  */
 export function combineStep(
   document: Document,
@@ -261,8 +294,9 @@ export function combineStep(
           style: bottom.style,
           process: bottom.process,
           ...(group ? { group } : {}),
+          ...keptOfAll(document, order),
           d,
-        },
+        } as DrawObject,
       },
     ],
   };
@@ -358,6 +392,7 @@ export function combineLook(
   // Nothing that the combination takes in lies below the bottom one, so the shapes
   // go where it lay.
   const index = layer.objects.indexOf(bottomId);
+  const kept = keptOfAll(document, order);
   const prefix = newId(document, "combining");
   return applyAll(document, [
     ...order.map((id): Operation => ({ type: "remove-object", id })),
@@ -373,8 +408,9 @@ export function combineLook(
           transform: IDENTITY,
           style: bottom.style,
           process: bottom.process,
+          ...kept,
           d,
-        },
+        } as DrawObject,
       }),
     ),
   ]).document;
@@ -431,6 +467,8 @@ export function offsetEdit(
         strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
       },
       process: object.process,
+      // A contour round a draft of a variant is of that variant.
+      ...(object.variant ? { variant: object.variant } : {}),
       d,
     };
     const operation: Operation = {
@@ -501,8 +539,11 @@ export function strokeEdit(
         style: { fill: stroke, stroke: null, strokeWidth: 0 },
         process: object.process,
         ...(object.group ? { group: object.group } : {}),
+        ...keptOf(object),
+        // The tabs are gaps in the line, which its area has no more.
+        tabs: undefined,
         d: area,
-      },
+      } as DrawObject,
     };
     running = apply(running, addition).document;
     operations.push(removal, addition);

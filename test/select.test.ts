@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   boundsOf,
+  hitOf,
   hits,
   moveEdit,
   nudgeOf,
@@ -19,6 +20,10 @@ import {
   type Rect,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import {
+  boundsOf as boxOfPoints,
+  outlinesOfData,
+} from "../src/shared/document/region.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const common = {
@@ -192,6 +197,110 @@ describe("a click", () => {
     assert.equal(objectAt(dangling, [10, 5], 0.5, bounds), null);
   });
 
+  /** A path as the canvas has it, with the box of its points as its bounds. */
+  const drawn = (id: string, d: string, more: object = {}) =>
+    ({
+      ...rect(id, 0, 0),
+      kind: "path",
+      d,
+      ...more,
+    }) as unknown as DrawObject;
+  const pointBounds: PathBounds = (d) => {
+    const { x, y, width, height } = boxOfPoints(
+      Object.values(outlinesOfData(d)).flat(),
+    ) ?? {
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+    };
+    return [x, y, x + width, y + height];
+  };
+  const BLACK = { fill: "#000000", stroke: null, strokeWidth: 0 };
+
+  it("takes what lies in a contour by its line, and the contour where nothing else lies", () => {
+    const frame = drawn("frame", "M0 0H100V100H0Z");
+    const document = withObjects(
+      rect("inside", 40, 40),
+      { ...rect("spot", 10, 10), style: BLACK } as DrawObject,
+      frame,
+      drawn("corner", "M0 0L30 0L0 30Z"),
+    );
+    const at = (x: number, y: number) =>
+      objectAt(document, [x, y], 1, pointBounds);
+    // The line of the rectangle, and the fill of the other, under both contours.
+    assert.equal(at(40, 45), "inside");
+    assert.equal(at(25, 15), "spot");
+    // The line of a contour above all, and its inside where nothing else lies; the
+    // corner of the box of one, where its line encloses nothing, is the other's.
+    assert.equal(at(0.5, 80), "frame");
+    assert.equal(at(70, 80), "frame");
+    assert.equal(at(5, 5), "corner");
+    assert.equal(at(28, 28), "frame");
+    // The corner of a box alone takes its path, as a small star is hard to meet.
+    const star = withObjects(drawn("star", "M0 0L30 0L0 30Z"));
+    assert.equal(objectAt(star, [29, 29], 1, pointBounds), "star");
+    assert.equal(objectAt(star, [33, 29], 1, pointBounds), null);
+  });
+
+  it("takes a path by the area that it fills, the gradient too, and by its line as wide as it draws", () => {
+    // A ring whose hole runs the other way round, and an open line.
+    const ring = "M0 0H30V30H0ZM10 10V20H20V10Z";
+    for (const style of [
+      BLACK,
+      {
+        ...BLACK,
+        fill: null,
+        gradient: {
+          kind: "linear",
+          stops: [
+            { offset: 0, color: "#000000" },
+            { offset: 1, color: "#ffffff" },
+          ],
+        },
+      },
+    ]) {
+      const object = drawn("ring", ring, { style });
+      assert.equal(hitOf(object, [5, 15], 0.5, pointBounds), "shown");
+      assert.equal(hitOf(object, [15, 15], 0.5, pointBounds), "box");
+    }
+    const wide = drawn("line", "M0 0L30 0L30 30M5 5", {
+      style: { fill: null, stroke: "#000000", strokeWidth: 6 },
+      transform: [2, 0, 0, 2, 0, 0],
+    });
+    assert.equal(hitOf(wide, [20, 6], 0.5, pointBounds), "shown");
+    assert.equal(hitOf(wide, [20, 7], 0.5, pointBounds), "enclosed");
+    // The side from the end of an open line back to its start isn't drawn.
+    assert.equal(hitOf(wide, [28, 32], 0.5, pointBounds), "box");
+    // Points that repeat, and data that CanvasKit alone reads, are no trouble.
+    const twice = drawn("twice", "M0 0L0 0L20 0V10");
+    assert.equal(hitOf(twice, [0, 0.4], 0.5, pointBounds), "shown");
+    assert.equal(hitOf(drawn("odd", "X"), [5, 5], 1, bounds), "box");
+  });
+
+  it("measures how far it is from an ellipse and a scaled text on the artboard", () => {
+    // A flat ellipse of 200 × 10 mm: its tips lie at 0 and 200.
+    const flat = {
+      ...rect("e", 100, 50),
+      kind: "ellipse",
+      radiusX: 100,
+      radiusY: 5,
+    } as unknown as DrawObject;
+    const near = (x: number, y: number) => hits(flat, [x, y], 2.5, bounds);
+    assert.ok(near(202, 50) && near(100, 57) && near(195, 50));
+    assert.ok(!near(204, 50) && !near(100, 58) && !near(100, 50));
+    // A text dragged to six times its size takes a click no farther beside it.
+    const text = {
+      ...rect("t", 0, 0),
+      kind: "text",
+      d: "M0 0H10V10H0Z",
+      transform: [6, 0, 0, 6, 0, 0],
+      style: BLACK,
+    } as unknown as DrawObject;
+    assert.ok(hits(text, [62, 30], 2.5, bounds));
+    assert.ok(!hits(text, [64, 30], 2.5, bounds));
+  });
+
   it("selects what it hits, or nothing; with Shift it adds or takes away", () => {
     assert.deepEqual(select(["a"], "b", false), ["b"]);
     assert.deepEqual(select(["a", "b"], "b", false), ["a", "b"]);
@@ -215,6 +324,36 @@ describe("a step on the selection", () => {
     assert.equal(both?.operations.length, 2);
     assert.equal(moveEdit(document, ["a"], 0.04, -0.04), null);
     assert.equal(moveEdit(document, [], 5, 5), null);
+  });
+
+  it("keeps the objects as they lie to each other, whichever way they go", () => {
+    // A hole in the middle of a plate of 66.7 × 30.5 mm, neither on a tenth of a mm.
+    const plate = withObjects(rect("a", 10.02, 10), rect("b", 43.37, 25.25));
+    const apart = (from: Document) => {
+      const [a, b] = [from.objects.a, from.objects.b] as [Rect, Rect];
+      return [b.transform[4] - a.transform[4], b.transform[5] - a.transform[5]];
+    };
+    const [wantedX = 0, wantedY = 0] = apart(plate);
+    for (const [dx, dy, exact] of [
+      [1, 0, true],
+      [0.02, 0, true],
+      [4.44, -3.21, false],
+      [0, 7.77, false],
+    ] as const) {
+      const made = moveEdit(plate, ["a", "b"], dx, dy, exact);
+      const moved = applyAll(plate, made?.operations ?? []).document;
+      const [x = 0, y = 0] = apart(moved);
+      assert.ok(Math.abs(x - wantedX) < 1e-9 && Math.abs(y - wantedY) < 1e-9);
+      const [, , , , e, f] = (moved.objects.a as Rect).transform;
+      // Exactly as far as asked, or to where the first lies on a tenth; and not at all
+      // the way that it doesn't go.
+      assert.deepEqual(
+        [e, f],
+        exact
+          ? [Math.round((10.02 + dx) * 10_000) / 10_000, 10]
+          : [dx ? 14.4 : 10.02, dy < 0 ? 6.8 : 17.8],
+      );
+    }
   });
 
   it("removes the objects as one step, which undo puts back", () => {

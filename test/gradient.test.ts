@@ -7,6 +7,7 @@ import {
   recolored,
   reversed,
   startGradient,
+  stopStep,
   withoutStop,
   withStopAt,
 } from "../src/renderer/gradient-editor.ts";
@@ -133,6 +134,14 @@ describe("gradients", () => {
     );
   });
 
+  it("run over a path of more points than a function takes arguments", () => {
+    const d = `M0 0 ${Array.from({ length: 200_000 }, (_, at) => `L${at % 50} ${at % 30}`).join(" ")} Z`;
+    assert.deepEqual(
+      localBox({ kind: "path", d } as DrawObject),
+      [0, 0, 49, 29],
+    );
+  });
+
   it("mix the colours between their stops", () => {
     const three: Gradient = {
       ...black,
@@ -219,6 +228,14 @@ describe("the editor of a gradient", () => {
       })),
     };
     assert.equal(withStopAt(full, 0.5).index, -1);
+  });
+
+  it("moves a colour by the arrow keys, ten times as far with Shift", () => {
+    assert.equal(stopStep("ArrowLeft", false), -0.01);
+    assert.equal(stopStep("ArrowDown", true), -0.1);
+    assert.equal(stopStep("ArrowRight", false), 0.01);
+    assert.equal(stopStep("ArrowUp", true), 0.1);
+    assert.equal(stopStep("Enter", false), null);
   });
 
   it("removes a colour while two stay, reverses, and recolours", () => {

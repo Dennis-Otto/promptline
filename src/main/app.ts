@@ -63,7 +63,7 @@ import {
 } from "../shared/document/device-offset.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
-import { isWebp } from "../shared/document/image.ts";
+import { needsWindow } from "../shared/document/image.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -76,7 +76,7 @@ import {
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
-import { nestParts, platesOf } from "../shared/document/plates.ts";
+import { looseParts, nestParts, platesOf } from "../shared/document/plates.ts";
 import { keepAtPpiEdit } from "../shared/document/ppi.ts";
 import {
   drawingSheet,
@@ -314,7 +314,6 @@ import { localAnswer, localRequestOf, untilStopped } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { askedNow } from "./mcp/asked.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
-import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
 import { livePause } from "./mcp/live-pause.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
@@ -529,8 +528,11 @@ export interface AppPaths {
    * and the new pictures, in the app's data; never a temporary folder of the system.
    */
   chatFiles: string;
-  /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
-  sample?: string;
+  /**
+   * The sample project in each language, which the menu File opens as a copy in that of
+   * the window; without it, the menu offers none.
+   */
+  sample?: Readonly<Record<Locale, string>>;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
   phones?: string;
   /** The key and certificate of the phone server's HTTPS bridge, which Safari is opened by. */
@@ -2412,6 +2414,8 @@ export function startApp(
       }
       const workspace = workHere();
       try {
+        // Only now, as the tools bring zod, which the window would wait for at each start.
+        const { putModel } = await import("./mcp/crystal-tools.ts");
         const made = await putModel(
           workspace,
           { picture: id, method: method === "online" ? "online" : "local" },
@@ -3142,7 +3146,9 @@ export function startApp(
     );
     // A file of the chat saved where the user chooses, such as a guide or a picture.
     ipcMain.handle("chat-download", (_event, asked: unknown) =>
-      downloadChatFile(electron, asked, attached.read),
+      downloadChatFile(electron, asked, attached.read, (file, why) =>
+        dialogs.failed(text("file.notSaved", { file }), why),
+      ),
     );
     // A PDF of the chat, such as a guide, opened in the program of the system.
     ipcMain.handle("chat-open", (_event, file: unknown) =>
@@ -3509,11 +3515,11 @@ export function startApp(
         picked: unknown,
         raw: unknown,
       ) => {
-        // A WebP among them as the PNG or the JPEG that the window makes of it first,
+        // A WebP among them, or a photo to be turned, as the window writes it first,
         // and the message to the agent where it still works then.
         const sent = attachmentsOf(raw, text);
         return typeof sent !== "string" &&
-          sent.some((file) => isWebp(file.data))
+          sent.some((file) => needsWindow(file.data))
           ? readableFiles(sent, convertWebp).then((files) =>
               steer(id, prompt, pointed, picked, files),
             )
@@ -4327,12 +4333,17 @@ export function startApp(
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
-      const { label, operations, joins } = (request ?? {}) as Record<
+      const { label, operations, joins, tab } = (request ?? {}) as Record<
         string,
         unknown
       >;
       if (typeof label !== "string" || !Array.isArray(operations)) {
         return "A step needs a label and a list of operations.";
+      }
+      // The page made it from the drawing of a tab: where another tab shows meanwhile, its
+      // ids name other objects, as those of every drawing count from 1.
+      if (typeof tab === "number" && tab !== tabs?.active) {
+        return "The step is of the drawing of another tab.";
       }
       try {
         changed(
@@ -4360,12 +4371,16 @@ export function startApp(
       );
       // Within the sheet that the O1 and the cutter of the drawing both take.
       const shared = sheet === true ? drawingSheet(document) : undefined;
-      let result: { left: number; plates: number } | null = null;
+      const { parts, kept } = looseParts(document, nestParts(document, found));
+      if (parts.length === 0) {
+        return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
+      }
+      let result: { left: number; plates: number; kept: number } | null = null;
       await nestShown(
         nesting,
         history,
         {
-          parts: nestParts(document, found),
+          parts,
           turn: turn === true,
           ...(shared ? { sheet: shared } : {}),
         },
@@ -4374,7 +4389,7 @@ export function startApp(
             look && look.kind === "nesting" ? { ...look, window: true } : look,
           ),
         (made) => {
-          result = { left: made.left, plates: made.plates };
+          result = { left: made.left, plates: made.plates, kept };
           if (made.operations.length > 0) {
             changed(
               history.commit({
@@ -4908,7 +4923,7 @@ export function startApp(
           launchDetached,
           text,
         ),
-      paths.sample ?? null,
+      () => paths.sample?.[locale] ?? null,
       work,
     );
     project.modules = () => modulesOf(settings);
@@ -5401,10 +5416,12 @@ export function startApp(
     );
     // The fonts of the system, and a font file that the user loads.
     ipcMain.handle("fonts", () => fonts.families());
-    // The main process keeps each font it reads, for the texts along a curve.
-    ipcMain.handle("font-bytes", async (_event, family: unknown) => {
+    // The main process keeps each font it reads, for the texts along a curve, but not
+    // those that the list of the fonts only previews: hundreds of them take gigabytes,
+    // and reading one of Chinese holds everything up for a second.
+    ipcMain.handle("font-bytes", async (_event, family: unknown, listed) => {
       const bytes = await fonts.bytes(family);
-      if (typeof family === "string") {
+      if (typeof family === "string" && listed !== true) {
         learnFont(family, bytes);
       }
       return bytes;

@@ -11,6 +11,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { parsePath } from "../src/shared/document/path-data.ts";
 import {
   cornersOf,
   fitLine,
@@ -220,6 +221,95 @@ describe("the middle lines of strokes", () => {
     assert.equal(strokesOf(thin, edge.width, edge.height).length, 1);
   });
 
+  it("thins as Zhang and Suen do, each round of every pixel, asking only those that can go", () => {
+    /** A round of the thinning as they give it: every pixel asked, in two passes. */
+    const plainly = (mask: Uint8Array, width: number, height: number) => {
+      const lines = Uint8Array.from(mask);
+      const at = (x: number, y: number) =>
+        x >= 0 && y >= 0 && x < width && y < height
+          ? (lines[y * width + x] as number)
+          : 0;
+      for (let changed = true; changed; ) {
+        changed = false;
+        for (const pass of [0, 1]) {
+          const gone: number[] = [];
+          for (let index = 0; index < lines.length; index += 1) {
+            const [x, y] = [index % width, Math.floor(index / width)];
+            const n = [
+              [0, -1],
+              [1, -1],
+              [1, 0],
+              [1, 1],
+              [0, 1],
+              [-1, 1],
+              [-1, 0],
+              [-1, -1],
+            ].map(([dx, dy]) => at(x + (dx as number), y + (dy as number)));
+            const count = n.reduce((sum, each) => sum + each, 0);
+            const runs = n.filter(
+              (each, turn) => each === 0 && n[(turn + 1) % 8] === 1,
+            ).length;
+            const all = (...sides: number[]) =>
+              sides.every((side) => n[side] === 1);
+            const stays =
+              pass === 0
+                ? all(0, 2, 4) || all(2, 4, 6)
+                : all(0, 2, 6) || all(0, 4, 6);
+            if (at(x, y) && count >= 2 && count <= 6 && runs === 1 && !stays) {
+              gone.push(index);
+            }
+          }
+          for (const index of gone) {
+            lines[index] = 0;
+          }
+          changed ||= gone.length > 0;
+        }
+      }
+      return lines;
+    };
+    // The same numbers each time, of the generator of Lehmer.
+    let seed = 7;
+    const next = (most: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % most;
+    };
+    for (let round = 0; round < 60; round += 1) {
+      const [width, height] = [1 + next(30), 1 + next(30)];
+      const discs = Array.from({ length: next(5) }, () => [
+        next(width),
+        next(height),
+        next(12),
+      ]);
+      const dark = Uint8Array.from({ length: width * height }, (_, index) =>
+        Number(
+          next(20) === 0 ||
+            discs.some(
+              ([x, y, r]) =>
+                Math.hypot(
+                  (index % width) - (x as number),
+                  Math.floor(index / width) - (y as number),
+                ) < (r as number),
+            ),
+        ),
+      );
+      assert.deepEqual(
+        thinned(dark, width, height),
+        plainly(dark, width, height),
+      );
+    }
+    // A dark area of 1,000 pixels across, in hundreds of rounds of its rim alone.
+    const size = 1000;
+    const area = Uint8Array.from({ length: size * size }, (_, index) =>
+      Number(
+        Math.hypot((index % size) - 500, Math.floor(index / size) - 500) < 480,
+      ),
+    );
+    const before = performance.now();
+    assert.ok(thinned(area, size, size).some((pixel) => pixel === 1));
+    const took = performance.now() - before;
+    assert.ok(took < 8000, `${took} ms`);
+  });
+
   it("keeps a ring closed, a cross connected, and drops spurs and specks", () => {
     const ring = mask([
       "..#####..",
@@ -315,6 +405,42 @@ describe("a picture made into a drawing", () => {
       mode: "centerline",
     }) as string;
     assert.equal(commands(round, "Z"), 1);
+    // The dots of an ä stay, as wide as half of each and in its middle, a speck goes.
+    const dotted = (x: number, y: number) =>
+      [20, 40].some((at) => Math.hypot(x - at, y - 8) < 3);
+    const letter = picture(
+      W,
+      H,
+      (x, y) =>
+        dotted(x, y) ||
+        (Math.abs(y - 25) < 2 && x > 5 && x < 55) ||
+        (x < 2 && y < 1),
+    );
+    const made = vectorized(letter, W, H, 60, 40, [1, 0, 0, 1, 0, 0], {
+      mode: "centerline",
+    }) as string;
+    const [, ...dots] = parsePath(made) ?? [];
+    assert.deepEqual(
+      dots.map((dot) => dot.closed),
+      [true, true],
+    );
+    for (const [at, dot] of dots.entries()) {
+      for (const { at: point } of dot.anchors) {
+        const off = Math.hypot(point[0] - 20 * (at + 1), point[1] - 8);
+        assert.ok(Math.abs(off - 1.5) < 0.1, `${off} mm`);
+      }
+    }
+    // Dots alone too, one at the corner of the picture among them.
+    const alone = vectorized(
+      picture(W, H, (x, y) => dotted(x, y) || (x < 4 && y < 4)),
+      W,
+      H,
+      60,
+      40,
+      [1, 0, 0, 1, 0, 0],
+      { mode: "centerline" },
+    ) as string;
+    assert.equal(commands(alone, "Z"), 3);
     const white = picture(W, H, () => false);
     assert.equal(
       vectorized(white, W, H, 6, 4, [1, 0, 0, 1, 0, 0], { mode: "outline" }),

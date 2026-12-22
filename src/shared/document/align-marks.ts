@@ -20,13 +20,13 @@ import {
   type Id,
   type Layer,
   type Matrix,
-  newId,
   type Process,
   plateArtboard,
   plateLeft,
   plateTop,
 } from "./model.ts";
-import { apply, type ObjectPatch, type Operation } from "./operations.ts";
+import { newIds } from "./new-ids.ts";
+import type { ObjectPatch, Operation } from "./operations.ts";
 import { plateObjects, plateOf } from "./plate-objects.ts";
 import { multiply } from "./transform.ts";
 
@@ -346,7 +346,9 @@ function removed(marks: MarkGroup): Operation[] {
  * The step that places alignment marks around the design of a plate: three marks on a
  * layer of their own that prints, the first one there is or a new one on top, in a
  * group that knows what they frame. Marks there already stay where they lie on the
- * design that they frame, else they go and the new ones take their place.
+ * design that they frame, else they go and the new ones take their place; so do those
+ * of several designs, such as of a design and its copy, as a photo wouldn't tell the
+ * marks of the one from those of the other.
  */
 export function marksEdit(
   document: Document,
@@ -358,9 +360,12 @@ export function marksEdit(
     return { result: "nothing" };
   }
   const places = markPlaces(framed.bounds);
-  const before = marksOn(document, plate);
+  const there = markGroups(document).filter((marks) => marks.plate === plate);
+  const [before] = there;
   if (
-    before?.centres.every(
+    before &&
+    there.length === 1 &&
+    before.centres.every(
       ([x, y], at) =>
         Math.hypot(
           x - (places[at] as MarkPoint)[0],
@@ -388,21 +393,17 @@ export function marksEdit(
   if (off > 1e-6) {
     return { result: "no-room", by: Math.ceil(off * 10) / 10 };
   }
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
-  for (const operation of before ? removed(before) : []) {
-    run(operation);
+  // The marks there go first, so that the new ones may take their ids.
+  const operations = there.flatMap(removed);
+  const fresh = newIds(document);
+  const gone = new Set<Id>(there.flatMap((marks) => marks.objects));
+  for (const id of [...gone, ...there.map((marks) => marks.id)]) {
+    fresh.free(id);
   }
-  let layer = running.layers.find((each) =>
-    MARK_LAYERS.includes(each.name),
-  )?.id;
-  if (!layer) {
-    layer = newId(running, "layer");
-    run({
+  const known = document.layers.find((each) => MARK_LAYERS.includes(each.name));
+  const layer = known?.id ?? fresh.next("layer");
+  if (!known) {
+    operations.push({
       type: "add-layer",
       layer: {
         id: layer,
@@ -412,54 +413,51 @@ export function marksEdit(
         process: "print-and-cut",
         objects: [],
       },
-      index: running.layers.length,
+      index: document.layers.length,
     });
   }
-  const group = newId(running, "group");
-  run({
+  const group = fresh.next("group");
+  operations.push({
     type: "add-group",
     group: { id: group, name: names.layer, marks: { frames: framed.frames } },
   });
+  // On top of what the layer holds once the old marks are gone.
+  const height = known ? known.objects.filter((id) => !gone.has(id)).length : 0;
   places.forEach(([x, y], at) => {
     const name = `${names.mark} ${at + 1}`;
-    const objects = (
-      running.layers.find((each) => each.id === layer) as {
-        objects: readonly Id[];
-      }
-    ).objects;
-    const white = newId(running, "ellipse");
-    run({
-      type: "add-object",
-      layer: layer as Id,
-      index: objects.length,
-      object: {
-        id: white,
-        kind: "ellipse",
-        name: `${name} white`,
-        transform: [1, 0, 0, 1, x, y],
-        style: { fill: "#ffffff", stroke: null, strokeWidth: 0 },
-        process: null,
-        group,
-        radiusX: MARK.outer,
-        radiusY: MARK.outer,
+    operations.push(
+      {
+        type: "add-object",
+        layer,
+        index: height + 2 * at,
+        object: {
+          id: fresh.next("ellipse"),
+          kind: "ellipse",
+          name: `${name} white`,
+          transform: [1, 0, 0, 1, x, y],
+          style: { fill: "#ffffff", stroke: null, strokeWidth: 0 },
+          process: null,
+          group,
+          radiusX: MARK.outer,
+          radiusY: MARK.outer,
+        },
       },
-    });
-    const black = newId(running, "path");
-    run({
-      type: "add-object",
-      layer: layer as Id,
-      index: objects.length + 1,
-      object: {
-        id: black,
-        kind: "path",
-        name,
-        transform: [1, 0, 0, 1, x, y],
-        style: { fill: "#000000", stroke: null, strokeWidth: 0 },
-        process: null,
-        group,
-        d: MARK_PATH,
+      {
+        type: "add-object",
+        layer,
+        index: height + 2 * at + 1,
+        object: {
+          id: fresh.next("path"),
+          kind: "path",
+          name,
+          transform: [1, 0, 0, 1, x, y],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          group,
+          d: MARK_PATH,
+        },
       },
-    });
+    );
   });
   return {
     result: "placed",

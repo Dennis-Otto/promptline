@@ -39,6 +39,7 @@ import {
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
+import { knownFont } from "../src/main/font.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
@@ -67,6 +68,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { presetPasses } from "../src/shared/document/print-passes.ts";
+import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
@@ -113,6 +115,9 @@ function fakeElectron(
   };
   let locale = "en-US";
   let dialogAnswer = 2;
+  // What the page sends goes to every listener of its channel, as in Electron: two
+  // questions asked at once each hear the answers of both.
+  const heard = new Map<string, Set<Listener>>();
   const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
@@ -269,9 +274,22 @@ function fakeElectron(
     ipcMain: {
       handle: (channel: string, handler: Listener) =>
         handlers.set(channel, handler),
-      on: (channel: string, listener: Listener) =>
-        ipcListeners.set(channel, listener),
-      removeListener: (channel: string) => ipcListeners.delete(channel),
+      on: (channel: string, listener: Listener) => {
+        const listeners = heard.get(channel) ?? new Set();
+        heard.set(channel, listeners.add(listener));
+        ipcListeners.set(channel, (...args) => {
+          for (const each of [...listeners]) {
+            each(...args);
+          }
+        });
+      },
+      removeListener: (channel: string, listener: Listener) => {
+        const listeners = heard.get(channel);
+        listeners?.delete(listener);
+        if (listeners?.size === 0) {
+          ipcListeners.delete(channel);
+        }
+      },
     },
     net: {
       fetch: (url: string) => {
@@ -1385,10 +1403,11 @@ describe("the MCP server of the app", () => {
       ) as Promise<{
         left: number;
         plates: number;
+        kept: number;
       } | null>;
     fake.sent.length = 0;
     const made = await nest(["n0", "n1", "n2", "gone", 3], false);
-    assert.deepEqual(made, { left: 0, plates: 1 });
+    assert.deepEqual(made, { left: 0, plates: 1, kept: 0 });
     // One step of the user, and each way shown in the window, not in the chat.
     assert.equal(history.steps.length, steps + 1);
     assert.equal(history.steps.at(-1)?.author.kind, "user");
@@ -1417,6 +1436,24 @@ describe("the MCP server of the app", () => {
     history.undo();
     // Nothing to nest makes no step, nor does a call without a request.
     assert.equal(await nest("all", true), null);
+    // Nor do parts on a plate of two sides, which stay with the back drawn onto them.
+    history.commit({
+      label: "Two sides",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "set-plates",
+          plates: 2,
+          backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+        },
+      ],
+    });
+    assert.deepEqual(await nest(["n0", "n1", "n2"], true), {
+      left: 0,
+      plates: 2,
+      kept: 3,
+    });
+    history.undo();
     assert.equal(
       await (fake.handlers.get("nest")?.(
         ...([{}] as never[]),
@@ -1708,7 +1745,7 @@ describe("the MCP server of the app", () => {
   it("nests in the worker that the app brings", async () => {
     const folder = tempFolder("promptline-worker-");
     const worker = path.join(folder, "nest-worker.cjs");
-    // A worker that has nothing to lay, as the real one for no parts.
+    // A worker that finds no way to lay the part.
     writeFileSync(
       worker,
       'const { parentPort } = require("node:worker_threads"); parentPort.once("message", () => parentPort.postMessage({ type: "done", result: null }));',
@@ -1724,9 +1761,34 @@ describe("the MCP server of the app", () => {
         {},
       );
       await fake.becomeReady();
+      const history = fake.served[0]?.history;
+      assert.ok(history);
+      history.commit({
+        label: "A square",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            layer: history.document.layers[0]?.id as string,
+            index: 0,
+            object: {
+              id: "square",
+              kind: "rect",
+              name: "Square",
+              transform: [1, 0, 0, 1, 10, 10],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 20,
+              height: 20,
+              cornerRadius: 0,
+            },
+          },
+        ],
+      });
+      // The answer of the worker, which the nesting in the main process would not give.
       assert.equal(
         await fake.handlers.get("nest")?.(
-          ...([{}, { ids: [], turn: false }] as never[]),
+          ...([{}, { ids: ["square"], turn: false }] as never[]),
         ),
         null,
       );
@@ -3928,6 +3990,31 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // Where it can't be written, as here onto a folder, an alert says so.
+    const dialog = fake.electron.dialog as unknown as Record<string, unknown>;
+    const { showSaveDialog } = dialog;
+    dialog.showSaveDialog = async () => ({
+      canceled: false,
+      filePath: path.dirname(guide),
+    });
+    const alerted = () =>
+      fake.sent.findLast(([channel]) => channel === "alert")?.[1] as
+        | { id: number; message: string }
+        | undefined;
+    const failing = call("chat-download", { file: guide });
+    for (let wait = 0; wait < 500 && !alerted(); wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.match(alerted()?.message ?? "", /couldn't be saved/);
+    fake.ipcListeners.get("alert-answer")?.(
+      ...([
+        { sender: fake.windows[0]?.webContents },
+        alerted()?.id,
+        0,
+      ] as never[]),
+    );
+    assert.equal(await failing, "failed");
+    dialog.showSaveDialog = showSaveDialog;
     // A file that the agent exported, on a card of its own, which the card reads.
     const png =
       (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";
@@ -5798,6 +5885,61 @@ describe("the steps by hand", () => {
     assert.equal(fake.sent.length, 0);
   });
 
+  it("refuses a step of the drawing of another tab, whose ids name other objects", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history as History;
+    const call = (channel: string, request?: unknown) =>
+      fake.handlers.get(channel)?.(...([{}, request] as never[]));
+    const active = () => (call("tabs") as { active: number }).active;
+    const rect = {
+      id: "rect-1",
+      kind: "rect",
+      name: "Rectangle",
+      transform: [1, 0, 0, 1, 10, 10],
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: null,
+      width: 20,
+      height: 20,
+      cornerRadius: 0,
+    };
+    const add = (tab?: number) =>
+      call("edit", {
+        label: "Rectangle",
+        operations: [
+          { type: "add-object", layer: "layer-1", index: 0, object: rect },
+        ],
+        tab,
+      });
+    const first = active();
+    assert.equal(add(first), null);
+    // The first object of each drawing drawn by hand has the same id.
+    await call("project", "new-tab");
+    assert.notEqual(active(), first);
+    assert.equal(add(active()), null);
+    const nudge = (tab?: number) =>
+      call("edit", {
+        label: "Move",
+        operations: [
+          {
+            type: "update-object",
+            id: "rect-1",
+            patch: { transform: [1, 0, 0, 1, 11, 10] },
+          },
+        ],
+        tab,
+      });
+    // The window still showed the first tab as its key came.
+    assert.match(String(nudge(first)), /another tab/);
+    assert.equal(history.steps.length, 1);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 10);
+    // Of the tab that shows, and of none said, a step is taken as before.
+    assert.equal(nudge(active()), null);
+    assert.equal(nudge(), null);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 11);
+  });
+
   it("joins the nudges in a row of the page into one step", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
@@ -5883,6 +6025,31 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps a font of the system for the texts along a curve, but none that the list only previews", async () => {
+    const windows = tempFolder("promptline-windows-");
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "bold.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-700-normal.woff",
+        ),
+      ),
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {
+      WINDIR: windows,
+    });
+    await fake.becomeReady();
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{ sender: {} }, ...args] as never[]));
+    const [{ family }] = (await call("fonts")) as [{ family: string }];
+    assert.ok(((await call("font-bytes", family, true)) as Uint8Array).length);
+    assert.equal(knownFont(createDocument(), family), null);
+    assert.ok(((await call("font-bytes", family)) as Uint8Array).length);
+    assert.ok(knownFont(createDocument(), family));
+  });
+
   it("keeps the names of the fonts of the system in its cache for the next start", async () => {
     const windows = tempFolder("promptline-windows-");
     mkdirSync(path.join(windows, "Fonts"));
@@ -6663,8 +6830,12 @@ describe("the project of the app", () => {
 
   it("starts with one new document, and gives back each tab that a crash left", async () => {
     const folder = tempFolder("promptline-tabs-");
-    const sample = path.join(folder, "Promptline.promptline");
-    writeFileSync(sample, packProject(welcomeDocument(), "sample"));
+    const sample = {
+      en: path.join(folder, "Promptline.promptline"),
+      de: path.join(folder, "Promptline.de.promptline"),
+    };
+    writeFileSync(sample.en, packProject(welcomeDocument(), "sample"));
+    writeFileSync(sample.de, packProject(startDocument("de"), "sample"));
     const recovery = path.join(folder, "recovery.promptline");
     const one = packProject(welcomeDocument(), "0.1.0");
     writeFileSync(
@@ -6720,6 +6891,9 @@ describe("the project of the app", () => {
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
       ["Untitled true", "Untitled true", "Sample Project false"],
     );
+    const shown = () =>
+      fake.handlers.get("document")?.(...([{}] as never[])) as Document;
+    assert.equal(shown().layers[0]?.name, welcomeDocument().layers[0]?.name);
     // A tab is chosen and closed by its id; the page names only numbers.
     const select = fake.handlers.get("tab-select");
     const close = fake.handlers.get("tab-close");
@@ -6741,12 +6915,29 @@ describe("the project of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
     // A project opened comes in a tab of its own, beside those with changes.
     (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
-      async () => ({ canceled: false, filePaths: [sample] });
+      async () => ({ canceled: false, filePaths: [sample.en] });
     await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
       ["Untitled", "Promptline", "Untitled", "Untitled"],
     );
+    // In a German window, the sample comes with its German names.
+    await fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "de" }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "sample"] as never[]));
+    await until(() => list().tabs.length >= 5);
+    assert.deepEqual(
+      list().tabs.map((tab) => tab.name),
+      [
+        "Ohne Titel",
+        "Promptline",
+        "Beispielprojekt",
+        "Ohne Titel",
+        "Ohne Titel",
+      ],
+    );
+    assert.equal(shown().layers[0]?.name, "Schnitt");
     // The menu bar of macOS runs the commands of the tabs too.
     const ran: string[] = [];
     for (const menu of menuBar(

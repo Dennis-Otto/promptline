@@ -205,12 +205,12 @@ export function pagePicture(
 
 /**
  * The export's copy of a document with the cuts of its layers with a kerf made up for,
- * which the page computes; the document as it is where nothing changes, and why not
- * where the window can't.
+ * which the page computes, those of the objects named alone where some are; the document
+ * as it is where nothing changes, and why not where the window can't.
  */
 export function pageKerf(ask: AskGeometry): MakeUpForKerf {
-  return async (document) => {
-    const answer = await ask({ kind: "kerf", ids: [] }, document);
+  return async (document, only = []) => {
+    const answer = await ask({ kind: "kerf", ids: only }, document);
     if (answer && "unavailable" in answer) {
       return answer;
     }

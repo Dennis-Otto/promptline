@@ -172,6 +172,23 @@ describe("a series of names", () => {
         { Name: "Ben", "Column 2": "", Ort: "" },
       ],
     });
+    // An empty first cell copied from a spreadsheet stays empty: the date is no name.
+    assert.deepEqual(
+      nameTable("Name\tDatum\n\t24.12.2026\nAnna\t1.1.2027\t").rows,
+      [
+        { Name: "", Datum: "24.12.2026" },
+        { Name: "Anna", Datum: "1.1.2027" },
+      ],
+    );
+    assert.deepEqual(nameTable("\uFEFF\tName\n1\tAnna"), {
+      columns: ["Column 1", "Name"],
+      rows: [{ "Column 1": "1", Name: "Anna" }],
+    });
+    // A list set in by a tab is a list.
+    assert.deepEqual(nameTable("\tAnna\n\tBen").rows, [
+      { Name: "Anna" },
+      { Name: "Ben" },
+    ]);
     assert.deepEqual(nameTable("Name;Ort\nAnna;Köln").rows, [
       { Name: "Anna", Ort: "Köln" },
     ]);

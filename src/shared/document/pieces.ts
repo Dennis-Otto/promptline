@@ -9,9 +9,9 @@
  */
 import { inZone, readingOrder, zoneArea } from "./bed.ts";
 import { boxOf } from "./check.ts";
+import { type Copying, relatedPatch } from "./copied-relations.ts";
 import { followOperations } from "./follow.ts";
 import {
-  type Centre,
   canvasZone,
   type Document,
   DocumentError,
@@ -20,6 +20,7 @@ import {
   type Matrix,
   type Text as TextObject,
 } from "./model.ts";
+import { laidFormulas } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { plateOf } from "./plates.ts";
 import {
@@ -52,6 +53,13 @@ const ROUND_FILL = 0.85;
 
 /** How often a design that doesn't lie inside its piece is made smaller, a tenth each time. */
 const SHRINKS = 20;
+
+/**
+ * How much nearer than its margin, in mm, a design still lies inside its piece: as large
+ * as it fits, it lies at the margin exactly, which rounding would tell apart from piece
+ * to piece, so that one of two equal pieces took the design a tenth smaller.
+ */
+const HAIR = 1e-6;
 
 /** A piece of material on the bed: its outline and holes, and the rectangle of the least area round it. */
 export interface BedPiece {
@@ -97,12 +105,6 @@ export function times(
     a * k + c * l + e,
     b * k + d * l + f,
   ];
-}
-
-/** The relation to the centre of another, its distance turned and scaled by a matrix. */
-export function turnedCentre(centre: Centre, [a, b, c, d]: Matrix): Centre {
-  const [dx, dy] = [centre.dx ?? 0, centre.dy ?? 0];
-  return { id: centre.id, dx: a * dx + c * dy, dy: b * dx + d * dy };
 }
 
 /** Outlines moved by a matrix. */
@@ -170,7 +172,12 @@ export function laidOn(
   for (
     let shrink = 0;
     shrink < SHRINKS &&
-    !liesInside(piece.loops, movedOutlines(design, matrix), margin, grid);
+    !liesInside(
+      piece.loops,
+      movedOutlines(design, matrix),
+      margin - HAIR,
+      grid,
+    );
     shrink += 1
   ) {
     scale *= 0.9;
@@ -310,36 +317,42 @@ export function designOf(objects: readonly DrawObject[]): {
         : [];
     }),
   );
-  const design = objects.reduce<Outlines>(
-    (all, object) => {
-      const own = outlinesOf(object);
-      return {
-        loops: [...all.loops, ...own.loops],
-        lines: [...all.lines, ...own.lines],
-      };
+  const outlines = objects.map((object) => outlinesOf(object));
+  return {
+    box,
+    design: {
+      loops: outlines.flatMap((own) => own.loops),
+      lines: outlines.flatMap((own) => own.lines),
     },
-    { loops: [], lines: [] },
-  );
-  return { box, design };
+  };
 }
 
-/** The operations that put objects where a matrix lays them, those kept to a centre turned with it. */
+/**
+ * The operations that put the objects of a design where a matrix lays them, with their
+ * relations to each other as they lie there. A relation to an object that stays where it
+ * is lets go, as the history would bring the object back to it at the end of the step.
+ */
 export function laidOperations(
   objects: readonly DrawObject[],
   matrix: Matrix,
 ): Operation[] {
-  // One that keeps to the centre of another turns with it as well, its distance from
-  // that centre turned and scaled the same; the history then brings it back onto it.
-  return objects.map((object) => {
-    const transform = times(matrix, object.transform);
-    return {
-      type: "update-object",
-      id: object.id,
-      patch: object.centres
-        ? { transform, centres: turnedCentre(object.centres, matrix) }
-        : { transform },
-    };
-  });
+  const design = Object.fromEntries(
+    objects.map((object) => [object.id, object]),
+  );
+  const laying: Copying = {
+    copyOf: (id) => (Object.hasOwn(design, id) ? id : undefined),
+    matrix,
+    stays: false,
+  };
+  return objects.map((object) => ({
+    type: "update-object",
+    id: object.id,
+    patch: {
+      ...relatedPatch(design, object, laying),
+      // No formula of a place puts it back at the next change of a parameter.
+      ...laidFormulas(object),
+    },
+  }));
 }
 
 /** A design laid onto the material of the bed: the step, and whether it lies wholly on it. */

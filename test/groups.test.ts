@@ -7,9 +7,11 @@ import {
   freeName,
   groupEdit,
   membersOf,
+  namedUnits,
   nameTaken,
   renameEdit,
   selectOnCanvas,
+  tabbedUnits,
   ungroupEdit,
   withGroups,
 } from "../src/renderer/tools/groups.ts";
@@ -379,5 +381,70 @@ describe("the tree of the objects and the commands of groups", () => {
     assert.ok(labels(1, true).includes("Ungroup"));
     assert.ok(!labels(1, true).includes("Group"));
     assert.ok(!labels(1, false).includes("Ungroup"));
+  });
+});
+
+/** A drawing of many small paths on two layers, all or none of them in one group. */
+function drawingOf(count: number, group = false): Document {
+  const star = welcome.objects.star as DrawObject;
+  const ids = Array.from({ length: count }, (_, at) => `path-${at + 1}`);
+  return {
+    ...welcome,
+    layers: welcome.layers.map((layer, on) => ({
+      ...layer,
+      objects: ids.filter((_, at) => at % welcome.layers.length === on),
+    })),
+    objects: Object.fromEntries(
+      ids.map((id) => [
+        id,
+        { ...star, id, name: id, ...(group ? { group: "all" } : {}) },
+      ]),
+    ),
+    ...(group ? { groups: { all: { id: "all", name: "All" } } } : {}),
+  };
+}
+
+describe("a selection that a message points to", () => {
+  it("goes as its whole groups, and the rest one by one", () => {
+    const ids = Object.keys(grouped.objects);
+    assert.deepEqual(namedUnits(grouped, ["circle", "frame", "star"]), [
+      "group-1",
+      "frame",
+    ]);
+    // A part of a group doesn't stand for it.
+    assert.deepEqual(namedUnits(grouped, ["star", "frame"]), ["star", "frame"]);
+    assert.deepEqual(namedUnits(welcome, ids), ids);
+    assert.deepEqual(namedUnits(welcome, []), []);
+  });
+});
+
+describe("the groups of a large drawing", () => {
+  it("are made, named and gone through in one pass over the objects", () => {
+    const many = drawingOf(8_000);
+    const ids = Object.keys(many.objects);
+    const started = performance.now();
+    const edit = groupEdit(many, ids, "All");
+    assert.equal(edit?.operations.length, ids.length + 1);
+    // Each object of its own is a unit that Tab goes to.
+    assert.equal(tabbedUnits(many).length, ids.length);
+    const whole = drawingOf(8_000, true);
+    assert.deepEqual(namedUnits(whole, Object.keys(whole.objects)), ["all"]);
+    // Before, each took a pass, or a drawing of its own, per object: half a minute.
+    assert.ok(performance.now() - started < 5_000);
+  });
+
+  it("gather on their layer below the top one, in their order", () => {
+    const many = drawingOf(60);
+    const [layer] = many.layers;
+    const objects = layer?.objects ?? [];
+    const chosen = objects.filter((_, at) => at % 3 !== 1);
+    const made = after(groupEdit(many, chosen, "Some"), many);
+    const now = made.layers[0]?.objects ?? [];
+    const top = now.indexOf(chosen.at(-1) as string);
+    assert.deepEqual(now.slice(top - chosen.length + 1, top + 1), chosen);
+    assert.deepEqual(
+      now.filter((id) => !chosen.includes(id)),
+      objects.filter((id) => !chosen.includes(id)),
+    );
   });
 });

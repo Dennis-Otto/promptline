@@ -7,6 +7,7 @@
  */
 
 import { c1ToolOf } from "./c1-tools.ts";
+import { boxOf } from "./check.ts";
 import { type Document, type DrawObject, type Id, newId } from "./model.ts";
 import { apply, type Operation } from "./operations.ts";
 import { CUT_LAYERS } from "./print-cut.ts";
@@ -326,6 +327,9 @@ export function foldingFront(
   return null;
 }
 
+/** How much of the front panel words take at most across and down. */
+export const FRONT_FILL = 0.8;
+
 /** The outline and the folds of a folding thing, from the top left corner of the whole. */
 export function foldingLines(folding: Folding): FoldingLines {
   return folding.kind === "box"
@@ -543,9 +547,72 @@ function membersOf(
 }
 
 /**
+ * The moves of what lies on a folding thing, such as the words on a card, as its front
+ * panel moves with new numbers: each by the way from the middle of the panel before to
+ * the middle now, and a text that no longer fits the panel made smaller about its own
+ * middle. None for a box, which has no front.
+ */
+function decorated(
+  document: Document,
+  group: Id,
+  { cut, folds }: { cut: DrawObject; folds: DrawObject },
+  before: Folding,
+  after: Folding,
+): Operation[] {
+  const [was, now] = [foldingFront(before), foldingFront(after)];
+  if (!(was && now)) {
+    return [];
+  }
+  // As the outline lies, which a turn of the whole turned with it.
+  const [a, b, c, d] = cut.transform;
+  const [x, y] = [
+    now.x + now.width / 2 - was.x - was.width / 2,
+    now.y + now.height / 2 - was.y - was.height / 2,
+  ];
+  const [dx, dy] = [a * x + c * y, b * x + d * y];
+  const [across, down] = [
+    Math.abs(a) * now.width + Math.abs(c) * now.height,
+    Math.abs(b) * now.width + Math.abs(d) * now.height,
+  ];
+  return Object.values(document.objects).flatMap((object): Operation[] => {
+    if (
+      object.group !== group ||
+      object.id === cut.id ||
+      object.id === folds.id
+    ) {
+      return [];
+    }
+    const box = object.kind === "text" ? boxOf(object) : null;
+    const share = box ? Math.min(1, across / box.width, down / box.height) : 1;
+    const scale = share < 1 ? share * FRONT_FILL : 1;
+    const [e, f, g, h, i, j] = object.transform;
+    const [mx, my] = box
+      ? [box.x + box.width / 2, box.y + box.height / 2]
+      : [0, 0];
+    return [
+      {
+        type: "update-object",
+        id: object.id,
+        patch: {
+          transform: [
+            scale * e,
+            scale * f,
+            scale * g,
+            scale * h,
+            tidy(mx + scale * (i - mx) + dx),
+            tidy(my + scale * (j - my) + dy),
+          ],
+        },
+      },
+    ];
+  });
+}
+
+/**
  * The step that draws a folding thing again from new numbers, kept by its group: its
- * outline and its folds where they are. Throws a RangeError for a group without its
- * outline and its folds, and for numbers that make none.
+ * outline and its folds where they are, and what else its group holds, such as words,
+ * on the front panel as it was. Throws a RangeError for a group without its outline and
+ * its folds, and for numbers that make none.
  */
 export function foldingRebuild(
   document: Document,
@@ -554,7 +621,7 @@ export function foldingRebuild(
 ): { label: string; operations: Operation[] } {
   const kept = document.groups?.[group];
   const members = kept?.folding ? membersOf(document, group) : null;
-  if (!(kept && members)) {
+  if (!(kept?.folding && members)) {
     throw new RangeError(
       "The group holds no folding thing with its outline and its folds.",
     );
@@ -574,6 +641,7 @@ export function foldingRebuild(
       },
       { type: "update-object", id: members.cut.id, patch: { d: made.cut } },
       { type: "update-object", id: members.folds.id, patch: { d: made.folds } },
+      ...decorated(document, group, members, kept.folding, folding),
     ],
   };
 }

@@ -7,7 +7,7 @@
  * also by its place, so that it stays let stand where a tool draws its objects anew.
  */
 
-import { checkReport, type Finding, samePlace, sourceKeys } from "./check.ts";
+import { checkReport, type Finding, sourceKeys, standsAmong } from "./check.ts";
 import type { Machine } from "./machines.ts";
 import {
   type AcceptedPlace,
@@ -15,6 +15,8 @@ import {
   type Document,
   type Id,
   MAX_CHECK_MARKS,
+  platesOf,
+  STEP_KEY,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -24,12 +26,15 @@ function idsOf(key: string): Id[] {
 }
 
 /**
- * The keys that still name objects or groups of the document, the newest last, at most
+ * The keys that still name objects or groups of the document, or a step of one of its
+ * plates, as a finding across the devices does, the newest last, at most
  * MAX_CHECK_MARKS: those of objects that went are of no use any more.
  */
 function kept(document: Document, keys: readonly string[]): string[] {
   const there = (id: Id) =>
-    document.objects[id] !== undefined || document.groups?.[id] !== undefined;
+    document.objects[id] !== undefined ||
+    document.groups?.[id] !== undefined ||
+    (STEP_KEY.test(id) && Number.parseInt(id, 10) < platesOf(document));
   return [...new Set(keys)]
     .filter((key) => idsOf(key).every(there))
     .slice(-MAX_CHECK_MARKS);
@@ -58,11 +63,11 @@ export function keysOf(findings: readonly Finding[]): string[] {
 /** The places of the findings of some keys, by their kinds, where the findings name one. */
 function placesOf(
   findings: readonly Finding[],
-  keys: readonly string[],
+  keys: ReadonlySet<string>,
 ): AcceptedPlace[] {
   return findings.flatMap((finding) =>
     finding.places.flatMap((place) =>
-      keys.includes(place.key) && place.x !== undefined && place.y !== undefined
+      keys.has(place.key) && place.x !== undefined && place.y !== undefined
         ? [{ kind: finding.kind, x: place.x, y: place.y }]
         : [],
     ),
@@ -81,14 +86,15 @@ export function acknowledgeEdit(
   findings: readonly Finding[] = [],
 ): { label: string; operations: Operation[] } | null {
   const before = document.check?.accepted ?? [];
-  const fresh = keys.filter((key) => !before.includes(key));
+  const known = new Set(before);
+  const fresh = keys.filter((key) => !known.has(key));
   if (fresh.length === 0) {
     return null;
   }
   const stood = document.check?.places ?? [];
-  const places = placesOf(findings, fresh).filter(
-    (place) =>
-      !stood.some((each) => samePlace(each, place.kind, [place.x, place.y])),
+  const stands = standsAmong(stood);
+  const places = placesOf(findings, new Set(fresh)).filter(
+    (place) => !stands(place.kind, [place.x, place.y]),
   );
   const accepted = marked(
     document.check ?? {},
@@ -128,13 +134,11 @@ export function restoreEdit(
 ): { label: string; operations: Operation[] } | null {
   const before = document.check?.accepted ?? [];
   const stood = document.check?.places ?? [];
-  const left = keys ? before.filter((key) => !keys.includes(key)) : [];
-  const gone = keys ? placesOf(findings, keys) : [];
-  const placesLeft = keys
-    ? stood.filter(
-        (place) =>
-          !gone.some((each) => samePlace(place, each.kind, [each.x, each.y])),
-      )
+  const shown = keys && new Set(keys);
+  const left = shown ? before.filter((key) => !shown.has(key)) : [];
+  const gone = standsAmong(shown ? placesOf(findings, shown) : []);
+  const placesLeft = shown
+    ? stood.filter((place) => !gone(place.kind, [place.x, place.y]))
     : [];
   if (left.length === before.length && placesLeft.length === stood.length) {
     return null;

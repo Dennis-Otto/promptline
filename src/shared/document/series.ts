@@ -5,13 +5,14 @@
  * are nested on the artboard with it, each a group of its own.
  */
 import { boxOf } from "./check.ts";
+import { relatedCopy } from "./copied-relations.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
   type Group,
+  IDENTITY,
   type Id,
-  newId,
   type Text as TextObject,
 } from "./model.ts";
 import { nestEdit } from "./nest.ts";
@@ -37,6 +38,20 @@ export function placeholders(document: Document, ids: readonly Id[]): string[] {
 }
 
 /**
+ * The lines of a list or a table that say something. In a table split by tabs, a line
+ * keeps those that it begins with: a row copied from a spreadsheet whose first cell is
+ * empty begins with one, and without it its second cell came first, such as a date in
+ * place of the name.
+ */
+export function tableLines(input: string): string[] {
+  const lines = input.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const tabbed = lines.some((line) => line.trim().includes("\t"));
+  return lines.map((line) =>
+    tabbed ? line.replace(/^[^\S\t]+/, "").trimEnd() : line.trim(),
+  );
+}
+
+/**
  * The lines of a list or a table: a table where its first line names a placeholder
  * as a column, split by tabs, semicolons or commas; else each line is the value of
  * the first placeholder.
@@ -45,10 +60,7 @@ export function seriesRows(
   input: string,
   fields: readonly string[],
 ): Record<string, string>[] {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = tableLines(input);
   const first = lines[0] ?? "";
   const separator = first.includes("\t")
     ? "\t"
@@ -65,7 +77,7 @@ export function seriesRows(
     });
   }
   const field = fields[0] ?? "Name";
-  return lines.map((line) => ({ [field]: line }));
+  return lines.map((line) => ({ [field]: line.trim() }));
 }
 
 /** A text with the values of a line in place of its placeholders; one it doesn't name stays. */
@@ -125,48 +137,26 @@ export function* seriesSteps(
     throw new DocumentError(`A series makes at most ${MAX_SERIES} copies.`);
   }
   const operations: Operation[] = [];
-  let working = document;
-  const apply = (operation: Operation) => {
-    operations.push(operation);
-    if (operation.type === "add-object") {
-      working = {
-        ...working,
-        objects: {
-          ...working.objects,
-          [operation.object.id]: operation.object,
-        },
-        layers: working.layers.map((layer) =>
-          layer.id === operation.layer
-            ? { ...layer, objects: [...layer.objects, operation.object.id] }
-            : layer,
-        ),
-      };
-    } else if (operation.type === "add-group") {
-      working = {
-        ...working,
-        groups: { ...working.groups, [operation.group.id]: operation.group },
-      };
-    } else if (operation.type === "update-group") {
-      const group = working.groups?.[operation.id] as Group;
-      working = {
-        ...working,
-        groups: {
-          ...working.groups,
-          [operation.id]: { ...group, ...operation.patch } as Group,
-        },
-      };
-    } else if (operation.type === "update-object") {
-      working = {
-        ...working,
-        objects: {
-          ...working.objects,
-          [operation.id]: {
-            ...(working.objects[operation.id] as DrawObject),
-            ...operation.patch,
-          } as DrawObject,
-        },
-      };
+  // The drawing so far, in records and lists of the series' own that change in place:
+  // copied for each object, with its id counted up from 1 again, 500 copies of a tag
+  // took half a minute.
+  const objects: Record<Id, DrawObject> = { ...document.objects };
+  const groups: Record<Id, Group> = { ...document.groups };
+  const lists = new Map(
+    document.layers.map((layer): [Id, Id[]] => [layer.id, [...layer.objects]]),
+  );
+  // The number after the last one given for each prefix: ids are only ever taken, so
+  // none before it comes free. It counts those given for objects not yet added too.
+  const numbers = new Map<string, number>();
+  const fresh = (prefix: string): Id => {
+    let number = numbers.get(prefix) ?? 1;
+    const id = () => `${prefix}-${number}`;
+    while (objects[id()] || groups[id()] || lists.has(id())) {
+      number += 1;
     }
+    const taken = id();
+    numbers.set(prefix, number + 1);
+    return taken;
   };
   // A text of the design changed for a line, as the fill says.
   const withText = (object: DrawObject, row: SeriesRow, at: number) =>
@@ -183,37 +173,29 @@ export function* seriesSteps(
     )
       ? own
       : null;
-  // Ids that are taken before their objects are added.
-  const reserved = new Set<Id>();
-  const fresh = (prefix: string): Id => {
-    let taken = working;
-    let id = newId(taken, prefix);
-    while (reserved.has(id)) {
-      taken = {
-        ...taken,
-        objects: { ...taken.objects, [id]: {} as DrawObject },
-      };
-      id = newId(taken, prefix);
-    }
-    reserved.add(id);
-    return id;
-  };
+  // The layer of each object of the design, whose copies go on top of it.
+  const layers = new Map(
+    ids.map((id): [Id, Id | undefined] => [
+      id,
+      document.layers.find((layer) => layer.objects.includes(id))?.id,
+    ]),
+  );
   const all: Id[][] = [];
   for (const [at, row] of rows.entries()) {
     const from = operations.length;
     const line: Id[] = [];
     all.push(line);
-    const group = at === 0 && kept !== null ? kept : newId(working, "group");
-    apply(
-      group === kept
-        ? {
-            type: "update-group",
-            id: kept,
-            patch: { name: fill.name(row, at) },
-          }
-        : { type: "add-group", group: { id: group, name: fill.name(row, at) } },
-    );
-    // The copies of the design, their references to each other kept among them.
+    const group = at === 0 && kept !== null ? kept : fresh("group");
+    const name = fill.name(row, at);
+    if (group === kept) {
+      operations.push({ type: "update-group", id: kept, patch: { name } });
+      groups[kept] = { ...(groups[kept] as Group), name };
+    } else {
+      const made: Group = { id: group, name };
+      operations.push({ type: "add-group", group: made });
+      groups[group] = made;
+    }
+    // The copies of the objects of the design, by their originals.
     const copies = new Map<Id, Id>();
     for (const id of ids) {
       copies.set(
@@ -224,46 +206,50 @@ export function* seriesSteps(
     for (const id of ids) {
       const object = document.objects[id] as DrawObject;
       const copy = copies.get(id) as Id;
-      const relink = (other: Id) => copies.get(other) ?? other;
-      // Each reference to another object of the design goes to its copy.
-      const references = Object.fromEntries(
-        (["follows", "centres", "along", "arcFrom"] as const).flatMap((key) => {
-          const reference = (object as unknown as Record<string, { id: Id }>)[
-            key
-          ];
-          return reference
-            ? [[key, { ...reference, id: relink(reference.id) }]]
-            : [];
-        }),
-      );
       if (at === 0) {
-        apply({
-          type: "update-object",
-          id,
-          patch: { ...withText(object, row, at), group },
-        });
+        const patch = { ...withText(object, row, at), group };
+        operations.push({ type: "update-object", id, patch });
+        objects[id] = { ...objects[id], ...patch } as DrawObject;
       } else {
-        const layer = working.layers.find((each) =>
-          each.objects.includes(id),
-        ) as { id: Id; objects: readonly Id[] };
-        apply({
+        const layer = layers.get(id) as Id;
+        const list = lists.get(layer) as Id[];
+        const made = {
+          // Each relation to another object of the design goes to its copy.
+          ...relatedCopy(document.objects, object, {
+            copyOf: (other) => copies.get(other),
+            matrix: IDENTITY,
+            stays: false,
+          }),
+          ...withText(object, row, at),
+          id: copy,
+          name: `${object.name} ${at + 1}`,
+          group,
+        } as DrawObject;
+        operations.push({
           type: "add-object",
-          layer: layer.id,
-          index: layer.objects.length,
-          object: {
-            ...object,
-            ...references,
-            ...withText(object, row, at),
-            id: copy,
-            name: `${object.name} ${at + 1}`,
-            group,
-          } as DrawObject,
+          layer,
+          index: list.length,
+          object: made,
         });
+        objects[copy] = made;
+        list.push(copy);
       }
       line.push(copy);
     }
     yield { at, operations: operations.slice(from) };
   }
+  const working = {
+    ...document,
+    objects,
+    groups,
+    // A layer that took no copy stays the same.
+    layers: document.layers.map((layer) => {
+      const list = lists.get(layer.id) as Id[];
+      return list.length === layer.objects.length
+        ? layer
+        : { ...layer, objects: list };
+    }),
+  };
   return { operations, working, copies: all };
 }
 

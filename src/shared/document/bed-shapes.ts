@@ -16,8 +16,8 @@ import {
   type DrawObject,
   type Id,
   type Layer,
-  newId,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import { type Bounds, boundsOf, leastBox } from "./region.ts";
 import { simplified, smoothLoop } from "./trace.ts";
@@ -99,22 +99,17 @@ export function added(
   count: number,
   made: (id: Id, index: number) => DrawObject,
 ): { operations: Operation[]; ids: Id[] } {
-  const operations: Operation[] = [];
-  const ids: Id[] = [];
-  let running = document;
-  for (let index = 0; index < count; index += 1) {
-    const id = newId(running, prefix);
-    const object = made(id, index);
-    operations.push({
+  const fresh = newIds(document);
+  const ids = Array.from({ length: count }, () => fresh.next(prefix));
+  return {
+    operations: ids.map((id, index) => ({
       type: "add-object",
       layer: layer.id,
       index: layer.objects.length + index,
-      object,
-    });
-    ids.push(id);
-    running = { ...running, objects: { ...running.objects, [id]: object } };
-  }
-  return { operations, ids };
+      object: made(id, index),
+    })),
+    ids,
+  };
 }
 
 /** The layer that a step adds to: the one named, else the top one that isn't locked. */

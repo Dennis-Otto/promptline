@@ -20,6 +20,7 @@ import {
 import {
   type Folding,
   type FoldingNames,
+  FRONT_FILL,
   foldingEdit,
   foldingFront,
   foldingNames,
@@ -82,9 +83,6 @@ export const FOLDING_TEXT_DEFAULTS: {
   },
 };
 
-/** How much of the panel the words take at most across and down. */
-const FILL = 0.8;
-
 /** The names of a new layer of the tool, by its foil or its pen. */
 export interface FoldingTextNames {
   readonly foil: (foil: Foil) => string;
@@ -144,13 +142,15 @@ export function foldingTextEdit(
     ? boundsOf(outlinesOfData(first).lines.concat(outlinesOfData(first).loops))
     : null;
   if (!(first && box)) {
-    throw new DocumentError("The words have no letter to draw.");
+    throw new DocumentError("The words have no letter to draw.", {
+      key: "refused.text",
+    });
   }
   // Smaller where they don't fit the panel.
   const scale = Math.min(
     1,
-    (FILL * front.width) / Math.max(box.width, 1e-9),
-    (FILL * front.height) / Math.max(box.height, 1e-9),
+    (FRONT_FILL * front.width) / Math.max(box.width, 1e-9),
+    (FRONT_FILL * front.height) / Math.max(box.height, 1e-9),
   );
   const fontSize = Math.round(size * scale * 100) / 100;
   const d = (scale < 1 ? outline(fontSize) : first) as string;

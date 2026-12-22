@@ -555,6 +555,9 @@ export function mountCrystal(
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", text("crystal.hint"));
   controls.addEventListener("click", onClick);
+  // The system took the drawing away for a while, as when its GPU started again: three.js
+  // sets its context up anew, and nothing else would draw before the next turn.
+  canvas.addEventListener("webglcontextrestored", redraw);
   const resized = new ResizeObserver(redraw);
   resized.observe(stage);
 
@@ -590,6 +593,8 @@ export function mountCrystal(
         (each.material as { dispose(): void }).dispose();
       }
       renderer.dispose();
+      // The context goes at once, not once the page cleans up: a system has few of them.
+      renderer.forceContextLoss();
       stage.replaceChildren();
     },
   };

@@ -79,31 +79,51 @@ export interface CircleFit {
   readonly worst: number;
 }
 
+// The sums of the fits run over the points of a rim again and again as it is split: over
+// plain numbers, as an array for each point takes longer than its sums.
+
+/** The mean of some points. */
+function meanOf(points: readonly Point[]): Point {
+  let mx = 0;
+  let my = 0;
+  for (let at = 0; at < points.length; at += 1) {
+    const point = points[at] as Point;
+    mx += point[0];
+    my += point[1];
+  }
+  return [mx / points.length, my / points.length];
+}
+
 /** The line that lies nearest to some points, by their spread's main axis. */
 export function fitLine(points: readonly Point[]): LineFit {
   const count = points.length;
-  let [mx, my] = [0, 0];
-  for (const [x, y] of points) {
-    mx += x;
-    my += y;
-  }
-  [mx, my] = [mx / count, my / count];
-  let [xx, xy, yy] = [0, 0, 0];
-  for (const [x, y] of points) {
-    xx += (x - mx) ** 2;
-    xy += (x - mx) * (y - my);
-    yy += (y - my) ** 2;
+  const [mx, my] = meanOf(points);
+  let xx = 0;
+  let xy = 0;
+  let yy = 0;
+  for (let at = 0; at < count; at += 1) {
+    const point = points[at] as Point;
+    const dx = point[0] - mx;
+    const dy = point[1] - my;
+    xx += dx * dx;
+    xy += dx * dy;
+    yy += dy * dy;
   }
   const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
   const way: Point = [Math.cos(angle), Math.sin(angle)];
-  let [sum, max, worst] = [0, 0, 0];
-  points.forEach(([x, y], index) => {
-    const off = Math.abs(-(x - mx) * way[1] + (y - my) * way[0]);
+  const [wx, wy] = way;
+  let sum = 0;
+  let max = 0;
+  let worst = 0;
+  for (let at = 0; at < count; at += 1) {
+    const point = points[at] as Point;
+    const off = Math.abs(-(point[0] - mx) * wy + (point[1] - my) * wx);
     sum += off * off;
     if (off > max) {
-      [max, worst] = [off, index];
+      max = off;
+      worst = at;
     }
-  });
+  }
   return { at: [mx, my], way, rms: Math.sqrt(sum / count), max, worst };
 }
 
@@ -117,15 +137,18 @@ export function fitCircle(
   rounds = 6,
 ): CircleFit | null {
   const count = points.length;
-  let [mx, my] = [0, 0];
-  for (const [x, y] of points) {
-    mx += x;
-    my += y;
-  }
-  [mx, my] = [mx / count, my / count];
-  let [suu, suv, svv, suuu, svvv, suvv, svuu] = [0, 0, 0, 0, 0, 0, 0];
-  for (const [x, y] of points) {
-    const [u, v] = [x - mx, y - my];
+  const [mx, my] = meanOf(points);
+  let suu = 0;
+  let suv = 0;
+  let svv = 0;
+  let suuu = 0;
+  let svvv = 0;
+  let suvv = 0;
+  let svuu = 0;
+  for (let at = 0; at < count; at += 1) {
+    const point = points[at] as Point;
+    const u = point[0] - mx;
+    const v = point[1] - my;
     suu += u * u;
     suv += u * v;
     svv += v * v;
@@ -148,9 +171,14 @@ export function fitCircle(
     let [a11, a12, a13, a22, a23, a33, b1, b2, b3] = [
       0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
-    for (const [x, y] of points) {
-      const d = Math.hypot(x - cx, y - cy) || 1e-9;
-      const [j1, j2, j3] = [-(x - cx) / d, -(y - cy) / d, -1];
+    for (let at = 0; at < count; at += 1) {
+      const point = points[at] as Point;
+      const dx = point[0] - cx;
+      const dy = point[1] - cy;
+      const d = Math.hypot(dx, dy) || 1e-9;
+      const j1 = -dx / d;
+      const j2 = -dy / d;
+      const j3 = -1;
       const r = d - radius;
       a11 += j1 * j1;
       a12 += j1 * j2;
@@ -194,14 +222,18 @@ export function fitCircle(
   if (!(radius > 0 && Number.isFinite(radius))) {
     return null;
   }
-  let [sum, max, worst] = [0, 0, 0];
-  points.forEach(([x, y], index) => {
-    const off = Math.abs(Math.hypot(x - cx, y - cy) - radius);
+  let sum = 0;
+  let max = 0;
+  let worst = 0;
+  for (let at = 0; at < count; at += 1) {
+    const point = points[at] as Point;
+    const off = Math.abs(Math.hypot(point[0] - cx, point[1] - cy) - radius);
     sum += off * off;
     if (off > max) {
-      [max, worst] = [off, index];
+      max = off;
+      worst = at;
     }
-  });
+  }
   return { centre: [cx, cy], radius, rms: Math.sqrt(sum / count), max, worst };
 }
 
@@ -1198,17 +1230,17 @@ function sharpest(points: readonly Point[]): number {
 }
 
 /**
- * The shape of a closed rim of points in order: its parts, lines and arcs where they
- * fit and smooth curves where nothing simpler does, its path data, its points, and how
- * far the rim's points lie from it in mm.
- */
-/**
  * How far a rim's point may lie from the shape of lines and arcs, in mm, before a smooth
  * curve through all of them is tried in its place: far more than a stray point of a rim
  * that doesn't show, which the lines and arcs rightly leave.
  */
 const ASTRAY = 1;
 
+/**
+ * The shape of a closed rim of points in order: its parts, lines and arcs where they
+ * fit and smooth curves where nothing simpler does, its path data, its points, and how
+ * far the rim's points lie from it in mm.
+ */
 export function fitLoop(points: readonly Point[]): FittedLoop {
   const count = points.length;
   const tolerance = Math.max(LEAST_TOLERANCE, 2.5 * noiseOf(points));

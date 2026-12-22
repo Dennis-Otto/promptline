@@ -61,16 +61,26 @@ export function minorStrength(spacing: GridSpacing, scale: number): number {
 /** The most lines that the grid draws along one side, so that a fine grid stays fast. */
 export const MAX_LINES = 4000;
 
-/** The positions of the lines of the grid on one side of the artboard, in mm. */
+/**
+ * The positions of the lines of the grid on one side of a sheet, in mm from its corner:
+ * those of the part from one place to another that shows, the whole side unless given.
+ */
 export function gridLines(
   spacing: GridSpacing,
   extent: number,
+  from = 0,
+  to = extent,
 ): { minor: number[]; major: number[] } {
   const minor: number[] = [];
   const major: number[] = [];
-  const count = Math.floor(extent / spacing.minor + 1e-9);
+  const first = Math.max(0, Math.ceil(from / spacing.minor - 1e-9));
+  const last = Math.floor(Math.min(extent, to) / spacing.minor + 1e-9);
   const every = Math.round(spacing.major / spacing.minor);
-  for (let index = 0; index <= count && index <= MAX_LINES; index += 1) {
+  for (
+    let index = first;
+    index <= last && index <= first + MAX_LINES;
+    index += 1
+  ) {
     const at = round(index * spacing.minor);
     (index % every === 0 ? major : minor).push(at);
   }

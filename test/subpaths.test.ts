@@ -203,6 +203,7 @@ describe("the subpaths of a path", () => {
           fontFamily: "Inter",
           fontSize: 10,
           group: "g",
+          helper: true,
           d: `${square(0, 0, 10)} ${square(3, 3, 4)}`,
         } as Partial<DrawObject>,
       ],
@@ -215,6 +216,8 @@ describe("the subpaths of a path", () => {
     assert.equal(path.kind, "path");
     assert.equal(path.name, "Sample 1");
     assert.equal(path.group, "g");
+    // A helper stays one, which no machine cuts.
+    assert.equal(path.helper, true);
     assert.equal(path.d.split("M").length - 1, 1);
     assert.deepEqual(filled.layers[0]?.objects, [path.id]);
     // A text without its outline yet has nothing to fill.

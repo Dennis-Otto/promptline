@@ -217,6 +217,70 @@ describe("a text along a curve", () => {
     assert.deepEqual(text.transform, [1, 0, 0, 1, 0, 0]);
   });
 
+  it("stays where it is on a curve that moves with it, and goes as far as it is dragged", () => {
+    const wave = "M0 0 C 40 -80 80 -80 120 0 C 160 80 200 80 240 0";
+    const history = new History(
+      applyAll(board("HELLO WORLD OF LASERS", { fontSize: 6 }), [
+        { type: "update-object", id: "line", patch: { d: wave } },
+      ]).document,
+    );
+    history.layout = mainLayout;
+    const commit = (operations: readonly Operation[]) =>
+      history.commit({ label: "Step", author: { kind: "user" }, operations });
+    const made = alongEdit(
+      history.document,
+      "label",
+      { id: "line", at: 0.2 },
+      font,
+    );
+    assert.ok(typeof made !== "string");
+    commit(made.operations);
+    const at = () => {
+      const text = history.document.objects.label;
+      return text?.kind === "text" ? text.along?.at : undefined;
+    };
+    const move = (id: string, dx: number, dy = 0): Operation => {
+      const [a, b, c, d, e, f] = (history.document.objects[id] as DrawObject)
+        .transform;
+      return {
+        type: "update-object",
+        id,
+        patch: { transform: [a, b, c, d, e + dx, f + dy] },
+      };
+    };
+    for (let drag = 0; drag < 5; drag += 1) {
+      commit([move("line", 10), move("label", 10)]);
+      assert.equal(at(), 0.2);
+    }
+    // Dragged by next to nothing, it stays too, though its middle lies off its place.
+    commit([move("label", 0.1)]);
+    assert.equal(at(), 0.2);
+    // Dragged far beyond an end, it stops there.
+    commit([move("label", 900, 100)]);
+    assert.ok((at() ?? 0) > 0.95, String(at()));
+    commit([move("label", -1900, 100)]);
+    assert.ok((at() ?? 1) < 0.05, String(at()));
+  });
+
+  it("runs round the edge of a plaque, not round the small hole in it", () => {
+    const hole = "M45 30 A5 5 0 0 1 55 30 A5 5 0 0 1 45 30 Z";
+    const plaque = applyAll(board(), [
+      {
+        type: "update-object",
+        id: "line",
+        patch: { d: `M0 0 H100 V60 H0 Z ${hole}` },
+      },
+    ]).document;
+    assert.equal(curveOf(plaque, { id: "line" })?.total, 320);
+    // An open line has no side that closes it, and the radius is that of the hole.
+    const open = applyAll(plaque, [
+      { type: "update-object", id: "line", patch: { d: `M0 0 H31 ${hole}` } },
+    ]).document;
+    const taken = curveOf(open, { id: "line" })?.total ?? 0;
+    assert.ok(taken > 31.3 && taken < 31.5, String(taken));
+    assert.ok(Math.abs((radiusOf(plaque, "line") ?? 0) - 5) < 0.01);
+  });
+
   it("asks for a text, another curve with a length, and a letter that draws", () => {
     const document = board();
     assert.match(
@@ -296,6 +360,14 @@ describe("a text along a curve", () => {
     );
     assert.deepEqual(
       alongSlides(placed, moved({ transform: [1, 0, 0, 1, 0, 0] })),
+      [],
+    );
+    // One whose letters have no outline yet has no middle to go by.
+    const bare = applyAll(placed, [
+      { type: "update-object", id: "label", patch: { d: undefined } as never },
+    ]).document;
+    assert.deepEqual(
+      alongSlides(bare, moved({ transform: [1, 0, 0, 1, 9, 9] })),
       [],
     );
   });

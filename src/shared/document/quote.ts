@@ -92,7 +92,8 @@ function blanksOf(document: Document, at: number): number {
 /**
  * What a design takes, plate by plate: each machine's time and the ink of the O1, by
  * the prices of the inks, and the material of its parts; plates that make nothing are
- * left out. The material is that of the drawing, priced as the library has it.
+ * left out, and a back counts with its front, whose material it is made of. The material
+ * is that of the drawing, priced as the library has it.
  */
 export function quoteJob(
   document: Document,
@@ -115,6 +116,17 @@ export function quoteJob(
     number,
     { machines: Map<string, QuoteMachine>; ids: Id[] }
   >();
+  const add = (
+    machines: Map<string, QuoteMachine>,
+    { device, seconds, ink }: QuoteMachine,
+  ) => {
+    const had = machines.get(device);
+    machines.set(device, {
+      device,
+      seconds: (had?.seconds ?? 0) + seconds,
+      ink: (had?.ink ?? 0) + ink,
+    });
+  };
   for (const cost of stepCosts(document, 0, inks)) {
     const { plate, device, ids } = cost.step;
     const made = byPlate.get(plate) ?? {
@@ -122,13 +134,19 @@ export function quoteJob(
       ids: [],
     };
     byPlate.set(plate, made);
-    const had = made.machines.get(device) ?? { device, seconds: 0, ink: 0 };
-    made.machines.set(device, {
-      device,
-      seconds: had.seconds + cost.seconds,
-      ink: had.ink + cost.inkCost,
-    });
+    add(made.machines, { device, seconds: cost.seconds, ink: cost.inkCost });
     made.ids.push(...ids);
+  }
+  // A back is made of the material of its front, turned over: its time counts with that of
+  // the front, and it takes no material of its own.
+  for (const { plate } of document.plateBacks ?? []) {
+    const [front, back] = [byPlate.get(plate - 1), byPlate.get(plate)];
+    if (front && back) {
+      for (const machine of back.machines.values()) {
+        add(front.machines, machine);
+      }
+      byPlate.delete(plate);
+    }
   }
   const plates = [...byPlate]
     .sort(([a], [b]) => a - b)
@@ -460,36 +478,77 @@ export function quoteOf(
 }
 
 /** The units of an hour and of a minute, in English and in German, as a guide writes its time. */
-const HOURS = /^(?:h|hrs?|hours?|std|stunden?)$/;
-const MINUTES = /^(?:m|min|mins|minutes?|minuten)$/;
+const HOURS = "(?:h|hrs?|hours?|std|stunden?)";
+const MINUTES = "(?:m|min|mins|minutes?|minuten)";
+const HOUR = new RegExp(`^${HOURS}$`);
+const MINUTE = new RegExp(`^${MINUTES}$`);
+
+/** The share of a whole that a sign of a fraction says. */
+const FRACTIONS: Readonly<Record<string, number>> = {
+  "¼": 0.25,
+  "½": 0.5,
+  "¾": 0.75,
+};
+
+/** A range of numbers before a unit, such as 30–45 min. */
+const RANGE =
+  /\d+(?:\.\d+)?\s*(?:–|—|-|to|bis)\s*(?=\d+(?:\.\d+)?\s*[a-zäöü])/g;
+
+/** Between the ends of a range that each have a unit, such as 30 min bis 1 h. */
+const ENDS = new RegExp(
+  `(?<=\\d\\s*(?:${HOURS}|${MINUTES})\\.?)\\s*(?:–|—|-|to|bis)\\s*(?=\\d)`,
+);
+
+/** The minutes after hours that have no unit of their own, such as 1 h 30. */
+const LOOSE_MINUTES = new RegExp(
+  `(\\d\\s*${HOURS}\\.?)\\s*(\\d{1,2})(?![\\d.]|\\s*[a-zäöü])`,
+  "g",
+);
+
+/** A time as numbers with a point before their units: 1:30 h, 1½ h and 1/2 h too, and of a range of numbers its upper end. */
+function plainTime(time: string): string {
+  return time
+    .toLowerCase()
+    .replace(/(\d),(\d)/g, "$1.$2")
+    .replace(/(?:(\d+)\s*)?([¼½¾])/g, (_, whole, sign) =>
+      String(Number(whole ?? 0) + (FRACTIONS[sign] as number)),
+    )
+    .replace(/(?:(\d+)\s+)?(\d+)\/([1-9]\d*)/g, (_, whole, part, of) =>
+      String(Number(whole ?? 0) + Number(part) / Number(of)),
+    )
+    .replace(/(\d+):([0-5]\d)/g, (_, hours, minutes) =>
+      String(Number(hours) + Number(minutes) / 60),
+    )
+    .replace(RANGE, "")
+    .replace(LOOSE_MINUTES, "$1 $2 min");
+}
 
 /**
  * The minutes of an assembly guide's time, as its author wrote it, such as "45 min",
- * "1 h 30 min", "1,5 Stunden" or "30–45 min", whose range counts its upper end: the
- * longer time, so that a quote never charges too little work. Null where it names no
+ * "1 h 30 min", "1:30 h", "1,5 Stunden" or "30–45 min", whose range counts its upper end:
+ * the longer time, so that a quote never charges too little work. Null where it names no
  * time in hours or minutes.
  */
 export function guideMinutes(time: string | undefined): number | null {
   if (!time) {
     return null;
   }
-  const found = time
-    .toLowerCase()
-    .replace(/(\d),(\d)/g, "$1.$2")
-    .matchAll(
-      /(\d+(?:\.\d+)?)(?:\s*(?:–|—|-|to|bis)\s*(\d+(?:\.\d+)?))?\s*([a-zäöü]+)/g,
-    );
-  let minutes = 0;
-  for (const [, low, high, unit] of found) {
-    const value = Number(high ?? low);
-    const word = unit as string;
-    if (HOURS.test(word)) {
-      minutes += value * 60;
-    } else if (MINUTES.test(word)) {
-      minutes += value;
-    }
-  }
-  const whole = Math.round(minutes);
+  const ends = plainTime(time)
+    .split(ENDS)
+    .map((end) => {
+      let minutes = 0;
+      for (const [, value, unit] of end.matchAll(
+        /(\d+(?:\.\d+)?)\s*([a-zäöü]+)/g,
+      )) {
+        minutes += HOUR.test(unit as string)
+          ? Number(value) * 60
+          : MINUTE.test(unit as string)
+            ? Number(value)
+            : 0;
+      }
+      return minutes;
+    });
+  const whole = Math.round(Math.max(...ends));
   return whole > 0 ? Math.min(MAX_ASSEMBLY_MINUTES, whole) : null;
 }
 

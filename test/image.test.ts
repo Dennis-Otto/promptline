@@ -9,8 +9,10 @@ import { localBox } from "../src/shared/document/gradient.ts";
 import {
   DEFAULT_DPI,
   dataUrlOf,
+  needsWindow,
   pictureMm,
   pictureSize,
+  turnedJpeg,
   upscaleEdit,
 } from "../src/shared/document/image.ts";
 import {
@@ -169,6 +171,75 @@ describe("the size of a picture", () => {
     assert.equal(pictureSize(new Uint8Array([0xff, 0xd8, 0x00])), null);
     assert.equal(pictureSize(new Uint8Array([0xff, 0xd8])), null);
     assert.equal(pictureSize(new Uint8Array([0xff, 0xd8, 0, 0, 0, 0])), null);
+  });
+});
+
+describe("a JPEG that its Exif says to turn", () => {
+  /** A JPEG whose Exif says an orientation after another field, written by MM or II. */
+  const taken = (orientation: number, order: "MM" | "II", tag = 0x0112) => {
+    const number = (value: number, size: number) => {
+      const bytes = Array.from(
+        { length: size },
+        (_, at) => (value >> (8 * at)) & 255,
+      );
+      return order === "II" ? bytes : bytes.reverse();
+    };
+    const field = (id: number, value: number) => [
+      ...number(id, 2),
+      ...number(3, 2),
+      ...number(1, 4),
+      ...number(value, 2),
+      0,
+      0,
+    ];
+    const exif = [
+      ...Buffer.from(`Exif\0\0${order}`, "latin1"),
+      ...number(42, 2),
+      ...number(8, 4),
+      ...number(2, 2),
+      ...field(0x0100, 640),
+      ...field(tag, orientation),
+    ];
+    const [start, end, ...rest] = jpegBytes(640, 480, [1, 72]);
+    return new Uint8Array([
+      start as number,
+      end as number,
+      // An XMP packet goes by the same marker, and comes first here.
+      ...[0xff, 0xe1, 0, 7, ...Buffer.from("http:")],
+      ...[0xff, 0xe1, 0, exif.length + 2, ...exif],
+      ...rest,
+    ]);
+  };
+
+  it("is told whichever byte comes first, and goes through the window", () => {
+    for (const order of ["MM", "II"] as const) {
+      assert.equal(turnedJpeg(taken(6, order)), true, order);
+      assert.equal(turnedJpeg(taken(3, order)), true, order);
+      assert.equal(turnedJpeg(taken(1, order)), false, order);
+      assert.equal(turnedJpeg(taken(9, order)), false, order);
+      // Another field than the orientation.
+      assert.equal(turnedJpeg(taken(6, order, 0x0110)), false, order);
+      assert.equal(needsWindow(taken(8, order)), true, order);
+    }
+    // Its frame says the pixels as they are stored.
+    assert.deepEqual(pictureSize(taken(6, "MM"))?.width, 640);
+  });
+
+  it("is no JPEG without Exif, nor another picture, nor a broken one", () => {
+    assert.equal(needsWindow(jpegBytes(640, 480)), false);
+    assert.equal(needsWindow(pngBytes(3, 2)), false);
+    assert.equal(turnedJpeg(new Uint8Array()), false);
+    const whole = taken(6, "II");
+    for (let length = 0; length < 40; length += 1) {
+      assert.equal(turnedJpeg(whole.slice(0, length)), false);
+    }
+    // After the start of its picture, nothing is a segment any more.
+    assert.equal(
+      turnedJpeg(
+        new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2, ...whole.slice(2)]),
+      ),
+      false,
+    );
   });
 });
 

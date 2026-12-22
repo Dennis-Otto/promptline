@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { LaserStatus } from "../src/main/x1/laser.ts";
+import { steppedNumber } from "../src/renderer/inspector.ts";
 import {
   alignedText,
   bedToggled,
@@ -39,6 +40,10 @@ import {
   unpaired,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
+import {
+  CRYSTAL_DEFAULTS,
+  crystalArtboard,
+} from "../src/shared/document/crystal.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -95,6 +100,45 @@ describe("the list of the xTool devices", () => {
     assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");
   });
 
+  it("knows a crystal as a drawing for the X1, and leaves it as it is", () => {
+    const crystal = {
+      ...createDocument(),
+      artboard: crystalArtboard(60, 40, { depth: 40, ...CRYSTAL_DEFAULTS }),
+    };
+    const { machine } = crystal.artboard;
+    assert.equal(machineDevice(machine), "x1");
+    assert.equal(deviceButtonText(machine), "xTool X1");
+    assert.equal(openingDevice(machine, NONE, "c1"), "x1");
+    assert.equal(deviceEdit(crystal, "x1"), null);
+    assert.equal(
+      deviceEdit(crystal, "c1")?.operations[0]?.type,
+      "set-artboard",
+    );
+    // The list says that it is used, with the area of its bed, not of the crystal.
+    const html = laserSheetHtml(
+      { ...laserSheetState(X1_ONLY, null), adding: false },
+      undefined,
+      "de",
+      machine,
+    );
+    assert.match(
+      html,
+      /data-laser="use:x1"[\s\S]*?615 × 320[\s\S]*?class="device-used"/,
+    );
+  });
+
+  it("shows the thickness of a material as the language writes it", () => {
+    const state = { ...laserSheetState(X1_ONLY, null), thickness: "0.5" };
+    assert.match(
+      laserSheetHtml(state, undefined, "de"),
+      /name="thickness" value="0,5"/,
+    );
+    assert.match(
+      laserSheetHtml(state, undefined, "en"),
+      /name="thickness" value="0.5"/,
+    );
+  });
+
   it("opens on the device of the artboard, and pairs one where none is", () => {
     assert.deepEqual(laserSheetState(X1_ONLY, "plywood-6"), {
       device: "x1",
@@ -127,6 +171,19 @@ describe("the list of the xTool devices", () => {
       "c1",
     );
     assert.equal(openingDevice(undefined, NONE, undefined), "x1");
+  });
+
+  it("takes an address as text, which the arrows of a number would spoil", () => {
+    const html = laserSheetHtml(
+      { ...laserSheetState(NONE, null), address: "192.168" },
+      undefined,
+      "en",
+    );
+    const address = /<input name="address"[^>]*>/.exec(html)?.[0] ?? "";
+    assert.match(address, /value="192\.168"/);
+    // The window gives arrows, and the arrow keys, to each field with an inputmode.
+    assert.doesNotMatch(address, /inputmode/);
+    assert.equal(steppedNumber("192.168", "ArrowUp", {}), "193.17");
   });
 
   it("says, for a drawing of several plates, which one the laser runs, paired or not", () => {
@@ -520,7 +577,7 @@ describe("the O1 in the list of the xTool devices", () => {
     );
     assert.equal(
       boardText("o1", "de"),
-      "Im O1 liegt die große Platte: Die Zeichenfläche ist jetzt diese Platte.",
+      "Im O1 liegt die große Platte: Die Arbeitsfläche ist jetzt diese Platte.",
     );
     assert.match(boardText(null, "de"), /etwa die für Textilien/);
     const none = {
@@ -772,7 +829,7 @@ describe("the sheet of the X1", () => {
         undefined,
         { id: "own-cork", name: "Kork", material: null },
       ),
-      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Sammlung\)<\/option>/,
+      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Materialbibliothek\)<\/option>/,
     );
     assert.match(
       laserSheetHtml({ ...state, material: "own-cork" }, BED),

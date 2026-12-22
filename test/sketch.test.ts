@@ -635,6 +635,18 @@ describe("what the agent reads of a sketch", () => {
       frame: null,
       marks,
     });
+    // The pad notes no more marks than a note may have, and its picture shows them all.
+    const noted = sketchMarks(
+      Array.from({ length: MAX_MARKS + 1 }, (_, at) => ({
+        tool: "text",
+        color: "#ff3b30",
+        width: 2,
+        points: [{ x: at, y: 0 }],
+        text: `${at}`,
+      })),
+    );
+    assert.equal(noted.length, MAX_MARKS);
+    assert.deepEqual(sketchNoteOf({ frame: null, marks: noted })?.marks, noted);
     const many = Array.from({ length: MAX_MARKS + 1 }, () => marks[0]);
     for (const wrong of [
       // A picture of the chat has no place in mm, the photo of the bed always one.

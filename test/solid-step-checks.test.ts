@@ -8,10 +8,10 @@ import { describe, it } from "node:test";
 import type { WorldBox } from "../src/shared/solid/aim.ts";
 import type { Contact } from "../src/shared/solid/contact.ts";
 import {
-  looseParts,
   newParts,
   orderGaps,
   stepLetters,
+  unheldParts,
 } from "../src/shared/solid/step-checks.ts";
 
 const box = (
@@ -97,21 +97,22 @@ describe("the checks of the steps of a guide", () => {
   it("find the new parts that nothing holds yet, each with the part that holds it later", () => {
     const wheel = contacts(WHEEL);
     // The disc lies against the axle; the ring holds only once the tyre is on.
-    assert.deepEqual(looseParts(ORDER, { focus: [2, 3], shown: 3 }, 1, wheel), [
-      { ids: ["ring"], by: "tyre" },
-    ]);
+    assert.deepEqual(
+      unheldParts(ORDER, { focus: [2, 3], shown: 3 }, 1, wheel),
+      [{ ids: ["ring"], by: "tyre" }],
+    );
     // With the tyre in the same step, nothing is loose.
     assert.deepEqual(
-      looseParts(ORDER, { focus: [2, 3, 4], shown: 4 }, 1, wheel),
+      unheldParts(ORDER, { focus: [2, 3, 4], shown: 4 }, 1, wheel),
       [],
     );
     // A part that nothing holds, also with all the parts on.
-    assert.deepEqual(looseParts(ORDER, { focus: [5], shown: 5 }, 1, wheel), [
+    assert.deepEqual(unheldParts(ORDER, { focus: [5], shown: 5 }, 1, wheel), [
       { ids: ["far"], by: null },
     ]);
     // The first parts of a piece lie where one lays them.
     assert.deepEqual(
-      looseParts(["far", "axle"], { focus: [1, 2], shown: 2 }, 2, wheel),
+      unheldParts(["far", "axle"], { focus: [1, 2], shown: 2 }, 2, wheel),
       [],
     );
   });
@@ -129,7 +130,7 @@ describe("the checks of the steps of a guide", () => {
     // The foot stands on the floor; the pin holds once the bridge, the post and the
     // plate under the post are on, by the plate, the last of them.
     assert.deepEqual(
-      looseParts(order, { focus: [2, 3], shown: 3 }, 1, contacts(boxes)),
+      unheldParts(order, { focus: [2, 3], shown: 3 }, 1, contacts(boxes)),
       [{ ids: ["pin"], by: "plate" }],
     );
   });
@@ -145,19 +146,22 @@ describe("the checks of the steps of a guide", () => {
     ]);
     const order = [...boxes.keys()];
     const contact = contacts(boxes, ["hinge screen", "door screen"]);
-    assert.deepEqual(looseParts(order, { focus: [3], shown: 3 }, 1, contact), [
+    assert.deepEqual(unheldParts(order, { focus: [3], shown: 3 }, 1, contact), [
       { ids: ["hinge"], by: "wall" },
     ]);
     // The door lies on a hinge that nothing holds yet itself.
-    assert.deepEqual(looseParts(order, { focus: [4], shown: 4 }, 1, contact), [
+    assert.deepEqual(unheldParts(order, { focus: [4], shown: 4 }, 1, contact), [
       { ids: ["door"], by: "wall" },
     ]);
     assert.deepEqual(
-      looseParts(order, { focus: [5], shown: 5 }, 1, contact),
+      unheldParts(order, { focus: [5], shown: 5 }, 1, contact),
       [],
     );
     // A part whose box alone meets the others, as one with much play: nothing is said.
     const loose = contacts(boxes, ["hinge screen", "door hinge", "hinge wall"]);
-    assert.deepEqual(looseParts(order, { focus: [3], shown: 3 }, 1, loose), []);
+    assert.deepEqual(
+      unheldParts(order, { focus: [3], shown: 3 }, 1, loose),
+      [],
+    );
   });
 });

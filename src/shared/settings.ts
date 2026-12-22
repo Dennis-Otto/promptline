@@ -434,7 +434,7 @@ export function checkSettings(
   const refused: (keyof Settings)[] = [];
   if (changes && typeof changes === "object") {
     for (const [name, value] of Object.entries(changes)) {
-      if (!(name in CHECKS)) {
+      if (!Object.hasOwn(CHECKS, name)) {
         continue;
       }
       const key = name as keyof Settings;

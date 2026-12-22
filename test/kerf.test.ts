@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { pageKerf } from "../src/main/geometry.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { type Dialogs, Project } from "../src/main/project.ts";
+import { outlinesHere } from "../src/renderer/combiner.ts";
 import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
 import type { Geometry } from "../src/renderer/tools/boolean.ts";
 import { kerfEdit } from "../src/renderer/tools/kerf.ts";
@@ -82,6 +83,7 @@ function plate(): Document {
           "layer-1",
           shape("ring", {
             kind: "path",
+            transform: [1, 0, 0, 1, 20, 0],
             d: "M0 0 L5 0 L5 5 Z M1 1 L2 1 L2 2 Z",
           }),
         ],
@@ -105,7 +107,13 @@ function plate(): Document {
         ],
         [
           "layer-1",
-          shape("lost", { kind: "rect", width: 1, height: 1, cornerRadius: 0 }),
+          shape("lost", {
+            kind: "rect",
+            transform: [1, 0, 0, 1, 40, 0],
+            width: 1,
+            height: 1,
+            cornerRadius: 0,
+          }),
         ],
         [
           "engrave",
@@ -113,7 +121,13 @@ function plate(): Document {
         ],
         [
           "plain",
-          shape("free", { kind: "rect", width: 3, height: 3, cornerRadius: 0 }),
+          shape("free", {
+            kind: "rect",
+            transform: [1, 0, 0, 1, 50, 0],
+            width: 3,
+            height: 3,
+            cornerRadius: 0,
+          }),
         ],
       ] as const
     ).map(([layer, object], index) => ({
@@ -135,10 +149,12 @@ const geometry: Geometry = {
   stroke: () => null,
 };
 
+const here = outlinesHere(geometry);
+
 describe("the kerf of a layer that cuts", () => {
-  it("moves each closed cut outline half of it outwards, in its place, and nothing else", () => {
+  it("moves each closed cut outline half of it outwards, in its place, and nothing else", async () => {
     const document = plate();
-    const made = kerfEdit(document, geometry);
+    const made = await kerfEdit(document, here);
     assert.ok(made);
     assert.equal(made.label, "Make up for the kerf");
     const after = applyAll(document, made.operations).document;
@@ -166,11 +182,11 @@ describe("the kerf of a layer that cuts", () => {
     }).document;
     const kept = applyAll(
       stroked,
-      kerfEdit(stroked, geometry)?.operations ?? [],
+      (await kerfEdit(stroked, here))?.operations ?? [],
     ).document;
     assert.equal(kept.objects.ring?.style.stroke, "#ff0000");
     assert.equal(kept.objects.ring?.style.strokeWidth, 0.3);
-    assert.equal(kerfEdit(createDocument(), geometry), null);
+    assert.equal(await kerfEdit(createDocument(), here), null);
     // A box whose outlines make up for the kerf themselves isn't made up for twice;
     // one without a kerf of its own is.
     const boxed = (kerf: number) =>
@@ -184,13 +200,13 @@ describe("the kerf of a layer that cuts", () => {
     const own = boxed(0.1);
     const twice = applyAll(
       own,
-      kerfEdit(own, geometry)?.operations ?? [],
+      (await kerfEdit(own, here))?.operations ?? [],
     ).document;
     assert.deepEqual(twice.objects.square, own.objects.square);
     const none = boxed(0);
     const once = applyAll(
       none,
-      kerfEdit(none, geometry)?.operations ?? [],
+      (await kerfEdit(none, here))?.operations ?? [],
     ).document;
     assert.equal(
       (once.objects.square as { d?: string }).d,
@@ -207,15 +223,15 @@ describe("the kerf of a layer that cuts", () => {
       }).document;
     const hinged = kit(0.1);
     assert.deepEqual(
-      applyAll(hinged, kerfEdit(hinged, geometry)?.operations ?? []).document
-        .objects.square,
+      applyAll(hinged, (await kerfEdit(hinged, here))?.operations ?? [])
+        .document.objects.square,
       hinged.objects.square,
     );
     const plain = kit(0);
     assert.equal(
       (
-        applyAll(plain, kerfEdit(plain, geometry)?.operations ?? []).document
-          .objects.square as { d?: string }
+        applyAll(plain, (await kerfEdit(plain, here))?.operations ?? [])
+          .document.objects.square as { d?: string }
       ).d,
       "M0.1 0.1 L1 0 L1 1 Z",
     );
@@ -281,7 +297,7 @@ describe("the kerf of a layer that cuts", () => {
     assert.equal(await pageKerf(async () => null)(document), document);
     const moved = await pageKerf(async (request, asked) => {
       assert.deepEqual(request, { kind: "kerf", ids: [] });
-      return kerfEdit(asked, geometry);
+      return kerfEdit(asked, here);
     })(document);
     assert.ok("layers" in moved);
     assert.equal(
@@ -319,11 +335,14 @@ describe("the kerf of a layer that cuts", () => {
     const moving = async (_request: unknown, document: Document) => {
       asked.push(document);
       // A rectangle a millimetre larger all round, as a path in its place.
-      return kerfEdit(document, {
-        ...geometry,
-        outline: () => "M0 0 L1 0 L1 1 Z",
-        offset: () => "M-1 -1 L12 -1 L12 12 L-1 12 Z",
-      });
+      return kerfEdit(
+        document,
+        outlinesHere({
+          ...geometry,
+          outline: () => "M0 0 L1 0 L1 1 Z",
+          offset: () => "M-1 -1 L12 -1 L12 12 L-1 12 Z",
+        }),
+      );
     };
     assert.equal(await project("plate.svg", moving).export(), true);
     assert.match(

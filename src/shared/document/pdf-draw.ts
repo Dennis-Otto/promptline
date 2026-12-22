@@ -325,11 +325,42 @@ export function subpathsOf(steps: ArrayLike<number>, m: Matrix): Subpath[] {
   return out;
 }
 
+/**
+ * The pixels in RGBA of rows of bits, eight pixels a byte from its highest bit on, each row
+ * from a byte of its own: the colour of a bit of 1 and that of a bit of 0. Each pixel is
+ * written as one number, as a scan of a page at 600 dpi has 35 million of them.
+ */
+function bitPixels(
+  data: ArrayLike<number>,
+  width: number,
+  height: number,
+  one: readonly number[],
+  zero: readonly number[],
+): Uint8Array {
+  const [on, off] = new Uint32Array(
+    Uint8Array.from([...one, ...zero]).buffer,
+  ) as unknown as readonly [number, number];
+  const out = new Uint32Array(width * height);
+  const stride = Math.ceil(width / 8);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const bit =
+        ((data[y * stride + (x >> 3)] as number) >> (7 - (x & 7))) & 1;
+      out[y * width + x] = bit ? on : off;
+    }
+  }
+  return new Uint8Array(out.buffer);
+}
+
 /** The pixels of a picture of pdf.js in RGBA; null where it has none that can be read. */
 function rgbaOf(image: PdfImage): Uint8Array | null {
   const { width, height, kind, data } = image;
   if (!data || typeof data === "string") {
     return null;
+  }
+  if (kind === PDF_IMAGE.gray1) {
+    // A bit of 1 is white, as pdf.js paints it.
+    return bitPixels(data, width, height, [255, 255, 255, 255], [0, 0, 0, 255]);
   }
   const out = new Uint8Array(width * height * 4);
   if (kind === PDF_IMAGE.rgba) {
@@ -347,19 +378,6 @@ function rgbaOf(image: PdfImage): Uint8Array | null {
     }
     return out;
   }
-  if (kind === PDF_IMAGE.gray1) {
-    // A bit of 1 is white, as pdf.js paints it.
-    const stride = Math.ceil(width / 8);
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const bit =
-          ((data[y * stride + (x >> 3)] as number) >> (7 - (x & 7))) & 1;
-        const at = (y * width + x) * 4;
-        out.set(bit ? [255, 255, 255, 255] : [0, 0, 0, 255], at);
-      }
-    }
-    return out;
-  }
   return null;
 }
 
@@ -372,17 +390,7 @@ function maskPixels(image: PdfImage, color: string): Uint8Array | null {
   const rgb = [1, 3, 5].map((at) =>
     Number.parseInt(color.slice(at, at + 2), 16),
   );
-  const out = new Uint8Array(width * height * 4);
-  const stride = Math.ceil(width / 8);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const bit =
-        ((data[y * stride + (x >> 3)] as number) >> (7 - (x & 7))) & 1;
-      const at = (y * width + x) * 4;
-      out.set([...rgb, bit ? 0 : 255], at);
-    }
-  }
-  return out;
+  return bitPixels(data, width, height, [...rgb, 0], [...rgb, 255]);
 }
 
 /** The colour of a paint that shows, null for none: black for a pattern, which is noted. */

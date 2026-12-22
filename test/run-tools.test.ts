@@ -23,7 +23,7 @@ import {
   type ToolImage,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
-import { chatEventHtml, chatLogHtml, toolLabel } from "../src/renderer/page.ts";
+import { chatEventHtml, toolLabel } from "../src/renderer/page.ts";
 import { phoneChatHtml } from "../src/renderer/phone/view.ts";
 import {
   type Author,
@@ -39,6 +39,7 @@ import {
 import type { Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { wholeChat } from "./whole-chat.ts";
 
 const agent = { kind: "agent", client: "Test agent" } as const;
 const user = { kind: "user" } as const;
@@ -919,7 +920,7 @@ describe("run_tools in the chat", () => {
       /Mehrere Schritte auf einmal<\/li>$/,
     );
     assert.match(
-      chatLogHtml(
+      wholeChat(
         [
           { type: "tool", id: "t1", name: "run_tools", input },
           { type: "tool-result", id: "t1", ok: true },

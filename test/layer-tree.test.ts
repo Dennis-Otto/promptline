@@ -191,6 +191,63 @@ describe("the tree of a large layer", () => {
     assert.ok(listed.includes('<li class="tree-rest" data-part="2"'));
   });
 
+  it("shows a large open group a part at a time as well, folded in one row", () => {
+    // 7 loose objects on top, then a group of three parts and a half, then 7 more.
+    const members = TREE_PART * 3 + 30;
+    const base = large(0);
+    const objects = Array.from({ length: members + 14 }, (_, at) =>
+      part(`p${at}`, at >= 7 && at < 7 + members ? "big-group" : undefined),
+    );
+    const drawing = {
+      ...base,
+      layers: [
+        { ...base.layers[0], objects: objects.map((object) => object.id) },
+      ],
+      objects: Object.fromEntries(objects.map((object) => [object.id, object])),
+      groups: { "big-group": { id: "big-group", name: "Import" } },
+    } as unknown as Document;
+    const layer = drawing.layers[0] as Document["layers"][number];
+    const items = treeItems(drawing, layer);
+    const { rows, starts } = treePartsOf(items, new Set());
+    // The loose ones with the row of the group and its first members, then the rest.
+    assert.deepEqual(rows, [7 + 1 + TREE_PART, TREE_PART, TREE_PART, 30 + 7]);
+    const first = treeOf(drawing, layer, none, text, (_, at) => at === 0);
+    assert.equal((first.match(/data-object=/g) ?? []).length, 7 + TREE_PART);
+    assert.match(first, new RegExp(`<span class="count">${members}</span>`));
+    // A part within the group is a list of its members alone, marked as a part.
+    const third = treePartHtml(drawing, layer, 2, none, text);
+    assert.match(
+      third,
+      /^<li data-part="2" class="members"><ul><li class="node"/,
+    );
+    assert.ok(!third.includes("data-group"));
+    // All parts together list each object once, in the order of the whole tree.
+    const ids = (html: string) =>
+      [...html.matchAll(/data-object="([^"]+)"/g)].map((match) => match[1]);
+    const whole = treeOf(drawing, layer, none, text);
+    assert.deepEqual(
+      starts.flatMap((_, at) =>
+        ids(treePartHtml(drawing, layer, at, none, text)),
+      ),
+      ids(whole),
+    );
+    assert.equal(ids(whole).length, members + 14);
+    // Without the parts asked, the group stays one list.
+    assert.equal((whole.match(/class="members"/g) ?? []).length, 1);
+    // Folded, the group is one row, and the tree small.
+    const folded = {
+      selection: objects.map((object) => object.id),
+      collapsed: new Set(["big-group"]),
+    };
+    assert.deepEqual(treePartsOf(items, folded.collapsed).rows, [15]);
+    const closed = treeOf(drawing, layer, folded, text, () => false);
+    assert.equal(ids(closed).length, 14);
+    assert.match(
+      closed,
+      /data-group="big-group" aria-selected="true" aria-expanded="false"/,
+    );
+  });
+
   it("marks the selected objects, and a group whose members are all selected", () => {
     const drawing = large(25);
     const layer = drawing.layers[0] as Document["layers"][number];

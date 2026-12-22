@@ -21,6 +21,46 @@ const UNITS = 1000;
 const ASCENT = 800;
 const MISSING = 378;
 
+/**
+ * The characters that the fonts lack and draw by others of theirs: how often one after
+ * the other, and how far on each next one stands, as a share of its advance. Phones, macOS
+ * and Word type them by themselves, such as the apostrophe of Anna’s.
+ */
+const STAND_INS: Readonly<
+  Record<
+    string,
+    { readonly by: string; readonly times: number; readonly step: number }
+  >
+> = {
+  "‘": { by: "'", times: 1, step: 1 },
+  "’": { by: "'", times: 1, step: 1 },
+  "‚": { by: ",", times: 1, step: 1 },
+  "„": { by: ",", times: 2, step: 0.55 },
+  "…": { by: ".", times: 3, step: 0.8 },
+  ẞ: { by: "ß", times: 1, step: 1 },
+};
+
+/** The advance and the strokes of a character in a face, by others where it has none of its own; undefined where it lacks those too. */
+function drawnBy(
+  face: SingleLineFace,
+  character: string,
+): readonly [number, string] | undefined {
+  const own = face[character];
+  const other = STAND_INS[character];
+  const part = other && face[other.by];
+  if (own || !part) {
+    return own;
+  }
+  const [advance, d] = part;
+  const on = advance * other.step;
+  return [
+    advance + on * (other.times - 1),
+    Array.from({ length: other.times }, (_, at) =>
+      movedPath(d, (x, y) => [x + on * at, y]),
+    ).join(""),
+  ];
+}
+
 /** The width in mm of the stroke of a text in a single-line font, which the canvas shows. */
 export const SINGLE_LINE_STROKE = 0.2;
 
@@ -51,7 +91,7 @@ export function singleLineFont(family: string): OutlineFont | null {
     const glyphOf = (character: string): OutlineGlyph => {
       let glyph = glyphs.get(character);
       if (!glyph) {
-        const [advance, d] = face[character] ?? [MISSING, ""];
+        const [advance, d] = drawnBy(face, character) ?? [MISSING, ""];
         glyph = {
           advanceWidth: advance,
           getPath: (x, y, fontSize) => {
@@ -85,7 +125,7 @@ export function singleLineFont(family: string): OutlineFont | null {
       },
       charToGlyph: glyphOf,
       getKerningValue: () => 0,
-      hasChar: (character) => Object.hasOwn(face, character),
+      hasChar: (character) => drawnBy(face, character) !== undefined,
     };
     made.set(family, font);
   }

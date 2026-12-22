@@ -137,6 +137,23 @@ describe("finding a command", () => {
     assert.equal(folded("Größe Ä"), "große a");
   });
 
+  it("cuts out an object only from the menu of a right click, whose point says which", () => {
+    const cutOut = commandOf("cut-out-object");
+    // The button of a picture that removes its background is another command.
+    assert.equal(canRun(cutOut, { menus: [], acts: ["background"] }), false);
+    assert.equal(
+      canRun(commandOf("remove-background"), {
+        menus: [],
+        acts: ["background"],
+      }),
+      true,
+    );
+    assert.equal(
+      canRun(cutOut, { menus: [[menuItem("cut-out-object")]], acts: [] }),
+      true,
+    );
+  });
+
   it("runs only where the selection offers it", () => {
     const none = { menus: [], acts: [] };
     assert.equal(canRun(commandOf("undo"), none), true);

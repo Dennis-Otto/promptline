@@ -64,13 +64,15 @@ export function downloadOf(
 
 /**
  * Saves a file of the chat where the user chooses: saved, cancelled, or gone where
- * the chat holds it no more.
+ * the chat holds it no more; failed where it can't be written, as over a PDF that
+ * another program has open, once `failed` told the user its name and why.
  */
 export async function downloadChatFile(
   electron: Pick<ElectronApi, "dialog">,
   asked: unknown,
   read: (file: string) => Uint8Array,
-): Promise<"saved" | "cancelled" | "gone"> {
+  failed: (file: string, why: string) => Promise<void>,
+): Promise<"saved" | "cancelled" | "gone" | "failed"> {
   const found = downloadOf(asked, read);
   if (!found) {
     return "gone";
@@ -83,7 +85,12 @@ export async function downloadChatFile(
   if (chosen.canceled || !chosen.filePath) {
     return "cancelled";
   }
-  writeFileSync(chosen.filePath, found.bytes);
+  try {
+    writeFileSync(chosen.filePath, found.bytes);
+  } catch (error) {
+    await failed(path.basename(chosen.filePath), (error as Error).message);
+    return "failed";
+  }
   return "saved";
 }
 

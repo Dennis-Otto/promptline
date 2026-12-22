@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { contentKey, kept, keptBy, objectKey } from "../src/shared/kept.ts";
+import {
+  contentKey,
+  KEPT_BYTES,
+  kept,
+  keptBy,
+  objectKey,
+} from "../src/shared/kept.ts";
 
 describe("what a function gives, kept for its string", () => {
   it("computes each string once, null too, up to so many, then lets the one asked longest ago go", () => {
@@ -21,6 +27,29 @@ describe("what a function gives, kept for its string", () => {
     assert.deepEqual(asked, ["abc", "none", "de"]);
     assert.equal(lengthOf("none"), null);
     assert.deepEqual(asked, ["abc", "none", "de", "none"]);
+  });
+
+  it("lets the oldest go once what it keeps takes too many bytes, but never the newest", () => {
+    const asked: string[] = [];
+    // Each value says its own size, as a share of all that is kept.
+    const share = kept(
+      (key) => {
+        asked.push(key);
+        return Number(key.slice(1));
+      },
+      100,
+      (value) => value * KEPT_BYTES,
+    );
+    const ask = (...keys: string[]) => {
+      asked.length = 0;
+      keys.forEach(share);
+      return [...asked];
+    };
+    assert.deepEqual(ask("a0.4", "b0.4", "a0.4"), ["a0.4", "b0.4"]);
+    // The third lets the second go, as the first was asked for since.
+    assert.deepEqual(ask("c0.4", "a0.4", "c0.4", "b0.4"), ["c0.4", "b0.4"]);
+    // One larger than all of it stays until the next comes.
+    assert.deepEqual(ask("d2", "d2", "e0.1", "d2"), ["d2", "e0.1", "d2"]);
   });
 });
 

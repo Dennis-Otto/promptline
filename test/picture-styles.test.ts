@@ -85,6 +85,7 @@ describe("the style of pictures for the laser", () => {
       "Granite coaster": "slate",
       Marmor: "slate",
       "Leder braun": "leather",
+      "Weiches Leder": "leather",
       "leather-2mm": "leather",
       Cardboard: null,
       "": null,

@@ -16,6 +16,7 @@ import {
   stretchedPath,
 } from "../src/shared/document/stretch.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { germanRefusal } from "./refused.ts";
 
 /** A topper as letters in a box of 60 × 20 mm on two stakes, their points ending at 90 mm. */
 const TOPPER =
@@ -81,6 +82,26 @@ describe("a path stretched at a cut", () => {
       ),
       [],
     );
+  });
+
+  it("counts the lines that cross each band as asking each of them for each band does", () => {
+    // A side of a hair, less than two coordinates lie apart to count as two, ends in a band.
+    const hair =
+      "M0 0 L10 0 L10 5 L5 5.0000004 L0 5.0000008 L0 9 C3 9 3 12 0 12 Z";
+    assert.deepEqual(stretchBands(hair, IDENTITY, "y"), [
+      { from: 0, to: 5 },
+      { from: 5, to: 9 },
+    ]);
+    // Thousands of points take a moment: 3 seconds where each band asked them all.
+    const points = Array.from({ length: 20_000 }, (_, at) => {
+      const angle = (at * Math.PI) / 10_000;
+      return `${(100 * Math.cos(angle)).toFixed(4)} ${(100 * Math.sin(angle)).toFixed(4)}`;
+    });
+    const before = performance.now();
+    const bands = stretchBands(`M${points.join("L")}Z`, IDENTITY, "x");
+    const took = performance.now() - before;
+    assert.ok(bands.length > 5000);
+    assert.ok(took < 3000, `${took} ms`);
   });
 
   it("lengthens and shortens the straight lines that cross, the rest as it was", () => {
@@ -151,6 +172,49 @@ describe("a path stretched at a cut", () => {
       /flattened to a line/,
     );
   });
+
+  it("says in the window what it refuses, in its language", () => {
+    const refused = (
+      d: string,
+      axis: "x" | "y",
+      at: number,
+      by: number,
+      transform: Matrix = IDENTITY,
+    ) => germanRefusal(() => stretchedPath(d, transform, axis, at, by));
+    assert.equal(
+      refused("M0 0 C 0 10 10 10 10 0 Z", "y", 3.5, 5),
+      "Eine Kurve kreuzt den Schnitt bei 3,5 mm, das dürfen nur gerade Linien: Schneide dort, wo gerade Linien laufen, etwa entlang eines Stabs.",
+    );
+    assert.equal(
+      refused(TOPPER, "y", 50, -60),
+      "Die geraden Linien bei 50 mm laufen 60 mm ohne Ecke, dort lässt sich der Pfad nur um weniger als das kürzen.",
+    );
+    assert.equal(
+      refused(TOPPER, "x", 200, 5),
+      "Keine Linie des Pfads kreuzt den Schnitt bei 200 mm, dort streckt sich nichts.",
+    );
+    assert.equal(
+      refused(TOPPER, "x", 30, 5, [1, 0, 0, 0, 0, 0]),
+      "Der Pfad ist zu einer Linie zusammengedrückt und hat keine Länge zum Strecken.",
+    );
+    const round = withPath({
+      d: "M0 0 C 10 -10 20 -10 30 0 C 20 10 10 10 0 0 Z",
+    });
+    assert.equal(
+      germanRefusal(() => stretchEdit(round, "topper", { axis: "x", by: 5 })),
+      "Topper hat keine Stelle, die nur gerade Linien kreuzen, und lässt sich in dieser Richtung nicht strecken.",
+    );
+    assert.equal(
+      germanRefusal(() =>
+        stretchEdit(withPath({ locked: true }), "topper", { axis: "y", by: 5 }),
+      ),
+      "Topper ist gesperrt oder liegt auf einer gesperrten Ebene: Entsperre das zuerst.",
+    );
+    assert.equal(
+      germanRefusal(() => stretchEdit(round, "gone", { axis: "y", by: 5 })),
+      "Das Objekt ist nicht mehr da.",
+    );
+  });
 });
 
 describe("the step that stretches a path", () => {
@@ -196,6 +260,33 @@ describe("the step that stretches a path", () => {
       (after(document, made.operations).objects.topper as Path).generator,
       undefined,
     );
+  });
+
+  it("keeps the lengths and the pins of its constraints as they are after it, so that the next point moved doesn't undo it", () => {
+    const document = withPath({
+      d: "M0 0 L100 0 L100 40 L0 40 Z",
+      constraints: [
+        { kind: "length", from: 0, length: 100 },
+        { kind: "length", from: 3, length: 40 },
+        { kind: "horizontal", from: 0 },
+        { kind: "distance", from: 0, other: 2, length: 107.7033 },
+        { kind: "pin", from: 1, at: [100, 0] },
+        // Of points that the path hasn't, which stay as they are.
+        { kind: "length", from: 9, length: 5 },
+        { kind: "pin", from: 9, at: [1, 2] },
+      ],
+    });
+    const made = stretchEdit(document, "topper", { axis: "x", by: 20 });
+    const path = after(document, made.operations).objects.topper as Path;
+    assert.deepEqual(path.constraints, [
+      { kind: "length", from: 0, length: 120 },
+      { kind: "length", from: 3, length: 40 },
+      { kind: "horizontal", from: 0 },
+      { kind: "distance", from: 0, other: 2, length: 126.4911 },
+      { kind: "pin", from: 1, at: [120, 0] },
+      { kind: "length", from: 9, length: 5 },
+      { kind: "pin", from: 9, at: [1, 2] },
+    ]);
   });
 
   it("keeps the numbers of a topper whose stakes it stretches, and drops them elsewhere", () => {

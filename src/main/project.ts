@@ -4,6 +4,7 @@
  * drops changes that aren't saved. The dialogs come from Electron in the app and from
  * fakes in the tests.
  */
+
 import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT, saidMore } from "../shared/chat-log.ts";
@@ -21,6 +22,7 @@ import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
   isWebp,
+  needsWindow,
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -34,7 +36,6 @@ import {
   createDocument,
   type Document,
   type DrawObject,
-  freshIds,
   MAX_PLATES,
   newId,
   plateArtboard,
@@ -42,6 +43,7 @@ import {
   withoutHelpers,
   withVouched,
 } from "../shared/document/model.ts";
+import { newIds } from "../shared/document/new-ids.ts";
 import { applyAll, type Operation } from "../shared/document/operations.ts";
 import {
   notesOf,
@@ -180,10 +182,12 @@ export type ProjectCommand = (typeof PROJECT_COMMANDS)[number];
 
 /**
  * The document with the cuts of its layers with a kerf made up for, which the window
- * computes; why not where it can't.
+ * computes; why not where it can't. Of the objects named alone, where an export takes
+ * some: what lies round them tells which of them are holes.
  */
 export type MakeUpForKerf = (
   document: Document,
+  only?: readonly string[],
 ) => Promise<Document | { unavailable: string }>;
 
 /** The file, the name and the revision of the last save of a project, while it is parked. */
@@ -254,8 +258,8 @@ export class Project {
   readonly #chat: ChatHolder;
   readonly #kerf: MakeUpForKerf;
   readonly #xtool: OpenInXtool;
-  /** The sample project that the menu opens as a copy, if the app brings one. */
-  #sample: string | null;
+  /** The sample project that the menu opens as a copy, in the language of the window, if the app brings one. */
+  #sample: () => string | null;
   /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
   #plate = 0;
   /** Who packs and reads the project files, off the main process in the app. */
@@ -274,7 +278,7 @@ export class Project {
   decodePicture: PictureDecoder = pictureDecoder();
   /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
   settled: () => Promise<unknown> = async () => {};
-  /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it. */
+  /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it, and a JPEG to be turned an upright one. */
   convertWebp: ConvertWebp = async () => ({
     unavailable: "the window of Promptline isn't open",
   });
@@ -294,7 +298,7 @@ export class Project {
     chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
     kerf: MakeUpForKerf = async (document) => document,
     xtool: OpenInXtool = () => "xTool Studio isn't available here.",
-    sample: string | null = null,
+    sample: () => string | null = () => null,
     work: Work = inlineWork,
   ) {
     this.#work = work;
@@ -498,14 +502,16 @@ export class Project {
         return this.importPdf(name, new Uint8Array(data), fail, taken);
       }
       // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
-      // the window makes of it; anything else is read as SVG.
+      // the window makes of it, and an upright photo of a phone, which is stored lying,
+      // as an upright one; anything else is read as SVG.
       let bytes: Uint8Array = new Uint8Array(data);
-      if (isWebp(bytes)) {
+      if (needsWindow(bytes)) {
         const made = await this.convertWebp(bytes);
-        if ("unavailable" in made) {
+        if (!("unavailable" in made)) {
+          bytes = made.bytes;
+        } else if (isWebp(bytes)) {
           return fail(this.#text("file.webpUnread", { why: made.unavailable }));
         }
-        bytes = made.bytes;
       }
       const picture = pictureSize(bytes);
       if (picture) {
@@ -523,7 +529,7 @@ export class Project {
       return fail(this.#text("file.importEmpty"));
     }
     const edit = (document: Document) => {
-      const fresh = freshIds(document);
+      const { next: fresh } = newIds(document);
       const layer = fresh("layer");
       const operations: Operation[] = [
         {
@@ -893,7 +899,6 @@ export class Project {
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
-    const chosen = only ? withOnly(whole, only) : whole;
     // The names now, before the window is asked for the kerf: another tab may show then.
     const plateName = this.#plateName(
       shown,
@@ -906,7 +911,9 @@ export class Project {
       : plateName;
     const title = plates > 1 || only ? name : this.name;
     const document = await this.#madeUpForKerf(
-      withoutHelpers(plates > 1 ? plateDocument(chosen, shown) : chosen),
+      withoutHelpers(plates > 1 ? plateDocument(whole, shown) : whole),
+      "xtool.notOpened",
+      only,
     );
     if (!document) {
       return null;
@@ -1369,18 +1376,20 @@ export class Project {
 
   /**
    * The document with the cuts of its layers with a kerf made up for by the window, in
-   * a copy; null after saying why it couldn't.
+   * a copy, or some of its objects alone so; null after saying why it couldn't.
    */
   async #madeUpForKerf(
     document: Document,
     failed: "xtool.notOpened" | "order.notSaved" = "xtool.notOpened",
+    only?: readonly string[],
   ): Promise<Document | null> {
+    const taken = (made: Document) => (only ? withOnly(made, only) : made);
     if (!document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
-      return document;
+      return taken(document);
     }
-    const made = await this.#kerf(document);
+    const made = await this.#kerf(document, only);
     if ("layers" in made) {
-      return made;
+      return taken(made);
     }
     await this.#dialogs.failed(this.#text(failed), made.unavailable);
     return null;
@@ -1426,7 +1435,10 @@ export class Project {
     // The cuts of the layers with a kerf, made up for by the window in a copy.
     let cut = document;
     if (document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
-      const made = await this.#kerf(document);
+      const made = await this.#kerf(
+        only ? withoutHelpers(whole) : document,
+        only,
+      );
       if (!("layers" in made)) {
         await this.#dialogs.failed(
           this.#text("file.notExported", { file: path.basename(file) }),
@@ -1434,7 +1446,7 @@ export class Project {
         );
         return false;
       }
-      cut = made;
+      cut = only ? withOnly(made, only) : made;
     }
     // A DXF in the thread of the work, of the document without the pixels of its
     // pictures, which it leaves out: its lines take a large drawing a second.
@@ -1589,10 +1601,11 @@ export class Project {
    * are safe, so that saving it asks where and its own file stays as it is.
    */
   async openSample(): Promise<boolean> {
-    if (!(this.#sample && (await this.mayLeave()))) {
+    const sample = this.#sample();
+    if (!(sample && (await this.mayLeave()))) {
       return false;
     }
-    const opened = await this.#read(this.#sample);
+    const opened = await this.#read(sample);
     if (!opened) {
       return false;
     }

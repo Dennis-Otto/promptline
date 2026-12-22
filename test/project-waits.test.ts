@@ -59,7 +59,7 @@ function projectOf(
       opened.push(path.basename(file));
       return null;
     },
-    null,
+    undefined,
     work,
   );
   return { history, project, told, opened };

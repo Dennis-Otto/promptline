@@ -375,6 +375,20 @@ describe("the drawing of a page", () => {
     assert.equal(drawing.partly, 0);
   });
 
+  it("draws a path of thousands of curves inside a clip, as a traced picture is", () => {
+    const steps: number[] = [D.moveTo, 0, 0];
+    for (let at = 0; at < 12_000; at += 1) {
+      const [x, y] = [at % 90, Math.floor(at / 90) / 2];
+      steps.push(D.curveTo, x, y, x + 1, y, x + 1, y);
+    }
+    const drawing = draw([
+      [O.clip],
+      path(O.endPath, box(0, 0, 100, 100)),
+      path(O.fill, steps),
+    ]);
+    assert.equal(shapes(drawing)[0]?.subpaths[0]?.segments.length, 12_000);
+  });
+
   it("keeps a path whole across a clip that isn't convex, counts it, and hides what an empty clip hides", () => {
     const ell = [
       D.moveTo,

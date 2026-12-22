@@ -31,6 +31,7 @@ import {
   type SeriesMade,
   type SeriesRow,
   seriesSteps,
+  tableLines,
 } from "./series.ts";
 import { cellsOf } from "./table.ts";
 import {
@@ -124,10 +125,7 @@ export function nameTable(
   hints: readonly string[] = [],
   lone: readonly string[] = [NAME_COLUMN],
 ): NameTable {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = tableLines(input);
   const first = lines[0] ?? "";
   const separator = first.includes("\t")
     ? "\t"
@@ -159,7 +157,7 @@ export function nameTable(
   const column = hints[0] ?? NAME_COLUMN;
   return {
     columns: [column],
-    rows: lines.map((line) => ({ [column]: line })),
+    rows: lines.map((line) => ({ [column]: line.trim() })),
   };
 }
 

@@ -27,6 +27,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { vinylEdit } from "../src/shared/document/vinyl.ts";
+import { germanRefusal } from "./refused.ts";
 
 const C1 = { width: 304.8, height: 304.8, machine: "c1" } as const;
 
@@ -175,6 +176,15 @@ describe("words on a card and an envelope", () => {
           text: "   ",
         }),
       /no letter/,
+    );
+    assert.equal(
+      germanRefusal(() =>
+        foldingTextEdit(document, card, place, {
+          ...FOLDING_TEXT_DEFAULTS.card,
+          text: "   ",
+        }),
+      ),
+      "Der Text braucht ein Zeichen, das sich zeichnen lässt.",
     );
   });
 

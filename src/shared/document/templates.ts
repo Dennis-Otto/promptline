@@ -6,17 +6,20 @@
  * functions, for the window, the main process and the tests.
  */
 import { boxOf } from "./check.ts";
-import { type FormulaError, namesOf } from "./formula.ts";
+import { type Copying, copiedGroup, relatedCopy } from "./copied-relations.ts";
+import { checkWritten, type FormulaError, namesOf } from "./formula.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
-  freshIds,
   type Group,
+  IDENTITY,
   type Id,
+  type Layer,
   type Parameter,
   type Text as TextObject,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { recompute, valuesOf } from "./parametric.ts";
 import { filled, placeholders } from "./series.ts";
@@ -58,17 +61,6 @@ export function templateName(name: string): string {
   return tidy;
 }
 
-/** The relations of an object to others, by their keys. */
-const RELATIONS = ["follows", "centres", "along", "arcFrom"] as const;
-
-/** The other object that an object relates to by a key, if any. */
-function relation(
-  object: DrawObject,
-  key: (typeof RELATIONS)[number],
-): { readonly id: Id } | undefined {
-  return (object as unknown as Record<string, { id: Id } | undefined>)[key];
-}
-
 /**
  * The template of objects of a document, or of all of them where none are named: the
  * objects in their layers, their groups, the parameters that their formulas need and
@@ -85,26 +77,26 @@ export function templateOf(document: Document, ids: readonly Id[]): Document {
       throw new DocumentError(`The document has no object ${id}.`);
     }
   }
+  const copying: Copying = {
+    copyOf: (id) => (kept.has(id) ? id : undefined),
+    matrix: IDENTITY,
+    stays: false,
+    there: () => false,
+  };
   const objects: Record<Id, DrawObject> = {};
   for (const id of kept) {
-    const object = document.objects[id] as DrawObject;
-    const loose = RELATIONS.filter((key) => {
-      const other = relation(object, key);
-      return other && !kept.has(other.id);
-    });
-    objects[id] = {
-      ...object,
-      ...Object.fromEntries(loose.map((key) => [key, undefined])),
-    } as DrawObject;
+    objects[id] = relatedCopy(
+      document.objects,
+      document.objects[id] as DrawObject,
+      copying,
+    );
   }
-  // The groups of the objects, each measuring only what the template keeps.
+  // The groups of the objects, each measuring and framing only what the template keeps.
   const groups: Record<Id, Group> = {};
   for (const object of Object.values(objects)) {
     const group = object.group ? document.groups?.[object.group] : undefined;
     if (group) {
-      groups[group.id] = group.measures
-        ? { ...group, measures: group.measures.filter((id) => kept.has(id)) }
-        : group;
+      groups[group.id] = copiedGroup(group, copying.copyOf);
     }
   }
   // The parameters that the formulas name, and those that these name in turn.
@@ -217,9 +209,25 @@ function renamed(formula: string, names: ReadonlyMap<string, string>): string {
 }
 
 /**
+ * Whether two layers make what lies on them alike: by the same process and the same
+ * tool, cut as deep and mirrored alike. The power, the speed and the kerf may differ, as
+ * the material of the drawing sets them.
+ */
+function sameJob(one: Layer, other: Layer): boolean {
+  return (
+    one.process === other.process &&
+    one.cutMode === other.cutMode &&
+    one.ironOn === other.ironOn &&
+    one.module === other.module &&
+    JSON.stringify(one.c1) === JSON.stringify(other.c1)
+  );
+}
+
+/**
  * The step that puts a template into a document with its fields filled in: its
- * objects onto the open layers of their processes, or onto layers like their own where
- * the document has none, each with an id of its own; its groups, or one group of them
+ * objects onto the open layers that make them alike (sameJob), or onto layers like their
+ * own where the document has none, as a kiss cut on a layer that cuts through would cut
+ * the backing too, each with an id of its own; its groups, or one group of them
  * all named after it; its parameters with the values given, renamed where the
  * document has one of the name already; its texts with the values in place of their
  * placeholders, their outlines drawn anew; its left edge at x and its top edge at y
@@ -233,7 +241,7 @@ export function insertTemplateEdit(
   at: { readonly x?: number | undefined; readonly y?: number | undefined } = {},
 ): { label: string; operations: Operation[]; ids: Id[] } | string {
   const source = template.document;
-  const fresh = freshIds(target);
+  const fresh = newIds(target);
   // A parameter that the document has already gets a name of its own, with a number.
   const names = new Map<string, string>();
   const used = new Set([
@@ -256,6 +264,9 @@ export function insertTemplateEdit(
     const expression = renamed(given || parameter.expression, names);
     let needs: string[];
     try {
+      if (given) {
+        checkWritten(given);
+      }
       needs = namesOf(expression);
     } catch (error) {
       return `${parameter.name}: ${(error as FormulaError).message}`;
@@ -289,22 +300,19 @@ export function insertTemplateEdit(
   const ids = new Map(
     Object.values(source.objects).map((object) => [
       object.id,
-      fresh(object.kind),
+      fresh.next(object.kind),
     ]),
   );
   // Its groups, or one of all its objects under its name.
   const own = Object.values(source.groups ?? {});
-  const groups = new Map(own.map((group) => [group.id, fresh("group")]));
-  const whole = groups.size === 0 ? fresh("group") : undefined;
+  const groups = new Map(own.map((group) => [group.id, fresh.next("group")]));
+  const whole = groups.size === 0 ? fresh.next("group") : undefined;
   operations.push(
     ...(whole
       ? [{ id: whole, name: template.name }]
       : own.map((group) => ({
-          ...group,
+          ...copiedGroup(group, (id) => ids.get(id)),
           id: groups.get(group.id) as Id,
-          ...(group.measures
-            ? { measures: group.measures.map((id) => ids.get(id) as Id) }
-            : {}),
         }))
     ).map((group): Operation => ({ type: "add-group", group })),
   );
@@ -313,6 +321,12 @@ export function insertTemplateEdit(
   const dx = at.x === undefined ? 0 : at.x - box.x;
   const dy = at.y === undefined ? 0 : at.y - box.y;
   const moved = dx !== 0 || dy !== 0;
+  const copying: Copying = {
+    copyOf: (id) => ids.get(id),
+    matrix: [1, 0, 0, 1, dx, dy],
+    stays: false,
+    there: () => false,
+  };
   // The layers that the objects go onto, by their ids, with how many objects each has.
   const counts = new Map(
     target.layers.map((layer) => [layer.id, layer.objects.length]),
@@ -320,9 +334,9 @@ export function insertTemplateEdit(
   const open = target.layers.filter((layer) => layer.visible && !layer.locked);
   let index = target.layers.length;
   for (const layer of source.layers) {
-    let into = open.find((each) => each.process === layer.process)?.id;
+    let into = open.find((each) => sameJob(each, layer))?.id;
     if (!into) {
-      into = fresh("layer");
+      into = fresh.next("layer");
       operations.push({
         type: "add-layer",
         layer: { ...layer, id: into, objects: [] },
@@ -334,17 +348,10 @@ export function insertTemplateEdit(
     }
     for (const id of layer.objects) {
       const object = source.objects[id] as DrawObject;
-      const [a, b, c, d, e, f] = object.transform;
       const formulas = Object.fromEntries(
         Object.entries(object.formulas ?? {})
           .filter(([key]) => !(moved && (key === "x" || key === "y")))
           .map(([key, formula]) => [key, renamed(formula, names)]),
-      );
-      const relations = Object.fromEntries(
-        RELATIONS.flatMap((key) => {
-          const other = relation(object, key);
-          return other ? [[key, { ...other, id: ids.get(other.id) }]] : [];
-        }),
       );
       const words =
         object.kind === "text" ? filled(object.text, values) : undefined;
@@ -360,11 +367,9 @@ export function insertTemplateEdit(
         layer: into,
         index: place,
         object: {
-          ...object,
-          ...relations,
+          ...relatedCopy(source.objects, object, copying),
           ...text,
           id: ids.get(id) as Id,
-          transform: [a, b, c, d, e + dx, f + dy],
           ...(object.formulas ? { formulas } : {}),
           ...(group ? { group } : {}),
         } as DrawObject,
