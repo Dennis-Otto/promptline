@@ -81,6 +81,7 @@ export const MENU_COMMANDS = [
   "prepare-order",
   "quote",
   "device-offset",
+  "device-test",
   "series",
   "phone",
   "chat-find",

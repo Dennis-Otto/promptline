@@ -72,6 +72,13 @@ import { ChatStream } from "../shared/chat-patch.ts";
 import type { SamPart } from "../shared/crystal/segment.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
+import type {
+  DeviceTestsState,
+  MarkStates,
+  StepAnswer,
+  TestAction,
+  TestDevice,
+} from "../shared/device-tests.ts";
 import {
   acknowledgeEdit,
   keysOf as findingKeys,
@@ -391,6 +398,7 @@ import {
   type VectorizeMode,
   vectorizedEdit,
 } from "../shared/document/vectorize.ts";
+import { modulesOn } from "../shared/document/x1-rotary.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -742,6 +750,7 @@ import {
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
+  machineDevice,
   measuredChanges,
   measuredShotChanges,
   measuredShotText,
@@ -1333,6 +1342,15 @@ const papercraftLoaded = later(
     papercraft = module;
   },
 );
+// The panel of the guided test of the devices with its tests, which waits for its module
+// as it opens.
+let testPanel = {} as typeof import("./device-test-panel.ts");
+const testPanelLoaded = later(
+  () => import("./device-test-panel.ts"),
+  (module) => {
+    testPanel = module;
+  },
+);
 // The sheet of a model of 3D in flat parts, which waits for its module as it opens.
 let flat = {} as typeof import("./flat-sheet.ts");
 const flatLoaded = later(
@@ -1845,6 +1863,12 @@ let selection: string[] = [];
  * being edited, its tool on the canvas and the look on the material, for that picture.
  */
 let passUi: PassUi = PASS_UI;
+/** What the user's tests of their devices said of what is marked Experimental. */
+let deviceMarks: MarkStates = {};
+/** How the guided test of the devices stands, which the page asks for as it starts. */
+let tests: DeviceTestsState | null = null;
+/** Whether a step's command runs, or ran last: what the devices say then goes to the step. */
+let testRuns = false;
 let passUiOf = "";
 /** A stroke of the brush over a picture with print passes, as shares of the picture. */
 let passStroke: { readonly id: string; readonly points: Point[] } | null = null;
@@ -2594,7 +2618,8 @@ function insets(): Insets {
   return {
     top: edge("#ruler-x", "bottom") * ratio,
     left: edge("#tools", "right") * ratio,
-    right: edge("#sidebar", "left") * ratio,
+    right:
+      Math.max(edge("#sidebar", "left"), edge("#device-test", "left")) * ratio,
     // The bar at the foot floats over the canvas: plates in rows reach down to it.
     bottom: edge("#statusbar", "top") * ratio,
   };
@@ -3351,6 +3376,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       selectedStop,
       keepRatio,
       openGroups(),
+      deviceMarks,
     );
   const inspected = selected.join(" ");
   const shows = `${shownTab} ${inspected}`;
@@ -3871,7 +3897,13 @@ function pressTab(id: number) {
   }
 }
 showTabs(await window.app.tabs());
-window.app.onTabsChanged(showTabs);
+window.app.onTabsChanged((list) => {
+  showTabs(list);
+  // Whether the drawing of the test under way is the one that shows.
+  if (testsShown()) {
+    void window.app.deviceTests.state().then(takeTests);
+  }
+});
 docTabs.addEventListener("click", (event) => {
   // The click that ends a drag of a tab chooses nothing.
   if (tabDragged) {
@@ -9853,7 +9885,9 @@ function showStartPage(shown: Document) {
   const wanted =
     Object.keys(shown.objects).length === 0 &&
     shownTab !== null &&
-    !startDismissed.has(shownTab);
+    !startDismissed.has(shownTab) &&
+    // An empty drawing of the tests waits for the photo of a device, not for an idea.
+    !(testsShown() && tests?.drawing);
   // Made anew each time it comes up: projects were opened and saved since.
   const comes = wanted && startPage.hidden;
   startPage.hidden = !wanted;
@@ -10879,6 +10913,9 @@ async function run(command: MenuCommand) {
       return;
     case "device-offset":
       openOffsetSheet();
+      return;
+    case "device-test":
+      void actInTests({ do: "list" });
       return;
     case "series":
       openSeriesSheet();
@@ -12691,6 +12728,9 @@ function applySettings(next: Settings) {
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
       showKeysSection();
     }
+    if (testsShown()) {
+      showTests();
+    }
   }
   showSetup();
   // The grid and the snapping take a setting only where it changed, so that their
@@ -13176,7 +13216,12 @@ settingsForm.addEventListener("change", async (event) => {
     [control.name]: controlValue(control),
   });
   if (current && kind && modules && refused.length === 0) {
-    const made = modulesEdit(current, [kind], modules, library.materials);
+    const made = modulesEdit(
+      current,
+      [kind],
+      modulesOn(current.artboard, modules),
+      library.materials,
+    );
     if (made.operations.length > 0) {
       await commit(made);
     }
@@ -13338,10 +13383,14 @@ function showLayers(shown: Document, stepped = false) {
     const rows = layerRows(
       shown,
       text,
-      { selection: stepped ? [] : selection, collapsed: collapsedGroups },
+      {
+        selection: stepped ? [] : selection,
+        collapsed: collapsedGroups,
+        marks: deviceMarks,
+      },
       library.materials,
       shows && treePartsShown,
-      modulesOf(settings),
+      modulesHere(),
     );
     if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
@@ -13373,10 +13422,10 @@ function rowsShown(): string {
       ? layerRows(
           rowsDocument,
           text,
-          { selection: [], collapsed: collapsedGroups },
+          { selection: [], collapsed: collapsedGroups, marks: deviceMarks },
           library.materials,
           treePartsShown,
-          modulesOf(settings),
+          modulesHere(),
         )
       : "";
   }
@@ -13441,7 +13490,7 @@ function openTreePart(rest: HTMLElement): boolean {
       current,
       layer,
       part,
-      { selection: [], collapsed: collapsedGroups },
+      { selection: [], collapsed: collapsedGroups, marks: deviceMarks },
       text,
     ),
   );
@@ -13676,7 +13725,7 @@ layerList.addEventListener("change", (event) => {
         current,
         id,
         select.value as LaserModule,
-        modulesOf(settings),
+        modulesHere(),
         library.materials,
       ),
     );
@@ -14326,12 +14375,7 @@ function chooseMaterial(id: string): string | null {
   if (!(current && material)) {
     return null;
   }
-  const made = chooseMaterialEdit(
-    current,
-    material,
-    locale,
-    modulesOf(settings),
-  );
+  const made = chooseMaterialEdit(current, material, locale, modulesHere());
   const said = chosenText(material, made.layers.length, locale);
   materialSelect.title =
     made.layers.length > 0 ? text("layers.materialHint") : said;
@@ -14454,7 +14498,7 @@ async function choosePreset(layerId: string, value: string) {
   const matched = matchingPreset(
     material,
     layer,
-    moduleOf(layer, modulesOf(settings)),
+    moduleOf(layer, modulesHere()),
   );
   // The dropdown shows the layer as it is until the step or the sheet changes it.
   showLayers(current);
@@ -14477,9 +14521,7 @@ async function choosePreset(layerId: string, value: string) {
       );
     }
   } else {
-    await commit(
-      presetEdit(current, layerId, material, value, modulesOf(settings)),
-    );
+    await commit(presetEdit(current, layerId, material, value, modulesHere()));
   }
 }
 // The small sheet that names a preset: the values of a layer kept by a name, or a
@@ -14517,7 +14559,7 @@ function openPresetSheet(
         values: laserText(
           laser,
           layer.process as MaterialProcess,
-          moduleOf(layer, modulesOf(settings)),
+          moduleOf(layer, modulesHere()),
           locale,
         ),
       }),
@@ -16696,7 +16738,7 @@ async function answerOf(
       stampNames(),
       request.material,
       locale,
-      modulesOf(settings),
+      modulesHere(),
     );
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
@@ -18339,6 +18381,10 @@ async function deviceStatuses(): Promise<DeviceStatuses> {
   syncLive();
   return { x1, c1, o1 };
 }
+/** The modules that run the layers of the drawing where they name none, as those of the settings work on it. */
+function modulesHere() {
+  return modulesOn(current?.artboard, modulesOf(settings));
+}
 /** The machine whose working area the artboard of the document is. */
 function documentMachine(): string | undefined {
   return current
@@ -18388,6 +18434,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
       ...laserState,
       openHolders: current ? freeHolders(current).length : 0,
       live,
+      marks: deviceMarks,
     },
     current?.bed,
     locale,
@@ -18416,6 +18463,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
   laserShows = shows;
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
+  tellTest(laserState);
 }
 async function openLaserSheet() {
   const statuses = await deviceStatuses();
@@ -18524,14 +18572,15 @@ async function seriesAction(
     );
   }
   // The sheet, out of the way while the prints glided, says what came of them.
-  if (sheetAfterMosaic && laserState && !laserSheet.open) {
-    laserSheet.showModal();
-  }
-  sheetAfterMosaic = false;
+  sheetAgain();
 }
-/** The sheet again, where it gave way to the canvas while blanks were found on a scan. */
+/**
+ * The sheet again, where it gave way to the canvas, as for the photos and the prints that
+ * landed there or a click on it; not where the guide of the tests runs the command, whose
+ * panel says what came of it.
+ */
 function sheetAgain() {
-  if (sheetAfterMosaic && laserState && !laserSheet.open) {
+  if (sheetAfterMosaic && laserState && !laserSheet.open && !testRuns) {
     laserSheet.showModal();
   }
   sheetAfterMosaic = false;
@@ -19101,11 +19150,23 @@ laserForm.addEventListener("click", (event) => {
   const action = (event.target as HTMLElement).closest<HTMLElement>(
     "[data-laser]",
   )?.dataset.laser;
-  if (!(action && laserState)) {
+  if (action && laserState) {
+    runLaser(action);
+  }
+});
+/**
+ * Runs what a button of the sheet of the devices does, by its data-laser, for the sheet
+ * itself and for a step of the guided test of the devices.
+ */
+function runLaser(action: string) {
+  if (!laserState) {
     return;
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "test") {
+    laserSheet.close();
+    void actInTests({ do: "list" });
   } else if (action === "device-offset") {
     laserSheet.close();
     openOffsetSheet();
@@ -19361,7 +19422,7 @@ laserForm.addEventListener("click", (event) => {
         current,
         locale,
         library.materials,
-        modulesOf(settings),
+        modulesHere(),
       );
       showLaser(taken.changes);
       if (taken.edit) {
@@ -19516,10 +19577,7 @@ laserForm.addEventListener("click", (event) => {
           fitArtboard();
         }
         // The sheet, out of the way while the photos landed, says what came of them.
-        if (sheetAfterMosaic && laserState && !laserSheet.open) {
-          laserSheet.showModal();
-        }
-        sheetAfterMosaic = false;
+        sheetAgain();
         showLaser(shot ? mosaicChanges(shot) : { mosaic: null });
       });
     } else if (action === "align") {
@@ -19530,7 +19588,7 @@ laserForm.addEventListener("click", (event) => {
       );
     }
   }
-});
+}
 // Whether the next click on the canvas says where the red dot of the X1 measures, as
 // in xTool Studio: the head moves there, measures and moves back.
 let measurePicking = false;
@@ -19560,7 +19618,9 @@ function endMeasurePick() {
   showPickHint(null);
   repaint();
   if (laserState && !laserSheet.open) {
-    laserSheet.showModal();
+    if (!testRuns) {
+      laserSheet.showModal();
+    }
     showLaser();
   }
 }
@@ -20074,7 +20134,7 @@ function stampMade(): ReturnType<typeof stampEdit> | string | null {
       stampNames(),
       stampChosen(),
       locale,
-      modulesOf(settings),
+      modulesHere(),
     ) ?? text("stamp.nothing")
   );
 }
@@ -21859,7 +21919,10 @@ function withPassUi<T extends { readonly passes?: unknown } | null>(
   return inspection?.passes
     ? ({
         ...inspection,
-        passes: { ...(inspection.passes as object), ui: passUiNow() },
+        passes: {
+          ...(inspection.passes as object),
+          ui: { ...passUiNow(), marks: deviceMarks },
+        },
       } as T)
     : inspection;
 }
@@ -22397,3 +22460,275 @@ offsetForm.addEventListener("click", (event) => {
     offsetSheet.close();
   }
 });
+
+// The guided test of the devices: its panel beside the canvas, whose steps run the
+// window's own commands, with the questions that these ask before a device moves. The
+// main process keeps where it stands, and the answers of the phone come through it.
+const testSection = document.querySelector("#device-test") as HTMLElement;
+/** What the panel shows besides: what a command does now, and what the user typed and ticked. */
+let testDoing: string | null = null;
+let testNote = "";
+let testPhoto = false;
+let testMessage = "";
+/** The step that the panel shows, and whether each device is paired. */
+let testShown = "";
+let testPaired = { x1: false, c1: false, o1: false };
+/** Whether the panel of the tests shows. */
+function testsShown(): boolean {
+  return tests !== null && tests.shows !== null;
+}
+/** Takes how the tests stand: the marks of the window by them, and the panel. */
+async function takeTests(state: DeviceTestsState): Promise<void> {
+  const marked = JSON.stringify(state.marks) !== JSON.stringify(deviceMarks);
+  tests = state;
+  if (marked) {
+    deviceMarks = state.marks;
+    if (laserSheet.open) {
+      showLaser(laserFields());
+    }
+    if (current) {
+      showLayers(current);
+      showInspector(current, stillThere(current, selection));
+    }
+  }
+  if (state.shows !== null) {
+    await testPanelLoaded();
+  }
+  showTests();
+}
+/** Does something in the guide, and shows how it stands then. */
+async function actInTests(action: TestAction): Promise<void> {
+  const opens = !testsShown();
+  if (action.do === "list" && opens) {
+    await pairedForTests();
+  }
+  await takeTests(await window.app.deviceTests.act(action));
+  if (opens !== !testsShown()) {
+    fitArtboard();
+  }
+}
+async function pairedForTests(): Promise<void> {
+  const { x1, c1, o1 } = await deviceStatuses();
+  testPaired = { x1: x1.paired, c1: c1.paired, o1: o1.paired };
+}
+/** The panel of the tests as it is now, what is typed into its field kept. */
+function showTests() {
+  const { now, shows } = tests ?? { now: null, shows: null };
+  document.body.classList.toggle("device-testing", shows !== null);
+  testSection.hidden = shows === null;
+  if (!tests || shows === null) {
+    testSection.innerHTML = "";
+    testShown = "";
+    testRuns = false;
+    testDoing = null;
+    return;
+  }
+  if (tests.drawing) {
+    leaveStart();
+  }
+  const shown = shows === "test" && now ? `${now.test} ${now.step}` : "list";
+  if (shown !== testShown) {
+    // Another step: the words that the test has so far, and nothing of the last command.
+    testShown = shown;
+    testNote = now?.note ?? "";
+    testPhoto = false;
+    testMessage = "";
+    testRuns = false;
+    testDoing = null;
+    testSection.scrollTop = 0;
+    testSection.focus({ preventScroll: true });
+  }
+  const typing = document.activeElement?.closest("#device-test input");
+  const field = typing instanceof HTMLInputElement ? typing : null;
+  const caret = field?.type === "text" ? field.selectionStart : null;
+  const scrolled = testSection.querySelector(".device-test-body")?.scrollTop;
+  testSection.innerHTML = testPanel.deviceTestPanelHtml(
+    {
+      state: tests,
+      paired: testPaired,
+      doing: testDoing,
+      photo: current?.bed?.photo !== undefined,
+      note: testNote,
+      keepPhoto: testPhoto,
+      message: testMessage,
+    },
+    locale,
+  );
+  testSection.querySelector(".device-test-body")?.scrollTo(0, scrolled ?? 0);
+  if (field) {
+    const again = testSection.querySelector<HTMLInputElement>(
+      `input[name="${field.name}"]`,
+    );
+    again?.focus({ preventScroll: true });
+    again?.setSelectionRange?.(caret, caret);
+  }
+}
+/** What a device says as the command of a step ran goes to the step, once it is done; while it runs, the panel says it. */
+function tellTest(state: LaserSheetState) {
+  if (!testRuns) {
+    return;
+  }
+  testDoing = state.busy ? state.message : null;
+  if (!state.busy && state.message) {
+    void actInTests({
+      do: "said",
+      text: state.message,
+      failed: state.failed,
+    });
+  } else {
+    showTests();
+  }
+}
+/** Runs the command of the step under way, by the same call as the window's own button. */
+async function runTestStep(): Promise<void> {
+  const run = tests && testPanel.stepRun(tests);
+  if (!run) {
+    return;
+  }
+  testMessage = "";
+  if (run.kind === "device") {
+    // The sheet of the devices on the device of the step, which stays closed: the
+    // panel says what it says.
+    laserSheet.close();
+    const statuses = await deviceStatuses();
+    laserForm.innerHTML = "";
+    laserState = {
+      ...laserSheetState(
+        statuses,
+        current ? documentMaterial(current) : null,
+        run.device,
+        library.materials,
+      ),
+      adding: false,
+    };
+    showLaser();
+    testRuns = true;
+    if (run.device === "x1" && !statuses.x1.paired) {
+      // The sheet of an X1 that isn't paired has none of its fields, nor its buttons.
+      showLaser({
+        message: `X1: ${text("laser.notPaired")}`,
+        failed: true,
+      });
+      return;
+    }
+    runLaser(run.action);
+    return;
+  }
+  if (run.kind === "job") {
+    // The main process asks first where a step before it isn't done, as on the bar.
+    const step = current
+      ? projectSteps(current).find(
+          (each) => machineDevice(each.device) === run.device,
+        )
+      : undefined;
+    if (step) {
+      await window.app.workflow({ type: "open-step", key: step.key });
+    }
+    return;
+  }
+  if (run.kind === "pass") {
+    const picture = Object.values(current?.objects ?? {}).find(
+      (object) => object.kind === "image" && object.passes,
+    );
+    if (picture?.kind === "image" && current) {
+      selection = [picture.id];
+      showPanel("inspector");
+      showInspector(current, selection);
+      repaint();
+      await passDo(picture, passAct(picture, `pass:${run.act}`, passUiNow()));
+      // What aligning said; opening a print says nothing.
+      if (passUi.note && run.act === "align") {
+        await actInTests({ do: "said", text: passUi.note, failed: false });
+      }
+    }
+    return;
+  }
+  runCommand(run.id as CommandId);
+}
+/** Begins the test shown: its drawing in front first, for which it waits while the chat works in another. */
+async function startTest(): Promise<void> {
+  const waits = setTimeout(() => {
+    testMessage = text("deviceTest.waits");
+    showTests();
+  }, 800);
+  const there = await window.app.deviceTests
+    .open()
+    .finally(() => clearTimeout(waits));
+  testMessage = there ? "" : text("deviceTest.waits");
+  if (there && tests?.now?.step === 0) {
+    await actInTests({ do: "answer", answer: "next" });
+  } else {
+    showTests();
+  }
+}
+testSection.addEventListener("click", (event) => {
+  const act = (event.target as HTMLElement).closest<HTMLElement>(
+    "[data-device-test]",
+  )?.dataset.deviceTest;
+  if (!act) {
+    return;
+  }
+  const [what, of] = act.split(":") as [string, string | undefined];
+  if (what === "list" || what === "close") {
+    void actInTests({ do: what });
+  } else if (what === "show" && of) {
+    void actInTests({ do: "show", test: of });
+  } else if (what === "forget" && of) {
+    void actInTests({ do: "forget", test: of });
+  } else if (what === "answer") {
+    // A command that still waits for a click on the canvas is given up with its step.
+    if (measurePicking) {
+      endMeasurePick();
+    }
+    void actInTests({
+      do: "answer",
+      answer: of as StepAnswer,
+      note: testNote,
+      photo: testPhoto,
+    });
+  } else if (what === "start" || what === "open") {
+    void startTest();
+  } else if (what === "run") {
+    void runTestStep();
+  } else if (what === "pair") {
+    // Paired in the sheet of the devices, by the button on the device.
+    void openLaserSheet().then(() => runLaser("add"));
+  } else if (what === "copy" || what === "save") {
+    void window.app.deviceTests.report(what).then((went) => {
+      testMessage =
+        went === true
+          ? text(what === "copy" ? "deviceTest.copied" : "deviceTest.saved")
+          : (went ?? "");
+      showTests();
+    });
+  }
+});
+testSection.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement;
+  if (field.name === "note") {
+    testNote = field.value;
+  } else if (field.name === "photo") {
+    testPhoto = field.checked;
+  } else if (field.name === "device") {
+    const devices = [
+      ...testSection.querySelectorAll<HTMLInputElement>('[name="device"]'),
+    ]
+      .filter((each) => each.checked)
+      .map((each) => each.value as TestDevice);
+    void actInTests({ do: "devices", devices });
+  }
+});
+// A device paired or removed in the sheet shows in the panel; a photo that a step took
+// offers to be kept with its answer.
+laserSheet.addEventListener("close", () => {
+  if (testsShown()) {
+    void pairedForTests().then(showTests);
+  }
+});
+documents.follow(() => {
+  if (testsShown() && testDoing === null) {
+    showTests();
+  }
+});
+window.app.onDeviceTests((state) => void takeTests(state));
+void window.app.deviceTests.state().then(takeTests);

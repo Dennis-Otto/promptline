@@ -10,6 +10,7 @@ import { dataUrlBytes } from "../base64.ts";
 import { printedAlready } from "./align-marks.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { c1ExportType, c1ExportValues } from "./c1-tools.ts";
+import { X1_ROTARY } from "./cup.ts";
 import { outlinesToMake } from "./dxf.ts";
 import { pictureSize } from "./image.ts";
 import { ironedDocument } from "./iron-on.ts";
@@ -25,6 +26,7 @@ import {
   type ProcessModules,
 } from "./materials.ts";
 import type {
+  Artboard,
   Document,
   DrawObject,
   Id,
@@ -35,6 +37,16 @@ import type {
 import type { Point } from "./path-data.ts";
 import type { PrintPass } from "./print-passes.ts";
 import { boundsOf } from "./region.ts";
+import { multiply } from "./transform.ts";
+import {
+  CHUCK_MODE,
+  isRotaryMode,
+  modulesOn,
+  onRollers,
+  rotaryData,
+  rotaryFrame,
+  rotaryMode,
+} from "./x1-rotary.ts";
 import { inkKey, inkProcessing, inkValues, RELIEF_PRINT } from "./xs-inks.ts";
 
 /**
@@ -81,8 +93,23 @@ const PICTURE_PROCESSING: Readonly<Record<string, string>> = {
   BITMAP_PRINT: "BITMAP_PRINT",
 };
 
-/** The processing types of the O1's prints, which its image correction takes. */
-const O1_IMAGES = { VECTOR_PRINT: true, BITMAP_PRINT: true } as const;
+/**
+ * The processing types that xTool Studio's image correction takes round a cup: the O1's
+ * prints, and the areas and pictures of the X1, not its lines.
+ */
+const CORRECTED = {
+  VECTOR_PRINT: true,
+  BITMAP_PRINT: true,
+  FILL_VECTOR_ENGRAVING: true,
+  BITMAP_ENGRAVING: true,
+} as const;
+
+/** What the X1 engraves round a cup, where xTool Studio offers no cut. */
+const X1_ROUND: Partial<Record<Process, string>> = {
+  score: "VECTOR_ENGRAVING",
+  "engrave-vector": "FILL_VECTOR_ENGRAVING",
+  "engrave-raster": "BITMAP_ENGRAVING",
+};
 
 /** How the O1 prints each process of Promptline: in colour and white, as it cuts nothing. */
 const O1_PROCESSING: Partial<Record<Process, string>> = {
@@ -227,16 +254,19 @@ export interface XsMachine {
   readonly processing: Partial<Record<Process, string>>;
   /** What its mode prints by, beside the size of its frame; none for the others. */
   readonly data?: Readonly<Record<string, unknown>>;
-  /** Whether it prints round a cup, its frame the size of the artboard. */
+  /** Whether it works round a cup, whose size is that of the artboard. */
   readonly rotary?: true;
 }
+
+/** The code of the X1 in xTool Studio. */
+const X1_CODE = "JS001";
 
 export const XS_MACHINES: readonly XsMachine[] = [
   {
     machine: "x1",
     width: 615,
     height: 320,
-    code: "JS001",
+    code: X1_CODE,
     extId: "X1",
     mode: "LASER_PLANE",
     processing: XS_PROCESSING,
@@ -295,7 +325,63 @@ export const XS_MACHINES: readonly XsMachine[] = [
     },
     rotary: true,
   },
+  {
+    machine: X1_ROTARY,
+    width: 251.33,
+    height: 150,
+    code: X1_CODE,
+    extId: "X1",
+    // Its other mode is that of the rollers, by the cup (x1-rotary.ts).
+    mode: CHUCK_MODE,
+    processing: X1_ROUND,
+    rotary: true,
+  },
 ];
+
+/** The mode of xTool Studio's canvas for an artboard of a machine. */
+function modeOf(machine: XsMachine, artboard: Artboard): string {
+  return machine.machine === X1_ROTARY ? rotaryMode(artboard) : machine.mode;
+}
+
+/**
+ * What the mode of xTool Studio's canvas says: of the cup on the X1's attachment, or of
+ * the O1's board or the cup unrolled with its frame; nothing of the others.
+ */
+function modeData(
+  machine: XsMachine,
+  artboard: Artboard,
+): Record<string, unknown> {
+  if (machine.machine === X1_ROTARY) {
+    return rotaryData(artboard);
+  }
+  const { width, height } = machine.rotary ? artboard : machine;
+  return machine.data
+    ? { ...machine.data, frameWidth: width, frameHeight: height }
+    : {};
+}
+
+/**
+ * From the artboard to xTool Studio's canvas. That of the X1 is the frame of its overview
+ * camera: the objects move by where the laser's origin lies in it, by the corner of the
+ * overview photo where they lie on one, so that they lie on the same material in xTool
+ * Studio; round a cup, they turn as the X1 holds it. The others' is the artboard.
+ */
+function canvasFrame(
+  document: Document,
+  machine: XsMachine | undefined,
+): Matrix {
+  if (machine?.machine === X1_ROTARY) {
+    return rotaryFrame(document.artboard);
+  }
+  const photo = document.bed?.photo;
+  const [x, y] =
+    machine?.machine !== "x1"
+      ? [0, 0]
+      : photo?.camera === "far"
+        ? [-photo.x, -photo.y]
+        : X1_ORIGIN;
+  return [1, 0, 0, 1, x, y];
+}
 
 /**
  * The machine of xTool that an artboard is made for: the one that it names, or, where
@@ -319,7 +405,7 @@ export function xsMachineOf(artboard: {
 
 /**
  * The machine of xTool of a project of xTool Studio, by its device and the mode of its
- * canvas: the O1 by its board, or round a cup on its rotary attachment.
+ * canvas: the O1 by its board, it or the X1 round a cup on its rotary attachment.
  */
 export function xsMachineFrom(
   device: { readonly extId?: unknown; readonly deviceCode?: unknown },
@@ -330,7 +416,11 @@ export function xsMachineFrom(
     (each) => each.extId === device.extId || each.code === device.deviceCode,
   );
   return (
-    all.find((each) => each.mode === mode && each.rotary) ??
+    all.find(
+      (each) =>
+        each.rotary &&
+        (each.machine === X1_ROTARY ? isRotaryMode(mode) : each.mode === mode),
+    ) ??
     all.find(
       (each) =>
         each.mode === mode &&
@@ -682,16 +772,9 @@ export function xsFiles(
     (document.layers.some((layer) => layer.visible && layer.laser)
       ? XS_MACHINES[0]
       : undefined);
-  // xTool Studio's canvas of the X1 is the frame of its overview camera: the objects
-  // move by where the laser's origin lies in it, by the corner of the overview photo
-  // where they lie on one, so that they lie on the same material in xTool Studio.
-  const photo = document.bed?.photo;
-  const [ox, oy] =
-    machine?.machine !== "x1"
-      ? [0, 0]
-      : photo?.camera === "far"
-        ? [-photo.x, -photo.y]
-        : X1_ORIGIN;
+  const frame = canvasFrame(document, machine);
+  // On the rollers of the X1's attachment, the diode runs what the CO2 would.
+  const running = modulesOn(artboard, modules);
   const displays: Record<string, unknown>[] = [];
   // What the laser does on the layer of each object, by the id of its display, and how
   // it engraves each picture.
@@ -721,10 +804,9 @@ export function xsFiles(
   for (const layer of source.layers.filter((each) => each.visible)) {
     for (const objectId of layer.objects) {
       const drawn = source.objects[objectId] as DrawObject;
-      const [a, b, c, d, e, f] = drawn.transform;
       const object: DrawObject = {
         ...drawn,
-        transform: [a, b, c, d, e + ox, f + oy],
+        transform: multiply(frame, drawn.transform),
       };
       const process = object.process ?? layer.process;
       const processing = c1
@@ -780,17 +862,17 @@ export function xsFiles(
         if (layer.laser) {
           lasers.set(made.id as string, layer.laser);
         }
-        if (machine?.machine === "x1" && moduleKind(process)) {
+        if (machine?.code === X1_CODE && moduleKind(process)) {
           heads.set(
             made.id as string,
-            moduleOf({ process, module: layer.module }, modules),
+            moduleOf({ process, module: layer.module }, running),
           );
         }
-        // What a machine doesn't do, such as a cut on the O1, which prints only, stays
-        // out of the job, as nothing processes it.
+        // What a machine doesn't do, such as a cut on the O1, which prints only, or
+        // round a cup, stays out of the job, as nothing processes it.
         if (
           process === "none" ||
-          (machine?.data && !processing[process]) ||
+          ((machine?.data || machine?.rotary) && !processing[process]) ||
           left.has(objectId)
         ) {
           ignored.push(made.id as string);
@@ -873,10 +955,12 @@ export function xsFiles(
     }),
   );
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
+  // On the rollers, xTool Studio knows no cup that tapers.
   const tapered =
     machine?.rotary === true &&
     artboard.cup !== undefined &&
-    artboard.cup.top !== artboard.cup.bottom;
+    artboard.cup.top !== artboard.cup.bottom &&
+    !onRollers(artboard);
   const files: Record<string, Uint8Array> = {
     ".format": strToU8("v2"),
     "project.json": json({
@@ -936,7 +1020,7 @@ export function xsFiles(
               ...(profile.cut ? { cutMode: profile.cut } : {}),
               // Round a cup that tapers, xTool Studio's image correction widens each
               // object towards the narrow end, so that it prints as drawn.
-              ...(tapered && profile.type in O1_IMAGES
+              ...(tapered && profile.type in CORRECTED
                 ? { imageCorrection: true }
                 : {}),
               // The inks of a print pass, which xTool Studio prints by as they are.
@@ -978,6 +1062,7 @@ export function xsFiles(
     }),
   };
   if (machine) {
+    const mode = modeOf(machine, artboard);
     files[`devices/device-${deviceId}.json`] = json({
       id: deviceId,
       deviceCode: machine.code,
@@ -986,7 +1071,7 @@ export function xsFiles(
       // The X1 names the watts of its modules, as xTool Studio's own projects do; the
       // O1 none, as its own do.
       power:
-        machine.machine === "x1"
+        machine.code === X1_CODE
           ? LASER_MODULES.map((module) => Number.parseInt(module, 10))
           : machine.data
             ? [0]
@@ -994,26 +1079,17 @@ export function xsFiles(
       processing: {
         [canvasId]: {
           id: canvasId,
-          activeMode: machine.mode,
+          activeMode: mode,
           modes: {
-            [machine.mode]: {
+            [mode]: {
               ignoredDisplayIds: ignored,
-              // The frame of the O1, its board's or that of the cup unrolled.
-              data: machine.data
-                ? {
-                    ...machine.data,
-                    frameWidth: machine.rotary ? artboard.width : machine.width,
-                    frameHeight: machine.rotary
-                      ? artboard.height
-                      : machine.height,
-                  }
-                : {},
+              data: modeData(machine, artboard),
               profileRefs: profiles.map((profile) => profile.id),
               patches: {},
               bindings: profiles.map((profile) => ({
                 bindingId: profile.binding,
                 canvasId,
-                mode: machine.mode,
+                mode,
                 baseProfileId: profile.id,
                 displayIds: profile.ids,
                 patchIds: [],

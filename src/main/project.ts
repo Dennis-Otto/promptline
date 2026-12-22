@@ -5,7 +5,13 @@
  * fakes in the tests.
  */
 
-import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open as openFile,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { fromJson, inTexts } from "../shared/as-json.ts";
 import { type ChatLog, EMPTY_CHAT, saidMore } from "../shared/chat-log.ts";
@@ -131,7 +137,14 @@ const XS_FILE = XTOOL_PROJECT;
  * How a project without a file is named: the sample, in the language of the window,
  * or a project of xTool Studio that it was opened from, by the name of its file.
  */
-export type ProjectName = "sample" | { readonly title: string } | null;
+export type ProjectName =
+  | "sample"
+  | {
+      readonly title: string;
+      /** Where its files for xTool Studio go while it has no file itself; without it, the user is asked to save it first. */
+      readonly folder?: string | undefined;
+    }
+  | null;
 
 /** The density of an exported picture, in dots per inch, as raster engraving takes it. */
 export const PICTURE_DPI = 300;
@@ -884,6 +897,21 @@ export class Project {
   }
 
   /**
+   * The folder of the files for xTool Studio: that of the project, saved first where it
+   * has no file; that of a drawing which Promptline made for itself where it names one,
+   * which nobody needs to save. Null where the user cancels.
+   */
+  async #xtoolFolder(): Promise<string | null> {
+    const named = this.#named;
+    if (!this.#file && named && named !== "sample" && named.folder) {
+      await mkdir(named.folder, { recursive: true });
+      return named.folder;
+    }
+    const project = await this.saveFirst(this.#text("xtool.saveFirst"));
+    return project && path.dirname(project);
+  }
+
+  /**
    * Opens the document in xTool Studio: as a project of xTool Studio beside the project,
    * named as it is, without the helpers, the cuts with a kerf made up for; says which
    * objects it lacks, or why it didn't open. A project without a file is saved first,
@@ -907,8 +935,8 @@ export class Project {
       this.plate = at;
     }
     const taken = this.#taken;
-    const project = await this.saveFirst(this.#text("xtool.saveFirst"));
-    if (!project) {
+    const folder = await this.#xtoolFolder();
+    if (folder === null) {
       return null;
     }
     await this.settled();
@@ -939,13 +967,7 @@ export class Project {
     if (!document) {
       return null;
     }
-    const went = await this.#passesToXtool(
-      path.dirname(project),
-      name,
-      title,
-      document,
-      pass,
-    );
+    const went = await this.#passesToXtool(folder, name, title, document, pass);
     return went && marks ? { ...went, marks } : went;
   }
 
@@ -1050,8 +1072,8 @@ export class Project {
     title: (step: DeviceStep, document: Document) => string,
   ): Promise<XtoolOpened | null> {
     const taken = this.#taken;
-    const project = await this.saveFirst(this.#text("xtool.saveFirst"));
-    if (!project) {
+    const folder = await this.#xtoolFolder();
+    if (folder === null) {
       return null;
     }
     await this.settled();
@@ -1083,7 +1105,6 @@ export class Project {
     if (!document) {
       return null;
     }
-    const folder = path.dirname(project);
     // A print of the passes of the O1: its pictures as they print, with their inks.
     const prints =
       isO1(step.device) && printsInPasses(document)
@@ -1631,6 +1652,23 @@ export class Project {
       return false;
     }
     this.#replace(opened.document, null, opened.chat, "sample");
+    return true;
+  }
+
+  /**
+   * Opens a drawing that Promptline made, such as one of the guided test of the devices,
+   * as a document without a file under a name, once the changes of this one are safe; its
+   * files for xTool Studio go into the folder, so that opening it there asks for no file.
+   */
+  async openMade(
+    document: Document,
+    title: string,
+    folder?: string,
+  ): Promise<boolean> {
+    if (!(await this.mayLeave())) {
+      return false;
+    }
+    this.#replace(document, null, EMPTY_CHAT, { title, folder });
     return true;
   }
 

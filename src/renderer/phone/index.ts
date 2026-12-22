@@ -2,6 +2,7 @@
 // the code in the address or by the six digits typed, the chat and the canvas as they
 // come, a message with photos, the answers that the agent offers, and the fingers on
 // the canvas. What decides is in view.ts.
+import type { StepAnswer } from "../../shared/device-tests.ts";
 import {
   type Locale,
   type MessageKey,
@@ -105,6 +106,7 @@ import {
   sketchSvg,
   staleBuild,
   stepViewed,
+  testCardHtml,
   toggled,
   typedCode,
   type View,
@@ -1125,8 +1127,40 @@ $<HTMLButtonElement>("#library .library-close").addEventListener("click", () =>
   library.close(),
 );
 
+// The step of the guided test of the devices that the window shows: read here beside the
+// machine and answered; its command runs on the computer, where the question before a
+// device moves is asked.
+const testCard = $<HTMLDetailsElement>(".test-card");
+let testStep = "";
+function showTest() {
+  const step = extras?.test;
+  const shown = step ? JSON.stringify(step) : "";
+  testCard.hidden = !step;
+  // Another step alone: the words typed stay while the rest of the app changes.
+  if (step && shown !== testStep) {
+    testCard.innerHTML = testCardHtml(step, text);
+    testCard.open = true;
+  }
+  testStep = shown;
+}
+testCard.addEventListener("click", (event) => {
+  const answer = (event.target as Element).closest<HTMLElement>("[data-answer]")
+    ?.dataset.answer;
+  const step = extras?.test;
+  if (answer && step) {
+    void act({
+      type: "device-test",
+      test: step.test,
+      at: step.at,
+      answer: answer as StepAnswer,
+      note: testCard.querySelector<HTMLInputElement>(".test-note")?.value ?? "",
+    });
+  }
+});
+
 function showTurn() {
   showProjects();
+  showTest();
   showLibrary();
   $<HTMLElement>('[data-act="bed-photo"]').hidden = !extras?.laser;
   const turn = extras?.turn ?? null;

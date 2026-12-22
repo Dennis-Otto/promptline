@@ -275,6 +275,21 @@ describe("the project of the window", () => {
     assert.deepEqual(saved.history.document, welcomeDocument());
   });
 
+  it("opens a drawing that Promptline made under a name, once the changes are safe", async () => {
+    const { opened, history } = project({ unsaved: "cancel" });
+    const made = { ...welcomeDocument(), guides: [] } as unknown as Document;
+    assert.equal(await opened.openMade(made, "Test – X1"), true);
+    assert.equal(opened.name, "Test – X1");
+    assert.equal(opened.dirty, false);
+    assert.equal(history.document, made);
+    // It names no folder for xTool Studio: opening it there asks where to save it first.
+    assert.equal(await opened.openInXtool(), null);
+    // Changes that the user keeps hold it back.
+    history.commit(hide);
+    assert.equal(await opened.openMade(welcomeDocument(), "Other"), false);
+    assert.equal(opened.name, "Test – X1");
+  });
+
   it("takes a copy after a crash back with its changes", () => {
     const { history, shown } = project({});
     history.commit(hide);

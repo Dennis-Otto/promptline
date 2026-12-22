@@ -501,6 +501,29 @@ describe("the steps of the last turn on the phone", () => {
     for (const id of [undefined, "2", 1.5]) {
       assert.equal(actionOf({ type: "tab", id }), null);
     }
+    // The answer to a step of the test of the devices, its words no longer than a result keeps.
+    const step = {
+      type: "device-test",
+      test: "x1-height",
+      at: 3,
+      answer: "fails",
+      note: "It stood still",
+    };
+    assert.deepEqual(actionOf({ ...step, more: 1 }), step);
+    assert.equal(
+      (actionOf({ ...step, note: "a".repeat(900) }) as { note: string }).note
+        .length,
+      500,
+    );
+    for (const wrong of [
+      { test: "../x" },
+      { test: 3 },
+      { at: "3" },
+      { answer: "perhaps" },
+      { note: null },
+    ]) {
+      assert.equal(actionOf({ ...step, ...wrong }), null);
+    }
     const run = {
       type: "run",
       kind: "recipe",

@@ -25,7 +25,7 @@ A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as 
 From 1.0.0 on, the version says what a release changes, as [Semantic Versioning](https://semver.org) asks: a patch fixes, a minor version adds, and only a major version takes something away or changes how you work with the app.
 
 - **Your projects stay readable.** Each project file names the format of its document. A newer Promptline opens the files of every older format, raised step by step to its own, as `src/shared/document/migrations.ts` does and the fixtures in `test/fixtures/formats` prove, and saves them in its own. A file of a newer format than the app knows is refused with a message that a newer Promptline reads it; the file stays as it is.
-- **Experimental is marked.** A feature that has not run on a real device yet carries a flask and the word *Experimental*, and may still change in a minor version. [xTool devices](xtool-devices.md#a-checklist-for-the-first-tests) lists them, with a checklist for the first tests.
+- **Experimental is marked.** A feature that has not run on a real device yet carries a flask and the word *Experimental*, and may still change in a minor version. [xTool devices](xtool-devices.md#a-checklist-for-the-first-tests) leads you through a test of each on your own device, after which its mark is gone there.
 
 ## How an installed app updates
 

@@ -25,6 +25,11 @@ import type { AddressInfo, Server } from "node:net";
 import { promisify } from "node:util";
 import { gzip, gzipSync } from "node:zlib";
 import { type ChatLog, pictureKeyOf } from "../../shared/chat-log.ts";
+import {
+  MAX_NOTE,
+  STEP_ANSWERS,
+  type StepAnswer,
+} from "../../shared/device-tests.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Locale } from "../../shared/i18n.ts";
 import {
@@ -525,6 +530,22 @@ export function actionOf(raw: unknown): PhoneAction | null {
         prompt.trim().length > 0 &&
         prompt.length <= MAX_REGION_PROMPT
         ? { type: "region-edit", key: picture, mask, prompt: prompt.trim() }
+        : null;
+    }
+    case "device-test": {
+      const { test, at, answer, note } = raw as Record<string, unknown>;
+      return typeof test === "string" &&
+        /^[\w-]{1,60}$/.test(test) &&
+        Number.isInteger(at) &&
+        STEP_ANSWERS.includes(answer as StepAnswer) &&
+        typeof note === "string"
+        ? {
+            type: "device-test",
+            test,
+            at: at as number,
+            answer: answer as StepAnswer,
+            note: note.slice(0, MAX_NOTE),
+          }
         : null;
     }
     default:

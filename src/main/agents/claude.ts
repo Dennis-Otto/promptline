@@ -86,9 +86,19 @@ export type ChatEvent =
 export const SERVER = "promptline";
 const PREFIX = `mcp__${SERVER}__`;
 
-/** The tool's own name, without the prefix that Claude Code gives the tools of a server. */
+/** The search of the web in the chat, whichever agent made it; its input holds the query. */
+export const WEB_SEARCH = "web_search";
+
+/**
+ * The name of a tool in the chat: its own, without the prefix that Claude Code gives the
+ * tools of a server, and that of the search of the web, which is Claude Code's.
+ */
 export function toolName(name: string): string {
-  return name.startsWith(PREFIX) ? name.slice(PREFIX.length) : name;
+  return name === "WebSearch"
+    ? WEB_SEARCH
+    : name.startsWith(PREFIX)
+      ? name.slice(PREFIX.length)
+      : name;
 }
 
 function contentText(content: unknown): string {
@@ -330,7 +340,7 @@ export function parseClaudeLine(
       block.type === "tool_use" &&
       toolName(String(block.name)) !== String(block.name)
     ) {
-      // Only the tools of Promptline: the search for a tool is no step of the chat.
+      // The tools of Promptline and the search of the web: that for a tool is no step of the chat.
       events.push({
         type: "tool",
         id: String(block.id),
@@ -420,8 +430,9 @@ export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
 
 /**
  * The arguments of `claude`: print mode with a stream of JSON, only the tools of
- * Promptline, and Read where files go with the message, and the session to go on
- * with, if any. Its own tools and skills stay out, as the chat has no use for them and
+ * Promptline, Read where files go with the message, and with `web` its search of the
+ * web, whose pages read_web_page opens; and the session to go on with, if any. Its other
+ * tools and its skills stay out, as the chat has no use for them and
  * they would make every request ten times as long; the effort sets how long the model
  * thinks. The prompt is not among them; with `lasting`, the messages come as lines
  * of JSON on stdin, one after the other, to the same process, which says each again
@@ -437,7 +448,9 @@ export function claudeArgs(
   effort = "",
   lasting = false,
   thoughts = true,
+  web = false,
 ): string[] {
+  const own = [...(web ? ["WebSearch"] : []), ...(read ? ["Read"] : [])];
   return [
     "-p",
     ...(lasting ? ["--input-format", "stream-json"] : []),
@@ -452,10 +465,10 @@ export function claudeArgs(
     "--strict-mcp-config",
     // Without its search, Claude Code loads every tool of the server at once.
     "--tools",
-    read ? "ToolSearch,Read" : "ToolSearch",
+    ["ToolSearch", ...own].join(),
     "--disable-slash-commands",
     "--allowedTools",
-    read ? `mcp__${SERVER},Read` : `mcp__${SERVER}`,
+    [`mcp__${SERVER}`, ...own].join(),
     ...(model ? ["--model", model] : []),
     ...(effort ? ["--effort", effort] : []),
     ...(session ? ["--resume", session] : []),
@@ -640,6 +653,8 @@ export interface ClaudeTurn {
   readonly session: string | null;
   /** Whether files go with the message, which the tool Read opens. */
   readonly read: boolean;
+  /** Whether it may search the web; not unless given. */
+  readonly web?: boolean;
   /** An alias of a model, such as opus, or "" for the default of Claude Code. */
   readonly model: string;
   readonly effort: string;
@@ -1078,6 +1093,7 @@ export class ClaudeChat {
         turn.effort,
         true,
         !this.#plain,
+        turn.web,
       ),
       turn.command,
     );
@@ -1126,6 +1142,7 @@ function keyOf(turn: ClaudeTurn): string {
     turn.command,
     turn.configFile,
     turn.read,
+    turn.web === true,
     turn.effort,
   ]);
 }

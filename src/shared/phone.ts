@@ -7,6 +7,7 @@
  */
 import type { GuideSource, GuideStepSource } from "./assembly-guide.ts";
 import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
+import type { StepAnswer, StepView } from "./device-tests.ts";
 import type { BedCamera } from "./document/bed.ts";
 import type { TurnState } from "./document/history.ts";
 import type { Document } from "./document/model.ts";
@@ -409,6 +410,8 @@ export interface PhoneExtras {
   readonly jobs?: readonly PhoneJob[];
   /** What new pictures take, as chosen under the chat of the window or of the phone. */
   readonly pictures?: PhonePictures;
+  /** The step of the guided test of the devices that the window shows; none while it shows none. */
+  readonly test?: StepView;
 }
 
 /** A job of pictures that runs: how many, since when, and how many came. */
@@ -499,6 +502,14 @@ export type PhoneAction =
       readonly key: string;
       readonly mask: string;
       readonly prompt: string;
+    }
+  /** The answer to a step of the test of the devices, and what the user saw; for the step shown alone. */
+  | {
+      readonly type: "device-test";
+      readonly test: string;
+      readonly at: number;
+      readonly answer: StepAnswer;
+      readonly note: string;
     }
   | {
       readonly type: "run";

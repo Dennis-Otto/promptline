@@ -19,6 +19,7 @@ import { helpsToBuild } from "../solid/upright.ts";
 import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
 import { cutsVinyl } from "./c1-tools.ts";
+import { X1_ROTARY } from "./cup.ts";
 import { deviceFindings } from "./device-check.ts";
 import { type Made, madeBy } from "./device-route.ts";
 import { linesBytes, polylines } from "./dxf.ts";
@@ -39,6 +40,7 @@ import {
   MACHINES,
   type Machine,
   machineOf,
+  sizesItself,
 } from "./machines.ts";
 import { type BurntMark, marksOnCuts } from "./mark-on-cut.ts";
 import { MATERIALS } from "./materials.ts";
@@ -70,6 +72,7 @@ import { offBlank } from "./sides.ts";
 import { leftOpen } from "./slits.ts";
 import { deviceName, projectSteps } from "./steps.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
+import { rotaryItems } from "./x1-rotary.ts";
 
 /** The rule of the webs that hold, which the kits that Promptline draws keep as well. */
 export { WEB_LEAST, WEB_SHARE, webWidth };
@@ -110,6 +113,11 @@ export const FINDINGS = [
   "print-limit",
   "too-thick",
   "step-order",
+  // A cup on the rotary attachment of the X1 (x1-rotary.ts).
+  "rotary-co2",
+  "rotary-size",
+  "rotary-taper",
+  "rotary-line",
   // The marks of the assembled piece (solid/mark-check.ts).
   ...MARK_KINDS,
 ] as const;
@@ -182,6 +190,10 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "print-limit": "error",
   "too-thick": "error",
   "step-order": "warning",
+  "rotary-co2": "error",
+  "rotary-size": "warning",
+  "rotary-taper": "warning",
+  "rotary-line": "warning",
   "mark-covered": "warning",
   "mark-facing-in": "warning",
   "mark-upside-down": "warning",
@@ -1161,6 +1173,8 @@ export function checkReport(
           add("outside", [object.id], centre(box));
         } else if (
           machine &&
+          // A cup or a crystal gives the artboard its size, whatever the machine starts with.
+          !sizesItself(machine) &&
           (x + box.width > machine.width + 1e-6 ||
             y + box.height > machine.height + 1e-6)
         ) {
@@ -1334,15 +1348,30 @@ export function checkReport(
   for (const id of offBlank(document)) {
     add("off-blank", [id], boxed(document.objects[id] as DrawObject));
   }
-  // The tools of the C1, on the plates that it makes.
-  const onC1 = (object: DrawObject) => {
+  // Whether an object lies on a plate that a machine makes.
+  const madeOn = (id: string) => (object: DrawObject) => {
     const box = boxOf(object);
     const plate = box
       ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
       : 0;
-    return boardOf(plate).machine?.id === "c1";
+    return boardOf(plate).machine?.id === id;
   };
-  for (const item of c1Items(document, onC1)) {
+  // A cup on the X1's attachment: what holds it, and what doesn't work round it.
+  for (const { kind, ids, cup, ...more } of rotaryItems(
+    document,
+    madeOn(X1_ROTARY),
+  )) {
+    const [first] = ids;
+    add(
+      kind,
+      ids,
+      first ? boxed(document.objects[first] as DrawObject) : null,
+      more,
+      cup ? [cup] : ids,
+    );
+  }
+  // The tools of the C1, on the plates that it makes.
+  for (const item of c1Items(document, madeOn("c1"))) {
     const at = boxed(document.objects[item.ids[0] as Id] as DrawObject);
     add(item.kind, item.ids, item.kind === "iron-on" ? null : at, {
       layer: item.layer,

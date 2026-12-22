@@ -109,6 +109,7 @@ const EXACT: Record<string, string> = {
   "Print into the jig's pocket": "In die Tasche der Schablone drucken",
   "Mark the sheet": "Blatt markieren",
   "Lay the artboard round a cup": "Arbeitsfläche um einen Becher legen",
+  "Hold the cup another way": "Becher anders spannen",
   "Assemble the parts in 3D": "Teile in 3D zusammensetzen",
   "Change the parts in 3D": "Teile in 3D ändern",
   "Change the order of the parts in 3D": "Reihenfolge der Teile in 3D ändern",

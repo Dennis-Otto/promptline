@@ -10,7 +10,7 @@
  */
 import type { MessageKey, Text } from "../i18n.ts";
 import { madeBy } from "./device-route.ts";
-import { isO1 } from "./machines.ts";
+import { isO1, takesModules } from "./machines.ts";
 import {
   type C1Mat,
   type Document,
@@ -261,13 +261,15 @@ export function onSeveralDevices(all: readonly DeviceStep[]): boolean {
   return stepDevices(all).length > 1;
 }
 
-/** The short name of a device, as on the device itself: O1 on either board, X1, C1; "" for none of xTool's. */
+/** The short name of a device, as on the device itself: O1 on any board, X1, round a cup too, C1; "" for none of xTool's. */
 export function deviceName(device: string | undefined): string {
   return isO1(device)
     ? "O1"
-    : device === "x1" || device === "c1"
-      ? device.toUpperCase()
-      : "";
+    : takesModules(device)
+      ? "X1"
+      : device === "c1"
+        ? "C1"
+        : "";
 }
 
 /** The step that comes next: the first that isn't done; null where all are. */
