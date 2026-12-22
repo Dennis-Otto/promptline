@@ -1750,6 +1750,8 @@ async function steps(page, app) {
   await page.click('#laser-sheet [name="address"]');
   await page.keyboard.type("192.0.2.");
   await app.evaluate(() => globalThis.endSearch());
+  // Every search after it answers at once again.
+  await discovered([]);
   await page.waitForSelector(
     '#laser-sheet [data-laser="search"]:not([disabled])',
   );
