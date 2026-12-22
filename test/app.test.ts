@@ -150,6 +150,8 @@ function fakeElectron(
     size?: [number, number];
     /** Whether its page still loads, which leaves the alerts to the system. */
     loading = true;
+    /** Whether its page broke down for good. */
+    crashed = false;
     /** How often its page loaded again after it broke down. */
     reloads = 0;
     webContents = {
@@ -165,6 +167,7 @@ function fakeElectron(
       removeListener: (event: string) => this.contentsListeners.delete(event),
       setWindowOpenHandler: () => {},
       isLoading: () => this.loading,
+      isCrashed: () => this.crashed,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
     };
@@ -7100,6 +7103,23 @@ describe("the context menu of the app", () => {
       (id) => sent.push(id),
     );
     assert.deepEqual(
+  it("asks in a message box where the page of the window broke down for good", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    window.crashed = true;
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    fake.answer(1);
+    assert.equal(closes(fake), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(window.closed, 1);
+  });
+
       items.map(({ click, ...rest }) => rest),
       [
         {

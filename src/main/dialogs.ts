@@ -83,8 +83,8 @@ export function moveQuestion(
 /**
  * Alerts as sheets of the page: the window gets the alert on the channel "alert",
  * and its page answers on "alert-answer" with the number of the alert and of its
- * button. A window that closes or whose page is gone answers null, so that the
- * message box of the system asks instead and nothing waits for ever.
+ * button. A window that closes or whose page is gone, now or before, answers null, so
+ * that the message box of the system asks instead and nothing waits for ever.
  */
 export function pageAlerts(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
@@ -92,7 +92,11 @@ export function pageAlerts(
   let asked = 0;
   return (window, request) =>
     new Promise((resolve) => {
-      if (window.isDestroyed() || window.webContents.isLoading()) {
+      if (
+        window.isDestroyed() ||
+        window.webContents.isLoading() ||
+        window.webContents.isCrashed()
+      ) {
         resolve(null);
         return;
       }
