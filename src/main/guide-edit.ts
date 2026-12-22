@@ -90,6 +90,8 @@ export interface GuideDraftStep {
   readonly warning: string;
   /** What to hold, as make_assembly_guide wrote it, which the editor keeps. */
   readonly hold?: string | undefined;
+  /** The chapter that the step belongs to, which the editor keeps. */
+  readonly chapter?: string | undefined;
 }
 
 /** A guide as the editor of the window sends it to be saved, from the file of the guide that it edits. */
@@ -133,6 +135,10 @@ function draftStepOf(raw: unknown): GuideDraftStep | null {
   const counts = parts ? stepCountsFrom(step.counts, parts) : null;
   const hold =
     step.hold === undefined ? undefined : textOf(step.hold, GUIDE_LIMITS.hold);
+  const chapter =
+    step.chapter === undefined
+      ? undefined
+      : textOf(step.chapter, GUIDE_LIMITS.chapter);
   return text !== null &&
     tip !== null &&
     warning !== null &&
@@ -140,7 +146,8 @@ function draftStepOf(raw: unknown): GuideDraftStep | null {
     counts !== null &&
     pictures &&
     !pictures.includes(null) &&
-    hold !== null
+    hold !== null &&
+    chapter !== null
     ? {
         text,
         parts,
@@ -149,6 +156,7 @@ function draftStepOf(raw: unknown): GuideDraftStep | null {
         tip,
         warning,
         ...(hold ? { hold } : {}),
+        ...(chapter ? { chapter } : {}),
       }
     : null;
 }
@@ -232,10 +240,14 @@ export function savedGuide(
     pictures: step.pictures.map(named),
   }));
   const cover = draft.cover === null ? null : named(draft.cover);
-  const { piece } = from.source;
+  const { piece, chapters = [] } = from.source;
+  const own = [
+    ...(piece === undefined ? [] : [piece]),
+    ...chapters.map((chapter) => chapter.picture),
+  ];
   if (
     (draft.cover !== null && cover === null) ||
-    (piece !== undefined && named({ name: piece }) === null) ||
+    own.map((name) => named({ name })).includes(null) ||
     steps.some((step) => step.pictures.includes(null))
   ) {
     return { refused: [{ kind: "gone" }] };
@@ -248,6 +260,7 @@ export function savedGuide(
     ...(step.tip.trim() ? { tip: step.tip.trim() } : {}),
     ...(step.warning.trim() ? { warning: step.warning.trim() } : {}),
     ...(step.hold === undefined ? {} : { hold: step.hold }),
+    ...(step.chapter === undefined ? {} : { chapter: step.chapter }),
   }));
   const refused = editRefusals(
     draft.title,
