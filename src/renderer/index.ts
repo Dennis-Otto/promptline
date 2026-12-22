@@ -9546,7 +9546,7 @@ inspector.addEventListener("change", (event) => {
     const name =
       input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
     if (name) {
-      commitParameter(input, parameterStep(current, name, input.value));
+      commitParameter(input, parameterEdit(current, name, input.value));
     }
     return;
   }
@@ -16623,16 +16623,6 @@ addEventListener(
 
 // The parameters below the artboard: a value or a formula for each, one that is new,
 // and one that goes; each change computes every field that names it, in one step.
-/** The step of a parameter, or why not in the language of the window. */
-function parameterStep(
-  shown: Document,
-  name: string,
-  expression: string | null,
-) {
-  return parameterEdit(shown, name, expression, undefined, (error) =>
-    refusalWords(error, locale),
-  );
-}
 /** Commits the step of a parameter, or marks the field with why not. */
 function commitParameter(
   field: HTMLElement,
@@ -16662,7 +16652,7 @@ function changeParameter(what: string, from: HTMLElement) {
     const name =
       from.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
     if (name) {
-      commitParameter(from, parameterStep(current, name, null));
+      commitParameter(from, parameterEdit(current, name, null));
     }
     return;
   }
@@ -16673,7 +16663,7 @@ function changeParameter(what: string, from: HTMLElement) {
     'input[name="parameter-new"]',
   );
   if (name && value && name.value.trim() && value.value.trim()) {
-    const edit = parameterStep(current, name.value.trim(), value.value);
+    const edit = parameterEdit(current, name.value.trim(), value.value);
     // Taken, the row is empty for the next one.
     if (edit && typeof edit !== "string") {
       name.value = "";

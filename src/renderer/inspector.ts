@@ -78,7 +78,7 @@ import {
   foldingRebuild,
   selectedFolding,
 } from "../shared/document/folding.ts";
-import { isFormula } from "../shared/document/formula.ts";
+import { type FormulaError, isFormula } from "../shared/document/formula.ts";
 import {
   type Generator,
   generatorPath,
@@ -181,7 +181,6 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { formatDollars } from "../shared/picture-models.ts";
-import { refusalWords } from "../shared/refusal.ts";
 import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import type { Task } from "./commands.ts";
@@ -3267,9 +3266,7 @@ export function fieldEdit(
     ) {
       return text("refused.formulaSize");
     }
-    return formulaEdit(document, selected, formulaKey, typed, (error) =>
-      refusalWords(error, locale),
-    );
+    return formulaEdit(document, selected, formulaKey, typed);
   }
   // A plain number takes the place of a formula.
   const dropped =
@@ -3813,7 +3810,7 @@ export function parameterRows(
   try {
     values = valuesOf(document);
   } catch (error) {
-    problem = refusalWords(error, locale);
+    problem = (error as FormulaError).message;
   }
   return Object.values(document.parameters ?? {})
     .sort((a, b) => a.name.localeCompare(b.name))

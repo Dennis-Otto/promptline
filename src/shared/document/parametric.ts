@@ -7,7 +7,12 @@
  * of a parametric shape or part, which draw its outline again.
  */
 import { boxOf } from "./check.ts";
-import { evaluate, FormulaError, NAME, parameterValues } from "./formula.ts";
+import {
+  evaluate,
+  type FormulaError,
+  NAME,
+  parameterValues,
+} from "./formula.ts";
 import {
   GENERATOR_KEYS,
   type GeneratorKey,
@@ -28,10 +33,6 @@ export const FORMULA_KEYS = [
   ...GENERATOR_KEYS,
 ] as const;
 export type FormulaKey = (typeof FORMULA_KEYS)[number];
-
-/** Says why a formula or a parameter is wrong: for an agent, unless the window gives its own words. */
-export type SayRefusal = (error: unknown) => string;
-const messageOf: SayRefusal = (error) => (error as Error).message;
 
 /** The values of the parameters of a document. */
 export function valuesOf(document: Document): Map<string, number> {
@@ -160,24 +161,17 @@ export function recompute(
 
 /**
  * The step that sets a parameter to an expression, or takes it away with null, and
- * computes every field that depends on it; why not, as `say` has it, where the name or
- * the expression isn't one, a loop forms, or a formula would lose its parameter.
+ * computes every field that depends on it; why not where the name or the expression
+ * isn't one, a loop forms, or a formula would lose its parameter.
  */
 export function parameterEdit(
   document: Document,
   name: string,
   expression: string | null,
   description?: string,
-  say: SayRefusal = messageOf,
 ): { label: string; operations: Operation[] } | string | null {
   if (!NAME.test(name)) {
-    return say(
-      new FormulaError(
-        `A name of a parameter is letters, digits and underscores, a letter first: ${name}`,
-        "formula.name",
-        { name },
-      ),
-    );
+    return `A name of a parameter is letters, digits and underscores, a letter first: ${name}`;
   }
   const parameters = { ...document.parameters };
   const before = parameters[name];
@@ -208,7 +202,7 @@ export function parameterEdit(
     values = valuesOf(next);
     refreshed = recompute(next, values);
   } catch (error) {
-    return say(error);
+    return (error as FormulaError).message;
   }
   void values;
   return {
@@ -222,22 +216,20 @@ export function parameterEdit(
 
 /**
  * The step that gives the fields of objects a formula and its value at once, or
- * takes the formula away with null; why not, as `say` has it, where it can't be
- * computed.
+ * takes the formula away with null; why not where it can't be computed.
  */
 export function formulaEdit(
   document: Document,
   ids: readonly Id[],
   key: FormulaKey,
   formula: string | null,
-  say: SayRefusal = messageOf,
 ): { label: string; operations: Operation[] } | string {
   let computed: number | null = null;
   if (formula !== null) {
     try {
       computed = evaluate(formula, valuesOf(document));
     } catch (error) {
-      return say(error);
+      return (error as FormulaError).message;
     }
   }
   // A number of a shape that would make none, it refuses.
@@ -253,13 +245,7 @@ export function formulaEdit(
       );
     })
   ) {
-    return say(
-      new FormulaError(
-        `The shape takes no ${key} of ${computed}.`,
-        "formula.shape",
-        { field: { key: `field.${key as GeneratorKey}` }, value: computed },
-      ),
-    );
+    return `The shape takes no ${key} of ${computed}.`;
   }
   const operations: Operation[] = ids.map((id) => {
     const object = document.objects[id] as DrawObject;
