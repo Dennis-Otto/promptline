@@ -639,6 +639,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ],
     ["update_box"],
   ),
+  "field:partThickness": ["place_parts"],
   ...same(
     [
       "field:foldLength",

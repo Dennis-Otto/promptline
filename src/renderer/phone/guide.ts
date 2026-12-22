@@ -5,7 +5,7 @@
  * Where the user is and the ticks stay on the phone, for each version of a guide.
  * What decides is here, as plain functions; index.ts wires them to the page.
  */
-import { onPlates, partMm } from "../../shared/guide-plates.ts";
+import { onPlates, partSize } from "../../shared/guide-plates.ts";
 import type { Text } from "../../shared/i18n.ts";
 import {
   guidePartAddress,
@@ -185,7 +185,7 @@ export function needHtml(guide: PhoneGuide, key: string, text: Text): string {
   const parts = guide.parts
     .map(
       (part) =>
-        `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${escapeHtml([`${partMm(part.width, text)} × ${partMm(part.height, text)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</small></li>`,
+        `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${escapeHtml([partSize(part, text), onPlates(part.plates, text)].filter(Boolean).join(" · "))}</small></li>`,
     )
     .join("");
   const lettered = guide.lettered

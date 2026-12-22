@@ -37,6 +37,11 @@ import {
   DISTRIBUTIONS,
 } from "../shared/document/align.ts";
 import {
+  MAX_ASSEMBLY_THICKNESS,
+  placedOf,
+  withThickness,
+} from "../shared/document/assembly.ts";
+import {
   type BoxSize,
   boxRebuild,
   boxRefusal,
@@ -314,6 +319,7 @@ export const FIELD_KEYS = [
   "crystalReach",
   "crystalDensity",
   "crystalLayers",
+  "partThickness",
 ] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
 
@@ -324,6 +330,8 @@ export interface Field {
   readonly kind: "mm" | "color" | "deg" | "text";
   /** The formula of the field, which it shows in place of its value. */
   readonly formula?: string;
+  /** What it shows while it is empty. */
+  readonly placeholder?: string;
 }
 
 /** A parameter of the document as the inspector lists it. */
@@ -742,6 +750,7 @@ const LABELS: Record<FieldKey, string> = {
   crystalReach: "Thickness in crystal",
   crystalDensity: "Density",
   crystalLayers: "Layers",
+  partThickness: "Thickness in 3D",
 };
 
 /** The fields of each part of the workshop, in the order the inspector shows them. */
@@ -1196,9 +1205,13 @@ export function inspect(
   );
   const ids = stillThere(document, selection);
   // A path's sharp corners can be rounded, and open paths whose ends meet joined.
-  const inspection = ids.some((id) => document.objects[id]?.kind === "path")
+  const pathed = ids.some((id) => document.objects[id]?.kind === "path")
     ? { ...plain, corners, ...(joinable(document, ids) ? { join: true } : {}) }
     : plain;
+  const placed = thicknessField(document, ids, locale);
+  const inspection = placed
+    ? { ...pathed, fields: [...pathed.fields, placed] }
+    : pathed;
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a
   // better order: not while the inspector is hidden, which reckons them as it shows.
   // The lengths it reckons all the same: they keep the length of each path, which a
@@ -1454,6 +1467,74 @@ export function inspect(
         : { ...each, formula: formulas[each.key] as string },
     ),
   };
+}
+
+/**
+ * How thick the selected parts are in 3D, where some of them are placed there: their own
+ * thickness, or empty where they are as thick as the material, or not all alike. A box
+ * of the generator says its thickness itself.
+ */
+function thicknessField(
+  document: Document,
+  ids: readonly Id[],
+  locale: Locale,
+): Field | null {
+  const text = textOf(locale);
+  const placed = placedOf(document.assembly, new Set(ids));
+  if (placed.length === 0 || selectedBox(document, ids)) {
+    return null;
+  }
+  const own = new Set(
+    placed.map((id) => document.assembly?.parts[id]?.thickness),
+  );
+  const [only] = own;
+  const value =
+    own.size === 1 && only !== undefined
+      ? formatNumber(locale, formatMm(only))
+      : "";
+  return {
+    ...field("partThickness", value, "mm", text),
+    placeholder: text(
+      own.size === 1
+        ? "field.partThickness.material"
+        : "field.partThickness.several",
+    ),
+  };
+}
+
+/** The step that sets how thick the selected parts are in 3D; none typed for as thick as the material. */
+function thicknessEdit(
+  document: Document,
+  ids: readonly Id[],
+  typed: string,
+  locale: Locale,
+): Edit | string | null {
+  const { assembly } = document;
+  const placed = placedOf(assembly, new Set(ids));
+  if (!assembly || placed.length === 0) {
+    return null;
+  }
+  const value = parseMm(typed);
+  if (
+    typed.trim() !== "" &&
+    (value === null || value <= 0 || value > MAX_ASSEMBLY_THICKNESS)
+  ) {
+    return textOf(locale)("refused.partThickness", {
+      most: MAX_ASSEMBLY_THICKNESS,
+    });
+  }
+  const thickness = value ?? undefined;
+  return placed.every((id) => assembly.parts[id]?.thickness === thickness)
+    ? null
+    : {
+        label: `Set the thickness of ${placed.length} part${placed.length === 1 ? "" : "s"} in 3D`,
+        operations: [
+          {
+            type: "set-assembly",
+            assembly: withThickness(assembly, placed, thickness),
+          },
+        ],
+      };
 }
 
 /** The look of an object inside the crystal: as it says, else flat for a drawing and a body for a model. */
@@ -2301,7 +2382,9 @@ export function inspectorHtml(
     const placeholder =
       each.kind === "color"
         ? ` placeholder="${escapeHtml(text("inspector.none"))}"`
-        : "";
+        : each.placeholder
+          ? ` placeholder="${escapeHtml(each.placeholder)}"`
+          : "";
     return (
       `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
       // A field that takes a formula offers the parameters as "=" begins one.
@@ -3227,6 +3310,14 @@ export function fieldEdit(
   const text = textOf(locale);
   if (key.startsWith("crystal")) {
     return crystalFieldEdit(document, selection, key, typed, locale);
+  }
+  if (key === "partThickness") {
+    return thicknessEdit(
+      document,
+      stillThere(document, selection),
+      typed,
+      locale,
+    );
   }
   // The numbers of a box, whose panels they draw again.
   if (Object.hasOwn(BOX_KEYS, key)) {

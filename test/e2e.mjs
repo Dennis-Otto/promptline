@@ -48,6 +48,7 @@ import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
+import { thicknessSteps } from "./e2e-thickness.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
@@ -6464,6 +6465,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await generatorSteps(page, app, { expect, mcpClient, callTool, recordMenus });
   await papercraftSteps(page, app, { expect, mcpClient, callTool });
   await flatSteps(page, { expect, mcpClient, callTool });
+  await thicknessSteps(page, app, { expect, mcpClient, callTool });
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await upscaleSteps(page, app);

@@ -14,6 +14,7 @@ import { strFromU8, unzipSync } from "fflate";
 import {
   frameOf,
   pointsBox,
+  thickOf,
   type Vector,
   worldBox,
   worldPoint,
@@ -345,12 +346,13 @@ function pictureProblem(
 function bodyProblem(
   chosen: ChosenPart,
   body: MeasuredBody | undefined,
-  thickness: number,
+  material: number,
 ): BuildProblem | null {
   const part = chosen.name;
   if (!body) {
     return { kind: "body-missing", part };
   }
+  const thickness = thickOf(chosen.placement, material);
   const expected = chosen.part.area * thickness;
   const actual = body.volume_mm3 ?? 0;
   if (Math.abs(actual - expected) > Math.max(1, expected * 0.01)) {

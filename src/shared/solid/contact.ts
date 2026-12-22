@@ -7,7 +7,7 @@
  *
  * Plain functions, which make_assembly_guide and the tests take.
  */
-import { type Vector, worldPoint } from "../document/assembly.ts";
+import { thickOf, type Vector, worldPoint } from "../document/assembly.ts";
 import type { Point } from "../document/path-data.ts";
 import type { WorldBox } from "./aim.ts";
 import type { ModelPart, SolidModel } from "./model.ts";
@@ -85,7 +85,8 @@ export function contactOf(model: SolidModel): Contact {
   const box = (id: string) => partBox(part(id), thickness);
   const points = new Map<string, Vector[]>();
   const pointsOf = (id: string) => {
-    const known = points.get(id) ?? pointsOff(part(id), thickness);
+    const known =
+      points.get(id) ?? pointsOff(part(id), thickOf(part(id), thickness));
     points.set(id, known);
     return known;
   };

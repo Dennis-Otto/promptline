@@ -14,6 +14,7 @@ import { inProcessThread, Nesting } from "../src/main/nesting.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
 import { type ModelFormat, writeModel } from "../src/shared/crystal/mesh.ts";
 import { bytesUrl, MESH_URL } from "../src/shared/crystal/model3d.ts";
+import type { Assembly } from "../src/shared/document/assembly.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -25,7 +26,8 @@ import { KIT_NAMES } from "../src/shared/flat/edit.ts";
 import { noteText } from "../src/shared/flat/notes.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
 import type { Mesh as PaperMesh } from "../src/shared/papercraft/mesh.ts";
-import { solidModel } from "../src/shared/solid/model.ts";
+import { type ModelPart, solidModel } from "../src/shared/solid/model.ts";
+import { partBox } from "../src/shared/solid/plates.ts";
 import {
   block,
   hollowed,
@@ -184,14 +186,30 @@ describe("a model taken apart as one step", () => {
       { at: 2, sheet: 5 },
     ]);
     assert.equal(plateNameOf(history.document, 2), "5 mm");
-    assert.equal(made?.placed, 4);
-    assert.deepEqual(Object.values(history.document.assembly?.left ?? {}), [
-      "Cut from a sheet of 5 mm",
-      "Cut from a sheet of 1.5 mm",
-    ]);
+    // All of them stand in the 3D view, each as thick as its sheet.
+    assert.equal(made?.placed, 6);
+    const assembly = history.document.assembly as Assembly;
+    assert.equal(assembly.thickness, 3);
+    assert.equal(assembly.left, undefined);
+    const model = solidModel(history.document, []);
+    assert.deepEqual(
+      model.parts.map(({ name, thickness }) => [name, thickness]),
+      [
+        ["a 1", undefined],
+        ["a 2", undefined],
+        ["a 3", undefined],
+        ["a 4", undefined],
+        ["a 6", 1.5],
+        ["a 5", 5],
+      ],
+    );
+    // The base stands on the floor beside the shelf, 5 mm high.
+    const base = model.parts.find(({ name }) => name === "a 5") as ModelPart;
+    const { min, max } = partBox(base, model.thickness);
+    assert.deepEqual([min[2], max[2]], [0, 5]);
   });
 
-  it("starts on a new plate where the drawing is of another sheet, and says what the 3D view shows", async () => {
+  it("starts on a new plate where the drawing is of another sheet, and shows its parts as thick as they are", async () => {
     const { host, history } = hostOf({
       "box.stl": fileOf([BOX]),
       "cone.stl": fileOf([CONE]),
@@ -215,9 +233,10 @@ describe("a model taken apart as one step", () => {
     const cone = await makeFlat(host, { source: file("cone.stl"), sheet: 4 });
     assert.deepEqual(cone?.plates, [{ at: 1, sheet: 4 }]);
     assert.equal(platesOf(history.document), 2);
-    assert.deepEqual(notesOf(cone), [
-      "The 3D view takes every part as thick as the material of the drawing, 3 mm, but these are 4 mm thick: choose a material of 4 mm.",
-    ]);
+    assert.deepEqual(notesOf(cone), []);
+    const { parts, thickness } = history.document.assembly as Assembly;
+    assert.equal(thickness, 3);
+    assert.ok(cone?.parts.every(({ id }) => parts[id]?.thickness === 4));
     // Its layers have letters where the next one hides them.
     assert.equal(cone?.letters, 4);
     assert.equal(
@@ -226,6 +245,19 @@ describe("a model taken apart as one step", () => {
       ).length,
       4,
     );
+  });
+
+  it("leaves the thickness to the material of the drawing where that is another", async () => {
+    const { host, history } = hostOf(
+      { "cone.stl": fileOf([CONE]) },
+      { thickness: () => 3 },
+    );
+    const cone = await makeFlat(host, { source: file("cone.stl"), sheet: 4 });
+    const { parts, thickness } = history.document.assembly as Assembly;
+    assert.equal(thickness, undefined);
+    assert.ok(cone?.parts.every(({ id }) => parts[id]?.thickness === 4));
+    // The letters of its layers hide all the same.
+    assert.equal(cone?.letters, 4);
   });
 
   it("says how many parts have no room for a letter", async () => {

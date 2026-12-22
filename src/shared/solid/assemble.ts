@@ -20,6 +20,7 @@ import {
   frameOf,
   type Joint,
   type Placement,
+  thickOf,
   unitAxis,
   type Vector,
   worldBox,
@@ -54,6 +55,7 @@ import {
 } from "./fit.ts";
 import { holeShape } from "./moves.ts";
 import { placedBox, type SolidPart } from "./parts.ts";
+import { ownThicknesses, type SheetAsked } from "./sheets.ts";
 
 /** How far apart the things that are assembled each on their own lie along x, in mm. */
 export const ASSEMBLY_GAP = 20;
@@ -111,6 +113,16 @@ function materialOf(part: SolidPart): (point: Point) => boolean {
 /** Which box each kit goes on, by the ids of their groups: null for none, the kit on its own. */
 export interface AssembleRequest {
   readonly on?: Readonly<Record<Id, Id | null>>;
+  /** How thick the parts are that aren't as thick as the material, besides those that say so already. */
+  readonly sheets?: readonly SheetAsked[] | undefined;
+}
+
+/** How thick each part is that isn't as thick as the material, by its id. */
+type Own = ReadonlyMap<string, number>;
+
+/** A placement of a part, which says how thick the part is where that isn't the material. */
+function asThickAs(placement: Placement, own: number | undefined): Placement {
+  return own === undefined ? placement : { ...placement, thickness: own };
 }
 
 /** How a group of parts went together. */
@@ -228,7 +240,7 @@ export function placementFrom(
  * plate shows it: turned or mirrored by the transform of its object, as nesting turns
  * parts. `own` is the point of its own coordinates that the placement's corner means. A
  * part mirrored on the plate has its laser side on the other face, its material behind
- * it where it was.
+ * it where it was. It stays as thick as the placement says.
  */
 export function asCut(
   placement: Placement,
@@ -255,9 +267,9 @@ export function asCut(
   const world = worldPoint(
     frame,
     [corner[0] - own[0], corner[1] - own[1]],
-    det < 0 ? thickness : 0,
+    det < 0 ? thickOf(placement, thickness) : 0,
   );
-  return placementFrom(x, down, [0, 0], world);
+  return asThickAs(placementFrom(x, down, [0, 0], world), placement.thickness);
 }
 
 /** The world box of placed parts together, by their outlines. */
@@ -297,19 +309,22 @@ function partOfObject(
   return parts.find((part) => part.sources[0]?.object === id);
 }
 
-/** Where the panels of a box lie by its numbers: its front along x at y = 0, from x = 0, on the floor. */
-function boxPlacements(size: BoxSize): Record<string, Placement> {
+/**
+ * Where the panels of a box lie by its numbers: its front along x at y = 0, from x = 0,
+ * on the floor. Each lies by its face outside, so that a panel of another sheet, as a
+ * thin front of acrylic, ends flush with the others there; `lid` is how thick the lid is.
+ */
+function boxPlacements(size: BoxSize, lid: number): Record<string, Placement> {
   const panels = boxPanels({ ...size, kerf: 0 });
   const [bottom, front] = panels as [(typeof panels)[0], (typeof panels)[0]];
   const [W, D, H] = [bottom.width, bottom.height, front.height];
-  const t = size.thickness;
   return {
     bottom: { at: [0, 0, 0], facing: "down", turn: 0 },
     front: { at: [0, 0, H], facing: "front", turn: 0 },
     back: { at: [W, D, H], facing: "back", turn: 0 },
     left: { at: [0, D, H], facing: "left", turn: 0 },
     right: { at: [W, 0, H], facing: "right", turn: 0 },
-    lid: { at: [0, D, size.hinged ? H + t : H], facing: "up", turn: 0 },
+    lid: { at: [0, D, size.hinged ? H + lid : H], facing: "up", turn: 0 },
   };
 }
 
@@ -340,11 +355,18 @@ function buildBox(
   document: Document,
   parts: readonly SolidPart[],
   group: Group & { readonly box: BoxSize },
+  own: Own,
 ): BoxBuilt | null {
   const size = group.box;
   const panels = boxPanels({ ...size, kerf: 0 });
   const members = panelsOf(document, group.id).map(({ id }) => id);
-  const wanted = boxPlacements(size);
+  const ownOf = (name: string) => {
+    const at = panels.findIndex((panel) => panel.name === name);
+    const part = partOfObject(parts, members[at] ?? "");
+    return part && own.get(part.id);
+  };
+  const lid = ownOf("lid") ?? size.thickness;
+  const wanted = boxPlacements(size, lid);
   if (members.length !== panels.length) {
     return null;
   }
@@ -356,7 +378,7 @@ function buildBox(
     const object = document.objects[member] as DrawObject;
     const placement = part
       ? asCut(
-          wanted[panel.name] as Placement,
+          asThickAs(wanted[panel.name] as Placement, ownOf(panel.name)),
           [0, 0],
           object.transform,
           part.box,
@@ -369,7 +391,6 @@ function buildBox(
     placed.push({ part, placement, name: part.name });
     ids[panel.name] = part.id;
   }
-  const t = size.thickness;
   const [bottom, front] = panels as [(typeof panels)[0], (typeof panels)[0]];
   return {
     group,
@@ -379,7 +400,7 @@ function buildBox(
           width: bottom.width,
           depth: bottom.height,
           walls: front.height,
-          top: size.hinged ? front.height + t : front.height,
+          top: size.hinged ? front.height + lid : front.height,
           lid: ids.lid,
           back: ids.back as string,
           front: ids.front as string,
@@ -403,7 +424,8 @@ function buildKit(
   group: Group,
   m: Mechanism,
   box: BoxBuilt | null,
-  thickness: number,
+  material: number,
+  own: Own,
 ): KitBuilt | null {
   const members = kitMembers(document, group.id).flatMap(({ id }) => {
     const part = partOfObject(parts, id);
@@ -411,6 +433,8 @@ function buildKit(
   });
   const ids = members.map((each) => each.part.id);
   const sizes = members.map((each) => each.part.box);
+  // A kit is cut from one sheet: that of its first part.
+  const thickness = own.get(ids[0] as string) ?? material;
   const make = (context: BoxContext | undefined) =>
     mechanismAssembly(m, ids, sizes, thickness, context);
   let laid: ReturnType<typeof make>;
@@ -438,7 +462,7 @@ function buildKit(
   for (const { id, part } of members) {
     const object = document.objects[id] as DrawObject;
     const placement = asCut(
-      laid.parts[part.id] as Placement,
+      asThickAs(laid.parts[part.id] as Placement, own.get(part.id)),
       ownCorner(part, object.transform),
       object.transform,
       part.box,
@@ -474,7 +498,10 @@ function buildKit(
 }
 
 /** A slot-like feature of a part's outline or holes, on its plate. */
-type Feature =
+type Feature = {
+  /** How thick the part is that it takes, in mm, by its own width or depth: a slot as wide as the wall in it, a tab as long as its board is thick. */
+  readonly takes: number;
+} & (
   | {
       /** A hole as long as a tab or a part across it, as wide as the material. */
       readonly kind: "mortise";
@@ -512,7 +539,8 @@ type Feature =
       readonly out: Point;
       readonly along: Point;
       readonly length: number;
-    };
+    }
+);
 
 const minus2 = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
 const length2 = (a: Point) => Math.hypot(a[0], a[1]);
@@ -546,6 +574,16 @@ function playOf(thickness: number): number {
 /** Whether a width is that of the material, a slot that takes it. */
 function asThick(width: number, thickness: number): boolean {
   return Math.abs(width - thickness) <= playOf(thickness);
+}
+
+/** Whether the features of two parts take each other: each made for a part as thick as the other. */
+function takeEachOther(
+  one: Feature,
+  thickOne: number,
+  other: Feature,
+  thickOther: number,
+): boolean {
+  return asThick(one.takes, thickOther) && asThick(other.takes, thickOne);
 }
 
 /** The points of an open line that the straight line between those kept around each misses by more than a tolerance, its ends kept. */
@@ -617,25 +655,35 @@ export function straightened(
 }
 
 /**
- * The mortises, open slots, gaps in its edges and tabs of a part, for a thickness of the
- * material: from its outline straightened, so that ribs, rounded corners and corners a
- * little off square leave them as they are meant.
+ * The mortises, open slots, gaps in its edges and tabs of a part that take a part of any
+ * of the thicknesses given, those of the parts that it may meet: from its outline
+ * straightened, so that ribs, rounded corners and corners a little off square leave them
+ * as they are meant.
  */
-export function featuresOf(part: SolidPart, thickness: number): Feature[] {
+export function featuresOf(
+  part: SolidPart,
+  ...sheets: readonly number[]
+): Feature[] {
   const material = materialOf(part);
   const features: Feature[] = [];
   for (const hole of part.holeLines) {
     const shape = holeShape(hole);
-    if (shape?.kind === "slot" && asThick(shape.width, thickness)) {
+    if (
+      shape?.kind === "slot" &&
+      sheets.some((sheet) => asThick(shape.width, sheet))
+    ) {
       features.push({
         kind: "mortise",
         centre: shape.centre,
         along: shape.along,
         length: shape.length,
+        takes: shape.width,
       });
     }
   }
-  const points = corners(straightened(part.outline, playOf(thickness)));
+  const points = corners(
+    straightened(part.outline, playOf(Math.min(...sheets))),
+  );
   points.forEach((start, at) => {
     const p1 = points[(at + 1) % points.length] as Point;
     const p2 = points[(at + 2) % points.length] as Point;
@@ -661,7 +709,7 @@ export function featuresOf(part: SolidPart, thickness: number): Feature[] {
     const middle: Point = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
     if (!material(step2(middle, way, -short / 2))) {
       // A gap open at the edge: a slot as wide as the material, or a gap as deep.
-      if (asThick(lb, thickness) && short >= thickness / 2) {
+      if (sheets.some((sheet) => asThick(lb, sheet) && short >= sheet / 2)) {
         // How far the material goes on past its bottom, as a halving joint of two parts
         // ends flush where it goes as far as the slot of the other is deep.
         let rest = 0;
@@ -686,19 +734,20 @@ export function featuresOf(part: SolidPart, thickness: number): Feature[] {
           depth: short,
           width: lb,
           rest: Math.round(rest * 100) / 100,
+          takes: lb,
         });
       }
-      if (asThick(short, thickness) && lb >= 1) {
+      if (sheets.some((sheet) => asThick(short, sheet)) && lb >= 1) {
         features.push({
           kind: "socket",
           centre: step2(middle, way, -short / 2),
           along,
           length: lb,
+          takes: short,
         });
       }
     } else if (
-      asThick(la, thickness) &&
-      asThick(lc, thickness) &&
+      sheets.some((sheet) => asThick(la, sheet) && asThick(lc, sheet)) &&
       lb >= 1 &&
       // Material beside its base, as a tab stands out of an edge: not the end of a
       // strip. A finger at the end of an edge has it on one side.
@@ -713,6 +762,7 @@ export function featuresOf(part: SolidPart, thickness: number): Feature[] {
         out: way,
         along,
         length: lb,
+        takes: (la + lc) / 2,
       });
     }
   });
@@ -782,7 +832,7 @@ function tabIn(
   hole: Mortise | Socket,
   part: SolidPart,
   tab: Tab,
-  thickness: number,
+  thick: Thick,
 ): Placement[] {
   const normal = frameOf(base.placement).normal;
   const centre = worldOf(base, hole.centre, 0);
@@ -796,8 +846,8 @@ function tabIn(
         times(way, turn),
       );
       const surface =
-        side === 1 ? centre : plus(centre, times(normal, -thickness));
-      return middleAt(x, down, fromCorner(part, tab.base), surface, thickness);
+        side === 1 ? centre : plus(centre, times(normal, -thick.base));
+      return middleAt(x, down, fromCorner(part, tab.base), surface, thick.part);
     }),
   );
 }
@@ -811,9 +861,9 @@ function holeOn(
   tab: Tab,
   part: SolidPart,
   hole: Mortise | Socket,
-  thickness: number,
+  thick: Thick,
 ): Placement[] {
-  const foot = worldOf(base, tab.base, thickness / 2);
+  const foot = worldOf(base, tab.base, thick.base / 2);
   const out = wayOf(base, tab.out);
   const way = wayOf(base, tab.along);
   const across: Point = [-hole.along[1], hole.along[0]];
@@ -833,7 +883,7 @@ function holeOn(
         down,
         fromCorner(part, hole.centre),
         foot,
-        side === 1 ? 0 : thickness,
+        side === 1 ? 0 : thick.part,
       );
     }),
   );
@@ -845,10 +895,10 @@ function crossed(
   notch: Notch,
   part: SolidPart,
   mine: Notch,
-  thickness: number,
+  thick: Thick,
 ): Placement[] {
   const normal = frameOf(base.placement).normal;
-  const mouth = worldOf(base, notch.mouth, thickness / 2);
+  const mouth = worldOf(base, notch.mouth, thick.base / 2);
   const into = wayOf(base, notch.into);
   const across: Point = [-mine.into[1], mine.into[0]];
   return [1, -1].map((turn) => {
@@ -863,7 +913,7 @@ function crossed(
       down,
       fromCorner(part, mine.mouth),
       plus(mouth, times(into, notch.depth + mine.depth)),
-      thickness,
+      thick.part,
     );
   });
 }
@@ -877,10 +927,10 @@ function through(
   base: ChosenPart,
   mortise: Mortise,
   part: SolidPart,
-  thickness: number,
+  thick: Thick,
 ): Placement[] {
   const normal = frameOf(base.placement).normal;
-  const centre = worldOf(base, mortise.centre, thickness / 2);
+  const centre = worldOf(base, mortise.centre, thick.base / 2);
   const way = wayOf(base, mortise.along);
   const { width, height } = part.box;
   const middle: Point = [width / 2, height / 2];
@@ -902,34 +952,44 @@ function through(
           span,
           times(normal, b),
         );
-        return middleAt(x, down, middle, centre, thickness);
+        return middleAt(x, down, middle, centre, thick.part);
       }),
     );
   });
 }
 
+/** How thick the placed part and the part that goes on it are, in mm. */
+interface Thick {
+  readonly base: number;
+  readonly part: number;
+}
+
 /**
  * The ways that a part goes on a feature of a placed part, each with the feature of the
  * part that it takes, -1 for a part through a mortise. Only a part without features of
- * its own goes through one, as a wing: a part with slots or tabs goes on by them.
+ * its own goes through one, as a wing: a part with slots or tabs goes on by them. Each
+ * feature takes only a part as thick as it is made for.
  */
 function waysOn(
   base: ChosenPart,
   baseFeature: Feature,
   part: SolidPart,
   theirs: readonly Feature[],
-  thickness: number,
+  thick: Thick,
 ): { placement: Placement; mine: number }[] {
   const each = (
     make: (feature: Feature) => Placement[] | null,
   ): { placement: Placement; mine: number }[] =>
     theirs.flatMap((feature, mine) =>
-      (make(feature) ?? []).map((placement) => ({ placement, mine })),
+      (takeEachOther(baseFeature, thick.base, feature, thick.part)
+        ? (make(feature) ?? [])
+        : []
+      ).map((placement) => ({ placement, mine })),
     );
   if (baseFeature.kind === "notch") {
     return each((feature) =>
       feature.kind === "notch"
-        ? crossed(base, baseFeature, part, feature, thickness)
+        ? crossed(base, baseFeature, part, feature, thick)
         : null,
     );
   }
@@ -938,18 +998,20 @@ function waysOn(
       feature.kind !== "tab" &&
       feature.kind !== "notch" &&
       fitsThrough(baseFeature.length, feature.length)
-        ? holeOn(base, baseFeature, part, feature, thickness)
+        ? holeOn(base, baseFeature, part, feature, thick)
         : null,
     );
   }
   return [
     ...each((feature) =>
       feature.kind === "tab" && fitsThrough(feature.length, baseFeature.length)
-        ? tabIn(base, baseFeature, part, feature, thickness)
+        ? tabIn(base, baseFeature, part, feature, thick)
         : null,
     ),
-    ...(baseFeature.kind === "mortise" && theirs.length === 0
-      ? through(base, baseFeature, part, thickness)
+    ...(baseFeature.kind === "mortise" &&
+    theirs.length === 0 &&
+    asThick(baseFeature.takes, thick.part)
+      ? through(base, baseFeature, part, thick)
       : []
     ).map((placement) => ({ placement, mine: -1 })),
   ];
@@ -985,6 +1047,9 @@ interface Port {
   readonly out: Vector;
   /** How long a tab or a hole is. */
   readonly length: number;
+  /** How thick the part is, and how thick the part is that the feature takes. */
+  readonly thick: number;
+  readonly takes: number;
 }
 
 /** A place of a feature where another part meets it: from the top left corner of its part's box, and how deep in the part. */
@@ -995,7 +1060,7 @@ interface Spot {
   readonly depth: number;
 }
 
-/** The places where other parts meet the features of a part: those of a hole on each face of the part. */
+/** The places where other parts meet the features of a part, by how thick it is: those of a hole on each face of the part. */
 function spotsOf(
   part: SolidPart,
   features: readonly Feature[],
@@ -1027,10 +1092,17 @@ function portOf(
   features: readonly Feature[],
   spot: Spot,
   at: Vector,
+  thick: number,
 ): Port {
   const feature = features[spot.feature] as Feature;
   const way = (direction: Point) => along(frame.x, frame.down, direction);
-  const port = { owner, feature: spot.feature, at };
+  const port = {
+    owner,
+    feature: spot.feature,
+    at,
+    thick,
+    takes: feature.takes,
+  };
   return feature.kind === "tab"
     ? {
         ...port,
@@ -1056,11 +1128,13 @@ function portOf(
         };
 }
 
-/** Whether two ports meet: a tab in a hole, or two slots crossed into each other. */
-function meets(a: Port, b: Port, thickness: number): boolean {
-  const reach = playOf(thickness);
+/** Whether two ports meet: a tab in a hole, or two slots crossed into each other, each made for the part of the other. */
+function meets(a: Port, b: Port): boolean {
+  const reach = playOf(Math.max(a.thick, b.thick));
   if (
-    Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1], a.at[2] - b.at[2]) > reach
+    Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1], a.at[2] - b.at[2]) >
+      reach ||
+    !(asThick(a.takes, b.thick) && asThick(b.takes, a.thick))
   ) {
     return false;
   }
@@ -1137,6 +1211,7 @@ function engaged(
   const met = new Set<string>();
   const mine = new Set<number>();
   const frame = frameOf(placement);
+  const thick = thickOf(placement, thickness);
   for (const spot of spots) {
     if (mine.has(spot.feature)) {
       continue;
@@ -1148,12 +1223,12 @@ function engaged(
     if (nearby.length === 0) {
       continue;
     }
-    const port = portOf(-1, frame, features, spot, at);
+    const port = portOf(-1, frame, features, spot, at, thick);
     const other = nearby.find(
       (each) =>
         !taken.has(portKey(each.owner, each.feature)) &&
         !met.has(portKey(each.owner, each.feature)) &&
-        meets(port, each, thickness),
+        meets(port, each),
     );
     if (other) {
       pairs.push([port.feature, other.owner, other.feature]);
@@ -1169,6 +1244,8 @@ interface Shape {
   /** Its place among the shapes, by its first part in the order of the parts. */
   readonly order: number;
   readonly parts: readonly SolidPart[];
+  /** How thick they are, where that isn't the material; copies of another sheet are another shape. */
+  readonly own: number | undefined;
   /** The features of its first part. */
   readonly joints: Joints;
   /** How far each of them lies from the middle of its box, in mm. */
@@ -1202,12 +1279,16 @@ function shapeKey(part: SolidPart): string {
 }
 
 /**
- * What copies of a part share and most other parts don't: the size of its box and how
- * many points each of its lines has, so that only parts alike in it are held against
+ * What copies of a part share and most other parts don't: how thick they are where that
+ * isn't the material, the size of its box and how many points each of its lines has, so that only parts alike in it are held against
  * each other point by point.
  */
-function shapeSize({ box, outline, holeLines }: SolidPart): string {
+function shapeSize(
+  { box, outline, holeLines }: SolidPart,
+  own: number | undefined,
+): string {
   return [
+    own ?? "",
     box.width.toFixed(1),
     box.height.toFixed(1),
     ...[outline, ...holeLines].map((points) => points.length),
@@ -1311,7 +1392,7 @@ function runsInto(
   const box = worldBox(chosen.placement, chosen.part.box, thickness);
   const { origin, x, down, normal } = frameOf(chosen.placement);
   const { step, columns, rows, inside } = samples;
-  const half = thickness / 2;
+  const half = thickOf(chosen.placement, thickness) / 2;
   let hits = 0;
   for (const each of laid) {
     if (!overlap(each.box, box)) {
@@ -1330,6 +1411,7 @@ function runsInto(
     }
     const { box: other, frame, material } = each;
     const [bx, by] = [each.chosen.part.box.x, each.chosen.part.box.y];
+    const thick = thickOf(each.chosen.placement, thickness);
     const first = Math.max(0, Math.floor(u0 / step - 0.5));
     const last = Math.min(columns - 1, Math.ceil(u1 / step - 0.5));
     const top = Math.max(0, Math.floor(v0 / step - 0.5));
@@ -1367,7 +1449,7 @@ function runsInto(
         );
         if (
           depth > FIT_PRESS &&
-          depth < thickness - FIT_PRESS &&
+          depth < thick - FIT_PRESS &&
           deepIn(
             material,
             dx * frame.x[0] + dy * frame.x[1] + dz * frame.x[2] + bx,
@@ -1440,13 +1522,14 @@ function lengthOf(feature: Feature): number {
 }
 
 /**
- * How much of a part's slots may stay empty where it goes on, in mm: its gaps and
- * shallow slots that meet nothing yet, which a part placed later may fill.
+ * How much of a part's slots may stay empty where it goes on, in mm: its gaps and slots
+ * that are shallow beside the thickest part, which meet nothing yet and a part placed
+ * later may fill.
  */
 function waiting(
   features: readonly Feature[],
   met: ReadonlySet<number>,
-  thickness: number,
+  thickest: number,
 ): number {
   return features.reduce(
     (sum, feature, at) =>
@@ -1454,7 +1537,7 @@ function waiting(
         ? sum
         : feature.kind === "socket"
           ? sum + feature.length
-          : feature.kind === "notch" && feature.depth <= 1.5 * thickness
+          : feature.kind === "notch" && feature.depth <= 1.5 * thickest
             ? sum + feature.width
             : sum,
     0,
@@ -1470,11 +1553,19 @@ function waiting(
 function joinBySlots(
   loose: readonly SolidPart[],
   thickness: number,
+  own: Own,
 ): { placed: ChosenPart[] }[] {
+  const thickBy = (id: string) => own.get(id) ?? thickness;
+  // The slots of a part take the parts beside it, however thick it is itself.
+  const sheets = [...new Set(loose.map((part) => thickBy(part.id)))];
+  const thickest = Math.max(thickness, ...sheets);
   const jointsOf = new Map(
     loose.map((part): [string, Joints] => {
-      const features = featuresOf(part, thickness);
-      return [part.id, { features, spots: spotsOf(part, features, thickness) }];
+      const features = featuresOf(part, ...sheets);
+      return [
+        part.id,
+        { features, spots: spotsOf(part, features, thickBy(part.id)) },
+      ];
     }),
   );
   const featuresBy = (id: string) => (jointsOf.get(id) as Joints).features;
@@ -1482,24 +1573,26 @@ function joinBySlots(
   const byKey = new Map<string, SolidPart[]>();
   const alike = new Map<string, number>();
   for (const part of loose) {
-    const size = shapeSize(part);
+    const size = shapeSize(part, own.get(part.id));
     alike.set(size, (alike.get(size) ?? 0) + 1);
   }
   /** How many parts of each kin are left, and the kin of each part. */
   const kins = new Map<string, number>();
   const kinOf = new Map<string, string>();
   for (const part of loose) {
-    const own = featuresBy(part.id);
+    const mine = featuresBy(part.id);
     const kin = [
+      own.get(part.id) ?? "",
       Math.round(part.area),
-      ...own
+      ...mine
         .map((feature) => `${feature.kind} ${lengthOf(feature).toFixed(0)}`)
         .sort(),
     ].join(",");
     kinOf.set(part.id, kin);
     kins.set(kin, (kins.get(kin) ?? 0) + 1);
-    const size = shapeSize(part);
-    const key = alike.get(size) === 1 ? size : shapeKey(part);
+    const size = shapeSize(part, own.get(part.id));
+    const key =
+      alike.get(size) === 1 ? size : `${own.get(part.id)}|${shapeKey(part)}`;
     const parts = byKey.get(key);
     if (parts) {
       parts.push(part);
@@ -1510,8 +1603,9 @@ function joinBySlots(
     shapes.push({
       order: shapes.length,
       parts: copies,
+      own: own.get(part.id),
       joints: jointsOf.get(part.id) as Joints,
-      off: own.map((feature) =>
+      off: mine.map((feature) =>
         length2(
           minus2(pointOf(feature), [
             part.box.x + part.box.width / 2,
@@ -1574,7 +1668,7 @@ function joinBySlots(
     const parents: number[] = [];
     const taken = new Set<string>();
     const tried = new Set<string>();
-    const grid = portGrid(playOf(thickness));
+    const grid = portGrid(playOf(thickest));
     const queue = new KeyQueue<Candidate>();
     /** How many free slots of a part placed are alike with one of its features, a slot, that one among them. */
     const twinsOf = (owner: number, feature: number): number => {
@@ -1655,6 +1749,7 @@ function joinBySlots(
       placed.push(chosen);
       laid.push(laidOf(chosen, thickness));
       const frame = frameOf(placement);
+      const thick = thickOf(placement, thickness);
       const open = shapes.filter(copyLeft);
       joints.features.forEach((feature, at) => {
         if (taken.has(portKey(owner, at))) {
@@ -1663,7 +1758,7 @@ function joinBySlots(
         for (const spot of joints.spots) {
           if (spot.feature === at) {
             const point = worldPoint(frame, spot.point, spot.depth);
-            grid.add(portOf(owner, frame, joints.features, spot, point));
+            grid.add(portOf(owner, frame, joints.features, spot, point, thick));
           }
         }
         const twins = twinsOf(owner, at);
@@ -1672,8 +1767,15 @@ function joinBySlots(
           // The feature of a part nearest its middle first, so that copies of a part
           // go on alike, as the treads of a wheel by their middle slots.
           const off = (index: number) => shape.off[index] ?? 0;
-          waysOn(chosen, feature, first, shape.joints.features, thickness)
-            .map((way, index) => ({ ...way, index }))
+          waysOn(chosen, feature, first, shape.joints.features, {
+            base: thick,
+            part: shape.own ?? thickness,
+          })
+            .map(({ placement, mine }, index) => ({
+              placement: asThickAs(placement, shape.own),
+              mine,
+              index,
+            }))
             .sort((a, b) => off(a.mine) - off(b.mine) || a.index - b.index)
             .forEach(({ placement: tried, mine }, index) => {
               queue.push(judged(owner, at, twins, shape, tried, mine, index));
@@ -1683,9 +1785,12 @@ function joinBySlots(
     };
     lay(
       root,
-      lies
-        ? { at: [0, 0, 0], facing: "up", turn: 0 }
-        : { at: [0, 0, 0], facing: "front", turn: 0 },
+      asThickAs(
+        lies
+          ? { at: [0, 0, 0], facing: "up", turn: 0 }
+          : { at: [0, 0, 0], facing: "front", turn: 0 },
+        own.get(root.id),
+      ),
       null,
     );
     while (queue.size > 0) {
@@ -1734,7 +1839,7 @@ function joinBySlots(
             thickness,
           ).map(([at]) => at),
         );
-      if (fits(now, met, laid, thickness)) {
+      if (fits(now, met, laid, thickness, thickest)) {
         lay(copy, now.placement, now);
       }
     }
@@ -1811,6 +1916,7 @@ function fits(
   met: () => ReadonlySet<number>,
   laid: readonly Laid[],
   thickness: number,
+  thickest: number,
 ): boolean {
   const { shape, placement } = candidate;
   if (candidate.engaged <= 1 && candidate.quality >= 2) {
@@ -1839,7 +1945,7 @@ function fits(
       ? fit.empty
       : Math.max(
           0,
-          fit.empty - waiting(shape.joints.features, met(), thickness),
+          fit.empty - waiting(shape.joints.features, met(), thickest),
         );
   // The floor comes after: the parts go onto it together.
   return !fitsWrong({ ...fit, empty, below: 0 });
@@ -1916,7 +2022,8 @@ function sideBySide(
  * numbers, the kits on their boxes, the other parts by their slots and tabs, and those
  * that nothing joins flat beside them; the parts of a test stay out. Each box, kit on
  * its own and set of joined parts lies beside the others along x, on the floor, and in
- * rows behind each other where they are many.
+ * rows behind each other where they are many. Each part is as thick as the material, or
+ * as the sheet that it says or that the request gives it.
  */
 export function assembleParts(
   document: Document,
@@ -1934,10 +2041,11 @@ export function assembleParts(
   const building = parts.filter(
     (part) => !(tests.includes(part) || left[part.id] !== undefined),
   );
+  const own = ownThicknesses(document, parts, thickness, request.sheets);
   const groups = Object.values(document.groups ?? {});
   const boxes = groups.flatMap((group) => {
     const built = group.box
-      ? buildBox(document, building, group as Group & { box: BoxSize })
+      ? buildBox(document, building, group as Group & { box: BoxSize }, own)
       : null;
     return built ? [built] : [];
   });
@@ -1966,6 +2074,7 @@ export function assembleParts(
       group.mechanism,
       box,
       thickness,
+      own,
     );
     return built ? [built] : [];
   });
@@ -1977,6 +2086,7 @@ export function assembleParts(
   const joined = joinBySlots(
     building.filter((part) => !taken.has(part.id)),
     thickness,
+    own,
   );
   for (const thing of joined) {
     for (const each of thing.placed) {
@@ -2003,7 +2113,14 @@ export function assembleParts(
       placed: [
         {
           part,
-          placement: { at: [0, 0, thickness], facing: "up", turn: 0 },
+          placement: asThickAs(
+            {
+              at: [0, 0, own.get(part.id) ?? thickness],
+              facing: "up",
+              turn: 0,
+            },
+            own.get(part.id),
+          ),
           name: part.name,
         } as ChosenPart,
       ],

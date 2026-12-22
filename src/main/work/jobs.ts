@@ -782,12 +782,12 @@ export const JOBS = {
   assemble: ({
     document,
     thickness,
-    on,
+    ...request
   }: {
     document: Document;
     thickness: number;
-    on: NonNullable<AssembleRequest["on"]>;
-  }) => assembleParts(document, solidParts(document), thickness, { on }),
+  } & AssembleRequest) =>
+    assembleParts(document, solidParts(document), thickness, request),
   /** The letters of the parts of an assembled piece, as label_parts scores them (part-letters.ts). */
   letters: ({
     document,

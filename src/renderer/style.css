@@ -1379,7 +1379,8 @@ body.thinking .working {
 }
 
 .field-color,
-.field:has(input[name="strokeWidth"]) {
+.field:has(input[name="strokeWidth"]),
+.field:has(input[name="partThickness"]) {
   grid-column: 1 / -1;
 }
 
@@ -1418,6 +1419,11 @@ body.thinking .working {
 .field .unit {
   color: var(--text-secondary);
   font-size: 11px;
+}
+
+/* "As material" is no number of mm. */
+.field input[name="partThickness"]:placeholder-shown ~ .unit {
+  display: none;
 }
 
 .swatch {

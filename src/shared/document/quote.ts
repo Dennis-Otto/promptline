@@ -10,6 +10,8 @@
  * up: the quote names what it needs instead of a price. Plain functions, so that the
  * window, the chat and the tests reckon the same. docs/xtool-devices.md
  */
+
+import { objectSheets } from "../solid/sheets.ts";
 import { zoneArea } from "./bed.ts";
 import { boardScanned } from "./board-plate.ts";
 import { type InkPrices, stepCosts } from "./device-cost.ts";
@@ -56,6 +58,11 @@ export interface QuotePlate {
    * else one.
    */
   readonly blanks: number;
+  /**
+   * How thick its parts are, in mm, where they are cut from other sheets than the
+   * material: the quote reckons them at the price of the material all the same, and says so.
+   */
+  readonly sheets?: readonly number[];
 }
 
 /** The material of the design, as the library names and prices it. */
@@ -148,9 +155,17 @@ export function quoteJob(
       byPlate.delete(plate);
     }
   }
+  const thickness = known?.thickness ?? null;
+  const sheets = objectSheets(document, thickness);
   const plates = [...byPlate]
     .sort(([a], [b]) => a - b)
     .flatMap(([at, made]): QuotePlate[] => {
+      const own = new Set(
+        made.ids.flatMap((id) => {
+          const sheet = sheets.get(id);
+          return sheet === undefined || sheet === thickness ? [] : [sheet];
+        }),
+      );
       // The box of what its machines make, which a step of nothing but empty outlines lacks.
       const box = boxAround(document, [...new Set(made.ids)]);
       return box
@@ -163,6 +178,9 @@ export function quoteJob(
               height: box.height + 2 * WASTE_MARGIN,
               parts: { width: box.width, height: box.height },
               blanks: blanksOf(document, at),
+              ...(own.size > 0
+                ? { sheets: [...own].sort((a, b) => a - b) }
+                : {}),
             },
           ]
         : [];
@@ -229,6 +247,8 @@ export interface QuotePlateLine {
   readonly height: number;
   /** Its material; null where the design has none. */
   readonly use: QuoteUse | null;
+  /** How thick its parts are where they are of other sheets than the material, as QuotePlate says. */
+  readonly sheets?: readonly number[];
   readonly machines: readonly QuoteMachineLine[];
 }
 
@@ -401,6 +421,7 @@ export function quoteOf(
       width: plate.width,
       height: plate.height,
       use: job.material ? plateUse(plate, price) : null,
+      ...(plate.sheets ? { sheets: plate.sheets } : {}),
       machines: plate.machines.map((machine) => ({
         device: machine.device,
         seconds: machine.seconds,

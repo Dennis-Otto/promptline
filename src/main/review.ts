@@ -42,6 +42,7 @@ const REVIEWED: readonly FindingKind[] = [
   "print-height",
   "print-limit",
   "too-thick",
+  "other-sheet",
   ...MARK_KINDS,
 ];
 
@@ -123,6 +124,8 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `are cut by the ${problem.machine} after a print of the O1 higher than ${problem.size} mm, which xTool Studio refuses`,
   "too-thick": (problem) =>
     `are made by the ${problem.machine} of material thicker than the ${problem.size} mm that it takes`,
+  "other-sheet": (problem) =>
+    `are ${problem.size} mm thick, but the laser cuts them by the same values as parts of another thickness: put them on a layer of their own that cuts, with values for ${problem.size} mm, as those of a material so thick in the library`,
 };
 
 /** The message that gives the agent the problems of its turn back. */

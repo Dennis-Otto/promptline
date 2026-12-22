@@ -7,9 +7,10 @@
  * nothing and hold nothing: the frame of a car with large cut-outs, seen through them,
  * hides little of what lies behind it.
  *
- * Plain functions, which stills.ts and the tests take.
+ * Each part is as thick as the material that these functions are given, or as its own
+ * sheet, which the part says. Plain functions, which stills.ts and the tests take.
  */
-import { type Vector, worldPoint } from "../document/assembly.ts";
+import { thickOf, type Vector, worldPoint } from "../document/assembly.ts";
 import { zoneTest } from "../document/bed.ts";
 import type { Point } from "../document/path-data.ts";
 import type { Piece, WorldBox } from "./aim.ts";
@@ -50,8 +51,9 @@ const partBoxes = new WeakMap<
   { readonly thickness: number; readonly box: WorldBox }
 >();
 
-/** The box of a part in the world where it lies, as thick as the material. */
-export function partBox(part: ModelPart, thickness: number): WorldBox {
+/** The box of a part in the world where it lies, as thick as the material or its own sheet. */
+export function partBox(part: ModelPart, material: number): WorldBox {
+  const thickness = thickOf(part, material);
   const known = partBoxes.get(part);
   if (known?.thickness === thickness) {
     return known.box;
@@ -122,7 +124,11 @@ export function inPlate(
   move: Vector = STILL,
 ): boolean {
   const { at, depth } = onPlate(part, point, move);
-  return depth > INSIDE && depth < thickness - INSIDE && material(part, at);
+  return (
+    depth > INSIDE &&
+    depth < thickOf(part, thickness) - INSIDE &&
+    material(part, at)
+  );
 }
 
 /** A box moved by a vector. */
@@ -208,7 +214,10 @@ export function plateDistance(
     toward[2] * part.frame.normal[2]
   );
   let [first, last] = [Math.max(span[0], beyond), Math.min(span[1], upTo)];
-  const [face, back] = [INSIDE + deep, thickness - INSIDE - deep];
+  const [face, back] = [
+    INSIDE + deep,
+    thickOf(part, thickness) - INSIDE - deep,
+  ];
   if (Math.abs(rate) < 1e-12) {
     if (start.depth <= face || start.depth >= back) {
       return Number.POSITIVE_INFINITY;
@@ -290,7 +299,7 @@ function facePieces(
       }
       for (const [depth, facing] of [
         [inset, normal],
-        [thickness - inset, back],
+        [thickOf(part, thickness) - inset, back],
       ] as const) {
         const at = worldPoint(part.frame, point, depth);
         found.push({
@@ -333,6 +342,7 @@ function ringPieces(
   // Out of a line that turns from x toward y lies on its right, the other way on its
   // left; out of the material of a hole, into the hole.
   const turn = (roundOf(ring).twice > 0 ? 1 : -1) * (hole ? -1 : 1);
+  const thick = thickOf(part, thickness);
   const pieces: Piece[] = [];
   for (let at = 0; at < ring.length; at += 1) {
     const from = ring[at] as Point;
@@ -347,7 +357,7 @@ function ringPieces(
     ];
     const out = plateWay(part, across);
     const count = Math.ceil(length / step);
-    const area = (length / count) * thickness;
+    const area = (length / count) * thick;
     for (let piece = 0; piece < count; piece += 1) {
       const share = (piece + 0.5) / count;
       const middle = worldPoint(
@@ -356,7 +366,7 @@ function ringPieces(
           from[0] + (to[0] - from[0]) * share - across[0] * inset,
           from[1] + (to[1] - from[1]) * share - across[1] * inset,
         ],
-        thickness / 2,
+        thick / 2,
       );
       pieces.push({
         at: [middle[0] + move[0], middle[1] + move[1], middle[2] + move[2]],
@@ -468,7 +478,7 @@ export function pegsOf(parts: readonly ModelPart[], thickness: number): Peg[] {
     const found = new Set<number>();
     for (const hole of part.holes) {
       const points = holePoints(hole).map((point) =>
-        worldPoint(part.frame, point, thickness / 2),
+        worldPoint(part.frame, point, thickOf(part, thickness) / 2),
       );
       if (points.length === 0) {
         continue;
@@ -529,10 +539,11 @@ export function pegClear(
       (axis) => (box.max[axis] as number) - (box.min[axis] as number),
     ),
   );
+  const half = thickOf(one, thickness) / 2;
   let clear = 0;
   for (const hole of one.holes) {
     for (const point of holePoints(hole)) {
-      const at = worldPoint(one.frame, point, thickness / 2);
+      const at = worldPoint(one.frame, point, half);
       if (!inPlate(other, thickness, at)) {
         continue;
       }
@@ -546,7 +557,7 @@ export function pegClear(
         }
         length += CLEAR_STEP;
       }
-      clear = Math.max(clear, length + thickness / 2);
+      clear = Math.max(clear, length + half);
     }
   }
   return clear;

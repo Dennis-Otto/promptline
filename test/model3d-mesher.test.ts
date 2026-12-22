@@ -13,8 +13,8 @@ import {
 import type { Point } from "../src/shared/document/path-data.ts";
 import { packShape } from "../src/shared/solid/packed.ts";
 
-/** A square of a side, for the batch or for a mesh of its own. */
-function square(side: number, coloured = false): MeshShape {
+/** A square of a side, for the batch or for a mesh of its own, as thick as given. */
+function square(side: number, coloured = false, thickness = 3): MeshShape {
   const outline: Point[] = [
     [0, 0],
     [side, 0],
@@ -27,6 +27,7 @@ function square(side: number, coloured = false): MeshShape {
     height: side,
     flip: "sideways",
     coloured,
+    thickness,
   };
 }
 
@@ -75,16 +76,14 @@ describe("the queue that makes the meshes of the 3D view", () => {
     queue.take({
       kind: "make",
       id: 1,
-      thickness: 3,
       colours: COLOURS,
       shapes: [square(10), square(20, true), square(30), square(40)],
     });
     queue.take({
       kind: "make",
       id: 2,
-      thickness: 6,
       colours: COLOURS,
-      shapes: [square(5)],
+      shapes: [square(5, false, 6)],
     });
     // Nothing is made until the page's turn ends, and it waits only once.
     assert.equal(answers.length, 0);
@@ -122,7 +121,6 @@ describe("the queue that makes the meshes of the 3D view", () => {
     const job = (id: number): MeshMessage => ({
       kind: "make",
       id,
-      thickness: 3,
       colours: COLOURS,
       shapes: [square(1), square(2), square(3)],
     });
@@ -184,7 +182,7 @@ function fakeWorker() {
         at,
         meshes: job.shapes
           .slice(at, at + count)
-          .map((shape) => shapeMesh(shape, job.thickness, null)),
+          .map((shape) => shapeMesh(shape, shape.thickness, null)),
         done,
       },
     });
@@ -201,7 +199,6 @@ describe("the maker of the meshes of the 3D view", () => {
     let finished = 0;
     maker.make(
       [square(1), square(2), square(3)],
-      3,
       COLOURS,
       (at, mesh) => got.push(at * 100 + (mesh.max[0] as number)),
       () => {
@@ -230,7 +227,6 @@ describe("the maker of the meshes of the 3D view", () => {
     const maker = mesher(() => worker);
     const job = maker.make(
       [square(1)],
-      3,
       COLOURS,
       () => assert.fail("no mesh comes of a stopped job"),
       () => assert.fail("a stopped job never ends"),
@@ -255,7 +251,6 @@ describe("the maker of the meshes of the 3D view", () => {
     maker
       .make(
         [],
-        3,
         COLOURS,
         () => undefined,
         () => {
@@ -275,7 +270,6 @@ describe("the maker of the meshes of the 3D view", () => {
     let finished = 0;
     maker.make(
       [square(1), square(2), square(3), square(4)],
-      3,
       COLOURS,
       (at, mesh) => got.push([at, mesh.max[0] as number]),
       () => {
@@ -297,7 +291,6 @@ describe("the maker of the meshes of the 3D view", () => {
     // The next job is made on the page too.
     maker.make(
       [square(5)],
-      3,
       COLOURS,
       (at, mesh) => got.push([at, mesh.max[0] as number]),
       () => {
@@ -322,14 +315,12 @@ describe("the maker of the meshes of the 3D view", () => {
       const got: number[] = [];
       maker.make(
         [square(1), square(2)],
-        3,
         COLOURS,
         (at) => got.push(at),
         () => undefined,
       );
       const stopped = maker.make(
         [square(3)],
-        3,
         COLOURS,
         () => assert.fail("no mesh comes of a stopped job"),
         () => undefined,
@@ -339,7 +330,6 @@ describe("the maker of the meshes of the 3D view", () => {
       assert.deepEqual(got, [0, 1]);
       maker.make(
         [square(4)],
-        3,
         COLOURS,
         () => assert.fail("no mesh comes once the maker went"),
         () => undefined,
@@ -353,13 +343,7 @@ describe("the maker of the meshes of the 3D view", () => {
     const maker = mesher(null);
     const got: number[] = [];
     await new Promise<void>((done) => {
-      maker.make(
-        [square(1), square(2)],
-        3,
-        COLOURS,
-        (at) => got.push(at),
-        done,
-      );
+      maker.make([square(1), square(2)], COLOURS, (at) => got.push(at), done);
       // Nothing is made before the page's turn ends.
       assert.deepEqual(got, []);
     });

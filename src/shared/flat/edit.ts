@@ -31,8 +31,6 @@ export interface KitNames {
   readonly carved: string;
   /** Where the next layer stands on a part, after its name. */
   readonly stands: string;
-  /** Why a part stays out of the 3D view, with {thickness} for its own. */
-  readonly other: string;
 }
 
 export const KIT_NAMES: KitNames = {
@@ -43,7 +41,6 @@ export const KIT_NAMES: KitNames = {
   scoreLayer: "Score",
   carved: "engraving",
   stands: "next layer",
-  other: "Cut from a sheet of {thickness} mm",
 };
 
 /** The keys of the names, which the window gives in its language. */
@@ -213,24 +210,29 @@ export function sameSheet(one: number, other: number): boolean {
   return Math.abs(one - other) <= 0.1;
 }
 
-/** The parts of a kit put together in 3D as the model has them, beside what the drawing has together already. */
+/**
+ * The parts of a kit put together in 3D as the model has them, beside what the drawing has
+ * together already. `material` is how thick the drawing's material is, null where nothing
+ * says it, as then most of the kit does; a part of another sheet says its own thickness.
+ */
 export function kitAssembly(
   document: Document,
   kit: Kit,
   outlines: readonly Id[],
   main: number,
-  names: KitNames,
+  material: number | null,
 ): Assembly {
   const parts = new Map(
     solidParts(document).map((part) => [part.id, part] as const),
   );
   const placed: Record<string, Placement> = {};
-  const left: Record<string, string> = {};
+  const known = document.assembly;
+  const sheet = known?.thickness ?? material ?? main;
   // Beside what stands there already, on the same floor.
   const before = Object.entries(document.assembly?.parts ?? {}).flatMap(
     ([id, placement]) => {
       const part = parts.get(id);
-      return part ? [placedBox(part, placement, main).max[0]] : [];
+      return part ? [placedBox(part, placement, sheet).max[0]] : [];
     },
   );
   const aside = before.length > 0 ? Math.max(...before) + ASSEMBLY_GAP : 0;
@@ -244,22 +246,21 @@ export function kitAssembly(
       (parts.get(id) as SolidPart).box,
       part.thickness,
     ) as Placement;
-    if (sameSheet(part.thickness, main)) {
-      const [x, y, z] = placement.at;
-      placed[id] = { ...placement, at: [x + aside, y, z] };
-    } else {
-      left[id] = names.other.replace(
-        "{thickness}",
-        String(Math.round(part.thickness * 100) / 100),
-      );
-    }
+    const [x, y, z] = placement.at;
+    placed[id] = {
+      ...placement,
+      at: [x + aside, y, z],
+      ...(sameSheet(part.thickness, sheet)
+        ? {}
+        : { thickness: Math.round(part.thickness * 100) / 100 }),
+    };
   });
-  const known = document.assembly;
-  const reasons = { ...known?.left, ...left };
   return {
     ...known,
     parts: { ...known?.parts, ...placed },
-    ...(known?.thickness === undefined ? { thickness: main } : {}),
-    ...(Object.keys(reasons).length > 0 ? { left: reasons } : {}),
+    // The assembly keeps the thickness of the kit unless the material is another.
+    ...(known?.thickness === undefined && sameSheet(sheet, main)
+      ? { thickness: main }
+      : {}),
   };
 }

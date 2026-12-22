@@ -233,7 +233,13 @@ describe("the features of a part", () => {
     const of = (name: string) =>
       featuresOf(parts.find((part) => part.name === name) as SolidPart, T);
     assert.deepEqual(of("base"), [
-      { kind: "mortise", centre: [35, 50], along: [1, 0], length: 30 },
+      {
+        kind: "mortise",
+        centre: [35, 50],
+        along: [1, 0],
+        length: 30,
+        takes: 3,
+      },
     ]);
     assert.deepEqual(of("card"), [
       {
@@ -243,6 +249,7 @@ describe("the features of a part", () => {
         depth: 30,
         width: 3,
         rest: 30,
+        takes: 3,
       },
     ]);
     assert.deepEqual(of("shallow"), []);
@@ -289,6 +296,7 @@ describe("the features of a part", () => {
         depth: 30,
         width: 3,
         rest: 30,
+        takes: 3,
       },
     ]);
   });

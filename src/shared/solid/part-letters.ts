@@ -11,7 +11,7 @@
  * Plain functions, so that the chat, the guide and the tests take the same letters.
  */
 import { type PartAsked, partLetter } from "../assembly-guide.ts";
-import type { Vector } from "../document/assembly.ts";
+import { thickOf, type Vector } from "../document/assembly.ts";
 import { inZone } from "../document/bed.ts";
 import { boxOf } from "../document/check.ts";
 import { areaGrid, drawnOn, type FreeGrid } from "../document/free-place.ts";
@@ -420,11 +420,11 @@ function probes(box: Bounds): Point[] {
 export interface LetterOptions {
   /** How high the capitals are, in mm; by the size of each part unless given. */
   readonly size?: number | undefined;
-  /** How far each keeps from the edge, from holes and from other marks, in mm; as thick as the material, 1.5 to 3, unless given. */
+  /** How far each keeps from the edge, from holes and from other marks, in mm; as thick as its part, 1.5 to 3, unless given. */
   readonly margin?: number | undefined;
 }
 
-/** The margin of the letters for a thickness of the material, unless given. */
+/** The margin of the letter of a part so thick, unless given. */
 export function letterMargin(thickness: number): number {
   return Math.min(3, Math.max(1.5, thickness));
 }
@@ -445,7 +445,6 @@ export function letterPlaces(
   replaced: ReadonlySet<Id> = new Set(),
 ): LetterPlace[] {
   const sight = pieceSight(document, chosen, thickness);
-  const margin = options.margin ?? letterMargin(thickness);
   const plates = new Map<
     number,
     { object: DrawObject; box: Bounds | null }[]
@@ -470,7 +469,9 @@ export function letterPlaces(
     );
   };
   return wanted.map(({ at, letter }) => {
-    const { part } = chosen[at] as ChosenPart;
+    const { part, placement } = chosen[at] as ChosenPart;
+    const margin =
+      options.margin ?? letterMargin(thickOf(placement, thickness));
     const [laser, back] = sight.faces(at);
     const faces = back.drawn ? [laser, back] : [laser];
     const grids = new Map<PartFace, FreeGrid>();
