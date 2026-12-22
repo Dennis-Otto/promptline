@@ -347,7 +347,7 @@ describe("the project of the window", () => {
       undefined,
       undefined,
       undefined,
-      null,
+      undefined,
       slow,
     );
     history.commit(hide);
@@ -709,7 +709,7 @@ describe("the project of the window", () => {
         undefined,
         undefined,
         undefined,
-        null,
+        undefined,
         work,
       );
       assert.equal(await opened.run("open"), true);

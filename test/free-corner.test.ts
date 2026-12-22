@@ -149,7 +149,7 @@ describe("the place of a test that is given none", () => {
   it("keeps off an area kept free, and off all of the sample project", async () => {
     const kept = drawn([[5, 5, 300, 310]], { helper: true, reserved: true });
     assert.ok(laid(kept, testGridEdit(kept, GRID, words)).box.x > 305);
-    const sample = await sampleDocument();
+    const sample = await sampleDocument("en");
     const space: Workspace = {
       history: new History(sample),
       client: "Claude Code",

@@ -11,3 +11,4 @@
 - The field for the IP address of a device and the code of a number lock have no arrows up and down any more, which turned a half typed address into another number and lost the first 0 of a code.
 - The price in the inspector names the markup, so that its rows add up to the total.
 - The hints on the material test put *Save as Preset…* in quotation marks, instead of a sentence that ends in four dots.
+- The sample project has English names in an English window, such as *Dial*, *Wheel 80* and the parameters *Module*, *Arbor* and *Thickness*, where all of them were German; in German it stays as it was.

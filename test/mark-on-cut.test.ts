@@ -332,7 +332,7 @@ describe("a mark that a cut runs through", () => {
   });
 
   it("finds nothing in the sample project", async () => {
-    assert.deepEqual(found(await sampleDocument()), []);
+    assert.deepEqual(found(await sampleDocument("en")), []);
   });
 
   it("is named in the list and to the agent, stands once let stand, and came with a file", () => {

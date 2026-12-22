@@ -515,8 +515,11 @@ export interface AppPaths {
    * and the new pictures, in the app's data; never a temporary folder of the system.
    */
   chatFiles: string;
-  /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
-  sample?: string;
+  /**
+   * The sample project in each language, which the menu File opens as a copy in that of
+   * the window; without it, the menu offers none.
+   */
+  sample?: Readonly<Record<Locale, string>>;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
   phones?: string;
   /** The key and certificate of the phone server's HTTPS bridge, which Safari is opened by. */
@@ -4632,7 +4635,7 @@ export function startApp(
       pageKerf(askGeometry),
       (file) =>
         openInXtool(file, platform, environment, existsSync, launchDetached),
-      paths.sample ?? null,
+      () => paths.sample?.[locale] ?? null,
       work,
     );
     project.modules = () => modulesOf(settings);
