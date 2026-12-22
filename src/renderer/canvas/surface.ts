@@ -6,10 +6,13 @@
  *
  * Where the system gives the canvas no context of WebGL, the canvas is still free,
  * and CanvasKit draws on it in software on the CPU, as on a computer without a GPU,
- * in a virtual machine or over a remote desktop. Where the system takes the context
- * away, such as when its GPU resets, the canvas draws on in software at once, on a
- * layer of its own above it: a canvas bound to WebGL takes no other drawing, and
- * the system may never give the context back.
+ * in a virtual machine or over a remote desktop. Chromium may play WebGL on the CPU
+ * there, by its SwiftShader, which the canvas doesn't take: a path of a megabyte, as a
+ * traced photo brings, took it two to three seconds, CanvasKit's software 0.4 s.
+ *
+ * Where the system takes the context away, such as when its GPU resets, the canvas
+ * draws on in software at once, on a layer of its own above it: a canvas bound to WebGL
+ * takes no other drawing, and the system may never give the context back.
  */
 import type { Surface, Value } from "./kit.ts";
 
@@ -21,7 +24,11 @@ export interface GrContext {
 /** The part of CanvasKit that makes contexts and surfaces of a canvas. */
 export interface SurfaceKit {
   /** The handle of a context of WebGL of the canvas; 0 or less where there is none. */
-  GetWebGLContext(canvas: HTMLCanvasElement): number;
+  GetWebGLContext(
+    canvas: HTMLCanvasElement,
+    /** 1 for no context where Chromium would play WebGL on the CPU, without a GPU. */
+    options: { readonly failIfMajorPerformanceCaveat: 0 | 1 },
+  ): number;
   MakeWebGLContext(handle: number): GrContext | null;
   MakeOnScreenGLSurface(
     context: GrContext,
@@ -54,10 +61,10 @@ export interface Surfaces {
   renewed(): void;
 }
 
-/** The handle of the context of WebGL of the canvas, or 0 where the system gives none. */
+/** The handle of the context of WebGL of the canvas, or 0 where the system gives none that a GPU draws. */
 function handleOf(kit: SurfaceKit, canvas: HTMLCanvasElement): number {
   try {
-    return kit.GetWebGLContext(canvas);
+    return kit.GetWebGLContext(canvas, { failIfMajorPerformanceCaveat: 1 });
   } catch {
     return 0;
   }

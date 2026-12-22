@@ -8,10 +8,12 @@ const canvas = (name = "page") =>
   ({ name, width: 0, height: 0 }) as unknown as Named;
 
 /**
- * A fake of CanvasKit whose WebGL works, gives no handle, throws, or gives a handle
- * whose context or surface fails; it records what it makes, and on which canvas.
+ * A fake of CanvasKit whose WebGL works, works on the CPU alone, as Chromium plays it
+ * without a GPU, gives no handle, throws, or gives a handle whose context or surface
+ * fails; it records what it makes, and on which canvas.
  */
-type Webgl = "works" | "none" | "throws" | "no context" | "no surface";
+type Webgl =
+  "works" | "on the CPU" | "none" | "throws" | "no context" | "no surface";
 
 function fakeKit(first: Webgl, software = true) {
   let webgl = first;
@@ -27,11 +29,14 @@ function fakeKit(first: Webgl, software = true) {
       },
     }) as unknown as Surface;
   const kit: SurfaceKit = {
-    GetWebGLContext: () => {
+    GetWebGLContext: (_canvas, options) => {
       if (webgl === "throws") {
         throw new Error("failed to create webgl context: err 0");
       }
-      return webgl === "none" ? 0 : 1;
+      // Chromium refuses a context without a GPU only where the page asks it to.
+      const refused =
+        webgl === "on the CPU" && options?.failIfMajorPerformanceCaveat;
+      return webgl === "none" || refused ? 0 : 1;
     },
     MakeWebGLContext: () => {
       counts.contexts += 1;
@@ -138,8 +143,8 @@ describe("the surface of the canvas", () => {
     );
   });
 
-  it("draws in software on the canvas itself where the system gives it no WebGL", () => {
-    for (const webgl of ["none", "throws"] as const) {
+  it("draws in software on the canvas itself where the system gives it no WebGL, or only one on the CPU", () => {
+    for (const webgl of ["none", "throws", "on the CPU"] as const) {
       const { kit, counts, drawnOn } = fakeKit(webgl);
       const made = surfaces(kit, () => canvas("layer"));
       made.surface(canvas(), 640, 480);
