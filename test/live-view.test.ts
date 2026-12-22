@@ -155,7 +155,7 @@ describe("what the live video says", () => {
     );
     assert.equal(
       says("unavailable", "de"),
-      "Livebild nicht verfügbar – Das Livebild erscheint, sobald das xTool X1 eingeschaltet und verbunden ist.",
+      "Livebild nicht verfügbar – Das Livebild erscheint, sobald der xTool X1 eingeschaltet und verbunden ist.",
     );
     assert.equal(says("off"), "Live video off");
     assert.match(liveText(LIVE, STATS, "en", true), /can't decode/);

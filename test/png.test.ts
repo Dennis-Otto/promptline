@@ -298,6 +298,17 @@ describe("reading a PNG into pixels", () => {
     assert.deepEqual(decodePng(after)?.rgba, new Uint8Array([4, 5, 6, 7]));
   });
 
+  it("unpacks no more of the data than the picture has", () => {
+    // A pixel whose data would unpack to 40 MB, for which one that trusts it asks memory.
+    const data = new Uint8Array(40_000_000);
+    data.set([0, 4, 5, 6, 7]);
+    const packed = Array.from(zlibSync(data));
+    const bomb = png(header(1, 1, 8, 6), chunk("IDAT", packed), chunk("IEND"));
+    const before = process.memoryUsage().arrayBuffers;
+    assert.deepEqual(decodePng(bomb)?.rgba, new Uint8Array([4, 5, 6, 7]));
+    assert.ok(process.memoryUsage().arrayBuffers - before < 1_000_000);
+  });
+
   it("refuses what isn't a PNG, is broken, or is of a kind it doesn't read", () => {
     const data = chunk("IDAT", stored([[1, 2, 3, 4]], 4, [0]));
     const end = chunk("IEND");

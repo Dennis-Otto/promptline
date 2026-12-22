@@ -7,11 +7,21 @@
 import { randomUUID } from "node:crypto";
 import { deflateSync, strToU8, zipSync } from "fflate";
 import {
+  type Blank,
   type BlankStage,
   type BlanksFound,
+  blankOf,
   findBlanks,
+  type RoughSearch,
+  rimsOf,
+  roughSearch,
 } from "../../shared/camera/blank.ts";
-import { type OnBed, onBed, onMat } from "../../shared/camera/found.ts";
+import {
+  foundAgain,
+  type OnBed,
+  onBed,
+  onMat,
+} from "../../shared/camera/found.ts";
 import {
   type Camera,
   type Point,
@@ -68,6 +78,7 @@ import {
   crystalPicture,
 } from "../../shared/crystal/render.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
+import type { BedPhoto } from "../../shared/document/bed.ts";
 import {
   boxesOf,
   boxOf,
@@ -320,6 +331,13 @@ export interface BedAsk {
   readonly options?: MaterialOptions | undefined;
 }
 
+/** A photo or a scan under the drawing, its pixels, and the reach of the laser in mm, as foundAgain takes them. */
+export interface AgainAsk {
+  readonly photo: BedPhoto;
+  readonly image: Rgba;
+  readonly reach: { readonly width: number; readonly height: number };
+}
+
 /** The strips of a scan of the O1 and the board that they lie on, in mm (o1/printer.ts). */
 export interface StripsAsk {
   readonly strips: readonly Rgba[];
@@ -336,6 +354,33 @@ export interface BlankSearch {
   readonly scale: number;
   readonly board: readonly [number, number, number];
   readonly point?: readonly [number, number] | undefined;
+}
+
+/** Some of the blanks that a rough search found on a scan, to be traced. */
+export interface BlankShare extends RoughSearch {
+  readonly photo: Rgba;
+  readonly scale: number;
+}
+
+/** A blank whose rim was followed: its place among those asked for, and its loops. */
+export interface RimFollowed {
+  readonly at: number;
+  readonly loops: Point[][];
+}
+
+/** Blanks found roughly, their rims followed, each told as it is done, and their shapes fitted. */
+function tracedBlanks(
+  { photo, scale, blanks, stripes }: BlankShare,
+  progress?: (followed: RimFollowed) => void,
+): (Blank | null)[] {
+  const followed = blanks.map((rough, at) => {
+    const rims = rimsOf(photo, scale, rough, stripes);
+    progress?.({ at, loops: rims.map((rim) => rim.points) });
+    return { rough, rims };
+  });
+  return followed.map(({ rough, rims }) =>
+    blankOf(photo, scale, rough, rims, stripes),
+  );
 }
 
 /**
@@ -666,6 +711,9 @@ export const JOBS = {
   /** What a straight photo of the bed shows: the material, its zone, pieces and holders (laser.ts). */
   onBed: ({ photo, scale, corner, inside, options }: BedAsk): OnBed =>
     onBed(photo, scale, corner, inside, options),
+  /** What the photo or the scan under the drawing shows, from its pixels, as foundAgain (mcp/tools.ts). */
+  foundAgain: ({ photo, image, reach }: AgainAsk): OnBed | null =>
+    foundAgain(photo, () => image, reach),
   /** A raw photo of the close camera laid onto a detail photo, which comes back with it (laser.ts). */
   laid: (ask: LaidAsk) => laidPhoto(ask),
   /** How the photos of a detail photo lie against each other, by their greys (laser.ts). */
@@ -692,6 +740,13 @@ export const JOBS = {
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,
   ): BlanksFound => findBlanks(photo, scale, { board, point, progress }),
+  /** The blanks on a scan found roughly, which tracedBlanks then follows (blank-work.ts). */
+  roughBlanks: ({ photo, scale, board, point }: BlankSearch): RoughSearch =>
+    roughSearch(photo, scale, { board, point }),
+  /** A share of the blanks found roughly, traced on the thread that found them (blank-work.ts). */
+  tracedBlanks,
+  /** Another share of them, on one of the threads side by side (blank-work.ts). */
+  tracedShare: tracedBlanks,
   /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
   registerPrint: ({
     source,

@@ -14,7 +14,6 @@ const EN = {
   "window.canvas": "Canvas",
   "window.edit": "Edit",
   "window.view": "View",
-  "window.file": "File",
   "window.menu": "Menu",
   "window.undo": "Undo",
   "window.redo": "Redo",
@@ -228,7 +227,7 @@ const EN = {
   "region.png": "Only a PNG picture can have one spot changed.",
   "region.mask": "The marked spot couldn't be read. Mark it again.",
   "region.empty": "Mark the spot that changes first.",
-  "chat.tool.generate_pictures": "Make pictures with Codex",
+  "chat.tool.generate_pictures": "Make pictures",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
   "chat.tool.wait_for_solidcraft": "Wait for SolidCraft",
   "chat.tool.cancel_pictures": "Cancel pictures",
@@ -396,6 +395,8 @@ const EN = {
   "chat.made": "{day}/{month}/{year}, {hours}:{minutes}",
   "chat.sizeKb": "{n} KB",
   "chat.sizeMb": "{whole}.{tenth} MB",
+  // The language of the page itself, as HTML names it.
+  "guide.lang": "en",
   "guide.kind": "Assembly guide",
   "guide.need": "What you need",
   "guide.tools": "Tools and material",
@@ -885,7 +886,7 @@ const EN = {
   "process.cut": "Cut",
   "process.score": "Score",
   "process.engrave-vector": "Engrave",
-  "process.engrave-raster": "Rastergravur",
+  "process.engrave-raster": "Raster",
   "process.print-and-cut": "Print & cut",
   "process.print": "Print",
   // The inspector.
@@ -1742,7 +1743,7 @@ const EN = {
     "Then click a circle, an ellipse or a curved path, whose radius the text bends by where it is",
   "arcFrom.label": "Radius of {name}",
   "arcFrom.release": "Keep the radius as it is",
-  "arcFrom.offset": "Abstand",
+  "arcFrom.offset": "Distance",
   "refused.arcFrom":
     "The radius plus the distance is more than 0 mm, the distance at most 1000 mm.",
   "refused.along":
@@ -1865,7 +1866,7 @@ const EN = {
   "hint.traceColors": "Turn each colour of the picture into its own drawing",
   "hint.crop": "Cut the picture to a part: drag over it to frame it",
   "hint.removeBackground":
-    "Make the plain background of the picture clear, from its edges inwards, here on the computer",
+    "Cut the subject of the picture out and make the rest clear, here on the computer: a plain background from the edges inwards, any other with ISNet",
   "hint.nest":
     "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
   "hint.nestTurn":
@@ -2188,7 +2189,7 @@ const EN = {
     "Nothing in the picture shows but white paper to trace.",
   "field.offset": "Distance",
   "menu.selectAll": "Select All",
-  "menu.selectSameColor": "Select Same Colors",
+  "menu.selectSameColor": "Select Same Colours",
   "menu.selectSameProcess": "Select Same Process",
   "menu.zoomFit": "Fit the Artboard",
   "menu.zoomSelection": "Zoom to Selection",
@@ -2249,7 +2250,6 @@ const EN = {
   "model3d.open": "Turn in 3D",
   "model3d.menu": "Turn the Model in 3D",
   "model3d.title": "3D model",
-  "model3d.parts": "{count} parts",
   "model3d.apart": "Apart",
   "model3d.reset": "Reset view",
   "model3d.assemble": "Assemble by their joints",
@@ -2294,12 +2294,7 @@ const EN = {
   "crystal.export": "Export for xTool Studio…",
   "crystal.exported":
     "Saved {name}. In xTool Studio, import it with Keep size.",
-  "crystal.save": "Export the Crystal",
-  "crystal.ply": "Cloud of points (PLY)",
-  "crystal.meshes": "Model of 3D (STL, OBJ, 3MF, AMF, GLB)",
   "inspector.crystal": "Crystal",
-  "inspector.crystalBlock": "Block",
-  "inspector.crystalCustom": "Own size",
   "refused.crystal":
     "That doesn't fit the crystal: its depth from 5 to 300 mm, its margin from 0.5 to 20 mm and less than half of each side, its pitch from 0.02 to 1 mm and its layer from 0.02 to 2 mm.",
   "refused.crystalLook": "Give a number from {least} to {most}.",
@@ -3207,7 +3202,6 @@ const EN = {
   "steps.waitDetail":
     "Opened first, its job lands on material that the step before hasn't made yet.",
   "steps.cancel": "Cancel",
-  "steps.opened": "Step {at} is open in xTool Studio: {tab}.",
   "offset.menu": "Measure the Offset between Devices…",
   "words.device-offset":
     "offset, calibrate, align, print and cut, O1, X1, C1, steps",
@@ -3544,7 +3538,7 @@ const EN = {
   "takes.limitSwitch": "Takes on or off.",
   "takes.codexModel": "Takes a model of Codex.",
   "takes.pictureModel":
-    "Takes ChatGPT, the OpenAI API, Nano Banana 3, Nano Banana Pro or none.",
+    "Takes ChatGPT, the OpenAI API, Nano Banana 3 or Pro, Nano Banana or GPT Image through OpenRouter, or none.",
   "takes.pictureBudget": "Takes an amount from 0 to 10000 dollars, or nothing.",
   "settings.pictureBudget": "Budget of pictures a month",
   "takes.pictureStyle": "Takes one style of the list, or none.",
@@ -4098,7 +4092,6 @@ const DE: Record<MessageKey, string> = {
   "window.canvas": "Zeichenfläche",
   "window.edit": "Bearbeiten",
   "window.view": "Ansicht",
-  "window.file": "Datei",
   "window.menu": "Menü",
   "window.undo": "Rückgängig",
   "window.redo": "Wiederholen",
@@ -4171,7 +4164,7 @@ const DE: Record<MessageKey, string> = {
   "status.measured": "Abstand und Winkel, die das Werkzeug Messen gemessen hat",
   "tools.withKey": "{tool} ({key})",
   "status.status": "Status",
-  "status.pointer": "Die Position des Zeigers auf der Zeichenfläche",
+  "status.pointer": "Die Position des Zeigers auf der Arbeitsfläche",
   "status.zoom": "Der Zoom, bei 100 % in Originalgröße",
   "status.zoomField": "Zoom in Prozent",
   "status.zoomLevels": "Zoomstufen",
@@ -4215,7 +4208,7 @@ const DE: Record<MessageKey, string> = {
   "history.backTo":
     "Zurück zum Zwischenstand „{name}“, als ein Schritt, den Rückgängig zurücknimmt",
   "history.heights":
-    "Zurück oder vor zu „{label}“ und auf der Arbeitsfläche zeigen, wo der rote Punkt gemessen hat",
+    "Zurück oder vor zu „{label}“ und auf der Zeichenfläche zeigen, wo der rote Punkt gemessen hat",
   "chat.intro":
     "Beschreibe, was du zeichnen möchtest, und Claude Code oder Codex zeichnet es auf die Zeichenfläche.",
   "chat.plan":
@@ -4311,7 +4304,7 @@ const DE: Record<MessageKey, string> = {
   "region.mask":
     "Die markierte Stelle ließ sich nicht lesen. Markiere sie noch einmal.",
   "region.empty": "Markiere zuerst die Stelle, die sich ändert.",
-  "chat.tool.generate_pictures": "Bilder mit Codex erzeugen",
+  "chat.tool.generate_pictures": "Bilder erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
   "chat.tool.wait_for_solidcraft": "Auf SolidCraft warten",
   "chat.tool.cancel_pictures": "Bilder abbrechen",
@@ -4480,6 +4473,7 @@ const DE: Record<MessageKey, string> = {
   "chat.made": "{day}.{month}.{year}, {hours}:{minutes}",
   "chat.sizeKb": "{n} KB",
   "chat.sizeMb": "{whole},{tenth} MB",
+  "guide.lang": "de",
   "guide.kind": "Montageanleitung",
   "guide.need": "Was du brauchst",
   "guide.tools": "Werkzeug und Material",
@@ -4827,8 +4821,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.remove_objects": "Objekte entfernen",
   "chat.tool.add_layer": "Ebene hinzufügen",
   "chat.tool.update_layer": "Ebene ändern",
-  "chat.tool.set_artboard": "Zeichenfläche festlegen",
-  "chat.tool.set_cup": "Zeichenfläche um einen Becher legen",
+  "chat.tool.set_artboard": "Arbeitsfläche festlegen",
+  "chat.tool.set_cup": "Arbeitsfläche um einen Becher legen",
   "chat.tool.set_crystal": "Kristallblock festlegen",
   "chat.tool.place_in_crystal": "Im Kristall platzieren",
   "chat.tool.add_3d_model": "3D-Modell in den Kristall setzen",
@@ -4972,7 +4966,7 @@ const DE: Record<MessageKey, string> = {
   "process.cut": "Schneiden",
   "process.score": "Ritzen",
   "process.engrave-vector": "Gravieren",
-  "process.engrave-raster": "Raster",
+  "process.engrave-raster": "Rastergravur",
   "process.print-and-cut": "Drucken & schneiden",
   "process.print": "Drucken",
   "inspector.hint": "Wähle ein Objekt aus, um seine Eigenschaften zu sehen.",
@@ -5239,7 +5233,7 @@ const DE: Record<MessageKey, string> = {
   "series.onPiecesHint":
     "Jede Zeile auf ein eigenes Werkstück, das die Kamera des X1 erkannt hat: mittig, mitgedreht, kleiner, wo nötig",
   "series.noPieces":
-    "Ein Foto der Arbeitsfläche, das das Material erkennt, zeigt die Werkstücke für die Zeilen",
+    "Ein Foto des Betts, das das Material erkennt, zeigt die Werkstücke für die Zeilen",
   "series.unplaced": "Für {names} blieb kein Werkstück",
   "menu.importPicture": "Bild importieren …",
   "phone.menu": "Handy …",
@@ -5250,7 +5244,7 @@ const DE: Record<MessageKey, string> = {
   "phone.on": "Handys im Heimnetz dürfen Promptline erreichen",
   "phone.problem": "Das Handy erreicht Promptline nicht: {problem}",
   "phone.offHint":
-    "Schalte es ein und scanne den QR-Code mit der Kamera deines Handys. Dein Handy zeigt dann Chat und Arbeitsfläche im Browser, und du schreibst dem Agenten vom Sofa aus.",
+    "Schalte es ein und scanne den QR-Code mit der Kamera deines Handys. Dein Handy zeigt dann Chat und Zeichenfläche im Browser, und du schreibst dem Agenten vom Sofa aus.",
   "phone.noNetwork":
     "Dieser Computer ist in keinem Heimnetz. Verbinde ihn mit deinem WLAN.",
   "phone.others": "Weitere Adressen dieses Computers: {list}",
@@ -5265,7 +5259,7 @@ const DE: Record<MessageKey, string> = {
     "Nur Handys in deinem Heimnetz, die den Code gescannt haben, erreichen Promptline. Beim ersten Mal fragt Windows vielleicht, ob Promptline das Netzwerk nutzen darf: Erlaube es für private Netzwerke.",
   "phone.done": "Fertig",
   "phone.chat": "Chat",
-  "phone.canvas": "Arbeitsfläche",
+  "phone.canvas": "Zeichenfläche",
   "phone.photo": "Fotos hinzufügen",
   "phone.send": "Senden",
   "phone.stop": "Stoppen",
@@ -5319,8 +5313,8 @@ const DE: Record<MessageKey, string> = {
   "phone.notifyAddress":
     "Braucht eine Adresse wie http://homeassistant.local:8123 und einen Dienst wie mobile_app_pixel_8.",
   "phone.notifyMissing": "Speichere zuerst Adresse, Dienst und Token.",
-  "phone.bedPhoto": "Foto des Betts mit der X1",
-  "phone.bedPhotoTaking": "Die X1 macht ein Foto des Betts …",
+  "phone.bedPhoto": "Foto des Betts vom X1",
+  "phone.bedPhotoTaking": "Der X1 macht ein Foto des Betts …",
   "phone.bedPhotoTaken": "Das Foto des Betts liegt unter der Zeichnung.",
   "phone.bedPhotoFailed": "Kein Foto des Betts: {message}",
   "phone.look": "Wie gelasert, im Material",
@@ -5335,7 +5329,7 @@ const DE: Record<MessageKey, string> = {
   "phone.close": "Schließen",
   "phone.runGone": "Dieses Rezept oder diese Vorlage gibt es nicht mehr.",
   "phone.runFailed": "Promptline hat nicht geantwortet.",
-  "phone.templatePlaced": "{name} liegt auf der Arbeitsfläche.",
+  "phone.templatePlaced": "{name} liegt auf der Zeichenfläche.",
   "add.shapes": "Formen",
   "add.paper": "Karten & Papier",
   "add.hint.polygon":
@@ -5440,7 +5434,7 @@ const DE: Record<MessageKey, string> = {
   "grid.title": "Materialtest",
   "grid.hint":
     "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal in xTool Studio auf einem Rest des Materials, klicke dann auf das schönste Feld und wähle „Als Preset speichern …“.",
-  "grid.process": "Vorgang",
+  "grid.process": "Prozess",
   "grid.power": "Leistung",
   "grid.powerHint": "Von der niedrigsten bis zur höchsten Leistung, in Prozent",
   "grid.powerSteps": "Zeilen der Leistung",
@@ -5846,7 +5840,7 @@ const DE: Record<MessageKey, string> = {
     "Dann auf einen Kreis, eine Ellipse oder einen gebogenen Pfad klicken, dessen Radius der Text an seinem Platz übernimmt",
   "arcFrom.label": "Radius von {name}",
   "arcFrom.release": "Radius so behalten",
-  "arcFrom.offset": "Distance",
+  "arcFrom.offset": "Abstand",
   "refused.arcFrom":
     "Radius und Abstand ergeben mehr als 0 mm, der Abstand höchstens 1000 mm.",
   "refused.along":
@@ -5918,7 +5912,7 @@ const DE: Record<MessageKey, string> = {
   "inspector.alignTitleTwo": "Ausrichten",
   "link.title": "Verknüpfen",
   "hint.machine":
-    "Die Zeichenfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
+    "Die Arbeitsfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
   "hint.plateMachine":
     "Platte {at} auf dem {name} machen: {width} × {height} mm, nach denen sich ihre Prüfung, ihre Prozesse und ihre Datei für xTool Studio richten",
   "hint.plateLikeFirst":
@@ -5928,7 +5922,7 @@ const DE: Record<MessageKey, string> = {
   "hint.turnSideways":
     "Der Rohling wird um seine senkrechte Mittellinie gewendet: Links wird rechts",
   "hint.turnUpsideDown":
-    "Der Rohling wird um seine waagrechte Mittellinie gewendet: Oben wird unten",
+    "Der Rohling wird um seine waagerechte Mittellinie gewendet: Oben wird unten",
   "hint.alignJig":
     "Der erste Auftrag schneidet den Rohling zuletzt aus dem Blatt; das Blatt bleibt liegen und hält den gewendeten Rohling in seinem Loch",
   "hint.alignFrame":
@@ -5939,7 +5933,7 @@ const DE: Record<MessageKey, string> = {
     "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
   "hint.fit":
-    "Die Zeichenfläche an die Zeichnung anpassen, mit {margin} mm Rand",
+    "Die Arbeitsfläche an die Zeichnung anpassen, mit {margin} mm Rand",
   "hint.rasterNone": "Das Bild unverändert in Graustufen gravieren",
   "hint.rasterGrey": "In Graustufen gravieren, über die Leistung des Lasers",
   "hint.rasterThreshold":
@@ -5972,7 +5966,7 @@ const DE: Record<MessageKey, string> = {
   "hint.crop":
     "Das Bild auf einen Ausschnitt zuschneiden: zum Rahmen darüberziehen",
   "hint.removeBackground":
-    "Den einfarbigen Hintergrund des Bildes von den Rändern her durchsichtig machen, hier auf dem Computer",
+    "Das Motiv des Bildes freistellen und den Rest durchsichtig machen, hier auf dem Computer: einen einfarbigen Hintergrund von den Rändern her, jeden anderen mit ISNet",
   "hint.nest":
     "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
   "hint.nestTurn":
@@ -6012,7 +6006,7 @@ const DE: Record<MessageKey, string> = {
     "Was der Laser mit dieser Ebene macht: gravieren, ritzen oder schneiden",
   "layers.materialHint":
     "Das Material, das du laserst: es bestimmt Leistung und Geschwindigkeit jeder Ebene",
-  "start.blankHint": "Eine leere Zeichenfläche, ohne den Chat",
+  "start.blankHint": "Eine leere Arbeitsfläche, ohne den Chat",
   "start.sampleHint": "Ein fertiges Projekt zum Umsehen",
   "pick.cancel": "Abbrechen",
   "inspector.nestLeft":
@@ -6300,7 +6294,7 @@ const DE: Record<MessageKey, string> = {
   "menu.selectAll": "Alles auswählen",
   "menu.selectSameColor": "Gleiche Farben auswählen",
   "menu.selectSameProcess": "Gleichen Prozess auswählen",
-  "menu.zoomFit": "Zeichenfläche einpassen",
+  "menu.zoomFit": "Arbeitsfläche einpassen",
   "menu.zoomSelection": "Auf Auswahl zoomen",
   "menu.zoomActual": "Originalgröße",
   "menu.grid": "Raster einblenden",
@@ -6359,7 +6353,6 @@ const DE: Record<MessageKey, string> = {
   "model3d.open": "In 3D drehen",
   "model3d.menu": "Modell in 3D drehen",
   "model3d.title": "3D-Modell",
-  "model3d.parts": "{count} Teile",
   "model3d.apart": "Auseinander",
   "model3d.reset": "Ansicht zurücksetzen",
   "model3d.assemble": "An ihren Verbindungen zusammensetzen",
@@ -6375,7 +6368,7 @@ const DE: Record<MessageKey, string> = {
     "Noch nicht zusammengebaut: Die Teile liegen flach wie auf ihren Platten.",
   "model3d.thickness":
     "Das Material sagt seine Dicke nicht: {mm} mm dick gezeigt.",
-  "model3d.loading": "3D-Modell wird geladen…",
+  "model3d.loading": "3D-Modell wird geladen …",
   "model3d.failed": "Die 3D-Ansicht startet nicht: {reason}",
   "model3d.noWebgl": "Dieses System gibt ihr kein WebGL zum Zeichnen.",
   "crystal.menu": "Kristall in 3D zeigen",
@@ -6383,7 +6376,7 @@ const DE: Record<MessageKey, string> = {
   "crystal.loading": "Punkte werden berechnet …",
   "crystal.failed": "Der Kristall lässt sich nicht zeigen: {reason}",
   "crystal.none":
-    "Die Zeichenfläche ist noch kein Kristall: Wähle im Inspektor die Maschine „xTool X1 · Kristall-Innengravur“ oder nenne dem Chat die Maße deines Kristalls.",
+    "Die Arbeitsfläche ist noch kein Kristall: Wähle im Inspektor die Maschine „xTool X1 · Kristall-Innengravur“ oder nenne dem Chat die Maße deines Kristalls.",
   "crystal.block": "Kristall {width} × {height} × {depth} mm",
   "crystal.content": "Gravur {width} × {height} × {depth} mm",
   "crystal.empty": "noch erzeugt nichts Punkte",
@@ -6394,7 +6387,7 @@ const DE: Record<MessageKey, string> = {
   "crystal.full":
     "Mehr Punkte, als xTool Studio in einer Datei nimmt: Erhöhe im Inspektor den Punktabstand.",
   "crystal.thick":
-    "Dicker als 50 mm: Der X1 graviert ihn nur innerhalb von 60 mm vom rechten Rand seiner Arbeitsfläche.",
+    "Dicker als 50 mm: Der X1 graviert ihn nur innerhalb von 60 mm vom rechten Rand seines Betts.",
   "crystal.hint":
     "Ziehen dreht ihn frei, auch über Kopf; mit der rechten Maustaste verschieben, mit dem Mausrad zoomen, Doppelklick oder eine Ansicht stellt zurück, die Pfeiltasten drehen um 15°.",
   "crystal.view.angle": "Schräg",
@@ -6405,12 +6398,7 @@ const DE: Record<MessageKey, string> = {
   "crystal.export": "Für xTool Studio exportieren …",
   "crystal.exported":
     "{name} gespeichert. Importiere die Datei in xTool Studio mit „Größe beibehalten“.",
-  "crystal.save": "Kristall exportieren",
-  "crystal.ply": "Punktwolke (PLY)",
-  "crystal.meshes": "3D-Modell (STL, OBJ, 3MF, AMF, GLB)",
   "inspector.crystal": "Kristall",
-  "inspector.crystalBlock": "Block",
-  "inspector.crystalCustom": "Eigene Maße",
   "refused.crystal":
     "Das passt nicht zum Kristall: Tiefe von 5 bis 300 mm, Rand von 0,5 bis 20 mm und unter der Hälfte jeder Seite, Punktabstand von 0,02 bis 1 mm und Ebenenabstand von 0,02 bis 2 mm.",
   "refused.crystalLook": "Gib eine Zahl von {least} bis {most} ein.",
@@ -6464,7 +6452,7 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.menu": "In SolidCraft bauen (3D)",
   "solidcraft.missing": "SolidCraft ist nicht installiert",
   "solidcraft.missingDetail":
-    "Promptline baut die Zeichnung in SolidCraft in 3D, dem offenen CAD-Programm. Installiere SolidCraft und wähle dann noch einmal In SolidCraft bauen.",
+    "Promptline baut die Zeichnung in SolidCraft, dem offenen CAD-Programm, in 3D. Installiere SolidCraft und wähle dann noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
@@ -6567,18 +6555,18 @@ const DE: Record<MessageKey, string> = {
   "laser.tipO1Scan":
     "Den letzten Scan der Platte holen, aus xTool Studio oder von Promptline",
   "laser.o1ScanHint":
-    "Promptline nimmt den letzten Scan der Platte, den von xTool Studio oder den eigenen, je nachdem, welcher neuer ist. Die Zeichenfläche wird zu dieser Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird in xTool Studio.",
+    "Promptline nimmt den letzten Scan der Platte, den von xTool Studio oder den eigenen, je nachdem, welcher neuer ist. Die Arbeitsfläche wird zu dieser Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird in xTool Studio.",
   "laser.tipStartO1": "Die Platte im O1 jetzt scannen",
   "laser.startO1Hint":
-    "Der O1 scannt die eingelegte Platte wie in xTool Studio: Er fährt in die Ausgangsposition, misst, wie hoch die Platte steht, und fährt mit dem Scanner darüber, etwa 1 Minute bei der kleinen und 2 bei der großen Platte. Vorher fragt ein Fenster nach. Der Scan liegt dann unter der Zeichnung, die Zeichenfläche wird zur Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird nichts.",
+    "Der O1 scannt die eingelegte Platte wie in xTool Studio: Er fährt in die Ausgangsposition, misst, wie hoch die Platte steht, und fährt mit dem Scanner darüber, etwa 1 Minute bei der kleinen und 2 bei der großen Platte. Vorher fragt ein Fenster nach. Der Scan liegt dann unter der Zeichnung, die Arbeitsfläche wird zur Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird nichts.",
   "laser.o1Board": "Eingelegte Platte übernehmen",
   "laser.tipO1Board":
-    "Lesen, welche Platte im O1 liegt, und die Zeichenfläche zu dieser Platte machen",
+    "Lesen, welche Platte im O1 liegt, und die Arbeitsfläche zu dieser Platte machen",
   "laser.o1BoardHint":
     "Der O1 sagt, welche Platte in ihm liegt, die große oder die kleine; Promptline liest das nur, und nichts bewegt sich.",
   "laser.o1Boarding": "Lese die Platte …",
   "laser.o1BoardDone":
-    "Im O1 liegt die {board}: Die Zeichenfläche ist jetzt diese Platte.",
+    "Im O1 liegt die {board}: Die Arbeitsfläche ist jetzt diese Platte.",
   "laser.o1BoardNone":
     "Der O1 meldet keine Platte, die Promptline kennt, etwa die für Textilien: Wähle die Platte im Inspektor.",
   "laser.boardLarge": "große Platte",
@@ -6617,7 +6605,7 @@ const DE: Record<MessageKey, string> = {
   "laser.tipCutPrint":
     "Um jede gedruckte Form auf dem Material im Foto eine Schnittlinie ziehen",
   "laser.cutPrintHint":
-    "Zuvor bedrucktes Material, etwa vom O1: Leg es aufs Bett und mach ein Foto oder ein Detailfoto, dann zieht dies um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, dort, wo das Foto sie zeigt, in einem Schritt, auch um Druck am Rand des Materials. Ein Loch und ein Halter, der heller als das Material ist, sind kein Druck. Weißer Druck: Hak Auch weißen Druck an und nimm vorher die Magnete ab, die das Foto nicht davon unterscheidet. Schon gelasertes Material: Hak Brandspuren auslassen an, dann bleiben schwarze und braune Flecken ungeschnitten, auch schwarzer Druck.",
+    "Zuvor bedrucktes Material, etwa vom O1: Leg es aufs Bett und mach ein Foto oder ein Detailfoto, dann zieht dies um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, dort, wo das Foto sie zeigt, in einem Schritt, auch um Druck am Rand des Materials. Ein Loch und ein Halter, der heller als das Material ist, sind kein Druck. Weißer Druck: Hak „Auch weißen Druck“ an und nimm vorher die Magnete ab, die das Foto nicht davon unterscheidet. Schon gelasertes Material: Hak „Brandspuren auslassen“ an, dann bleiben schwarze und braune Flecken ungeschnitten, auch schwarzer Druck.",
   "laser.cuttingPrint": "Suche den Druck auf dem Foto …",
   "laser.cutPrintDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett, wie es fotografiert wurde.",
@@ -6688,7 +6676,7 @@ const DE: Record<MessageKey, string> = {
   "laser.o1TraceUnsure":
     "Die Kante war nicht überall zu sehen: Prüf die Kontur auf dem Scan.",
   "laser.boardUnsure":
-    "{count} davon unsicher: Rohling erfassen und ein Klick darauf folgt seiner Kante.",
+    "{count} davon unsicher: „Rohling erfassen“ und ein Klick darauf folgen seiner Kante.",
   "trace.look.title": "Rohlinge erfassen",
   "trace.look.rough": "Grob gefunden: {of}",
   "trace.look.rim": "Kanten folgen: {done} von {of}",
@@ -6704,7 +6692,7 @@ const DE: Record<MessageKey, string> = {
   "o1.problemNoneFound":
     "Der Scan findet keine Teile auf der Platte: Leg sie darauf und scanne noch einmal.",
   "o1.problemNoJig":
-    "Die Zeichnung hat keine Schablone: Erstelle eine mit Schablone erstellen, oder füge eine als Vorlage gespeicherte ein.",
+    "Die Zeichnung hat keine Schablone: Erstelle eine mit „Schablone erstellen“, oder füge eine als Vorlage gespeicherte ein.",
   "o1.problemNoBlank":
     "Wähle den Umriss eines Rohlings, oder leg einen Rohling auf die Platte und scanne sie.",
   "o1.problemTooLarge":
@@ -6773,7 +6761,7 @@ const DE: Record<MessageKey, string> = {
   "live.elsewhere":
     "Der X1 zeigt sein Livebild gerade woanders, zum Beispiel in Home Assistant oder xTool Studio.",
   "live.unavailable":
-    "Livebild nicht verfügbar – Das Livebild erscheint, sobald das xTool X1 eingeschaltet und verbunden ist.",
+    "Livebild nicht verfügbar – Das Livebild erscheint, sobald der xTool X1 eingeschaltet und verbunden ist.",
   "live.unsupported":
     "Dieser Computer kann das Video des X1 (H.264) nicht entschlüsseln und zeigt darum kein Livebild.",
   "live.again": "Erneut versuchen",
@@ -6835,7 +6823,7 @@ const DE: Record<MessageKey, string> = {
   "laser.take": "Übernehmen",
   "laser.taken": "Die Ebenen haben jetzt die Werte für {material}.",
   "laser.takenNoLayer":
-    "{material} ist gewählt; keine Ebene hat ein Verfahren, für das es Werte hat.",
+    "{material} ist gewählt; keine Ebene hat einen Prozess, für den es Werte hat.",
   "laser.kind.poplar": "Pappelsperrholz",
   "laser.kind.birch": "Birkensperrholz",
   "laser.kind.walnut": "Nussbaum",
@@ -6922,7 +6910,7 @@ const DE: Record<MessageKey, string> = {
   "laser.onMaterialNothing":
     "Es gibt nichts zu platzieren: Zeichne oder wähle zuerst ein Design.",
   "laser.onMaterialNoPiece":
-    "Auf der Arbeitsfläche wurde kein Material gefunden, deshalb wurde nichts platziert.",
+    "Auf dem Bett wurde kein Material gefunden, deshalb wurde nichts platziert.",
   "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
   "laser.mosaicDetail":
     "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
@@ -7031,7 +7019,7 @@ const DE: Record<MessageKey, string> = {
   "pass.unreadable":
     "Das Bild {name} konnte für seine Drucke nicht gelesen werden.",
   "pass.noScan":
-    "Scanne zuerst die Platte des O1: Scan starten, oder den letzten Scan holen.",
+    "Scanne zuerst die Platte des O1: „Scan starten“, oder hole den letzten Scan.",
   "pass.aligned":
     "Auf den Druck gelegt: um {dx} mm, {dy} mm verschoben, um {turn}° gedreht. Rest {residual} mm.",
   "pass.notAligned":
@@ -7188,12 +7176,12 @@ const DE: Record<MessageKey, string> = {
   "settings.checkForUpdates": "Nach Updates suchen",
   "takes.theme": "Erlaubt sind System, Hell oder Dunkel.",
   "takes.language": "Erlaubt sind System, Deutsch oder Englisch.",
-  "takes.gridShown": "Erlaubt sind an oder aus.",
+  "takes.gridShown": "Erlaubt ist an oder aus.",
   "takes.gridSpacing":
     "Erlaubt sind nach dem Zoom, oder 0,1, 0,5, 1, 2, 5 oder 10 mm.",
-  "takes.snapping": "Erlaubt sind an oder aus.",
-  "takes.bedPhotoShown": "Erlaubt sind an oder aus.",
-  "takes.bedFoundShown": "Erlaubt sind an oder aus.",
+  "takes.snapping": "Erlaubt ist an oder aus.",
+  "takes.bedPhotoShown": "Erlaubt ist an oder aus.",
+  "takes.bedFoundShown": "Erlaubt ist an oder aus.",
   "takes.nudge": "Erlaubt ist eine Länge von 0,01 bis 1000 mm.",
   "takes.bigNudge": "Erlaubt ist eine Länge von 0,01 bis 1000 mm.",
   "takes.copyOffset": "Erlaubt ist eine Länge von 0 bis 1000 mm.",
@@ -7297,7 +7285,7 @@ const DE: Record<MessageKey, string> = {
   "quote.need.jobMinutes":
     "die zusätzlichen Minuten je Auftrag in den Einstellungen unter Angebot (0 für keine)",
   "quote.need.quoteMargin":
-    "den Aufschlag in den Einstellungen unter Angebot (0 für keinen)",
+    "der Aufschlag in den Einstellungen unter Angebot (0 für keinen)",
   "quote.need.vatRate":
     "die Umsatzsteuer in den Einstellungen unter Angebot: 0 als Kleinunternehmer, sonst etwa 19",
   "quote.pdf": "Als PDF sichern …",
@@ -7335,7 +7323,6 @@ const DE: Record<MessageKey, string> = {
   "steps.waitDetail":
     "Zuerst geöffnet, landet sein Job auf Material, das der Schritt davor noch nicht gemacht hat.",
   "steps.cancel": "Abbrechen",
-  "steps.opened": "Schritt {at} ist in xTool Studio geöffnet: {tab}.",
   "offset.menu": "Versatz zwischen Geräten messen …",
   "words.device-offset":
     "Versatz, kalibrieren, ausrichten, drucken und schneiden, O1, X1, C1, Schritte",
@@ -7679,7 +7666,7 @@ const DE: Record<MessageKey, string> = {
   "takes.limitSwitch": "Erlaubt ist an oder aus.",
   "takes.codexModel": "Erlaubt ist ein Modell von Codex.",
   "takes.pictureModel":
-    "Erlaubt ist ChatGPT, die OpenAI-API, Nano Banana 3, Nano Banana Pro oder keines.",
+    "Erlaubt ist ChatGPT, die OpenAI-API, Nano Banana 3 oder Pro, Nano Banana oder GPT Image über OpenRouter oder keines.",
   "takes.pictureBudget":
     "Erlaubt ist ein Betrag von 0 bis 10000 Dollar oder nichts.",
   "settings.pictureBudget": "Monatsbudget für Bilder",
@@ -7733,11 +7720,11 @@ const DE: Record<MessageKey, string> = {
   "pictures.off":
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",
-  "takes.checkForUpdates": "Erlaubt sind an oder aus.",
+  "takes.checkForUpdates": "Erlaubt ist an oder aus.",
   "settings.startMachine": "Maschine neuer Dokumente",
   "settings.welcomed": "Einrichtung des ersten Starts erledigt",
   "takes.startMachine": "Erlaubt ist die Kennung einer Maschine, etwa x1.",
-  "takes.welcomed": "Erlaubt sind an oder aus.",
+  "takes.welcomed": "Erlaubt ist an oder aus.",
   "settings.laser": "Lasermodule des X1",
   "settings.cutModule": "Schneiden mit",
   "settings.scoreModule": "Ritzen mit",
@@ -7749,7 +7736,7 @@ const DE: Record<MessageKey, string> = {
   "takes.engraveModule": "Erlaubt ist ein Modul des X1, etwa 20@blue.",
   "layers.moduleOf": "Das Lasermodul, das {name} bearbeitet",
   "layers.moduleHint":
-    "Das Modul des X1, das die Ebene bearbeitet; die Einstellungen wählen eines je Vorgang.",
+    "Das Modul des X1, das die Ebene bearbeitet; die Einstellungen wählen eines je Prozess.",
   "layers.unsuitedModule":
     "{module} (laut xTool Studio nicht für dieses Material)",
   "chat.tool.set_laser_modules": "Lasermodule wählen",
@@ -7784,7 +7771,7 @@ const DE: Record<MessageKey, string> = {
     "Der Chat braucht einen von beiden; Claude Code ist voreingestellt.",
   "setup.device": "Dein X1 oder C1",
   "setup.device.hint":
-    "Optional: gekoppelt macht Promptline Fotos vom Arbeitsbereich und misst die Höhe des Materials. Es geht auch ohne.",
+    "Optional: gekoppelt macht Promptline Fotos vom Bett und misst die Höhe des Materials. Es geht auch ohne.",
   "setup.recheck": "Erneut prüfen",
   "setup.pair": "Gerät koppeln …",
   "setup.start": "Los geht’s",
@@ -7800,9 +7787,9 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.add_material_sample": "Beispielfoto speichern",
   "materials.menu": "Materialien …",
   "materials.edit": "Materialien bearbeiten …",
-  "materials.unknown": "{name} (nicht in der Sammlung)",
+  "materials.unknown": "{name} (nicht in der Materialbibliothek)",
   "materials.title": "Materialien",
-  "materials.list": "Die Materialien der Sammlung",
+  "materials.list": "Die Materialien der Bibliothek",
   "materials.new": "Neues Material",
   "materials.newName": "Neues Material",
   "materials.delete": "Löschen",
@@ -7841,10 +7828,10 @@ const DE: Record<MessageKey, string> = {
   "materials.fromBed": "Vom Bettfoto",
   "materials.fromBedHint":
     "Nimmt die Auswahl auf dem Foto des Betts, sonst das darauf gefundene Material, sonst das ganze Foto",
-  "materials.noBed": "Mach zuerst ein Foto des Betts mit der X1",
+  "materials.noBed": "Mach zuerst ein Foto des Betts mit dem X1",
   "materials.fromFile": "Aus Bilddatei …",
   "materials.fromFileHint":
-    "Nimmt die Mitte eines Fotos des Materials, PNG, JPEG oder WebP; eines vom Bett im Licht der X1 sagt am meisten",
+    "Nimmt die Mitte eines Fotos des Materials, PNG, JPEG oder WebP; eines vom Bett im Licht des X1 sagt am meisten",
   "materials.noSamples": "Noch keine Beispielfotos.",
   "materials.sampleBed": "Bettfoto vom {date}",
   "materials.sampleFile": "Bilddatei vom {date}",
@@ -7980,14 +7967,14 @@ const DE: Record<MessageKey, string> = {
   "marks.layer": "Ausrichtmarken",
   "marks.mark": "Ausrichtmarke",
   "marks.placed":
-    "Ausrichtmarken hinzugefügt: Der O1 druckt drei Marken neben das Motiv, weil der X1 oder der C1 seine Schnittlinien nach dem Druck schneidet. Dort findet An Marken ausrichten sie und legt die Schnittlinien auf den Druck.",
+    "Ausrichtmarken hinzugefügt: Der O1 druckt drei Marken neben das Motiv, weil der X1 oder der C1 seine Schnittlinien nach dem Druck schneidet. Dort findet „An Marken ausrichten“ sie und legt die Schnittlinien auf den Druck.",
   "marks.placedAgain":
     "Die Ausrichtmarken sind mit dem Motiv gewandert: Der O1 druckt sie dort, wo es jetzt liegt.",
   "marks.cannot": "Keine Ausrichtmarken",
   "marks.nothing":
     "Die Platte braucht ein Motiv, das der O1 druckt, und Linien, die danach geschnitten werden, auf einer Schnittebene oder als Kontur eines Stickers.",
   "marks.noRoom":
-    "Die Marken passen neben dem Motiv nicht auf die Platte: Rücke es {by} mm weiter nach innen, oder schneide den Druck stattdessen mit Druck ausschneiden aus.",
+    "Die Marken passen neben dem Motiv nicht auf die Platte: Rücke es {by} mm weiter nach innen, oder schneide den Druck stattdessen mit „Druck ausschneiden“ aus.",
   "marks.ask": "Marken mit der Nahkamera suchen?",
   "marks.askDetail":
     "Der X1 fährt seinen Laserkopf über die {stops} Marken des Drucks und fotografiert jede aus der Nähe, insgesamt etwa {seconds} s, dann fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
@@ -8007,7 +7994,7 @@ const DE: Record<MessageKey, string> = {
   "marks.offset":
     "Auf der Zeichenfläche liegt das Design um {x} mm quer und {y} mm nach unten neben dem Druck: der gemessene Versatz zwischen dem O1 und dem {device}, den der Schritt des {device} wieder hinzufügt, damit der Schnitt auf dem Druck landet.",
   "marks.noMarks":
-    "Die Zeichnung hat keine Ausrichtmarken, deshalb hat sich nichts bewegt: Druck ausschneiden schneidet stattdessen um das Gedruckte. Die Datei für den O1 bekommt Marken, wenn sein Druck Linien zum Schneiden hat, oder füge sie über + › Ausrichtmarken hinzu.",
+    "Die Zeichnung hat keine Ausrichtmarken, deshalb hat sich nichts bewegt: „Druck ausschneiden“ schneidet stattdessen um das Gedruckte. Die Datei für den O1 bekommt Marken, wenn sein Druck Linien zum Schneiden hat, oder füge sie über + › Ausrichtmarken hinzu.",
   "marks.notCutter":
     "Zeige zuerst die Platte des O1, des X1 oder des C1, deren Druck der X1 oder der C1 nach dem O1 schneidet.",
   "marks.noDevice":

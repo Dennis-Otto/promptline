@@ -59,6 +59,77 @@ describe("the languages", () => {
     assert.deepEqual(LANGUAGE_NAMES, { en: "English", de: "Deutsch" });
   });
 
+  it("keep to their own words, so that no two texts are swapped", () => {
+    // Words that only one of the languages has, the values in braces left out. A die cut
+    // is no article.
+    const german =
+      /[äöüß„]|gravur|\b(?:und|der|das|mit|ist|nicht|auf|ein|eine[mnrs]?|den|dem|des|von|zum|zur|oder|wird|sind|abstand|breite|ebene|druck|farbe)\b/i;
+    const english =
+      /\b(?:the|and|with|of|this|your?|from|are|which|its|not|where|into|has|have|makes?|takes?|shows?|distance|width|height|layer|print|cut|size|open|close|select)\b/i;
+    const keys = Object.keys(MESSAGES.en) as (keyof typeof MESSAGES.en)[];
+    const words = (text: string) => text.replace(/\{\w+\}/g, "");
+    assert.deepEqual(
+      keys.filter((key) => german.test(words(MESSAGES.en[key]))),
+      [],
+    );
+    assert.deepEqual(
+      keys.filter((key) => english.test(words(MESSAGES.de[key]))),
+      [],
+    );
+    // A text that stands nowhere else in its language, but in the other for other words,
+    // as "Distance" would for "Abstand". "Module" is a word of both.
+    const count = (locale: "en" | "de") => {
+      const times = new Map<string, number>();
+      for (const key of keys) {
+        const text = MESSAGES[locale][key].toLowerCase();
+        times.set(text, (times.get(text) ?? 0) + 1);
+      }
+      return times;
+    };
+    const [inEnglish, inGerman] = [count("en"), count("de")];
+    assert.deepEqual(
+      keys.filter((key) => {
+        const [en, de] = [MESSAGES.en[key], MESSAGES.de[key]].map((text) =>
+          text.toLowerCase(),
+        ) as [string, string];
+        return (
+          en !== de &&
+          ((inEnglish.has(de) && inGerman.get(de) === 1) ||
+            (inGerman.has(en) && inEnglish.get(en) === 1))
+        );
+      }),
+      ["code.modules", "field.module"],
+    );
+  });
+
+  it("call a thing by one word in German, and the user du", () => {
+    for (const [key, english] of Object.entries(MESSAGES.en)) {
+      const german = MESSAGES.de[key as keyof typeof MESSAGES.de];
+      const [artboard, canvas] = [
+        /artboard/i.test(english),
+        /canvas/i.test(english),
+      ];
+      // The artboard is the Arbeitsfläche, the canvas around it the Zeichenfläche.
+      assert.ok(
+        (canvas || !german.includes("Zeichenfläche")) &&
+          (artboard || !german.includes("Arbeitsfläche")),
+        `${key} takes the artboard for the canvas: ${german}`,
+      );
+      // The X1, the O1 and the C1 are each "der".
+      assert.doesNotMatch(
+        german,
+        /\b(?:[Dd]ie|[Dd]as|[Mm]it der|[Vv]on der|[Zz]ur) (?:xTool )?[XOC]1\b(?!-)/,
+        key,
+      );
+      assert.doesNotMatch(german, /[^\s„(]…/, `${key} has no space before …`);
+      assert.doesNotMatch(
+        german,
+        /[a-zäöüß,] (?:Sie|Ihnen|Ihre?[mnrs]?)\b/,
+        `${key} says Sie`,
+      );
+    }
+  });
+
   it("follow the settings, or the system: German for every German locale, else English", () => {
     assert.equal(resolveLocale("de", "en-US"), "de");
     assert.equal(resolveLocale("en", "de-DE"), "en");

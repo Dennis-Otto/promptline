@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inlineWork, type JobName } from "../src/main/work/jobs.ts";
 import type { Capture } from "../src/main/x1/laser.ts";
 import { HOLDER_COLOR } from "../src/renderer/canvas/draw.ts";
 import {
@@ -848,5 +849,46 @@ describe("the tools of the chat", () => {
       find: true,
     })) as unknown as { zone: unknown; pieces: unknown[]; holders: unknown[] };
     assert.deepEqual([none.zone, none.pieces, none.holders], [null, [], []]);
+  });
+
+  it("look for the material in the thread of the work, on the bed as it is by then", async () => {
+    const history = new History(
+      documentOn({ ...BED, photo: clampedPhoto(0, 0) }),
+    );
+    const jobs: string[] = [];
+    let meanwhile = () => {};
+    const space = {
+      history,
+      client: "Test agent",
+      changed: () => {},
+      cutter: { status: () => ({ paired: false }), picture: () => CLAMPED },
+      work: {
+        run: async (name: JobName, input: never) => {
+          jobs.push(name);
+          const found = await inlineWork.run(name, input);
+          meanwhile();
+          return found;
+        },
+      },
+    } as unknown as Workspace;
+    const putBed = (bed: Bed) =>
+      history.commit({
+        label: "Bed",
+        author: { kind: "user" },
+        operations: [{ type: "set-bed", bed }],
+      });
+    // The user hides the photo while the thread looks at it: it stays hidden.
+    meanwhile = () =>
+      putBed({ ...(history.document.bed as Bed), shown: false });
+    await call(space, "set_material_zone", { find: true });
+    assert.deepEqual(jobs, ["foundAgain"]);
+    assert.equal(history.document.bed?.shown, false);
+    assert.equal(history.document.bed?.pieces?.length, 1);
+    // Another photo came meanwhile: what the first showed isn't laid onto it.
+    meanwhile = () => putBed({ ...BED, photo: clampedPhoto(5, 5) });
+    await assert.rejects(
+      async () => call(space, "set_material_zone", { find: true }),
+      /photo under the drawing changed while its material was looked for/,
+    );
   });
 });

@@ -545,7 +545,7 @@ describe("the page of an assembly guide", () => {
     const html = guideHtml(full, de);
     assert.match(
       html,
-      /^<!doctype html><html><head><meta charset="utf-8"><title>Box &quot;Mia&quot; &amp; lid<\/title><style>/,
+      /^<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Box &quot;Mia&quot; &amp; lid<\/title><style>/,
     );
     assert.match(html, /@page \{ size: A4;/);
     assert.match(
@@ -569,7 +569,7 @@ describe("the page of an assembly guide", () => {
     // Each part with its letter, its count, its outline, its name and its size.
     assert.match(
       html,
-      /<div class="part"><div class="head"><span class="letter">B<\/span><span class="count">4×<\/span><\/div><div class="shape"><svg[\s\S]*?<\/svg><\/div><div class="name">Peg &lt;small&gt;<\/div><div class="size">5\.3 × 8 mm<\/div><\/div>/,
+      /<div class="part"><div class="head"><span class="letter">B<\/span><span class="count">4×<\/span><\/div><div class="shape"><svg[\s\S]*?<\/svg><\/div><div class="name">Peg &lt;small&gt;<\/div><div class="size">5,3 × 8 mm<\/div><\/div>/,
     );
     assert.match(html, /<div class="size">120 × 80 mm<\/div>/);
     // A step: its number, its words with their lines, its parts known, its pictures
@@ -627,6 +627,8 @@ describe("the page of an assembly guide", () => {
       /<div class="use"><span class="letter">B<\/span><div class="shape">[\s\S]*?<\/div><span>Peg &lt;small&gt;<\/span><span class="many">2×<\/span><span class="from">Platten 1 \+ 2<\/span><\/div><div class="use before"><span class="letter">A<\/span><div class="shape">[\s\S]*?<\/div><span>Base<\/span><\/div>/,
     );
     assert.match(html, /<div class="size">120 × 80 mm · Platte 1<\/div>/);
+    // A tenth below 10 mm, with the comma of the language.
+    assert.match(html, /<div class="size">5,3 × 8 mm · Platten 1 \+ 2<\/div>/);
     // What to hold before the tip, and the plates after what the user needs.
     assert.match(
       html,

@@ -13,6 +13,7 @@ import {
   steppedZoom,
   typedZoom,
   wheelZoom,
+  wheelZooms,
   ZOOM_LEVELS,
   zoomChoices,
   zoomChoicesHtml,
@@ -30,6 +31,12 @@ const near = (actual: number, expected: number, what = "") =>
   );
 
 describe("the zoom of the wheel", () => {
+  it("takes Ctrl, a pinch or ⌘ with the wheel, which alone pans", () => {
+    assert.equal(wheelZooms({ ctrlKey: true, metaKey: false }), true);
+    assert.equal(wheelZooms({ ctrlKey: false, metaKey: true }), true);
+    assert.equal(wheelZooms({ ctrlKey: false, metaKey: false }), false);
+  });
+
   it("zooms a notch of a mouse by 10 %, however many pixels the system makes of it", () => {
     // Chromium names the ticks of a notch as 120 besides its pixels, 100 or 125 or 150.
     for (const pixels of [100, 120, 125, 150, 33.3]) {

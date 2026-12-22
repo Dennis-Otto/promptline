@@ -37,7 +37,7 @@ describe("the context menu", () => {
       "—",
       "Zoom to Selection",
       "—",
-      "Select Same Colors",
+      "Select Same Colours",
       "Select Same Process",
       "—",
       "Flip Horizontally",
