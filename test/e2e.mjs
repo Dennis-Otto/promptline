@@ -2353,13 +2353,48 @@ async function steps(page, app) {
       scrolls: list.scrollHeight > list.clientHeight,
     };
   });
+  // The row under a finished answer takes its buttons once the state of the history
+  // comes, after the row itself: the list at its end goes on to them.
+  const ended = async (channel, sent, shown) => {
+    await app.evaluate(
+      ({ BrowserWindow }, [to, message]) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(to, message),
+      [channel, sent],
+    );
+    await page.waitForSelector(`#messages .turn-row:last-child ${shown}`, {
+      state: "attached",
+      timeout: 5_000,
+    });
+    return page.evaluate(() => {
+      const list = document.querySelector("#messages");
+      return {
+        below: list.scrollHeight - list.scrollTop - list.clientHeight,
+        height: list.lastElementChild.clientHeight,
+      };
+    });
+  };
+  const bare = await ended(
+    "chat-event",
+    { type: "changes", turn: "e2e-answer", count: 3 },
+    ".turn-text",
+  );
+  const filled = await ended(
+    "turns-changed",
+    { "e2e-answer": { done: true, later: 0 } },
+    ".undo-answer",
+  );
   await page.evaluate(() => {
+    document.querySelector("#messages .turn-row:last-child").remove();
     document.querySelector("#messages").style.maxHeight = "";
     document.body.classList.remove("thinking");
   });
   expect(
     spacing.scrolls && spacing.below <= 1 && spacing.gap >= 8,
     `The newest reply touches the dots of the agent at work: ${JSON.stringify(spacing)}`,
+  );
+  expect(
+    bare.below <= 1 && filled.height > bare.height && filled.below <= 1,
+    `The chat stayed above the buttons of its newest answer: ${JSON.stringify({ bare, filled })}`,
   );
   // While the agent works, a message steers it: Send comes back beside Stop, the
   // message waits over the field, and goes into the chat where the agent read it, at

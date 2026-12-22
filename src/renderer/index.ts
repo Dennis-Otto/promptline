@@ -8738,6 +8738,8 @@ function markTurns() {
       place.innerHTML = turnStateHtml(state, text);
     }
   }
+  // The buttons make a row higher, which the observer of the list doesn't see.
+  keepPinned();
 }
 window.app.onTurnsChanged((turns) => {
   turnStates = turns;
