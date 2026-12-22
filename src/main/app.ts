@@ -77,7 +77,12 @@ import {
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
-import { looseParts, nestParts, platesOf } from "../shared/document/plates.ts";
+import {
+  looseParts,
+  nestParts,
+  platesOf,
+  withWhatLiesOn,
+} from "../shared/document/plates.ts";
 import { keepAtPpiEdit } from "../shared/document/ppi.ts";
 import {
   drawingSheet,
@@ -4463,12 +4468,19 @@ export function startApp(
     ipcMain.handle("nest", async (_event, request: unknown) => {
       const { ids, turn, sheet } = (request ?? {}) as Record<string, unknown>;
       const document = history.document;
+      // A locked object stays where it is, as for the chat, and keeps its room.
       const found = (Array.isArray(ids) ? ids : []).filter(
-        (id): id is Id => typeof id === "string" && id in document.objects,
+        (id): id is Id =>
+          typeof id === "string" &&
+          id in document.objects &&
+          !document.objects[id]?.locked,
       );
       // Within the sheet that the O1 and the cutter of the drawing both take.
       const shared = sheet === true ? drawingSheet(document) : undefined;
-      const { parts, kept } = looseParts(document, nestParts(document, found));
+      const { parts, kept } = looseParts(
+        document,
+        withWhatLiesOn(document, nestParts(document, found)),
+      );
       if (parts.length === 0) {
         return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
       }

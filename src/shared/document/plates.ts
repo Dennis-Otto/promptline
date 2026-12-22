@@ -48,6 +48,7 @@ import {
 import { isTwoSided, sideJob } from "./sides.ts";
 import { variantsOf } from "./variants.ts";
 
+export { nestParts, withWhatLiesOn } from "./nest-parts.ts";
 export { plateAt, plateLeft, plateObjects, plateOf, platesOf, plateTop };
 
 /**
@@ -491,13 +492,16 @@ export interface Nested {
  * How a nesting lays parts onto the artboard of a document: the window's nesting by
  * the boxes or by the shapes, with its gap and its turns, clear of the objects that
  * lie there already (`around`); the plate, counted from 0, says which material it lays
- * them on, as the zone that the camera found belongs to the plate of the bed only.
+ * them on, as the zone that the camera found belongs to the plate of the bed only. The
+ * parts say which of the ids move as one: a nesting that made parts of the ids itself
+ * would take the last group left for a plate apart, as it is all there is then.
  */
 export type Nest = (
   document: Document,
   ids: readonly Id[],
   at: number,
   around: readonly Id[],
+  parts: readonly (readonly Id[])[],
 ) => Nested | null;
 
 /**
@@ -511,6 +515,7 @@ export type NestSteps<T extends Nested = Nested> = (
   at: number,
   around: readonly Id[],
   onward: boolean,
+  parts: readonly (readonly Id[])[],
 ) => Generator<T, Nested | null>;
 
 /** A nesting onto the plates. */
@@ -538,42 +543,6 @@ export interface PlatesTry<T extends Nested = Nested> {
   readonly operations: Operation[];
   /** The way of laying the plate, as the nesting of the plate tells it. */
   readonly nested: T;
-}
-
-/**
- * The parts that a nesting lays, each the ids that move together, as the nesting
- * groups them: a group as one, the panels of a box each alone, and where all is one
- * group, its members each alone, unless the group is named in `whole`, as the chat
- * names a group to move as one.
- */
-export function nestParts(
-  document: Document,
-  ids: readonly Id[],
-  whole: ReadonlySet<Id> = new Set(),
-): Id[][] {
-  const groups = new Map<Id, Id[]>();
-  for (const id of ids) {
-    const object = document.objects[id];
-    if (object) {
-      const key =
-        object.group && !document.groups?.[object.group]?.box
-          ? object.group
-          : id;
-      const members = groups.get(key);
-      if (members) {
-        members.push(id);
-      } else {
-        groups.set(key, [id]);
-      }
-    }
-  }
-  const all = [...groups.values()];
-  const [only] = [...groups.keys()];
-  return all.length === 1 &&
-    (all[0] as Id[]).length > 1 &&
-    !whole.has(only as Id)
-    ? (all[0] as Id[]).map((id) => [id])
-    : all;
 }
 
 /**
@@ -684,7 +653,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
     // Each plate as large as the working area of the machine that it is made on.
     const artboard = plateArtboard(working, at);
     const view = artboard === laid.artboard ? laid : { ...laid, artboard };
-    const steps = nest(view, ids, at, staying, at + 1 < most);
+    const steps = nest(view, ids, at, staying, at + 1 < most, remaining);
     let next = steps.next();
     while (!next.done) {
       yield {
@@ -801,8 +770,8 @@ export function plateNestEdit(
     document,
     parts,
     // biome-ignore lint/correctness/useYield: a nesting at once tries no ways to show.
-    function* (view, ids, at, around) {
-      return nest(view, ids, at, around);
+    function* (view, ids, at, around, _onward, left) {
+      return nest(view, ids, at, around, left);
     },
     limit,
   );

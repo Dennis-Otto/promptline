@@ -299,12 +299,15 @@ export function seriesEdit(
     rows,
     outline,
   );
-  // All of them side by side on the artboard, as tightly as they fit.
+  // All of them side by side on the artboard, as tightly as they fit, each as one, also
+  // where a series of one line makes a single group.
   const nested = nestEdit(
     working,
     copies.flat(),
     (object) => boxOf(object),
     gap,
+    false,
+    false,
   );
   for (const operation of nested?.operations ?? []) {
     // An object that keeps to the centre of another, such as a name on its tag, goes

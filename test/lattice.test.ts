@@ -373,15 +373,14 @@ describe("the spots of rows", () => {
     const sheet = sheetOf({ width: 40, height: 40 }, 0.5, 3, zone);
     const taken = takenOf(sheet);
     const way = squareWay(8);
-    // Only the left of the sheet: two columns of three, as the last row needs its halo
-    // within the sheet.
+    // Only the left of the sheet: two columns of four.
     const spots = latticeSpots(sheet, taken, [way], 100);
-    assert.equal(spots.length, 6);
+    assert.equal(spots.length, 8);
     // With a square there already, one fewer, and none where it lies.
     const [first] = spots as [(typeof spots)[number]];
     take(sheet, taken, way, first.x, first.y);
     const around = latticeSpots(sheet, taken, [way], 100);
-    assert.equal(around.length, 5);
+    assert.equal(around.length, 7);
     assert.ok(around.every((spot) => spot.x !== first.x || spot.y !== first.y));
   });
 
@@ -401,7 +400,8 @@ describe("the spots of rows", () => {
     const ways = (turns: readonly number[]) =>
       turns.map((degrees) => wayOf(bar, degrees, 0.5, 1, 3));
     const upright = latticeSpots(sheet, free(), ways(RIGHT_TURNS), 100);
-    assert.equal(upright.length, 4);
+    // Three of 4 mm side by side, a millimetre apart, just as wide as the sheet.
+    assert.equal(upright.length, 6);
     assert.ok(upright.every((spot) => spot.way === 1));
     assert.deepEqual(latticeSpots(sheet, free(), ways(KEPT_TURNS), 100), []);
   });

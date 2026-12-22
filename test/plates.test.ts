@@ -96,8 +96,12 @@ function board(squares: DrawObject[], plates = 1): Document {
 const STRIDE = 100 + PLATE_SPACE;
 
 /** The box nesting of the window, its gap 2 mm. */
-const byBoxes: Nest = (document, ids) =>
-  nestEdit(document, ids, (object) => boxOf(object), 2, false, false);
+const byBoxes = (
+  document: Document,
+  ids: readonly Id[],
+  _at?: number,
+  _around?: readonly Id[],
+) => nestEdit(document, ids, (object) => boxOf(object), 2, false, false);
 
 describe("the middle of the design on a plate", () => {
   it("is the middle of the box around what the laser makes there, on the plate", () => {

@@ -597,7 +597,6 @@ export async function makePaper(
         // which nest a piece in a second rather than in ten.
         turn: false,
         // A model of one piece stays one: its lines and its print move together.
-        apart: false,
       },
       (told) => {
         const look = lookOf(pieces, told as NestProgress);

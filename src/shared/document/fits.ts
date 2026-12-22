@@ -28,7 +28,6 @@ import {
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
-import type { Point } from "./path-data.ts";
 import { blocksNesting } from "./plates.ts";
 import { type Bounds, boundsOf } from "./region.ts";
 import { copiesAt } from "./repeat.ts";
@@ -223,21 +222,15 @@ export function* fitMatrices(
   // Without material found, the artboard less its margin is where the copies go: all of
   // an artboard too small for the usual margin, but nowhere where the call gave one that
   // leaves no room.
-  const area =
-    zone ??
-    (margin > 0 && 2 * margin < Math.min(width, height)
-      ? [
-          [
-            [margin, margin],
-            [width - margin, margin],
-            [width - margin, height - margin],
-            [margin, height - margin],
-          ] as Point[],
-        ]
-      : options.margin
-        ? []
-        : null);
-  const sheet = sheetOf(artboard, cell, by, area);
+  const roomy = 2 * margin < Math.min(width, height);
+  const inset = !zone && roomy ? margin : 0;
+  const area = zone ?? (options.margin && !roomy ? [] : null);
+  const sheet = sheetOf(
+    { width: width - 2 * inset, height: height - 2 * inset },
+    cell,
+    by,
+    area,
+  );
   const taken = takenOf(sheet);
   // What lies on the plate already keeps its room, the part among them: what the
   // machine makes, and the helpers that keep a place free (blocksNesting).
@@ -249,8 +242,8 @@ export function* fitMatrices(
       if (covered) {
         cover(sheet, taken, {
           ...covered,
-          x: covered.x - left,
-          y: covered.y - top,
+          x: covered.x - left - inset,
+          y: covered.y - top - inset,
         });
         yield PREPARING;
       }
@@ -275,7 +268,15 @@ export function* fitMatrices(
   /** A copy laid at x, y in a way. */
   const laid = (way: Way, x: number, y: number): Laying => ({
     kind: "laid",
-    matrix: laidTransform(sheet, way, x, y, IDENTITY, left, top),
+    matrix: laidTransform(
+      sheet,
+      way,
+      x,
+      y,
+      IDENTITY,
+      left + inset,
+      top + inset,
+    ),
   });
   let count = 0;
   while (count < limit) {
