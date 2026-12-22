@@ -922,12 +922,35 @@ export function slideSource(picture: SlideShown): string {
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
 
+/** The site of an address, as a reader names it; null for no address. */
+function siteOf(address: unknown): string | null {
+  try {
+    return new URL(String(address)).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The label of a tool of Promptline in the chat, or its own name for another; a call of
- * run_tools also says what its steps do together, by its label, once its input came.
+ * run_tools also says what its steps do together, by its label, once its input came, a
+ * search of the web what it looks for, and a page that is read its site.
  */
 export function toolLabel(name: string, text: Text, input?: unknown): string {
-  const label = (input as { label?: unknown } | null | undefined)?.label;
+  const { label, query, url } = (input ?? {}) as {
+    label?: unknown;
+    query?: unknown;
+    url?: unknown;
+  };
+  if (name === "web_search" || name === "read_web_page") {
+    const site = siteOf(url);
+    if (typeof query === "string" && query.trim()) {
+      return text("chat.web.search", { query: query.trim() });
+    }
+    if (site) {
+      return text("chat.web.read", { site });
+    }
+  }
   if (name === "run_tools" && typeof label === "string" && label.trim()) {
     return text("chat.batch", { label: label.trim() });
   }

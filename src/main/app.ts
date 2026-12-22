@@ -46,6 +46,7 @@ import {
   saidInChat,
   sessionOf,
   thumbOf,
+  userMessages,
   withJobPictures,
   withoutResume,
   withSession,
@@ -440,6 +441,8 @@ import {
   type Updater,
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
+import { webBrowser } from "./web/browser.ts";
+import { WebTrail } from "./web/guard.ts";
 import { pageWebp, readableFiles } from "./webp.ts";
 import {
   MIN_HEIGHT,
@@ -1146,6 +1149,9 @@ export function startApp(
   // Atomm, xTool's community of projects, for the agent, with the user's own sign-in
   // there in a window of its own, which shows only Atomm and the accounts of its sign-in.
   const atomm = atommAccount(electron, () => windowText("atomm.signIn"));
+  // The pages of the web that the agent of the chat reads, in a session of their own; a
+  // test serves its pages at the address that the environment names.
+  const web = webBrowser(electron, () => environment.PROMPTLINE_WEB_STAND_IN);
   /** The window of the drawing closed: the agent ends, and the app with it, but on macOS. */
   const lastClosed = () => {
     claude?.close();
@@ -1626,6 +1632,7 @@ export function startApp(
     const folders = chatFolders(paths.chatFiles);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles(undefined, folders.toolPictures, folders);
+    const webTrail = new WebTrail();
     // A guide of the chat with what it is made of beside its PDF: its guide.json and the
     // pictures that it names by their keys. Only a guide that the chat offered is read,
     // in the folder where the app keeps it, and from its files on disk, so a chat that
@@ -2597,6 +2604,22 @@ export function startApp(
         keepFile: (bytes, name) =>
           keptDownload(bytes, name, folders.exports()).file,
       },
+      // The pages of the web, by the addresses that the agent was given.
+      web: {
+        on: () => settings.webAccess,
+        browser: web,
+        trail: webTrail,
+        messages: () => userMessages(chatLog),
+        // A WebP as the PNG or the JPEG that the window makes of it.
+        keepFile: async (name, bytes) => {
+          const [file] = await readableFiles(
+            [{ name, data: bytes }],
+            convertWebp,
+          );
+          const { data, name: kept } = file as Attachment;
+          return keptDownload(data, kept, folders.exports()).file;
+        },
+      },
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
@@ -3468,6 +3491,7 @@ export function startApp(
       configFile: (agents as AgentHost).configFile(mcpConfig(url, chatToken)),
       session: sessionOf(chatLog, "claude"),
       read,
+      web: settings.webAccess,
       model,
       effort: settings.chatEffort,
     });
@@ -3743,6 +3767,7 @@ export function startApp(
         const chosen = chosenPicture(picked);
         // What the agent says, its answers to send next beside its message.
         const emit = (raw: unknown) => {
+          webTrail.follow(raw);
           const chat = withReplies(raw);
           chatLog = logged(chatLog, chat);
           tell(chat);
@@ -3956,7 +3981,7 @@ export function startApp(
             tell({ type: "steered", id, ...said });
           }
         };
-        // The addresses that the user wrote, loaded for the agent, which has no web.
+        // The addresses that the user wrote, loaded for the agent.
         const links = await loadLinks(
           linksOf(prompt),
           (url, init) => net.fetch(url, init),
@@ -4027,6 +4052,7 @@ export function startApp(
                   model: settings.codexModel,
                   effort: quick ? "low" : settings.chatEffort,
                   images,
+                  web: settings.webAccess,
                 },
                 text,
                 signal,
@@ -4067,6 +4093,7 @@ export function startApp(
             ),
             links,
             linkPaths,
+            settings.webAccess,
           ) +
           lowNote +
           triedNote +

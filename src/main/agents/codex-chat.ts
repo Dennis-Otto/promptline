@@ -1,9 +1,9 @@
 /**
  * Codex as the agent of the chat, with the user's ChatGPT: `codex exec` for each
  * message, the prompt on stdin, its stream of JSON lines as the events of the chat.
- * Its only tools are those of Promptline, approved as Claude Code's are: no shell, no
- * search of the web, no apps, plugins or browser, and none of its own pictures, which
- * go through generate_pictures so that the chat shows them. The configuration of the
+ * Its only tools are those of Promptline, approved as Claude Code's are, and its search of
+ * the web where the user lets the chat onto it: no shell, no apps, plugins or browser, and
+ * none of its own pictures, which go through generate_pictures so that the chat shows them. The configuration of the
  * user stays out, and the token of the server comes in the environment, never on the
  * command line.
  */
@@ -17,6 +17,7 @@ import {
   decoded,
   lines,
   SERVER,
+  WEB_SEARCH,
 } from "./claude.ts";
 import { type CodexRollouts, tokensBetween } from "./codex-usage.ts";
 import { type Steering, steerPrompt } from "./steer.ts";
@@ -57,6 +58,8 @@ export interface CodexTurn {
   readonly effort?: string;
   /** Pictures that go with the message, as files. */
   readonly images: readonly string[];
+  /** Whether it may search the web; not unless given. */
+  readonly web?: boolean;
 }
 
 /**
@@ -84,8 +87,11 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     // A tool of Promptline may take minutes, such as the pictures that Codex makes.
     "-c",
     `${server}.tool_timeout_sec=900`,
+    // The index of OpenAI rather than the web itself, so that no page that asks for it gets
+    // Codex to open an address with words of the chat in it; read_web_page reads pages as
+    // they are now.
     "-c",
-    "web_search=disabled",
+    `web_search=${turn.web ? "cached" : "disabled"}`,
     "-c",
     "approval_policy=never",
     "-c",
@@ -161,6 +167,40 @@ function limitHit(message: string, now: number): ChatEvent[] {
   return hit ? [{ type: "limit-hit", resets: hit.resets }] : [];
 }
 
+/**
+ * The events of a search of the web by Codex, which says only as it is done what it
+ * searched for, or which page of its index it opened, with the addresses that it found.
+ */
+function searchEvents(
+  completed: boolean,
+  id: string,
+  item: Record<string, unknown>,
+): ChatEvent[] {
+  if (!completed) {
+    return [{ type: "calling", id, name: WEB_SEARCH }];
+  }
+  const found = (Array.isArray(item.results) ? item.results : []).flatMap(
+    (each: { url?: unknown } | null) =>
+      typeof each?.url === "string" ? [each.url] : [],
+  );
+  const action = (item.action ?? {}) as Record<string, unknown>;
+  const query = action.type === "search" ? String(item.query ?? "") : "";
+  const [page] = found;
+  // One that names neither, such as a look for a word on a page, tells the user nothing.
+  if (!query && !page) {
+    return [];
+  }
+  return [
+    {
+      type: "tool",
+      id,
+      name: WEB_SEARCH,
+      input: query ? { query } : { url: page },
+    },
+    { type: "tool-result", id, ok: true, text: found.join("\n") },
+  ];
+}
+
 /** The events of an item of a turn of Codex, as it starts or as it is done. */
 function itemEvents(
   completed: boolean,
@@ -179,10 +219,13 @@ function itemEvents(
       },
     ];
   }
+  const id = String(item.id);
+  if (item.type === "web_search") {
+    return searchEvents(completed, id, item);
+  }
   if (item.type !== "mcp_tool_call" || item.server !== SERVER) {
     return [];
   }
-  const id = String(item.id);
   if (!completed) {
     return [
       {

@@ -807,6 +807,7 @@ import {
   recording,
   runTools,
 } from "./run-tools.ts";
+import { WEB_TOOLS, type WebHost } from "./web-tools.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -1241,6 +1242,11 @@ export interface Workspace {
    * without it, the client reads none.
    */
   readonly atomm?: AtommHost | undefined;
+  /**
+   * The web, whose pages read_web_page reads for the agent of the chat; without it, the
+   * client reads none.
+   */
+  readonly web?: WebHost | undefined;
   /**
    * Whether the user wrote these words in a message of the chat, for an ask out of the
    * ordinary that an agent gives in the user's words; without it, the client takes none.
@@ -18683,6 +18689,8 @@ export const TOOLS: readonly Tool[] = [
   // The projects of Atomm, read and imported (atomm-tools.ts).
   ...atommTools(() => TOOLS),
   ...DEVICE_TEST_TOOLS,
+  // The pages of the web (web-tools.ts).
+  ...WEB_TOOLS,
 ];
 
 /** The English name of a new code of each kind. */

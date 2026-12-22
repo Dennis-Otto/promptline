@@ -137,6 +137,14 @@ describe("the stream of Claude Code", () => {
       }),
       [{ type: "calling", id: "t-1", name: "nest_objects" }],
     );
+    // Its search of the web, by the name that the chat has for it.
+    assert.deepEqual(
+      stream({
+        type: "content_block_start",
+        content_block: { type: "tool_use", id: "t-3", name: "WebSearch" },
+      }),
+      [{ type: "calling", id: "t-3", name: "web_search" }],
+    );
     // Neither a tool of another server, nor the rest of the stream.
     assert.deepEqual(
       stream({
@@ -309,6 +317,25 @@ describe("the arguments of Claude Code", () => {
     );
     assert.equal(reading[reading.indexOf("--model") + 1], "sonnet");
     assert.equal(reading[reading.indexOf("--effort") + 1], "low");
+    // Its search of the web where the user lets the chat onto it.
+    const searching = claudeArgs(
+      "c.json",
+      null,
+      true,
+      "",
+      "",
+      true,
+      true,
+      true,
+    );
+    assert.equal(
+      searching[searching.indexOf("--tools") + 1],
+      "ToolSearch,WebSearch,Read",
+    );
+    assert.equal(
+      searching[searching.indexOf("--allowedTools") + 1],
+      "mcp__promptline,WebSearch,Read",
+    );
     // The rare tools of Promptline wait behind the search, and the descriptions and the
     // rules of the server come whole.
     assert.deepEqual(CLAUDE_ENVIRONMENT, {

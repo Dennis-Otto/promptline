@@ -44,6 +44,8 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   attachment: null,
   // The download of a file, and the sign-in of the user.
   atomm: /\.(keepFile|signIn)\(/,
+  // The files of its pages.
+  web: /\bweb\.keepFile\(/,
   said: null,
   origin: null,
   chosen: null,
@@ -146,6 +148,8 @@ const BY_ARGUMENTS: Readonly<
 const TAKEN: Readonly<Record<string, string>> = {
   assemble_parts:
     "the entry in the chat opens the design as it stands, and the assembly is a step",
+  read_web_page:
+    "a file that it keeps is one of the chat, as a picture that a tool shows, and changes nothing",
   note_progress:
     "a note takes the place of the one before, and comes as a limit runs short, when a round more is dear",
 };

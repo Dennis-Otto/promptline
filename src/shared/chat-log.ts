@@ -212,6 +212,13 @@ export function saidInChat(log: ChatLog, words: string): boolean {
   );
 }
 
+/** What the user wrote in a chat, message by message. */
+export function userMessages(log: ChatLog): string[] {
+  return log.entries.flatMap((entry) =>
+    entry.type === "user" ? [entry.prompt] : [],
+  );
+}
+
 /** The chat of a new project. */
 export const EMPTY_CHAT: ChatLog = { session: null, entries: [] };
 
