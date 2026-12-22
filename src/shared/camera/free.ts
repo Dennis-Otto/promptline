@@ -72,9 +72,17 @@ export function coloursOf(
   return sums;
 }
 
-/** The middle of numbers. */
-function median(values: number[]): number {
-  values.sort((one, two) => one - two);
+/** The middle of a channel of the colours of some pixels. */
+function middleOf(
+  colours: Float32Array,
+  pixels: readonly number[],
+  channel: number,
+): number {
+  const values = new Float32Array(pixels.length);
+  for (let index = 0; index < values.length; index += 1) {
+    values[index] = colours[(pixels[index] as number) * 3 + channel] as number;
+  }
+  values.sort();
   return values[Math.floor(values.length / 2)] as number;
 }
 
@@ -169,16 +177,15 @@ export function freeSheet(
       owner[at] = paper.length;
     }
     const own = outline.filter((at) => found.mask.cells[at]);
-    const colour = [0, 1, 2].map((channel) =>
-      median(own.map((at) => colours[at * 3 + channel] as number)),
+    const [red, green, blue] = [0, 1, 2].map((channel) =>
+      middleOf(colours, own, channel),
     ) as [number, number, number];
-    paper.push(colour);
+    paper.push([red, green, blue]);
     for (const at of own) {
-      const distance = colour.reduce(
-        (sum, value, channel) =>
-          sum + ((colours[at * 3 + channel] as number) - value) ** 2,
-        0,
-      );
+      const distance =
+        ((colours[at * 3] as number) - red) ** 2 +
+        ((colours[at * 3 + 1] as number) - green) ** 2 +
+        ((colours[at * 3 + 2] as number) - blue) ** 2;
       if (distance < SHEET_LIKE * SHEET_LIKE) {
         free[at] = 1;
       }

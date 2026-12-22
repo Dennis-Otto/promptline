@@ -27,7 +27,7 @@ import {
 import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
 import { boardColour, type O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
-import { foundAgain, type OnBed } from "../../shared/camera/found.ts";
+import type { OnBed } from "../../shared/camera/found.ts";
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
@@ -4658,20 +4658,26 @@ function shapeNamed(document: Document, ref: string): ClipShape | null {
 
 /**
  * What the photo or the scan under the drawing shows, found again from its pixels: on a
- * scan of the O1's board, its blanks exactly; else as foundAgain finds it. Null where
- * its pixels can't be read.
+ * scan of the O1's board, its blanks exactly; else as foundAgain finds it, in the thread
+ * of the work, as material with many prints takes a second and more. Null where its
+ * pixels can't be read.
  */
 async function foundOnBed(
   workspace: Workspace,
   photo: BedPhoto,
   pixels: (src: string) => Rgba | null,
 ): Promise<OnBed | null> {
-  if (photo.camera !== "board") {
-    return foundAgain(photo, pixels, MACHINES[0] as Machine);
-  }
   const image = pixels(photo.src);
   if (!image) {
     return null;
+  }
+  if (photo.camera !== "board") {
+    const { width, height } = MACHINES[0] as Machine;
+    return (workspace.work ?? inlineWork).run("foundAgain", {
+      photo: { ...photo, src: "" },
+      image,
+      reach: { width, height },
+    });
   }
   const scale = image.width / photo.width;
   const { printer } = workspace;
@@ -4685,13 +4691,12 @@ async function foundOnBed(
 
 /**
  * The material, its pieces and its holders found again on the photo or the scan under
- * the drawing, the bed less its zone given, as one step; the bed after it.
+ * the drawing, as one step; the bed after it.
  */
 async function materialFoundAgain(
   workspace: Workspace,
-  rest: Omit<Bed, "zone">,
 ): Promise<ReturnType<typeof bedSummary>> {
-  const photo = rest.photo;
+  const photo = workspace.history.document.bed?.photo;
   // The codec of the window reads the photo, which the C1's link shares.
   const cutter = workspace.cutter;
   const again =
@@ -4703,7 +4708,14 @@ async function materialFoundAgain(
       "The drawing has no photo of the bed under it that Promptline reads: capture_bed takes one.",
     );
   }
-  const { pieces: _pieces, holders: _holders, ...bed } = rest;
+  // The bed as it is by now, while the photo looked at still lies there.
+  const { bed: now } = workspace.history.document;
+  if (!(now && now.photo === photo)) {
+    throw new DocumentError(
+      "The photo under the drawing changed while its material was looked for: try again.",
+    );
+  }
+  const { zone: _zone, pieces: _pieces, holders: _holders, ...bed } = now;
   step(workspace, "Find the material on the photo", [
     {
       type: "set-bed",
@@ -12493,7 +12505,7 @@ export const TOOLS: readonly Tool[] = [
         kept: false,
       };
       if (find) {
-        return materialFoundAgain(workspace, rest);
+        return materialFoundAgain(workspace);
       }
       if (clear) {
         step(workspace, "Clear the material zone", [

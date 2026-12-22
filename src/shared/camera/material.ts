@@ -489,11 +489,17 @@ function boxOfPixels(
   pixels: readonly number[],
   width: number,
 ): [number, number, number, number] {
-  let [left, top, right, bottom] = [width, Number.MAX_SAFE_INTEGER, 0, 0];
+  let left = width;
+  let top = Number.MAX_SAFE_INTEGER;
+  let right = 0;
+  let bottom = 0;
   for (const at of pixels) {
-    const [x, y] = [at % width, Math.floor(at / width)];
-    [left, top] = [Math.min(left, x), Math.min(top, y)];
-    [right, bottom] = [Math.max(right, x + 1), Math.max(bottom, y + 1)];
+    const x = at % width;
+    const y = (at - x) / width;
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + 1);
+    bottom = Math.max(bottom, y + 1);
   }
   return [left, top, right, bottom];
 }
@@ -1024,6 +1030,12 @@ interface Patch {
   readonly whole?: boolean;
 }
 
+/** The holes of each patch asked for and the part that they lie in, as a sheet is asked for each print on it. */
+const holesOfPatches = new WeakMap<
+  Patch,
+  { readonly part: Part; readonly holes: Uint8Array }
+>();
+
 /** Whether a pixel of a mask of a width and a height lies in a hole of a patch of it. */
 function inHole(
   patch: Patch,
@@ -1031,14 +1043,20 @@ function inHole(
   width: number,
   height: number,
 ): boolean {
-  const part = partAround(patch.pixels, width, height, 1);
+  let known = holesOfPatches.get(patch);
+  if (!known) {
+    const part = partAround(patch.pixels, width, height, 1);
+    known = { part, holes: holesOf(part) };
+    holesOfPatches.set(patch, known);
+  }
+  const { part, holes } = known;
   const [x, y] = [(at % width) - part.left, Math.floor(at / width) - part.top];
   return (
     x >= 0 &&
     y >= 0 &&
     x < part.width &&
     y < part.height &&
-    holesOf(part)[y * part.width + x] === 1
+    holes[y * part.width + x] === 1
   );
 }
 
@@ -1097,13 +1115,17 @@ const BOX_SLACK = 1;
 /** The share of a patch at least that lies within the box of a piece, for it to be a mark at its edge. */
 const BOX_SHARE = 0.9;
 
+/** The least rectangle round each piece asked for, as a sheet is asked for each print at its edge. */
+const boxesOfPieces = new WeakMap<Patch, TurnedBox>();
+
 /**
  * Whether a patch beside a piece lies within the least rectangle round the piece, as
  * print at the edge of a board does, which takes a bite out of its outline; a clamp
  * over its edge sticks out of it.
  */
 function inBoxOf(piece: Patch, patch: Patch, width: number): boolean {
-  const box = leastBoxOf(piece.pixels, width);
+  const box = boxesOfPieces.get(piece) ?? leastBoxOf(piece.pixels, width);
+  boxesOfPieces.set(piece, box);
   const inside = patch.pixels.filter((at) =>
     inBox(box, middleOfPixel(at, width), BOX_SLACK * MATERIAL_SCALE),
   ).length;
@@ -1343,11 +1365,8 @@ function holdersAmong(
  * from it, and with what it surrounds, as a holder's outline is all that it covers.
  */
 function solidPixels(patch: Patch, width: number, height: number): number[] {
-  const grown = squareGrown(
-    partAround(patch.pixels, width, height, REACH + 1),
-    REACH,
-  );
   const part = partAround(patch.pixels, width, height, REACH + 1);
+  const grown = squareGrown(part, REACH);
   const holes = holesOf(grown);
   const pixels: number[] = [];
   grown.cells.forEach((on, at) => {
@@ -1639,6 +1658,25 @@ function withoutSpecks(
   return filled.sort((one, two) => one - two);
 }
 
+/** The pixels of two lists of a mask of a size, each once. */
+function together(
+  one: readonly number[],
+  two: readonly number[],
+  size: number,
+): number[] {
+  const taken = new Uint8Array(size);
+  const all: number[] = [];
+  for (const pixels of [one, two]) {
+    for (const at of pixels) {
+      if (!taken[at]) {
+        taken[at] = 1;
+        all.push(at);
+      }
+    }
+  }
+  return all;
+}
+
 /**
  * The material on a straight photo at a scale of pixels per mm, where the photo shows
  * it and, if given, within an area: each piece by itself, two coasters as two, and on
@@ -1770,13 +1808,17 @@ export function materialOf(
       marked[at] = 1;
     }
     if (edge) {
-      more.set(piece, [...(more.get(piece) ?? []), ...pixels]);
+      const print = more.get(piece) ?? [];
+      more.set(piece, print);
+      for (const at of pixels) {
+        print.push(at);
+      }
     }
   }
   kept = kept.map((each) => {
     const print = more.get(each);
     return print
-      ? { ...each, pixels: [...new Set([...each.pixels, ...print])] }
+      ? { ...each, pixels: together(each.pixels, print, width * height) }
       : each;
   });
   const look = { photo, scale, seen, held, marked };

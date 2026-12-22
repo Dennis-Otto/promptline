@@ -11,7 +11,12 @@ import {
   type BlanksFound,
   findBlanks,
 } from "../../shared/camera/blank.ts";
-import { type OnBed, onBed, onMat } from "../../shared/camera/found.ts";
+import {
+  foundAgain,
+  type OnBed,
+  onBed,
+  onMat,
+} from "../../shared/camera/found.ts";
 import {
   type Camera,
   type Point,
@@ -68,6 +73,7 @@ import {
   crystalPicture,
 } from "../../shared/crystal/render.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
+import type { BedPhoto } from "../../shared/document/bed.ts";
 import {
   boxesOf,
   type Finding,
@@ -311,6 +317,13 @@ export interface BedAsk {
   readonly corner: Point;
   readonly inside?: Area | undefined;
   readonly options?: MaterialOptions | undefined;
+}
+
+/** A photo or a scan under the drawing, its pixels, and the reach of the laser in mm, as foundAgain takes them. */
+export interface AgainAsk {
+  readonly photo: BedPhoto;
+  readonly image: Rgba;
+  readonly reach: { readonly width: number; readonly height: number };
 }
 
 /** The strips of a scan of the O1 and the board that they lie on, in mm (o1/printer.ts). */
@@ -642,6 +655,9 @@ export const JOBS = {
   /** What a straight photo of the bed shows: the material, its zone, pieces and holders (laser.ts). */
   onBed: ({ photo, scale, corner, inside, options }: BedAsk): OnBed =>
     onBed(photo, scale, corner, inside, options),
+  /** What the photo or the scan under the drawing shows, from its pixels, as foundAgain (mcp/tools.ts). */
+  foundAgain: ({ photo, image, reach }: AgainAsk): OnBed | null =>
+    foundAgain(photo, () => image, reach),
   /** A raw photo of the close camera laid onto a detail photo, which comes back with it (laser.ts). */
   laid: (ask: LaidAsk) => laidPhoto(ask),
   /** How the photos of a detail photo lie against each other, by their greys (laser.ts). */
