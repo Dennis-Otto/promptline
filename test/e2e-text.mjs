@@ -1,6 +1,8 @@
 // The text of a picture read here, walked as the chat agent calls it and as the user
 // asks for it in the menu: test/e2e.mjs runs these steps with its own helpers.
 
+import { barTitles } from "./e2e-bar.mjs";
+
 /**
  * The text of a picture read by Tesseract in the window: a sign drawn on a canvas,
  * placed as a picture, is read by read_text, its language data downloaded first from
@@ -58,12 +60,12 @@ export async function textSteps(page, _app, { expect, mcpClient, callTool }) {
         },
       ]);
     });
+    const bar = await barTitles(page);
     const reading = Date.now();
     const read = await call("read_text", { id: "Sign" });
     const byTesseract = Date.now() - reading;
-    const title = await page.evaluate(
-      () => document.querySelector("#depth-look .title")?.textContent ?? "",
-    );
+    const title = (await bar.since()).at(-1);
+    await bar.stop();
     const words = (read.text ?? "").replace(/\s+/g, " ").toUpperCase();
     expect(
       words.includes("PROMPTLINE") &&

@@ -97,7 +97,7 @@ export async function alignMarksSteps(
   // The titles that the canvas shows as the marks are looked for.
   await page.evaluate(() => {
     window.marksLooks = [];
-    new MutationObserver(() => {
+    window.marksWatch = new MutationObserver(() => {
       const shown = document.querySelector(
         "#nest-look:not([hidden]) .title",
       )?.textContent;
@@ -559,6 +559,7 @@ export async function alignMarksSteps(
       `align_to_marks on the C1 answered ${JSON.stringify(c1Chat)}.`,
     );
   } finally {
+    await page.evaluate(() => window.marksWatch.disconnect());
     await app.evaluate(({ dialog }, was) => {
       dialog.showSaveDialog = globalThis.alignMarksSave;
       for (const [name, value] of [

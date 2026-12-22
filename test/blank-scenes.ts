@@ -531,7 +531,7 @@ function segmentGrid(shape: Shape, reach: number) {
   // The segments that can be nearest to a point of a block, by the block, for each size
   // of BLOCKS, as `nearest` keeps them.
   const blocks = BLOCKS.map(() => new Map<number, Int32Array>());
-  return { segments, flat, cells, blocks };
+  return { flat, cells, blocks };
 }
 
 /**
@@ -1026,7 +1026,6 @@ function drawScene(scene: Scene): Rgba {
   }
   // The blanks: each pixel inside one takes its top face, the rims and shadows round it.
   const owner = new Int32Array(count).fill(-1);
-  const depth = new Float32Array(count).fill(Number.POSITIVE_INFINITY);
   scene.blanks.forEach((laid, index) => {
     for (let y = 0; y < height; y += 1) {
       const row = insideRow(laid.shape, (y + 0.5) / SCALE, width);
@@ -1118,7 +1117,6 @@ function drawScene(scene: Scene): Rgba {
           );
         }
         if (mine || distance < REACH) {
-          depth[at] = Math.min(depth[at] as number, signed);
           for (let channel = 0; channel < 3; channel += 1) {
             (planes[channel] as Float32Array)[at] = colour[channel] as number;
           }
