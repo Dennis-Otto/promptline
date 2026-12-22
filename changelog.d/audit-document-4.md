@@ -9,6 +9,7 @@
 - A quote reads the assembly time of a guide such as *1:30 h* as 90 minutes, not as 30 hours of work, and also *1 h 30*, *1½ h* and *30 min to 1 h*.
 - A row whose first cell is empty, copied from a spreadsheet, keeps its columns in a series of names: its second cell, such as a date, was engraved as the name.
 - The copies of a series, of an order and on the pieces of the bed stay where they were laid when a parameter changes, also where the place of the design is a formula: they all jumped onto the first.
+- A picture with a clear background keeps its edge when it is made larger, smaller or sharp: a dark line grew round what was cut out, which the laser engraved and the O1 printed.
 
 ### Performance
 

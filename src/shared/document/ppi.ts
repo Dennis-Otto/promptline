@@ -11,7 +11,14 @@ import { bytesBase64 } from "../base64.ts";
 import type { Pixels } from "../png.ts";
 import type { Document, DrawObject, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";
-import { MODEL_SCALE, placeModelTiles, type RunTile } from "./sharp-upscale.ts";
+import {
+  MODEL_SCALE,
+  opaque,
+  placeModelTiles,
+  type RunTile,
+} from "./sharp-upscale.ts";
+
+export { opaque };
 
 /** The pixels per inch of a picture that keeps them, at the size that it lies at. */
 export const PICTURE_PPI = 500;
@@ -176,16 +183,6 @@ export function ppiWay(
   }
   const growth = Math.max(aim.width / own.width, aim.height / own.height);
   return growth > MODEL_FROM ? "model" : growth > 1 ? "larger" : "smaller";
-}
-
-/** Whether every pixel is opaque, which a JPEG holds as well as a PNG and in fewer bytes. */
-export function opaque(pixels: Pixels): boolean {
-  for (let at = 3; at < pixels.rgba.length; at += 4) {
-    if (pixels.rgba[at] !== 255) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /**
