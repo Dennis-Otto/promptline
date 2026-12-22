@@ -4847,7 +4847,7 @@ addEventListener("keydown", (event) => {
       // The nudges in a row of one selection come back with one undo.
       event.preventDefault();
       nudging = nudgeRun(nudging, selection, performance.now());
-      const moved = moveEdit(current, selection, ...nudge);
+      const moved = moveEdit(current, selection, ...nudge, true);
       // The canvas shows the nudge at once, as a drag does; the step and the panels
       // follow once the history has it, which takes a moment for thousands of objects.
       if (moved) {

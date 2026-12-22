@@ -217,6 +217,36 @@ describe("a step on the selection", () => {
     assert.equal(moveEdit(document, [], 5, 5), null);
   });
 
+  it("keeps the objects as they lie to each other, whichever way they go", () => {
+    // A hole in the middle of a plate of 66.7 × 30.5 mm, neither on a tenth of a mm.
+    const plate = withObjects(rect("a", 10.02, 10), rect("b", 43.37, 25.25));
+    const apart = (from: Document) => {
+      const [a, b] = [from.objects.a, from.objects.b] as [Rect, Rect];
+      return [b.transform[4] - a.transform[4], b.transform[5] - a.transform[5]];
+    };
+    const [wantedX = 0, wantedY = 0] = apart(plate);
+    for (const [dx, dy, exact] of [
+      [1, 0, true],
+      [0.02, 0, true],
+      [4.44, -3.21, false],
+      [0, 7.77, false],
+    ] as const) {
+      const made = moveEdit(plate, ["a", "b"], dx, dy, exact);
+      const moved = applyAll(plate, made?.operations ?? []).document;
+      const [x = 0, y = 0] = apart(moved);
+      assert.ok(Math.abs(x - wantedX) < 1e-9 && Math.abs(y - wantedY) < 1e-9);
+      const [, , , , e, f] = (moved.objects.a as Rect).transform;
+      // Exactly as far as asked, or to where the first lies on a tenth; and not at all
+      // the way that it doesn't go.
+      assert.deepEqual(
+        [e, f],
+        exact
+          ? [Math.round((10.02 + dx) * 10_000) / 10_000, 10]
+          : [dx ? 14.4 : 10.02, dy < 0 ? 6.8 : 17.8],
+      );
+    }
+  });
+
   it("removes the objects as one step, which undo puts back", () => {
     const edit = removeEdit(document, ["a", "b"]);
     assert.equal(edit?.label, "Delete 2 objects");

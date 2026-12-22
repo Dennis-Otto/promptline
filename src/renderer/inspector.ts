@@ -2864,7 +2864,7 @@ export function fitEdit(
   if (!box) {
     return null;
   }
-  const moved = moveEdit(document, ids, margin - box.x, margin - box.y);
+  const moved = moveEdit(document, ids, margin - box.x, margin - box.y, true);
   const size = artboardEdit(
     document,
     Math.ceil((box.width + 2 * margin) * 10) / 10,
@@ -3440,8 +3440,8 @@ export function fieldEdit(
   if (key === "x" || key === "y") {
     const box = boxOf(document, ids, pathBounds) as Box;
     return key === "x"
-      ? moveEdit(document, ids, value - box.x, 0)
-      : moveEdit(document, ids, 0, value - box.y);
+      ? moveEdit(document, ids, value - box.x, 0, true)
+      : moveEdit(document, ids, 0, value - box.y, true);
   }
   if (key === "rotation") {
     const object = document.objects[ids[0] as Id] as DrawObject;

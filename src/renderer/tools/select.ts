@@ -238,8 +238,10 @@ function snap(value: number): number {
 }
 
 /**
- * The step that moves the objects by dx, dy mm, to a tenth of a mm unless exact, as
- * where they line up with others; null when it moves nothing.
+ * The step that moves the objects by dx, dy mm: to where the first of them lies on a
+ * tenth of a mm, or, exact, as far as asked, as an arrow key, a place typed, or where
+ * they line up with others. All go the same way, so that they stay as they lie to each
+ * other: a hole in the middle of its part stays there. Null when it moves nothing.
  */
 export function moveEdit(
   document: Document,
@@ -252,9 +254,16 @@ export function moveEdit(
   const [x, y] = [round(dx), round(dy)];
   // A locked object stays where it is.
   ids = ids.filter((id) => !document.objects[id]?.locked);
-  if (ids.length === 0 || (x === 0 && y === 0)) {
+  const first = document.objects[ids[0] as Id];
+  if (!first || (x === 0 && y === 0)) {
     return null;
   }
+  const way = (by: number, from: number) =>
+    exact || by === 0 ? by : snap(from + by) - from;
+  const [across, down] = [
+    way(x, first.transform[4]),
+    way(y, first.transform[5]),
+  ];
   return {
     label: `Move ${named(document, ids)}`,
     operations: ids.map((id) => {
@@ -262,7 +271,9 @@ export function moveEdit(
       return {
         type: "update-object",
         id,
-        patch: { transform: [a, b, c, d, round(e + x), round(f + y)] },
+        patch: {
+          transform: [a, b, c, d, exactly(e + across), exactly(f + down)],
+        },
       };
     }),
   };
