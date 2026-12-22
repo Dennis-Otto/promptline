@@ -37,6 +37,7 @@ import { filledModules, readQr } from "./code-raster.ts";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
+import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
@@ -6223,6 +6224,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await inlaySteps(page, app);
   await personalizeSteps(page, app);
   await commandSteps(page);
+  await keysSteps(page, app, { expect, recordMenus });
   await pointerSteps(page, app);
   await bedSteps(page, app);
   await phoneLiveSteps(page, app);
