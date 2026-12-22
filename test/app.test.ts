@@ -8272,7 +8272,7 @@ describe("pictures of Nano Banana in the app", () => {
         ([channel, event]) =>
           channel === "chat-event" &&
           (event as { text?: string }).text ===
-            "1 picture didn't come: The Gemini API refused the picture by its rules (SAFETY).",
+            "1 picture didn't come: Google refused the picture by its rules.",
       ),
     );
     net.fetch = answers;
