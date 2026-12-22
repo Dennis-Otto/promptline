@@ -904,11 +904,11 @@ import {
   VIDEO_FPS,
 } from "../../shared/solid/product.ts";
 import {
-  looseParts,
   newParts,
   orderGaps,
   type StepView,
   stepLetters,
+  unheldParts,
 } from "../../shared/solid/step-checks.ts";
 import {
   type StillPlan,
@@ -3770,7 +3770,7 @@ function viewedSteps(
     // The new parts that hold only once a later part is on, by the letter of that part.
     const holders = new Map<string, string[]>();
     // Of a view that looks again, only the parts that its step puts on.
-    const groupsOf = looseParts(order, view, laid, contact)
+    const groupsOf = unheldParts(order, view, laid, contact)
       .map(({ ids: found, by }) => ({
         loose: found.filter((id) => ids.includes(id)),
         by,
