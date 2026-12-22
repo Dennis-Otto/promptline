@@ -3085,13 +3085,15 @@ export function startApp(
         ask.design || text("window.untitled"),
         localeOf(settings),
       );
-      const file = await saveQuotePdf(
+      const saved = await saveQuotePdf(
         electron,
         made.html,
         made.name,
         folders.exports(),
       );
-      return file && path.basename(file);
+      return saved && "file" in saved
+        ? { name: path.basename(saved.file) }
+        : saved;
     });
     /** The guides of the chat that keep what they are made of, the oldest first. */
     function chatGuides(): { file: string; name: string }[] {

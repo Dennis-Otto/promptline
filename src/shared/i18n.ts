@@ -3136,6 +3136,8 @@ const EN = {
     "the VAT in the settings, under Quote: 0 for a small business, else such as 19",
   "quote.pdf": "Save as PDF…",
   "quote.saved": "Saved as {name}.",
+  "quote.notSaved":
+    "The PDF couldn't be saved. If it is open in another program, close it there and save again. ({why})",
   "quote.close": "Close",
   "quote.wait": "Reckoning…",
   "order.timeDevices": "Time",
@@ -7226,6 +7228,8 @@ const DE: Record<MessageKey, string> = {
     "die Umsatzsteuer in den Einstellungen unter Angebot: 0 als Kleinunternehmer, sonst etwa 19",
   "quote.pdf": "Als PDF sichern …",
   "quote.saved": "Gesichert als {name}.",
+  "quote.notSaved":
+    "Das PDF konnte nicht gesichert werden. Ist es in einem anderen Programm geöffnet, schließ es dort und sichere noch einmal. ({why})",
   "quote.close": "Schließen",
   "quote.wait": "Wird gerechnet …",
   "order.timeDevices": "Zeit",

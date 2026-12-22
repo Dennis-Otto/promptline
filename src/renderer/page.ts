@@ -526,8 +526,10 @@ export interface AppApi {
   orderFiles(plates: readonly Document[]): Promise<number | null>;
   /** The quote of the open document for so many pieces and minutes of assembly, the guide's where none. */
   quote(asked: Omit<QuoteAsked, "design">): Promise<WindowQuote>;
-  /** Saves the quote as a PDF where the user chooses: the name of its file, or null where the user cancelled. */
-  quotePdf(asked: QuoteAsked): Promise<string | null>;
+  /** Saves the quote as a PDF where the user chooses: the name of its file, or why it couldn't be written; null where the user cancelled. */
+  quotePdf(
+    asked: QuoteAsked,
+  ): Promise<{ readonly name: string } | { readonly problem: string } | null>;
   /** Tells the app which plate, counted from 0, the window shows, which xTool Studio opens; the plate it took. */
   plate(at?: number): Promise<number>;
   /** Calls the listener with a plate, counted from 0, that the agent shows, as a click on it does. */
