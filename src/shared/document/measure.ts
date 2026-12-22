@@ -10,7 +10,13 @@
 import { zoneTestOf } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { FREE_CELLS, outlinesOfObject, plateGrid } from "./free-place.ts";
-import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  IDENTITY,
+  type Id,
+  plateArtboard,
+} from "./model.ts";
 import { type Named, namedOf, partsOf } from "./refs.ts";
 import {
   type Bounds,
@@ -649,7 +655,7 @@ export function freeRectangle(
   if (!free) {
     return null;
   }
-  const { width, height } = document.artboard;
+  const { width, height } = plateArtboard(document, plate);
   return {
     plate,
     ...free,

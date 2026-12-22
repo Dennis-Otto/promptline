@@ -569,6 +569,21 @@ describe("the largest empty rectangle", () => {
     near(free.x, 430, 0.75 * 2);
     near(free.x + free.width, 630, 1e-9);
   });
+
+  it("is that of the plate's own machine, with its share of it", () => {
+    const free = freeRectangle(
+      drawing([rect("there", 365, 0, 330, 210)], {
+        plates: 2,
+        plateMachines: ["", "o1"],
+      }),
+      1,
+    );
+    // Below what covers the upper half of the O1's board of 330 × 420 mm.
+    assert.equal(free?.x, 365);
+    assert.equal(free?.width, 330);
+    near(free?.height as number, 210, (2 * 420) / 400);
+    near(free?.share as number, 0.5, 0.005);
+  });
 });
 
 describe("the report of measure", () => {
