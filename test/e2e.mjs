@@ -11554,6 +11554,15 @@ async function plateMachinesSteps(page) {
       (await window.app.plate()) === 1
     );
   }, "Both sides of the first plate didn't come");
+  // The inspector follows once the click is over, here as well.
+  await waitFor(
+    () =>
+      /back of plate 1|Rückseite von Platte 1/.test(
+        document.querySelector("#panel-inspector .inspect-head span")
+          ?.textContent ?? "",
+      ),
+    "The inspector doesn't show the back of the first plate",
+  );
   const sides = await page.evaluate(() => ({
     bar: [...document.querySelectorAll("#plate-bar .plate span")].map(
       (each) => each.textContent,
