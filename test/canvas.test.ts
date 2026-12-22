@@ -81,6 +81,7 @@ import {
 } from "../src/renderer/page.ts";
 import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
+import type { DeviceTestsState } from "../src/shared/device-tests.ts";
 import { LOOKS } from "../src/shared/document/look.ts";
 import {
   createDocument,
@@ -2397,6 +2398,14 @@ describe("the points on the canvas", () => {
 });
 
 describe("mount", () => {
+  const deviceTestsState: DeviceTestsState = {
+    results: {},
+    now: null,
+    devices: ["x1", "c1", "o1"],
+    marks: {},
+    drawing: false,
+    shows: null,
+  };
   const api = (document: Document) => ({
     document: async () => document,
     appearance: async () => ({ accent: null, platform: "linux" }),
@@ -2667,6 +2676,13 @@ describe("mount", () => {
       }),
     },
     onCutterButton: () => {},
+    deviceTests: {
+      state: async () => deviceTestsState,
+      act: async () => deviceTestsState,
+      open: async () => true,
+      report: async () => true as const,
+    },
+    onDeviceTests: () => {},
     printer: {
       startScan: async () => ({ ok: true as const, value: null }),
       status: async () => ({

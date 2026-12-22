@@ -47,6 +47,7 @@ import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { ChatMessage } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
+import type { DeviceTestsState, TestAction } from "../shared/device-tests.ts";
 import type { CarriedDocument } from "../shared/document/carried.ts";
 import type {
   CompareAnswer,
@@ -693,6 +694,18 @@ export interface AppApi {
   onCutterButton(listener: () => void): void;
   /** The user's O1: found, paired by its button, the board in it, a new scan of its board, and its last scan. */
   readonly printer: PrinterCalls & SeriesCalls;
+  /** The guided test of the devices, as the main process keeps it. */
+  readonly deviceTests: {
+    state(): Promise<DeviceTestsState>;
+    /** Does what the user did in the guide; how it stands then. */
+    act(action: TestAction): Promise<DeviceTestsState>;
+    /** Brings the drawing of the test under way to the front; false where it can't come now. */
+    open(): Promise<boolean>;
+    /** The report on the clipboard, or saved where the user chooses: null where they cancel, or why it couldn't be. */
+    report(how: "copy" | "save"): Promise<true | string | null>;
+  };
+  /** Calls the listener as the tests change, in the window or on the phone. */
+  onDeviceTests(listener: (state: DeviceTestsState) => void): void;
   /** Calls the listener when the O1 waits for its button to be pressed. */
   onPrinterButton(listener: () => void): void;
   /** Calls the listener at each step of a scan that the O1 or the C1 runs, for the window or the chat. */

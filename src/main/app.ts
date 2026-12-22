@@ -247,6 +247,7 @@ import {
   type StepHost,
   waitQuestion,
 } from "./device-steps.ts";
+import { DeviceTests, deviceTestHandlers, searched } from "./device-tests.ts";
 import { DeviceWork } from "./device-work.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
@@ -538,6 +539,11 @@ export interface AppPaths {
   phones?: string;
   /** The key and certificate of the phone server's HTTPS bridge, which Safari is opened by. */
   phoneCertificate?: string;
+  /**
+   * The folder of the results of the guided test of the devices, with the photos kept
+   * with them; without it, they stay in memory.
+   */
+  deviceTests?: string;
   /**
    * The worker that nests beside the main process, dist/main/nest-worker.cjs; without
    * it, the main process nests itself, a slice at a time.
@@ -2446,6 +2452,55 @@ export function startApp(
         return null;
       }
     });
+    // The guided test of the user's devices: its results beside the settings, its
+    // drawings in tabs of their own, and where it stands, for the window, the phones
+    // and the chat. The window runs each step by its own calls, with their questions.
+    const deviceTests = new DeviceTests({
+      folder: paths.deviceTests ?? null,
+      app: app.getVersion(),
+      locale: () => locale,
+      devices: {
+        ...(laser ? { x1: searched(laser) } : {}),
+        ...(cutter ? { c1: searched(cutter) } : {}),
+        ...(printer ? { o1: searched(printer) } : {}),
+      },
+      document: () => history.document,
+      tabs: () => {
+        const { active, tabs: open } = tabbed.list();
+        return { active, ids: open.map(({ id }) => id) };
+      },
+      selectTab: (id) => tabbed.select(id),
+      putAway: (id) => tabbed.putAway(id),
+      openDrawing: (made, name) =>
+        tabbed.open(() =>
+          opened.openMade(
+            made,
+            name,
+            // Their files for xTool Studio beside the results, not where the user is asked.
+            paths.deviceTests && path.join(paths.deviceTests, "xtool"),
+          ),
+        ),
+      // The tools that draw them load with the MCP server, not before the window opens.
+      draw: async (design, language) =>
+        (await import("./device-test-designs.ts")).testDesignDocument(
+          design,
+          language,
+          opened.decodePicture,
+        ),
+      changed: (state) => {
+        for (const window of appWindows()) {
+          window.webContents.send("device-tests-changed", state);
+        }
+        phones?.update();
+      },
+    });
+    deviceTestHandlers(
+      ipcMain,
+      deviceTests,
+      (report) => void copyText(clipboard, report),
+      dialog,
+      () => locale,
+    );
     // How the steps of a project made on several devices open in xTool Studio, each
     // alone and marked opened, and the parts of the test of the offset between the
     // devices, for the window and the chat alike; Promptline starts no job.
@@ -2603,6 +2658,10 @@ export function startApp(
         },
       },
       openOffsetTest: offsetTest,
+      deviceTests: {
+        results: () => deviceTests.state().results,
+        photo: (id) => deviceTests.photo(id),
+      },
       // What the canvas shows of the bed, as the toggles of the status bar, which the
       // chat turns too.
       bedView: {
@@ -4669,6 +4728,11 @@ export function startApp(
           shortcuts: shortcuts.get(),
           plate: opened.plate,
           ...(() => {
+            // The step of the test of the devices, to read beside the machine.
+            const test = deviceTests.step();
+            return test ? { test } : {};
+          })(),
+          ...(() => {
             const jobs = jobsHere();
             return jobs.length > 0 ? { jobs } : {};
           })(),
@@ -4684,6 +4748,16 @@ export function startApp(
           },
         }),
         act: async (action) => {
+          // The answer to the step of the test of the devices, for the step it shows.
+          if (action.type === "device-test") {
+            const { answer, note } = action;
+            const step = deviceTests.step();
+            if (step?.test !== action.test || step.at !== action.at) {
+              return { ok: false };
+            }
+            deviceTests.act({ do: "answer", answer, note });
+            return { ok: true };
+          }
           // A job of pictures cancelled on the phone, as its button in the window does.
           if (action.type === "cancel-pictures") {
             return { ok: pictureJobs.cancel(action.id) };

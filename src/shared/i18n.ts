@@ -3033,7 +3033,6 @@ const EN = {
   "laser.problemFailed": "Promptline couldn't finish this: {message}",
   "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
   "pass.title": "Prints on the O1",
-  "pass.experimental": "Experimental",
   "pass.none":
     "Prints once: colour on white. Several prints go on the same object at the same place, each with its own ink and mask.",
   "pass.add": "Add print",
@@ -4117,8 +4116,8 @@ const EN = {
   "c1.tool.knife": "Cutting blade",
   "c1.tool.rotary": "Rotary blade",
   "c1.tool.ultrasonic": "Ultrasonic cutter",
-  "c1.tool.ultrasonic-chop": "Ultrasonic chop (experimental)",
-  "c1.tool.ultrasonic-punch": "Ultrasonic punch (experimental)",
+  "c1.tool.ultrasonic-chop": "Ultrasonic chop",
+  "c1.tool.ultrasonic-punch": "Ultrasonic punch",
   "c1.tool.emboss-line": "Emboss, line",
   "c1.tool.foil-line": "Hot foil pen, line",
   "c1.tool.pen-line": "Pen, line",
@@ -4286,6 +4285,104 @@ const EN = {
   "field.bleed": "Bleed",
   "hint.bleed":
     "How far the print of a sticker reaches beyond its cut, so that no white rim shows",
+  // The guided test of the devices (src/shared/device-tests.ts); its steps are data of their own in device-test-list.ts.
+  "deviceTest.menu": "Test My Devices…",
+  "deviceTest.title": "Test My Devices",
+  "deviceTest.intro":
+    "Many functions never ran on a real device. Here you test them, one step after the other. Nothing moves by itself: you allow each movement first, and you start each job.",
+  "deviceTest.count": "{done} of {of} {of:test|tests} done",
+  "deviceTest.countFailed": "{failed} didn't work",
+  "deviceTest.devices": "Which devices do you test?",
+  "deviceTest.paired": "paired",
+  "deviceTest.pair": "Pair {device}",
+  "deviceTest.goOn": "Go On",
+  "deviceTest.begin": "Begin",
+  "deviceTest.allDone": "Every test for these devices is done.",
+  "deviceTest.stage.look": "Only look",
+  "deviceTest.stage.move": "The device moves",
+  "deviceTest.stage.make": "Cut, engrave and print",
+  "deviceTest.minutes": "about {minutes} min",
+  "deviceTest.state.works": "works",
+  "deviceTest.state.fails": "doesn't work",
+  "deviceTest.state.skipped": "skipped",
+  "deviceTest.state.open": "open",
+  "deviceTest.does.none": "Nothing moves in this test.",
+  "deviceTest.does.moves":
+    "The device moves in this test. You allow it each time.",
+  "deviceTest.does.makes":
+    "Something is cut, engraved or printed in this test. You start each job yourself.",
+  "deviceTest.needs": "What you need",
+  "deviceTest.pass": "This is how it looks right",
+  "deviceTest.wrong": "What may go wrong",
+  "deviceTest.marks":
+    "Once the test works, the mark “Experimental” goes away here at: {marks}.",
+  "deviceTest.last": "Last time: {state}, on {day}, with Promptline {app}.",
+  "deviceTest.start": "Start",
+  "deviceTest.startAgain": "Test Again",
+  "deviceTest.step": "Step {at} of {of}",
+  "deviceTest.look": "Look at this",
+  "deviceTest.works": "Works",
+  "deviceTest.fails": "Doesn't Work",
+  "deviceTest.skip": "Skip",
+  "deviceTest.next": "Next",
+  "deviceTest.have": "Yes, Go On",
+  "deviceTest.back": "Back",
+  "deviceTest.list": "All Tests",
+  "deviceTest.close": "Stop for Now",
+  "deviceTest.note": "What did you see? One line is enough.",
+  "deviceTest.photo": "Keep the photo or the scan with it",
+  "deviceTest.openDrawing": "Open the Test Drawing",
+  "deviceTest.noDrawing": "The drawing of this test isn't in front.",
+  "deviceTest.waits":
+    "Promptline is still working in another drawing. The test drawing opens once that is done.",
+  "deviceTest.said": "Promptline says",
+  "deviceTest.working": "Promptline is working …",
+  "deviceTest.values":
+    "The file sets these values. They are careful values to start with, not xTool's own.",
+  "deviceTest.drawing": "Test – {name}",
+  "deviceTest.copy": "Copy Report",
+  "deviceTest.save": "Save Report…",
+  "deviceTest.copied": "The report is on the clipboard.",
+  "deviceTest.saved": "The report is saved.",
+  "deviceTest.failedHere": "Didn't work",
+  "deviceTest.failedHint": "Your test on {day} didn't work. {note}",
+  "deviceTest.onComputer": "On the computer: {command}",
+  "deviceTest.warn.moves.x1":
+    "The X1 is about to move its head, and maybe its bed. Close the lid. Keep your hands off. Stay beside the machine.",
+  "deviceTest.warn.moves.c1":
+    "The C1 is about to move the mat. Keep your hands off the mat. Stay beside the machine.",
+  "deviceTest.warn.moves.o1":
+    "The O1 is about to move. Close the lid. Keep your hands off the board. Stay beside the machine.",
+  "deviceTest.warn.refuses.x1":
+    "Nothing should move here. Keep your hands off all the same. If the X1 moves, press stop.",
+  "deviceTest.warn.refuses.c1":
+    "Nothing should move here. Keep your hands off the C1 all the same.",
+  "deviceTest.warn.refuses.o1":
+    "Nothing should move here. Keep your hands out of the O1 all the same.",
+  "deviceTest.warn.makes.x1":
+    "The X1 is about to laser. You start the job. Keep the lid closed. Stay beside the machine until it is done.",
+  "deviceTest.warn.makes.c1":
+    "The C1 is about to cut, write or print. You start the job. Keep your hands off the knife and the mat. Stay beside the machine until it is done.",
+  "deviceTest.warn.makes.o1":
+    "The O1 is about to print. You start the job. Keep the lid closed. Stay beside the machine until it is done.",
+  "deviceTest.report.title": "Test of the xTool devices with Promptline",
+  "deviceTest.report.test": "Test",
+  "deviceTest.report.device": "Device",
+  "deviceTest.report.result": "Result",
+  "deviceTest.report.day": "Date",
+  "deviceTest.report.app": "Promptline",
+  "deviceTest.report.firmware": "Firmware",
+  "deviceTest.report.note": "Seen",
+  "deviceTest.report.step": "Step {at} of {of}",
+  "deviceTest.report.said": "Promptline said in step {at}",
+  "deviceTest.report.failed": "What didn't work",
+  "deviceTest.report.open": "Still open",
+  "deviceTest.report.photo":
+    "Promptline kept a photo or a scan with it, which the chat can look at.",
+  "deviceTest.report.file": "xTool devices test",
+  "words.device-test":
+    "test, try out, experimental, check, devices, X1, C1, O1, results, guide",
+  "chat.tool.read_device_tests": "Read the device tests",
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -7346,7 +7443,6 @@ const DE: Record<MessageKey, string> = {
   "laser.problemTransfer":
     "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
   "pass.title": "Drucke auf dem O1",
-  "pass.experimental": "Experimentell",
   "pass.none":
     "Druckt einmal: Farbe auf Weiß. Mehrere Drucke gehen auf dasselbe Objekt an dieselbe Stelle, jeder mit eigener Tinte und Maske.",
   "pass.add": "Druck hinzufügen",
@@ -8452,8 +8548,8 @@ const DE: Record<MessageKey, string> = {
   "c1.tool.knife": "Schneidklinge",
   "c1.tool.rotary": "Rotationsklinge",
   "c1.tool.ultrasonic": "Ultraschall-Schneider",
-  "c1.tool.ultrasonic-chop": "Ultraschall hacken (experimentell)",
-  "c1.tool.ultrasonic-punch": "Ultraschall stanzen (experimentell)",
+  "c1.tool.ultrasonic-chop": "Ultraschall hacken",
+  "c1.tool.ultrasonic-punch": "Ultraschall stanzen",
   "c1.tool.emboss-line": "Prägen, Linie",
   "c1.tool.foil-line": "Heißprägestift, Linie",
   "c1.tool.pen-line": "Stift, Linie",
@@ -8622,6 +8718,104 @@ const DE: Record<MessageKey, string> = {
   "field.bleed": "Anschnitt",
   "hint.bleed":
     "Wie weit der Druck eines Stickers über seinen Schnitt reicht, damit kein weißer Rand bleibt",
+  // Der geführte Test der Geräte.
+  "deviceTest.menu": "Meine Geräte testen …",
+  "deviceTest.title": "Meine Geräte testen",
+  "deviceTest.intro":
+    "Viele Funktionen liefen noch nie an einem echten Gerät. Hier testest du sie, einen Schritt nach dem anderen. Nichts bewegt sich von selbst: Du erlaubst jede Bewegung vorher, und du startest jeden Job.",
+  "deviceTest.count": "{done} von {of} {of:Test|Tests} erledigt",
+  "deviceTest.countFailed": "{failed} {failed:ging|gingen} nicht",
+  "deviceTest.devices": "Welche Geräte testest du?",
+  "deviceTest.paired": "gekoppelt",
+  "deviceTest.pair": "{device} koppeln",
+  "deviceTest.goOn": "Weitermachen",
+  "deviceTest.begin": "Anfangen",
+  "deviceTest.allDone": "Alle Tests für diese Geräte sind erledigt.",
+  "deviceTest.stage.look": "Nur schauen",
+  "deviceTest.stage.move": "Das Gerät bewegt sich",
+  "deviceTest.stage.make": "Schneiden, gravieren und drucken",
+  "deviceTest.minutes": "etwa {minutes} Min.",
+  "deviceTest.state.works": "geht",
+  "deviceTest.state.fails": "geht nicht",
+  "deviceTest.state.skipped": "übersprungen",
+  "deviceTest.state.open": "offen",
+  "deviceTest.does.none": "Bei diesem Test bewegt sich nichts.",
+  "deviceTest.does.moves":
+    "Bei diesem Test bewegt sich das Gerät. Du erlaubst es jedes Mal.",
+  "deviceTest.does.makes":
+    "Bei diesem Test wird geschnitten, graviert oder gedruckt. Du startest jeden Job selbst.",
+  "deviceTest.needs": "Was du brauchst",
+  "deviceTest.pass": "So sieht es richtig aus",
+  "deviceTest.wrong": "Was schiefgehen kann",
+  "deviceTest.marks":
+    "Klappt der Test, verschwindet hier „Experimentell“ bei: {marks}.",
+  "deviceTest.last": "Letztes Mal: {state}, am {day}, mit Promptline {app}.",
+  "deviceTest.start": "Starten",
+  "deviceTest.startAgain": "Noch einmal testen",
+  "deviceTest.step": "Schritt {at} von {of}",
+  "deviceTest.look": "Schau hin",
+  "deviceTest.works": "Geht",
+  "deviceTest.fails": "Geht nicht",
+  "deviceTest.skip": "Überspringen",
+  "deviceTest.next": "Weiter",
+  "deviceTest.have": "Ja, weiter",
+  "deviceTest.back": "Zurück",
+  "deviceTest.list": "Alle Tests",
+  "deviceTest.close": "Für jetzt aufhören",
+  "deviceTest.note": "Was hast du gesehen? Eine Zeile genügt.",
+  "deviceTest.photo": "Foto oder Scan dazu behalten",
+  "deviceTest.openDrawing": "Testzeichnung öffnen",
+  "deviceTest.noDrawing": "Die Zeichnung dieses Tests liegt nicht vorn.",
+  "deviceTest.waits":
+    "Promptline arbeitet noch in einer anderen Zeichnung. Die Testzeichnung öffnet sich, sobald das fertig ist.",
+  "deviceTest.said": "Promptline sagt",
+  "deviceTest.working": "Promptline arbeitet …",
+  "deviceTest.values":
+    "Die Datei setzt diese Werte. Es sind vorsichtige Startwerte, nicht die von xTool.",
+  "deviceTest.drawing": "Test – {name}",
+  "deviceTest.copy": "Bericht kopieren",
+  "deviceTest.save": "Bericht speichern …",
+  "deviceTest.copied": "Der Bericht ist in der Zwischenablage.",
+  "deviceTest.saved": "Der Bericht ist gespeichert.",
+  "deviceTest.failedHere": "Ging nicht",
+  "deviceTest.failedHint": "Bei deinem Test am {day} ging es nicht. {note}",
+  "deviceTest.onComputer": "Am Computer: {command}",
+  "deviceTest.warn.moves.x1":
+    "Gleich fährt der Kopf des X1, vielleicht auch das Bett. Deckel zu. Hände weg. Bleib neben der Maschine.",
+  "deviceTest.warn.moves.c1":
+    "Gleich bewegt der C1 die Matte. Hände weg von der Matte. Bleib neben der Maschine.",
+  "deviceTest.warn.moves.o1":
+    "Gleich bewegt sich der O1. Deckel zu. Hände weg von der Platte. Bleib neben der Maschine.",
+  "deviceTest.warn.refuses.x1":
+    "Hier soll sich nichts bewegen. Halte die Hände trotzdem fern. Bewegt sich der X1 doch, drück Stopp.",
+  "deviceTest.warn.refuses.c1":
+    "Hier soll sich nichts bewegen. Halte die Hände trotzdem vom C1 fern.",
+  "deviceTest.warn.refuses.o1":
+    "Hier soll sich nichts bewegen. Halte die Hände trotzdem aus dem O1.",
+  "deviceTest.warn.makes.x1":
+    "Gleich lasert der X1. Du startest den Job. Lass den Deckel zu. Bleib neben der Maschine, bis er fertig ist.",
+  "deviceTest.warn.makes.c1":
+    "Gleich schneidet, schreibt oder druckt der C1. Du startest den Job. Hände weg von Messer und Matte. Bleib neben der Maschine, bis er fertig ist.",
+  "deviceTest.warn.makes.o1":
+    "Gleich druckt der O1. Du startest den Job. Lass den Deckel zu. Bleib neben der Maschine, bis er fertig ist.",
+  "deviceTest.report.title": "Test der xTool-Geräte mit Promptline",
+  "deviceTest.report.test": "Test",
+  "deviceTest.report.device": "Gerät",
+  "deviceTest.report.result": "Ergebnis",
+  "deviceTest.report.day": "Datum",
+  "deviceTest.report.app": "Promptline",
+  "deviceTest.report.firmware": "Firmware",
+  "deviceTest.report.note": "Gesehen",
+  "deviceTest.report.step": "Schritt {at} von {of}",
+  "deviceTest.report.said": "Promptline sagte in Schritt {at}",
+  "deviceTest.report.failed": "Was nicht ging",
+  "deviceTest.report.open": "Noch offen",
+  "deviceTest.report.photo":
+    "Promptline hat ein Foto oder einen Scan dazu behalten, den der Chat ansehen kann.",
+  "deviceTest.report.file": "Test der xTool-Geräte",
+  "words.device-test":
+    "Test, ausprobieren, experimentell, prüfen, Geräte, X1, C1, O1, Ergebnisse, Anleitung",
+  "chat.tool.read_device_tests": "Gerätetests lesen",
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

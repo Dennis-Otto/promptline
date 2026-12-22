@@ -53,6 +53,8 @@ const LASTING: Readonly<Record<keyof Workspace, RegExp | null>> = {
   pictureJobs: /\bpictureJobs\b/,
   pictureDefaults: null,
   styleSmall: null,
+  // Only the results, which the user gives in the window.
+  deviceTests: null,
   rates: null,
   quoteRates: null,
   offerQuote: /\bofferQuote\b/,

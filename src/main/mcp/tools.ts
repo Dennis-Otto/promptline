@@ -770,6 +770,10 @@ import { stillAsked, stillAsRead, whyEnded } from "./asked.ts";
 import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
+import {
+  DEVICE_TEST_TOOLS,
+  type DeviceTestReader,
+} from "./device-test-tools.ts";
 import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
   ANSWER_CHARS,
@@ -1397,6 +1401,8 @@ export interface Workspace {
         readonly set: (offsets: Offsets) => void;
       }
     | undefined;
+  /** What the user found in the guided test of their devices; none without the window. */
+  readonly deviceTests?: DeviceTestReader | undefined;
   /**
    * Writes a part of the offset test of a pair of devices as a file of xTool Studio and
    * opens it there; without it, the client opens nothing.
@@ -18451,6 +18457,7 @@ export const TOOLS: readonly Tool[] = [
   ...CRYSTAL_TOOLS,
   // The projects of Atomm, read and imported (atomm-tools.ts).
   ...atommTools(() => TOOLS),
+  ...DEVICE_TEST_TOOLS,
 ];
 
 /** The English name of a new code of each kind. */

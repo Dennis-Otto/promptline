@@ -117,7 +117,7 @@ More: [Inside a crystal](xtool-devices.md#inside-a-crystal).
 
 ## Print and cut
 
-Several of these parts are experimental: they follow what xTool Studio does and haven't all run on a real machine yet.
+Several of these parts are experimental: they follow what xTool Studio does and haven't all run on a real machine yet. *Test My Devices…* leads you through [a test of each on your own devices](xtool-devices.md#a-checklist-for-the-first-tests), step by step, and a test that passed takes the mark away.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/vinyl.dark.png">

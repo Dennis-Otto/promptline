@@ -55,6 +55,7 @@ import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { ChatMessage } from "../src/shared/chat-patch.ts";
 import { type Mesh, writeModel } from "../src/shared/crystal/mesh.ts";
+import type { DeviceTestsState } from "../src/shared/device-tests.ts";
 import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
 import { boxEdit } from "../src/shared/document/box.ts";
 import { crystalArtboard } from "../src/shared/document/crystal.ts";
@@ -11112,6 +11113,97 @@ describe("the pictures of the chat in the app", () => {
     } finally {
       await phone.quit();
       rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the guided test of the devices in the app", () => {
+  it("opens the drawing of a test in a tab, shows its step on the phone, which answers it, and gives the chat the results", async () => {
+    const fake = fakeElectron(false);
+    const kept = tempFolder("promptline-device-tests-");
+    const standIn = path.join(kept, "opened.txt");
+    startApp(
+      fake.electron,
+      { ...paths, deviceTests: path.join(kept, "device-tests") },
+      "linux",
+      new History(welcomeDocument()),
+      fake.mcp,
+      { ...PHONE_HERE, PROMPTLINE_XTOOL_STAND_IN: standIn },
+    );
+    await fake.becomeReady();
+    const phone = await pairedPhone(fake);
+    try {
+      const call = (channel: string, ...args: unknown[]) =>
+        fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+      const state = () => call("device-tests") as DeviceTestsState;
+      const tabs = () => call("tabs") as { active: number; tabs: TabInfo[] };
+      assert.equal((await phone.extras())?.test, undefined);
+      call("device-tests-act", { do: "show", test: "o1-blanks" });
+      assert.equal(state().drawing, false);
+      // The sign of the test, in a tab of its own where the one that shows has a drawing.
+      call("edit", {
+        label: "Rename",
+        operations: [
+          { type: "update-layer", id: "layer-1", patch: { name: "Mine" } },
+        ],
+      });
+      assert.equal(await call("device-tests-open"), true);
+      assert.equal(state().drawing, true);
+      assert.equal(tabs().tabs.length, 2);
+      assert.equal(
+        tabs().tabs.find(({ id }) => id === tabs().active)?.name,
+        "Test – Print onto blanks",
+      );
+      const sign = call("document") as Document;
+      assert.equal(sign.artboard.machine, "o1-small");
+      assert.ok(Object.values(sign.objects).some((o) => o.name === "Flag"));
+      // It opens in xTool Studio without a question where to save it first.
+      await call("project", "open-in-xtool");
+      assert.equal(
+        readFileSync(standIn, "utf8").trim(),
+        path.join(kept, "device-tests", "xtool", "Test – Print onto blanks.xs"),
+      );
+      // Another tab chosen, the drawing of the test comes back to the front.
+      const other = tabs().tabs.find(({ id }) => id !== tabs().active);
+      call("tab-select", other?.id);
+      assert.equal(state().drawing, false);
+      assert.equal(await call("device-tests-open"), true);
+      assert.equal(tabs().tabs.length, 2);
+
+      // The phone shows the step, and only its answer to that step counts.
+      call("device-tests-act", { do: "answer", answer: "next" });
+      assert.equal((await phone.extras())?.test?.at, 1);
+      const answer = async (more: object) => {
+        const acted = await phone.ask("POST", "/api/act", {
+          type: "device-test",
+          test: "o1-blanks",
+          at: 1,
+          answer: "next",
+          note: "",
+          ...more,
+        });
+        return ((await acted.json()) as { ok: boolean }).ok;
+      };
+      assert.equal(await answer({ at: 2 }), false);
+      assert.equal(await answer({ test: "x1-photo" }), false);
+      assert.equal(await answer({}), true);
+      assert.equal(state().now?.step, 2);
+      assert.equal(
+        await answer({ at: 2, answer: "fails", note: "It lies beside" }),
+        true,
+      );
+      const served = fake.served[0] as McpOptions;
+      assert.equal(
+        served.deviceTests?.results()["o1-blanks"]?.note,
+        "It lies beside",
+      );
+      assert.equal(served.deviceTests?.photo("o1-blanks"), null);
+      assert.equal(state().marks["o1-blanks"]?.state, "fails");
+      assert.ok(existsSync(path.join(kept, "device-tests", "results.json")));
+      // The report on the clipboard.
+      assert.equal(await call("device-tests-report", "copy"), true);
+    } finally {
+      await phone.quit();
     }
   });
 });
