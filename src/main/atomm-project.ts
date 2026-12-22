@@ -10,7 +10,7 @@
  */
 import { unzipSync } from "fflate";
 import { DocumentError } from "../shared/document/model.ts";
-import { MAX_XS } from "../shared/document/xs-import.ts";
+import { MAX_UNPACKED, MAX_XS } from "../shared/document/xs-import.ts";
 import {
   ATOMM_API,
   type AtommLink,
@@ -56,8 +56,7 @@ export const MAX_ANSWER = 8 * 1024 * 1024;
 export const MAX_PICTURE_BYTES = 8 * 1024 * 1024;
 export const MAX_FILE = MAX_XS;
 
-/** How much the files of a zip may unpack to, in bytes, and how many it may hold. */
-export const MAX_UNPACKED = 512 * 1024 * 1024;
+/** How many files a zip may hold; how much they may unpack to is MAX_UNPACKED. */
 export const MAX_ENTRIES = 20_000;
 
 /** The most pictures of a project that Promptline loads, and of comments it reads. */

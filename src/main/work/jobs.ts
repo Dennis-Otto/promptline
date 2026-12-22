@@ -346,14 +346,29 @@ export interface XsMade {
 }
 
 /**
- * The digest of a design for xTool Studio: of the document as JSON, and of the inks of
- * its print where it prints passes, as Promptline notes it beside each file it wrote.
+ * What xsFiles makes of a design, counted up with each change of it, so that a file that
+ * an older Promptline wrote, with what was wrong in it, isn't opened again for the design.
  */
-export function designOf(document: Document, inks?: PassInks): string {
+const XS_EXPORT = 2;
+
+/**
+ * The digest of a design for xTool Studio: of the document, of the modules of the X1 that
+ * run the layers which name none, and of the inks of its print where it prints passes, as
+ * Promptline notes it beside each file it wrote.
+ */
+export function designOf({
+  document,
+  modules,
+  inks,
+}: Pick<XsAsk, "document" | "modules" | "inks">): string {
   return digestOf(
     new TextEncoder().encode(
-      JSON.stringify(document) +
-        (inks ? JSON.stringify([...inks.passes, ...inks.depths]) : ""),
+      JSON.stringify([
+        XS_EXPORT,
+        document,
+        modules,
+        inks ? [...inks.passes, ...inks.depths] : [],
+      ]),
     ),
   );
 }
@@ -361,7 +376,7 @@ export function designOf(document: Document, inks?: PassInks): string {
 /** The design and the files of a project of xTool Studio, each id new. */
 export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
   return {
-    design: designOf(document, inks),
+    design: designOf({ document, modules, inks }),
     ...xsFiles(document, name, now, randomUUID, modules, inks),
   };
 }

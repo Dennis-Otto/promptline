@@ -26,7 +26,6 @@ import {
   type WorkRequest,
   WorkThread,
 } from "../src/main/work/thread.ts";
-import { digestOf } from "../src/main/written-files.ts";
 import { zipFiles } from "../src/main/zip-pack.ts";
 import { fromJson, inTexts } from "../src/shared/as-json.ts";
 import {
@@ -325,25 +324,23 @@ describe("the long work of the main process", () => {
       now: 1000,
       modules: DEFAULT_MODULES,
     });
-    // The design is the digest that Promptline notes beside each file it sent.
-    assert.equal(
-      made.design,
-      digestOf(new TextEncoder().encode(JSON.stringify(document))),
-    );
-    const inks = {
-      passes: new Map([
-        ["photo", { ink: "white" as const, mask: { start: "all" as const } }],
-      ]),
-      depths: new Map(),
-    };
-    assert.equal(
-      designOf(document, inks),
-      digestOf(
-        new TextEncoder().encode(
-          `${JSON.stringify(document)}${JSON.stringify([["photo", { ink: "white", mask: { start: "all" } }]])}`,
-        ),
-      ),
-    );
+    // The design is the digest that Promptline notes beside each file it sent: the same
+    // for the same work, whatever its name and its time are, and another for a change of
+    // the drawing, of the modules that run it, of its inks or of a relief's depth map.
+    const ask = { document, modules: DEFAULT_MODULES };
+    assert.equal(made.design, designOf(ask));
+    assert.match(made.design, /^[0-9a-f]{64}$/);
+    const white = { ink: "white" as const, mask: { start: "all" as const } };
+    const inks = { passes: new Map([["photo", white]]), depths: new Map() };
+    const relief = new Map([["photo", { src: "data:,", inverted: false }]]);
+    const designs = [
+      ask,
+      { ...ask, document: { ...document, plates: 2 } },
+      { ...ask, modules: { ...DEFAULT_MODULES, cut: "20@blue" as const } },
+      { ...ask, inks },
+      { ...ask, inks: { ...inks, depths: relief } },
+    ].map(designOf);
+    assert.equal(new Set(designs).size, designs.length);
     // The files are those of documentXs, but for the ids, which are new each time.
     let next = 0;
     const plain = documentXs(document, "Box", 1000, () => {
