@@ -2968,7 +2968,7 @@ describe("the chat", () => {
     );
     assert.equal(
       chatEventHtml({ type: "tool", id: "t1", name: "add_shape", input: {} }),
-      '<li class="tool" data-call="t1"><span class="state" aria-label="Working"></span>Add a shape</li>',
+      '<li class="tool" data-call="t1"><span class="state" role="img" aria-label="Working"></span>Add a shape</li>',
     );
     assert.match(
       chatEventHtml({
@@ -3021,7 +3021,7 @@ describe("the chat", () => {
     } as const;
     assert.equal(
       chatEventHtml(row, textOf("de")),
-      '<li class="tool picture-job solidcraft-job" data-job="solidcraft-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+      '<li class="tool picture-job solidcraft-job" data-job="solidcraft-1" data-started="42"><span class="state" role="img" aria-label="Läuft"></span>' +
         'SolidCraft beginnt den Bau<span class="job-time">0:00</span></li>',
     );
     const said = (
@@ -3069,7 +3069,7 @@ describe("the chat", () => {
         },
         textOf("de"),
       ),
-      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" role="img" aria-label="Läuft"></span>' +
         'Bilder in Arbeit: 3 von 4 da<span class="job-time">0:00</span>' +
         '<button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
     );
@@ -3080,7 +3080,7 @@ describe("the chat", () => {
         state: "running",
         ready: 0,
       }),
-      '<li class="tool picture-job" data-job="pictures-2" data-started="0"><span class="state" aria-label="Working"></span>' +
+      '<li class="tool picture-job" data-job="pictures-2" data-started="0"><span class="state" role="img" aria-label="Working"></span>' +
         'Pictures in the making: 1<span class="job-time">0:00</span>' +
         '<button type="button" class="job-cancel" data-cancel-job="pictures-2">Cancel</button></li>',
     );
@@ -3173,9 +3173,9 @@ describe("the chat", () => {
     assert.equal(
       html,
       userMessageHtml("Draw a <frame>", [], textOf("en")) +
-        '<li class="tool" data-call="t1" data-ok="true"><span class="state" aria-label="Working"></span>Add a shape</li>' +
-        '<li class="tool" data-call="t2" data-ok="false"><span class="state" aria-label="Working"></span>Add a shape</li>' +
-        '<li class="tool" data-call="t3"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t1" data-ok="true"><span class="state" role="img" aria-label="Done"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t2" data-ok="false"><span class="state" role="img" aria-label="Failed"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t3"><span class="state" role="img" aria-label="Working"></span>Add a shape</li>' +
         chatEventHtml({ type: "text", text: "Done" }) +
         userMessageHtml("Faster", [], textOf("en"), true),
     );

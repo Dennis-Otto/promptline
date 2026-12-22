@@ -2320,6 +2320,9 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
+  // A screen reader says the whole message, from a status beside the list.
+  const said = await page.$eval("#chat-status", (status) => status.textContent);
+  expect(said === "A box of 3 mm", `The screen reader says "${said}".`);
   // A chat longer than its panel shows the newest reply whole, with the space below it,
   // apart from the dots of the agent at work.
   await page.evaluate(() => {

@@ -326,7 +326,7 @@ describe("a job of pictures in the chat", () => {
         },
         de,
       ),
-      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>Bilder in Arbeit: 2<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" role="img" aria-label="Läuft"></span>Bilder in Arbeit: 2<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
     );
     assert.match(
       chatEventHtml({
@@ -349,7 +349,7 @@ describe("a job of pictures in the chat", () => {
         },
         de,
       ),
-      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>Bilder in Arbeit: 2<span class="job-cost">≈ 0,067 $</span><span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" role="img" aria-label="Läuft"></span>Bilder in Arbeit: 2<span class="job-cost">≈ 0,067 $</span><span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
     );
     assert.equal(
       chatEventHtml({

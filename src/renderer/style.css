@@ -990,8 +990,11 @@ body.sidebar-hidden #sidebar {
   background: #34c759;
 }
 
+/* One that failed is a diamond, so that not only its colour tells it. */
 .tool[data-ok="false"] .state {
+  border-radius: 1px;
   background: #ff3b30;
+  transform: rotate(45deg);
 }
 
 /* What a nesting that the tool runs tries now. */

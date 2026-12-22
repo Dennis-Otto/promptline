@@ -1281,6 +1281,17 @@ export function modelEntryHtml(title: string, text: Text = ENGLISH): string {
   return `<li class="message model3d-entry"><p class="views-title">${escapeHtml(title)}</p>${modelButtonHtml(title, text)}</li>`;
 }
 
+/** How a tool stands, as the dot before its name says it to a screen reader. */
+export function toolStateText(ok: boolean | undefined, text: Text): string {
+  return text(
+    ok === undefined
+      ? "chat.working"
+      : ok
+        ? "chat.toolDone"
+        : "chat.toolFailed",
+  );
+}
+
 /** The row of a tool that the agent called, with how it ended once it did. */
 export function toolRowHtml(
   id: string,
@@ -1290,7 +1301,7 @@ export function toolRowHtml(
   input?: unknown,
 ): string {
   const ended = ok === undefined ? "" : ` data-ok="${ok}"`;
-  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(name, text, input))}</li>`;
+  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" role="img" aria-label="${escapeHtml(toolStateText(ok, text))}"></span>${escapeHtml(toolLabel(name, text, input))}</li>`;
 }
 
 /**
@@ -1519,7 +1530,7 @@ function pictureJobHtml(
       job.estimate === undefined
         ? ""
         : `<span class="job-cost">${escapeHtml(text("chat.pictureJobEstimate", { cost: formatDollars(text, job.estimate) }))}</span>`;
-    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}${priced}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
+    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" role="img" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}${priced}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
   }
   if (job.state !== "failed") {
     return null;
@@ -1553,7 +1564,7 @@ function solidcraftJobHtml(
         ? text("chat.solidcraft.parts", { done: job.done, total: job.total }) +
           (job.part === null ? "" : ` · ${job.part}`)
         : text(`chat.solidcraft.${job.kind}`);
-  return `<li class="tool picture-job solidcraft-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span></li>`;
+  return `<li class="tool picture-job solidcraft-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state" role="img" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span></li>`;
 }
 
 /**

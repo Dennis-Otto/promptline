@@ -702,6 +702,17 @@ export function moveLayerEdit(
   };
 }
 
+/** The step that moves a layer past the one above it, or past the one below; null where none lies there. */
+export function stepLayerEdit(
+  document: Document,
+  id: Id,
+  way: "up" | "down",
+): Edit | null {
+  const at = document.layers.findIndex((layer) => layer.id === id);
+  const fromTop = document.layers.length - 1 - at;
+  return moveLayerEdit(document, id, way === "up" ? fromTop - 1 : fromTop + 1);
+}
+
 /** The step that adds an empty layer on top, with a name of its own. */
 export function addLayerEdit(document: Document, text: Text): Edit {
   const id = newId(document, "layer");

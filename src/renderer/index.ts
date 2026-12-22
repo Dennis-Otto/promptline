@@ -563,6 +563,7 @@ import {
   workingText,
 } from "./chat-models.ts";
 import { ChatRows } from "./chat-rows.ts";
+import { chatSaid } from "./chat-said.ts";
 import { type Grown, grownStep } from "./chat-stream.ts";
 import {
   type CheckListState,
@@ -733,6 +734,7 @@ import {
   moveLayerEdit,
   PRESET_ACTIONS,
   removeLayerEdit,
+  stepLayerEdit,
   type TreeParts,
   treePartHtml,
   typedLaser,
@@ -836,6 +838,7 @@ import {
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  toolStateText,
   turnStateHtml,
   typesText,
   userMessageHtml,
@@ -8484,9 +8487,15 @@ function endLive() {
     }
   }
 }
+/** What a screen reader says of the chat, as the list itself says nothing (chat-said.ts). */
+const chatStatus = document.querySelector("#chat-status") as HTMLElement;
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   showPendingChat();
+  const said = chatSaid(entry, text);
+  if (said) {
+    chatStatus.textContent = said;
+  }
   // Whatever the agent does next ends the word that it says nothing.
   for (const row of messages.querySelectorAll(".stall-row")) {
     row.remove();
@@ -8538,9 +8547,11 @@ function showEntry(entry: ChatEntry | ChatEvent) {
     endLive();
   }
   if (entry.type === "tool-result") {
-    messages
-      .querySelector(`[data-call="${CSS.escape(entry.id)}"]`)
-      ?.setAttribute("data-ok", String(entry.ok));
+    const row = messages.querySelector(`[data-call="${CSS.escape(entry.id)}"]`);
+    row?.setAttribute("data-ok", String(entry.ok));
+    row
+      ?.querySelector(".state")
+      ?.setAttribute("aria-label", toolStateText(entry.ok, text));
     return;
   }
   // Each event of a job of pictures, or of a build in SolidCraft, takes the place of
@@ -9321,7 +9332,9 @@ function offeredNow(): Offered {
     menus: [
       addMenu(locale),
       contextMenu(canvasMenuState(current), locale),
-      ...(layer ? [layerMenu(index > 0, locale)] : []),
+      ...(layer
+        ? [layerMenu(index > 0, locale, index < current.layers.length - 1)]
+        : []),
     ],
     acts: [
       ...inspector.querySelectorAll<HTMLElement>(
@@ -10026,6 +10039,25 @@ async function run(command: MenuCommand) {
     case "layer-merge-down":
       await commit(mergeDownEdit(current, menuLayer as string));
       return;
+    case "layer-rename":
+      // The same field as a double click on its name.
+      showPanel("layers");
+      layerList
+        .querySelector(
+          `li.layer[data-layer="${CSS.escape(menuLayer as string)}"] .name`,
+        )
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      return;
+    case "layer-up":
+    case "layer-down":
+      await commit(
+        stepLayerEdit(
+          current,
+          menuLayer as string,
+          command === "layer-up" ? "up" : "down",
+        ),
+      );
+      return;
     case "front":
     case "forward":
     case "backward":
@@ -10495,7 +10527,9 @@ document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   menuLayer = row.dataset.layer as string;
   const index = current.layers.findIndex((layer) => layer.id === menuLayer);
-  void window.app.contextMenu(layerMenu(index > 0, locale));
+  void window.app.contextMenu(
+    layerMenu(index > 0, locale, index < current.layers.length - 1),
+  );
 });
 
 // The object that waits for the click on a side of a path to follow, after its button,

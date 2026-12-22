@@ -109,6 +109,9 @@ export const MENU_COMMANDS = [
   "layer-select",
   "layer-duplicate",
   "layer-merge-down",
+  "layer-rename",
+  "layer-up",
+  "layer-down",
   "zoom-selection",
   "zoom-actual",
   "grid",
@@ -342,15 +345,23 @@ export function contextMenu(
   ];
 }
 
-/** The items of the context menu of a layer: select its objects, duplicate it, merge it down where a layer lies below. */
+/**
+ * The items of the context menu of a layer: select its objects, duplicate it, merge it
+ * down where a layer lies below, rename it, and move it up or down where one lies above
+ * or below, as a double click and dragging its row do with the mouse.
+ */
 export function layerMenu(
-  canMerge: boolean,
+  below: boolean,
   locale: Locale = "en",
+  above = true,
 ): MenuItem[] {
   return [
     menuItem("layer-select", locale),
     menuItem("layer-duplicate", locale),
-    menuItem("layer-merge-down", locale, { enabled: canMerge }),
+    menuItem("layer-merge-down", locale, { enabled: below }),
+    menuItem("layer-rename", locale),
+    menuItem("layer-up", locale, { enabled: above }),
+    menuItem("layer-down", locale, { enabled: below }),
   ];
 }
 

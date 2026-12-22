@@ -686,7 +686,9 @@ body[data-shown="chat"] .turn-bar .before {
   animation: none;
 }
 .tool[data-ok="false"] .state {
+  border-radius: 1px;
   background: var(--failure);
+  transform: rotate(45deg);
   animation: none;
 }
 /* A tool of an answer that ended without its result pulses no more: nothing moves while the agent rests. */

@@ -28,6 +28,12 @@
   mask of another print.
 - The notes of an update stay where you read them while it downloads, instead of going back to the top
   each second.
+- A screen reader says each message of the chat once, when it is whole, and what failed or waits for you,
+  instead of every word as it streams and the time of a job each second. The dot of a tool says whether
+  it is done or failed, and a failed one is a diamond, not only red.
+- The menu of a layer also renames it and moves it up or down, so that both work without a mouse: open it
+  with the menu key on a button of the layer, or find *Rename Layer*, *Move Layer Up* and *Move Layer
+  Down* in the search (Ctrl+K).
 
 ### Performance
 
