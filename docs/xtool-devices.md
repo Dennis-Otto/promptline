@@ -73,7 +73,7 @@ Some projects go through more than one device: the O1 prints a picture on card, 
   - A laser's time is its job time.
   - The O1's time is its sweeps over the print, at the speed and run-up of xTool Studio.
   - Its ink is the area that colour and white cover, priced by the bottle as xTool Studio prices it. The settings keep the price of each bottle under *Prices*: colour, white, flexible white and varnish.
-  - The C1's time is its lines at the speed of its blade.
+  - The C1's time is the lines of each layer at the speed of its tool and as often as it runs, as the job says them, or xTool Studio's 50 mm/s for the fine-point blade, and its moves between them. What its ink prints isn't in it, as only xTool Studio knows that time.
 
   The time and ink of the O1 are a model fitted to what xTool Studio estimated for a print in its logs, not yet compared on the O1 itself.
 

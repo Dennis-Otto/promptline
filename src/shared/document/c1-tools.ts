@@ -837,6 +837,41 @@ function toolFor(
   return { tool: settings.tool ?? c1ToolsFor(process)[0], settings };
 }
 
+/** How the C1 runs over an object: how fast, how often, and how far apart the lines of a fill lie. */
+export interface C1Pace {
+  /** In mm/s. */
+  readonly speed: number;
+  readonly passes: number;
+  /** In mm, for a tool that fills; none for one that follows the lines of the object. */
+  readonly spacing?: number;
+}
+
+/**
+ * How the tool of the C1 runs over an object of a process on a layer, by the values that
+ * its job gets: those of the layer, else xTool Studio's. What it prints and cuts out goes
+ * by the first of its knives; null for what the ink only prints, whose time only xTool
+ * Studio reckons.
+ */
+export function c1Pace(
+  layer: { readonly process: Process; readonly c1?: C1Settings | undefined },
+  process: Process,
+): C1Pace | null {
+  const { tool, settings } = toolFor(
+    process === "print-and-cut" ? { process: "cut" } : layer,
+    process === "print-and-cut" ? "cut" : process,
+  );
+  if (!tool || tool === "print") {
+    return null;
+  }
+  const value = (key: "speed" | "passes" | "spacing") =>
+    settings[key] ?? (c1Default(tool, key) as number);
+  return {
+    speed: value("speed"),
+    passes: value("passes"),
+    ...(C1_TOOL_INFO[tool].fills ? { spacing: value("spacing") } : {}),
+  };
+}
+
 /**
  * The processing types of xTool Studio by the processes of the C1, with that of an
  * object of a process on a layer by the layer's tool.

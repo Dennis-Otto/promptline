@@ -11,6 +11,7 @@
 - **A straight cut is no longer called a part smaller than 0.5 mm**, and a finding about a device, such as material too thick for the C1's mat, stays let stand when the design moves.
 - **A path keeps its constraints when it is scaled.** Its fixed lengths and pinned points kept their old numbers, and the next change of a point pulled the path out of shape.
 - **The import of DXF takes more files as they are.** Files of thousands of arcs or of very long polylines failed with an error of the program. Slots and circles drawn as polylines lay half off the artboard, parts mirrored in the program of CAD lay in the wrong place, lines that take the colour of their layer came in black, and empty lines at the end made a file no DXF.
+- **The time and the price of what the C1 cuts are right, and so higher than before.** Promptline reckoned every line at 200 mm/s, the speed of the blade between its lines. It now takes the speed and the passes that the job says: 50 mm/s for the fine-point blade, 20 for the deep one, unless the layer has its own, so that a price of the C1 comes out up to four times as high, and more for slower tools. The ink of a path of several shapes no longer depends on the way that they are drawn.
 
 ### Performance
 
