@@ -194,7 +194,10 @@ export function placeModel(
   };
 }
 
-/** The columns of a mesh: where a ray along the depth through each cell meets its triangles, paired into spans. */
+/**
+ * The columns of a mesh: where a ray along the depth through each cell meets its
+ * triangles, paired into spans; the one hit of an open mesh as a span of no depth.
+ */
 export function meshColumns(
   mesh: Mesh,
   place: ModelPlace,
@@ -272,6 +275,11 @@ export function meshColumns(
     const list = Array.from(
       hits.subarray(counts[cell] as number, counts[cell + 1] as number),
     ).sort((one, other) => one - other);
+    // One hit alone is the surface of an open mesh, as of a relief or a scan without a
+    // back: a span of no depth, so that the crystal shows it as it is.
+    if (list.length === 1) {
+      spans.push(list[0] as number, list[0] as number);
+    }
     for (let at = 0; at + 1 < list.length; at += 2) {
       spans.push(list[at] as number, list[at + 1] as number);
     }
