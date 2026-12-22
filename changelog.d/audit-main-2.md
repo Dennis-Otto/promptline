@@ -6,6 +6,7 @@
 - Where Windows doesn't start xTool Studio, such as one set to run as an administrator, Promptline says so and names the file, rather than showing an error of the system and saying that it opened.
 - The agent reads a page that you link to also where a script of the page holds a "<", which left it without a word, and an address in German quotes loads.
 - New pictures that came are never lost, nor is what they cost, where one of them can't be saved or can't go to its place on the drawing.
+- A request to OpenAI or Google for a picture ends after ten minutes where the connection stands still, and says so where the answer breaks off.
 - A quote whose PDF can't be saved, such as over one that is still open in a viewer, says why.
 - A picture that you delete while Promptline downloads the model that makes pictures sharp no longer stops the others from being made sharp, and the bar above the canvas goes.
 
