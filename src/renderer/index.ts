@@ -3022,6 +3022,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       capOf,
       plateShown,
       !resting,
+      (family) => fonts.get(family) ?? null,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );

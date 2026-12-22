@@ -19,11 +19,14 @@ import {
   type ListToolsResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { History } from "../../shared/document/history.ts";
+import { lackingSince, lackingText } from "../../shared/document/lacking.ts";
 import {
   type Document,
   DocumentError,
   type Generated,
 } from "../../shared/document/model.ts";
+import { textOf } from "../../shared/i18n.ts";
+import { knownFont } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
 import {
   type FontSource,
@@ -333,6 +336,24 @@ export function mcpServer(workspace: Workspace): McpServer {
 }
 
 /**
+ * What the fonts lack of the texts that a call wrote, a line for each font, whichever
+ * tool wrote them: the text stands, and the agent takes another font or tells the user.
+ */
+function lackingLines(
+  before: Document,
+  after: Document,
+): { type: "text"; text: string }[] {
+  return before === after
+    ? []
+    : lackingSince(before, after, (family) => knownFont(after, family)).map(
+        (each) => ({
+          type: "text",
+          text: `${lackingText(textOf("en"), each)} list_fonts names the others; where none has it, tell the user.`,
+        }),
+      );
+}
+
+/**
  * What a call of a tool answers the agent: a picture as an image that it sees, the
  * rest as JSON, and why where the document refused the change.
  */
@@ -342,7 +363,9 @@ async function called(
   args: Record<string, unknown>,
 ): Promise<CallToolResult> {
   try {
+    const before = workspace.history.document;
     const result = await tool.run(workspace, args as never);
+    const lacking = lackingLines(before, workspace.history.document);
     // A picture goes as an image that the agent sees, with a line about it, and
     // as a file of the chat where it is none yet, whose path the agent can give on.
     if (isToolImage(result)) {
@@ -365,11 +388,15 @@ async function called(
           ...(kept.length > 0
             ? [{ type: "text" as const, text: keptLine(kept) }]
             : []),
+          ...lacking,
         ],
       };
     }
     return {
-      content: [{ type: "text" as const, text: JSON.stringify(result) }],
+      content: [
+        { type: "text" as const, text: JSON.stringify(result) },
+        ...lacking,
+      ],
     };
   } catch (error) {
     // A change that the document refuses says why, so that the agent corrects its call.
