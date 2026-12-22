@@ -1920,6 +1920,28 @@ const EN = {
   "parameters.add": "Add",
   "parameters.remove": "Remove {name}",
   "refused.formulaOne": "A formula takes one object at a time.",
+  "formula.empty": "The formula is empty.",
+  "formula.comma":
+    "A comma only writes a decimal number: part values with a semicolon, such as max(10; 5).",
+  "formula.unknownSign": "The formula has a sign it doesn't know: {sign}",
+  "formula.endsBeforeValue":
+    "The formula ends where it needs a number or a name.",
+  "formula.endsBefore": "The formula ends where it needs {sign}.",
+  "formula.needsValue":
+    "The formula has {found} where it needs a number or a name.",
+  "formula.needs": "The formula has {found} where it needs {sign}.",
+  "formula.goesOn": "The formula has {found} where it should end.",
+  "formula.noParameter": "The document has no parameter {name}.",
+  "formula.dividesByZero": "The formula divides by 0.",
+  "formula.noFunction": "The formula has no function {name}.",
+  "formula.takes": "{name} takes {count} value(s).",
+  "formula.takesMore":
+    "{name} takes two values or more, parted with a semicolon: {name}(10; 5).",
+  "formula.notFinite": "The formula has no finite value.",
+  "formula.loop": "The parameters refer to each other in a loop: {chain}.",
+  "formula.name":
+    "A name of a parameter is letters, digits and underscores, a letter first: {name}",
+  "formula.shapeRefuses": "The shape takes no {key} of {value}.",
   "refused.formulaSize":
     "A formula of the size takes a rectangle, an ellipse or a picture.",
   "textTool.default": "Text",
@@ -5986,6 +6008,29 @@ const DE: Record<MessageKey, string> = {
   "parameters.add": "Hinzufügen",
   "parameters.remove": "{name} entfernen",
   "refused.formulaOne": "Eine Formel nimmt ein Objekt auf einmal.",
+  "formula.empty": "Die Formel ist leer.",
+  "formula.comma":
+    "Ein Komma schreibt nur eine Dezimalzahl: Trenne Werte mit einem Semikolon, etwa max(10; 5).",
+  "formula.unknownSign":
+    "Die Formel hat ein Zeichen, das sie nicht kennt: {sign}",
+  "formula.endsBeforeValue":
+    "Die Formel endet, wo sie eine Zahl oder einen Namen braucht.",
+  "formula.endsBefore": "Die Formel endet, wo sie {sign} braucht.",
+  "formula.needsValue":
+    "In der Formel steht {found}, wo sie eine Zahl oder einen Namen braucht.",
+  "formula.needs": "In der Formel steht {found}, wo sie {sign} braucht.",
+  "formula.goesOn": "In der Formel steht {found}, wo sie enden sollte.",
+  "formula.noParameter": "Die Zeichnung hat keinen Parameter {name}.",
+  "formula.dividesByZero": "Die Formel teilt durch 0.",
+  "formula.noFunction": "Die Formel kennt keine Funktion {name}.",
+  "formula.takes": "{name} nimmt {count} Wert(e).",
+  "formula.takesMore":
+    "{name} nimmt zwei Werte oder mehr, getrennt mit einem Semikolon: {name}(10; 5).",
+  "formula.notFinite": "Die Formel ergibt keine endliche Zahl.",
+  "formula.loop": "Die Parameter verweisen im Kreis aufeinander: {chain}.",
+  "formula.name":
+    "Ein Name eines Parameters besteht aus Buchstaben, Ziffern und Unterstrichen und beginnt mit einem Buchstaben: {name}",
+  "formula.shapeRefuses": "Die Form nimmt {value} für {key} nicht an.",
   "refused.formulaSize":
     "Eine Formel der Größe nimmt ein Rechteck, eine Ellipse oder ein Bild.",
   "textTool.default": "Text",

@@ -8,6 +8,7 @@
  */
 import { boxOf } from "./check.ts";
 import {
+  checkWritten,
   evaluate,
   type FormulaError,
   NAME,
@@ -198,6 +199,9 @@ export function parameterEdit(
   let values: Map<string, number>;
   let refreshed: Operation[];
   try {
+    if (expression !== null) {
+      checkWritten(expression);
+    }
     const next = { ...document, parameters };
     values = valuesOf(next);
     refreshed = recompute(next, values);
@@ -227,6 +231,7 @@ export function formulaEdit(
   let computed: number | null = null;
   if (formula !== null) {
     try {
+      checkWritten(formula);
       computed = evaluate(formula, valuesOf(document));
     } catch (error) {
       return (error as FormulaError).message;

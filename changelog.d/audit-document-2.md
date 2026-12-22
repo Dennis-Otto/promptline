@@ -9,6 +9,7 @@
 - Upright photos of a phone come in upright: they were squeezed into a lying frame, on the canvas and in the engraving.
 - Objects placed in the free space keep off the areas kept free, such as a clamp, where the check then found them.
 - *Place* of how many more fit lays the copies on the plate that the part lies on, no longer all on the first.
+- A formula such as `max(10,5)`, which took the comma for a decimal comma and gave 10.5, is refused with the semicolon that parts its values, and the window says why a formula is refused in German too.
 
 ### Performance
 

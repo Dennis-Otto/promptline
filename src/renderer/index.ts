@@ -604,6 +604,7 @@ import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
+import { formulaRefusal } from "./formula-refusals.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -16495,7 +16496,7 @@ function commitParameter(
 ) {
   if (typeof edit === "string") {
     field.setAttribute("aria-invalid", "true");
-    field.title = edit;
+    field.title = formulaRefusal(edit, locale);
     return;
   }
   field.removeAttribute("aria-invalid");

@@ -6,7 +6,7 @@
  * functions, for the window, the main process and the tests.
  */
 import { boxOf } from "./check.ts";
-import { type FormulaError, namesOf } from "./formula.ts";
+import { checkWritten, type FormulaError, namesOf } from "./formula.ts";
 import {
   type Document,
   DocumentError,
@@ -267,6 +267,9 @@ export function insertTemplateEdit(
     const expression = renamed(given || parameter.expression, names);
     let needs: string[];
     try {
+      if (given) {
+        checkWritten(given);
+      }
       needs = namesOf(expression);
     } catch (error) {
       return `${parameter.name}: ${(error as FormulaError).message}`;
