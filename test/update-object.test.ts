@@ -20,6 +20,56 @@ function workspace() {
   return { space, call };
 }
 
+describe("a shape that add_shape draws", () => {
+  it("is refused by its numbers before its outline is worked out", () => {
+    const { space, call } = workspace();
+    const started = performance.now();
+    assert.throws(
+      () =>
+        call("add_shape", {
+          kind: "hinge",
+          x: 0,
+          y: 0,
+          width: 600,
+          height: 300,
+          slit: 1,
+          bridge: 0.1,
+          spacing: 0.005,
+        }),
+      /^DocumentError: The hinge is wrong: it has at most 20000 slits\.$/,
+    );
+    assert.throws(
+      () => call("add_shape", { kind: "star", x: 0, y: 0, points: 40_000_000 }),
+      /The star is wrong: it has 3 to 360 corners/,
+    );
+    // The outlines of both took more than ten seconds before they were refused.
+    assert.ok(performance.now() - started < 1_000);
+    assert.equal(space.history.steps.length, 0);
+  });
+
+  it("takes a number after a name that is taken, and says so", () => {
+    const { space, call } = workspace();
+    const hole = { kind: "ellipse", radiusX: 1, radiusY: 1, y: 0 };
+    const made = [0, 5, 10].map((x) =>
+      call("add_shape", { ...hole, x, name: "Hole" }),
+    ) as { id: string; name?: string }[];
+    assert.deepEqual(
+      made.map(({ name }) => name),
+      [undefined, "Hole 2", "Hole 3"],
+    );
+    assert.deepEqual(
+      made.map(({ id }) => space.history.document.objects[id]?.name),
+      ["Hole", "Hole 2", "Hole 3"],
+    );
+    // A call by the name finds the first, where two of one name were refused.
+    call("update_object", { id: "Hole", left: 30 });
+    // Without a name, or with an empty one, its id.
+    const plain = call("add_shape", { ...hole, x: 0, name: "" });
+    assert.equal(space.history.document.objects[plain.id]?.name, plain.id);
+    assert.equal("name" in plain, false);
+  });
+});
+
 describe("an outline drawn anew", () => {
   it("makes a plain path of a shape of numbers, which no parameter draws over", () => {
     const { space, call } = workspace();

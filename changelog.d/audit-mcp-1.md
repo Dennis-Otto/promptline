@@ -10,6 +10,7 @@
 - The agent can draw a layer, its parts and its power or kerf in one go: `update_layer` and `move_layer` take a layer by its name, as every other tool does, where a new layer's id isn't known yet.
 - The agent can't draw a gear or another part over an outline of yours any more, and a number that a part doesn't have, such as a misspelt one, is refused rather than ignored.
 - An outline that the agent draws anew for a polygon, a star or a part stays: the next change of a field or a parameter drew the old shape again over it. New words and a turn in one call turn a text about its new middle.
+- Shapes that the agent names alike take numbers, *Hole*, *Hole 2* and on, so that it finds each by its name; a plate whose name is a number, such as *200*, is found by it; a misspelt number of slits or corners is refused at once instead of holding the app for seconds.
 
 ### Performance
 

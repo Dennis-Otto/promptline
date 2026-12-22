@@ -226,6 +226,7 @@ import {
   type Generator,
   generatorPath,
   generatorProblem,
+  MAX_CORNERS,
   PART_DEFAULTS,
   PART_TYPES,
 } from "../../shared/document/generator.ts";
@@ -1543,10 +1544,9 @@ export function plateNamed(document: Document, plate: number | string): number {
     plateNameOf(document, at),
   );
   const given = typeof plate === "number" ? String(plate) : plate.trim();
-  let at = -1;
-  if (/^\d+$/.test(given)) {
-    at = Number(given) - 1;
-  } else {
+  let at = /^\d+$/.test(given) ? Number(given) - 1 : -1;
+  if (typeof plate === "string") {
+    // By its name first, as a plate may be named 200 after the size of its sheet.
     const key = given.toLocaleLowerCase();
     const found = names.flatMap((name, index) =>
       name.toLocaleLowerCase() === key ? [index] : [],
@@ -1556,7 +1556,7 @@ export function plateNamed(document: Document, plate: number | string): number {
         `${found.length} plates are named ${given}: plates ${found.map((index) => index + 1).join(", ")}. Name one by its number.`,
       );
     }
-    at = found[0] ?? -1;
+    at = found[0] ?? at;
   }
   if (at >= 0 && at < plates) {
     return at;
@@ -4497,8 +4497,8 @@ export function whyNoPicture(unavailable: string): string {
 export const PLACEHOLDER_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mN4+vQVVsQwtCQAl3WtASNxmg0AAAAASUVORK5CYII=";
 
-/** The first of Picture, Picture 2, Picture 3 … that no object or group has. */
-function freePictureName(document: Document): string {
+/** The first of a name, the name with 2, with 3 … that no object or group has. */
+function firstFreeName(document: Document, base: string): string {
   const taken = new Set<string>();
   for (const each of [
     ...Object.values(document.objects),
@@ -4507,11 +4507,15 @@ function freePictureName(document: Document): string {
     taken.add(each.name);
   }
   let number = 1;
-  while (taken.has(number === 1 ? "Picture" : `Picture ${number}`)) {
+  while (taken.has(number === 1 ? base : `${base} ${number}`)) {
     number += 1;
   }
-  return number === 1 ? "Picture" : `Picture ${number}`;
+  return number === 1 ? base : `${base} ${number}`;
 }
+
+/** The first of Picture, Picture 2, Picture 3 … that no object or group has. */
+const freePictureName = (document: Document) =>
+  firstFreeName(document, "Picture");
 
 /**
  * The operations that put a picture onto the artboard: onto the layer given, or onto
@@ -5685,7 +5689,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_shape",
     title: "Add a shape",
     description:
-      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id, its layer and the box of what it draws: x, y, width and height in mm.",
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id, its layer and the box of what it draws: x, y, width and height in mm; and its name where another object or group had the one given, which then takes a number, as names are aliases, one each.",
     input: {
       kind: z.enum(["rect", "ellipse", "path", "polygon", "star", "hinge"]),
       slit: mm("How long a slit of a hinge is").positive().optional(),
@@ -5699,12 +5703,14 @@ export const TOOLS: readonly Tool[] = [
         .number()
         .int()
         .min(3)
+        .max(MAX_CORNERS)
         .optional()
         .describe("The corners of a polygon"),
       points: z
         .number()
         .int()
         .min(3)
+        .max(MAX_CORNERS)
         .optional()
         .describe("The points of a star"),
       radius: mm("The radius of the corners of a polygon")
@@ -5732,9 +5738,12 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, args) => {
       const document = workspace.history.document;
       const id = newId(document, args.kind);
+      // Ten holes that a call names Hole become Hole, Hole 2 and on: a later call by a
+      // name that two had was refused.
+      const name = args.name ? firstFreeName(document, args.name) : id;
       const common = {
         id,
-        name: args.name ?? id,
+        name,
         transform: [1, 0, 0, 1, args.x, args.y] as const,
         style: {
           fill: args.gradient
@@ -5753,6 +5762,21 @@ export const TOOLS: readonly Tool[] = [
       };
       const missing = (what: string) =>
         new DocumentError(`A ${args.kind} needs ${what}.`);
+      // Its numbers are checked first: the outline of millions of slits took seconds.
+      const drawnFrom = (generator: Generator): DrawObject => {
+        const problem = generatorProblem(generator);
+        if (problem) {
+          throw new DocumentError(
+            `The ${generator.type} is wrong: ${problem}.`,
+          );
+        }
+        return {
+          ...common,
+          kind: "path",
+          d: generatorPath(generator),
+          generator,
+        };
+      };
       let object: DrawObject;
       if (args.kind === "rect") {
         if (args.width === undefined || args.height === undefined) {
@@ -5777,41 +5801,30 @@ export const TOOLS: readonly Tool[] = [
         };
       } else if (args.kind === "hinge") {
         // A living hinge fills its area from x, y with columns of slits, to cut.
-        const generator = {
-          type: "hinge" as const,
+        object = drawnFrom({
+          type: "hinge",
           width: args.width ?? 50,
           height: args.height ?? 40,
           slit: args.slit ?? 15,
           bridge: args.bridge ?? 3,
           spacing: args.spacing ?? 2,
-        };
-        object = {
-          ...common,
-          kind: "path",
-          d: generatorPath(generator),
-          generator,
-        };
+        });
       } else if (args.kind === "polygon" || args.kind === "star") {
         // A parametric shape keeps the numbers it is drawn from, centred on x, y.
-        const generator =
+        object = drawnFrom(
           args.kind === "polygon"
             ? {
-                type: "polygon" as const,
+                type: "polygon",
                 sides: args.sides ?? 6,
                 radius: args.radius ?? 20,
               }
             : {
-                type: "star" as const,
+                type: "star",
                 points: args.points ?? 5,
                 outer: args.outer ?? 20,
                 inner: args.inner ?? 8,
-              };
-        object = {
-          ...common,
-          kind: "path",
-          d: generatorPath(generator),
-          generator,
-        };
+              },
+        );
       } else {
         if (args.d === undefined) {
           throw missing("its path data d");
@@ -5824,7 +5837,12 @@ export const TOOLS: readonly Tool[] = [
       const after = step(workspace, `Add ${object.name}`, [
         { type: "add-object", object, layer, index },
       ]);
-      return { id, layer, ...boxAfter(after, [id]) };
+      return {
+        id,
+        layer,
+        ...(args.name && name !== args.name ? { name } : {}),
+        ...boxAfter(after, [id]),
+      };
     },
   }),
   tool({
@@ -7789,6 +7807,7 @@ export const TOOLS: readonly Tool[] = [
         .number()
         .int()
         .min(3)
+        .max(MAX_CORNERS)
         .optional()
         .describe("The corners of a polygon"),
       radius: mm("The radius of the corners of a polygon")
@@ -7798,6 +7817,7 @@ export const TOOLS: readonly Tool[] = [
         .number()
         .int()
         .min(3)
+        .max(MAX_CORNERS)
         .optional()
         .describe("The points of a star"),
       outer: mm("The radius of the points of a star").positive().optional(),
