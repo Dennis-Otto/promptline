@@ -9,7 +9,12 @@
 - Shapes united in a variant stay in that variant, helpers united stay a helper rather than being cut, and a part keeps its holding tabs when it is united with another. The same goes for contours, outlined strokes, joined letters and the bridges of a stencil.
 - A stamp made of a group takes the empty group away.
 - A double click on a side of a path adds the point where it was clicked, on a side of any length and at any zoom. On long sides it landed up to a tenth of the side away, or nothing happened.
+- The grid reaches the right edge of the X1's working area at any zoom, where it ended at 400 mm once its lines lay 0.1 mm apart, and the grid of a plate for another machine ends at the edge of its sheet.
+- A text that Tesseract can't read, as without its language data, says why at once. The chat waited five minutes, and the window said that its canvas couldn't start.
+- The crystal in 3D shows again by itself after the graphics card started again.
 
 ### Performance
 
-- The window no longer stands still while a file for the laser makes up for the kerf, for which a detailed design took seconds, nor while letters get the bridges of a stencil or are joined: a stencil of 60 letters took five seconds in the window. Workers do it beside it, and a stencil takes a tenth of the time.
+- The window no longer stands still while a file for the laser makes up for the kerf, for which a detailed design took seconds, nor while letters get the bridges of a stencil or are joined: a stencil of 60 letters took five seconds in the window. Workers do it beside it, and a stencil takes a sixth of the time.
+- Snapping to the points of other objects keeps up with the pointer in a drawing of 10,000 objects. With many detailed paths, each move of the pointer took a tenth of a second, and the first after each change over a second.
+- *Change only this* takes a few megabytes for its steps to undo, where a large photo took over a gigabyte, and undo goes back to the first mark.
