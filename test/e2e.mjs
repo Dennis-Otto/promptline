@@ -19068,14 +19068,13 @@ async function canvasSteps(page, app) {
     };
     // The pointer rests on the canvas below the stars, where nothing lights up.
     const empty = await onPage(300, 312);
-    expect(
-      await page.evaluate(
-        ([x, y]) =>
-          document.elementFromPoint(x, y) === document.querySelector("#canvas"),
-        empty,
-      ),
-      "Something lies over the canvas below the stars.",
-    );
+    const over = await page.evaluate(([x, y]) => {
+      const element = document.elementFromPoint(x, y);
+      return element?.id === "canvas"
+        ? null
+        : `${element?.outerHTML.slice(0, 200)} at ${x}, ${y} of ${innerWidth} × ${innerHeight}`;
+    }, empty);
+    expect(!over, `Over the canvas below the stars lies ${over}.`);
     await page.mouse.move(...empty);
     await sharp();
     const first = await stars();
