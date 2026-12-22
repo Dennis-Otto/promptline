@@ -77,3 +77,12 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0640](0640-what-runs-here-comes-before-a-model-that-the-user-pays-for.md) | What runs here comes before a model that the user pays for | accepted |
 | [0659](0659-pictures-of-a-key-show-what-they-cost-and-a-budget-limits-them.md) | Pictures of a key show what they cost, and a budget limits them | accepted |
 | [0663](0663-pictures-of-openrouter-come-by-a-sign-in-in-the-browser.md) | Pictures of OpenRouter come by a sign-in in the browser | accepted |
+| [0706](0706-models-of-3d-come-apart-into-boards-and-layers-by-their-own-faces.md) | Models of 3D come apart into boards and layers by their own faces | accepted |
+| [0707](0707-a-chat-has-the-common-tools-at-once-and-looks-up-the-rest.md) | A chat has the common tools at once and looks up the rest | accepted |
+| [0709](0709-a-cup-stands-upright-for-the-x1-too.md) | A cup stands upright for the X1 too | accepted |
+| [0710](0710-a-model-takes-the-thickness-of-the-sheet-and-gets-its-joints-anew.md) | A model takes the thickness of the sheet and gets its joints anew | accepted |
+| [0711](0711-the-user-tests-the-devices-with-a-guide-and-the-results-stay-here.md) | The user tests the devices with a guide, and the results stay on their computer | accepted |
+| [0712](0712-a-large-project-opens-in-parts.md) | A large project opens in parts | accepted |
+| [0713](0713-the-chat-searches-by-its-agent-and-promptline-reads-the-pages.md) | The chat searches by its agent, and Promptline reads the pages | accepted |
+| [0716](0716-the-chat-describes-boards-in-space-and-promptline-makes-their-joints.md) | The chat describes boards in space, and Promptline makes their joints | accepted |
+| [0717](0717-a-part-says-how-thick-it-is-where-its-sheet-is-another.md) | A part says how thick it is where its sheet is another | accepted |
