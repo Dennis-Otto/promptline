@@ -195,7 +195,7 @@ describe("the kerf of the sample project", () => {
       const by = grown(part.outline);
       const tabs = sample.objects[part.id]?.tabs;
       // The dial is open lines between its tabs; the comb tells the kerf, cut as drawn.
-      const wanted = part.name === "Testkamm" ? 0 : KERF;
+      const wanted = part.name === "Test comb" ? 0 : KERF;
       assert.ok(
         tabs?.count === 4 || by.every((mm) => Math.abs(mm - wanted) < 0.02),
         `${part.name} grew by ${by}`,
