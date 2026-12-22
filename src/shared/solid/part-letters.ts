@@ -36,6 +36,7 @@ import {
   textOutline,
 } from "../document/text.ts";
 import { buildParts, type ChosenPart } from "./build.ts";
+import { areCopies } from "./copies.ts";
 import { HIDDEN_FACE, type PartFace, pieceSight } from "./mark-check.ts";
 import { backArea, type FaceArea, frontArea } from "./marks.ts";
 import { type SolidPart, solidParts } from "./parts.ts";
@@ -68,7 +69,7 @@ const LETTER_NAME = /^part letter\b/i;
 /** The name of a layer of letters. */
 const LETTERS_LAYER = /^part letters$/i;
 
-/** How alike two outlines are to be copies of one, as a share of their area, length and spread. */
+/** How alike two outlines are to be copies of one, as a share of their area, length, spread and size. */
 const COPY_TOLERANCE = 0.003;
 
 /** Into how many cells at most the longer side of a face is cut to find its free room. */
@@ -110,67 +111,9 @@ export function placedParts(document: Document): SolidPart[] {
   });
 }
 
-/** What tells copies of an outline apart from other parts: the same in each, however a copy is turned or turned over. */
-interface Shape {
-  readonly holes: number;
-  readonly area: number;
-  readonly length: number;
-  /** How far its material spreads from its middle: its polar moment by its area. */
-  readonly spread: number;
-  readonly holeAreas: readonly number[];
-}
-
-/** The area and the polar moment of a loop about a point, whichever way it turns. */
-function moments(
-  loop: readonly Point[],
-  [cx, cy]: Point,
-): { area: number; polar: number; length: number } {
-  let twice = 0;
-  let polar = 0;
-  let length = 0;
-  loop.forEach(([x0, y0], at) => {
-    const [x1, y1] = loop[(at + 1) % loop.length] as Point;
-    const [a, b, c, d] = [x0 - cx, y0 - cy, x1 - cx, y1 - cy];
-    const cross = a * d - c * b;
-    twice += cross;
-    polar += cross * (a * a + a * c + c * c + b * b + b * d + d * d);
-    length += Math.hypot(c - a, d - b);
-  });
-  return {
-    area: Math.abs(twice) / 2,
-    polar: Math.abs(polar) / 12,
-    length,
-  };
-}
-
-/** The shape of a part, as copies of its outline share it. */
-function shapeOf(part: SolidPart): Shape {
-  const outline = moments(part.outline, part.centroid);
-  const holes = part.holeLines.map((line) => moments(line, part.centroid));
-  const polar = holes.reduce((sum, hole) => sum - hole.polar, outline.polar);
-  return {
-    holes: holes.length,
-    area: part.area,
-    length: holes.reduce((sum, hole) => sum + hole.length, outline.length),
-    spread: polar / Math.max(part.area, 1e-9),
-    holeAreas: holes.map((hole) => hole.area).sort((a, b) => a - b),
-  };
-}
-
-/** Whether two numbers are the same within the tolerance of copies. */
-function near(a: number, b: number): boolean {
-  return Math.abs(a - b) <= COPY_TOLERANCE * Math.max(a, b) + 0.01;
-}
-
-/** Whether two shapes are those of copies of one outline. */
-function sameShape(a: Shape, b: Shape): boolean {
-  return (
-    a.holes === b.holes &&
-    near(a.area, b.area) &&
-    near(a.length, b.length) &&
-    near(a.spread, b.spread) &&
-    a.holeAreas.every((area, at) => near(area, b.holeAreas[at] as number))
-  );
+/** Whether two parts are copies of one outline, which take the same letter. */
+function alike(one: SolidPart, other: SolidPart): boolean {
+  return areCopies(one, other, COPY_TOLERANCE);
 }
 
 /** The most characters of the name of a part of a guide. */
@@ -216,28 +159,26 @@ export function letterSets(
       });
     // A part that the guide counts but doesn't name, as a copy of one that it names.
     for (const part of placed.filter((each) => !taken.has(each))) {
-      const shape = shapeOf(part);
       const copies = sets.find(
         ({ set, count }) =>
           set.parts.length > 0 &&
           set.parts.length < count &&
-          sameShape(shapeOf(set.parts[0] as SolidPart), shape),
+          alike(set.parts[0] as SolidPart, part),
       );
       copies?.set.parts.push(part);
     }
     return sets.map(({ set }) => set);
   }
-  const sets: { parts: SolidPart[]; shape: Shape }[] = [];
+  const sets: SolidPart[][] = [];
   for (const part of placed) {
-    const shape = shapeOf(part);
-    const same = sets.find((set) => sameShape(set.shape, shape));
+    const same = sets.find((parts) => alike(parts[0] as SolidPart, part));
     if (same) {
-      same.parts.push(part);
+      same.push(part);
     } else {
-      sets.push({ parts: [part], shape });
+      sets.push([part]);
     }
   }
-  return sets.map(({ parts }, at) => ({
+  return sets.map((parts, at) => ({
     letter: partLetter(at),
     name: setName(parts),
     parts,
@@ -955,16 +896,15 @@ function engravedSets(
  * once and counts it, and one outline of each other shape that shares the letter.
  */
 function guidePart(set: LetterSet): PartAsked {
-  const shown: { part: SolidPart; shape: Shape }[] = [];
+  const shown: SolidPart[] = [];
   for (const part of set.parts) {
-    const shape = shapeOf(part);
-    if (!shown.some((each) => sameShape(each.shape, shape))) {
-      shown.push({ part, shape });
+    if (!shown.some((each) => alike(each, part))) {
+      shown.push(part);
     }
   }
   return {
     name: set.name,
-    ids: shown.map(({ part }) => outlineObject(part)),
+    ids: shown.map(outlineObject),
     count: set.parts.length,
   };
 }

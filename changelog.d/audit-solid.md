@@ -2,6 +2,7 @@
 
 - An axle through two walls turns with one hinge on either wall. Before, the check missed a joint at the other wall and called its hole loose, and every view and guide in 3D waited for it.
 - *Assemble in 3D* and `assemble_parts` put a part on that one finger alone doesn't hold once another part holds it as well. Before, such a kit stood on its edge or stayed in pieces.
+- Parts that differ only in where their slots, notches or holes sit get letters of their own. Before, two walls whose slots sat 10 mm apart got the same letter, and the assembly guide showed one of them as *2×*, so that one glued in the wrong one.
 - A wheel that stands turned on the floor no longer counts as below it, the size of a 3D model is that of its parts and not of the boxes round turned ones, and a hinge, a latch or a lock that nesting turned by some degrees stands on the floor: a latch floated 23 mm above it.
 - *Assemble in 3D* lays many single parts in rows. Hundreds in one row lay more than 100 m apart, and the step failed.
 - Papercraft makes the paper round a large design again: with some tens of thousands of points it said "Maximum call stack size exceeded".
