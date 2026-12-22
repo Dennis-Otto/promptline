@@ -67,7 +67,7 @@ More: [The check and the chat](check-and-chat.md).
 The parts on the plates go together as the piece that they make, as thick as the material, with their engravings on their faces and lids that turn on their hinges.
 
 - **In Promptline,** in the window and on the phone: turn the model, take it apart with a slider, move each hinge with a slider of its own.
-- **Assembly guides.** The chat makes them as a PDF with a 3D picture of each step, sober as a technical manual, and the phone shows them step by step. For a kit of many parts, it scores the letter of the guide onto each part, small, on a face that won't show in the finished piece.
+- **Assembly guides.** The chat makes them as a PDF with the finished piece on the cover and a 3D picture of each step, sober as a technical manual, and the phone shows them step by step. The guide thinks along: it checks every step against the model, counts the parts of each step, says what to hold until a later part holds it, and maps the plates by the letters of the parts. For a kit of many parts, it scores the letter of the guide onto each part, small, on a face that won't show in the finished piece.
 - **Product pictures** for your shop or Instagram before anything is cut: the wood in its colour and grain, the engravings burnt in, in soft studio light on white, grey or a clear background. As a picture, a turn round the piece or its parts coming together, as a GIF or a video.
 - **In SolidCraft,** a free CAD app that you install beside it: the chat builds the model as you watch, checks it against the plates, and takes what you change in 3D back into the plates. A large model doesn't hold up the chat, which shows how many parts are built.
 - **Hinges, latches and number locks** come as kits sized by your material.

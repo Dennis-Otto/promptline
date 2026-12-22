@@ -1201,15 +1201,18 @@ describe("the chat tool label_parts", () => {
     attached.add(photo);
     const { workspace, pages } = space(scene(INSIDE));
     const lettered = { ...workspace, attachment: attached.read };
-    const guide = (parts?: unknown) =>
+    // A step that takes every part, as the guide asks each part to be taken.
+    const guide = (parts?: unknown, letters = ["A", "B", "C", "D"]) =>
       guideTool.run(lettered, {
         title: "Box",
         language: "en",
         ...(parts ? { parts } : {}),
-        steps: [{ text: "Put A down.", parts: ["A"], pictures: [photo] }],
+        steps: [
+          { text: "Put it together.", parts: letters, pictures: [photo] },
+        ],
       } as never);
     // Without letters, the guide takes each object cut and says nothing of letters.
-    assert.deepEqual(await guide(), {
+    assert.deepEqual(await guide(undefined, [..."ABCDEFG"]), {
       file: "/chat/guides/Box.pdf",
       parts: 7,
       steps: 1,

@@ -31,15 +31,23 @@ import {
 } from "../src/renderer/page.ts";
 import {
   type Guide,
+  guideDesign,
   guideFileName,
   guideHtml,
   guideParts,
+  guidePlates,
+  holdNote,
   partLetter,
+  partLettersOf,
   partsPicture,
 } from "../src/shared/assembly-guide.ts";
 import { datedDownloads, entryFrom } from "../src/shared/chat-log.ts";
 import { History } from "../src/shared/document/history.ts";
-import { createDocument, type Document } from "../src/shared/document/model.ts";
+import {
+  createDocument,
+  type Document,
+  plateLeft,
+} from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -171,6 +179,197 @@ describe("the parts of an assembly guide", () => {
     assert.match(taken, /fill="#d6e6ff" stroke="none"/);
     assert.match(taken, /fill="none" stroke="#0a64d8"/);
     assert.equal(partsPicture(design, []), null);
+  });
+
+  it("are found on the plates by their letters, as the laser cuts them, without holes and what the piece leaves out", () => {
+    // A hole in the base, a part on a second plate of its own name, and a test cut.
+    const second = plateLeft(design, 1);
+    const plated = {
+      ...design,
+      plates: 2,
+      plateNames: ["", "Rest"],
+      layers: design.layers.map((layer) =>
+        layer.id === "cut"
+          ? { ...layer, objects: ["a", "b", "hole", "e", "test"] }
+          : layer,
+      ),
+      objects: {
+        ...design.objects,
+        hole: rect("hole", 100, 60, 10, 10),
+        e: rect("e", second + 20, 30, 40, 20),
+        test: rect("test", second + 100, 30, 10, 10),
+      },
+      assembly: { parts: {}, left: { test: "a test cut" } },
+    } as unknown as Document;
+    const parts = guideParts(plated);
+    assert.deepEqual(
+      parts.map(({ letter, name, objects }) => [letter, name, objects]),
+      [
+        ["A", "Part a", ["a"]],
+        ["B", "Part b", ["b"]],
+        ["C", "Part e", ["e"]],
+      ],
+    );
+    assert.deepEqual(
+      [...partLettersOf(plated, parts)],
+      [
+        ["a", "A"],
+        ["b", "B"],
+        ["e", "C"],
+      ],
+    );
+    // A guide kept before its parts knew their objects letters none.
+    assert.equal(
+      partLettersOf(
+        plated,
+        parts.map(({ objects: _, ...part }) => part),
+      ).size,
+      0,
+    );
+    const plates = guidePlates(plated, parts);
+    assert.deepEqual(
+      plates.map(({ number, name, svg }) => [
+        number,
+        name,
+        [...svg.matchAll(/>(\w+)<\/text>/g)].map((match) => match[1]),
+      ]),
+      [
+        [1, "", ["A", "B"]],
+        [2, "Rest", ["C"]],
+      ],
+    );
+    // Each part says its plate, as the design has two; one of a single plate says none.
+    assert.deepEqual(
+      parts.map((part) => part.plates),
+      [[1], [1], [2]],
+    );
+    assert.equal(guideParts(design)[0]?.plates, undefined);
+    // One whose pieces lie on both, in their order.
+    assert.deepEqual(
+      guideParts(plated, [{ name: "Pins", ids: ["e", "b"] }])[0]?.plates,
+      [1, 2],
+    );
+    // Each plate as large as the laser's, its parts with their holes, each letter on its
+    // part where that has the most room, beside its hole, as large as the room allows.
+    const [first, other] = plates;
+    assert.match(
+      first?.svg ?? "",
+      /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="-3 -3 306 206" preserveAspectRatio="xMidYMid meet"><style>\.plate-parts \*\{fill:inherit;stroke:inherit;stroke-width:inherit;fill-rule:inherit\}<\/style><defs><g id="plate-parts-1" class="plate-parts"><rect id="a" [^>]*\/><rect id="hole" [^>]*\/><rect id="b" [^>]*\/><\/g><\/defs><rect x="0" y="0" width="300" height="200" rx="2" fill="#f4f5f7" stroke="#c9cad0" stroke-width="0\.75"\/><use href="#plate-parts-1" fill="#ffffff" stroke="none" fill-rule="evenodd"\/><use href="#plate-parts-1" fill="none" stroke="#8a8a92" stroke-width="0\.4286"\/>/,
+    );
+    assert.match(
+      first?.svg ?? "",
+      /<text x="50\.0313" y="50\.0313" font-size="7\.5" stroke-width="1\.5">A<\/text><text x="152\.625" y="14" font-size="5\.4124" stroke-width="1\.0825">B<\/text>/,
+    );
+    assert.match(
+      other?.svg ?? "",
+      new RegExp(`viewBox="${second - 3} -3 306 206".*id="plate-parts-2"`),
+    );
+    // Only the plates of the parts of the guide.
+    assert.deepEqual(
+      guidePlates(plated, parts.slice(0, 1)).map((plate) => plate.number),
+      [1],
+    );
+  });
+
+  it("carry their letters on their own material, never on a part that lies in their bay", () => {
+    // A frame open to one side, and a plate in its bay, as they lie on a plate.
+    const frame = {
+      ...rect("a", 10, 10, 60, 60),
+      kind: "path" as const,
+      d: "M0 0H60V60H50V10H10V60H0Z",
+    };
+    const nested = {
+      ...design,
+      objects: { ...design.objects, a: frame, b: rect("b", 25, 25, 30, 30) },
+    } as unknown as Document;
+    const [plate] = guidePlates(nested, guideParts(nested));
+    const places = [
+      ...(plate?.svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*>(\w)</g) ??
+        []),
+    ].map(([, x, y, letter]) => [letter, Number(x), Number(y)] as const);
+    const [[a, ax, ay], [b, bx, by]] = places as [
+      (typeof places)[number],
+      (typeof places)[number],
+    ];
+    assert.deepEqual([a, b], ["A", "B"]);
+    // On the frame, 10 mm wide, outside of its bay; the plate's in its middle.
+    assert.ok(ax < 20 || ax > 60 || ay < 20, `${ax} ${ay}`);
+    assert.deepEqual([bx, by], [40, 40]);
+  });
+
+  it("are drawn as they lie for a cover, each with what lies on it, without holders, test cuts and notes", () => {
+    const beside = {
+      ...design,
+      layers: [
+        ...design.layers.map((layer) =>
+          layer.id === "cut"
+            ? { ...layer, objects: ["a", "b", "test"] }
+            : layer.id === "engrave"
+              ? { ...layer, objects: ["c", "holder"] }
+              : layer,
+        ),
+        {
+          id: "notes",
+          name: "Notes",
+          visible: true,
+          locked: false,
+          process: "none",
+          objects: ["note"],
+        },
+      ],
+      objects: {
+        ...design.objects,
+        test: rect("test", 200, 100, 40, 40),
+        holder: rect("holder", 250, 10, 10, 60),
+        note: rect("note", 30, 30, 5, 5),
+      },
+      assembly: { parts: {}, left: { test: "a test cut" } },
+    } as unknown as Document;
+    const ids = (svg: string | null) => [
+      ...new Set([...(svg ?? "").matchAll(/ id="(\w+)"/g)].map(([, id]) => id)),
+    ];
+    assert.deepEqual(ids(guideDesign(beside, guideParts(beside))), [
+      "a",
+      "b",
+      "c",
+    ]);
+    // Of a design whose parts the laser cuts none of, all that a device makes.
+    assert.deepEqual(ids(guideDesign(beside, [])), [
+      "a",
+      "b",
+      "test",
+      "c",
+      "holder",
+    ]);
+    assert.deepEqual(
+      ids(
+        guideDesign(
+          beside,
+          guideParts(beside).map(({ objects: _, ...part }) => part),
+        ),
+      ),
+      ["a", "b", "test", "c", "holder"],
+    );
+    assert.equal(guideDesign(createDocument(), []), null);
+  });
+
+  it("say what to hold until a later part holds it, one or many, in the user's language", () => {
+    assert.equal(
+      holdNote(
+        [
+          { letters: ["J"], pieces: 1, by: "K" },
+          { letters: ["V", "W"], pieces: 2, by: "Y" },
+          { letters: ["P"], pieces: 4, by: "Q" },
+        ],
+        de,
+        "de",
+      ),
+      "Teil J hält erst, wenn Teil K sitzt: halte es bis dahin fest. Die 2 Teile V und W halten erst, wenn Teil Y sitzt: halte sie bis dahin fest. Die 4 Teile P halten erst, wenn Teil Q sitzt: halte sie bis dahin fest.",
+    );
+    assert.equal(
+      holdNote([{ letters: ["V", "W", "X"], pieces: 3, by: "Y" }], en, "en"),
+      "The 3 parts V, W, and X hold only once part Y is on: hold them until then.",
+    );
   });
 
   it("draw one of copies of one outline at its own size, with how many, and the holes of each part", () => {
@@ -377,7 +576,7 @@ describe("the page of an assembly guide", () => {
     // side by side, its tip and its caution.
     assert.match(
       html,
-      /<div class="step"><div class="number">1<\/div><div><h3>Schritt 1<\/h3><p>Stecke die Stifte B in die Löcher von A\.<br>Drücke fest\.<\/p><div class="uses"><div class="use"><span class="letter">A<\/span>/,
+      /<div class="step"><div class="number">1<\/div><div><div class="progress">Schritt 1 von 2<\/div><div class="do"><p>Stecke die Stifte B in die Löcher von A\.<br>Drücke fest\.<\/p><\/div><div class="uses"><div class="use"><span class="letter">A<\/span>/,
     );
     assert.match(html, /<span>Peg &lt;small&gt; \(4×\)<\/span>/);
     assert.doesNotMatch(html, /class="letter">X</);
@@ -387,7 +586,59 @@ describe("the page of an assembly guide", () => {
     );
     assert.match(
       html,
-      /<div class="step"><div class="number">2<\/div><div><h3>Schritt 2<\/h3><p>Lass es trocknen\.<\/p><\/div><\/div><div class="finish"><h2>Fertig<\/h2><p>Fertig zum Gebrauch\.<\/p><\/div><\/section><\/body><\/html>$/,
+      /<div class="step"><div class="number">2<\/div><div><div class="progress">Schritt 2 von 2<\/div><div class="do"><p>Lass es trocknen\.<\/p><\/div><\/div><\/div><div class="finish"><h2>Fertig<\/h2><p>Fertig zum Gebrauch\.<\/p><\/div><\/section><\/body><\/html>$/,
+    );
+  });
+
+  it("counts what each step puts on, shows what lies there already, says what to hold, and maps the plates", () => {
+    const html = guideHtml(
+      {
+        ...full,
+        // The pins lie on two plates, which a step says of the parts that it puts on.
+        parts: full.parts.map((part, at) => ({
+          ...part,
+          plates: at === 0 ? [1] : [1, 2],
+        })),
+        plates: [
+          { number: 1, name: "", svg: "<svg>1</svg>" },
+          { number: 2, name: "Rest <b>", svg: "<svg>2</svg>" },
+        ],
+        steps: [
+          { text: "Lege A hin.", parts: ["A"], counts: { A: 1 }, pictures: [] },
+          {
+            text: "Stecke zwei Stifte B in A.",
+            parts: ["B", "A"],
+            counts: { B: 2 },
+            pictures: [],
+            hold: "Teil B hält erst, wenn Teil C sitzt: halte es bis dahin fest.",
+            tip: "Gerade.",
+          },
+        ],
+      },
+      de,
+    );
+    // How many of each part the step puts on, and the parts that lie there from before.
+    assert.match(
+      html,
+      /<div class="use"><span class="letter">A<\/span><div class="shape">[\s\S]*?<\/div><span>Base<\/span><span class="many">1×<\/span><span class="from">Platte 1<\/span><\/div><\/div>/,
+    );
+    assert.match(
+      html,
+      /<div class="use"><span class="letter">B<\/span><div class="shape">[\s\S]*?<\/div><span>Peg &lt;small&gt;<\/span><span class="many">2×<\/span><span class="from">Platten 1 \+ 2<\/span><\/div><div class="use before"><span class="letter">A<\/span><div class="shape">[\s\S]*?<\/div><span>Base<\/span><\/div>/,
+    );
+    assert.match(html, /<div class="size">120 × 80 mm · Platte 1<\/div>/);
+    // What to hold before the tip, and the plates after what the user needs.
+    assert.match(
+      html,
+      /<div class="note hold"><b>Festhalten<\/b><span>Teil B hält erst, wenn Teil C sitzt: halte es bis dahin fest\.<\/span><\/div><div class="note tip"><b>Tipp<\/b>/,
+    );
+    assert.match(
+      html,
+      /<\/section><section class="plates"><h2>Wo die Teile liegen<\/h2><p class="hint">Finde jedes Teil an seinem Buchstaben auf den Platten, so wie der Laser sie schneidet\.<\/p><figure class="plate"><figcaption>Platte 1<\/figcaption><svg>1<\/svg><\/figure><figure class="plate"><figcaption>Platte 2 · Rest &lt;b&gt;<\/figcaption><svg>2<\/svg><\/figure><\/section><section class="steps">/,
+    );
+    assert.doesNotMatch(
+      guideHtml({ ...full, plates: [] }, de),
+      /class="plates"/,
     );
   });
 
@@ -471,7 +722,7 @@ describe("the chat tool make_assembly_guide", () => {
     });
     assert.equal(workspace.history.document, before);
     assert.equal(pages[0]?.name, "Box.pdf");
-    assert.match(pages[0]?.html ?? "", /<h3>Schritt 1<\/h3>/);
+    assert.match(pages[0]?.html ?? "", /<div class="progress">Schritt 1 von /);
     assert.equal(
       pages[0]?.html.match(/<img src="data:image\/png;base64,/g)?.length,
       4,
@@ -587,7 +838,7 @@ describe("the chat tool make_assembly_guide", () => {
       steps: [{ text: "Sand it.", pictures: [photo] }],
     } as never);
     assert.match(pages[0]?.html ?? "", /<div class="picture"><svg /);
-    assert.match(pages[0]?.html ?? "", /<h3>Step 1<\/h3>/);
+    assert.match(pages[0]?.html ?? "", /<div class="progress">Step 1 of /);
     const empty = space(createDocument());
     await tool.run(empty.workspace, {
       title: "Nothing",

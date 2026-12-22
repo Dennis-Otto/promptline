@@ -17,6 +17,7 @@ import {
   GUIDE_LIMITS,
   type GuideEditRefusal,
   type GuideSource,
+  type StepCounts,
 } from "../shared/assembly-guide.ts";
 import type { Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
@@ -29,6 +30,9 @@ export interface EditorStep {
   readonly tip: string;
   readonly warning: string;
   readonly parts: readonly string[];
+  /** How many of each part the step puts on, and what to hold, as the guide was made: kept as they are. */
+  readonly counts?: StepCounts | undefined;
+  readonly hold?: string | undefined;
   readonly pictures: readonly GuidePictureRef[];
 }
 
@@ -37,7 +41,9 @@ export interface EditorGuide {
   readonly from: string;
   readonly title: string;
   readonly cover: GuidePictureRef | null;
-  /** The whole design as SVG, the cover without a picture. */
+  /** The finished piece in 3D by the name of its picture, the cover without another; null without one. */
+  readonly piece: string | null;
+  /** The parts on their plates as SVG, the cover without either. */
   readonly design: string | null;
   readonly letters: readonly string[];
   readonly steps: readonly EditorStep[];
@@ -55,6 +61,7 @@ export function editorOf(from: string, source: GuideSource): EditorGuide {
     from,
     title: source.title,
     cover: source.cover === null ? null : { name: source.cover },
+    piece: source.piece ?? null,
     design: source.design,
     letters: source.parts.map((part) => part.letter),
     steps: source.steps.map((step, id) => ({
@@ -63,6 +70,8 @@ export function editorOf(from: string, source: GuideSource): EditorGuide {
       tip: step.tip ?? "",
       warning: step.warning ?? "",
       parts: step.parts,
+      ...(step.counts === undefined ? {} : { counts: step.counts }),
+      ...(step.hold === undefined ? {} : { hold: step.hold }),
       pictures: step.pictures.map((name) => ({ name })),
     })),
   };
@@ -135,35 +144,49 @@ export function stepsHtml(
   return `<ol class="guide-edit-steps">${steps}</ol>${add}`;
 }
 
-/** The cover of the editor: its picture, or the whole design, with the button that changes it. */
+/** What a cover without a picture shows: the finished piece in 3D, else the parts on their plates; "" for neither. */
+export function wholeUrl(
+  editor: EditorGuide,
+  url: (picture: GuidePictureRef) => string,
+): string {
+  return editor.piece !== null
+    ? url({ name: editor.piece })
+    : editor.design === null
+      ? ""
+      : designUrl(editor.design);
+}
+
+/** The name of what a cover without a picture shows. */
+function wholeText(editor: EditorGuide, text: Text): string {
+  return text(editor.piece === null ? "guide.coverDesign" : "guide.coverPiece");
+}
+
+/** The cover of the editor: its picture, or the whole piece, with the button that changes it. */
 export function coverHtml(
   editor: EditorGuide,
   url: (picture: GuidePictureRef) => string,
   text: Text,
 ): string {
   const shown =
-    editor.cover === null
-      ? editor.design === null
-        ? ""
-        : designUrl(editor.design)
-      : url(editor.cover);
-  return `<button type="button" class="guide-edit-cover" aria-label="${escapeHtml(text("guide.changeCover"))}" title="${escapeHtml(text("guide.changeCover"))}">${shown ? `<img class="guide-edit-cover-picture" src="${escapeHtml(shown)}" alt="">` : ""}<span>${escapeHtml(editor.cover === null ? text("guide.coverDesign") : text("guide.changeCover"))}</span></button>`;
+    editor.cover === null ? wholeUrl(editor, url) : url(editor.cover);
+  return `<button type="button" class="guide-edit-cover" aria-label="${escapeHtml(text("guide.changeCover"))}" title="${escapeHtml(text("guide.changeCover"))}">${shown ? `<img class="guide-edit-cover-picture" src="${escapeHtml(shown)}" alt="">` : ""}<span>${escapeHtml(editor.cover === null ? wholeText(editor, text) : text("guide.changeCover"))}</span></button>`;
 }
 
 /**
  * The pictures of the chat to choose from, the newest first; for the cover, the whole
- * design first; a word where the chat has none.
+ * piece first; a word where the chat has none.
  */
 export function pickerHtml(
   choices: readonly GuidePictureChoice[],
   picking: Picking,
-  design: string | null,
+  editor: EditorGuide,
+  url: (picture: GuidePictureRef) => string,
   text: Text,
 ): string {
-  const whole =
-    picking.kind === "cover" && design !== null
-      ? `<li><button type="button" class="guide-pick" data-design="true"><img class="guide-pick-picture" src="${escapeHtml(designUrl(design))}" alt=""><span>${escapeHtml(text("guide.coverDesign"))}</span></button></li>`
-      : "";
+  const shown = picking.kind === "cover" ? wholeUrl(editor, url) : "";
+  const whole = shown
+    ? `<li><button type="button" class="guide-pick" data-design="true"><img class="guide-pick-picture" src="${escapeHtml(shown)}" alt=""><span>${escapeHtml(wholeText(editor, text))}</span></button></li>`
+    : "";
   const pictures = choices
     .map(
       (choice, at) =>
@@ -323,9 +346,11 @@ export function draftOf(editor: EditorGuide): GuideDraft {
     steps: editor.steps.map((step) => ({
       text: step.text,
       parts: step.parts,
+      ...(step.counts === undefined ? {} : { counts: step.counts }),
       pictures: step.pictures,
       tip: step.tip,
       warning: step.warning,
+      ...(step.hold === undefined ? {} : { hold: step.hold }),
     })),
   };
 }
