@@ -47,7 +47,7 @@ const WIDE_CELLS = 64;
  * box is tested all the same, so that the answer is that of testing every loop. Plates
  * of a thousand parts take a thousandth of the time of testing each loop against each.
  */
-function aroundOf(loops: readonly (readonly Point[])[]): number[][] {
+export function aroundOf(loops: readonly (readonly Point[])[]): number[][] {
   const count = loops.length;
   const boxes = loops.map((loop) => {
     let [left, top, right, bottom] = [

@@ -31,9 +31,17 @@ import {
 } from "../../shared/document/model.ts";
 import type { Operation } from "../../shared/document/operations.ts";
 import {
+  type Draft,
+  parsePath,
+  toPathData,
+} from "../../shared/document/path-data.ts";
+import {
+  type Bounds,
   boundsOf,
+  outlinesOf,
   outlinesOfData,
   type Point,
+  pieceLoops,
 } from "../../shared/document/region.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { BooleanOp, Geometry } from "./boolean.ts";
@@ -66,6 +74,32 @@ function piecesOfData(d: string): Piece[] {
 /** How many holes path data has: the islands that would fall out. */
 function holesOf(d: string): number {
   return piecesOfData(d).reduce((sum, piece) => sum + piece.holes.length, 0);
+}
+
+/** A piece of a shape by itself: the path data of its outline and its holes, and its box. */
+interface OwnPiece {
+  readonly d: string;
+  readonly box: Bounds;
+}
+
+/** The pieces of path data that CanvasKit gave, each by itself. */
+function ownPieces(d: string): OwnPiece[] {
+  const parts = parsePath(d) as Draft[];
+  const loops = loopsOf(d);
+  return pieceLoops(loops).map(({ outline, holes }) => ({
+    d: toPathData([outline, ...holes].map((at) => parts[at] as Draft)),
+    box: boundsOf([loops[outline] as Point[]]) as Bounds,
+  }));
+}
+
+/** Whether two boxes meet. */
+function meet(one: Bounds, two: Bounds): boolean {
+  return (
+    one.x <= two.x + two.width &&
+    two.x <= one.x + one.width &&
+    one.y <= two.y + two.height &&
+    two.y <= one.y + one.height
+  );
 }
 
 /** The outline of a text or a path in its own coordinates, its overlaps united; null for others. */
@@ -122,58 +156,98 @@ function outlined(
 }
 
 /**
+ * The outline of a text or a path with a bridge for each island in it that one holds:
+ * each cut out of the pieces that it reaches alone, as a long text has hundreds, which
+ * CanvasKit took half a minute to cut anew with each bridge. Null where it holds none.
+ */
+export function stencilOutline(
+  object: DrawObject,
+  width: number,
+  geometry: Geometry,
+): string | null {
+  const shape = ownOutline(object, geometry);
+  if (!shape) {
+    return null;
+  }
+  const loops = loopsOf(shape);
+  let pieces = ownPieces(shape);
+  let held = 0;
+  for (const piece of piecesOf(loops)) {
+    for (const hole of piece.holes) {
+      // What lies inside the island: the loops inside its edge.
+      const inside = loops.filter(
+        (loop) => loop !== hole && inZone([hole], loop[0] as Point),
+      );
+      for (const bridge of bridgesOf(piece, hole, inside, width).slice(
+        0,
+        TRIES,
+      )) {
+        const reach = boundsOf([bridge.polygon]) as Bounds;
+        const reached = pieces.filter((each) => meet(each.box, reach));
+        const before = reached.map((each) => each.d).join(" ");
+        const next = combined(
+          geometry,
+          before,
+          polygonData([bridge.polygon]),
+          "subtract",
+        );
+        if (next && holesOf(next) < holesOf(before)) {
+          const first = pieces.indexOf(reached[0] as OwnPiece);
+          pieces = [
+            ...pieces.slice(0, first),
+            ...ownPieces(next),
+            ...pieces.slice(first).filter((each) => !reached.includes(each)),
+          ];
+          held += 1;
+          break;
+        }
+      }
+    }
+  }
+  return held > 0 ? pieces.map((each) => each.d).join(" ") : null;
+}
+
+/**
+ * How the outlines of letters are made, as stencilOutline and weldOutline make them: by
+ * the workers off the page, or at once.
+ */
+export interface LettersMaker {
+  stencil(
+    object: DrawObject,
+    width: number,
+  ): string | null | Promise<string | null>;
+  weld(
+    object: DrawObject,
+    options: WeldOptions,
+  ): string | null | Promise<string | null>;
+}
+
+/**
  * Bridges for the islands of the letters of texts and paths, as a stencil needs them,
  * as one step: each island inside a letter, such as the middle of an O, joined to the
  * sheet by one bridge of the width across the stroke, the shortest one where the
  * island isn't thin; a bridge that leaves the island loose all the same gives way to
  * the next. A text becomes a path of its letters. Why not where none has an island.
  */
-export function stencilEdit(
+export async function stencilEdit(
   document: Document,
   ids: readonly Id[],
   width: number,
-  geometry: Geometry,
-): Edit | string {
+  maker: Pick<LettersMaker, "stencil">,
+): Promise<Edit | string> {
+  const objects = ids.flatMap((id) => document.objects[id] ?? []);
+  const outlines = await Promise.all(
+    objects.map((object) => maker.stencil(object, width)),
+  );
   const operations: Operation[] = [];
   const changed: string[] = [];
-  for (const id of ids) {
-    const object = document.objects[id];
-    let shape = object ? ownOutline(object, geometry) : null;
-    if (!(object && shape)) {
-      continue;
-    }
-    const loops = loopsOf(shape);
-    let held = 0;
-    for (const piece of piecesOf(loops)) {
-      for (const hole of piece.holes) {
-        // What lies inside the island: the loops inside its edge.
-        const inside = loops.filter(
-          (loop) => loop !== hole && inZone([hole], loop[0] as Point),
-        );
-        const before = holesOf(shape);
-        for (const bridge of bridgesOf(piece, hole, inside, width).slice(
-          0,
-          TRIES,
-        )) {
-          const next = combined(
-            geometry,
-            shape,
-            polygonData([bridge.polygon]),
-            "subtract",
-          );
-          if (next && holesOf(next) < before) {
-            shape = next;
-            held += 1;
-            break;
-          }
-        }
-      }
-    }
-    if (held > 0) {
-      operations.push(...outlined(document, object, shape));
+  objects.forEach((object, at) => {
+    const d = outlines[at];
+    if (d) {
+      operations.push(...outlined(document, object, d));
       changed.push(object.name);
     }
-  }
+  });
   if (changed.length === 0) {
     return "None of the letters has an island inside it to hold.";
   }
@@ -213,25 +287,20 @@ export interface WeldOptions {
 }
 
 /**
- * The letters of a text or a path welded into one piece, as one step: united where
+ * The outline of a text or a path whose letters are welded into one piece: united where
  * they touch, each joined to its nearest neighbour by a connector just above their
- * line where they don't, the dot of an i to its stem, or along a bar where asked. A
- * text becomes a path of its letters. Why not where it is neither, or of too many pieces.
+ * line where they don't, the dot of an i to its stem, or along a bar where asked. Null
+ * where it is neither, or of more than MAX_PIECES pieces.
  */
-export function weldEdit(
-  document: Document,
-  id: Id,
+export function weldOutline(
+  object: DrawObject,
   options: WeldOptions,
   geometry: Geometry,
-): Edit | string {
-  const object = document.objects[id];
-  const shape = object ? ownOutline(object, geometry) : null;
-  if (!(object && shape)) {
-    return `${object?.name ?? id} is no text or path to weld.`;
-  }
-  const pieces = piecesOfData(shape);
-  if (pieces.length > MAX_PIECES) {
-    return `${object.name} has more than ${MAX_PIECES} pieces to weld.`;
+): string | null {
+  const shape = ownOutline(object, geometry);
+  const pieces = shape ? piecesOfData(shape) : [];
+  if (!shape || pieces.length > MAX_PIECES) {
+    return null;
   }
   const baseline = baselineOf(pieces);
   const width = options.width ?? joinWidth(capHeightOf(pieces, baseline));
@@ -243,10 +312,32 @@ export function weldEdit(
         "union",
       ) as string)
     : shape;
-  const made = joined(barred, baseline, width, geometry);
+  return joined(barred, baseline, width, geometry).d;
+}
+
+/**
+ * The letters of a text or a path welded into one piece, as one step, as weldOutline
+ * joins them. A text becomes a path of its letters. Why not where it is neither, or of
+ * too many pieces.
+ */
+export async function weldEdit(
+  document: Document,
+  id: Id,
+  options: WeldOptions,
+  maker: Pick<LettersMaker, "weld">,
+): Promise<Edit | string> {
+  const object = document.objects[id];
+  const d = object ? await maker.weld(object, options) : null;
+  if (!object || d === null) {
+    // Letters that touch are fewer pieces once united, so only more than the most of
+    // them can be too many.
+    return object && piecesOf(outlinesOf(object).loops).length > MAX_PIECES
+      ? `${object.name} has more than ${MAX_PIECES} pieces to weld.`
+      : `${object?.name ?? id} is no text or path to weld.`;
+  }
   return {
     label: `Join the letters of ${object.name}`,
-    operations: outlined(document, object, made.d),
+    operations: outlined(document, object, d),
   };
 }
 
@@ -379,25 +470,26 @@ function stencilWidth(document: Document, ids: readonly Id[]): number {
  * The step of the letters that the chat asks the window for: bridges, welded letters
  * or a topper; null where nothing would change, as the window answers the main process.
  */
-export function lettersAnswer(
+export async function lettersAnswer(
   document: Document,
   request: GeometryRequest,
   geometry: Geometry,
-): Edit | null {
+  maker: LettersMaker,
+): Promise<Edit | null> {
   const made =
     request.kind === "stencil"
-      ? stencilEdit(
+      ? await stencilEdit(
           document,
           request.ids,
           request.width ?? stencilWidth(document, request.ids),
-          geometry,
+          maker,
         )
       : request.kind === "weld"
-        ? weldEdit(
+        ? await weldEdit(
             document,
             request.ids[0] as Id,
             { bar: request.bar, width: request.width },
-            geometry,
+            maker,
           )
         : request.kind === "topper"
           ? topperEdit(

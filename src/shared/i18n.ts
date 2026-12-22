@@ -571,7 +571,7 @@ const EN = {
   "layers.kerf": "Kerf",
   "layers.kerfOf": "The kerf of {name} in mm",
   "layers.kerfHint":
-    "The width in mm that a cut burns away; the export of SVG and DXF moves each closed cut outline half of it outwards. Empty for none.",
+    "The width in mm that a cut burns away; each file for the machine moves the outline of a part half of it outwards and each hole half of it inwards. Empty for none.",
   "layers.cutModeOf": "How the C1 cuts {name}",
   "layers.cutModeHint":
     "How deep the knife of the C1 cuts this layer: a kiss cut through the sticker only, its backing left whole; a die cut through both; or as the material in xTool Studio says.",
@@ -4626,7 +4626,7 @@ const DE: Record<MessageKey, string> = {
   "layers.kerf": "Fuge",
   "layers.kerfOf": "Die Schnittfuge von {name} in mm",
   "layers.kerfHint":
-    "Die Breite in mm, die ein Schnitt wegbrennt; der Export als SVG und DXF setzt jede geschlossene Schnittkontur um die Hälfte davon nach außen. Leer für keine.",
+    "Die Breite in mm, die ein Schnitt wegbrennt; jede Datei für das Gerät setzt die Kontur eines Teils um die Hälfte davon nach außen und jedes Loch um die Hälfte nach innen. Leer für keine.",
   "layers.cutModeOf": "Wie der C1 {name} schneidet",
   "layers.cutModeHint":
     "Wie tief das Messer des C1 diese Ebene schneidet: im Halbschnitt nur durch den Sticker, das Trägerpapier bleibt ganz; im Durchschnitt durch beides; oder wie das Material in xTool Studio sagt.",

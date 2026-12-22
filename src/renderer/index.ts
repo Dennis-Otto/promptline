@@ -580,6 +580,8 @@ import {
   combiners,
   combineWeight,
   combineWorkers,
+  OUTLINES_OFF_PAGE,
+  outlinesHere,
 } from "./combiner.ts";
 import {
   type CommandId,
@@ -978,7 +980,9 @@ import {
   spacings,
 } from "./tools/guides.ts";
 import type { InlayEdit } from "./tools/inlay.ts";
+import type { KerfMaker } from "./tools/kerf.ts";
 import {
+  type LettersMaker,
   lettersAnswer,
   stencilEdit,
   topperEdit,
@@ -11097,6 +11101,42 @@ inspector.addEventListener("input", (event) => {
     offerVariables(field);
   }
 });
+/** Whether the outlines of letters are being made, which a second press then leaves be. */
+let changingLetters = false;
+/**
+ * The step of a button of the letters for the selection, whose outlines the workers may
+ * take a while to make, the button waiting: made again where the drawing changed
+ * meanwhile. False where nothing of the selection takes it.
+ */
+async function changeLetters(
+  button: HTMLButtonElement,
+  make: (shown: Document, ids: string[]) => Promise<Edit | string>,
+): Promise<boolean> {
+  if (changingLetters) {
+    return true;
+  }
+  changingLetters = true;
+  button.disabled = true;
+  try {
+    const chosen = selection;
+    let shown = current;
+    while (shown) {
+      const made = await make(shown, stillThere(shown, chosen));
+      if (current === shown) {
+        if (typeof made === "string") {
+          return false;
+        }
+        await commit(made);
+        return true;
+      }
+      shown = current;
+    }
+    return true;
+  } finally {
+    changingLetters = false;
+    button.disabled = false;
+  }
+}
 inspector.addEventListener("focusout", (event) => {
   if (completing && event.target === completing.field) {
     closeVariables();
@@ -11167,19 +11207,23 @@ inspector.addEventListener("click", (event) => {
         inspector.querySelector<HTMLInputElement>(
           'input[data-act="letters:bar"]',
         )?.checked === true;
-      const ids = stillThere(current, selection);
-      const made =
+      void changeLetters(act as HTMLButtonElement, (shown, ids) =>
         what === "letters:stencil"
-          ? stencilEdit(current, ids, width, geometry)
-          : weldEdit(current, ids[0] as string, { bar, width }, geometry);
-      if (typeof made === "string") {
-        act.title = text(
-          what === "letters:stencil" ? "letters.none" : "letters.noWeld",
-        );
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      void commit(made);
+          ? stencilEdit(shown, ids, width, outlinesFor(shown, ids))
+          : weldEdit(
+              shown,
+              ids[0] as string,
+              { bar, width },
+              outlinesFor(shown, ids),
+            ),
+      ).then((changed) => {
+        if (!changed) {
+          act.title = text(
+            what === "letters:stencil" ? "letters.none" : "letters.noWeld",
+          );
+          act.setAttribute("aria-invalid", "true");
+        }
+      });
     } else if (what.startsWith("align:")) {
       void commit(
         alignEdit(
@@ -14546,6 +14590,16 @@ const combining = combiners(
   geometry,
   (why) => console.warn("A worker that combines shapes failed:", why),
 );
+const outlinesOnPage = outlinesHere(geometry);
+/** What makes the outlines of objects for a kerf, a stencil or a weld: the page for a few small ones, else the workers. */
+function outlinesFor(
+  document: Document,
+  ids: readonly Id[],
+): KerfMaker & LettersMaker {
+  return combineWeight(document, ids) < OUTLINES_OFF_PAGE
+    ? outlinesOnPage
+    : combining;
+}
 /**
  * How often the canvas draws the shapes that a combination has so far, at most, in ms;
  * shapes that take long to draw wait four times as long as they took, so that the
@@ -15717,13 +15771,26 @@ async function answerOf(
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
     await sheetsLoaded();
-    edit = kerfEdit(asked, geometry);
+    const cut = asked.layers.flatMap((layer) =>
+      layer.kerf ? layer.objects : [],
+    );
+    edit = await kerfEdit(
+      asked,
+      outlinesFor(asked, request.ids.length > 0 ? request.ids : cut),
+      request.ids,
+      alive,
+    );
   } else if (
     request.kind === "stencil" ||
     request.kind === "weld" ||
     request.kind === "topper"
   ) {
-    edit = lettersAnswer(asked, request, geometry);
+    edit = await lettersAnswer(
+      asked,
+      request,
+      geometry,
+      outlinesFor(asked, "ids" in request ? request.ids : []),
+    );
   } else if (request.kind === "stamp") {
     await sheetsLoaded();
     edit = stampEdit(
