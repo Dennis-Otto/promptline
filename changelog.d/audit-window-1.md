@@ -4,6 +4,7 @@
 - Pasting, grouping and pointing the chat to thousands of objects no longer stops the window. Shapes pasted from another program came in 11 seconds for 4,000 and come in a tenth of a second, a group of 4,000 took 3 seconds, and *Add to Chat as Reference* on a group of 2,000 took 5 seconds.
 - The Tab key goes from object to object at once in a drawing of 10,000 objects, where each press took over 2 seconds.
 - *Save the Material Preview* draws its picture off the window, which stood still for a second or two.
+- The history of a drawing of thousands of steps shows the 200 around the current one, and the others with a click, as each step wrote all of them anew.
 
 ### Bug fixes
 

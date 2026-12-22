@@ -3288,6 +3288,14 @@ body.resizing-sidebar {
   font-size: 11px;
 }
 
+#history .more-steps button {
+  width: 100%;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 #history .step.undone button {
   opacity: 0.45;
 }

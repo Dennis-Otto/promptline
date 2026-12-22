@@ -4163,8 +4163,11 @@ featureList.addEventListener("click", (event) => {
 
 // The list of the history, while its panel shows: a click on a step goes to it.
 const historyList = document.querySelector("#history") as HTMLUListElement;
+/** Whether the list shows all the steps of a long history, until its panel closes. */
+let historyWhole = false;
 async function showHistory(list?: HistoryList) {
   if ((document.querySelector("#panel-history") as HTMLElement).hidden) {
+    historyWhole = false;
     leaveHeights(null);
     return;
   }
@@ -4172,7 +4175,11 @@ async function showHistory(list?: HistoryList) {
   historyShown = shown;
   const steps = shown.done.length;
   leaveHeights(steps);
-  historyList.innerHTML = historyHtml(shown, locale);
+  historyList.innerHTML = historyHtml(
+    shown,
+    locale,
+    historyWhole ? Number.POSITIVE_INFINITY : undefined,
+  );
   // A step that was just done comes in at the top.
   if (steps > shownSteps && shownSteps >= 0) {
     const newest = historyList.querySelector('[aria-current="step"]');
@@ -4205,6 +4212,11 @@ document.querySelector("#keep-checkpoint")?.addEventListener("click", () => {
     .then((list) => showHistory(list));
 });
 historyList.addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-more-steps]")) {
+    historyWhole = true;
+    void showHistory(historyShown ?? undefined);
+    return;
+  }
   // A checkpoint brings its drawing back, as one step.
   const kept = (event.target as Element).closest<HTMLElement>(
     "[data-checkpoint]",

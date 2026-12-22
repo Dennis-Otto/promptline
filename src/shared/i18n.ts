@@ -121,6 +121,7 @@ const EN = {
   "history.start": "Opened",
   "history.you": "You",
   "history.goTo": "Go back or forward to “{label}”",
+  "history.more": "Show {count} more steps",
   "history.keep": "Keep a checkpoint",
   "history.keepHint":
     "Keeps the drawing as it is now under a name, to come back to it in one step",
@@ -4166,6 +4167,7 @@ const DE: Record<MessageKey, string> = {
   "history.start": "Geöffnet",
   "history.you": "Du",
   "history.goTo": "Zurück oder vor zu „{label}“",
+  "history.more": "{count} weitere Schritte zeigen",
   "history.keep": "Zwischenstand merken",
   "history.keepHint":
     "Merkt sich die Zeichnung, wie sie jetzt ist, um mit einem Schritt zu ihr zurückzukehren",
