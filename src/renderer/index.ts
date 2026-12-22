@@ -14511,6 +14511,10 @@ async function showAdjusted(id: string, raster: Raster) {
             raster: next.raster,
             lines: machineLines(current),
             most: ADJUSTING_PIXELS,
+          }).catch((error: unknown) => {
+            // One that failed holds up none of the positions after it.
+            keepProblem(error);
+            return null;
           })
         : null;
     if (src && adjusting && current?.objects[next.id] === picture) {

@@ -23,6 +23,9 @@
   *Paste in Place*, the real size and the search of the chat.
 - The history says every step in German in a German window: some fifty were in English or half of each,
   such as those of the O1, the crystal, the jigs, the parts in 3D and the presets.
+- The sliders of a picture work again after an engraving that failed, not only after the next start.
+- Removing a print of the O1 above the one that you edit no longer moves the brush and the picker to the
+  mask of another print.
 
 ### Performance
 
