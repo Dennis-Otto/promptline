@@ -152,7 +152,7 @@ describe("a cup on the X1's rotary attachment in the inspector", () => {
       /data-act="cup-grip:rollers" title="Das Objekt liegt auf den Rollen[^"]+" aria-pressed="false">Rollen<\/button>/,
     );
     // The user's own test of a cup takes the mark away, or says that it failed.
-    const tested = (state: "works" | "failed") =>
+    const tested = (state: "works" | "fails") =>
       inspectorHtml(shown, "en", null, false, new Set(), {
         "x1-rotary": {
           state,
@@ -162,7 +162,7 @@ describe("a cup on the X1's rotary attachment in the inspector", () => {
       });
     assert.doesNotMatch(tested("works"), /class="experimental/);
     assert.match(
-      tested("failed"),
+      tested("fails"),
       /class="experimental failed" title="[^"]*Mirrored">/,
     );
     // The O1's attachment holds a cup its own way.
