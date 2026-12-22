@@ -2435,7 +2435,7 @@ describe("the chat of the app", () => {
       ...([{}, [file], folder] as never[]),
     );
     const said =
-      "The project opens in a tab of its own once the agent is done.";
+      "The project opens in a tab of its own once the work in this one is done.";
     await until(() =>
       fake.sent.some(
         ([channel, note]) =>

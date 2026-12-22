@@ -3617,7 +3617,9 @@ export function startApp(
         const stopping = new AbortController();
         turn = stopping;
         try {
-          return await run(stopping, tell, ...asked);
+          const unread = await run(stopping, tell, ...asked);
+          endTurn(stopping);
+          return unread;
         } catch (error) {
           problems.record("app", error);
           const unread = endTurn(stopping);
@@ -3629,8 +3631,6 @@ export function startApp(
           tell(chat);
           phones?.update();
           return unread;
-        } finally {
-          endTurn(stopping);
         }
       };
     // A message of the chat: the agent that the chat chose works on it, Claude Code or
