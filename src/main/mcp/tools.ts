@@ -4131,13 +4131,28 @@ export function objectId(document: Document, ref: string): string {
   return named.ids[0] as string;
 }
 
+/** The objects that a call names, as idsOf, none where what it names holds none. */
+function idsNamed(document: Document, refs: readonly string[]): string[] {
+  return memberIds(document, refs, { layers: true });
+}
+
 /**
  * The objects that a call names by their ids or names, each once: a group stands for
  * all its objects, and a layer, by its id or its name, for all of its objects, as the
- * agent names one where it means them all.
+ * agent names one where it means them all. A DocumentError where it names only layers or
+ * groups that hold nothing, as no objects named are all of them for some tools.
  */
 function idsOf(document: Document, refs: readonly string[]): string[] {
-  return memberIds(document, refs, { layers: true });
+  const ids = idsNamed(document, refs);
+  if (ids.length === 0 && refs.length > 0) {
+    const names = refs.map(
+      (ref) => namedOf(document, ref, { layers: true }).name,
+    );
+    throw new DocumentError(
+      `${names.join(", ")} ${names.length === 1 ? "has" : "have"} no objects.`,
+    );
+  }
+  return ids;
 }
 
 /** The group that a call names by its id or its name, where no object has it. */
@@ -5145,13 +5160,13 @@ export const TOOLS: readonly Tool[] = [
               document,
               request,
               (each) => summaryBase(each, shown),
-              idsOf,
+              idsNamed,
             )
           : readDocument(
               document,
               request,
               (each) => summary(each, shown),
-              idsOf,
+              idsNamed,
             )),
       };
     },

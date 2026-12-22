@@ -302,6 +302,55 @@ describe("the tools with groups", () => {
     assert.equal(nested.moreParts, 25);
   });
 
+  it("refuse a layer or a group that holds nothing, rather than crash or take all", async () => {
+    const { space, call } = workspace();
+    call("add_layer", { name: "Empty", process: "cut" });
+    space.history.commit({
+      label: "Older file",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-group", group: { id: "hollow", name: "Hollow" } },
+      ],
+    });
+    const before = space.history.document;
+    for (const [name, args] of [
+      ["transform_objects", { scale: 2 }],
+      ["scale_keeping_slots", { scale: 2, thickness: 3 }],
+      ["start_variants", { count: 2 }],
+      ["reserve_area", {}],
+      ["repeat_objects", { columns: 2 }],
+    ] as const) {
+      assert.throws(
+        () => call(name, { ...args, ids: ["Empty"] }),
+        /^DocumentError: Empty has no objects\.$/,
+        name,
+      );
+    }
+    assert.throws(
+      () => call("transform_objects", { scale: 2, ids: ["Empty", "Hollow"] }),
+      /^DocumentError: Empty, Hollow have no objects\.$/,
+    );
+    // It opened plate "undefined", and the photo of the bed went to "plate NaN".
+    let opened = 0;
+    Object.assign(space, {
+      openInXtool: async () => {
+        opened += 1;
+        return { tab: "Tab" };
+      },
+    });
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["Empty"] }),
+      /Empty has no objects/,
+    );
+    assert.equal(opened, 0);
+    assert.equal(space.history.document, before);
+    // Reading what holds nothing is no mistake, nor is taking it away.
+    assert.equal(call("get_document", { ids: ["Empty"] }).total, 0);
+    assert.deepEqual(call("remove_objects", { ids: ["Empty"] }), {
+      removed: [],
+    });
+  });
+
   it("take a group of one object where a tool takes one, and name the members of a larger one", () => {
     const { call } = workspace(
       applyAll(grouped(), [
