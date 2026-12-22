@@ -24,6 +24,7 @@ import {
   Trash2,
   Type,
 } from "lucide";
+import type { MarkStates } from "../shared/device-tests.ts";
 import { c1ToolOf, IRON_ON_LABELS } from "../shared/document/c1-tools.ts";
 import { layerCopyEdit } from "../shared/document/copies.ts";
 import {
@@ -179,6 +180,8 @@ export function presetSelectHtml(
 export interface TreeState {
   readonly selection: readonly Id[];
   readonly collapsed: ReadonlySet<Id>;
+  /** What the user's tests of their devices said of the tools that are marked; none tested without it. */
+  readonly marks?: MarkStates;
 }
 
 const KIND_ICONS: Record<DrawObject["kind"], IconNode> = {
@@ -552,7 +555,7 @@ export function layerRows(
               : "") +
             // On the C1, its tool and the tool's values in their place.
             (c1
-              ? c1RowHtml(layer, text)
+              ? c1RowHtml(layer, text, state.marks)
               : (x1
                   ? laserFields(
                       layer.process,

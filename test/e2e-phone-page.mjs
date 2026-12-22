@@ -759,6 +759,85 @@ const FULL = {
   }),
 };
 
+/** A step of the guided test of the devices, as the app sends it in its words. */
+const TEST_STEP = {
+  test: "x1-height",
+  title: "Measure the height",
+  at: 3,
+  of: 5,
+  device: "X1",
+  say: "Press the button. Click the middle of the plywood. Allow the measurement in the window.",
+  look: "The head goes there, measures and goes back. Promptline names a height, about 49 mm.",
+  warning:
+    "The X1 is about to move its head, and maybe its bed. Close the lid. Keep your hands off. Stay beside the machine.",
+  values: [],
+  run: "Measure Height",
+  answers: [
+    { answer: "works", label: "Works" },
+    { answer: "fails", label: "Doesn't Work" },
+    { answer: "skipped", label: "Skip" },
+  ],
+};
+
+/**
+ * The step of the test of the devices beside the machine: a card on top with what to do
+ * and its answers, large enough for a thumb, whose words typed stay while the chat goes
+ * on; an answer goes to the app with them, and the card leaves with the guide.
+ */
+async function testCardStep(phone, fake, expect) {
+  await phone.waitForSelector(".test-card:not([hidden])");
+  await phone.fill(".test-card .test-note", "It stood still");
+  fake.send({ extras: extras({ test: TEST_STEP, laser: false }) });
+  await phone.waitForTimeout(100);
+  const card = await phone.evaluate(() => {
+    const box = (selector) =>
+      document.querySelector(`.test-card ${selector}`).getBoundingClientRect();
+    return {
+      note: document.querySelector(".test-card .test-note").value,
+      thumb: Math.min(box(".works").height, box(".fails").height),
+      beyond: document.documentElement.scrollWidth - innerWidth,
+      say: Number.parseFloat(
+        getComputedStyle(document.querySelector(".test-say")).fontSize,
+      ),
+    };
+  });
+  expect(
+    card.note === "It stood still" &&
+      card.thumb >= 44 &&
+      card.beyond <= 0 &&
+      card.say >= 20,
+    `The card of the test is ${JSON.stringify(card)}.`,
+  );
+  await phone.click(".test-card .fails");
+  await phone.waitForTimeout(100);
+  const { body } = fake.asked.find(({ path }) => path === "/api/act") ?? {};
+  expect(
+    body?.type === "device-test" &&
+      body.test === "x1-height" &&
+      body.at === 3 &&
+      body.answer === "fails" &&
+      body.note === "It stood still",
+    `The phone answered ${JSON.stringify(body)}.`,
+  );
+  // The next step takes its place, folded or not, and it goes as the guide closes.
+  await phone.click(".test-card summary");
+  fake.send({
+    extras: extras({
+      test: {
+        ...TEST_STEP,
+        at: 1,
+        look: null,
+        warning: null,
+        run: null,
+        answers: [{ answer: "next", label: "Next" }],
+      },
+    }),
+  });
+  await phone.waitForSelector('.test-card[open] [data-answer="next"]');
+  fake.send({ extras: extras() });
+  await phone.waitForSelector(".test-card", { state: "hidden" });
+}
+
 /**
  * Walks the page of the phone. `open` opens an address in a window of its own, with a
  * store of its own, and gives its page; `folder` holds the files of the page as built.
@@ -794,6 +873,7 @@ export async function phonePageSteps(
       },
     ],
     [newerStep],
+    [testCardStep, { extras: extras({ test: TEST_STEP }) }],
     [narrowStep, FULL, { width: 320, height: 568 }],
     [narrowStep, FULL, { width: 390, height: 760 }],
     [canvasStep, { canvas: canvasOf(60, { plates: 2, names: ["Front", ""] }) }],

@@ -2666,3 +2666,75 @@ body[data-paired="false"] .tabs {
     transition: none;
   }
 }
+
+/* The step of the guided test of the devices, read beside the machine: large words, and
+   its answers as large as a thumb. */
+.test-card {
+  flex: none;
+  max-height: 72vh;
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.test-card summary {
+  color: var(--muted);
+  font-size: 14px;
+}
+.test-card .test-line {
+  margin: 10px 0 0;
+}
+.test-card .test-say {
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.test-card .test-look {
+  font-size: 18px;
+  line-height: 1.35;
+}
+.test-card .test-run {
+  color: var(--muted);
+}
+.test-card .test-warning {
+  padding: 8px 12px;
+  border-left: 4px solid var(--failure);
+  font-size: 17px;
+  font-weight: 600;
+}
+.test-card .test-note {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.test-card .test-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.test-card .test-answers button {
+  flex: 1 1 40%;
+  min-height: 50px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+}
+.test-card .test-answers .works,
+.test-card .test-answers .next {
+  background: var(--accent);
+  color: #ffffff;
+}
+.test-card .test-answers .fails {
+  color: var(--failure);
+}

@@ -151,6 +151,20 @@ describe("a cup on the X1's rotary attachment in the inspector", () => {
       html,
       /data-act="cup-grip:rollers" title="Das Objekt liegt auf den Rollen[^"]+" aria-pressed="false">Rollen<\/button>/,
     );
+    // The user's own test of a cup takes the mark away, or says that it failed.
+    const tested = (state: "works" | "fails") =>
+      inspectorHtml(shown, "en", null, false, new Set(), {
+        "x1-rotary": {
+          state,
+          at: "2026-12-22T10:00:00.000Z",
+          note: "Mirrored",
+        },
+      });
+    assert.doesNotMatch(tested("works"), /class="experimental/);
+    assert.match(
+      tested("fails"),
+      /class="experimental failed" title="[^"]*Mirrored">/,
+    );
     // The O1's attachment holds a cup its own way.
     const printed = createDocument(cupArtboard(TUMBLER, 140));
     assert.equal(inspect(printed, [], bounds).rotary, undefined);

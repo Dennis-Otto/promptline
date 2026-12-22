@@ -22,6 +22,7 @@ import {
   Grid2x2,
   type IconNode,
   LayoutGrid,
+  ListChecks,
   LocateFixed,
   Plus,
   Printer,
@@ -50,6 +51,7 @@ import type { LaserProblem } from "../main/x1/link.ts";
 import { type Area, mosaicArea } from "../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../shared/camera/recognise.ts";
 import type { ScanProgress } from "../shared/device-scan.ts";
+import type { DeviceMark, MarkStates } from "../shared/device-tests.ts";
 import {
   BED_CAMERAS,
   BED_SHOWN,
@@ -86,6 +88,7 @@ import {
   type MessageKey,
   textOf,
 } from "../shared/i18n.ts";
+import { markHtml } from "./device-mark.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
 import { livePanelHtml, type SheetLive } from "./live-view.ts";
@@ -172,6 +175,8 @@ export interface LaserSheetState {
   readonly openHolders?: number | undefined;
   /** The live picture of a camera, which the "Live video" action opens under it; none while closed. */
   readonly live?: SheetLive | null | undefined;
+  /** What the user's tests of their devices said of what never ran on a real one; none tested without it. */
+  readonly marks?: MarkStates | undefined;
   /** Whether Cut around print cuts around white print too, and whether it leaves burns, as its boxes say. */
   readonly printLight?: boolean | undefined;
   readonly printBurns?: boolean | undefined;
@@ -759,10 +764,10 @@ interface LaserAction {
   /** The explanation that the "?" opens. */
   readonly hint: MessageKey;
   /**
-   * Whether it moves the device and never ran on a real one, until the user tried it:
-   * true for the X1's head, else the explanation that says which device.
+   * What never ran on a real device until the user tested it, whose mark goes with the
+   * tests that hang on it, and the explanation that says which device.
    */
-  readonly untried?: true | MessageKey;
+  readonly untried?: { readonly mark: DeviceMark; readonly hint: MessageKey };
   /** A smaller button beside it, which does the same another way or prepares it. */
   readonly more?: { readonly action: string; readonly label: MessageKey };
 }
@@ -793,7 +798,7 @@ const X1_ACTIONS: readonly LaserAction[] = [
     icon: Focus,
     tip: "laser.tipCaptureMeasured",
     hint: "laser.captureMeasuredHint",
-    untried: true,
+    untried: { mark: "x1-photo-height", hint: "laser.experimentalHint" },
   },
   {
     action: "on-material",
@@ -801,7 +806,7 @@ const X1_ACTIONS: readonly LaserAction[] = [
     icon: Target,
     tip: "laser.tipOnMaterial",
     hint: "laser.onMaterialHint",
-    untried: true,
+    untried: { mark: "x1-on-material", hint: "laser.experimentalHint" },
   },
   {
     action: "measure",
@@ -809,7 +814,7 @@ const X1_ACTIONS: readonly LaserAction[] = [
     icon: ArrowDownToDot,
     tip: "laser.tipMeasure",
     hint: "laser.measureHint",
-    untried: true,
+    untried: { mark: "x1-height", hint: "laser.experimentalHint" },
     more: { action: "measure-points", label: "laser.measurePoints" },
   },
   {
@@ -818,7 +823,7 @@ const X1_ACTIONS: readonly LaserAction[] = [
     icon: ZoomIn,
     tip: "laser.tipMosaic",
     hint: "laser.mosaicHint",
-    untried: true,
+    untried: { mark: "x1-detail", hint: "laser.experimentalHint" },
   },
   {
     action: "cut-print",
@@ -841,26 +846,27 @@ const X1_ACTIONS: readonly LaserAction[] = [
  * The alignment of the original cut lines onto a print of the O1 by the three marks
  * that it printed beside it, for the X1 and the C1 alike, where the drawing has them.
  */
-const MARKS_ACTION: LaserAction = {
+const marksAction = (device: "x1" | "c1"): LaserAction => ({
   action: "align-marks",
   label: "laser.alignMarks",
   icon: LocateFixed,
   tip: "laser.tipAlignMarks",
   hint: "laser.alignMarksHint",
-  untried: "laser.alignMarksUntried",
-};
+  untried: { mark: `${device}-marks`, hint: "laser.alignMarksUntried" },
+});
 
 /** The actions of a device, the alignment to the marks after the cut around the print. */
 function withMarks(
   actions: readonly LaserAction[],
   marks: boolean,
+  device: "x1" | "c1",
   after: string,
 ): readonly LaserAction[] {
   if (!marks) {
     return actions;
   }
   const at = actions.findIndex((each) => each.action === after) + 1;
-  return [...actions.slice(0, at), MARKS_ACTION, ...actions.slice(at)];
+  return [...actions.slice(0, at), marksAction(device), ...actions.slice(at)];
 }
 
 /**
@@ -874,7 +880,7 @@ const C1_ACTIONS: readonly LaserAction[] = [
     icon: ScanLine,
     tip: "laser.tipStartC1",
     hint: "laser.startC1Hint",
-    untried: "laser.experimentalScanHint",
+    untried: { mark: "c1-scan", hint: "laser.experimentalScanHint" },
   },
   {
     action: "scan",
@@ -912,7 +918,7 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: ScanLine,
     tip: "laser.tipStartO1",
     hint: "laser.startO1Hint",
-    untried: "laser.experimentalScanHint",
+    untried: { mark: "o1-scan", hint: "laser.experimentalScanHint" },
   },
   {
     action: "board-scan",
@@ -927,7 +933,7 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: ScanSearch,
     tip: "laser.tipO1Trace",
     hint: "laser.o1TraceHint",
-    untried: "laser.experimentalO1Hint",
+    untried: { mark: "o1-trace", hint: "laser.experimentalO1Hint" },
   },
   {
     action: "board-blanks",
@@ -935,7 +941,7 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: Stamp,
     tip: "laser.tipO1Blanks",
     hint: "laser.o1BlanksHint",
-    untried: "laser.experimentalO1Hint",
+    untried: { mark: "o1-blanks", hint: "laser.experimentalO1Hint" },
   },
   {
     action: "board-parts",
@@ -943,7 +949,7 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: Puzzle,
     tip: "laser.tipO1Parts",
     hint: "laser.o1PartsHint",
-    untried: "laser.experimentalO1Hint",
+    untried: { mark: "o1-parts", hint: "laser.experimentalO1Hint" },
   },
   {
     action: "board-jig",
@@ -951,7 +957,7 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: Grid2x2,
     tip: "laser.tipO1Jig",
     hint: "laser.o1JigHint",
-    untried: "laser.experimentalO1Hint",
+    untried: { mark: "o1-jig", hint: "laser.experimentalO1Hint" },
   },
   {
     action: "board-jig-fill",
@@ -959,7 +965,7 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: LayoutGrid,
     tip: "laser.tipO1JigFill",
     hint: "laser.o1JigFillHint",
-    untried: "laser.experimentalO1Hint",
+    untried: { mark: "o1-jig-fill", hint: "laser.experimentalO1Hint" },
   },
   {
     action: "board-cut",
@@ -1001,9 +1007,14 @@ function actionsHtml(
   const rows = actions.map((each, index) => {
     const label = say(each.label);
     const open = state.help === each.action;
-    // An action untried on a real device says which: the X1's by default.
+    // An action untried on a real device says so, until its tests passed on the user's.
     const tag = each.untried
-      ? `<span class="experimental" title="${say(each.untried === true ? "laser.experimentalHint" : each.untried)}">${say("laser.experimental")}</span>`
+      ? markHtml(
+          each.untried.mark,
+          state.marks ?? {},
+          text(each.untried.hint),
+          locale,
+        )
       : "";
     const more = each.more
       ? `<button type="button" data-laser="${each.more.action}" class="laser-action-more"${busy}>${say(each.more.label)}</button>`
@@ -1098,7 +1109,8 @@ export function laserSheetHtml(
     `<ul class="device-list" aria-label="${say("laser.devices")}">${rows}</ul>` +
     (state.adding
       ? ""
-      : `<button type="button" class="device-add" data-laser="add"${busy}>${iconSvg(Plus)}<span>${say("laser.addDevice")}</span></button>`);
+      : `<div class="device-more"><button type="button" class="device-add" data-laser="add"${busy}>${iconSvg(Plus)}<span>${say("laser.addDevice")}</span></button>` +
+        `<button type="button" class="device-add" data-laser="test"${busy}>${iconSvg(ListChecks)}<span>${say("deviceTest.menu")}</span></button></div>`);
   const check = (name: string, key: MessageKey, on: boolean) =>
     `<label class="setting"><span>${say(key)}</span><input type="checkbox" name="${name}"${on ? " checked" : ""}></label>`;
   const found = bedFound(bed);
@@ -1162,6 +1174,7 @@ export function laserSheetHtml(
         (each) => each.action !== "free" || bed?.photo?.camera === "scan",
       ),
       marks,
+      "c1",
       "cut-scan",
     );
     return (
@@ -1229,6 +1242,7 @@ export function laserSheetHtml(
       withMarks(
         X1_ACTIONS.filter((each) => each.action !== "cut-print" || onPhoto),
         marks,
+        "x1",
         "capture-mosaic",
       ),
       state,

@@ -142,6 +142,7 @@ export interface McpOptions {
   readonly openStep?: Workspace["openStep"];
   readonly deviceOffsets?: Workspace["deviceOffsets"];
   readonly openOffsetTest?: Workspace["openOffsetTest"];
+  readonly deviceTests?: Workspace["deviceTests"];
   readonly cutter?: Workspace["cutter"];
   /** The user's O1, for fetch_o1_scan. */
   readonly printer?: Workspace["printer"];
@@ -544,6 +545,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
         openStep: options.openStep,
         deviceOffsets: options.deviceOffsets,
         openOffsetTest: options.openOffsetTest,
+        deviceTests: options.deviceTests,
         cutter: options.cutter,
         printer: options.printer,
         progress: options.progress,

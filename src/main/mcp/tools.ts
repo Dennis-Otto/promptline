@@ -42,6 +42,7 @@ import { SAM_PARTS } from "../../shared/crystal/segment.ts";
 import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
 import {
   acknowledgeEdit,
+  namesWhatIsThere,
   restoreEdit,
 } from "../../shared/document/acknowledge.ts";
 import {
@@ -677,7 +678,7 @@ import {
   weedingEdit,
 } from "../../shared/document/weeding.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
-import { modulesOn, namesCup } from "../../shared/document/x1-rotary.ts";
+import { modulesOn } from "../../shared/document/x1-rotary.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
@@ -775,6 +776,10 @@ import { stillAsked, stillAsRead, whyEnded } from "./asked.ts";
 import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { CRYSTAL_TOOLS } from "./crystal-tools.ts";
+import {
+  DEVICE_TEST_TOOLS,
+  type DeviceTestReader,
+} from "./device-test-tools.ts";
 import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
   ANSWER_CHARS,
@@ -1419,6 +1424,8 @@ export interface Workspace {
         readonly set: (offsets: Offsets) => void;
       }
     | undefined;
+  /** What the user found in the guided test of their devices; none without the window. */
+  readonly deviceTests?: DeviceTestReader | undefined;
   /**
    * Writes a part of the offset test of a pair of devices as a file of xTool Studio and
    * opens it there; without it, the client opens nothing.
@@ -4640,22 +4647,13 @@ function markAnswer(
   return marks.length > 0 ? { marks } : {};
 }
 
-/** Whether a key names a kind of finding and objects or groups of the document. */
+/** Whether a key names a kind of finding, and what of the document it is about. */
 function knownKey(document: Document, key: string): boolean {
   const colon = key.indexOf(":");
-  const kind = key.slice(0, colon);
   return (
     colon > 0 &&
-    (FINDINGS as readonly string[]).includes(kind) &&
-    key
-      .slice(colon + 1)
-      .split("+")
-      .every(
-        (id) =>
-          namesCup(document, id) ||
-          document.objects[id] !== undefined ||
-          document.groups?.[id] !== undefined,
-      )
+    (FINDINGS as readonly string[]).includes(key.slice(0, colon)) &&
+    namesWhatIsThere(document, key)
   );
 }
 
@@ -18690,6 +18688,7 @@ export const TOOLS: readonly Tool[] = [
   ...CRYSTAL_TOOLS,
   // The projects of Atomm, read and imported (atomm-tools.ts).
   ...atommTools(() => TOOLS),
+  ...DEVICE_TEST_TOOLS,
   // The pages of the web (web-tools.ts).
   ...WEB_TOOLS,
 ];

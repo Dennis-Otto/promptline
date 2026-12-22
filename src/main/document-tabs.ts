@@ -339,16 +339,37 @@ export class Tabs {
     if (!(await this.#project.mayLeave()) || this.#busy()) {
       return false;
     }
-    // Kept as it was, for reopen.
-    this.#closed.push({
+    this.#keepClosed({
       history: this.#history.park(),
       project: this.#project.park(),
       chat: this.#chat.get(),
     });
+    this.#drop(id);
+    return true;
+  }
+
+  /** Keeps a tab that closes as it was, for reopen. */
+  #keepClosed(tab: Parked): void {
+    this.#closed.push(tab);
     if (this.#closed.length > CLOSED_TABS) {
       this.#closed.shift();
     }
-    this.#drop(id);
+  }
+
+  /**
+   * Puts a tab away without asking, for a drawing that Promptline made for a moment, as
+   * one of the guided test of the devices whose place the next one takes: with its
+   * changes, which reopen brings back. Never the tab worked on, nor one that has a file.
+   */
+  putAway(id: number): boolean {
+    const parked = this.#parked.get(id);
+    if (!parked || parked.project.file !== null) {
+      return false;
+    }
+    this.#parked.delete(id);
+    this.#ids.splice(this.#ids.indexOf(id), 1);
+    this.#keepClosed(parked);
+    this.#changed();
     return true;
   }
 

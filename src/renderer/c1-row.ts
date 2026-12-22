@@ -5,7 +5,9 @@
  * ironed onto fabric that the layer is cut or printed in, heat transfer vinyl or
  * transfer paper. As plain functions, so that the tests run them without a page.
  */
+import type { MarkStates } from "../shared/device-tests.ts";
 import {
+  C1_TOOL_INFO,
   type C1Key,
   type C1Settings,
   type C1Tool,
@@ -51,14 +53,26 @@ const CHOICES: Readonly<Partial<Record<C1Key, readonly string[]>>> = {
   effect: PRINT_EFFECTS,
 };
 
-/** The tool of the C1, its values and the material ironed onto fabric of a layer, as HTML, the numbers as the language writes them. */
-export function c1RowHtml(layer: Layer, text: Text): string {
+/** The tool of the C1, its values and the material ironed onto fabric of a layer, as HTML, the numbers as the language writes them; a tool that xTool Studio doesn't offer yet with its mark. */
+export function c1RowHtml(
+  layer: Layer,
+  text: Text,
+  marks: MarkStates = {},
+): string {
   const tool = c1ToolOf(layer);
   if (!tool) {
     return "";
   }
   const own: C1Settings = layer.c1?.tool === tool ? layer.c1 : { tool };
   const offered = c1ToolsFor(layer.process);
+  // A tool that xTool Studio doesn't offer yet says so, until the user tried it.
+  const tried = marks["c1-chop"]?.state;
+  const untried = text(tried ? "deviceTest.failedHere" : "laser.experimental");
+  const nameOf = (each: C1Tool) =>
+    text(`c1.tool.${each}`) +
+    (C1_TOOL_INFO[each].listed || tried === "works"
+      ? ""
+      : ` (${untried.toLowerCase()})`);
   const of = (setting: string) =>
     escapeHtml(text("layers.c1Of", { setting, name: layer.name }));
   const menu =
@@ -67,7 +81,7 @@ export function c1RowHtml(layer: Layer, text: Text): string {
         offered
           .map(
             (each) =>
-              `<option value="${each}"${each === tool ? " selected" : ""}>${escapeHtml(text(`c1.tool.${each}`))}</option>`,
+              `<option value="${each}"${each === tool ? " selected" : ""}>${escapeHtml(nameOf(each))}</option>`,
           )
           .join("") +
         "</select>"

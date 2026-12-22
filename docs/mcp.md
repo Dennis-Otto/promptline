@@ -239,6 +239,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `align_camera` | Finds these crosses on a photo and aligns the camera by them |
 | `set_bed_photo` | Shows, hides, moves or removes the photo of the bed and what was found on it |
 | `set_material_zone` | Says where the material lies, which nesting fills, or finds it again |
+| `read_device_tests` | Reads what the user found in [the guided test of their devices](xtool-devices.md#a-checklist-for-the-first-tests), and one test whole with its photo |
 | `outline_pieces` | Draws the outlines of the pieces found on the bed as paths |
 | `place_on_material` | Lays the design onto a piece found on the bed, as *Place on Material* does |
 | `trace_blank` | Traces the exact outline of a blank on a scan, along its rim |

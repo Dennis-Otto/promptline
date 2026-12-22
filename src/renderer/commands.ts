@@ -481,6 +481,11 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.devices",
   }),
+  // The guided test of the devices, step by step.
+  menu("device-test", "deviceTest.menu", "laser", {
+    always: true,
+    words: "words.device-test",
+  }),
   menu("materials", "materials.menu", "laser", {
     always: true,
     words: "words.materials",

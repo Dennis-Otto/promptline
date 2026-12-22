@@ -30,7 +30,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **Pairing ends without a link.** Press the button on the device while the window waits for it.
 - **The certificate of the device changed.** Remove the device with the bin in its row and pair it again.
 - **The camera of the X1 is busy.** Its live video goes to one program at a time. Close it in xTool Studio or Home Assistant, then *Try again*.
-- **A scan or a measurement doesn't start.** Close the lid and take away what the head could hit. The sheet says what the device answered. A feature with the word *Experimental* hasn't run on a real device yet; [the checklist](xtool-devices.md#a-checklist-for-the-first-tests) says what should happen.
+- **A scan or a measurement doesn't start.** Close the lid and take away what the head could hit. The sheet says what the device answered. A feature with the word *Experimental* hasn't run on a real device yet; [the checklist](xtool-devices.md#a-checklist-for-the-first-tests) leads you through its test, step by step.
 
 ## xTool Studio
 

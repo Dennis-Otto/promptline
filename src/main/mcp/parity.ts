@@ -968,6 +968,11 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["measure_device_offset"],
   ),
   "click:data-offset-close": "window",
+  // The guided test of the devices: the answers are the user's, the results the chat's too.
+  ...same(
+    ["command:device-test", "laser:test", "click:data-device-test"],
+    ["read_device_tests"],
+  ),
 };
 
 /**
