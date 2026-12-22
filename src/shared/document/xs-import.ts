@@ -10,6 +10,7 @@
  * and the tests.
  */
 import { strFromU8, unzipSync } from "fflate";
+import { base64Bytes, bytesBase64 } from "../base64.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { C1_PROCESSES, type C1Settings, c1Read } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
@@ -182,7 +183,7 @@ export function pictureBytes(url: unknown): Uint8Array | null {
     return null;
   }
   try {
-    return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+    return base64Bytes(data);
   } catch {
     return null;
   }
@@ -278,15 +279,6 @@ function pointsData(points: readonly unknown[], closed: boolean): string {
   return pairs.length < 2
     ? ""
     : `M${pairs.map(([x, y]) => `${x} ${y}`).join(" L")}${closed ? " Z" : ""}`;
-}
-
-/** The bytes as base64, in pieces, so that a large picture fits. */
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
 }
 
 /** What the project says of a display: how it is processed and with which values. */
@@ -848,7 +840,7 @@ function objectOf(
       style: { fill: null, stroke: null, strokeWidth: 0 },
       width: size.width * kx,
       height: size.height * ky,
-      src: `data:image/${size.type};base64,${base64(bytes)}`,
+      src: `data:image/${size.type};base64,${bytesBase64(bytes)}`,
     };
   }
   if (text(display.dPath)) {

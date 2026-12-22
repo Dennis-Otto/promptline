@@ -13,8 +13,10 @@
 - **You hear when a font lacks a letter.** Inter has no *Ł*, *ř* or *→* and drew an empty box in their place, which the laser engraved, without a word. The inspector now says beside the text which letters its font lacks, and the chat hears it with its answer.
 - **The single-line fonts write ’, „ and …**, which they left out: *Anna’s* came out as *Anna s*.
 - **A tab or a narrow space in a text no longer draws a box**, and two lines on an arc as small as they are apart no longer make the text vanish.
+- **A stretched path stays stretched.** Where a side was kept at a length, the next point moved put the path back to its old size.
 
 ### Performance
 
 - **A traced SVG comes in at once.** A drawing of 2,000 shapes in one path, filled by the rule of even and odd as Inkscape and Illustrator write it, held the window up for 9 seconds, one of 5,000 for 40. It now takes less than one.
 - **Middle lines of a dark picture take a moment.** *Vectorize* with middle lines took over a minute for a picture with a large dark area; it now takes about a second.
+- **Projects of xTool Creative Space with large pictures open faster**, a picture of 20 MB in a tenth of a second rather than three, and a path of ten thousand points stretches at once.
