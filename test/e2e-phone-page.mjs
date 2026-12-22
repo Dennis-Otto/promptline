@@ -628,7 +628,8 @@ export async function phonePageSteps(
     [unsentStep],
     [photosStep],
     [writingStep],
-    [liveStep, { extras: extras({ live: LIVE }) }],
+    // Without an X1, the canvas has no button for a photo of the bed.
+    [liveStep, { extras: extras({ live: LIVE, laser: false }) }],
     [
       awayStep,
       {
@@ -656,6 +657,15 @@ export async function phonePageSteps(
     try {
       phone = await phoneOf(open, fake, size);
       await step(phone, fake, expect);
+      const shows = await phone.evaluate(() =>
+        [...document.querySelectorAll("[hidden]")]
+          .filter((each) => getComputedStyle(each).display !== "none")
+          .map((each) => each.outerHTML.slice(0, 80)),
+      );
+      expect(
+        shows.length === 0,
+        `Hidden parts of the phone show: ${JSON.stringify(shows)}.`,
+      );
     } finally {
       await phone?.close();
       await fake.close();

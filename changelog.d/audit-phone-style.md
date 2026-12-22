@@ -20,6 +20,8 @@
   button to try again.
 - With Promptline away, the phone says that a tap did nothing, such as **Keep**, another project or
   **Undo**, and shows what is still so.
+- The phone shows the button for a photo of the bed only where an X1 is paired, and the sheet that
+  saves a recipe offers the messages after it only where there are some.
 
 ### Performance
 

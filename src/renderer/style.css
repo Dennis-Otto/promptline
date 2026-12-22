@@ -63,6 +63,13 @@
   box-sizing: border-box;
 }
 
+/* What is hidden shows nowhere, whatever display the rule of its part gives it: the
+   browser's own rule weighs less than any of these. */
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: each rule that gives a part a display would need one more for the part hidden, and one that lacked it showed an option of a recipe that wasn't there. */
+  display: none !important;
+}
+
 /* The hint of an empty field, readable in light and dark. */
 ::placeholder {
   color: var(--text-secondary);

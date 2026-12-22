@@ -57,9 +57,10 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
     env(safe-area-inset-left);
 }
-/* Above the display of each part, which a part that is hidden doesn't take. */
-html [hidden] {
-  display: none;
+/* What is hidden shows nowhere, whatever display the rule of its part gives it. */
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: a rule of a part, such as that of the buttons of the canvas, weighs more or comes later, and showed what was hidden. */
+  display: none !important;
 }
 button {
   font: inherit;
@@ -1367,12 +1368,6 @@ body[data-paired="false"] .tabs {
   font-size: 17px;
   font-weight: 600;
 }
-.viewer-choose[hidden],
-.viewer-region[hidden],
-.viewer-style[hidden] {
-  display: none;
-}
-
 .viewer-find,
 .viewer-draw,
 .viewer-save,
@@ -1654,9 +1649,6 @@ body[data-paired="false"] .tabs {
 }
 .sketch-type::placeholder {
   color: #8e8e93;
-}
-.sketch-type[hidden] {
-  display: none;
 }
 .sketch-foot {
   display: flex;
@@ -2059,10 +2051,6 @@ body[data-paired="false"] .tabs {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
-}
-.picture-options[hidden],
-.style-reference[hidden] {
-  display: none;
 }
 .picture-style,
 .picture-clear {
@@ -2479,9 +2467,6 @@ body[data-paired="false"] .tabs {
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
-}
-.guide-need[hidden] {
-  display: none;
 }
 .guide-need-bar {
   display: flex;
