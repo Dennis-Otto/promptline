@@ -247,12 +247,15 @@ export interface PhoneOptions {
     key: string,
     small: boolean,
   ) => { readonly type: string; readonly data: Uint8Array } | null;
-  /** A message of the phone to the chat, with the objects that it points at, which the window sends as its own. */
+  /**
+   * A message of the phone to the chat, with the objects that it points at, which the
+   * window sends as its own; false where no window is there to send it.
+   */
   readonly prompt: (
     prompt: string,
     files: readonly PhoneFile[],
     objects: readonly string[],
-  ) => void;
+  ) => boolean;
   readonly stop: () => void;
   readonly undo: () => void;
   readonly redo: () => void;
@@ -1275,7 +1278,13 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
             came.delete(came.keys().next().value as string);
           }
         }
-        options.prompt(message.prompt, message.files, message.objects);
+        if (!options.prompt(message.prompt, message.files, message.objects)) {
+          // The phone keeps it, and sends it again under the same id.
+          if (id !== null) {
+            came.delete(id);
+          }
+          return answer(response, 503, { error: "window" });
+        }
         return answer(response, 202, { sent: true });
       }
       // The page of the phone is in front, or no more: the push waits for neither.

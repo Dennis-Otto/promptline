@@ -89,6 +89,7 @@ import {
   printOfStep,
   printsInPasses,
 } from "./print-passes.ts";
+import { SeenFile } from "./seen-file.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work, type XsMade } from "./work/jobs.ts";
 import { SIDE_THREADS } from "./work/thread.ts";
@@ -99,6 +100,9 @@ import { zipFiles } from "./zip-pack.ts";
 /** What the user answers when changes would be lost. */
 export type Unsaved = "save" | "discard" | "cancel";
 
+/** What the user answers where someone else wrote the file since: save under another name, over it, or not. */
+export type SaveOver = "save-as" | "over" | "cancel";
+
 export interface Dialogs {
   /** The path to save to, or null when the user cancels; why, where it isn't the user's own choice. */
   save(suggested: string, why?: string): Promise<string | null>;
@@ -106,6 +110,8 @@ export interface Dialogs {
   open(): Promise<string | null>;
   /** Asks what to do with the changes of the project of the name. */
   unsaved(name: string): Promise<Unsaved>;
+  /** Asks what to do where someone else wrote the file of the name since it was opened or saved here. */
+  over(name: string): Promise<SaveOver>;
   /** Tells the user that a file can't be opened or saved, and why. */
   failed(message: string, detail: string): Promise<void>;
   /** The path to export an SVG to, or null when the user cancels. */
@@ -220,6 +226,8 @@ export interface ProjectState {
   readonly saved: number;
   /** The chat of the last save, none unless given: what the user said since is a change too. */
   readonly kept?: ChatLog;
+  /** Its file as it was read or written last; the same while it is parked, as a save may end then. */
+  readonly seen?: SeenFile;
 }
 
 /** The most characters of the name of an object, a plate or a pass in the name of a file, of which a system takes 255 in all. */
@@ -269,6 +277,8 @@ export class Project {
   #saved: number;
   /** The chat as the file has it, or as the project began. */
   #kept: ChatLog;
+  /** Its file as it was read or written last. */
+  #seen = new SeenFile();
   /** The chat of a project just taken up, until the windows have its drawing (settle). */
   #coming: ChatLog | null = null;
   readonly #history: History;
@@ -367,6 +377,7 @@ export class Project {
       named: this.#named,
       saved: this.#saved,
       kept: this.#kept,
+      seen: this.#seen,
     };
   }
 
@@ -380,6 +391,7 @@ export class Project {
     this.#named = state.named;
     this.#saved = state.saved;
     this.#kept = state.kept ?? EMPTY_CHAT;
+    this.#seen = state.seen ?? new SeenFile();
     this.#coming = chat;
   }
 
@@ -1539,9 +1551,41 @@ export class Project {
     return true;
   }
 
-  /** Saves to the file of the project, or asks for one before the first save. */
+  /**
+   * Saves to the file of the project, or asks for one before the first save. Where
+   * someone else wrote the file since, the user is asked first.
+   */
   async save(): Promise<boolean> {
-    return this.#file ? this.#write(this.#file) : this.saveAs();
+    const file = this.#file;
+    if (!file) {
+      return this.saveAs();
+    }
+    // What to save as it is now, though another tab may show before it is written.
+    const now = this.#now();
+    const seen = this.#seen;
+    if (await seen.changed(file)) {
+      const answer = await this.#dialogs.over(this.name);
+      if (answer === "save-as" && now.taken === this.#taken) {
+        return this.saveAs();
+      }
+      if (answer !== "over") {
+        return false;
+      }
+    }
+    return this.#write(file, now, seen);
+  }
+
+  /**
+   * The project as it is now, which is what its file holds, though an agent may go on
+   * while it is packed and written.
+   */
+  #now() {
+    return {
+      revision: this.#history.revision,
+      document: this.#history.document,
+      chat: this.#chat.get(),
+      taken: this.#taken,
+    };
   }
 
   /** Asks where to save, and saves there; why, where the user didn't ask to save. */
@@ -1556,22 +1600,22 @@ export class Project {
     return this.#write(file);
   }
 
-  async #write(file: string): Promise<boolean> {
-    // The document as it is now, which is what the file holds, though an agent may go
-    // on while it is packed and written.
-    const revision = this.#history.revision;
-    const document = this.#history.document;
-    const chat = this.#chat.get();
-    const taken = this.#taken;
+  /** Writes the project into a file: its own as it was seen last, or another one. */
+  async #write(
+    file: string,
+    { revision, document, chat, taken } = this.#now(),
+    seen = new SeenFile(),
+  ): Promise<boolean> {
     try {
       // Whole or not at all, so that the project saved before stays until this one is there.
-      await writeWhole(
+      await seen.written(
         file,
         await this.#work.run("pack", {
           document,
           app: this.#app,
           chat,
         }),
+        writeWhole,
       );
     } catch (error) {
       await this.#dialogs.failed(
@@ -1585,6 +1629,7 @@ export class Project {
       return true;
     }
     this.#file = file;
+    this.#seen = seen;
     this.#saved = revision;
     this.#kept = chat;
     this.#changed(this.#history.document);
@@ -1593,9 +1638,14 @@ export class Project {
 
   /**
    * Opens a project, the file given, such as one of Open Recent, or one that the user
-   * chooses, once the changes of this one are safe.
+   * chooses, once the changes of this one are safe. `place` is asked once it is read,
+   * right before it takes the place of this one, as the window goes on meanwhile: where
+   * it says no, nothing opens.
    */
-  async open(given?: string): Promise<boolean> {
+  async open(
+    given?: string,
+    place: () => boolean = () => true,
+  ): Promise<boolean> {
     if (!(await this.mayLeave())) {
       return false;
     }
@@ -1604,13 +1654,16 @@ export class Project {
       return false;
     }
     if (XS_FILE.test(file)) {
-      return this.#openXs(file);
+      return this.#openXs(file, place);
     }
+    const seen = new SeenFile();
+    await seen.read(file);
     const opened = await this.#read(file);
-    if (!opened) {
+    if (!(opened && place())) {
       return false;
     }
     this.#replace(opened.document, file, opened.chat);
+    this.#seen = seen;
     return true;
   }
 
@@ -1619,7 +1672,7 @@ export class Project {
    * that saving asks where the project of Promptline goes and the file stays as xTool
    * Studio wrote it; says what it left out.
    */
-  async #openXs(file: string): Promise<boolean> {
+  async #openXs(file: string, place: () => boolean): Promise<boolean> {
     const name = path.basename(file);
     const read = await this.#readXs(file, async (why) => {
       await this.#dialogs.failed(
@@ -1628,7 +1681,7 @@ export class Project {
       );
       return false;
     });
-    if (!read) {
+    if (!(read && place())) {
       return false;
     }
     this.#replace(read.document, null, EMPTY_CHAT, {
@@ -1640,15 +1693,16 @@ export class Project {
 
   /**
    * Opens the sample project as a copy without a file, once the changes of this one
-   * are safe, so that saving it asks where and its own file stays as it is.
+   * are safe, so that saving it asks where and its own file stays as it is; `place` as
+   * open asks it.
    */
-  async openSample(): Promise<boolean> {
+  async openSample(place: () => boolean = () => true): Promise<boolean> {
     const sample = this.#sample();
     if (!(sample && (await this.mayLeave()))) {
       return false;
     }
     const opened = await this.#read(sample);
-    if (!opened) {
+    if (!(opened && place())) {
       return false;
     }
     this.#replace(opened.document, null, opened.chat, "sample");
@@ -1759,6 +1813,7 @@ export class Project {
     this.#taken += 1;
     this.#history.reset(document);
     this.#file = file;
+    this.#seen = new SeenFile();
     this.#named = named;
     this.#saved = this.#history.revision;
     this.#kept = chat;

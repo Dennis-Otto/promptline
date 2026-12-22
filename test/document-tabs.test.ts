@@ -27,6 +27,7 @@ function tabs(
   busy: boolean | (() => boolean) = false,
   asking: Promise<void> = Promise.resolve(),
   later?: () => void,
+  platform?: string,
 ) {
   const history = new History(welcomeDocument());
   const asked: string[] = [];
@@ -68,6 +69,7 @@ function tabs(
     },
     typeof busy === "function" ? busy : () => busy,
     later,
+    platform,
   );
   return {
     history,
@@ -78,6 +80,15 @@ function tabs(
     changes: () => changes,
     shown,
   };
+}
+
+/** Waits until something holds, half a minute at most on a busy computer. */
+async function until(holds: () => boolean) {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && !holds()) {
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  assert.ok(holds());
 }
 
 describe("the tabs of the documents", () => {
@@ -144,8 +155,9 @@ describe("the tabs of the documents", () => {
     assert.equal(working.add(), null);
     assert.equal(await working.run("new-tab"), false);
     assert.equal(await working.close(), false);
-    assert.equal(await working.open(async () => true), true);
-    // With changes, a project would need a tab of its own, which an agent keeps from it.
+    // A project would come into the tab that the agent, or a device with its photo, works on.
+    assert.equal(await working.open(async () => true), false);
+    // With changes, it would need a tab of its own, which an agent keeps from it.
     const changed = tabs([], true);
     changed.history.commit(hide);
     assert.equal(await changed.made.open(async () => true), false);
@@ -340,6 +352,120 @@ describe("the tabs of the documents", () => {
       made.list().tabs.map((tab) => tab.id),
       [1, 2],
     );
+  });
+
+  it("show the project of a file in the tab that has it, never in a second", async () => {
+    let busy = false;
+    const { history, made, project } = tabs(
+      [],
+      () => busy,
+      undefined,
+      undefined,
+      "win32",
+    );
+    let read = 0;
+    /** Opens the project of a file, as Project does once it has read it. */
+    const open = (file: string) =>
+      made.open(async () => {
+        read += 1;
+        project.resume({ file, named: null, saved: history.revision });
+        return true;
+      }, file);
+    assert.equal(await open("/a/Lid.promptline"), true);
+    history.commit(hide);
+    assert.equal(await open("/a/Box.promptline"), true);
+    assert.deepEqual([made.active, read], [2, 2]);
+    // From another tab, however the system writes its name: the tab with the changes.
+    assert.equal(await open("/A/lid.PROMPTLINE"), true);
+    assert.deepEqual([made.active, read], [1, 2]);
+    assert.equal(history.canUndo, true);
+    assert.equal(made.list().tabs.length, 2);
+    // From a new tab as it began, which goes; one with a drawing stays.
+    made.add();
+    assert.equal(await open("/a/Box.promptline"), true);
+    assert.deepEqual(
+      made.list().tabs.map((tab) => tab.id),
+      [1, 2],
+    );
+    made.add();
+    history.commit(hide);
+    assert.equal(await open("/a/Lid.promptline"), true);
+    assert.deepEqual([made.active, made.list().tabs.length], [1, 3]);
+    // It shows already, also while an agent works in it; another tab waits for the agent.
+    busy = true;
+    assert.equal(await open("/a/Lid.promptline"), true);
+    assert.equal(await open("/a/Box.promptline"), false);
+    assert.deepEqual([made.active, read], [1, 2]);
+  });
+
+  it("keep what the user draws in a tab while a project is read for it", async () => {
+    const { history, made, project } = tabs();
+    const load = (reading: () => void) => async (place: () => boolean) => {
+      reading();
+      if (!place()) {
+        return false;
+      }
+      project.restore(startDocument(), EMPTY_CHAT);
+      return true;
+    };
+    // In the new document, and in the tab that a project gets of its own.
+    for (const [drawn, opened] of [
+      [1, 2],
+      [4, 5],
+    ] as const) {
+      assert.equal(await made.open(load(() => history.commit(hide))), true);
+      assert.equal(made.active, opened);
+      assert.equal(history.canUndo, false);
+      made.select(drawn);
+      assert.deepEqual(
+        history.steps.map((step) => step.label),
+        ["Hide"],
+      );
+      made.add();
+      history.commit(hide);
+    }
+    // One that doesn't open leaves a tab with a drawing where it is.
+    const count = made.list().tabs.length;
+    const failing = made.open(async () => {
+      history.commit(hide);
+      return false;
+    });
+    assert.equal(await failing, false);
+    assert.equal(made.list().tabs.length, count + 1);
+    assert.equal(history.canUndo, true);
+  });
+
+  it("open a project once an agent is done that began while it was read", async () => {
+    let busy = false;
+    let told = 0;
+    let read = 0;
+    const { history, made, project } = tabs(
+      [],
+      () => busy,
+      undefined,
+      () => {
+        told += 1;
+      },
+    );
+    const opening = made.open(async (place) => {
+      read += 1;
+      if (read === 1) {
+        busy = true;
+      }
+      if (!place()) {
+        return false;
+      }
+      project.restore(startDocument(), EMPTY_CHAT);
+      return true;
+    });
+    await until(() => told === 1);
+    assert.equal(made.list().tabs.length, 1);
+    history.commit(hide);
+    busy = false;
+    assert.equal(await opening, true);
+    assert.deepEqual([made.active, read], [2, 2]);
+    made.select(1);
+    assert.equal(history.canUndo, true);
   });
 
   it("keep the tab that is asked about, and one where an agent began meanwhile", async () => {

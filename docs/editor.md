@@ -119,6 +119,7 @@ The buttons of the status bar switch the views; the same are in the context menu
 
 - **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
 - **One file.** *Save* writes a `.promptline`, which holds the drawing, its pictures and its chats. A double click opens it.
+- **One tab for a file.** A project that is open already shows in its tab, with its changes, however you open it again. Where its file was changed elsewhere since, such as on another computer through a synced folder, *Save* asks first: under another name, over it, or not at all.
 - **After a crash.** Promptline keeps a copy of changes that aren't saved every two minutes. If it closed without saving, as after a crash or a power cut, the next start asks *Restore the changes that weren't saved?* and opens the copy without a file, for you to save where you want.
 - **Hand over.** *Open in xTool Studio* opens the plate that you see. *Save xTool Files…* writes a file for each plate, and *Export…* an SVG, a DXF or a PNG.
 

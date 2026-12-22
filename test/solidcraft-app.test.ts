@@ -512,6 +512,51 @@ describe("SolidCraft in the app", () => {
     }
   });
 
+  it("keeps a view in the chat of the project that it shows, wherever the user is by then", async () => {
+    const { host } = fakeHost({
+      kind: "picture",
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+      still: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+      frames: 1,
+    });
+    let begun: () => void = () => {};
+    const begins = new Promise<void>((resolve) => {
+      begun = resolve;
+    });
+    let draw: () => void = () => {};
+    const drawn = new Promise<void>((resolve) => {
+      draw = resolve;
+    });
+    const saving = savingIn();
+    const fake = await started({
+      ...host,
+      view: async (...args) => {
+        begun();
+        await drawn;
+        return host.view(...args);
+      },
+    });
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const showing = fake.served[0]?.solidcraft?.view(
+      fake.served[0]?.history.document as Document,
+      ASK,
+      "Assembled",
+    );
+    try {
+      await begins;
+      await call("project", "new-tab");
+      draw();
+      await showing;
+      assert.deepEqual((call("chat-log") as ChatLog).entries, []);
+      assert.equal(call("tab-select", 1), true);
+      assert.equal((call("chat-log") as ChatLog).entries.at(-1)?.type, "views");
+    } finally {
+      rmSync(saving.folder, { recursive: true, force: true });
+      savedAs = null;
+    }
+  });
+
   it("builds the design of the tab from the menu File, and says the problems in the window's words", async () => {
     const { host, asked } = fakeHost({
       kind: "picture",

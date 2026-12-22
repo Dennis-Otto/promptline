@@ -38,6 +38,17 @@ export async function launchBenchApp({ mcpPort, phonePort }, folder) {
     TMPDIR: temp,
   };
   const app = await electron.launch({ args: ["."], cwd: root, env });
+  try {
+    return { app, page: await readyPage(app), data, temp, xtool };
+  } catch (error) {
+    // An app whose page never shows would run on, on its ports, for the next start.
+    await app.close();
+    throw error;
+  }
+}
+
+/** The page of the app once it draws, past the setup of the first start, in the size of the benchmark. */
+async function readyPage(app) {
   const page = await app.firstWindow();
   page.setDefaultTimeout(120_000);
   await page.waitForFunction(
@@ -70,7 +81,7 @@ export async function launchBenchApp({ mcpPort, phonePort }, folder) {
     window.unmaximize();
     window.setBounds({ x: 40, y: 40, width: 1600, height: 1000 });
   });
-  return { app, page, data, temp, xtool };
+  return page;
 }
 
 /** A client of the app's MCP server, as an agent connects; close() lets it go again. */

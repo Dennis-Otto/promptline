@@ -226,7 +226,8 @@ export async function served(
       key === "slide-1"
         ? { type: "image/jpeg", data: new Uint8Array(small ? [1] : [1, 2]) }
         : null,
-    prompt: (prompt, files) => prompts.push({ prompt, files: files.length }),
+    prompt: (prompt, files) =>
+      prompts.push({ prompt, files: files.length }) > 0,
     stop: () => asked.push("stop"),
     undo: () => asked.push("undo"),
     redo: () => asked.push("redo"),
