@@ -8,6 +8,7 @@ import {
   type DrawObject,
   type Picture,
   type Process,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
@@ -200,6 +201,26 @@ describe("how sharp a picture is for its size", () => {
         false,
       );
     }
+  });
+
+  it("judges a picture by the machine of its plate, not of the artboard", () => {
+    const x1 = drawing("engrave-raster", "x1");
+    const two = applyAll(x1, [
+      { type: "set-plates", plates: 2, machines: ["", "o1"] },
+    ]).document;
+    const [left] = plateCornerOf(two, 1);
+    // 220 dpi do for an engraving of the X1 on the first plate, not for the O1's print.
+    const there = picture({ transform: [1, 0, 0, 1, left + 10, 10] });
+    const of = (each: Picture) =>
+      pictureSharpness(two, each, "engrave-raster", pixels(173));
+    assert.deepEqual(
+      [of(picture())?.needed, of(picture())?.coarse, of(picture())?.print],
+      [254, false, false],
+    );
+    assert.deepEqual(
+      [of(there)?.needed, of(there)?.coarse, of(there)?.print],
+      [300, true, true],
+    );
   });
 
   it("measures a picture to print and cut against 300 dpi on any machine", () => {
