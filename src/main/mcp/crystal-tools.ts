@@ -578,6 +578,9 @@ export interface ModelArgs {
   readonly keep?: boolean | undefined;
 }
 
+/** From which share of its front on a model without a back is said to be open: a hole of a scan is no more. */
+const OPEN_SHARE = 0.05;
+
 /**
  * Puts a model into the crystal, as add_3d_model does, and as the button of the
  * inspector does with a picture, a step of the user then: its entry for the agent.
@@ -763,6 +766,11 @@ export async function putModel(
       ? made.triangles > 0
         ? { triangles: made.triangles }
         : { points: made.vertices }
+      : {}),
+    ...((made.open ?? 0) > OPEN_SHARE
+      ? {
+          open: `The model has no back in ${Math.round((made.open as number) * 100)} % of its front, as a relief or a scan: the crystal shows its surface there as one layer of points, not a body. Tell the user.`,
+        }
       : {}),
     block: blockEntry(blockOf(document)),
   };

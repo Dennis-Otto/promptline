@@ -14,6 +14,7 @@ import {
   modelDepth,
   modelPicture,
   modelSize,
+  openShare,
   placeModel,
   urlBytes,
 } from "../src/shared/crystal/model3d.ts";
@@ -432,6 +433,23 @@ describe("the columns of a mesh", () => {
         Math.abs(front - (17 - 0.8 * Math.min(across, 10 - across))) < 0.01,
       );
     }
+  });
+
+  it("says which share of a mesh has no back, seen from its front", () => {
+    const closed = boxMesh([0, 0, 0], [10, 6, 4]);
+    // A sheet beside it, as high and as wide as the half of it.
+    const sheet: Mesh = {
+      positions: Float32Array.of(10, 0, 2, 15, 0, 2, 15, 6, 2, 10, 6, 2),
+      triangles: Uint32Array.of(0, 1, 2, 0, 2, 3),
+    };
+    assert.equal(openShare(closed), 0);
+    assert.equal(openShare(sheet), 1);
+    near(openShare(joined(closed, sheet)), 1 / 3);
+    // A cloud of points has no surface at all.
+    assert.equal(
+      openShare({ positions: sheet.positions, triangles: new Uint32Array(0) }),
+      0,
+    );
   });
 
   it("swaps the width and the depth of a turned model", () => {

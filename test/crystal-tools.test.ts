@@ -964,6 +964,42 @@ describe("the tool add_3d_model", () => {
   });
 });
 
+describe("a model without a back", () => {
+  it("shows its surface in the crystal, and says that it is open", async () => {
+    // A roof of 10 by 10 mm, 4 mm high along its middle.
+    const relief: Mesh = {
+      positions: Float32Array.of(
+        ...[0, 0, 0, 5, 0, 4, 10, 0, 0],
+        ...[0, 10, 0, 5, 10, 4, 10, 10, 0],
+      ),
+      triangles: Uint32Array.of(0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4),
+    };
+    const made = workspaceOf(documentOf());
+    made.files.set("/chat/Relief.stl", writeModel(relief, "stl"));
+    made.files.set("/chat/Dog.stl", writeModel(cuboid(6, 8, 4), "stl"));
+    const closed = await call(made.space, "add_3d_model", {
+      file: "/chat/Dog.stl",
+    });
+    assert.equal(closed.open, undefined);
+    made.space.history.undo();
+    const open = await call(made.space, "add_3d_model", {
+      file: "/chat/Relief.stl",
+      width: 10,
+    });
+    assert.match(
+      open.open as string,
+      /^The model has no back in 100 % of its front, as a relief or a scan/,
+    );
+    const said = saidOf(
+      (await call<ToolImage>(made.space, "render_crystal", {
+        views: ["front"],
+      })) as ToolImage,
+    );
+    // A point for each half mm of its 10 by 10 mm.
+    assert.equal(said.points, 400);
+  });
+});
+
 describe("the frame of a solid", () => {
   /** How wide, high and deep the points of a crystal lie, as render_crystal says it. */
   async function filled(space: Workspace): Promise<number[]> {

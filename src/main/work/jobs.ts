@@ -56,6 +56,7 @@ import {
   model3dOf,
   modelPicture,
   modelSize,
+  openShare,
 } from "../../shared/crystal/model3d.ts";
 import { crystalMesh } from "../../shared/crystal/nets.ts";
 import { type PlyFormat, plyOf } from "../../shared/crystal/ply.ts";
@@ -785,6 +786,8 @@ export interface ModelMade {
   readonly size: readonly [number, number, number];
   readonly vertices?: number;
   readonly triangles?: number;
+  /** Which share of a mesh, seen from its front as it lies, has no back, 0 to 1. */
+  readonly open?: number;
   /** The box of what a solid fills as it lies, in its own mm. */
   readonly box?: Box3;
 }
@@ -800,6 +803,7 @@ function modelMade(model: ModelOf, longest: number): ModelMade {
     : loose;
   return {
     ...(loose.field ? { box: made.box } : {}),
+    ...(loose.mesh ? { open: openShare(loose.mesh) } : {}),
     png: encodePng(modelPicture(made, longest)),
     size: modelSize(made).map((side) => Math.round(side * 1000) / 1000) as [
       number,
