@@ -1021,6 +1021,57 @@ describe("the findings that stand", () => {
 describe("the check of an agent's work", () => {
   const before = design({ cut: [rect("far", 300, 10, 20, 10)] });
 
+  it("tells the agent what the laser makes otherwise than the canvas shows it, and what helps", () => {
+    const drawn = (
+      id: string,
+      process: "engrave-vector" | "score",
+      more: Record<string, unknown>,
+      x: number,
+    ) => ({
+      type: "add-object" as const,
+      layer: "layer-1",
+      index: 1,
+      object: {
+        ...rect(id, x, 100, 5, 5),
+        process,
+        ...more,
+      } as unknown as DrawObject,
+    });
+    const after = applyAll(before, [
+      drawn(
+        "frame",
+        "engrave-vector",
+        { style: { fill: null, stroke: "#000000", strokeWidth: 2 } },
+        10,
+      ),
+      drawn(
+        "ground",
+        "engrave-vector",
+        { style: { fill: "#ffffff", stroke: null, strokeWidth: 0 } },
+        30,
+      ),
+      drawn(
+        "photo",
+        "score",
+        { kind: "image", src: "data:image/png;base64,AAAA" },
+        50,
+      ),
+    ]).document;
+    const said = reviewPrompt(newProblems(before, after), after);
+    assert.match(
+      said,
+      /frame \(frame\) is a line to engrave drawn 1 mm wide or wider.*outline_stroke.*\[wide-line:frame\]/,
+    );
+    assert.match(
+      said,
+      /ground \(ground\) is a white or light area to engrave.*combine_shapes.*\[light-area:ground\]/,
+    );
+    assert.match(
+      said,
+      /photo \(photo\) is a picture to be cut or scored.*\[picture-line:photo\]/,
+    );
+  });
+
   it("finds only the new problems that spoil a part, each with its new places", () => {
     assert.deepEqual(newProblems(before, before), []);
     // The part beyond the artboard was there before; a hidden layer is a note.

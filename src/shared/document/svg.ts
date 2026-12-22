@@ -137,10 +137,15 @@ function plainElementOf(
   const common = ` id="${escapeXml(object.id)}" data-name="${escapeXml(object.name)}"${own}${transformOf(object.transform)}${paintOf(object.style, gradientId)}`;
   switch (object.kind) {
     case "rect": {
+      // At most half of the shorter side, as the canvas and the other files draw it: SVG
+      // holds each radius to its own side, and would make the corners oval.
+      const round = Math.min(
+        object.cornerRadius,
+        object.width / 2,
+        object.height / 2,
+      );
       const radius =
-        object.cornerRadius > 0
-          ? ` rx="${svgNumber(object.cornerRadius)}" ry="${svgNumber(object.cornerRadius)}"`
-          : "";
+        round > 0 ? ` rx="${svgNumber(round)}" ry="${svgNumber(round)}"` : "";
       return `<rect${common} width="${svgNumber(object.width)}" height="${svgNumber(object.height)}"${radius}/>`;
     }
     case "ellipse":

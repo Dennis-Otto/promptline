@@ -104,6 +104,9 @@ function rasterDrawing(
           background: "#ffffff",
           artboard: "#ffffff",
           edge: "#ffffff",
+          // The agent sees what the machine makes of an object without a colour; a file
+          // to engrave or to print holds only what is painted.
+          bare: view.shrunk === true,
         },
         null,
         view.outline ? "process" : false,

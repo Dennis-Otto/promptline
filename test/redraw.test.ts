@@ -118,6 +118,44 @@ describe("a step drawn anew only where it changed the drawing", () => {
     });
   });
 
+  it("reaches as far as the wider lines of a shape stretched one way", () => {
+    // Four times as wide as it was drawn and a quarter as high: its line of 2 mm is 8 mm
+    // wide where it runs down, 16 pixels, twice, and 3.
+    const wide = (x: number) =>
+      ({
+        ...rect("wide", 0, 0, 10, 2),
+        transform: [4, 0, 0, 0.25, x, 100],
+      }) as DrawObject;
+    const stretched = drawing([wide(50)]);
+    assert.deepEqual(region(stretched, changed(stretched, wide(60))), {
+      x: 65,
+      y: 165,
+      width: 170,
+      height: 75,
+    });
+    // The thinnest line is as wide as that by the mean of both ways: here 6 pixels.
+    const thin = { ...wide(50), style: { ...wide(50).style, strokeWidth: 0 } };
+    const line = drawing([{ ...thin, transform: [4, 0, 0, 0.25, 50, 100] }]);
+    const cover = redrawRegion(
+      line,
+      changed(line, { ...thin, name: "again" }),
+      { ...VIEW, scale: 1 },
+      boxOf,
+      3,
+      1000,
+      800,
+    );
+    assert.equal(cover?.x, 50 - (2 * 12 + 3));
+    // A shape squeezed flat has no way across, and its line stays as wide as it is.
+    const flat = drawing([{ ...thin, transform: [0, 0, 0, 1, 50, 100] }]);
+    assert.ok(
+      region(
+        flat,
+        changed(flat, { ...thin, transform: [0, 0, 0, 1, 60, 100] }),
+      ),
+    );
+  });
+
   it("draws a picture that reaches in anew whole, not cut by the edge", () => {
     const picture = (id: string, x: number, y: number) =>
       ({

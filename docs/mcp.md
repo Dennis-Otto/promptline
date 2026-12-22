@@ -382,6 +382,10 @@ The agent can do what the user does in the window, and the user watches it there
   - `pin-tight`: a hole smaller than the axle or pin through it, with how far that reaches into the material as `size`, from 0.2 mm, more where the outlines of a box or a kit make up for their kerf;
   - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`.
 - **Warnings of the pictures:** `coarse`, with the dpi as `size`, for a picture that would be engraved or printed blurred, which `bring_picture_to_500_ppi` or `upscale_picture` makes sharp. A generated picture is measured against 500 PPI, and one that keeps them never counts as coarse.
+- **Warnings of what the laser makes otherwise** than the canvas shows it:
+  - `wide-line`: a line to engrave, drawn 1 mm wide or wider. The laser runs along it once, as thin as its beam; `outline_stroke` turns it into an area.
+  - `light-area`: a white or light area to engrave. It burns like any dark one, as the laser goes by the layer and not by the colour.
+  - `picture-line`: a picture on a layer that cuts or scores, of which no machine makes anything.
 - **Of a cup on the rotary attachment of the X1:** an error for a layer that names the CO2 module on the rollers, where it doesn't work (`rotary-co2`); warnings for an end of the cup that the attachment doesn't hold (`rotary-size`, with how many mm it is across), and on the rollers for a cup that tapers (`rotary-taper`) and for lines (`rotary-line`).
 - **Notes:** layers without a process, and hidden layers.
 

@@ -17,6 +17,7 @@ import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const wood = LOOKS["plywood-3"];
+const slate = LOOKS.slate;
 
 const shape = (style: Partial<DrawObject["style"]>, more = {}) =>
   ({
@@ -67,6 +68,9 @@ describe("the look of a material", () => {
     assert.equal(lookedObject(shape({}), "none", wood), null);
     const picture = { ...shape({}), kind: "image" } as unknown as DrawObject;
     assert.equal(lookedObject(picture, "engrave-raster", wood), picture);
+    // No machine makes anything of a picture along a line.
+    assert.equal(lookedObject(picture, "cut", wood), null);
+    assert.equal(lookedObject(picture, "score", wood, true), null);
     assert.deepEqual(
       lookedObject(shape({ fill: "#ff0000" }), "cut", wood)?.style,
       {
@@ -87,16 +91,16 @@ describe("the look of a material", () => {
     );
     assert.deepEqual(
       lookedObject(shape({ fill: "#202020" }), "engrave-vector", wood)?.style,
-      { fill: wood.engrave, stroke: wood.engrave, strokeWidth: 0.15 },
+      { fill: wood.engrave, stroke: null, strokeWidth: 0.15 },
     );
-    // White stays the material; a gradient burns whole; no stroke stays none.
+    // White burns like black, as the laser goes by the layer; a gradient burns whole.
     assert.deepEqual(
       lookedObject(
         shape({ fill: "#ffffff", stroke: null }),
         "engrave-vector",
         wood,
       )?.style,
-      { fill: wood.sheet, stroke: null, strokeWidth: 0.15 },
+      { fill: wood.engrave, stroke: null, strokeWidth: 0.15 },
     );
     assert.deepEqual(
       lookedObject(
@@ -106,12 +110,19 @@ describe("the look of a material", () => {
       )?.style,
       { fill: wood.engrave, stroke: null, strokeWidth: 0.15 },
     );
-    // A line alone, without an area.
-    assert.deepEqual(lookedObject(shape({}), "engrave-vector", wood)?.style, {
-      fill: null,
-      stroke: wood.engrave,
-      strokeWidth: 0.15,
-    });
+    // A line alone, without an area: as thin as the beam, however wide it is drawn and
+    // whatever its colour.
+    for (const style of [
+      {},
+      { strokeWidth: 3 },
+      { stroke: "#ffffff" },
+      { stroke: null },
+    ]) {
+      assert.deepEqual(
+        lookedObject(shape(style), "engrave-vector", wood)?.style,
+        { fill: null, stroke: wood.engrave, strokeWidth: 0.15 },
+      );
+    }
     // Nor has one whose gradient was taken away, as the inspector leaves it.
     assert.deepEqual(
       lookedObject(shape({ gradient: null } as never), "engrave-vector", wood)
@@ -121,6 +132,24 @@ describe("the look of a material", () => {
     assert.equal(light("#f5f0e6"), true);
     assert.equal(light("#808080"), false);
     assert.equal(light("red"), false);
+  });
+
+  it("keeps what is printed as it is drawn, but for what is cut, and how each looks", () => {
+    assert.ok(wood && slate);
+    const red = shape({ fill: "#ff0000", strokeWidth: 2 });
+    for (const process of [
+      "engrave-vector",
+      "engrave-raster",
+      "print-and-cut",
+    ] as const) {
+      assert.equal(lookedObject(red, process, wood, true), red);
+    }
+    const cut = lookedObject(red, "cut", wood, true);
+    assert.equal(cut?.style.stroke, wood.cut);
+    // The same for the same object, so that what is worked out for it stays.
+    assert.equal(lookedObject(red, "cut", wood, true), cut);
+    assert.equal(lookedObject(red, "cut", slate)?.style.stroke, slate.cut);
+    assert.equal(lookedObject(red, "score", slate)?.style.stroke, slate.score);
   });
 
   it("burns an engraving in greys as deep as each colour is dark, also along a gradient", () => {

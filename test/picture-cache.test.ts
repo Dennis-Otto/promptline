@@ -160,6 +160,20 @@ describe("the pictures that the window keeps decoded", () => {
     assert.deepEqual(freed, ["b"]);
   });
 
+  it("keeps only the pictures of some data where asked, and frees every level of the others", () => {
+    const freed: string[] = [];
+    const cache = new PictureCache();
+    cache.set("a", 0, image("a0", 10, 10, freed));
+    cache.set("a", 1, image("a1", 10, 10, freed));
+    cache.set("b", 0, image("b0", 10, 10, freed));
+    cache.set("broken", 0, null);
+    cache.keepOnly(new Set(["b", "never seen"]));
+    assert.deepEqual(freed, ["a0", "a1"]);
+    assert.equal(cache.bytes, 534);
+    assert.equal(cache.size, 1);
+    assert.equal(cache.failed("broken"), false);
+  });
+
   it("forgets every picture without freeing it, as after CanvasKit was made anew", () => {
     const freed: string[] = [];
     const cache = new PictureCache();

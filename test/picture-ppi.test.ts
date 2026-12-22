@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { DepthModelError } from "../src/main/depth-model.ts";
 import type { AskGeometry } from "../src/main/geometry.ts";
 import { PPI_SETTLE, ppiKeeper } from "../src/main/picture-ppi.ts";
+import { rasterEdit } from "../src/renderer/canvas/engrave.ts";
 import type { DepthLook } from "../src/shared/depth-look.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -119,6 +120,7 @@ function window(
 /** A history with a keeper that hears its steps, and what the windows heard. */
 function kept(
   options: {
+    lines?: number;
     geometry?: AskGeometry;
     model?: boolean | (() => Promise<unknown>);
   } = {},
@@ -141,6 +143,7 @@ function kept(
                 : new Uint8Array(1);
             },
           },
+    lines: () => options.lines,
     showDepth: (look) => looks.push(look),
     changed: () => {
       told += 1;
@@ -1026,5 +1029,160 @@ describe("a step that leads to more", () => {
       operations: [{ type: "remove-object", id: "note" }],
     });
     assert.deepEqual(heard, ["Move to 1", "Move to 1", "Move to 1", "Write"]);
+  });
+});
+
+describe("an engraving whose picture changes its size", () => {
+  const RASTER = { mode: "atkinson", brightness: 20 } as const;
+  /** A window that engraves a picture at its size, at so many lines per mm. */
+  function engraver(lines = 10, fails = () => false) {
+    const asked: Extract<GeometryRequest, { kind: "engrave" }>[] = [];
+    const geometry = (async (request, document) => {
+      const engrave = request as Extract<GeometryRequest, { kind: "engrave" }>;
+      asked.push(engrave);
+      if (fails()) {
+        return null;
+      }
+      const id = engrave.ids[0] as string;
+      const { width, height } = document.objects[id] as Picture;
+      return rasterEdit(
+        document,
+        id,
+        engrave.raster,
+        pngUrl(Math.round(width * lines), Math.round(height * lines), 99),
+      );
+    }) as AskGeometry;
+    return { asked, geometry };
+  }
+  /** A picture of 20 × 10 mm engraved at 10 lines per mm, as it came with 40 × 20 pixels. */
+  const ENGRAVED: Partial<Picture> = {
+    width: 20,
+    height: 10,
+    src: pngUrl(200, 100),
+    original: pngUrl(40, 20),
+    raster: RASTER,
+  };
+  const engrave = (history: History, extra: Partial<Picture> = {}) =>
+    history.commit({
+      label: "Place Fox",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: photo({ ...ENGRAVED, ...extra }),
+        },
+      ],
+    });
+  const resized = (
+    history: History,
+    patch: Record<string, unknown>,
+    label = "Resize Fox",
+  ) =>
+    history.commit({
+      label,
+      author: { kind: "user" },
+      operations: [{ type: "update-object", id: "fox", patch }],
+    });
+
+  it("is engraved again the same way at its new size, as part of the step, which undo takes back", async () => {
+    const { asked, geometry } = engraver();
+    const { history, clock, keeper, fox, looks } = kept({
+      geometry,
+      lines: 10,
+    });
+    engrave(history);
+    clock.fire();
+    await settle();
+    // Its dots lie as they should.
+    assert.deepEqual(asked, []);
+    resized(history, { width: 40, height: 20 });
+    // An export waits for it.
+    assert.equal(keeper.busy(), true);
+    const ready = keeper.settled();
+    clock.fire();
+    assert.equal(await ready, true);
+    assert.deepEqual(asked, [
+      { kind: "engrave", ids: ["fox"], raster: RASTER },
+    ]);
+    assert.deepEqual(sizeOf(fox().src), { width: 400, height: 200 });
+    assert.equal(fox().original, ENGRAVED.original);
+    assert.deepEqual(fox().raster, RASTER);
+    assert.deepEqual(
+      history.steps.map(({ label }) => label),
+      ["Place Fox", "Resize Fox"],
+    );
+    history.undo();
+    assert.deepEqual(sizeOf(fox().src), { width: 200, height: 100 });
+    assert.equal(fox().width, 20);
+    // It takes a moment, which no bar tells of.
+    assert.deepEqual(looks, []);
+  });
+
+  it("goes by the lines that it names, and by a move not at all", async () => {
+    const { asked, geometry } = engraver(20);
+    const { history, clock, fox } = kept({ geometry, lines: 10 });
+    const raster = { ...RASTER, linesPerMm: 20 };
+    engrave(history, { src: pngUrl(400, 200), raster });
+    resized(history, { transform: [1, 0, 0, 1, 50, 50] }, "Move Fox");
+    clock.fire();
+    await settle();
+    assert.deepEqual(asked, []);
+    resized(history, { width: 10, height: 5 });
+    clock.fire();
+    await settle();
+    assert.equal(asked.length, 1);
+    assert.deepEqual(sizeOf(fox().src), { width: 200, height: 100 });
+  });
+
+  it("keeps the engraving that it has where the window makes none or one of other dots, and doesn't ask again", async () => {
+    for (const window of [engraver(10, () => true), engraver(3)]) {
+      const { history, clock, keeper, fox } = kept({
+        geometry: window.geometry,
+        lines: 10,
+      });
+      engrave(history);
+      resized(history, { width: 40, height: 20 });
+      clock.fire();
+      await settle();
+      assert.equal(window.asked.length, 1);
+      assert.equal(keeper.busy(), false);
+      resized(history, { transform: [1, 0, 0, 1, 5, 5] }, "Move Fox");
+      clock.fire();
+      await settle();
+      assert.equal(window.asked.length, 1);
+      // Another size is asked for again.
+      resized(history, { width: 60, height: 30 });
+      clock.fire();
+      await settle();
+      assert.equal(window.asked.length, 2);
+      assert.equal(fox().width, 60);
+    }
+  });
+
+  it("engraves the size that the picture has now where it changed while the window engraved it", async () => {
+    let change = () => {};
+    const window = engraver();
+    const { history, clock, fox } = kept({
+      geometry: (async (request, document) => {
+        const answer = await window.geometry(request, document);
+        change();
+        return answer;
+      }) as AskGeometry,
+      lines: 10,
+    });
+    engrave(history);
+    resized(history, { width: 40, height: 20 });
+    change = () => {
+      change = () => {};
+      resized(history, { width: 80, height: 40 });
+    };
+    clock.fire();
+    await settle();
+    clock.fire();
+    await settle();
+    assert.equal(window.asked.length, 2);
+    assert.deepEqual(sizeOf(fox().src), { width: 800, height: 400 });
   });
 });

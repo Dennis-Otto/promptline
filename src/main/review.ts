@@ -38,6 +38,9 @@ const REVIEWED: readonly FindingKind[] = [
   "pin-tight",
   "pin-loose",
   "tiny",
+  "wide-line",
+  "light-area",
+  "picture-line",
   "off-blank",
   "print-height",
   "print-limit",
@@ -117,6 +120,12 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `are a hole and the part through it, which fills only ${problem.size} % of the hole: it turns loose or doesn't grip`,
   tiny: () =>
     "is a part smaller than 0.5 mm, which the laser doesn't cut cleanly",
+  "wide-line": (problem) =>
+    `is a line to engrave drawn ${problem.size} mm wide or wider, which the laser engraves as thin as its beam: turn it into an area with outline_stroke, or draw it as thin as it is engraved`,
+  "light-area": () =>
+    "is a white or light area to engrave, which burns like any dark one, as the laser goes by the layer and not by the colour: remove it, or cut it out of what lies under it with combine_shapes",
+  "picture-line": () =>
+    "is a picture to be cut or scored, of which the machine makes nothing: put it on a layer that engraves in raster or prints",
   "off-blank": () =>
     "lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over",
   "print-height": (problem) =>

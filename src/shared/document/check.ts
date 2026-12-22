@@ -36,6 +36,7 @@ import {
   webSpots,
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
+import { light } from "./look.ts";
 import {
   isLaserMachine,
   isO1,
@@ -104,6 +105,10 @@ export const FINDINGS = [
   "no-process",
   "hidden",
   "coarse",
+  // What the machine makes otherwise than the canvas shows it.
+  "wide-line",
+  "light-area",
+  "picture-line",
   "off-blank",
   // The tools of the C1 (c1-check.ts).
   "fill-open",
@@ -184,6 +189,9 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "no-process": "info",
   hidden: "info",
   coarse: "warning",
+  "wide-line": "warning",
+  "light-area": "warning",
+  "picture-line": "warning",
   "off-blank": "warning",
   "fill-open": "warning",
   "pen-outline": "warning",
@@ -278,6 +286,42 @@ const BURNING: readonly Process[] = [
   "engrave-raster",
   "score",
 ];
+
+/**
+ * From which width on the artboard, in mm, a line to engrave is meant to be as wide as it
+ * is drawn, as a frame or a letter of thick lines: the laser runs along it once, as thin
+ * as its beam.
+ */
+export const WIDE_LINE = 1;
+
+/**
+ * What the laser makes of an object to engrave otherwise than the canvas shows it: of a
+ * wide line without an area a thin one, and of a white or light area, which looks like
+ * bare material on the canvas, one as dark as any; null for one as it shows. The O1 and
+ * the C1 print in colours, and in a crystal each shape becomes points.
+ */
+function engravedOtherwise(
+  object: DrawObject,
+  process: Process,
+  device: string | undefined,
+): "wide-line" | "light-area" | null {
+  if (
+    process !== "engrave-vector" ||
+    object.kind === "image" ||
+    isO1(device) ||
+    device === "c1" ||
+    device === "x1-crystal"
+  ) {
+    return null;
+  }
+  const { fill, gradient, stroke, strokeWidth } = object.style;
+  if (fill || gradient) {
+    return fill && !gradient && light(fill) ? "light-area" : null;
+  }
+  const [a, b, c, d] = object.transform;
+  const wide = strokeWidth * Math.sqrt(Math.abs(a * d - b * c));
+  return stroke && wide >= WIDE_LINE - 1e-6 ? "wide-line" : null;
+}
 
 /**
  * The processes of a machine that cut, and those that follow the lines. A layer of print
@@ -1145,6 +1189,22 @@ export function checkReport(
         MACHINES.find(
           (each) => each.id === last.device && each.id !== board.machine?.id,
         ) ?? board.machine;
+      const otherwise = engravedOtherwise(object, process, last.device);
+      if (otherwise) {
+        add(
+          otherwise,
+          [object.id],
+          boxed(object),
+          otherwise === "wide-line" ? { size: WIDE_LINE } : {},
+        );
+      }
+      // No machine makes anything of a picture along a line.
+      if (
+        object.kind === "image" &&
+        (process === "cut" || process === "score")
+      ) {
+        add("picture-line", [object.id], boxed(object));
+      }
       const named = machine ? { machine: machine.name } : {};
       const lines = lineProcesses(machine);
       // A part is a group, or an object to cut alone; an engraving or a score of no

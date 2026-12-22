@@ -8,8 +8,13 @@
  * of the step that asked for it, so that undo takes them back as one; where another
  * step came between, it is a step of its own. Nothing is made while the user undoes,
  * and an export waits until every picture has its 500 pixels per inch.
+ *
+ * A picture that was engraved is engraved again the same way where a step changed its
+ * size: its dots would grow or shrink with it otherwise, and lie farther apart or closer
+ * than the lines of the machine, so that the laser burns it pale or all black.
  */
 import type { DepthLook } from "../shared/depth-look.ts";
+import type { Raster } from "../shared/document/dither.ts";
 import type { Transaction } from "../shared/document/history.ts";
 import { pictureSize } from "../shared/document/image.ts";
 import {
@@ -19,6 +24,7 @@ import {
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import {
+  engravingStale,
   modelWorth,
   ppiSize,
   ppiStale,
@@ -26,6 +32,7 @@ import {
   sharpLabel,
 } from "../shared/document/ppi.ts";
 import { srcPixels } from "../shared/document/sharpness.ts";
+import type { GeometryRequest } from "../shared/geometry-request.ts";
 import { DepthModelError } from "./depth-model.ts";
 import type { AskGeometry } from "./geometry.ts";
 
@@ -58,6 +65,8 @@ export interface PpiHost {
         ): Promise<unknown>;
       }
     | undefined;
+  /** The lines per mm of the machine of a document, which an engraving takes; none where no machine is named. */
+  readonly lines?: ((document: Document) => number | undefined) | undefined;
   /** Shows the window how it comes along, in the bar above the canvas. */
   readonly showDepth?: ((look: DepthLook | null) => void) | undefined;
   /** Tells the windows of the document after a change. */
@@ -130,6 +139,18 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
     ppiStale(history.document, pixelsOf).filter(
       (id) => !failed.has(keyOf(picture(id) as Picture, "local")),
     );
+  // An engraving that the window couldn't make isn't tried again for the same size.
+  const dotsOf = (id: string) => {
+    const { width, height } = history.document.objects[id] as Picture;
+    return `dots ${id} ${width}x${height}`;
+  };
+  // The engravings whose dots a step stretched, which the window engraves again.
+  const stretched = () =>
+    engravingStale(
+      history.document,
+      pixelsOf,
+      host.lines?.(history.document),
+    ).filter((id) => !failed.has(dotsOf(id)));
   // A picture that the model makes sharp still, as Lanczos left it; others are forgotten.
   const sharpening = (id: string, entry: Sharpen) => {
     const now = picture(id);
@@ -153,7 +174,9 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
   };
   // Whether a picture waits for its 500 pixels per inch, which a window will make.
   const pending = () =>
-    host.geometry !== undefined && !history.canRedo && waiting().length > 0;
+    host.geometry !== undefined &&
+    !history.canRedo &&
+    (waiting().length > 0 || stretched().length > 0);
   const busy = () => timer !== null || making || pending();
   const release = () => {
     if (!busy()) {
@@ -175,26 +198,17 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
   };
 
   /**
-   * Asks the window for the picture at 500 pixels per inch, one way, and commits it
-   * where the picture is still the one asked, as part of the step that it joins where
-   * that is still the newest. The step that the change is part of, and whether the
-   * model made it sharp, which the window does at once where it has what the model
-   * made of it before; undefined where it changed nothing.
+   * Asks the window for a picture made anew, and commits it where the picture is still
+   * the one asked, as part of the step that it joins where that is still the newest. The
+   * label that the window gave it; undefined where it changed nothing.
    */
-  const make = async (
+  const ask = async (
     asked: Picture,
-    method: "model" | "local",
+    request: GeometryRequest,
     joins: Transaction | undefined | null,
-  ): Promise<{ step: Transaction; sharp: boolean } | undefined> => {
-    const aim = ppiSize(asked);
+  ): Promise<string | undefined> => {
     const answer = await (host.geometry as AskGeometry)(
-      {
-        kind: "ppi",
-        ids: [asked.id],
-        width: aim.width,
-        height: aim.height,
-        method,
-      },
+      request,
       // The picture alone, not the megabytes of every other picture of the document.
       withOnly(history.document, [asked.id]),
     );
@@ -224,8 +238,37 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
     } finally {
       committing = false;
     }
-    const sharp = answer.label === sharpLabel(asked.name);
     host.changed(history.document);
+    return answer.label;
+  };
+
+  /**
+   * Has the window bring a picture to 500 pixels per inch, one way. The step that the
+   * change is part of, and whether the model made it sharp, which the window does at
+   * once where it has what the model made of it before; undefined where it changed
+   * nothing.
+   */
+  const make = async (
+    asked: Picture,
+    method: "model" | "local",
+    joins: Transaction | undefined | null,
+  ): Promise<{ step: Transaction; sharp: boolean } | undefined> => {
+    const aim = ppiSize(asked);
+    const label = await ask(
+      asked,
+      {
+        kind: "ppi",
+        ids: [asked.id],
+        width: aim.width,
+        height: aim.height,
+        method,
+      },
+      joins,
+    );
+    if (label === undefined) {
+      return undefined;
+    }
+    const sharp = label === sharpLabel(asked.name);
     host.showDepth?.({
       kind: "ppi-done",
       name: asked.name,
@@ -287,9 +330,30 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
     }
   };
 
+  /** Engraves a picture again as it is engraved, at the size that it has now. */
+  const engraveAgain = async (id: string) => {
+    const asked = history.document.objects[id] as Picture;
+    let made: string | undefined;
+    try {
+      made = await ask(
+        asked,
+        { kind: "engrave", ids: [id], raster: asked.raster as Raster },
+        cause,
+      );
+    } catch {
+      // The picture keeps the engraving that it has.
+      made = asked.name;
+    }
+    // Neither an engraving that failed nor one of other dots than asked is asked again.
+    if (made !== undefined && stretched().includes(id)) {
+      failed.add(dotsOf(id));
+    }
+  };
+
   /**
-   * Brings the pictures that wait to 500 pixels per inch, one after the other, then
-   * has the model make them sharp, until none waits or the user undoes.
+   * Brings the pictures that wait to 500 pixels per inch, one after the other, and
+   * engraves again those whose dots a step stretched, then has the model make them
+   * sharp, until none waits or the user undoes.
    */
   const run = async () => {
     if (running) {
@@ -306,6 +370,12 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
           } catch {
             gaveUp(next, "local");
           }
+          continue;
+        }
+        const dots = stretched()[0];
+        if (dots !== undefined) {
+          making = true;
+          await engraveAgain(dots);
           continue;
         }
         making = false;
@@ -340,7 +410,7 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
         return;
       }
       cause = step;
-      if (waiting().length > 0 || sharpen.size > 0) {
+      if (waiting().length > 0 || stretched().length > 0 || sharpen.size > 0) {
         schedule();
       }
     },

@@ -155,13 +155,31 @@ const PANELS = ["bottom", "lid", "front", "back", "left", "right"].map(
 /** How far the joints of 6 mm poplar reach into a panel, and a little air. */
 const JOINTS = 7;
 
+/**
+ * The id of a shape added, a wide line to engrave as the area that it covers: of a line
+ * the laser engraves one as thin as its beam, however wide it is drawn.
+ */
+async function engravable(call, { id }, { layer, stroke, strokeWidth }) {
+  if (!(layer === ENGRAVED.layer && stroke && strokeWidth > 0.5)) {
+    return id;
+  }
+  const { added } = await call(
+    "outline_stroke",
+    { ids: [id] },
+    { quiet: true },
+  );
+  sure(added?.length === 1, `the line ${id} became ${JSON.stringify(added)}`);
+  return added[0];
+}
+
 /** A shape that keeps to the middle of a panel, wherever nesting puts it. */
 async function onPanel(call, panel, shape, dx = 0, dy = 0) {
-  const { id } = await call(
+  const made = await call(
     "add_shape",
     { x: 0, y: 0, ...shape },
     { quiet: true },
   );
+  const id = await engravable(call, made, shape);
   await call("centre_on", { id, on: `${CHEST} ${panel}`, dx, dy });
   return id;
 }
@@ -1019,7 +1037,8 @@ async function variants({ call, say }) {
   const [cx, cy] = [115, 95];
   const make = (ids) => ({
     shape: async (shape) => {
-      const { id } = await call("add_shape", { x: 0, y: 0, ...shape });
+      const made = await call("add_shape", { x: 0, y: 0, ...shape });
+      const id = await engravable(call, made, shape);
       ids.push(id);
       return id;
     },
