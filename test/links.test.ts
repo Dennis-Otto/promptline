@@ -60,6 +60,14 @@ describe("the addresses of a message", () => {
     assert.equal(linksOf(many).length, MAX_LINKS);
   });
 
+  it("skip a comment to its end, as a browser takes it, or to that of the page", () => {
+    assert.equal(
+      pageText("<p>One<!-- <b>two</b> --!> three<!--> four").text,
+      "One three four",
+    );
+    assert.equal(pageText("<p>One<!-- two > three").text, "One");
+  });
+
   it("read a page as a reader sees it", () => {
     assert.deepEqual(
       pageText(

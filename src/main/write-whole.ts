@@ -14,14 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import {
-  realpath,
-  rename,
-  rm,
-  stat,
-  truncate,
-  writeFile,
-} from "node:fs/promises";
+import { open, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 
@@ -82,6 +75,31 @@ export function writeWhole(
   return mine;
 }
 
+/** Who may read a file, as the user set it; null where there is none. */
+async function modeOf(file: string): Promise<number | null> {
+  const opened = await open(file).catch(() => null);
+  if (!opened) {
+    return null;
+  }
+  try {
+    return (await opened.stat()).mode;
+  } finally {
+    await opened.close();
+  }
+}
+
+/** Writes a file that is there in place, its bytes over the ones before. */
+async function writtenOver(file: string, bytes: Uint8Array): Promise<void> {
+  const opened = await open(file, "r+");
+  try {
+    await opened.writeFile(bytes);
+    await opened.truncate(bytes.length);
+    await opened.sync();
+  } finally {
+    await opened.close();
+  }
+}
+
 async function written(
   file: string,
   bytes: Uint8Array,
@@ -91,18 +109,17 @@ async function written(
   const target = await realpath(file).catch(() => file);
   const part = `${target}.part`;
   // Who may read it stays as the user set it.
-  const before = await stat(target).catch(() => null);
+  const mode = await modeOf(target);
   try {
-    await writeFile(part, bytes, { mode: before?.mode, flush: true });
+    await writeFile(part, bytes, { mode: mode ?? undefined, flush: true });
     await placed(part, target, placing);
   } catch (error) {
-    if (!(before && refused(error))) {
+    if (mode === null || !refused(error)) {
       await rm(part, { force: true });
       throw error;
     }
     // In place as the last way. The copy beside it stays where that breaks off.
-    await writeFile(target, bytes, { flag: "r+", flush: true });
-    await truncate(target, bytes.length);
+    await writtenOver(target, bytes);
     await rm(part, { force: true });
   }
 }
