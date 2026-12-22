@@ -115,7 +115,7 @@ function welded(
 }
 
 /** How near two faces round an edge must lie to lie on each other, in radians. */
-const SAME = 1e-4;
+const SAME = 3e-3;
 
 /** A side of a triangle: the triangle, and whether it runs from the lower point to the higher. */
 interface Side {
@@ -126,8 +126,8 @@ interface Side {
 /**
  * The sides that go together along an edge that more than two triangles share, as where
  * two boards touch along it: each with the one that bounds the same material, the next
- * one round the edge from its inner face on. None where the triangles don't turn the same
- * way round, as a file that is broken there has them.
+ * one round the edge from its inner face on, the nearest first. One of another body, whose
+ * own edge there is longer, stays without.
  */
 function pairsRound(
   sides: readonly Side[],
@@ -135,10 +135,6 @@ function pairsRound(
   to: Vec3,
   normals: readonly Vec3[],
 ): [number, number][] {
-  const ups = sides.filter((side) => side.up);
-  if (ups.length * 2 !== sides.length) {
-    return [];
-  }
   const axis = unit(minus(to, from));
   // The way from the edge into each triangle, crosswise to the edge, as an angle round it.
   const inward = (side: Side) =>
@@ -150,23 +146,29 @@ function pairsRound(
     return Math.atan2(dot(way, ahead), dot(way, right));
   };
   const turn = 2 * Math.PI;
+  // The material of a triangle that runs up the edge lies clockwise of it, seen along the
+  // edge: the next side that way bounds it on its other face. One that lies on it, as the
+  // face of a board that touches this one, bounds the other's material.
+  const pairs = sides
+    .filter((side) => side.up)
+    .flatMap((up) =>
+      sides
+        .filter((side) => !side.up)
+        .map((down) => ({
+          up: up.triangle,
+          down: down.triangle,
+          by: (((angle(up) - angle(down)) % turn) + turn) % turn,
+        })),
+    )
+    .filter(({ by }) => by > SAME && by < turn - SAME)
+    .sort((one, other) => one.by - other.by);
   const taken = new Set<number>();
-  return ups.map((up): [number, number] => {
-    // The material of a triangle that runs up the edge lies clockwise of it, seen along
-    // the edge: the next side that way bounds it on its other face. One that lies on it,
-    // as the face of a board that touches this one, bounds the other's material.
-    const own = angle(up);
-    const [next] = sides
-      .filter((side) => !side.up && !taken.has(side.triangle))
-      .map((side) => {
-        const by = (((own - angle(side)) % turn) + turn) % turn;
-        return { side, by: by < SAME || by > turn - SAME ? turn : by };
-      })
-      .sort((one, other) => one.by - other.by) as [
-      { readonly side: Side; readonly by: number },
-    ];
-    taken.add(next.side.triangle);
-    return [up.triangle, next.side.triangle];
+  return pairs.flatMap(({ up, down }): [number, number][] => {
+    if (taken.has(up) || taken.has(down)) {
+      return [];
+    }
+    taken.add(up).add(down);
+    return [[up, down]];
   });
 }
 

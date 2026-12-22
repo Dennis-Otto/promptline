@@ -17768,7 +17768,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_flat_parts",
     title: "Take a 3D model apart into flat parts",
     description:
-      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together in the 3D view, in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as one of them first), the model that an object of the drawing holds (picture, as add_3d_model made it), or the body that SolidCraft has open (solidcraft; body names one of several). Each board becomes a part with its outline, its holes and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards; boards that take the same place get fingers at corners, tabs in slots where one ends on another, or half a slot each where they cross. A body that is no board, such as a vase, comes apart into layers as thick as the sheet, each with the line where the next one stands. sheet is the thickness of the material in mm: the drawing's, else that of the model's boards, unless given; a board as thick as two sheets is glued of them. size makes the model so long along its longest side; scale makes it so large that its boards are as thick as sheet, so that its own joints fit. letters scores each part's letter where the piece hides it, as label_parts does; for layers unless given. A part of another thickness goes onto a plate of its own and stays out of the 3D view; a rod is named to buy. Refuses a model whose parts are larger than the plate, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user. The parts stand together already: offer_3d_view and make_assembly_guide take them without assemble_parts.",
+      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together in the 3D view, in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as one of them first), the model that an object of the drawing holds (picture, as add_3d_model made it), or the body that SolidCraft has open (solidcraft; body names one of several). Each board becomes a part with its outline, its holes and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards; boards that take the same place get fingers at corners, tabs in slots where one ends on another, or half a slot each where they cross. A body that is no board, such as a vase, comes apart into layers as thick as the sheet, each with the line where the next one stands. sheet is the thickness of the material in mm: the drawing's, else that of the model's boards, unless given; boards drawn for another become as thick as it, their fingers and slots made anew, while the model stays as large; keep leaves them as drawn and glues one as thick as two sheets of them. size makes the model so long along its longest side; scale makes all of it so large that its boards are as thick as sheet. letters scores each part's letter where the piece hides it, as label_parts does; for layers unless given. A part of another thickness goes onto a plate of its own and stays out of the 3D view; a rod is named to buy. Refuses a model whose parts are larger than the plate, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user. The parts stand together already: offer_3d_view and make_assembly_guide take them without assemble_parts.",
     input: {
       file: z
         .string()
@@ -17809,6 +17809,12 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe(
           "Whether the model becomes so large that its boards are as thick as sheet",
+        ),
+      keep: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the boards stay as thick as the model has them where sheet is another; they become as thick as sheet unless given",
         ),
       way: z
         .enum(KIT_WAYS)

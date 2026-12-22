@@ -27,7 +27,7 @@ Option 4, `src/shared/flat/`.
 - **Layers.** What is no board is cut into layers of the sheet, across the axis that leaves the least steps with few layers of few parts. A rod is named to buy.
 - **In 3D.** Each part keeps its place in the model, however the nesting turns it, so that the 3D view, the assembly guide and the letters take the kit as it stands. All of it is one step.
 
-A model is never fitted to another sheet without asking: joints that a model has fit only a sheet as thick as its boards, so Promptline says so and scales the model where the user wants it.
+A model is never made larger or smaller for another sheet without asking: Promptline scales it where the user wants it. That its boards take the thickness of the sheet, with new joints, came with [decision 0710](0710-a-model-takes-the-thickness-of-the-sheet-and-gets-its-joints-anew.md).
 
 ## Consequences
 

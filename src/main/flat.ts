@@ -62,6 +62,10 @@ export interface FlatAsk {
   /** The thickness of the sheet, in mm; that of the drawing's material, else of the model's boards, unless given. */
   readonly sheet?: number | undefined;
   readonly scale?: boolean | undefined;
+  /** Whether the boards stay as thick as the model has them where the sheet is another. */
+  readonly keep?: boolean | undefined;
+  /** Whether boards that take the same place get fingers, tabs and slots; yes unless given. */
+  readonly fingers?: boolean | undefined;
   readonly way?: KitWay | undefined;
   readonly across?: Up | undefined;
   readonly pins?: number | undefined;
@@ -220,6 +224,8 @@ export async function makeFlat(
         size: ask.size,
         sheet: ask.sheet ?? known ?? undefined,
         scale: ask.scale,
+        keep: ask.keep,
+        fingers: ask.fingers,
         way: ask.way,
         across: ask.across,
         pins: ask.pins,

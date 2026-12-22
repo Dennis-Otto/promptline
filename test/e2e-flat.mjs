@@ -111,6 +111,27 @@ export async function flatSteps(page, { expect, mcpClient, callTool }) {
       "The window doesn't say that the edges of the box got fingers.",
     );
 
+    // The same box out of 5 mm: as large as before, its joints made anew.
+    await dropFile(page, box);
+    await page.waitForSelector("#flat-sheet[open]");
+    expect(
+      await page.isChecked('#flat-form input[name="adapt"]'),
+      "The sheet doesn't fit the joints to the material.",
+    );
+    await page.fill('#flat-form input[name="sheet"]', "5");
+    await page.click('#flat-form button[type="submit"]');
+    await page.waitForSelector("#model-sheet[open]", { timeout: 60_000 });
+    await page.click('#model-sheet .sheet-buttons [type="submit"]');
+    await page.waitForSelector("#model-sheet", { state: "hidden" });
+    const thick = await page.$eval("#messages", (list) => list.textContent);
+    expect(
+      thick.includes(
+        german ? "Sie sind jetzt 5 mm dick" : "They are 5 mm thick now",
+      ),
+      "The window doesn't say that the boards of the box became as thick as the sheet.",
+    );
+    await page.evaluate(() => window.app.undo());
+
     // A vase in rings of 4 mm, with the letter of each where the next one hides it.
     await dropFile(page, save("Vase.stl", [VASE]));
     await page.waitForSelector("#flat-sheet[open]");

@@ -149,6 +149,46 @@ describe("a model taken apart as one step", () => {
     assert.equal(Math.round(both.max[0]), 260);
   });
 
+  it("fits the joints to the drawing's material, and keeps them or makes none where that is asked", async () => {
+    const take = async (ask: { keep?: boolean; fingers?: boolean }) => {
+      const { host, history } = hostOf(
+        { "box.stl": fileOf([BOX]) },
+        { thickness: () => 5 },
+      );
+      const made = await makeFlat(host, { source: file("box.stl"), ...ask });
+      return { made, view: solidModel(history.document, []) };
+    };
+    const fitted = await take({});
+    assert.deepEqual(
+      fitted.made?.parts.map(({ thickness }) => thickness),
+      [5, 5, 5, 5, 5],
+    );
+    assert.equal(fitted.made?.placed, 5);
+    assert.deepEqual(
+      [...fitted.view.min, ...fitted.view.max].map(
+        (value) => Math.round(value * 10) / 10,
+      ),
+      [0, 0, 0, 120, 80, 50],
+    );
+    assert.match(
+      notesOf(fitted.made)?.join(" ") ?? "",
+      /5 mm thick now, with fingers and slots made anew/,
+    );
+    const plain = await take({ fingers: false });
+    assert.match(
+      notesOf(plain.made)?.join(" ") ?? "",
+      /5 mm thick now, and the model stays as large/,
+    );
+    const kept = await take({ keep: true });
+    assert.ok(
+      kept.made?.parts.every(({ thickness }) => Math.abs(thickness - 3) < 0.01),
+    );
+    assert.match(
+      notesOf(kept.made)?.join(" ") ?? "",
+      /got fingers.*their joints don't fit/,
+    );
+  });
+
   it("stands a GLB up, which has its y up, and takes the names of its file", async () => {
     const upright = SHELF.map((solid) => put(solid, [-90, 0, 0]));
     const { host } = hostOf({ "shelf.glb": fileOf(upright, "glb") });
@@ -441,6 +481,7 @@ describe("the window's calls", () => {
       sheet: 3,
       pins: 3,
       scale: false,
+      keep: true,
       fingers: true,
       letters: true,
       names: KIT_NAMES,
@@ -471,6 +512,7 @@ describe("the window's calls", () => {
       ["sheet", 900],
       ["pins", "3"],
       ["fingers", "yes"],
+      ["keep", 1],
       ["names", null],
       ["names", { ...KIT_NAMES, step: "" }],
     ] as const) {

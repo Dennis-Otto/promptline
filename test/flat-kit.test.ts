@@ -448,6 +448,18 @@ describe("boards that cross", () => {
     assert.deepEqual(notesOf(roof), []);
   });
 
+  it("go whole through a slot of the other where they end on both sides within it", () => {
+    const made = kit([
+      block("Wall", [100, 3, 80]),
+      block("Bar", [20, 60, 3], [40, -30, 40]),
+    ]);
+    assert.deepEqual(sizes(made), ["Wall: 100 × 80", "Bar: 20 × 60"]);
+    assert.ok(Math.abs(volumeOf(made) - (100 * 80 * 3 + 20 * 57 * 3)) < 1);
+    assert.deepEqual(notesOf(made), [
+      "1 board goes through a slot of another.",
+    ]);
+  });
+
   it("get half a slot each", () => {
     const made = kit([
       block("A", [100, 3, 40], [0, 50, 0]),

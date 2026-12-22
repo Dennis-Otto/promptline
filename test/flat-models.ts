@@ -5,6 +5,10 @@
  */
 import * as THREE from "three";
 import type { Mesh, MeshObject } from "../src/shared/crystal/mesh.ts";
+import { frameOf } from "../src/shared/document/assembly.ts";
+import type { Point } from "../src/shared/document/path-data.ts";
+import { outlinesOfData } from "../src/shared/document/region.ts";
+import type { Kit } from "../src/shared/flat/kit.ts";
 
 /** A solid with its name in the file. */
 export interface Named {
@@ -289,4 +293,36 @@ export function walls(
       bevelEnabled: false,
     }),
   };
+}
+
+/** The parts of a kit as solids where they lie, as someone models a kit with its joints. */
+export function solidsOf({ parts }: Kit): Named[] {
+  return parts.map(({ name, d, placement, thickness }) => {
+    const [outline, ...holes] = outlinesOfData(d).loops as [
+      Point[],
+      ...Point[][],
+    ];
+    const path = (loop: readonly Point[]) =>
+      loop.map(([x, y]) => new THREE.Vector2(x, -y));
+    const shape = new THREE.Shape(path(outline));
+    shape.holes.push(...holes.map((hole) => new THREE.Path(path(hole))));
+    const { x, down, normal, origin } = frameOf(placement);
+    return {
+      name,
+      geometry: new THREE.ExtrudeGeometry(shape, {
+        depth: thickness,
+        bevelEnabled: false,
+      })
+        .translate(0, 0, -thickness)
+        .applyMatrix4(
+          new THREE.Matrix4()
+            .makeBasis(
+              new THREE.Vector3(...x),
+              new THREE.Vector3(...down).negate(),
+              new THREE.Vector3(...normal),
+            )
+            .setPosition(...origin),
+        ),
+    };
+  });
 }
