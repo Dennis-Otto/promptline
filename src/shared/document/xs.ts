@@ -21,6 +21,7 @@ import {
   type Laser,
   type LaserModule,
   laserKey,
+  laserOn,
   moduleKind,
   moduleOf,
   type ProcessModules,
@@ -859,8 +860,9 @@ export function xsFiles(
       );
       if (made) {
         displays.push(made);
-        if (layer.laser) {
-          lasers.set(made.id as string, layer.laser);
+        const laser = laserOn(layer, process);
+        if (laser) {
+          lasers.set(made.id as string, laser);
         }
         if (machine?.code === X1_CODE && moduleKind(process)) {
           heads.set(

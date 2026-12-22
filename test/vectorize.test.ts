@@ -956,7 +956,7 @@ describe("vectorizing from the chat", () => {
     });
     await assert.rejects(
       refused.call({ id: "photo", prepare: "line-art" }),
-      /Codex prepared no picture: the picture model is off/,
+      /The picture model prepared no picture: the picture model is off/,
     );
     const empty = space(withoutIsnet, {
       generate: async () => ({ files: [] }),

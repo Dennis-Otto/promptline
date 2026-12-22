@@ -518,7 +518,7 @@ describe("plates from the chat", () => {
     assert.deepEqual(opened, [0, 1]);
     await assert.rejects(
       async () => call("open_in_xtool", { plate: 3 }),
-      /takes 2 plate\(s\), so there is no plate 3/,
+      /There is no plate 3: the drawing takes 2/,
     );
     // Objects of one plate alone, on the plate that they lie on.
     assert.deepEqual(await call("open_in_xtool", { ids: ["s4"] }), {

@@ -457,7 +457,12 @@ describe("the tools of the materials", () => {
       }),
       { material: "slate", samples: 1 },
     );
-    assert.deepEqual(call("add_material_sample", { material: "slate", x: 5 }), {
+    assert.throws(
+      () => call("add_material_sample", { material: "slate", x: 5 }),
+      /by x, y, width and height together, or none of them/,
+    );
+    // By its name too, as every tool of the materials takes it.
+    assert.deepEqual(call("add_material_sample", { material: "Slate" }), {
       material: "slate",
       samples: 2,
     });

@@ -28,6 +28,7 @@ import {
 import { textOf } from "../../shared/i18n.ts";
 import { knownFont } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
+import { argumentsOf } from "./arguments.ts";
 import { askedNow } from "./asked.ts";
 import { AT_ONCE, CORE_TOOLS } from "./core.ts";
 import {
@@ -271,7 +272,8 @@ function toolServer(workspace: Workspace | null): McpServer {
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.input,
+        // To list the tools their input alone, else what refuses an unknown argument too.
+        inputSchema: workspace ? argumentsOf(tool.input) : tool.input,
         annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
       },
       // The signal is aborted once the connection closes before the answer, as after Stop.
