@@ -7,6 +7,7 @@ import {
 } from "../src/renderer/quote-sheet.ts";
 import { scanUnderBoardPlate } from "../src/shared/document/board-plate.ts";
 import { DEFAULT_INK_PRICES } from "../src/shared/document/device-cost.ts";
+import { jobTime } from "../src/shared/document/job.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
 import {
   createDocument,
@@ -152,6 +153,58 @@ describe("what a design takes for a quote", () => {
       name: { en: "Birch plywood 3 mm", de: "Birch plywood 3 mm" },
       price: null,
     });
+  });
+
+  it("takes the material of a plate of two sides once, with the time of both", () => {
+    const front = applyAll(sheet(), [
+      {
+        type: "set-plates",
+        plates: 2,
+        names: ["Coaster"],
+        backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+      },
+    ]).document;
+    const engraving = {
+      ...part("face", plateLeft(front, 1) + 250),
+      process: "engrave-vector",
+    } as DrawObject;
+    const both = applyAll(front, [
+      { type: "add-object", layer: "layer-1", index: 0, object: engraving },
+    ]).document;
+    const price = { per: "piece", amount: 4 } as const;
+    const quote = (document: Document) =>
+      quoteOf(quoteJob(document, priced(price), DEFAULT_INK_PRICES), RATES, {
+        count: 1,
+        assemblyMinutes: 0,
+      });
+    // One blank of 4 €, which was charged twice.
+    assert.equal(quote(front).piece.material, 400);
+    assert.equal(quote(both).piece.material, 400);
+    const { plates } = quoteJob(both, priced(price), DEFAULT_INK_PRICES);
+    assert.deepEqual(
+      plates.map(({ plate, name, parts }) => [plate, name, parts]),
+      [[0, "Coaster", { width: 200, height: 50 }]],
+    );
+    // The laser runs both jobs.
+    const times = [0, 1].map(
+      (at) => jobTime(plateDocument(both, at)).seconds,
+    ) as [number, number];
+    assert.ok(times[1] > 0);
+    assert.ok(
+      Math.abs((plates[0]?.machines[0]?.seconds ?? 0) - times[0] - times[1]) <
+        1e-9,
+    );
+    // A back whose front makes nothing takes a blank all the same.
+    const alone = applyAll(both, [
+      { type: "remove-object", id: "a" },
+      { type: "remove-object", id: "b" },
+    ]).document;
+    assert.deepEqual(
+      quoteJob(alone, priced(price), DEFAULT_INK_PRICES).plates.map(
+        (each) => each.plate,
+      ),
+      [1],
+    );
   });
 
   it("knows no material where the drawing names none, and leaves out a plate that makes nothing", () => {
@@ -507,6 +560,22 @@ describe("the time of an assembly guide", () => {
       ["", null],
       [undefined, null],
       ["9999 hours", MAX_ASSEMBLY_MINUTES],
+      // As a clock, with bare minutes after the hours, and with fractions.
+      ["1:30 h", 90],
+      ["0:45 Std.", 45],
+      ["1:30–2 h", 120],
+      ["1 h 30", 90],
+      ["1h30", 90],
+      ["1 h 30–45 min", 105],
+      ["2 h 3 Personen", 120],
+      ["½ h", 30],
+      ["1½ Stunden", 90],
+      ["1/2 h", 30],
+      ["1 1/2 hours", 90],
+      // Ranges whose ends have units of their own count their longer end.
+      ["30 min bis 1 h", 60],
+      ["1 h 30 min bis 2 h", 120],
+      ["Sägen 20 min – Kleben 30 min", 50],
     ];
     for (const [time, minutes] of cases) {
       assert.equal(guideMinutes(time), minutes, String(time));

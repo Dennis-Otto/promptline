@@ -488,6 +488,9 @@ export interface TurnedBox {
   readonly angle: number;
 }
 
+/** How far a point lies along a way. */
+const reachOf = ([px, py]: Point, x: number, y: number) => px * x + py * y;
+
 /**
  * The rectangle of the least area round points, by the sides of their hull, its angle
  * the one nearest to upright, between -45° and 45°.
@@ -506,15 +509,52 @@ export function leastBox(points: readonly Point[]): TurnedBox {
   }
   let best: TurnedBox | null = null;
   let least = Number.POSITIVE_INFINITY;
-  for (let at = 0; at < hull.length; at += 1) {
+  // The points of the hull farthest along each side, against it, and to either side of it:
+  // as the sides turn round, each goes on round the hull from where it was, so that a
+  // round part of a thousand points takes a thousand steps, not a million.
+  const count = hull.length;
+  const farthest = (x: number, y: number) =>
+    hull.reduce(
+      (far, point, at) =>
+        reachOf(point, x, y) > reachOf(hull[far] as Point, x, y) ? at : far,
+      0,
+    );
+  const onward = (from: number, x: number, y: number) => {
+    let far = from;
+    for (let step = 0; step < count; step += 1) {
+      const next = (far + 1) % count;
+      if (
+        reachOf(hull[next] as Point, x, y) < reachOf(hull[far] as Point, x, y)
+      ) {
+        break;
+      }
+      far = next;
+    }
+    return far;
+  };
+  let ends: [number, number, number, number] | null = null;
+  for (let at = 0; at < count; at += 1) {
     const a = hull[at] as Point;
-    const b = hull[(at + 1) % hull.length] as Point;
-    let angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    // The angle of the sides nearest to upright.
-    angle -= (Math.PI / 2) * Math.round(angle / (Math.PI / 2));
+    const b = hull[(at + 1) % count] as Point;
+    const way = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const [x, y] = [Math.cos(way), Math.sin(way)];
+    ends = ends
+      ? [
+          onward(ends[0], x, y),
+          onward(ends[1], -y, x),
+          onward(ends[2], -x, -y),
+          onward(ends[3], y, -x),
+        ]
+      : [farthest(x, y), farthest(-y, x), farthest(-x, -y), farthest(y, -x)];
+    // With the points beside them, which lie as far but for the rounding.
+    const outer = ends.flatMap((end) =>
+      [count - 1, 0, 1].map((step) => hull[(end + step) % count] as Point),
+    );
+    // The angle of the sides nearest to upright, whose ends are those of the side.
+    const angle = way - (Math.PI / 2) * Math.round(way / (Math.PI / 2));
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    const along = hull.map(([x, y]) => x * cos + y * sin);
-    const across = hull.map(([x, y]) => -x * sin + y * cos);
+    const along = outer.map((point) => reachOf(point, cos, sin));
+    const across = outer.map((point) => reachOf(point, -sin, cos));
     const [u0, u1] = [Math.min(...along), Math.max(...along)];
     const [v0, v1] = [Math.min(...across), Math.max(...across)];
     const area = (u1 - u0) * (v1 - v0);

@@ -1153,7 +1153,12 @@ function partsOf(document: Document, ids: readonly Id[]): Id[][] {
         object.group && !document.groups?.[object.group]?.box
           ? object.group
           : id;
-      groups.set(key, [...(groups.get(key) ?? []), id]);
+      const members = groups.get(key);
+      if (members) {
+        members.push(id);
+      } else {
+        groups.set(key, [id]);
+      }
     }
   }
   // A single group nests its parts, as the panels of a box onto the material.
@@ -1643,7 +1648,12 @@ function rowsOf(
 ): { unit: Unit; spot: Spot }[] {
   const kinds = new Map<string, Unit[]>();
   for (const unit of units) {
-    kinds.set(unit.kind, [...(kinds.get(unit.kind) ?? []), unit]);
+    const alike = kinds.get(unit.kind);
+    if (alike) {
+      alike.push(unit);
+    } else {
+      kinds.set(unit.kind, [unit]);
+    }
   }
   const taken = copyTaken(lying);
   const rowed: { unit: Unit; spot: Spot }[] = [];

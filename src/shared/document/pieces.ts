@@ -20,6 +20,7 @@ import {
   type Matrix,
   type Text as TextObject,
 } from "./model.ts";
+import { laidFormulas } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { plateOf } from "./plates.ts";
 import {
@@ -268,7 +269,7 @@ export function laidOnPieces(
     if (laid.scale < 1 - 1e-9) {
       smaller += 1;
     }
-    operations.push(...laidOperations(objects, laid.matrix));
+    operations.push(...onPiece(objects, laid.matrix));
   });
   const placed = made.copies.length;
   return {
@@ -316,17 +317,14 @@ export function designOf(objects: readonly DrawObject[]): {
         : [];
     }),
   );
-  const design = objects.reduce<Outlines>(
-    (all, object) => {
-      const own = outlinesOf(object);
-      return {
-        loops: [...all.loops, ...own.loops],
-        lines: [...all.lines, ...own.lines],
-      };
+  const outlines = objects.map((object) => outlinesOf(object));
+  return {
+    box,
+    design: {
+      loops: outlines.flatMap((own) => own.loops),
+      lines: outlines.flatMap((own) => own.lines),
     },
-    { loops: [], lines: [] },
-  );
-  return { box, design };
+  };
 }
 
 /** What of an object says where the history puts it, beside its transform. */
@@ -369,6 +367,19 @@ export function laidOperations(
       },
     };
   });
+}
+
+/** The operations that lay a design onto a piece, where no formula of a place puts it back. */
+function onPiece(objects: readonly DrawObject[], matrix: Matrix): Operation[] {
+  return [
+    ...laidOperations(objects, matrix),
+    ...objects.flatMap((object): Operation[] => {
+      const patch = laidFormulas(object);
+      return patch.formulas
+        ? [{ type: "update-object", id: object.id, patch }]
+        : [];
+    }),
+  ];
 }
 
 /** A design laid onto the material of the bed: the step, and whether it lies wholly on it. */
@@ -438,7 +449,7 @@ export function onMaterialEdit(
     );
   return {
     label: "Place on the material",
-    operations: laidOperations(objects, fitting ?? placing(from, to, 0, 1)),
+    operations: onPiece(objects, fitting ?? placing(from, to, 0, 1)),
     fits: fitting !== undefined,
     piece,
   };

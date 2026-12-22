@@ -28,6 +28,7 @@ import {
   type PlateBack,
   type Process,
   plateArtboard,
+  plateCornerOf,
   plateLeft,
   plateNameOf,
   platesOf,
@@ -36,7 +37,7 @@ import {
   type SideFlip,
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
-import { plateObjects } from "./plate-objects.ts";
+import { plateIndex, plateObjects, same } from "./plate-objects.ts";
 
 /** Two matrices one after the other: b first, then a. */
 function multiply(a: Matrix, b: Matrix): Matrix {
@@ -237,14 +238,66 @@ export interface Turned {
 }
 
 /**
+ * What the front of a back turned over is made of: the back, the places and the size of
+ * the plates, and the objects of the front on the layers that show, with their processes.
+ */
+function frontInputs(document: Document, back: PlateBack): unknown[] {
+  const front = back.plate - 1;
+  const { width, height } = plateArtboard(document, front);
+  const inputs: unknown[] = [
+    back,
+    width,
+    height,
+    ...[front, back.plate].flatMap((plate) => plateCornerOf(document, plate)),
+  ];
+  const onLayers = plateIndex(document).layers.get(front) ?? [];
+  document.layers.forEach(({ visible, process }, place) => {
+    inputs.push(visible, process);
+    for (const id of onLayers[place] ?? []) {
+      inputs.push(document.objects[id]);
+    }
+  });
+  return inputs;
+}
+
+/**
+ * The front turned over last for each plate of a back, with what it was made of: the
+ * canvas asks for it at each frame, and a frame of a drag changes the drawing, but
+ * seldom the front.
+ */
+const turnedLast = new Map<
+  number,
+  { readonly of: readonly unknown[]; readonly turned: Turned | null }
+>();
+
+/**
  * The front of a back as its plate shows it, turned over onto the back's plate, so
  * that the user or the agent draws the back's engravings onto the parts; null for a
  * plate that is no back, or whose front makes nothing.
  */
 export function turnedFront(document: Document, at: number): Turned | null {
   const back = backAt(document, at);
-  const blank = back ? blankOf(document, back) : null;
-  if (!back || !blank) {
+  if (!back) {
+    return null;
+  }
+  const of = frontInputs(document, back);
+  const last = turnedLast.get(at);
+  if (last && same(last.of, of)) {
+    return last.turned;
+  }
+  const turned = turnedAnew(document, at, back);
+  turnedLast.set(at, { of, turned });
+  return turned;
+}
+
+/** The front of the back that a plate holds turned over onto it, worked out. */
+function turnedAnew(
+  document: Document,
+  at: number,
+  back: PlateBack,
+): Turned | null {
+  const blank = blankOf(document, back);
+  if (!blank) {
     return null;
   }
   const left = plateLeft(document, at);
@@ -271,7 +324,10 @@ export function turnedFront(document: Document, at: number): Turned | null {
 }
 
 /** An id for an object or a layer of a job that the document doesn't take yet. */
-function freeId(job: Document, wanted: string): string {
+function freeId(
+  job: Pick<Document, "objects" | "layers">,
+  wanted: string,
+): string {
   let id = wanted;
   for (
     let count = 2;
@@ -283,18 +339,27 @@ function freeId(job: Document, wanted: string): string {
   return id;
 }
 
-/** A path of the outline of a rectangle, or of the corners of a frame round it. */
-function framePath(blank: Blank, align: SideAlign): string {
+/**
+ * A path of the outline of a rectangle, or of the corners of a frame round it, which
+ * keep on the plate: round a blank at its edge, they lie on the edge of the blank, as
+ * the machine reaches nothing beyond the plate.
+ */
+function framePath(
+  blank: Blank,
+  align: SideAlign,
+  plate: { readonly width: number; readonly height: number },
+): string {
   const n = (value: number) => tidy(value);
   if (align === "jig") {
     return `M${n(blank.x)} ${n(blank.y)}H${n(blank.x + blank.width)}V${n(blank.y + blank.height)}H${n(blank.x)}Z`;
   }
   const g = FRAME_GAP;
   const l = Math.min(FRAME_CORNER, blank.width / 2, blank.height / 2);
-  const x0 = blank.x - g;
-  const y0 = blank.y - g;
-  const x1 = blank.x + blank.width + g;
-  const y1 = blank.y + blank.height + g;
+  const [right, bottom] = [blank.x + blank.width, blank.y + blank.height];
+  const x0 = Math.max(blank.x - g, Math.min(blank.x, 0));
+  const y0 = Math.max(blank.y - g, Math.min(blank.y, 0));
+  const x1 = Math.min(right + g, Math.max(right, plate.width));
+  const y1 = Math.min(bottom + g, Math.max(bottom, plate.height));
   return [
     `M${n(x0)} ${n(y0 + l)}V${n(y0)}H${n(x0 + l)}`,
     `M${n(x1 - l)} ${n(y0)}H${n(x1)}V${n(y0 + l)}`,
@@ -364,7 +429,7 @@ export function sideJob(
       transform: [1, 0, 0, 1, 0, 0],
       style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
       process: null,
-      d: framePath(blank, back.align),
+      d: framePath(blank, back.align, plateArtboard(document, at)),
     };
     return {
       ...without,
@@ -377,7 +442,12 @@ export function sideJob(
   if (!turned || !front) {
     return alone;
   }
-  let job = alone;
+  // All the cuts into one record and one list for each layer: a job made anew for each of
+  // them took a second for 2,000 cuts, at each step of the drawing.
+  const objects: Record<Id, DrawObject> = { ...alone.objects };
+  const lists = new Map(
+    alone.layers.map((layer): [Id, Id[]] => [layer.id, [...layer.objects]]),
+  );
   for (const id of frontCuts(document, at - 1)) {
     const object = document.objects[id] as DrawObject;
     const {
@@ -386,26 +456,22 @@ export function sideJob(
       centres: _centres,
       ...plain
     } = object;
-    const copy = freeId(job, `${id}-turned`);
-    const holder = layerHolding(document, id).id;
-    job = {
-      ...job,
-      layers: job.layers.map((layer) =>
-        layer.id === holder
-          ? { ...layer, objects: [...layer.objects, copy] }
-          : layer,
-      ),
-      objects: {
-        ...job.objects,
-        [copy]: {
-          ...plain,
-          id: copy,
-          transform: turnedTransform(document, turned, front, object),
-        } as DrawObject,
-      },
-    };
+    const copy = freeId({ objects, layers: alone.layers }, `${id}-turned`);
+    (lists.get(layerHolding(document, id).id) as Id[]).push(copy);
+    objects[copy] = {
+      ...plain,
+      id: copy,
+      transform: turnedTransform(document, turned, front, object),
+    } as DrawObject;
   }
-  return job;
+  return {
+    ...alone,
+    layers: alone.layers.map((layer) => ({
+      ...layer,
+      objects: lists.get(layer.id) as Id[],
+    })),
+    objects,
+  };
 }
 
 /**

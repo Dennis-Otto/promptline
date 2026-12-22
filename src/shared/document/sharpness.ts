@@ -10,6 +10,7 @@ import { base64Bytes } from "../base64.ts";
 import { pictureSize } from "./image.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import { type Document, type Picture, processOf } from "./model.ts";
+import { pictureMachine } from "./plate-passes.ts";
 import { keptAtPpi, PICTURE_PPI, ppiSize } from "./ppi.ts";
 
 /** The pixels per inch that a print of the O1 needs for a sharp picture. */
@@ -18,7 +19,7 @@ export const PRINT_DPI = 300;
 /** The share of what a picture needs that it may lack before it counts as too coarse. */
 export const COARSE_SHARE = 0.8;
 
-/** The lines per mm of a laser where the machine of the drawing names none. */
+/** The lines per mm of a laser where the machine of the plate names none. */
 const DEFAULT_LINES = 10;
 
 /** How sharp a picture is for its size: its pixels per inch, what it needs, and how much larger it should be. */
@@ -65,7 +66,8 @@ export function pictureSharpness(
   process: string,
   pixels: { readonly width: number; readonly height: number } | null,
 ): Sharpness | null {
-  const machine = document.artboard.machine;
+  // That of its plate, as a plate of a drawing for the X1 may be printed on the O1.
+  const machine = pictureMachine(document, picture);
   const print = isO1(machine) || process === "print-and-cut";
   if (!pixels || (!print && process !== "engrave-raster")) {
     return null;

@@ -10,6 +10,7 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  plateLeft,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import {
@@ -32,6 +33,9 @@ const part = (id: string, x: number, more: Partial<DrawObject> = {}) =>
     cornerRadius: 0,
     ...more,
   }) as DrawObject;
+
+/** The step that gives a drawing two plates. */
+const TWO = { type: "set-plates", plates: 2 } as const;
 
 /** Two parts of 100 × 50 mm side by side on a layer that cuts, and a helper beside them. */
 function sheet(): Document {
@@ -83,6 +87,32 @@ describe("the price of a job", () => {
     assert.equal(priceOf(document, DEFAULT_RATES, 0)?.quantity, 1);
     assert.equal(priceOf(document, DEFAULT_RATES, 2.6)?.quantity, 3);
     assert.equal(priceOf(document, DEFAULT_RATES, 1e9)?.quantity, MAX_QUANTITY);
+  });
+
+  it("reckons the material of each plate, not of the space between them, and of a back none of its own", () => {
+    const one = sheet();
+    const left = plateLeft(applyAll(one, [TWO]).document, 1);
+    const two = applyAll(one, [
+      TWO,
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 3,
+        object: part("c", left + 20),
+      },
+    ]).document;
+    assert.equal(priceOf(one, DEFAULT_RATES, 1)?.area, 10_000);
+    assert.equal(priceOf(two, DEFAULT_RATES, 1)?.area, 15_000);
+    // The same plate as the back of the first: one piece of material, turned over.
+    const back = { plate: 1, flip: "sideways", align: "jig" } as const;
+    const sided = applyAll(two, [{ ...TWO, backs: [back] }]).document;
+    assert.equal(priceOf(sided, DEFAULT_RATES, 1)?.area, 10_000);
+    // A back whose front makes nothing is made of a sheet all the same.
+    const alone = applyAll(sided, [
+      { type: "remove-object", id: "a" },
+      { type: "remove-object", id: "b" },
+    ]).document;
+    assert.equal(priceOf(alone, DEFAULT_RATES, 1)?.area, 5_000);
   });
 
   it("has none where nothing is made: hidden layers and layers without a process", () => {

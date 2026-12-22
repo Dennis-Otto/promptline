@@ -242,10 +242,54 @@ function sides({ points, closed }: Outline): [Point, Point][] {
   ]);
 }
 
+/** The left, top, right and bottom edge of each outline, by the outline, which never changes. */
+const edges = new WeakMap<Outline, readonly [number, number, number, number]>();
+
+/** The left, top, right and bottom edge of an outline. */
+function edgesOf(outline: Outline) {
+  let known = edges.get(outline);
+  if (!known) {
+    let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+    let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+    for (const [x, y] of outline.points) {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+    known = [left, top, right, bottom];
+    edges.set(outline, known);
+  }
+  return known;
+}
+
+/** More than the rounding of a distance, so that the boxes rule out nothing that counts. */
+const HAIR = 1e-6;
+
 /** Whether two outlines come closer than a distance anywhere, or cross. */
 export function near(one: Outline, two: Outline, distance: number): boolean {
+  // Most outlines of a sheet of stickers lie far from each other, as their boxes say at
+  // once: line by line, the tabs of 200 stickers took 40 seconds.
+  const [left, top, right, bottom] = edgesOf(one);
+  const [from, over, to, under] = edgesOf(two);
+  const reach = distance + HAIR;
+  if (
+    from > right + reach ||
+    to < left - reach ||
+    over > bottom + reach ||
+    under < top - reach
+  ) {
+    return false;
+  }
+  const close = sides(two).filter(
+    ([c, d]) =>
+      Math.min(c[0], d[0]) <= right + reach &&
+      Math.max(c[0], d[0]) >= left - reach &&
+      Math.min(c[1], d[1]) <= bottom + reach &&
+      Math.max(c[1], d[1]) >= top - reach,
+  );
   return sides(one).some(([a, b]) =>
-    sides(two).some(
+    close.some(
       ([c, d]) =>
         crossing(a, b, c, d) ||
         Math.min(
@@ -349,10 +393,10 @@ export function tabAt(
     points: [back.point, ...rest, ahead.point],
     closed: false,
   };
-  const capped: Outline = { points: cap, closed: false };
+  const around = sides(kept);
   if (
-    sides(capped).some(([a, b]) =>
-      sides(kept).some(([c, d]) => crossing(a, b, c, d)),
+    sides({ points: cap, closed: false }).some(([a, b]) =>
+      around.some(([c, d]) => crossing(a, b, c, d)),
     )
   ) {
     return null;

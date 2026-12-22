@@ -38,6 +38,20 @@ export function placeholders(document: Document, ids: readonly Id[]): string[] {
 }
 
 /**
+ * The lines of a list or a table that say something. In a table split by tabs, a line
+ * keeps those that it begins with: a row copied from a spreadsheet whose first cell is
+ * empty begins with one, and without it its second cell came first, such as a date in
+ * place of the name.
+ */
+export function tableLines(input: string): string[] {
+  const lines = input.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const tabbed = lines.some((line) => line.trim().includes("\t"));
+  return lines.map((line) =>
+    tabbed ? line.replace(/^[^\S\t]+/, "").trimEnd() : line.trim(),
+  );
+}
+
+/**
  * The lines of a list or a table: a table where its first line names a placeholder
  * as a column, split by tabs, semicolons or commas; else each line is the value of
  * the first placeholder.
@@ -46,10 +60,7 @@ export function seriesRows(
   input: string,
   fields: readonly string[],
 ): Record<string, string>[] {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = tableLines(input);
   const first = lines[0] ?? "";
   const separator = first.includes("\t")
     ? "\t"
@@ -66,7 +77,7 @@ export function seriesRows(
     });
   }
   const field = fields[0] ?? "Name";
-  return lines.map((line) => ({ [field]: line }));
+  return lines.map((line) => ({ [field]: line.trim() }));
 }
 
 /** A text with the values of a line in place of its placeholders; one it doesn't name stays. */

@@ -66,6 +66,14 @@ describe("a series of a design", () => {
       { Name: "Order,Item" },
       { Name: "1,Plate" },
     ]);
+    // An empty first cell copied from a spreadsheet stays empty.
+    assert.deepEqual(seriesRows("Name\tOrt\n\tKöln\r\n", ["Name"]), [
+      { Name: "", Ort: "Köln" },
+    ]);
+    assert.deepEqual(seriesRows("\tAnna\n\tBen", ["Name"]), [
+      { Name: "Anna" },
+      { Name: "Ben" },
+    ]);
     assert.deepEqual(seriesRows("Anna", []), [{ Name: "Anna" }]);
     assert.deepEqual(seriesRows("", ["Name"]), []);
   });

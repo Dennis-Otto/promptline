@@ -439,6 +439,43 @@ export function cutterEdit(
   );
 }
 
+/**
+ * The step that brings the workflow along where the plates get other numbers, as one is
+ * removed or put in, null for a plate that goes: the device that cuts each plate, and how
+ * far the user got with its steps. None where it stays as it is.
+ */
+export function workflowMoved(
+  document: Document,
+  to: (plate: number) => number | null,
+): Operation[] {
+  const workflow = document.workflow;
+  if (!workflow) {
+    return [];
+  }
+  const cutters: string[] = [];
+  for (let plate = 0; plate < platesOf(document); plate += 1) {
+    const now = to(plate);
+    if (now !== null) {
+      cutters[now] = workflow.cutters?.[plate] ?? "";
+    }
+  }
+  const states = Object.entries(workflow.states ?? {}).flatMap(
+    ([key, state]) => {
+      const [plate, ...rest] = key.split(":");
+      const now = to(Number(plate));
+      return now === null ? [] : [[[now, ...rest].join(":"), state]];
+    },
+  );
+  return (
+    workflowEdit(document, "", {
+      ...workflow,
+      // A plate that comes between is cut on the X1 unless the user says.
+      cutters: Array.from(cutters, (cutter) => cutter ?? ""),
+      states: Object.fromEntries(states),
+    })?.operations ?? []
+  );
+}
+
 /** The step that chooses the mat of the C1 that it cuts on; null where it is that one already. */
 export function matEdit(document: Document, mat: C1Mat): WorkflowEdit | null {
   return workflowEdit(document, `Cut on the ${mat} mat of the C1`, {

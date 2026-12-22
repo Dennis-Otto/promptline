@@ -76,7 +76,7 @@ import {
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
-import { nestParts, platesOf } from "../shared/document/plates.ts";
+import { looseParts, nestParts, platesOf } from "../shared/document/plates.ts";
 import { keepAtPpiEdit } from "../shared/document/ppi.ts";
 import {
   drawingSheet,
@@ -4085,12 +4085,16 @@ export function startApp(
       );
       // Within the sheet that the O1 and the cutter of the drawing both take.
       const shared = sheet === true ? drawingSheet(document) : undefined;
-      let result: { left: number; plates: number } | null = null;
+      const { parts, kept } = looseParts(document, nestParts(document, found));
+      if (parts.length === 0) {
+        return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
+      }
+      let result: { left: number; plates: number; kept: number } | null = null;
       await nestShown(
         nesting,
         history,
         {
-          parts: nestParts(document, found),
+          parts,
           turn: turn === true,
           ...(shared ? { sheet: shared } : {}),
         },
@@ -4099,7 +4103,7 @@ export function startApp(
             look && look.kind === "nesting" ? { ...look, window: true } : look,
           ),
         (made) => {
-          result = { left: made.left, plates: made.plates };
+          result = { left: made.left, plates: made.plates, kept };
           if (made.operations.length > 0) {
             changed(
               history.commit({
