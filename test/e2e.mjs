@@ -18765,9 +18765,11 @@ async function canvasSteps(page, app) {
       (await stars()).equals(stepped.rest),
       "The drag of a star changed the drawing away from the star.",
     );
-    // Where the star was and is, a GPU may smooth the edge of a line a shade otherwise
-    // inside a part drawn anew: a few pixels, where the star left out, left behind or
-    // drawn twice would be hundreds.
+    // Where the star was and is, the part drawn anew cuts the lines of the stars around
+    // it, whose edges are smoothed a shade otherwise there: up to a sixth of the way from
+    // black to white, in some thirty pixels along the cut where the canvas draws in
+    // software. A star left out or left behind is black on white, so only pixels more
+    // than a quarter apart count: none, where the smallest star is 17 of them.
     const otherPixels = (one, other) =>
       page.evaluate(
         async ([a, b]) => {
@@ -18788,9 +18790,9 @@ async function canvasSteps(page, app) {
           let other = one.length === two.length ? 0 : Number.POSITIVE_INFINITY;
           for (let at = 0; at < one.length && other < 1e9; at += 4) {
             if (
-              Math.abs(one[at] - two[at]) > 2 ||
-              Math.abs(one[at + 1] - two[at + 1]) > 2 ||
-              Math.abs(one[at + 2] - two[at + 2]) > 2
+              Math.abs(one[at] - two[at]) > 64 ||
+              Math.abs(one[at + 1] - two[at + 1]) > 64 ||
+              Math.abs(one[at + 2] - two[at + 2]) > 64
             ) {
               other += 1;
             }
@@ -18802,12 +18804,12 @@ async function canvasSteps(page, app) {
     const anew = await aroundStar();
     const left = await otherPixels(stepped.star, anew);
     expect(
-      left <= 16,
+      left <= 4,
       `The drawing after the drag of a star differs from the same drawn anew in ${left} pixels around the star.`,
     );
     const pulled = await otherPixels(starBefore, anew);
     expect(
-      pulled > 100,
+      pulled > 20,
       `The drag of a star changed only ${pulled} pixels around the star.`,
     );
     await page.evaluate(() => window.app.undo());
