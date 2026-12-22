@@ -568,6 +568,7 @@ import {
   workingText,
 } from "./chat-models.ts";
 import { ChatRows } from "./chat-rows.ts";
+import { chatSaid } from "./chat-said.ts";
 import { type Grown, grownStep } from "./chat-stream.ts";
 import {
   type CheckListState,
@@ -750,6 +751,7 @@ import {
   moveLayerEdit,
   PRESET_ACTIONS,
   removeLayerEdit,
+  stepLayerEdit,
   type TreeParts,
   treePartHtml,
   typedLaser,
@@ -791,6 +793,7 @@ import {
   withTestView,
 } from "./material-test-view.ts";
 import {
+  laserText,
   materialDetailHtml,
   materialListHtml,
   materialsSheetHtml,
@@ -854,6 +857,7 @@ import {
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  toolStateText,
   turnStateHtml,
   typesText,
   userMessageHtml,
@@ -925,7 +929,7 @@ import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
-import { keysOf, shortcutsHtml } from "./shortcuts.ts";
+import { keysOf, menuHere, shortcutsHtml, typesBrackets } from "./shortcuts.ts";
 import {
   distanceText,
   offsetText,
@@ -1077,7 +1081,7 @@ import {
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
-import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
@@ -8809,9 +8813,15 @@ function endLive() {
     }
   }
 }
+/** What a screen reader says of the chat, as the list itself says nothing (chat-said.ts). */
+const chatStatus = document.querySelector("#chat-status") as HTMLElement;
 /** Shows an entry of the chat: a message of the user, or an event of the agent. */
 function showEntry(entry: ChatEntry | ChatEvent) {
   showPendingChat();
+  const said = chatSaid(entry, text);
+  if (said) {
+    chatStatus.textContent = said;
+  }
   // Whatever the agent does next ends the word that it says nothing.
   for (const row of messages.querySelectorAll(".stall-row")) {
     row.remove();
@@ -8863,9 +8873,11 @@ function showEntry(entry: ChatEntry | ChatEvent) {
     endLive();
   }
   if (entry.type === "tool-result") {
-    messages
-      .querySelector(`[data-call="${CSS.escape(entry.id)}"]`)
-      ?.setAttribute("data-ok", String(entry.ok));
+    const row = messages.querySelector(`[data-call="${CSS.escape(entry.id)}"]`);
+    row?.setAttribute("data-ok", String(entry.ok));
+    row
+      ?.querySelector(".state")
+      ?.setAttribute("aria-label", toolStateText(entry.ok, text));
     return;
   }
   // Each event of a job of pictures, or of a build in SolidCraft, takes the place of
@@ -9675,7 +9687,9 @@ function offeredNow(): Offered {
     menus: [
       addMenu(locale),
       contextMenu(canvasMenuState(current), locale),
-      ...(layer ? [layerMenu(index > 0, locale)] : []),
+      ...(layer
+        ? [layerMenu(index > 0, locale, index < current.layers.length - 1)]
+        : []),
     ],
     acts: [
       ...inspector.querySelectorAll<HTMLElement>(
@@ -9741,6 +9755,7 @@ function showPalette() {
     paletteActive,
     locale,
     appearance.platform === "darwin",
+    bracketKeys(),
   );
   paletteInput.setAttribute(
     "aria-activedescendant",
@@ -10386,6 +10401,25 @@ async function run(command: MenuCommand) {
     case "layer-merge-down":
       await commit(mergeDownEdit(current, menuLayer as string));
       return;
+    case "layer-rename":
+      // The same field as a double click on its name.
+      showPanel("layers");
+      layerList
+        .querySelector(
+          `li.layer[data-layer="${CSS.escape(menuLayer as string)}"] .name`,
+        )
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      return;
+    case "layer-up":
+    case "layer-down":
+      await commit(
+        stepLayerEdit(
+          current,
+          menuLayer as string,
+          command === "layer-up" ? "up" : "down",
+        ),
+      );
+      return;
     case "front":
     case "forward":
     case "backward":
@@ -10852,7 +10886,9 @@ document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   menuLayer = row.dataset.layer as string;
   const index = current.layers.findIndex((layer) => layer.id === menuLayer);
-  void window.app.contextMenu(layerMenu(index > 0, locale));
+  void window.app.contextMenu(
+    layerMenu(index > 0, locale, index < current.layers.length - 1),
+  );
 });
 
 // The object that waits for the click on a side of a path to follow, after its button,
@@ -11146,7 +11182,10 @@ canvas.addEventListener("contextmenu", (event) => {
   }
   menuPoint = pointIn(event, view);
   void window.app.contextMenu(
-    contextMenu(canvasMenuState(current, menuPoint), locale),
+    menuHere(
+      contextMenu(canvasMenuState(current, menuPoint), locale),
+      bracketKeys(),
+    ),
   );
 });
 /**
@@ -12388,7 +12427,19 @@ function showUpdate(next: UpdateState) {
   updateButton.textContent = badge ?? "";
   updateButton.dataset.state = update.state;
   updateButton.title = badge ?? "";
-  if (updateSheet.open) {
+  const line = updateBody.querySelector(".update-status");
+  const bar = updateBody.querySelector("progress");
+  if (
+    updateSheet.open &&
+    update.state === "downloading" &&
+    was === "downloading" &&
+    line &&
+    bar
+  ) {
+    const shown = downloadShown(update, locale);
+    line.textContent = shown.line;
+    bar.value = Number(shown.percent);
+  } else if (updateSheet.open) {
     updateBody.innerHTML = updateSheetHtml(update, locale);
   }
   // Downloaded, it offers the restart, even where its sheet was put aside meanwhile.
@@ -12766,9 +12817,25 @@ settingsSheet
   .querySelector("[data-close]")
   ?.addEventListener("click", () => settingsSheet.close());
 // The sheet of the shortcuts, in the language and with the keys of the system.
+/** What the keys of the user's keyboard type, as the browser tells it; none until it does. */
+let keyLayout: readonly string[] = [];
+async function readKeyLayout() {
+  const { keyboard } = navigator as Navigator & {
+    readonly keyboard?: { getLayoutMap(): Promise<Map<string, string>> };
+  };
+  const layout = await keyboard?.getLayoutMap().catch(() => null);
+  keyLayout = [...(layout?.values() ?? [])];
+}
+void readKeyLayout();
+// Another layout chosen in the system holds once the window is back in front.
+window.addEventListener("focus", () => void readKeyLayout());
+/** Whether the shortcuts show with "[" and "]", or with Page Up and Page Down in their place. */
+function bracketKeys(): boolean {
+  return typesBrackets(keyLayout, locale);
+}
 function openShortcuts() {
   (shortcutsSheet.querySelector(".shortcut-list") as HTMLElement).innerHTML =
-    shortcutsHtml(appearance.platform, locale);
+    shortcutsHtml(appearance.platform, locale, bracketKeys());
   shortcutsSheet.showModal();
 }
 shortcutsSheet
@@ -13636,13 +13703,15 @@ async function showNotify(
     typed,
   );
 }
+/** The address and the service as typed in the form, saved or not. */
+function typedNotify() {
+  const { url = "", service = "" } = formValues(phoneNotify);
+  return { url, service };
+}
 phoneNotify.addEventListener("submit", (event) => {
   event.preventDefault();
   const data = new FormData(phoneNotify);
-  const typed = {
-    url: String(data.get("url") ?? ""),
-    service: String(data.get("service") ?? ""),
-  };
+  const typed = typedNotify();
   void window.app.phone
     .setNotify({ ...typed, token: String(data.get("token") ?? "") })
     .then((saved) =>
@@ -13662,6 +13731,7 @@ phoneNotify.addEventListener("click", (event) => {
           problem === null
             ? { kind: "sent" }
             : { kind: "failed", message: problem },
+          typedNotify(),
         ),
       );
   } else if (act === "remove") {
@@ -14120,9 +14190,12 @@ function openPresetSheet(
       detail: text("presets.saveDetail", {
         material: material.name[locale],
         process: text(`process.${layer.process as MaterialProcess}`),
-        power: laser.power,
-        speed: laser.speed,
-        passes: laser.passes,
+        values: laserText(
+          laser,
+          layer.process as MaterialProcess,
+          moduleOf(layer, modulesOf(settings)),
+          locale,
+        ),
       }),
       name: preset?.name ?? "",
       button: renamed ? "presets.renameButton" : "presets.saveButton",
@@ -14899,6 +14972,10 @@ async function showAdjusted(id: string, raster: Raster) {
             raster: next.raster,
             lines: machineLines(current),
             most: ADJUSTING_PIXELS,
+          }).catch((error: unknown) => {
+            // One that failed holds up none of the positions after it.
+            keepProblem(error);
+            return null;
           })
         : null;
     if (src && sliderHold.held && current?.objects[next.id] === picture) {
@@ -17742,6 +17819,7 @@ function drawingMaterial(): string | null {
 async function openGridSheet(
   process: Process = "engrave-vector",
   material: string | null = drawingMaterial(),
+  typed: Readonly<Record<string, string>> = {},
 ) {
   await sheetsLoaded();
   redrawn(
@@ -17752,6 +17830,7 @@ async function openGridSheet(
         locale,
         library.materials,
         material,
+        typed,
       );
     },
     document.activeElement,
@@ -17768,7 +17847,7 @@ gridForm.addEventListener("change", (event) => {
   const field = event.target as HTMLSelectElement;
   if (field.name === "process" || field.name === "material") {
     const values = formValues(gridForm);
-    openGridSheet(values.process as Process, values.material || null);
+    openGridSheet(values.process as Process, values.material || null, values);
   }
 });
 gridForm.addEventListener("click", (event) => {
@@ -20955,8 +21034,12 @@ async function openMechanismSheet(changing: string | null = null) {
     ?.focus();
   showMechanismPreview();
 }
-/** The form of the sheet for a kind, with the numbers of a kit that it changes. */
-function showMechanismForm(kind: MechanismKind, kit?: Mechanism) {
+/** The form of the sheet for a kind, with the numbers of a kit that it changes, and what was typed. */
+function showMechanismForm(
+  kind: MechanismKind,
+  kit?: Mechanism,
+  typed?: Readonly<Record<string, string>>,
+) {
   if (!current) {
     return;
   }
@@ -20964,6 +21047,7 @@ function showMechanismForm(kind: MechanismKind, kit?: Mechanism) {
     thickness: sheetThickness(current),
     kerf: topOpenLayer(current)?.kerf,
     mechanism: kit,
+    typed,
   });
 }
 mechanismForm.addEventListener("click", (event) => {
@@ -20982,7 +21066,12 @@ mechanismForm.addEventListener("change", (event) => {
       : undefined;
     redrawn(
       mechanismForm,
-      () => showMechanismForm(select.value as MechanismKind, kit),
+      () =>
+        showMechanismForm(
+          select.value as MechanismKind,
+          kit,
+          formValues(mechanismForm),
+        ),
       document.activeElement,
     );
   }

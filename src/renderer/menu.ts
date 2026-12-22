@@ -109,6 +109,9 @@ export const MENU_COMMANDS = [
   "layer-select",
   "layer-duplicate",
   "layer-merge-down",
+  "layer-rename",
+  "layer-up",
+  "layer-down",
   "zoom-selection",
   "zoom-actual",
   "grid",
@@ -342,15 +345,23 @@ export function contextMenu(
   ];
 }
 
-/** The items of the context menu of a layer: select its objects, duplicate it, merge it down where a layer lies below. */
+/**
+ * The items of the context menu of a layer: select its objects, duplicate it, merge it
+ * down where a layer lies below, rename it, and move it up or down where one lies above
+ * or below, as a double click and dragging its row do with the mouse.
+ */
 export function layerMenu(
-  canMerge: boolean,
+  below: boolean,
   locale: Locale = "en",
+  above = true,
 ): MenuItem[] {
   return [
     menuItem("layer-select", locale),
     menuItem("layer-duplicate", locale),
-    menuItem("layer-merge-down", locale, { enabled: canMerge }),
+    menuItem("layer-merge-down", locale, { enabled: below }),
+    menuItem("layer-rename", locale),
+    menuItem("layer-up", locale, { enabled: above }),
+    menuItem("layer-down", locale, { enabled: below }),
   ];
 }
 
@@ -382,7 +393,8 @@ export function commandForKey(
   if (event.inField) {
     return null;
   }
-  // Shift+] gives } on many keyboards, and Shift+[ gives {.
+  // Shift+] gives } on many keyboards, and Shift+[ gives {; a keyboard that types them
+  // with AltGr, such as a German one, has Page Up and Page Down instead.
   switch (event.key.toLowerCase()) {
     case "d":
       return event.shiftKey ? null : "duplicate";
@@ -394,9 +406,11 @@ export function commandForKey(
       return event.shiftKey ? null : "join";
     case "]":
     case "}":
+    case "pageup":
       return event.shiftKey ? "front" : "forward";
     case "[":
     case "{":
+    case "pagedown":
       return event.shiftKey ? "back" : "backward";
     case "c":
       return mac || event.shiftKey ? null : "copy";

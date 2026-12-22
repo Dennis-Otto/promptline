@@ -339,10 +339,20 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ...same(["command:settings", "command:report-problem"], "app"),
   "command:layer-duplicate": ["add_layer"],
   "command:layer-merge-down": ["remove_layer"],
+  "command:layer-rename": ["update_layer"],
+  ...same(["command:layer-up", "command:layer-down"], ["move_layer"]),
 
   // The menus of the app, where no command of the registry has their name.
   "menu:file.updates": "app",
-  ...same(["menu:tabs.next", "menu:tabs.previous"], "documents"),
+  ...same(
+    [
+      "menu:tabs.next",
+      "menu:tabs.previous",
+      "key:tabs.next",
+      "key:tabs.previous",
+    ],
+    "documents",
+  ),
   ...same(
     [
       "menu:role:quit",

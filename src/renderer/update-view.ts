@@ -33,6 +33,24 @@ export function megabytes(bytes: number, locale: Locale = "en"): string {
   return `${formatNumber(locale, (bytes / 1_000_000).toFixed(1))} MB`;
 }
 
+/**
+ * What the sheet says of a download: its line and how far its bar is, in percent. Each
+ * second brings another, which goes into the sheet as it is, so that the notes stay
+ * where they are scrolled to and the button keeps the focus.
+ */
+export function downloadShown(
+  state: Extract<UpdateState, { state: "downloading" }>,
+  locale: Locale = "en",
+): { readonly line: string; readonly percent: string } {
+  return {
+    line: textOf(locale)("update.downloading", {
+      percent: Math.round(state.percent),
+      total: megabytes(state.total, locale),
+    }),
+    percent: state.percent.toFixed(1),
+  };
+}
+
 const button = (action: string, label: string, primary = false) =>
   `<button type="button" data-update="${action}"${primary ? ' class="primary"' : ""}>${escapeHtml(label)}</button>`;
 
@@ -69,18 +87,15 @@ export function updateSheetHtml(
         notes +
         `<div class="sheet-buttons">${button("later", text("update.later"))}${button("download", text("update.download"), true)}</div>`
       );
-    case "downloading":
+    case "downloading": {
+      const shown = downloadShown(state, locale);
       return (
-        line(
-          text("update.downloading", {
-            percent: Math.round(state.percent),
-            total: megabytes(state.total, locale),
-          }),
-        ) +
-        `<progress max="100" value="${state.percent.toFixed(1)}" aria-label="${escapeHtml(text("update.title"))}"></progress>` +
+        line(shown.line) +
+        `<progress max="100" value="${shown.percent}" aria-label="${escapeHtml(text("update.title"))}"></progress>` +
         notes +
         `<div class="sheet-buttons">${button("later", text("update.later"))}</div>`
       );
+    }
     case "ready":
       return (
         line(text("update.ready", { version: state.version })) +

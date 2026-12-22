@@ -922,11 +922,11 @@ body.sidebar-hidden #sidebar {
   white-space: normal;
 }
 
-.message.agent :is(p, ul, ol) {
+.message.agent :is(p, ul, ol, pre) {
   margin: 0;
 }
 
-.message.agent :is(p, ul, ol, .table) + :is(p, ul, ol, .table) {
+.message.agent :is(p, ul, ol, pre, .table) + :is(p, ul, ol, pre, .table) {
   margin-top: 8px;
 }
 
@@ -983,6 +983,20 @@ body.sidebar-hidden #sidebar {
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
 
+/* Lines of code, which break where they are wider than the message. */
+.message.agent pre {
+  font:
+    0.92em ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  white-space: pre-wrap;
+}
+
 .message.failure {
   align-self: stretch;
   color: #d70015;
@@ -1009,8 +1023,11 @@ body.sidebar-hidden #sidebar {
   background: #34c759;
 }
 
+/* One that failed is a diamond, so that not only its colour tells it. */
 .tool[data-ok="false"] .state {
+  border-radius: 1px;
   background: #ff3b30;
+  transform: rotate(45deg);
 }
 
 /* What a nesting that the tool runs tries now. */
@@ -2169,6 +2186,11 @@ body[data-guide-drag="x"] {
 
 #layers .members ul {
   padding-left: 18px;
+}
+
+/* A large group lists its members in several pieces, which show as one list. */
+#layers .members + .members {
+  margin-top: -4px;
 }
 
 #layers .node {

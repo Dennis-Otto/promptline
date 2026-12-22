@@ -72,6 +72,8 @@ const EN = {
   "shortcuts.middle": "Middle button",
   "shortcuts.spaceDrag": "Space + drag",
   "shortcuts.delete": "Delete",
+  "shortcuts.pageUp": "Page Up",
+  "shortcuts.pageDown": "Page Down",
   "tools.select": "Select",
   "tools.pen": "Pen",
   "tools.rectangle": "Rectangle",
@@ -585,6 +587,8 @@ const EN = {
   "layers.cutMode.kiss": "Kiss cut",
   "layers.cutMode.through": "Die cut",
   "chat.working": "Working",
+  "chat.toolDone": "Done",
+  "chat.toolFailed": "Failed",
   "nest.look.searching": "Finding the largest size",
   "nest.look.fits": "{size} mm fits",
   "nest.look.misses": "{size} mm doesn't fit",
@@ -836,6 +840,9 @@ const EN = {
   "layers.selectObjects": "Select Its Objects",
   "layers.duplicate": "Duplicate Layer",
   "layers.mergeDown": "Merge Down",
+  "layers.renameIt": "Rename Layer…",
+  "layers.up": "Move Layer Up",
+  "layers.down": "Move Layer Down",
   "inspector.lengths": "Length of the paths",
   "inspector.time": "Time of the job",
   "inspector.sticker": "Sticker",
@@ -1600,6 +1607,32 @@ const EN = {
     "A disc with the digits 0 to 9 for each digit of the code, on a square axle between two side plates; the bar drops into their notches when the code is set.",
   "mechanism.make": "Make",
   "mechanism.refused": "{field} takes a number, more than 0.",
+  "mechanism.refused.thickness":
+    "The material of a kit is {least} to {most} mm thick.",
+  "mechanism.refused.kerf": "The kerf is 0 to 1 mm.",
+  "mechanism.refused.clearance": "The play is 0 to {most} mm.",
+  "mechanism.refused.knuckles": "A pin hinge has 2 to 15 knuckles.",
+  "mechanism.refused.radius":
+    "The radius of a knuckle is more than 0 and up to 100 mm.",
+  "mechanism.refused.pin": "A bought pin is more than 0 and up to 50 mm thick.",
+  "mechanism.refused.opening":
+    "A lid opens by more than 0 and up to 180 degrees.",
+  "mechanism.refused.thinKnuckles":
+    "The knuckles would break round the pin: {thickness} mm material needs a radius of {least} mm at least.",
+  "mechanism.refused.latch":
+    "The bolt is up to 100 mm wide and 500 mm long, and slides up to 200 mm.",
+  "mechanism.refused.narrowBolt":
+    "The bolt would break beside its knob: {thickness} mm material needs a width of {least} mm at least.",
+  "mechanism.refused.shortTravel":
+    "The bolt slides less far into the keeper than the material is thick: a travel of {least} mm at least.",
+  "mechanism.refused.shortBolt":
+    "The bolt would break at the ends of the slot of its knob: {thickness} mm material needs a length of {least} mm at least.",
+  "mechanism.refused.diameter":
+    "The discs are more than 0 and up to 300 mm across.",
+  "mechanism.refused.smallDiscs":
+    "The discs leave too little room for digits that can be read: a diameter of {least} mm at least.",
+  "mechanism.refused.tight":
+    "What turns or slides would jam: it needs {least} mm of play at least.",
   "mechanism.refusedZero": "{field} takes a number, 0 or more.",
   "mechanism.refusedCode": "The code takes 1 to 6 digits.",
   "living.title": "Living hinge by its bend",
@@ -3795,8 +3828,7 @@ const EN = {
   "presets.delete": "Delete “{name}”",
   "presets.saveTitle": "Save as Preset",
   "presets.renameTitle": "Rename Preset",
-  "presets.saveDetail":
-    "{material} · {process}: {power} %, {speed} mm/s, {passes}×",
+  "presets.saveDetail": "{material} · {process}: {values}",
   "presets.name": "Name of the preset",
   "presets.placeholder": "Dark",
   "presets.saveButton": "Save",
@@ -4223,6 +4255,8 @@ const DE: Record<MessageKey, string> = {
   "shortcuts.middle": "Mittlere Maustaste",
   "shortcuts.spaceDrag": "Leertaste + Ziehen",
   "shortcuts.delete": "Entf",
+  "shortcuts.pageUp": "Bild ↑",
+  "shortcuts.pageDown": "Bild ↓",
   "tools.select": "Auswählen",
   "tools.pen": "Zeichenstift",
   "tools.rectangle": "Rechteck",
@@ -4739,6 +4773,8 @@ const DE: Record<MessageKey, string> = {
   "layers.cutMode.kiss": "Halbschnitt",
   "layers.cutMode.through": "Durchschnitt",
   "chat.working": "Läuft",
+  "chat.toolDone": "Fertig",
+  "chat.toolFailed": "Fehlgeschlagen",
   "nest.look.searching": "Sucht die größte Größe",
   "nest.look.fits": "{size} mm passt",
   "nest.look.misses": "{size} mm passt nicht",
@@ -4991,6 +5027,9 @@ const DE: Record<MessageKey, string> = {
   "layers.selectObjects": "Ihre Objekte auswählen",
   "layers.duplicate": "Ebene duplizieren",
   "layers.mergeDown": "Mit der Ebene darunter zusammenführen",
+  "layers.renameIt": "Ebene umbenennen …",
+  "layers.up": "Ebene nach oben",
+  "layers.down": "Ebene nach unten",
   "inspector.lengths": "Länge der Wege",
   "inspector.time": "Laufzeit",
   "inspector.sticker": "Sticker",
@@ -5769,6 +5808,33 @@ const DE: Record<MessageKey, string> = {
     "Eine Scheibe mit den Ziffern 0 bis 9 für jede Ziffer des Codes, auf einer Vierkantachse zwischen zwei Seitenplatten; der Bügel fällt in ihre Kerben, wenn der Code stimmt.",
   "mechanism.make": "Erstellen",
   "mechanism.refused": "{field} nimmt eine Zahl, mehr als 0.",
+  "mechanism.refused.thickness":
+    "Das Material eines Bausatzes ist {least} bis {most} mm stark.",
+  "mechanism.refused.kerf": "Die Schnittbreite ist 0 bis 1 mm.",
+  "mechanism.refused.clearance": "Das Spiel ist 0 bis {most} mm.",
+  "mechanism.refused.knuckles": "Ein Stiftscharnier hat 2 bis 15 Glieder.",
+  "mechanism.refused.radius":
+    "Der Radius eines Glieds ist mehr als 0 und höchstens 100 mm.",
+  "mechanism.refused.pin":
+    "Ein gekaufter Stift ist mehr als 0 und höchstens 50 mm dick.",
+  "mechanism.refused.opening":
+    "Ein Deckel öffnet um mehr als 0 und höchstens 180 Grad.",
+  "mechanism.refused.thinKnuckles":
+    "Die Glieder würden um den Stift brechen: {thickness} mm starkes Material braucht einen Radius von mindestens {least} mm.",
+  "mechanism.refused.latch":
+    "Der Riegel ist höchstens 100 mm breit und 500 mm lang und gleitet höchstens 200 mm weit.",
+  "mechanism.refused.narrowBolt":
+    "Der Riegel würde neben seinem Knauf brechen: {thickness} mm starkes Material braucht eine Breite von mindestens {least} mm.",
+  "mechanism.refused.shortTravel":
+    "Der Riegel gleitet weniger weit in die Falle, als das Material stark ist: Der Weg braucht mindestens {least} mm.",
+  "mechanism.refused.shortBolt":
+    "Der Riegel würde an den Enden des Schlitzes für den Knauf brechen: {thickness} mm starkes Material braucht eine Länge von mindestens {least} mm.",
+  "mechanism.refused.diameter":
+    "Die Scheiben haben mehr als 0 und höchstens 300 mm Durchmesser.",
+  "mechanism.refused.smallDiscs":
+    "Die Scheiben lassen zu wenig Platz für lesbare Ziffern: mindestens {least} mm Durchmesser.",
+  "mechanism.refused.tight":
+    "Was sich dreht oder gleitet, würde klemmen: Es braucht mindestens {least} mm Spiel.",
   "mechanism.refusedZero": "{field} nimmt eine Zahl, 0 oder mehr.",
   "mechanism.refusedCode": "Der Code nimmt 1 bis 6 Ziffern.",
   "living.title": "Biegescharnier nach Biegung",
@@ -8004,8 +8070,7 @@ const DE: Record<MessageKey, string> = {
   "presets.delete": "„{name}“ löschen",
   "presets.saveTitle": "Als Preset speichern",
   "presets.renameTitle": "Preset umbenennen",
-  "presets.saveDetail":
-    "{material} · {process}: {power} %, {speed} mm/s, {passes}×",
+  "presets.saveDetail": "{material} · {process}: {values}",
   "presets.name": "Name des Presets",
   "presets.placeholder": "Dunkel",
   "presets.saveButton": "Speichern",

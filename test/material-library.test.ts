@@ -474,6 +474,34 @@ describe("the presets of a material", () => {
     );
   });
 
+  it("tell the presets of pictures and areas apart by their dots, lines and beam", () => {
+    const values = { power: 30, speed: 100, passes: 1 };
+    const kept = (name: string, more: object) => (material: Material) =>
+      withPreset(material, "engrave-raster", name, { ...values, ...more })
+        .material;
+    const material = [
+      kept("Fine", { dot: 100, dpi: 500 }),
+      kept("Coarse", { dot: 400, dpi: 200 }),
+      kept("Straight", { lines: 140, beam: "vertical" }),
+    ].reduce((made, keep) => keep(made), cork());
+    const named = (more: object, module: "20@blue" | "55@co2" = "20@blue") =>
+      matchingPreset(
+        material,
+        { process: "engrave-raster", laser: { ...values, ...more } },
+        module,
+      )?.name;
+    assert.equal(named({ dot: 100, dpi: 500 }), "Fine");
+    assert.equal(named({ dot: 400, dpi: 200 }), "Coarse");
+    // The beam swings unless told otherwise, and the diode's dots have no speed.
+    assert.equal(named({ dot: 400, dpi: 200, beam: "swing" }), "Coarse");
+    assert.equal(named({ speed: 250, dot: 400, dpi: 200 }), "Coarse");
+    assert.equal(named({ dot: 400, dpi: 250 }), undefined);
+    assert.equal(named({ lines: 140, beam: "vertical" }), "Straight");
+    assert.equal(named({ lines: 150, beam: "vertical" }), undefined);
+    // The CO2 engraves a picture by its speed and its lines.
+    assert.equal(named({ lines: 140 }, "55@co2"), "Straight");
+  });
+
   it("find a preset by its id or its name in any case", () => {
     assert.equal(presetNamed(plywood, "engrave-vector", "preset-1"), dark);
     assert.equal(presetNamed(plywood, "engrave-vector", " dARK "), dark);
@@ -545,6 +573,17 @@ describe("the presets of a material", () => {
       laser: { power: 80, speed: 8, passes: 1 },
       kerf: 0.2,
     });
+    // The lines, the dots and the beam of an engraving are kept as well.
+    const photo = { ...light, dpi: 300, dot: 200, beam: "swing" as const };
+    assert.deepEqual(
+      withPreset(cork(), "engrave-raster", "Photo", photo).preset.laser,
+      photo,
+    );
+    const area = { ...light, lines: 140 };
+    assert.deepEqual(
+      withPreset(cork(), "engrave-vector", "Area", area).preset.laser,
+      area,
+    );
     assert.equal(
       "kerf" in withPreset(cork(), "cut", "No kerf", light, 5).preset,
       false,

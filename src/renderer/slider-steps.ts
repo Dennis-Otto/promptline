@@ -19,7 +19,8 @@ export const MOVED_TRIES = 3;
  * engraved, as the main process answers the step and sends its document apart, so the
  * picture changes under the next: that one is engraved again on the picture as it is
  * then, so that the value let go last stays. Where nothing comes of the last step, the
- * page shows the picture as it is again.
+ * page shows the picture as it is again; where one fails, the next is engraved all the
+ * same, and the promise says why once none waits.
  */
 export function sliderSteps<Step>(
   engrave: (step: Step) => Promise<Engraved>,
@@ -34,10 +35,14 @@ export function sliderSteps<Step>(
     }
     busy = true;
     let moved = 0;
+    const failed: unknown[] = [];
     while (next !== null) {
       const taken: Step = next;
       next = null;
-      const engraved = await engrave(taken);
+      const engraved = await engrave(taken).catch((error: unknown) => {
+        failed.push(error);
+        return "nothing" as const;
+      });
       moved = engraved === "moved" ? moved + 1 : 0;
       if (next !== null) {
         moved = 0;
@@ -48,5 +53,8 @@ export function sliderSteps<Step>(
       }
     }
     busy = false;
+    if (failed.length > 0) {
+      throw failed[0];
+    }
   };
 }

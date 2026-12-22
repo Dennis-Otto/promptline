@@ -277,6 +277,21 @@ describe("the buttons of the stack", () => {
     assert.equal(passesOf(removed)?.passes.length, 2);
     assert.equal(removed?.kind === "edit" && removed.ui.active, 1);
     assert.equal(removed?.kind === "edit" && removed.ui.tool, "brush");
+    // The pass being edited stays it where one before it goes, or one after it.
+    for (const [gone, active] of [
+      [0, 0],
+      [2, 1],
+    ] as const) {
+      const others = passAct(stacked, `pass:remove:${gone}`, {
+        ...PASS_UI,
+        active: 1,
+      });
+      assert.equal(others?.kind === "edit" && others.ui.active, active);
+      assert.equal(
+        passesOf(others)?.passes[active]?.ink,
+        stacked.passes?.passes[1]?.ink,
+      );
+    }
     const last = passAct(
       picture({ passes: [newPass("white")] }),
       "pass:remove:0",
