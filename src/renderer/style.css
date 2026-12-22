@@ -7523,7 +7523,7 @@ body.thinking .quick-actions {
 
 /* What moves the head and never ran on a real X1, until the user tried it: a small,
    quiet tag beside the label. */
-#laser-sheet .experimental {
+:is(#laser-sheet, #panel-inspector) .experimental {
   flex: none;
   padding: 0 5px;
   border: 0.5px solid var(--separator);
