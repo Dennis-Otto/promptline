@@ -9,7 +9,7 @@
 import { C1_TOOL_INFO, type C1Tool, c1ToolOf } from "./c1-tools.ts";
 import { polylines } from "./dxf.ts";
 import { mirrorable } from "./mirror-pixels.ts";
-import type { Document, DrawObject, Id } from "./model.ts";
+import type { Document, DrawObject, Id, Process } from "./model.ts";
 import { isSingleLine, SINGLE_LINE_FAMILIES } from "./single-line.ts";
 
 /** The kinds of what the check finds about the tools of the C1. */
@@ -24,6 +24,22 @@ export interface C1Item {
 }
 
 /**
+ * The objects of a layer that its tool of the C1 runs: those of its process, which some
+ * say themselves, as the panels of a box do, and no helper, which nothing makes.
+ */
+function runBy(
+  document: Document,
+  layer: { readonly process: Process; readonly objects: readonly Id[] },
+): DrawObject[] {
+  return layer.objects
+    .map((id) => document.objects[id] as DrawObject)
+    .filter(
+      ({ process, helper }) =>
+        !helper && (process === null || process === layer.process),
+    );
+}
+
+/**
  * What the check finds about the tools of the C1 on the layers that show, among the
  * objects that `onC1` says the C1 makes, each of the process of its layer.
  */
@@ -34,9 +50,7 @@ export function c1Items(
   const items: C1Item[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
     const tool = c1ToolOf(layer);
-    const objects = layer.objects
-      .map((id) => document.objects[id] as DrawObject)
-      .filter((object) => object.process === null && onC1(object));
+    const objects = runBy(document, layer).filter(onC1);
     if (!tool || objects.length === 0) {
       continue;
     }
@@ -102,13 +116,15 @@ export function c1Items(
  */
 export function c1ToolRefusal(
   document: Document,
-  layer: { readonly name: string; readonly objects: readonly Id[] },
+  layer: {
+    readonly name: string;
+    readonly process: Process;
+    readonly objects: readonly Id[];
+  },
   tool: C1Tool,
 ): string | null {
   const info = C1_TOOL_INFO[tool];
-  const objects = layer.objects
-    .map((id) => document.objects[id] as DrawObject)
-    .filter((object) => object.process === null);
+  const objects = runBy(document, layer);
   const names = (list: readonly DrawObject[]) =>
     list
       .slice(0, 5)

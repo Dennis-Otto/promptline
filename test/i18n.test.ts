@@ -84,11 +84,11 @@ describe("the languages", () => {
     // A number that comes as a text, two in one text, and one that isn't given.
     assert.equal(
       en("check.open-cut", { count: "1" }),
-      "1 open path to cut: the laser can't cut it out.",
+      "1 open path to cut: what it goes round stays in the sheet. Close it, or score it where it is only a line.",
     );
     assert.equal(
       german("check.open-cut", { count: 3 }),
-      "3 offene Pfade zum Schneiden: Der Laser schneidet sie nicht aus.",
+      "3 offene Pfade zum Schneiden: Was sie umfahren, bleibt im Blatt. Schließ sie oder ritz sie, wenn sie nur Linien sind.",
     );
     assert.equal(
       german("laser.o1TraceDone", {

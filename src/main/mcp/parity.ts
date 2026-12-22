@@ -893,6 +893,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["acknowledge_findings"],
   ),
   "click:data-finding": ["check_document", "set_view"],
+  // Doubled objects go, doubled lines and open outlines are cleaned and joined.
+  "click:data-fix": ["remove_objects", "normalize_paths", "join_paths"],
   ...same(
     ["click:data-family", "click:data-load-font", "click:data-sheet-font"],
     ["list_fonts", "update_object"],

@@ -1143,7 +1143,16 @@ describe("the check of an agent's work", () => {
           process: "print-and-cut",
         }),
         said({ kind: "double-line" }),
+        said({
+          kind: "double-line",
+          places: [{ key: "k", ids: ["far", "gone"] }],
+        }),
         said({ kind: "crossing" }),
+        said({
+          kind: "crossing",
+          places: [{ key: "k", ids: ["far", "gone"] }],
+        }),
+        said({ kind: "unsafe-material", material: "PVC 3 mm" }),
         said({ kind: "too-fine", size: 0.1 }),
         said({ kind: "tiny" }),
         said({ kind: "off-blank" }),
@@ -1171,11 +1180,14 @@ describe("the check of an agent's work", () => {
       ],
       [
         "- gone is an open line on a layer that cuts [k]",
-        "- gone lie exactly on each other and would be cut twice [k]",
+        "- gone lie exactly on each other and would be cut or engraved twice [k]",
         "- gone reaches beyond the working area of the xTool X1 [k]",
         "- gone has the process print-and-cut, which the xTool X1 doesn't offer [k]",
-        "- gone share a line, which the machine would follow twice [k]",
-        "- gone cross each other as parts to cut, so that both come out in pieces [k]",
+        "- gone has lines on each other, which the machine would follow twice: normalize_paths takes them away [k]",
+        "- far (far) and gone share a line, which the machine would follow twice [k]",
+        "- gone has outlines to cut that cross each other, so that it comes out in pieces: join the letters of a text with weld_letters, unite the parts of a path [k]",
+        "- far (far) and gone cross each other as parts to cut, so that both come out in pieces [k]",
+        "- The drawing is made of PVC 3 mm, which no laser may burn: it gives off toxic gas, eats the machine or catches fire. Tell the user, and propose another material or the C1 [k]",
         "- gone has a detail or a gap narrower than 0.1 mm, which the laser burns away [k]",
         "- gone is a part smaller than 0.5 mm, which the laser doesn't cut cleanly [k]",
         "- gone lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over [k]",
@@ -1287,7 +1299,7 @@ describe("the list of the check", () => {
         text,
         "de",
       ),
-      /1 Objekt liegt auf einer freigehaltenen Fläche oder näher als 1 mm daran\./,
+      /1 Objekt liegt auf einer freigehaltenen Fläche oder näher als 1 mm daran: Schieb es weg\./,
     );
   });
 });

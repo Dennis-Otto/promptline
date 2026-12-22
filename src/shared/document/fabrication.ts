@@ -25,6 +25,12 @@ export const SHARED = 0.5;
 /** The most points that the search for details finer than the kerf tests in one design. */
 const MOST_SAMPLES = 300_000;
 
+/**
+ * How many pairs of lines the searches looked at, for the tests that keep it from growing
+ * with the square of a drawing, which a clock tells only on a computer that rests.
+ */
+export const pairsSearched = { count: 0 };
+
 interface Segment {
   readonly id: Id;
   /** The outline of the object that it belongs to, by its index among all outlines. */
@@ -412,6 +418,8 @@ class Grid {
     this.forEachRunPair(within, (one, two) => {
       const oneEnd = starts[one + 1] as number;
       const twoEnd = starts[two + 1] as number;
+      pairsSearched.count +=
+        (oneEnd - (starts[one] as number)) * (twoEnd - (starts[two] as number));
       for (let a = starts[one] as number; a < oneEnd; a += 1) {
         const segment = segments[a] as Segment;
         for (let b = starts[two] as number; b < twoEnd; b += 1) {
@@ -790,6 +798,7 @@ export function narrowSpots(
           // of a fine curve, thousands of lines.
           continue;
         }
+        pairsSearched.count += end - (starts[run] as number);
         for (let other = starts[run] as number; other < end; other += 1) {
           const nearX = ends[other * 4] as number;
           const nearY = ends[other * 4 + 1] as number;
@@ -1025,6 +1034,7 @@ export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
           continue;
         }
         const end = starts[run + 1] as number;
+        pairsSearched.count += end - (starts[run] as number);
         for (let other = starts[run] as number; other < end; other += 1) {
           const ax = ends[other * 4] as number;
           const ay = ends[other * 4 + 1] as number;

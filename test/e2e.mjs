@@ -8509,14 +8509,14 @@ async function reviewSteps(page) {
     .waitForFunction(
       () =>
         document.querySelector("#check-list .finding")?.textContent ===
-        "2 parts lie on each other.",
+        "2 parts lie on each other: move them apart.",
       null,
       { timeout: 5_000 },
     )
     .catch(() => {});
   const listed = await page.textContent("#check-list .finding");
   const lying =
-    listed === "2 parts lie on each other."
+    listed === "2 parts lie on each other: move them apart."
       ? []
       : await page.evaluate(async () => {
           const shown = await window.app.document();
@@ -8528,7 +8528,7 @@ async function reviewSteps(page) {
           );
         });
   expect(
-    listed === "2 parts lie on each other.",
+    listed === "2 parts lie on each other: move them apart.",
     `The check lists "${listed}"; the drawing holds ${JSON.stringify(lying)}.`,
   );
   await page.click("#check-list .finding");
@@ -8568,6 +8568,27 @@ async function reviewSteps(page) {
   await page.waitForSelector("#check-list .finding.warning");
   await page.click('#check-list .accept[data-accept="0"]');
   await page.waitForSelector("#check-list .accepted");
+  // A shape twice in one place goes by the button of its finding, by the keyboard too,
+  // which stays in the list as that is drawn anew.
+  await page.evaluate(
+    (operations) => window.app.edit("Probe twice", operations),
+    [probeRect("probe-twice", "Probe twice", layers.cut, 20, 20, 40, 30)],
+  );
+  const doubles = await page.waitForSelector("#check-list .fix");
+  const fixing = await doubles.textContent();
+  await page.press("#check-list .fix", "Enter");
+  await page.waitForSelector("#check-list .fix", { state: "detached" });
+  const fixed = await page.evaluate(async () => ({
+    ids: Object.keys((await window.app.document()).objects),
+    held: document.activeElement?.closest("#check-list") !== null,
+  }));
+  expect(
+    fixing === "Remove Doubles" &&
+      fixed.held &&
+      fixed.ids.includes("probe-a") &&
+      !fixed.ids.includes("probe-twice"),
+    `After "${fixing}": ${JSON.stringify(fixed)}.`,
+  );
   await page.keyboard.press("Escape");
   await page.waitForSelector("#check-list", { state: "hidden" });
 

@@ -1034,19 +1034,19 @@ const EN = {
   "check.title": "Check for the machine",
   "check.ok": "Ready for xTool Studio: nothing to fix.",
   "check.outside":
-    "{count} {count:object reaches|objects reach} beyond the artboard.",
+    "{count} {count:object reaches|objects reach} beyond the artboard: move {count:it|them} onto it, or make the artboard larger.",
   "check.off-material":
-    "{count} {count:object reaches|objects reach} beyond the material on the bed.",
+    "{count} {count:object lies|objects lie} beyond the material on the bed, or over a hole or a burn in it: move {count:it|them} to where the material is whole.",
   "check.open-cut":
-    "{count} open {count:path|paths} to cut: the laser can't cut {count:it|them} out.",
+    "{count} open {count:path|paths} to cut: what {count:it goes|they go} round stays in the sheet. Close {count:it|them}, or score {count:it|them} where {count:it is|they are} only a line.",
   "check.duplicate":
-    "{count} objects lie on each other: the laser would cut there twice.",
+    "{count} objects lie on each other: the machine would work there twice. Keep one of each.",
   "check.tiny":
-    "{count} {count:part to cut is|parts to cut are} smaller than 0.5 mm.",
+    "{count} {count:part to cut is|parts to cut are} smaller than 0.5 mm and {count:burns|burn} away: make {count:it|them} larger, or delete {count:it|them}.",
   "check.text":
-    "{count} {count:text without an outline stays|texts without an outline stay} out of the export.",
+    "{count} {count:text without an outline stays|texts without an outline stay} out of the export, as {count:its|their} font isn't here: choose another font.",
   "check.no-process":
-    "The layer {layer} has no process for {count} {count:object|objects}.",
+    "The layer {layer} has no process for {count} {count:object|objects}, so nothing is made of {count:it|them}: choose one in the layers.",
   "check.hidden":
     "The layer {layer} is hidden: its {count} {count:object stays|objects stay} out of the export.",
   "check.coarse":
@@ -1060,19 +1060,19 @@ const EN = {
   "check.off-blank":
     "{count} {count:object|objects} on a plate of two sides {count:lies|lie} off the blank: turned over, {count:it lands|they land} on the sheet round it or on what it lies on.",
   "check.beyond-machine":
-    "{count} {count:object reaches|objects reach} beyond the working area of the {machine}.",
+    "{count} {count:object reaches|objects reach} beyond the working area of the {machine}: move {count:it|them} into it, or onto a plate of {count:its|their} own.",
   "check.not-offered":
-    "{count} {count:object has|objects have} the process {process}, which the {machine} doesn't offer.",
+    "{count} {count:object has|objects have} the process {process}, which the {machine} doesn't offer: choose another process.",
   "check.double-line":
-    "{count} objects share a line: the machine would follow it twice.",
+    "{count} {count:object has|objects have} lines on each other, which the machine would follow twice: keep one of them, or move the parts apart.",
   "check.crossing":
-    "{count} parts to cut cross each other: they come out in pieces.",
+    "{count} {count:object|objects} to cut {count:has|have} outlines that cross: the parts come out in pieces. Move them apart or unite them; Join does it for the letters of a text.",
   "check.too-fine":
-    "{count} {count:part to cut has|parts to cut have} details or gaps narrower than {size} mm, which the laser burns away.",
+    "{count} {count:part to cut has|parts to cut have} details or gaps narrower than {size} mm, which the laser burns away: make {count:it|them} larger, or draw the details wider.",
   "check.mark-on-cut":
     "{count} {count:text or mark runs over the edge of its part|texts or marks run over the edge of their part} or over a hole, where the cut takes a piece of {count:it away: move it onto the part, or make it smaller|them away: move them onto the part, or make them smaller}.",
   "check.thin-web":
-    "{count} {count:web|webs} of material between the cuts of a part {count:is|are} narrower than {size} mm, as between a hole and the edge: {count:it breaks or burns|they break or burn} through.",
+    "{count} {count:web|webs} of material between the cuts of a part {count:is|are} narrower than {size} mm, as between a hole and the edge: {count:it breaks or burns|they break or burn} through. Move the cuts apart, or make the hole smaller.",
   "check.pin-tight":
     "{count} {count:hole is smaller than the part through it|holes are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part.",
   "check.pin-loose":
@@ -1090,14 +1090,17 @@ const EN = {
   "check.mark-across":
     "{count} {count:text or picture|texts or pictures} on a lying face of the assembled piece {count:reads|read} across the others: turn {count:it|them} to read as those do.",
   "check.reserved":
-    "{count} {count:object lies|objects lie} on an area kept free, or nearer to it than {size} mm.",
+    "{count} {count:object lies|objects lie} on an area kept free, or nearer to it than {size} mm: move {count:it|them} away.",
   "check.overlap":
-    "{count} {count:part lies on another|parts lie on each other}.",
+    "{count} {count:part lies on another|parts lie on each other}: move them apart.",
   "check.too-close":
-    "{count} {count:part to cut lies|parts to cut lie} nearer than {size} mm to another one.",
+    "{count} {count:part to cut lies|parts to cut lie} nearer than {size} mm to another one, where they burn into each other: move them apart.",
   "check.source": "In the template",
   "check.sourceHint":
     "Already like this in the file or template that was put in",
+  "check.fix.duplicate": "Remove Doubles",
+  "check.fix.double-line": "Remove Doubles",
+  "check.fix.open-cut": "Close {count:Outline|Outlines}",
   "check.accept": "Leave as it is",
   "check.accepted":
     "{count} {count:finding left as it is|findings left as they are}.",
@@ -3567,6 +3570,8 @@ const EN = {
     "{count} {count:step|steps} of the {machine} {count:takes|take} material thicker than the {size} mm it takes.",
   "check.vinyl-laser":
     "{count} {count:object is|objects are} vinyl on a plate that the {machine} cuts. Vinyl is PVC, which gives off chlorine under a laser: cut it on the C1.",
+  "check.unsafe-material":
+    "The material {material} is none for a laser: it gives off toxic gas, eats the machine or catches fire. Take another material, or cut it on the C1.",
   "check.step-order":
     "{count} {count:step was|steps were} opened or done before the step that {count:its|their} material goes through first.",
   "check.other-sheet":
@@ -5627,19 +5632,19 @@ const DE: Record<MessageKey, string> = {
   "check.title": "Für die Maschine prüfen",
   "check.ok": "Bereit für xTool Studio: nichts zu beheben.",
   "check.outside":
-    "{count} {count:Objekt ragt|Objekte ragen} über die Arbeitsfläche hinaus.",
+    "{count} {count:Objekt ragt|Objekte ragen} über die Arbeitsfläche hinaus: Schieb {count:es|sie} ganz darauf oder mach die Arbeitsfläche größer.",
   "check.off-material":
-    "{count} {count:Objekt ragt|Objekte ragen} über das Material im Laser hinaus.",
+    "{count} {count:Objekt liegt|Objekte liegen} neben dem Material im Laser oder über einem Loch oder einer Brandstelle darin: Schieb {count:es|sie} dorthin, wo das Material heil ist.",
   "check.open-cut":
-    "{count} {count:offener Pfad|offene Pfade} zum Schneiden: Der Laser schneidet {count:ihn|sie} nicht aus.",
+    "{count} {count:offener Pfad|offene Pfade} zum Schneiden: Was {count:er|sie} {count:umfährt|umfahren}, bleibt im Blatt. Schließ {count:ihn|sie} oder ritz {count:ihn|sie}, wenn {count:er nur eine Linie ist|sie nur Linien sind}.",
   "check.duplicate":
-    "{count} Objekte liegen aufeinander: Der Laser schneidet dort doppelt.",
+    "{count} Objekte liegen aufeinander: Die Maschine arbeitet dort doppelt. Behalte von jedem nur eins.",
   "check.tiny":
-    "{count} {count:Teil zum Schneiden ist|Teile zum Schneiden sind} kleiner als 0,5 mm.",
+    "{count} {count:Teil zum Schneiden ist|Teile zum Schneiden sind} kleiner als 0,5 mm und {count:verbrennt|verbrennen}: Mach {count:es|sie} größer oder lösch {count:es|sie}.",
   "check.text":
-    "{count} {count:Text ohne Kontur fehlt|Texte ohne Kontur fehlen} im Export.",
+    "{count} {count:Text ohne Kontur fehlt|Texte ohne Kontur fehlen} im Export, weil {count:seine|ihre} Schrift hier fehlt: Wähl eine andere Schrift.",
   "check.no-process":
-    "Die Ebene „{layer}“ hat für {count} {count:Objekt|Objekte} keinen Prozess.",
+    "Die Ebene „{layer}“ hat für {count} {count:Objekt|Objekte} keinen Prozess, also entsteht nichts daraus: Wähl einen in den Ebenen.",
   "check.hidden":
     "Die Ebene „{layer}“ ist ausgeblendet: {count:Ihr|Ihre} {count} {count:Objekt fehlt|Objekte fehlen} im Export.",
   "check.coarse":
@@ -5653,19 +5658,19 @@ const DE: Record<MessageKey, string> = {
   "check.off-blank":
     "{count} {count:Objekt|Objekte} auf einer beidseitigen Platte {count:liegt|liegen} neben dem Rohling: Gewendet {count:landet es|landen sie} auf dem Blatt darum oder auf der Unterlage.",
   "check.beyond-machine":
-    "{count} {count:Objekt ragt|Objekte ragen} über den Arbeitsbereich des {machine} hinaus.",
+    "{count} {count:Objekt ragt|Objekte ragen} über den Arbeitsbereich des {machine} hinaus: Schieb {count:es|sie} hinein oder auf eine eigene Platte.",
   "check.not-offered":
-    "{count} {count:Objekt hat|Objekte haben} den Prozess „{process}“, den der {machine} nicht bietet.",
+    "{count} {count:Objekt hat|Objekte haben} den Prozess „{process}“, den der {machine} nicht bietet: Wähl einen anderen.",
   "check.double-line":
-    "{count} Objekte teilen sich eine Linie: Die Maschine fährt sie doppelt ab.",
+    "{count} {count:Objekt hat|Objekte haben} Linien aufeinander, die die Maschine doppelt abfährt: Behalte eine davon oder schieb die Teile auseinander.",
   "check.crossing":
-    "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
+    "{count} {count:Objekt|Objekte} zum Schneiden {count:hat|haben} Konturen, die sich überschneiden: Die Teile fallen in Stücken heraus. Schieb sie auseinander oder vereinige sie; bei den Buchstaben eines Textes macht das „Verbinden“.",
   "check.too-fine":
-    "{count} {count:Teil zum Schneiden hat|Teile zum Schneiden haben} Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+    "{count} {count:Teil zum Schneiden hat|Teile zum Schneiden haben} Details oder Abstände unter {size} mm, die der Laser wegbrennt: Mach {count:es|sie} größer oder zeichne die Details breiter.",
   "check.mark-on-cut":
     "{count} {count:Text oder Markierung läuft über den Rand des Teils|Texte oder Markierungen laufen über den Rand ihres Teils} oder über ein Loch, wo der Schnitt {count:ein Stück davon wegnimmt: Verschieb das ganz auf das Teil oder mach es kleiner|ihnen ein Stück wegnimmt: Verschieb sie ganz auf das Teil oder mach sie kleiner}.",
   "check.thin-web":
-    "{count} {count:Steg|Stege} zwischen den Schnitten eines Teils {count:ist|sind} schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: {count:Er bricht oder brennt|Sie brechen oder brennen} durch.",
+    "{count} {count:Steg|Stege} zwischen den Schnitten eines Teils {count:ist|sind} schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: {count:Er bricht oder brennt|Sie brechen oder brennen} durch. Schieb die Schnitte auseinander oder mach das Loch kleiner.",
   "check.pin-tight":
     "{count} {count:Bohrung ist|Bohrungen sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
   "check.pin-loose":
@@ -5683,14 +5688,17 @@ const DE: Record<MessageKey, string> = {
   "check.mark-across":
     "{count} {count:Text oder Bild|Texte oder Bilder} auf einer liegenden Fläche des zusammengebauten Stücks liest man quer zu den übrigen: Dreh {count:es so, dass man es|sie so, dass man sie} wie die anderen liest.",
   "check.reserved":
-    "{count} {count:Objekt liegt|Objekte liegen} auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
+    "{count} {count:Objekt liegt|Objekte liegen} auf einer freigehaltenen Fläche oder näher als {size} mm daran: Schieb {count:es|sie} weg.",
   "check.overlap":
-    "{count} {count:Teil liegt auf einem anderen|Teile liegen übereinander}.",
+    "{count} {count:Teil liegt auf einem anderen|Teile liegen übereinander}: Schieb sie auseinander.",
   "check.too-close":
-    "{count} {count:Teil zum Schneiden liegt|Teile zum Schneiden liegen} näher als {size} mm an einem anderen.",
+    "{count} {count:Teil zum Schneiden liegt|Teile zum Schneiden liegen} näher als {size} mm an einem anderen, wo sie ineinander brennen: Schieb sie auseinander.",
   "check.source": "In der Vorlage",
   "check.sourceHint":
     "War schon so in der Datei oder Vorlage, die eingefügt wurde",
+  "check.fix.duplicate": "Doppelte entfernen",
+  "check.fix.double-line": "Doppelte entfernen",
+  "check.fix.open-cut": "{count:Kontur|Konturen} schließen",
   "check.accept": "Passt so",
   "check.accepted": "{count} {count:Befund|Befunde} als in Ordnung markiert.",
   "check.restore": "Wieder zeigen",
@@ -8207,6 +8215,8 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Schritt|Schritte} des {machine} {count:nimmt|nehmen} Material, das dicker ist als die {size} mm, die er nimmt.",
   "check.vinyl-laser":
     "{count} {count:Objekt ist|Objekte sind} Folie auf einer Platte, die der {machine} schneidet. Folie ist PVC, das unter einem Laser Chlor freisetzt: Schneide sie auf dem C1.",
+  "check.unsafe-material":
+    "Das Material {material} gehört nicht in einen Laser: Es setzt giftiges Gas frei, zerfrisst die Maschine oder fängt Feuer. Nimm ein anderes Material oder schneide es auf dem C1.",
   "check.step-order":
     "{count} {count:Schritt wurde|Schritte wurden} geöffnet oder erledigt vor dem Schritt, den {count:sein|ihr} Material zuerst durchläuft.",
   "check.other-sheet":
