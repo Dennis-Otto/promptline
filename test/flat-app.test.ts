@@ -44,6 +44,25 @@ const fileOf = (solids: readonly Named[], format: ModelFormat = "stl") =>
 
 const BOX = hollowed("Box", [120, 80, 50], 3, [[3, 3, 114, 74]]);
 
+/** A solid as SolidCraft gives the mesh of a body. */
+function paperMeshOf(solid: Named): PaperMesh {
+  const { positions, triangles } = modelOf([solid]);
+  const threes = (values: ArrayLike<number>) =>
+    Array.from(
+      { length: values.length / 3 },
+      (_, at) =>
+        [values[at * 3], values[at * 3 + 1], values[at * 3 + 2]] as [
+          number,
+          number,
+          number,
+        ],
+    );
+  return {
+    positions: threes(positions),
+    triangles: threes(triangles).map((corners) => ({ corners })),
+  };
+}
+
 /** A cone without its tip, in four layers of 4 mm. */
 const CONE = turned("Cone", [
   [0, 0],
@@ -261,22 +280,7 @@ describe("a model taken apart as one step", () => {
       {
         solidcraft: async (body): Promise<PaperMesh> => {
           assert.ok(body === undefined || body === "Shelf");
-          const mesh = modelOf([SHELF[0] as Named]);
-          return {
-            positions: Array.from(
-              { length: mesh.positions.length / 3 },
-              (_, at) =>
-                [...mesh.positions.slice(at * 3, at * 3 + 3)] as unknown as [
-                  number,
-                  number,
-                  number,
-                ],
-            ),
-            triangles: Array.from(
-              { length: mesh.triangles.length / 3 },
-              (_, at) => ({ corners: [at * 3, at * 3 + 1, at * 3 + 2] }),
-            ),
-          };
+          return paperMeshOf(SHELF[0] as Named);
         },
       },
     );
@@ -618,6 +622,15 @@ describe("make_flat_parts, the tool of the chat", () => {
     assert.deepEqual(shown, []);
     await call({ file: "cone.stl", sheet: 4 });
     assert.deepEqual(shown, [1]);
+  });
+
+  it("takes the body that SolidCraft has open", async () => {
+    const { call } = spaceOf({
+      papercraft: { solidcraft: async () => paperMeshOf(SHELF[0] as Named) },
+    } as unknown as Partial<Workspace>);
+    const made = await call({ solidcraft: true, body: "Bottom" });
+    assert.equal(made.name, "Bottom");
+    assert.equal(made.parts.length, 1);
   });
 
   it("refuses no model or two, SolidCraft without one, and a drawing changed meanwhile", async () => {

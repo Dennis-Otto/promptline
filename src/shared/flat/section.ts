@@ -51,16 +51,29 @@ function offLine([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
  * the halves of each flat side give them, and without those that lie on each other.
  */
 export function straightened(loop: readonly Point[]): Point[] {
-  let points = [...loop];
+  const apart = ([x, y]: Point, [a, b]: Point) =>
+    Math.hypot(x - a, y - b) > STRAIGHT;
+  // Those that lie on each other first, as a few in a corner would each go for the others.
+  const single = loop.reduce<Point[]>((kept, point) => {
+    const last = kept.at(-1);
+    if (!last || apart(point, last)) {
+      kept.push(point);
+    }
+    return kept;
+  }, []);
+  while (
+    single.length > 1 &&
+    !apart(single[0] as Point, single.at(-1) as Point)
+  ) {
+    single.pop();
+  }
+  let points = single;
   for (;;) {
     const kept: Point[] = [];
     points.forEach((point, at) => {
       const before = (kept.at(-1) ?? points.at(-1)) as Point;
       const after = points[(at + 1) % points.length] as Point;
-      if (
-        Math.hypot(point[0] - before[0], point[1] - before[1]) > STRAIGHT &&
-        offLine(point, before, after) > STRAIGHT
-      ) {
+      if (offLine(point, before, after) > STRAIGHT) {
         kept.push(point);
       }
     });

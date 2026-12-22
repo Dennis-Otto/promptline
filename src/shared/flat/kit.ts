@@ -501,11 +501,11 @@ export function kitOf(mesh: Mesh, options: KitOptions): Kit {
     const add = (kind: KitBody["kind"], count: number, thickness: number) =>
       told.push({ name, kind, parts: count, thickness, size: sizeOf(body) });
     if (boards.length > 0) {
-      for (const [at] of boards.entries()) {
-        const board = together.boards[next] as Board;
-        next += 1;
+      const cut = together.boards.slice(next, next + boards.length).flat();
+      next += boards.length;
+      cut.forEach((board, at) => {
         const laid = facing(board, middle);
-        const own = boards.length > 1 ? `${name} ${at + 1}` : name;
+        const own = cut.length > 1 ? `${name} ${at + 1}` : name;
         if (laid.back.length > 0) {
           both.push(own);
         }
@@ -513,10 +513,10 @@ export function kitOf(mesh: Mesh, options: KitOptions): Kit {
           slanted.push(own);
         }
         parts.push(boardPart(own, laid));
-      }
+      });
       add(
-        boards.length > 1 ? "boards" : "board",
-        boards.length,
+        cut.length > 1 ? "boards" : "board",
+        cut.length,
         (boards[0] as Board).thickness,
       );
       continue;

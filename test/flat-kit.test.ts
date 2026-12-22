@@ -67,7 +67,9 @@ function boxOf({ parts }: Kit) {
       (axis) =>
         Math.round(
           choose(...points.map((point) => point[axis] as number)) * 100,
-        ) / 100,
+        ) /
+          100 +
+        0,
     );
   return { min: end(Math.min), max: end(Math.max) };
 }
@@ -248,6 +250,17 @@ describe("a model in one piece", () => {
         ],
         boards: 7,
       },
+      {
+        // Two dividers in nearly one plane, on both faces of the one between them.
+        size: [120, 80, 40],
+        cavities: [
+          [3, 3, 51, 34],
+          [57, 3, 60, 34],
+          [3, 40, 52, 37],
+          [58, 40, 59, 37],
+        ],
+        boards: 8,
+      },
     ] as const) {
       const made = kit([hollowed("Tray", size, 3, cavities)]);
       assert.equal(made.parts.length, boards);
@@ -258,6 +271,82 @@ describe("a model in one piece", () => {
       assert.ok(Math.abs(volumeOf(made) - volume) < volume * 1e-3);
       assert.deepEqual(boxOf(made), { min: [0, 0, 0], max: [...size] });
     }
+  });
+
+  it("fills itself exactly with any dividers, however it lies", () => {
+    // Random numbers from a seed, the same each time.
+    let state = 20_26;
+    const between = (low: number, high: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return Math.round((low + (state / 2_147_483_647) * (high - low)) * 2) / 2;
+    };
+    for (let run = 0; run < 40; run += 1) {
+      const sheet = [2, 3, 4, 6][run % 4] as number;
+      const [width, depth, height] = [
+        between(60, 280),
+        between(60, 240),
+        between(25, 110),
+      ];
+      const rooms: [number, number, number, number][] = [];
+      // A room cut in two by a divider across it, a few times over.
+      const cut = (
+        x: number,
+        y: number,
+        w: number,
+        d: number,
+        more: number,
+      ) => {
+        const across = w > d;
+        const long = across ? w : d;
+        if (more === 0 || long < 40 + sheet) {
+          rooms.push([x, y, w, d]);
+          return;
+        }
+        const at = between(18, long - 18 - sheet);
+        const rest = long - at - sheet;
+        if (across) {
+          cut(x, y, at, d, more - 1);
+          cut(x + at + sheet, y, rest, d, more - 1);
+        } else {
+          cut(x, y, w, at, more - 1);
+          cut(x, y + at + sheet, w, rest, more - 1);
+        }
+      };
+      cut(sheet, sheet, width - 2 * sheet, depth - 2 * sheet, run % 4);
+      const tray = hollowed("Tray", [width, depth, height], sheet, rooms);
+      const made = kit([
+        run % 3 === 0
+          ? put(tray, [between(0, 90), between(0, 90), between(0, 90)])
+          : tray,
+      ]);
+      const volume =
+        width * depth * height -
+        (height - sheet) * rooms.reduce((sum, [, , w, d]) => sum + w * d, 0);
+      assert.equal(made.bodies[0]?.kind, "boards", `run ${run}`);
+      assert.ok(
+        Math.abs(volumeOf(made) - volume) < volume * 2e-3,
+        `run ${run}: ${volumeOf(made)} of ${volume} mm³`,
+      );
+    }
+  });
+
+  it("ends one board at the other where fingers would take a place twice", () => {
+    const cavities = [
+      [4, 4, 23.5, 35.5],
+      [4, 43.5, 23.5, 53],
+      [4, 100.5, 23.5, 58],
+      [31.5, 4, 28, 33.5],
+      [31.5, 41.5, 28, 63],
+      [31.5, 108.5, 28, 27.5],
+      [31.5, 140, 28, 18.5],
+    ] as const;
+    const tray = hollowed("Tray", [63.5, 162.5, 69], 4, cavities);
+    const made = kit([put(tray, [10.5, 54.5, 5])]);
+    const volume =
+      63.5 * 162.5 * 69 -
+      65 * cavities.reduce((sum, [, , w, d]) => sum + w * d, 0);
+    assert.ok(Math.abs(volumeOf(made) - volume) < volume * 1e-3);
+    assert.deepEqual(notesOf(made), []);
   });
 
   it("takes two boards in one plane apart, and leaves none twice where the floor is thicker in places", () => {
@@ -286,9 +375,13 @@ describe("a model in one piece", () => {
       [3, 3, 55, 74],
       [61, 3, 56, 74, 4.5],
     ]);
-    const made = kit([stepped]);
-    assert.equal(made.parts.length, 6);
-    assert.ok(made.parts.every(({ thickness }) => thickness === 3));
+    for (const solid of [stepped, put(stepped, [180, 0, 0])]) {
+      const made = kit([solid]);
+      assert.equal(made.parts.length, 6);
+      assert.ok(
+        made.parts.every(({ thickness }) => Math.abs(thickness - 3) < 1e-3),
+      );
+    }
   });
 
   it("comes in layers where it is more than boards", () => {
@@ -333,6 +426,15 @@ describe("boards that cross", () => {
         "1 pair of boards that cross got half a slot each.",
       ]);
     }
+  });
+
+  it("stay as they are where one ends in a groove of the other", () => {
+    const side = hollowed("Side", [60, 40, 3], 1.5, [[28.5, 5, 3, 30]]);
+    const shelf = block("Shelf", [3, 30, 40], [28.5, 5, 1.5]);
+    const made = kit([side, shelf]);
+    assert.deepEqual(notesOf(made), []);
+    assert.deepEqual(sizes(made), ["Side: 60 × 40", "Shelf: 30 × 40"]);
+    assert.equal(made.parts[0]?.marks[0]?.kind, "engrave");
   });
 
   it("end without fingers where an edge is too short for three, or they meet at an angle", () => {

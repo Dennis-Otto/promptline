@@ -7,12 +7,18 @@
  */
 import { inZone } from "../document/bed.ts";
 import type { Point } from "../document/path-data.ts";
-import { type Piece, piecesOf } from "../document/region.ts";
+import {
+  type Bounds,
+  boundsOf,
+  type Piece,
+  piecesOf,
+} from "../document/region.ts";
 import {
   cross,
   dot,
   minus,
   plus,
+  boundsOf as spaceOf,
   times,
   unit,
   type Vec3,
@@ -25,11 +31,12 @@ import {
   levelsOf,
   MOST_BOARD,
   planeAlong,
+  rimOf,
   SAME_THICKNESS,
   THIN,
   waysOf,
 } from "./plates.ts";
-import { onPlane, type Plane, sectionOf, straightened } from "./section.ts";
+import { onPlane, sectionOf, straightened } from "./section.ts";
 
 /** How much more than asked a cut takes away, in mm, so that no edge lies on another: far less than a laser sees. */
 const HAIR = 1e-4;
@@ -37,13 +44,19 @@ const HAIR = 1e-4;
 /** How far beside a board the material of the other is looked for, in mm. */
 const BESIDE = 0.05;
 
+/** Where between the faces of a board the other must be for both to take the same place, from its middle to its face. */
+const DEEP = [-0.6, 0, 0.6] as const;
+
+/** How far what stands on a board may hide it, by half the thickness of the board: a few boards side by side. */
+const STANDING = 8;
+
 /** How long a finger is about, by the thickness of the sheet. */
 const FINGER = 2.5;
 
 /** How long one is at least, where an edge has no room for three of that length. */
 const SHORT_FINGER = 1.2;
 
-/** How much of the faces of a board shows at least, of its area: what lies between two walls of a block is none. */
+/** How much of a part of a board both of its faces show at least, the rest of it being the edges of others. */
 const SHOWN = 0.3;
 
 /** How far the boards of a body may hold more or less than it does and still be all of it. */
@@ -153,31 +166,76 @@ export function cutOut(
   return kept;
 }
 
-/** A board that a body in one piece may hold: where it lies and how much of its faces shows. */
-interface Slab {
-  readonly board: Board;
-  readonly shown: number;
-}
-
 /** The loops of a piece, its outline first. */
 const loopsOf = ({ outline, holes }: Piece) => [outline, ...holes];
 
-/** The middle of a triangle of a body, on a plane. */
-function centreOf(body: Body, triangle: number, plane: Plane): Point {
-  const corners = body.triangles[triangle] as readonly [number, number, number];
-  const [a, b, c] = corners.map((at) => body.points[at] as Vec3) as [
-    Vec3,
-    Vec3,
-    Vec3,
-  ];
-  return onPlane(plane, times(plus(plus(a, b), c), 1 / 3));
+/** A board that a body in one piece may hold: where it lies, and how much of it shows on both faces. */
+interface Slab {
+  readonly board: Board & { readonly faces: Faces };
+  /** The flat faces of the body that it lies between. */
+  readonly top: Level;
+  readonly bottom: Level;
+  /** The area that both of its faces cover, in mm², and a point there. */
+  readonly shown: number;
+  readonly at: Point;
 }
 
+type Faces = NonNullable<Board["faces"]>;
+
 /** The most levels of faces along a way that are looked at, those with the most area first. */
-const MOST_LEVELS = 40;
+const MOST_LEVELS = 60;
 
 /** The least area of a level that may be a face of a board, of all the faces of a body. */
-const LEAST_LEVEL = 0.003;
+const LEAST_LEVEL = 0.0005;
+
+/** How many places along each side of a board tell where both of its faces show. */
+const PLACES = 48;
+
+/** Whether a point of a board is its own: where both of its faces show, not only what its plane cuts of others. */
+function ownAt({ loops, faces }: Board, point: Point): boolean {
+  return (
+    inZone(loops, point) &&
+    (!faces || faces.every((face) => inZone(face, point)))
+  );
+}
+
+/**
+ * Whether a board goes on from a point along a direction, though something may stand on
+ * it there: what its plane holds is its own at once, or after what stands on it.
+ */
+function goesOn(board: Board, from: Vec3, way: Vec3): boolean {
+  for (let step = 0; step <= STANDING; step += 1) {
+    const point = onPlane(
+      board.plane,
+      plus(from, times(way, BESIDE + (step * board.thickness) / 2)),
+    );
+    if (!inZone(board.loops, point)) {
+      return false;
+    }
+    if (ownAt(board, point)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The area of a part of a board that is its own, in mm², and a point there; none where nothing is. */
+function ownArea(
+  board: Board,
+  loops: readonly (readonly Point[])[],
+): { readonly area: number; readonly at: Point } | null {
+  const box = boundsOf(loops) as Bounds;
+  const [w, h] = [box.width / PLACES, box.height / PLACES];
+  const own = Array.from(
+    { length: PLACES ** 2 },
+    (_, at): Point => [
+      box.x + ((at % PLACES) + 0.5) * w,
+      box.y + (Math.floor(at / PLACES) + 0.5) * h,
+    ],
+  ).filter((point) => inZone(loops, point) && ownAt(board, point));
+  const [first] = own;
+  return first ? { area: own.length * w * h, at: first } : null;
+}
 
 /** Every place of a body between two faces that look away from each other as those of a board do. */
 function slabsOf(body: Body): Slab[] {
@@ -189,77 +247,73 @@ function slabsOf(body: Body): Slab[] {
       levelsOf(body, way, facing)
         .filter(({ area }) => area >= whole * LEAST_LEVEL)
         .sort((a, b) => b.area - a.area)
-        .slice(0, MOST_LEVELS),
-    ) as [Level[], Level[]];
+        .slice(0, MOST_LEVELS)
+        .map((level) => ({
+          ...level,
+          rim: rimOf(body, level.triangles, plane),
+        })),
+    ) as [Rimmed[], Rimmed[]];
     return tops.flatMap((top) =>
       bottoms.flatMap((bottom): Slab[] => {
         const thickness = top.height - bottom.height;
-        if (thickness < 0.3 || thickness > MOST_BOARD) {
+        // The least area that a board so thick has.
+        const least = (thickness / THIN) ** 2;
+        if (
+          thickness < 0.3 ||
+          thickness > MOST_BOARD ||
+          Math.min(top.area, bottom.area) < least
+        ) {
           return [];
         }
-        const cut = sectionOf(body, plane, bottom.height + thickness / 2);
-        return piecesOf(cut).flatMap((piece): Slab[] => {
-          const loops = loopsOf(piece);
-          const area = areaWithin(loops);
-          if (thickness > THIN * Math.sqrt(area)) {
-            return [];
-          }
-          const [above, below] = [top, bottom].map(({ triangles }) =>
-            triangles.reduce(
-              (sum, at) =>
-                inZone(loops, centreOf(body, at, plane))
-                  ? sum + (body.areas[at] as number)
-                  : sum,
-              0,
-            ),
-          ) as [number, number];
-          const shown = Math.min(above, below);
-          return shown < area * SHOWN
-            ? []
-            : [
-                {
-                  shown,
-                  board: {
-                    plane,
-                    high: top.height,
-                    thickness,
-                    loops,
-                    front: [],
-                    back: [],
-                    slanted: false,
-                  },
-                },
-              ];
-        });
+        const board = {
+          plane,
+          high: top.height,
+          thickness,
+          loops: sectionOf(body, plane, bottom.height + thickness / 2),
+          front: [],
+          back: [],
+          slanted: false,
+          faces: [top.rim, bottom.rim] as const,
+        };
+        const own = ownArea(board, top.rim);
+        return own && own.area >= least
+          ? [{ board, top, bottom, shown: own.area, at: own.at }]
+          : [];
       }),
     );
   });
 }
 
-/** A point of the material of a board, just inside the first edge of its outline. */
-function insideOf({ loops }: Board): Point {
-  const [[ax, ay], [bx, by]] = loops[0] as [Point, Point];
-  const long = Math.hypot(bx - ax, by - ay);
-  // Its outline runs anticlockwise, so that its material lies to the left.
-  return [
-    (ax + bx) / 2 - ((by - ay) / long) * BESIDE,
-    (ay + by) / 2 + ((bx - ax) / long) * BESIDE,
-  ];
-}
+/** A level with the closed lines round its faces. */
+type Rimmed = Level & { readonly rim: Point[][] };
 
-/** Whether two boards that lie along each other take the same place. */
-function sameplace(one: Board, other: Board): boolean {
+/**
+ * Whether two places along each other are of one board, as a groove is of the board that
+ * it is cut into: they share a face that runs from one to the other.
+ */
+function sameBoard(one: Slab, other: Slab): boolean {
+  const [a, b] = [one.board, other.board];
+  if (a.plane.normal !== b.plane.normal) {
+    return false;
+  }
+  const shared =
+    one.top === other.top
+      ? a.faces[0]
+      : one.bottom === other.bottom
+        ? a.faces[1]
+        : null;
   return (
-    Math.abs(dot(one.plane.normal, other.plane.normal)) > 0.999 &&
-    one.high - one.thickness < other.high - HAIR &&
-    other.high - other.thickness < one.high - HAIR &&
-    (inZone(one.loops, insideOf(other)) || inZone(other.loops, insideOf(one)))
+    shared !== null &&
+    piecesOf(shared).some((piece) =>
+      [one.at, other.at].every((at) => inZone(loopsOf(piece), at)),
+    )
   );
 }
 
 /**
- * The boards that a body in one piece is made of, each as far as its plane reaches, over
- * the edges of those that it meets as well; null for a body that is no such piece.
+ * The boards that a body in one piece is made of, each with all that its plane cuts of
+ * the body and the faces that tell which of it is its own; null for a body that is no
+ * such piece.
  */
 export function boardsWithin(body: Body): Board[] | null {
   const slabs = slabsOf(body);
@@ -278,27 +332,43 @@ export function boardsWithin(body: Body): Board[] | null {
   );
   const isMain = ({ board }: Slab) =>
     Number(Math.abs(board.thickness - main) <= SAME_THICKNESS);
-  const boards: Board[] = [];
-  for (const { board } of slabs.sort(
+  const kept: Slab[] = [];
+  for (const slab of slabs.sort(
     (a, b) => isMain(b) - isMain(a) || b.shown - a.shown,
   )) {
-    if (!boards.some((each) => sameplace(each, board))) {
-      boards.push(board);
+    const at = kept.findIndex((each) => sameBoard(each, slab));
+    const found = kept[at];
+    if (!found) {
+      kept.push(slab);
+      continue;
     }
+    // Where it is thinner or thicker, the board goes on.
+    const [top, bottom] = found.board.faces;
+    kept[at] = {
+      ...found,
+      board: {
+        ...found.board,
+        faces: [
+          slab.top === found.top ? top : [...top, ...slab.board.faces[0]],
+          slab.bottom === found.bottom
+            ? bottom
+            : [...bottom, ...slab.board.faces[1]],
+        ],
+      },
+    };
   }
-  if (boards.length < 2) {
-    return null;
-  }
-  const held = joined(boards, false).boards.reduce(
-    (sum, board) => sum + areaWithin(board.loops) * board.thickness,
-    0,
-  );
-  return Math.abs(held / body.volume - 1) <= WHOLE ? boards : null;
+  const boards = kept.map(({ board }) => board);
+  const parts = joined(boards, false);
+  return parts.boards.flat().length > 1 &&
+    Math.abs(volumeOf(parts) / body.volume - 1) <= WHOLE
+    ? boards
+    : null;
 }
 
 /** How the boards of a model go together. */
 export interface Joined {
-  readonly boards: readonly Board[];
+  /** Each board as it is cut out, more than one part where others run right through it or its plane holds several. */
+  readonly boards: readonly (readonly Board[])[];
   /** How many of its corners got fingers, how many boards end on another with tabs, and how many cross. */
   readonly corners: number;
   readonly tabs: number;
@@ -312,7 +382,8 @@ interface Side {
   /** The line on the plane of the board: a point of it, and its direction. */
   readonly base: Point;
   readonly along: Point;
-  /** The direction on the plane away from the other board. */
+  /** The direction on the plane away from the other board, in space and on the plane. */
+  readonly away: Vec3;
   readonly across: Point;
   /** How far the other reaches from the line on this plane, halfway through this one, in mm. */
   readonly half: number;
@@ -323,17 +394,84 @@ interface Side {
 /** How high the middle of a board lies along its normal. */
 const midOf = (board: Board) => board.high - board.thickness / 2;
 
-/** Boards with a joint wherever two of them take the same place. */
+/** Whether two boards lie along each other, each partly between the faces of the other. */
+function alongside(one: Board, other: Board): boolean {
+  const way = dot(one.plane.normal, other.plane.normal);
+  return (
+    Math.abs(way) > 0.999 &&
+    Math.abs(midOf(one) - Math.sign(way) * midOf(other)) <
+      (one.thickness + other.thickness) / 2
+  );
+}
+
+/** The least and the most of a board along each axis of space. */
+type Box3 = readonly [Vec3, Vec3];
+
+/** The box in space round a board. */
+function boxAround({ plane, high, thickness, loops }: Board): Box3 {
+  const corners = loops
+    .flat()
+    .flatMap(([x, y]) =>
+      [high, high - thickness].map((height) =>
+        plus(
+          plus(times(plane.x, x), times(plane.y, y)),
+          times(plane.normal, height),
+        ),
+      ),
+    );
+  const { min, max } = spaceOf(corners);
+  return [min, max];
+}
+
+/** Whether two boxes in space touch or overlap. */
+function touch([low, high]: Box3, [least, most]: Box3): boolean {
+  return [0, 1, 2].every(
+    (axis) =>
+      (low[axis] as number) <= (most[axis] as number) + BESIDE &&
+      (least[axis] as number) <= (high[axis] as number) + BESIDE,
+  );
+}
+
+/** How far the volume of the parts may change by their joints, which only hand it from one to another. */
+const HANDED = 0.003;
+
+/** The volume of all the parts, in mm³. */
+const volumeOf = ({ boards }: Joined) =>
+  boards
+    .flat()
+    .reduce((sum, board) => sum + areaWithin(board.loops) * board.thickness, 0);
+
+/**
+ * Boards with a joint wherever two of them take the same place: with fingers and tabs
+ * where asked, unless they would take a place twice or leave one empty, as where many
+ * boards meet in a spot, else each ending at the other.
+ */
 export function joined(boards: readonly Board[], fingers: boolean): Joined {
+  const plain = withJoints(boards, false);
+  if (!fingers) {
+    return plain;
+  }
+  const toothed = withJoints(boards, true);
+  const [whole, held] = [volumeOf(plain), volumeOf(toothed)];
+  return Math.abs(held - whole) <= whole * HANDED ? toothed : plain;
+}
+
+function withJoints(boards: readonly Board[], fingers: boolean): Joined {
   const cuts: {
     across: Point;
     u: readonly [number, number];
     v: readonly [number, number];
   }[][] = boards.map(() => []);
   let [corners, tabs, crossings] = [0, 0, 0];
+  const boxes = boards.map(boxAround);
   boards.forEach((a, first) => {
-    boards.slice(first + 1).forEach((b, further) => {
-      const second = first + 1 + further;
+    boards.forEach((b, second) => {
+      if (
+        second <= first ||
+        !touch(boxes[first] as Box3, boxes[second] as Box3)
+      ) {
+        return;
+      }
       const [na, nb] = [a.plane.normal, b.plane.normal];
       const way = cross(na, nb);
       const sine = Math.hypot(...way);
@@ -362,6 +500,7 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
           at,
           base: onPlane(plane, base),
           along: onPlane(plane, line),
+          away,
           across: onPlane(plane, away),
           half,
           free: half + ((board.thickness / 2) * cosine) / sine,
@@ -384,7 +523,14 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
       // The other boards that cross the line, and from where to where.
       const thirds = boards.flatMap((board, at) => {
         const lean = dot(line, board.plane.normal);
-        if (at === first || at === second || Math.abs(lean) < 0.1) {
+        if (
+          at === first ||
+          at === second ||
+          Math.abs(lean) < 0.1 ||
+          ![first, second].every((each) =>
+            touch(boxes[each] as Box3, boxes[at] as Box3),
+          )
+        ) {
           return [];
         }
         const middle = (midOf(board) - dot(base, board.plane.normal)) / lean;
@@ -395,12 +541,19 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
         ...thirds.flatMap(({ from, to }) => [from, to]),
         ...sides.flatMap((side) =>
           offsets(side).flatMap((off) =>
-            crossingsOf(side.board.loops, pointOf(side, 0, off), side.along),
+            [side.board.loops, ...(side.board.faces ?? [])].flatMap((loops) =>
+              crossingsOf(loops, pointOf(side, 0, off), side.along),
+            ),
           ),
         ),
       ].sort((one, other) => one - other);
-      const remove = (side: Side, from: number, to: number) => {
-        const { across, base: at, along, free } = side;
+      const remove = (
+        side: Side,
+        from: number,
+        to: number,
+        [low, high] = [-side.free, side.free],
+      ) => {
+        const { across, base: at, along } = side;
         const middle = at[0] * across[0] + at[1] * across[1];
         // cutOut counts along the direction a quarter turn from the one across.
         const quarter: Point = [-across[1], across[0]];
@@ -409,9 +562,29 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
         const [one, other] = [start + sign * from, start + sign * to];
         cuts[side.at]?.push({
           across,
-          u: [middle - free, middle + free],
+          u: [middle + low, middle + high],
           v: [Math.min(one, other), Math.max(one, other)],
         });
+      };
+      // What the plane of a board holds of another beyond the joint that it ends in is cut
+      // off from its tabs, so that it falls away.
+      const cutBehind = (side: Side, from: number, to: number) => {
+        const { board, away, half } = side;
+        const point = plus(base, times(line, (from + to) / 2));
+        for (const way of [1, -1]) {
+          const out = times(away, way);
+          const face = plus(point, times(out, half));
+          if (
+            inZone(
+              board.loops,
+              onPlane(board.plane, plus(face, times(out, BESIDE))),
+            ) &&
+            !goesOn(board, face, out)
+          ) {
+            const end = half + BESIDE;
+            remove(side, from, to, way > 0 ? [half, end] : [-end, -half]);
+          }
+        }
       };
       const [sideA, sideB] = sides;
       const runs: { kind: string; from: number; to: number }[] = [];
@@ -420,31 +593,36 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
         const s = (from + to) / 2;
         const within = (side: Side, off: number) =>
           inZone(side.board.loops, pointOf(side, s, off));
-        if (to - from < HAIR || !sides.every((side) => within(side, 0))) {
+        // Both all through each other, not one that ends in a groove of the other.
+        if (
+          to - from < HAIR ||
+          !sides.every((side) =>
+            DEEP.every((part) => within(side, part * side.half)),
+          )
+        ) {
           continue;
         }
         const point = plus(base, times(line, s));
         // How far a board itself runs on round the point, not just the material of others on its plane.
         const present = (board: Board, one: Board, other: Board) =>
           [1, -1].flatMap((i) =>
-            [1, -1].filter((k) =>
-              inZone(
-                board.loops,
-                onPlane(
-                  board.plane,
+            [1, -1].filter((k) => {
+              const [n, m] = [
+                times(one.plane.normal, i),
+                times(other.plane.normal, k),
+              ];
+              return goesOn(
+                board,
+                plus(
+                  point,
                   plus(
-                    point,
-                    plus(
-                      times(one.plane.normal, i * (one.thickness / 2 + BESIDE)),
-                      times(
-                        other.plane.normal,
-                        k * (other.thickness / 2 + BESIDE),
-                      ),
-                    ),
+                    times(n, one.thickness / 2),
+                    times(m, other.thickness / 2),
                   ),
                 ),
-              ),
-            ),
+                plus(n, m),
+              );
+            }),
           ).length;
         const third = thirds.find(
           (each) =>
@@ -476,23 +654,29 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
                   : "second";
         } else {
           const [one, other] = sides.map(
-            (side) =>
-              offsets(side)
-                .slice(1)
-                .filter((off) => within(side, off)).length,
+            ({ board, away, half }) =>
+              [1, -1].filter((way) =>
+                goesOn(
+                  board,
+                  plus(point, times(away, way * half)),
+                  times(away, way),
+                ),
+              ).length,
           ) as [number, number];
           kind =
-            other === 0
-              ? "first"
-              : one === 0
-                ? "second"
-                : one === 1 && other === 1
-                  ? "corner"
-                  : one === 2 && other === 2
-                    ? "cross"
-                    : one === 2
-                      ? "second ends"
-                      : "first ends";
+            one === 0 || other === 0
+              ? one === other
+                ? "none"
+                : one > 0
+                  ? "first"
+                  : "second"
+              : one === 1 && other === 1
+                ? "corner"
+                : one === 2 && other === 2
+                  ? "cross"
+                  : one === 2
+                    ? "second ends"
+                    : "first ends";
         }
         const last = runs.at(-1);
         if (last?.kind === kind && from - last.to < HAIR) {
@@ -529,9 +713,30 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
         } else {
           const [through, ending] =
             kind === "first ends" ? [sideB, sideA] : [sideA, sideB];
-          if (!toothed) {
+          // One that ends on the other face of the same board has its tabs there already.
+          const behind = boards.some(
+            (each, at) =>
+              at < ending.at &&
+              each !== through.board &&
+              alongside(each, ending.board) &&
+              [1, -1].some((way) => {
+                const out = times(through.board.plane.normal, way);
+                return goesOn(
+                  each,
+                  plus(
+                    plus(base, times(line, (from + to) / 2)),
+                    times(out, through.board.thickness / 2),
+                  ),
+                  out,
+                );
+              }),
+          );
+          if (!toothed || behind) {
             remove(ending, from, to);
             continue;
+          }
+          for (const side of kind === "corner" ? sides : [ending]) {
+            cutBehind(side, from, to);
           }
           for (let at = 0; at < count; at += 1) {
             remove(
@@ -552,21 +757,25 @@ export function joined(boards: readonly Board[], fingers: boolean): Joined {
   return {
     boards: boards.map((board, at) => {
       const own = cuts[at] as (typeof cuts)[number];
-      if (own.length === 0) {
-        return board;
+      const { faces, ...rest } = board;
+      if (own.length === 0 && !faces) {
+        return [board];
       }
       const loops = own.reduce<readonly (readonly Point[])[]>(
         (left, { across, u, v }, cut) =>
           cutOut(left, across, u, v, HAIR * (1 + cut / own.length)),
         board.loops,
       );
-      // What the cuts leave of others on its plane, as the end of a wall, falls away.
-      const pieces = piecesOf(loops).map(loopsOf);
-      const most = Math.max(...pieces.map(areaWithin));
-      return {
-        ...board,
-        loops: pieces.filter((piece) => areaWithin(piece) === most).flat(),
-      };
+      // What its plane still holds of others, and slivers beyond a joint, fall away.
+      return piecesOf(loops)
+        .map(loopsOf)
+        .filter(
+          (piece) =>
+            areaWithin(piece) >= board.thickness ** 2 &&
+            (ownArea(board, piece)?.area ?? 0) >= areaWithin(piece) * SHOWN,
+        )
+        .sort((one, other) => areaWithin(other) - areaWithin(one))
+        .map((piece) => ({ ...rest, loops: piece }));
     }),
     corners,
     tabs,

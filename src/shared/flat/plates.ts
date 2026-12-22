@@ -44,6 +44,15 @@ export interface Board {
   readonly front: readonly Relief[];
   /** What lies deeper or higher on its back, as the plane shows it, seen through the board. */
   readonly back: readonly Relief[];
+  /**
+   * The closed lines of its laser side and of its back, where it is one of several in one
+   * body: only where both lie is it the board's own, the rest being what its plane cuts of
+   * the others.
+   */
+  readonly faces?: readonly [
+    readonly (readonly Point[])[],
+    readonly (readonly Point[])[],
+  ];
   /** Whether its edges lean or are rounded in the model, where the laser cuts them upright. */
   readonly slanted: boolean;
 }
@@ -108,10 +117,20 @@ function findWays(body: Body): Vec3[] {
     way.area += Math.abs(area);
     found.set(key, way);
   }
-  return [...found.values()]
-    .sort((one, other) => other.area - one.area)
-    .slice(0, MOST_WAYS)
-    .map(({ x, y, z }) => unit([x, y, z]));
+  const kept: Vec3[] = [];
+  for (const { x, y, z } of [...found.values()].sort(
+    (one, other) => other.area - one.area,
+  )) {
+    const way = unit([x, y, z]);
+    // Two sides of one board can fall into two steps beside each other.
+    if (!kept.some((each) => Math.abs(dot(each, way)) > FLAT)) {
+      kept.push(way);
+    }
+    if (kept.length === MOST_WAYS) {
+      break;
+    }
+  }
+  return kept;
 }
 
 /** The flat faces of a body that look one way, by how high they lie along it. */
@@ -148,7 +167,7 @@ export function levelsOf(body: Body, way: Vec3, facing: 1 | -1): Level[] {
 }
 
 /** The closed lines round a few triangles of a body that lie in one plane. */
-function rimOf(
+export function rimOf(
   body: Body,
   triangles: readonly number[],
   plane: Plane,
@@ -340,6 +359,9 @@ export function enlarged(board: Board, factor: number): Board {
     loops: grown(board.loops),
     front: reliefs(board.front),
     back: reliefs(board.back),
+    ...(board.faces
+      ? { faces: [grown(board.faces[0]), grown(board.faces[1])] as const }
+      : {}),
   };
 }
 
