@@ -90,6 +90,11 @@ import { pictureSize } from "../shared/document/image.ts";
 import { hasInlayShape } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { joinable } from "../shared/document/join.ts";
+import {
+  type FontOf,
+  lackingIn,
+  lackingText,
+} from "../shared/document/lacking.ts";
 import { processLengths } from "../shared/document/length.ts";
 import {
   lettersOf,
@@ -475,12 +480,10 @@ export interface Inspection {
    * that brings it to 500 where it doesn't.
    */
   readonly ppi?: { readonly text: string; readonly act?: "ppi" };
-  /** A warning above the buttons, such as a picture too coarse for its size, with the button that helps. */
-  readonly warning?: {
-    readonly text: string;
-    readonly act: string;
-    readonly label: string;
-  };
+  /** A warning above the buttons, such as a picture too coarse for its size, with the button that helps where one does. */
+  readonly warning?:
+    | { readonly text: string }
+    | { readonly text: string; readonly act: string; readonly label: string };
   /** The font of a text, which its button shows and its list changes. */
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
@@ -1178,6 +1181,7 @@ export function inspect(
   capOf: (object: DrawObject) => number | null = () => null,
   plate = 0,
   reckoned = true,
+  fontOf: FontOf = () => null,
 ): Inspection {
   const plain = inspectPlain(
     document,
@@ -1328,12 +1332,17 @@ export function inspect(
               : [each],
           ),
         };
+  // The characters of one text that its font lacks, which it draws as empty boxes.
+  const lacking = alone ? lackingIn(alone, fontOf) : null;
+  const lettered = lacking
+    ? { ...capped, warning: { text: lackingText(text, lacking) } }
+    : capped;
   // Any selection lines up, alone on the artboard; three or more also spread out.
   const aligned =
     ids.length === 0
-      ? capped
+      ? lettered
       : {
-          ...capped,
+          ...lettered,
           align:
             ids.length >= 3 ? [...ALIGNMENTS, ...DISTRIBUTIONS] : ALIGNMENTS,
           alignTitle: text(
@@ -2612,7 +2621,7 @@ export function inspectorHtml(
     ? `<div class="inspector-ppi" role="status"><span class="inspector-ppi-text">${escapeHtml(inspection.ppi.text)}</span>${inspection.ppi.act ? `<button type="button" class="inspector-ppi-button" data-act="${inspection.ppi.act}" title="${escapeHtml(text("hint.ppi"))}">${escapeHtml(text("ppi.bring"))}</button>` : ""}</div>`
     : "";
   const warning = inspection.warning
-    ? `<div class="inspector-warning" role="status"><p class="inspector-warning-text">${escapeHtml(inspection.warning.text)}</p><button type="button" class="inspector-warning-button" data-act="${escapeHtml(inspection.warning.act)}">${escapeHtml(inspection.warning.label)}</button></div>`
+    ? `<div class="inspector-warning" role="status"><p class="inspector-warning-text">${escapeHtml(inspection.warning.text)}</p>${"act" in inspection.warning ? `<button type="button" class="inspector-warning-button" data-act="${escapeHtml(inspection.warning.act)}">${escapeHtml(inspection.warning.label)}</button>` : ""}</div>`
     : "";
   const parameters = inspection.parameters
     ? parametersHtml(inspection.parameters, text)

@@ -5,7 +5,8 @@
  * it onto the artboard and removes the others, in one step. Plain functions, for the
  * window, the main process and the tests.
  */
-import type { Document, DrawObject, Group, Id } from "./model.ts";
+import { linkedDepth, linkedGroup } from "./copied-links.ts";
+import type { Document, DrawObject, Id } from "./model.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
 
 /** The variants, in their order from the artboard to the right. */
@@ -154,20 +155,14 @@ export function startVariantsEdit(
       const kept = object.group ? document.groups?.[object.group] : undefined;
       if (kept && !groups.has(kept.id)) {
         groups.set(kept.id, fresh("group"));
-        const copy: Group = {
-          ...kept,
-          id: groups.get(kept.id) as Id,
-          name: `${kept.name} ${name}`,
-          ...(kept.measures
-            ? {
-                measures: kept.measures.flatMap((id) => {
-                  const each = copies.get(id);
-                  return each ? [each] : [];
-                }),
-              }
-            : {}),
-        };
-        operations.push({ type: "add-group", group: copy });
+        operations.push({
+          type: "add-group",
+          group: {
+            ...linkedGroup(kept, (id) => copies.get(id)),
+            id: groups.get(kept.id) as Id,
+            name: `${kept.name} ${name}`,
+          },
+        });
       }
       // A relation to an object of the copy goes to its copy; one to another lets go.
       const relations = Object.fromEntries(
@@ -188,6 +183,8 @@ export function startVariantsEdit(
         object: {
           ...object,
           ...relations,
+          // A picture that isn't copied stays where it is, and its depth map names it still.
+          ...linkedDepth(object, (from) => copies.get(from) ?? from),
           ...shifted(object, dx),
           id: copies.get(object.id) as Id,
           name: `${object.name} ${name}`,

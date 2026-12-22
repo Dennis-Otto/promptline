@@ -200,6 +200,11 @@ export function parsePath(d: string): Draft[] | null {
     if (!part) {
       return null;
     }
+    if (part.closed) {
+      // What is drawn after a part closed, without a move, begins one where that began.
+      part = { anchors: [{ at: start }], closed: false };
+      parts.push(part);
+    }
     switch (lower) {
       case "l":
         lineTo(abs(a, b));

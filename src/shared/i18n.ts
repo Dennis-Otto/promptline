@@ -34,6 +34,10 @@ const EN = {
   "fonts.singleLine": "Single-line, to engrave lines",
   "fonts.system": "On this computer",
   "fonts.reading": "Reading the fonts of this computer…",
+  "fonts.lacksBox":
+    "The font {font} has no {characters} and draws an empty box instead, which the machine makes too. Another font may have it.",
+  "fonts.lacksGap":
+    "The font {font} has no {characters} and leaves a gap there. Another font may have it.",
   "window.toggleSidebar": "Show or hide the sidebar",
   "window.untitled": "Untitled",
   "file.sampleName": "Sample Project",
@@ -4112,6 +4116,10 @@ const DE: Record<MessageKey, string> = {
   "fonts.singleLine": "Einlinig, zum Linien-Gravieren",
   "fonts.system": "Auf diesem Computer",
   "fonts.reading": "Die Schriften dieses Computers werden gelesen …",
+  "fonts.lacksBox":
+    "Die Schrift {font} hat kein {characters} und zeichnet dafür ein leeres Kästchen, das die Maschine mit herstellt. Eine andere Schrift hat es vielleicht.",
+  "fonts.lacksGap":
+    "Die Schrift {font} hat kein {characters} und lässt dort eine Lücke. Eine andere Schrift hat es vielleicht.",
   "window.toggleSidebar": "Seitenleiste ein- oder ausblenden",
   "window.untitled": "Ohne Titel",
   "file.sampleName": "Beispielprojekt",

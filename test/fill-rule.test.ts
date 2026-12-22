@@ -106,6 +106,27 @@ describe("the way the parts of a path turn", () => {
     );
   });
 
+  it("turns a traced drawing of 5,000 parts at once, not each by every other one", () => {
+    // Rings of three circles in each other, all of them turning the same way.
+    const circle = (x: number, y: number, r: number) =>
+      `M${Array.from({ length: 40 }, (_, at) => {
+        const angle = (at * Math.PI) / 20;
+        return `${(x + r * Math.cos(angle)).toFixed(3)} ${(y + r * Math.sin(angle)).toFixed(3)}`;
+      }).join("L")}Z`;
+    const d = Array.from({ length: 1667 }, (_, at) => {
+      const [x, y] = [(at % 41) * 10, Math.floor(at / 41) * 10];
+      return circle(x, y, 4) + circle(x, y, 3) + circle(x, y, 2);
+    }).join("");
+    const before = performance.now();
+    const made = evenOddParts(parsePath(d) ?? []);
+    const took = performance.now() - before;
+    // The circle in the middle of each three is a hole, and turns.
+    assert.equal(made.parts.length, 5001);
+    assert.equal(made.turned, 1667);
+    // Half a minute where each part is asked for every other, well under a second here.
+    assert.ok(took < 10_000, `${took} ms`);
+  });
+
   it("runs a part the other way round, its handles on their other sides", () => {
     const [curve] = parsePath("M0 0 C1 2 3 4 5 5 L9 9") ?? [];
     assert.ok(curve);

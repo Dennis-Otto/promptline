@@ -22,6 +22,7 @@ import {
   c1PrintValues,
   c1Problem,
   c1Range,
+  c1Read,
   c1SettingsOf,
   c1Takes,
   c1ToolOf,
@@ -321,6 +322,50 @@ describe("the tools of the C1", () => {
         .processHead,
       "DISC",
     );
+  });
+
+  it("come back from the values of xTool Studio as the settings that wrote them", () => {
+    const every: readonly C1Settings[] = [
+      { tool: "fine-cut", pressure: 150, speed: 80, passes: 2 },
+      { tool: "deep-cut" },
+      { tool: "deep-cut", passes: 3 },
+      { tool: "knife", pressure: 900, passes: 12 },
+      { tool: "rotary", speed: 30 },
+      { tool: "ultrasonic", power: 40, passes: 2 },
+      { tool: "ultrasonic-chop" },
+      { tool: "ultrasonic-punch" },
+      { tool: "emboss-line", foil: "silver", tip: "fine" },
+      { tool: "foil-line", foil: "rose-gold", tip: "medium", temperature: 70 },
+      { tool: "pen-line", pen: "blue", width: 2 },
+      { tool: "print", effect: "anti-bleed", bleed: true },
+      { tool: "emboss-fill", tip: "bold", spacing: 0.5, angle: 45 },
+      { tool: "emboss-fill", tip: "bold" },
+      { tool: "foil-fill", pattern: "spiral", temperature: 50 },
+      { tool: "pen-fill", pen: "green", pattern: "zigzag", spacing: 1 },
+    ];
+    for (const c1 of every) {
+      const process = PROCESSES.find((each) =>
+        c1ToolsFor(each).includes(c1.tool as (typeof C1_TOOLS)[number]),
+      ) as Process;
+      const layer = { process, c1 };
+      const type = c1ExportType(layer, process, {})[process] as string;
+      const values = c1ExportValues(layer, process);
+      assert.deepEqual(c1Read(type, values), c1, JSON.stringify(c1));
+    }
+    // The first tool of a process as xTool Studio starts it is what a layer has anyway.
+    for (const process of ["cut", "score", "engrave-vector"] as const) {
+      const type = c1ExportType({ process }, process, {})[process] as string;
+      assert.equal(
+        c1Read(type, c1ExportValues({ process }, process)),
+        undefined,
+      );
+    }
+    // A value that the tool can't have is left out, and another machine has no tool.
+    assert.deepEqual(c1Read("DQ_CUT", { cutValue: 1e9, speed: 25 }), {
+      tool: "knife",
+      speed: 25,
+    });
+    assert.equal(c1Read("VECTOR_CUTTING", { speed: 25 }), undefined);
   });
 
   it("know the materials ironed onto fabric and which go mirrored", () => {

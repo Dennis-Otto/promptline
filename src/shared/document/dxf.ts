@@ -23,8 +23,11 @@ const COLORS: Record<Process, number> = {
   none: 8,
 };
 
-/** The longest line of a curve, in mm, so that a laser follows it without corners. */
+/** The longest line of a curve on the artboard, in mm, so that a laser follows it without corners. */
 export const STEP = 0.25;
+
+/** How far a line of a curve lies from it on the artboard at most, in mm: less than a laser is wide. */
+export const OFF = 0.02;
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
@@ -35,19 +38,47 @@ function apply(matrix: Matrix, [x, y]: Point): Point {
   ];
 }
 
-/** The points of a cubic curve, as many as its length needs in lines of a step at most. */
+/**
+ * How much a transform enlarges a shape at most, as a power of two, so that the lines
+ * of its curves are as fine on the artboard as those of a shape drawn there at that
+ * size, and a drag of its size reads them anew only now and then. A shape that keeps its
+ * size has 1: a turn, whose matrix is rounded, among them.
+ */
+function enlarged([a, b, c, d]: Matrix): number {
+  const squares = a * a + b * b + c * c + d * d;
+  const area = a * d - b * c;
+  const most = Math.sqrt(
+    (squares + Math.sqrt(Math.max(0, squares * squares - 4 * area * area))) / 2,
+  );
+  const power = Math.ceil(Math.log2(most) - 0.01);
+  return 2 ** Math.min(20, Math.max(-20, power));
+}
+
+/**
+ * The points of a cubic curve of a shape that the artboard shows so much larger: as many
+ * as its length needs, and as its bends need to lie no farther than OFF from it, which
+ * the second differences of its points bound.
+ */
 function curve(
   p0: Point,
   p1: Point,
   p2: Point,
   p3: Point,
-  longest: number,
+  scale: number,
 ): Point[] {
   const reach =
     Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) +
     Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) +
     Math.hypot(p3[0] - p2[0], p3[1] - p2[1]);
-  const steps = Math.min(256, Math.max(2, Math.ceil(reach / longest)));
+  const bend = Math.max(
+    Math.hypot(p0[0] - 2 * p1[0] + p2[0], p0[1] - 2 * p1[1] + p2[1]),
+    Math.hypot(p1[0] - 2 * p2[0] + p3[0], p1[1] - 2 * p2[1] + p3[1]),
+  );
+  const steps = Math.max(
+    2,
+    Math.min(256, Math.ceil((reach * scale) / STEP)),
+    Math.ceil(Math.sqrt((0.75 * bend * scale) / OFF)),
+  );
   const points: Point[] = [];
   for (let step = 1; step <= steps; step += 1) {
     const t = step / steps;
@@ -66,7 +97,21 @@ function curve(
   return points;
 }
 
-/** The outline of a shape in its own coordinates, as polylines and whether each closes. */
+/** How many lines an arc takes by its radius on the artboard, in mm, and how far it goes round, in degrees. */
+function arcSteps(radius: number, degrees: number): number {
+  const angle = (degrees * Math.PI) / 180;
+  return Math.max(
+    4,
+    Math.ceil((radius * angle) / STEP),
+    radius > OFF ? Math.ceil(angle / (2 * Math.acos(1 - OFF / radius))) : 0,
+  );
+}
+
+/**
+ * The outline of a shape in its own coordinates, as polylines and whether each closes,
+ * its curves as fine as the artboard needs them: a text that is scaled by its transform,
+ * or a drawing in units of its own, went to the laser as a polygon otherwise.
+ */
 export function polylines(
   object: DrawObject,
 ): { points: Point[]; closed: boolean }[] | null {
@@ -112,10 +157,12 @@ export function polylines(
             ];
           })();
     const points: Point[] = [];
+    const scale = enlarged(object.transform);
     for (const arc of corners) {
-      const length =
-        (Math.max(arc.rx, arc.ry) * Math.PI * (arc.to - arc.from)) / 180;
-      const steps = Math.max(4, Math.ceil(length / STEP));
+      const steps = arcSteps(
+        Math.max(arc.rx, arc.ry) * scale,
+        arc.to - arc.from,
+      );
       for (let step = 0; step <= steps; step += 1) {
         if (object.kind === "ellipse" && step === steps) {
           continue;
@@ -139,7 +186,7 @@ export function polylines(
   // where a drawing has more paths than keptLines keeps, as the price and the check
   // ask for every path of the drawing after each change.
   if (!linesOf.has(object)) {
-    linesOf.set(object, keptLines(d));
+    linesOf.set(object, keptLines(enlarged(object.transform))(d));
   }
   return linesOf.get(object) as { points: Point[]; closed: boolean }[] | null;
 }
@@ -167,25 +214,36 @@ export function linesBytes(
  * frozen, as each caller shares them.
  */
 const KEPT_LINES = 20_000;
-const keptLines = kept(
-  (d) => {
-    const lines = pathLines(d);
-    return lines
-      ? (Object.freeze(
-          lines.map((line) =>
-            Object.freeze({ ...line, points: Object.freeze(line.points) }),
-          ),
-        ) as unknown as { points: Point[]; closed: boolean }[])
-      : null;
-  },
-  KEPT_LINES,
-  linesBytes,
-);
+type KeptLines = (d: string) => { points: Point[]; closed: boolean }[] | null;
+const keptByScale = new Map<number, KeptLines>();
 
-/** The polylines of path data, their lines a step at most; null for data that isn't a path of SVG. */
+/** The outlines of path data as polylines keeps them, for each size that the artboard shows them at. */
+function keptLines(scale: number): KeptLines {
+  let known = keptByScale.get(scale);
+  if (!known) {
+    known = kept(
+      (d) => {
+        const lines = pathLines(d, scale);
+        return lines
+          ? (Object.freeze(
+              lines.map((line) =>
+                Object.freeze({ ...line, points: Object.freeze(line.points) }),
+              ),
+            ) as unknown as { points: Point[]; closed: boolean }[])
+          : null;
+      },
+      KEPT_LINES,
+      linesBytes,
+    );
+    keptByScale.set(scale, known);
+  }
+  return known;
+}
+
+/** The polylines of path data that the artboard shows so much larger; null for data that isn't a path of SVG. */
 function pathLines(
   d: string,
-  longest = STEP,
+  scale: number,
 ): { points: Point[]; closed: boolean }[] | null {
   const parts = parsePath(d);
   if (!parts) {
@@ -202,7 +260,7 @@ function pathLines(
       if (from.out || to.in) {
         // The reader gives each curve both of its handles.
         points.push(
-          ...curve(from.at, from.out as Point, to.in as Point, to.at, longest),
+          ...curve(from.at, from.out as Point, to.in as Point, to.at, scale),
         );
       } else {
         points.push(to.at);
@@ -216,24 +274,11 @@ function pathLines(
   });
 }
 
-/**
- * The outlines of an object for a file of a machine, in its own coordinates: with its
- * holding tabs, and its curves in lines as short on the artboard as STEP says, also
- * where its transform makes it larger, as that of a text scaled on the canvas does.
- */
+/** The outlines of an object as a machine makes them: with its holding tabs, where it has some; null without any. */
 export function outlinesToMake(
   object: DrawObject,
 ): { points: Point[]; closed: boolean }[] | null {
-  if (object.tabs) {
-    return tabbedPolylines(object, object.tabs);
-  }
-  const [a, b, c, d] = object.transform;
-  const scale = Math.max(Math.hypot(a, b), Math.hypot(c, d));
-  return (object.kind === "text" || object.kind === "path") &&
-    object.d &&
-    scale > 1 + 1e-9
-    ? pathLines(object.d, STEP / scale)
-    : polylines(object);
+  return object.tabs ? tabbedPolylines(object, object.tabs) : polylines(object);
 }
 
 /** A name of a layer as DXF takes it: letters, digits, - and _, without spaces. */

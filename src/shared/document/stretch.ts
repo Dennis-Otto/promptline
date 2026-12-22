@@ -10,6 +10,7 @@
  * alike.
  */
 
+import { nextPoint, type SideConstraint } from "./constraints.ts";
 import { topperProblem } from "./letters.ts";
 import { boxOfIds } from "./measure.ts";
 import {
@@ -142,6 +143,23 @@ function coordinatesOf(parts: readonly Draft[], axis: StretchAxis): number[] {
   );
 }
 
+/** How many straight and curved segments cross a band. */
+interface Crossing {
+  readonly straight: number;
+  readonly curved: number;
+}
+
+/** The segments that cross a band, one more or one less. */
+function counted(
+  { straight, curved }: Crossing,
+  isStraight: boolean,
+  by: 1 | -1,
+): Crossing {
+  return isStraight
+    ? { straight: straight + by, curved }
+    : { straight, curved: curved + by };
+}
+
 /**
  * The bands along the axis, on the artboard, that hold no point or handle of the path
  * and that only straight lines cross, at least one; the longest first.
@@ -152,17 +170,39 @@ export function stretchBands(
   axis: StretchAxis,
 ): Band[] {
   const parts = onArtboard(d, transform);
-  const segments = segmentsOf(parts, axis);
   const values = coordinatesOf(parts, axis);
+  // How far each segment reaches. The bands lie in order along the axis, and so do the
+  // segments that begin before one or end after it: each band takes the counts of the
+  // last one and the few that change, where it asked every segment of the path before.
+  const reaches = segmentsOf(parts, axis).map(({ values: own, straight }) => ({
+    from: Math.min(...own),
+    to: Math.max(...own),
+    straight,
+  }));
+  const begins = reaches.toSorted((a, b) => a.from - b.from);
+  const ends = reaches.toSorted((a, b) => a.to - b.to);
+  let [begun, ended] = [0, 0];
+  let crossing: Crossing = { straight: 0, curved: 0 };
   const bands: Band[] = [];
   for (let at = 1; at < values.length; at += 1) {
     const [from, to] = [values[at - 1] as number, values[at] as number];
-    const crossing = segments.filter(
-      (segment) =>
-        Math.min(...segment.values) <= from &&
-        Math.max(...segment.values) >= to,
-    );
-    if (crossing.length > 0 && crossing.every((segment) => segment.straight)) {
+    for (
+      let next = begins[begun];
+      next && next.from <= from;
+      next = begins[begun]
+    ) {
+      crossing = counted(crossing, next.straight, 1);
+      begun += 1;
+    }
+    // One that ends before the band does, but begins within it, is counted only from the
+    // next band on, where it has ended as well.
+    let here = crossing;
+    for (let next = ends[ended]; next && next.to < to; next = ends[ended]) {
+      crossing = counted(crossing, next.straight, -1);
+      here = next.from <= from ? counted(here, next.straight, -1) : here;
+      ended += 1;
+    }
+    if (here.straight > 0 && here.curved === 0) {
       bands.push({ from: tidy(from), to: tidy(to) });
     }
   }
@@ -248,6 +288,31 @@ export function stretchedPath(
   );
 }
 
+/**
+ * The constraints of a path as it is after a stretch: a side and a distance kept at the
+ * length that they have now, and a pin where its point is, as the solver would put the
+ * path back to its old size with the next point that moves.
+ */
+function restated(
+  constraints: readonly SideConstraint[],
+  d: string,
+): SideConstraint[] {
+  const parts = parsePath(d) as Draft[];
+  const points = parts.flatMap((part) => part.anchors.map(({ at }) => at));
+  return constraints.map((constraint) => {
+    const from = points[constraint.from];
+    const to =
+      points[constraint.other ?? nextPoint(parts, constraint.from) ?? -1];
+    return {
+      ...constraint,
+      ...(constraint.at && from ? { at: from } : {}),
+      ...(constraint.length !== undefined && from && to
+        ? { length: tidy(Math.hypot(to[0] - from[0], to[1] - from[1])) }
+        : {}),
+    };
+  });
+}
+
 /** What a stretch did: the cut, the band that it lies in, and the length of the path along the axis before and after. */
 export interface Stretched {
   readonly label: string;
@@ -308,6 +373,9 @@ export function stretchEdit(
       patch: {
         d,
         ...(object.generator ? { generator: undefined } : {}),
+        ...(object.constraints
+          ? { constraints: restated(object.constraints, d) }
+          : {}),
       },
     },
   ];

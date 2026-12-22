@@ -13,7 +13,6 @@ import { FREE_CELLS, outlinesOfObject, plateGrid } from "./free-place.ts";
 import {
   type Document,
   type DrawObject,
-  IDENTITY,
   type Id,
   plateArtboard,
 } from "./model.ts";
@@ -22,7 +21,7 @@ import {
   type Bounds,
   boundsOf,
   type Outlines,
-  outlinesOf,
+  ownOutlines,
   type Point,
   SegmentGrid,
   segmentDistance,
@@ -117,16 +116,15 @@ function ownEdges(
   if (!lines) {
     return null;
   }
-  // The polylines of the same data are the same, as dxf.ts keeps them.
+  // The polylines of the same data at the same size are the same, as dxf.ts keeps them.
   const known = ownEdgesOf.get(lines);
   if (known !== undefined) {
     return known;
   }
-  const own = outlinesOf({ ...object, transform: IDENTITY });
   let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
   let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const line of [...own.loops, ...own.lines]) {
-    for (const [x, y] of line) {
+  for (const { points } of ownOutlines(object)) {
+    for (const [x, y] of points) {
       left = Math.min(left, x);
       top = Math.min(top, y);
       right = Math.max(right, x);
