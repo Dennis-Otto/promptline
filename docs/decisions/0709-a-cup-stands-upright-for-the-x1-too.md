@@ -5,7 +5,7 @@
 
 ## Context
 
-The O1 prints round a cup on its rotary attachment, and Promptline draws for it on the surface of the cup unrolled, upright as the cup stands: its artboard is as wide as the cup is round. The user has the rotary attachment RA3 for the X1 as well and wants to design for it the same way. xTool Studio lays the two machines out differently: its canvas of the O1 has the way round the cup from left to right, its canvas of the X1 from top to bottom, with the length of the cup from left to right, as the RA3 holds it lying with its motor at the left. The X1 also has more than one way to hold a cup, a chuck that grips from outside or inside and rollers, and in xTool Studio each has rules of its own.
+The O1 prints round a cup on its rotary attachment, and Promptline draws for it on the surface of the cup unrolled, upright as the cup stands: its artboard is as wide as the cup is round. The X1 has a rotary attachment as well, the RA3, and who owns both wants to design for it the same way. xTool Studio lays the two machines out differently: its canvas of the O1 has the way round the cup from left to right, its canvas of the X1 from top to bottom, with the length of the cup from left to right, as the RA3 holds it lying with its motor at the left. The X1 also has more than one way to hold a cup, a chuck that grips from outside or inside and rollers, and in xTool Studio each has rules of its own.
 
 ## Options
 

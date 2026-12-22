@@ -277,7 +277,7 @@ With its UV module of 5 W, the X1 engraves inside a block of K9 crystal: xTool S
 
 ### Round a cup on the X1
 
-*Experimental: no X1 has engraved round a cup from Promptline yet.* With its rotary attachment RA3, the X1 engraves round cups, tumblers, bottles, pens and rings. *X1 · Rotary* in the inspector of the artboard, the machine *xTool X1 · rotary* in the setup and in the settings, or `set_cup` in the chat, which calls it `x1-rotary`, makes the artboard the surface of the cup unrolled, upright as the cup stands, just as [for the O1](#round-a-cup) ([decision NNNN](decisions/NNNN-a-cup-stands-upright-for-the-x1-too.md)):
+*Experimental: no X1 has engraved round a cup from Promptline yet.* With its rotary attachment RA3, the X1 engraves round cups, tumblers, bottles, pens and rings. *X1 · Rotary* in the inspector of the artboard, the machine *xTool X1 · rotary* in the setup and in the settings, or `set_cup` in the chat, which calls it `x1-rotary`, makes the artboard the surface of the cup unrolled, upright as the cup stands, just as [for the O1](#round-a-cup) ([decision 0709](decisions/0709-a-cup-stands-upright-for-the-x1-too.md)):
 
 - **Its size.** *⌀ top* and *⌀ bottom*, 5 to 200 mm, the *Handle* in degrees, and *H*, how long the design is along the cup. The X1 starts with a mug of 80 mm. A cup that you drew for the O1 comes along with a click on *X1 · Rotary*, and goes back the same way.
 - **All round.** The left and the right edge of the artboard are the same line on the back of the cup, or the two sides of its handle, and its middle is the front. A design that goes all round has to end at both edges alike, such as a pattern whose width goes into the width of the artboard without a rest. What reaches over an edge is an error of the check.

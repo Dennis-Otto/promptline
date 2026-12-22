@@ -8,7 +8,7 @@
  * left to right and the way round it from top to bottom: the export turns the design by
  * 90° and the import turns it back. The numbers are those of xTool Studio 1.11 for the
  * X1 (its extension JS001), read from its files; no X1 ran a job of it yet.
- * docs/decisions/NNNN-a-cup-stands-upright-for-the-x1-too.md
+ * docs/decisions/0709-a-cup-stands-upright-for-the-x1-too.md
  */
 import { type CupEnd, cupOf, X1_DIAMETERS, X1_HOLD, X1_ROTARY } from "./cup.ts";
 import type { LaserModule, ProcessModules } from "./materials.ts";
