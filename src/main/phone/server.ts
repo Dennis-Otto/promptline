@@ -30,6 +30,7 @@ import type { Locale } from "../../shared/i18n.ts";
 import {
   canvasChange,
   type PairedPhone,
+  PHONE_FILES,
   type PhoneActed,
   type PhoneAction,
   type PhoneCanvas,
@@ -174,7 +175,7 @@ export const MAX_ACT = 2 * 1024 * 1024;
 export const MAX_MASK_TEXT = MAX_ACT - 8 * 1024;
 /** The longest message, and the most files with it. */
 export const MAX_PROMPT = 20_000;
-export const MAX_FILES = 6;
+export const MAX_FILES = PHONE_FILES;
 /** The most objects of the drawing that a message points at, and the longest id. */
 export const MAX_OBJECTS = 50;
 const MAX_ID = 100;
@@ -439,6 +440,18 @@ export function messageOf(
   return prompt || decoded.length > 0
     ? { prompt, files: decoded, objects: [...new Set(objects as string[])] }
     : null;
+}
+
+/** How many messages the server knows again, the newest. */
+const KNOWN_MESSAGES = 100;
+
+/**
+ * The id that a page gives each message, the same for one that it sends again because
+ * no answer came; null for a message without one, as of an older page.
+ */
+export function messageIdOf(raw: unknown): string | null {
+  const id = (raw as { id?: unknown } | null)?.id;
+  return typeof id === "string" && /^[\w-]{8,64}$/.test(id) ? id : null;
 }
 
 /** What the phone asks besides a message; null for anything else. */
@@ -749,6 +762,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     /** The extras as JSON, which change as a whole. */
     extras?: string;
   } = {};
+  /** The ids of the messages that came, so that one sent again goes to the agent once. */
+  const came = new Set<string>();
   let timer: NodeJS.Timeout | null = null;
   /** The look that the app asked for as something changed, which waits a moment (GATHER). */
   let soon: NodeJS.Timeout | null = null;
@@ -889,7 +904,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         build: build(),
         locale: options.locale(),
         chat: phoneChat(log, working, waiting, fileLink, epoch),
-        ...(writing ? { writing: writingChange("", writing) } : {}),
+        // None too, so that a phone that slept drops the half of an answer that it has.
+        writing: writingChange("", writing),
         extras,
       }),
     );
@@ -1222,9 +1238,21 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         return answer(response, 200, phoneOlder(log, before, fileLink, epoch));
       }
       case "POST /api/chat": {
-        const message = messageOf(await bodyOf(request, MAX_BODY));
+        const body = await bodyOf(request, MAX_BODY);
+        const message = messageOf(body);
         if (!message) {
           return answer(response, 400, { error: "message" });
+        }
+        const id = messageIdOf(body);
+        if (id !== null) {
+          // It came before, and only the answer was lost on its way to the phone.
+          if (came.has(id)) {
+            return answer(response, 202, { sent: true });
+          }
+          came.add(id);
+          if (came.size > KNOWN_MESSAGES) {
+            came.delete(came.keys().next().value as string);
+          }
         }
         options.prompt(message.prompt, message.files, message.objects);
         return answer(response, 202, { sent: true });

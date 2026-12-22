@@ -3142,7 +3142,9 @@ export function startApp(
     );
     // A file of the chat saved where the user chooses, such as a guide or a picture.
     ipcMain.handle("chat-download", (_event, asked: unknown) =>
-      downloadChatFile(electron, asked, attached.read),
+      downloadChatFile(electron, asked, attached.read, (file, why) =>
+        dialogs.failed(text("file.notSaved", { file }), why),
+      ),
     );
     // A PDF of the chat, such as a guide, opened in the program of the system.
     ipcMain.handle("chat-open", (_event, file: unknown) =>
@@ -4327,12 +4329,17 @@ export function startApp(
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
-      const { label, operations, joins } = (request ?? {}) as Record<
+      const { label, operations, joins, tab } = (request ?? {}) as Record<
         string,
         unknown
       >;
       if (typeof label !== "string" || !Array.isArray(operations)) {
         return "A step needs a label and a list of operations.";
+      }
+      // The page made it from the drawing of a tab: where another tab shows meanwhile, its
+      // ids name other objects, as those of every drawing count from 1.
+      if (typeof tab === "number" && tab !== tabs?.active) {
+        return "The step is of the drawing of another tab.";
       }
       try {
         changed(
@@ -5401,10 +5408,12 @@ export function startApp(
     );
     // The fonts of the system, and a font file that the user loads.
     ipcMain.handle("fonts", () => fonts.families());
-    // The main process keeps each font it reads, for the texts along a curve.
-    ipcMain.handle("font-bytes", async (_event, family: unknown) => {
+    // The main process keeps each font it reads, for the texts along a curve, but not
+    // those that the list of the fonts only previews: hundreds of them take gigabytes,
+    // and reading one of Chinese holds everything up for a second.
+    ipcMain.handle("font-bytes", async (_event, family: unknown, listed) => {
       const bytes = await fonts.bytes(family);
-      if (typeof family === "string") {
+      if (typeof family === "string" && listed !== true) {
         learnFont(family, bytes);
       }
       return bytes;

@@ -9,6 +9,7 @@ import { markdownHtml } from "../src/renderer/page.ts";
 import {
   canvasPictureAt,
   drawnPictures,
+  drawnTooFar,
   KEPT_WORDS,
   linePatch,
   movedBy,
@@ -391,6 +392,13 @@ describe("the canvas as it changes on the phone", () => {
       movedBy({ scale: 3, x: 0, y: 0 }, { scale: 1, x: 0, y: 0 }),
       "translate(0px, 0px) scale(0.333)",
     );
+  });
+
+  it("draws the canvas anew under two fingers only once they zoomed it far", () => {
+    const at = (scale: number) =>
+      drawnTooFar({ scale: 2, x: 0, y: 0 }, { scale, x: 9, y: 9 });
+    assert.deepEqual([2, 1.6, 3.9].map(at), [false, false, false]);
+    assert.deepEqual([4.1, 1.4].map(at), [true, true]);
   });
 });
 

@@ -349,6 +349,35 @@ describe("the count in the inspector", () => {
     assert.equal(fitsPart(hidden, ["sq"]), null);
   });
 
+  it("looks once at each object of a hidden layer, however many are selected", () => {
+    const ids = Array.from({ length: 400 }, (_, at) => `part-${at}`);
+    let looks = 0;
+    const hidden = new Proxy(
+      ids.map((id) => `hidden ${id}`),
+      {
+        get(target, key, receiver) {
+          looks += typeof key === "string" && /^\d+$/.test(key) ? 1 : 0;
+          return Reflect.get(target, key, receiver);
+        },
+      },
+    );
+    const base = document.layers[0] as (typeof document.layers)[number];
+    const large = {
+      ...document,
+      objects: Object.fromEntries(
+        ids.map((id) => [id, { ...square(id, 1, 0, 0), group: "g" }]),
+      ),
+      layers: [
+        { ...base, id: "away", visible: false, objects: hidden },
+        { ...base, objects: ids },
+      ],
+    };
+    assert.deepEqual(fitsPart(large, ids), ids);
+    assert.equal(looks <= ids.length, true, `${looks} looks`);
+    // Some objects of a group are no part.
+    assert.equal(fitsPart(large, ids.slice(0, 2)), null);
+  });
+
   it("says the count as it grows, and offers to place them once it ends", () => {
     const counting = fitsHtml({ count: 0, done: false, capped: false }, "de");
     assert.match(counting, /Zählt, wie viele noch passen …/);

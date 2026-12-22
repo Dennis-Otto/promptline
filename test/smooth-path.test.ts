@@ -362,3 +362,30 @@ describe("smoothing paths from the menu and the chat", () => {
     await assert.rejects(call({ ids: ["photo"] }), /only paths are smoothed/);
   });
 });
+
+describe("many paths made smooth", () => {
+  it("take a moment, as each line is compared with the one beside it", () => {
+    const outline = pixelCircle(0, 0, 2, 0.2);
+    const objects = Object.fromEntries(
+      Array.from({ length: 400 }, (_, at): [string, DrawObject] => [
+        `path-${at + 1}`,
+        {
+          id: `path-${at + 1}`,
+          kind: "path",
+          name: `Path ${at + 1}`,
+          d: outline,
+          transform: [1, 0, 0, 1, (at % 20) * 6, Math.floor(at / 20) * 6],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+        },
+      ]),
+    );
+    const document: Document = { ...createDocument(), objects };
+    const started = performance.now();
+    const made = smoothEdit(document, Object.keys(objects));
+    // Before, each point went through a grid of all the lines near it: 7 seconds.
+    assert.ok(performance.now() - started < 3_500);
+    assert.equal(made?.done.smoothed, 400);
+    assert.equal(made?.done.steps.after, 0);
+  });
+});

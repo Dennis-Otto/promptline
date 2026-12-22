@@ -39,6 +39,7 @@ import {
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
+import { knownFont } from "../src/main/font.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
@@ -3928,6 +3929,31 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // Where it can't be written, as here onto a folder, an alert says so.
+    const dialog = fake.electron.dialog as unknown as Record<string, unknown>;
+    const { showSaveDialog } = dialog;
+    dialog.showSaveDialog = async () => ({
+      canceled: false,
+      filePath: path.dirname(guide),
+    });
+    const alerted = () =>
+      fake.sent.findLast(([channel]) => channel === "alert")?.[1] as
+        | { id: number; message: string }
+        | undefined;
+    const failing = call("chat-download", { file: guide });
+    for (let wait = 0; wait < 500 && !alerted(); wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.match(alerted()?.message ?? "", /couldn't be saved/);
+    fake.ipcListeners.get("alert-answer")?.(
+      ...([
+        { sender: fake.windows[0]?.webContents },
+        alerted()?.id,
+        0,
+      ] as never[]),
+    );
+    assert.equal(await failing, "failed");
+    dialog.showSaveDialog = showSaveDialog;
     // A file that the agent exported, on a card of its own, which the card reads.
     const png =
       (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";
@@ -5798,6 +5824,61 @@ describe("the steps by hand", () => {
     assert.equal(fake.sent.length, 0);
   });
 
+  it("refuses a step of the drawing of another tab, whose ids name other objects", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history as History;
+    const call = (channel: string, request?: unknown) =>
+      fake.handlers.get(channel)?.(...([{}, request] as never[]));
+    const active = () => (call("tabs") as { active: number }).active;
+    const rect = {
+      id: "rect-1",
+      kind: "rect",
+      name: "Rectangle",
+      transform: [1, 0, 0, 1, 10, 10],
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: null,
+      width: 20,
+      height: 20,
+      cornerRadius: 0,
+    };
+    const add = (tab?: number) =>
+      call("edit", {
+        label: "Rectangle",
+        operations: [
+          { type: "add-object", layer: "layer-1", index: 0, object: rect },
+        ],
+        tab,
+      });
+    const first = active();
+    assert.equal(add(first), null);
+    // The first object of each drawing drawn by hand has the same id.
+    await call("project", "new-tab");
+    assert.notEqual(active(), first);
+    assert.equal(add(active()), null);
+    const nudge = (tab?: number) =>
+      call("edit", {
+        label: "Move",
+        operations: [
+          {
+            type: "update-object",
+            id: "rect-1",
+            patch: { transform: [1, 0, 0, 1, 11, 10] },
+          },
+        ],
+        tab,
+      });
+    // The window still showed the first tab as its key came.
+    assert.match(String(nudge(first)), /another tab/);
+    assert.equal(history.steps.length, 1);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 10);
+    // Of the tab that shows, and of none said, a step is taken as before.
+    assert.equal(nudge(active()), null);
+    assert.equal(nudge(), null);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 11);
+  });
+
   it("joins the nudges in a row of the page into one step", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
@@ -5883,6 +5964,31 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps a font of the system for the texts along a curve, but none that the list only previews", async () => {
+    const windows = tempFolder("promptline-windows-");
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "bold.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-700-normal.woff",
+        ),
+      ),
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {
+      WINDIR: windows,
+    });
+    await fake.becomeReady();
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{ sender: {} }, ...args] as never[]));
+    const [{ family }] = (await call("fonts")) as [{ family: string }];
+    assert.ok(((await call("font-bytes", family, true)) as Uint8Array).length);
+    assert.equal(knownFont(createDocument(), family), null);
+    assert.ok(((await call("font-bytes", family)) as Uint8Array).length);
+    assert.ok(knownFont(createDocument(), family));
+  });
+
   it("keeps the names of the fonts of the system in its cache for the next start", async () => {
     const windows = tempFolder("promptline-windows-");
     mkdirSync(path.join(windows, "Fonts"));

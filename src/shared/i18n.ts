@@ -37,6 +37,7 @@ const EN = {
   "window.toggleSidebar": "Show or hide the sidebar",
   "window.untitled": "Untitled",
   "file.sampleName": "Sample Project",
+  "number.point": ".",
   "tabs.documents": "Documents",
   "tabs.new": "New Tab",
   "tabs.close": "Close Tab",
@@ -75,6 +76,8 @@ const EN = {
   "shortcuts.middle": "Middle button",
   "shortcuts.spaceDrag": "Space + drag",
   "shortcuts.delete": "Delete",
+  "shortcuts.pageUp": "Page Up",
+  "shortcuts.pageDown": "Page Down",
   "tools.select": "Select",
   "tools.pen": "Pen",
   "tools.rectangle": "Rectangle",
@@ -125,6 +128,7 @@ const EN = {
   "history.start": "Opened",
   "history.you": "You",
   "history.goTo": "Go back or forward to “{label}”",
+  "history.more": "Show {count} more steps",
   "history.keep": "Keep a checkpoint",
   "history.keepHint":
     "Keeps the drawing as it is now under a name, to come back to it in one step",
@@ -462,6 +466,10 @@ const EN = {
   "guide.noPictures":
     "The chat has no pictures yet: ask it for a 3D view or a picture, or send a photo.",
   "guide.save": "Save",
+  "guide.leave": "Discard the changes to the guide?",
+  "guide.leaveDetail":
+    "What you changed since you opened it is in no PDF yet. Save makes a new version of it.",
+  "guide.leaveAct": "Discard Changes",
   "guide.cancel": "Cancel",
   "guide.saving": "Saving…",
   "guide.refusedTitle": "The guide needs a title.",
@@ -584,6 +592,8 @@ const EN = {
   "layers.cutMode.kiss": "Kiss cut",
   "layers.cutMode.through": "Die cut",
   "chat.working": "Working",
+  "chat.toolDone": "Done",
+  "chat.toolFailed": "Failed",
   "nest.look.searching": "Finding the largest size",
   "nest.look.fits": "{size} mm fits",
   "nest.look.misses": "{size} mm doesn't fit",
@@ -636,6 +646,40 @@ const EN = {
   "model3d.look.online": "fal.ai makes the 3D model…",
   "model3d.look.done": "3D model made",
   "model3d.look.doneOnline": "3D model made by fal.ai",
+  // Why a model made nothing of a picture, in the bar above the canvas.
+  "look.why.liner": "The model of line drawings",
+  "look.why.unsaid": "it didn't say why",
+  "look.why.offline":
+    "{model} didn't load from {host} ({why}): check the connection to the internet.",
+  "look.why.damaged": "{model} came damaged: try again later.",
+  "look.why.noModel": "The model didn't load: {why}",
+  "look.why.stopped": "{model} stopped: {why}",
+  "look.why.late": "It took too long: try again later.",
+  "look.why.subject":
+    "The subject doesn't stand alone in the picture, and ISNet, which cuts it out, didn't load: take a picture with a clear background.",
+  "look.why.cutting":
+    "The subject has to be cut out first, and ISNet didn't load: {why}",
+  "look.why.nothingCut":
+    "ISNet found no subject that stands out from what is round it.",
+  "look.why.nothingSeen":
+    "TripoSR found no body in the picture: take one of a whole object, seen from a little above.",
+  "look.why.nothingAtPoint":
+    "SAM found no object there: right-click the middle of the object.",
+  "look.why.nothingLeft":
+    "The object that SAM found couldn't be cut out of the picture.",
+  "look.why.notPlaced": "The line drawing couldn't be made a picture.",
+  "look.why.unread": "Tesseract couldn't read the picture: {why}",
+  "look.why.falOffline":
+    "fal.ai can't be reached ({why}): check the connection to the internet.",
+  "look.why.falKey": "fal.ai doesn't take the key: check it in the settings.",
+  "look.why.falNoKey":
+    "fal.ai needs a key of your own: save it in the settings.",
+  "look.why.falCredit": "The account of the key at fal.ai has no credit.",
+  "look.why.falStatus": "fal.ai answered with HTTP {why}",
+  "look.why.falNone": "fal.ai made no model: {why}",
+  "look.why.falDownload": "The model didn't load from fal.ai: {why}",
+  "look.why.falWrong":
+    "fal.ai gave an answer that Promptline can't use: try again later.",
   "model3d.look.failed": "No 3D model",
   "cutout.look.cutting": "ISNet cuts the subject out…",
   "cutout.look.cpu": "on the processor",
@@ -696,6 +740,8 @@ const EN = {
   "nest.look.names": "{made} of {of} names",
   "combine.look.title": "Combining shapes",
   "combine.look.pairs": "{done} of {of} pairs",
+  "smooth.look.title": "Smoothing paths",
+  "smooth.look.paths": "{count} paths",
   "mosaic.look.title": "Detail photo",
   "mosaic.look.photos": "{done} of {of} photos",
   "mosaic.look.joining": "Joining the {of} photos",
@@ -801,6 +847,9 @@ const EN = {
   "layers.selectObjects": "Select Its Objects",
   "layers.duplicate": "Duplicate Layer",
   "layers.mergeDown": "Merge Down",
+  "layers.renameIt": "Rename Layer…",
+  "layers.up": "Move Layer Up",
+  "layers.down": "Move Layer Down",
   "inspector.lengths": "Length of the paths",
   "inspector.time": "Time of the job",
   "inspector.sticker": "Sticker",
@@ -1189,6 +1238,12 @@ const EN = {
   "phone.pairHint":
     "This phone isn't paired. In Promptline on your computer, choose File → Phone…, then scan the QR code or type its six digits here.",
   "phone.dropPhoto": "Remove {name}",
+  "phone.photoComing": "A photo is being made ready",
+  "phone.filesFull":
+    "A message takes {count} photos and sketches at most. Take one away first.",
+  "phone.filesLeft":
+    "Left out: {left}. A message takes {count} photos and sketches at most.",
+  "phone.filesUnread": "Photos that this browser can't read: {count}",
   "phone.typeCode": "Or type this code on the phone:",
   "phone.codeLabel": "The code from the computer",
   "phone.pairButton": "Pair",
@@ -1202,8 +1257,14 @@ const EN = {
   "phone.away":
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
+  "phone.failed": "Not done: Promptline on the computer can't be reached.",
   "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
+  "phone.notSentAway":
+    "Not sent: Promptline on the computer can't be reached. Your message is still here. Tap Send again once Promptline is back.",
+  "phone.notSentLarge":
+    "Not sent: the photos are too large together. Take one away and send again.",
+  "phone.notSentRefused": "Not sent: Promptline didn't take the message.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
   "phone.noteAsks": "Promptline asks you",
@@ -1246,7 +1307,6 @@ const EN = {
   "phone.back": "Back",
   "phone.close": "Close",
   "phone.runGone": "This recipe or template is gone.",
-  "phone.runFailed": "Promptline didn't answer.",
   "phone.templatePlaced": "{name} is on the canvas.",
   "add.shapes": "Shapes",
   "add.paper": "Cards & paper",
@@ -1568,6 +1628,32 @@ const EN = {
     "A disc with the digits 0 to 9 for each digit of the code, on a square axle between two side plates; the bar drops into their notches when the code is set.",
   "mechanism.make": "Make",
   "mechanism.refused": "{field} takes a number, more than 0.",
+  "mechanism.refused.thickness":
+    "The material of a kit is {least} to {most} mm thick.",
+  "mechanism.refused.kerf": "The kerf is 0 to 1 mm.",
+  "mechanism.refused.clearance": "The play is 0 to {most} mm.",
+  "mechanism.refused.knuckles": "A pin hinge has 2 to 15 knuckles.",
+  "mechanism.refused.radius":
+    "The radius of a knuckle is more than 0 and up to 100 mm.",
+  "mechanism.refused.pin": "A bought pin is more than 0 and up to 50 mm thick.",
+  "mechanism.refused.opening":
+    "A lid opens by more than 0 and up to 180 degrees.",
+  "mechanism.refused.thinKnuckles":
+    "The knuckles would break round the pin: {thickness} mm material needs a radius of {least} mm at least.",
+  "mechanism.refused.latch":
+    "The bolt is up to 100 mm wide and 500 mm long, and slides up to 200 mm.",
+  "mechanism.refused.narrowBolt":
+    "The bolt would break beside its knob: {thickness} mm material needs a width of {least} mm at least.",
+  "mechanism.refused.shortTravel":
+    "The bolt slides less far into the keeper than the material is thick: a travel of {least} mm at least.",
+  "mechanism.refused.shortBolt":
+    "The bolt would break at the ends of the slot of its knob: {thickness} mm material needs a length of {least} mm at least.",
+  "mechanism.refused.diameter":
+    "The discs are more than 0 and up to 300 mm across.",
+  "mechanism.refused.smallDiscs":
+    "The discs leave too little room for digits that can be read: a diameter of {least} mm at least.",
+  "mechanism.refused.tight":
+    "What turns or slides would jam: it needs {least} mm of play at least.",
   "mechanism.refusedZero": "{field} takes a number, 0 or more.",
   "mechanism.refusedCode": "The code takes 1 to 6 digits.",
   "living.title": "Living hinge by its bend",
@@ -1936,6 +2022,58 @@ const EN = {
   "parameters.name": "Name",
   "parameters.expression": "Value or formula",
   "inspector.keepRatio": "Keep the proportions",
+  "refused.gone": "The object is gone.",
+  "refused.locked":
+    "{name} is locked or lies on a locked layer: unlock it first.",
+  "refused.noOutline": "None of the objects has an outline to cut.",
+  "refused.plates":
+    "{count} more plates are too many: a drawing has at most {most}.",
+  "refused.presets":
+    "A process of a material keeps at most {most} presets: delete one first.",
+  "refused.stretchFlat":
+    "The path is flattened to a line, so it has no length to stretch.",
+  "refused.stretchNothing":
+    "No line of the path crosses the cut at {at} mm, so nothing stretches there.",
+  "refused.stretchCurve":
+    "A curve crosses the cut at {at} mm, which only straight lines may: cut where straight lines run, such as along a stake.",
+  "refused.stretchFold":
+    "The straight lines at {at} mm run {room} mm without a corner, so the path gets shorter there by less than that.",
+  "refused.stretchNone":
+    "{name} has no place that only straight lines cross, so it can't stretch that way.",
+  "refused.living":
+    "These numbers make no hinge: the part is too narrow across the bend for slits in material this thick, or the bend is too tight.",
+  "refused.livingEdge":
+    "The bend takes {flex} mm, but {name} is only {length} mm long there: bend it less or round a smaller radius.",
+  "refused.stickerContour":
+    "The sticker needs a closed contour to cut: make a sticker of the design first, or select its contour with it.",
+  "refused.sheetLarge":
+    "The sheet of {width} × {height} mm is larger than the artboard.",
+  "refused.stickerLarge":
+    "The sticker is larger than the sheet within its edges.",
+  "refused.peelBorder":
+    "The peel border of the sticker can't be computed: take a tab, or no peel help.",
+  "refused.vinylPicture":
+    "{name} is a picture, which can't be cut from vinyl: trace it in colours first.",
+  "refused.vinylVariant":
+    "Take a variant first: each colour goes on a plate of its own, where the variants lie now.",
+  "refused.ironNone":
+    "No layer cuts anything to iron on: cut the design in vinyl first with Iron-on vinyl switched on, or choose at a layer that cuts what it is ironed on as.",
+  "refused.ironWide":
+    "The design is {width} mm wide, more than {share} % of the {garment} mm of the garment: make it smaller, or place it on the chest or the back.",
+  "refused.ironNotch":
+    "Piece {number} of {name} is printed and fits its window more than one way round, and its cut leaves no {margin} mm around the print for a notch: cut it at least 2 mm outside the print.",
+  "refused.ironOver":
+    "Piece {number} of {name} comes over {edge} or the notch of the crease: place the design further from it.",
+  "refused.ironLarge":
+    "The template is {width} × {height} mm, larger than the {areaWidth} × {areaHeight} mm that the X1 cuts: make the design smaller, or bring it nearer {edge}.",
+  "refused.ironLargeC1":
+    "The template is {width} × {height} mm, larger than the {areaWidth} × {areaHeight} mm that the C1 cuts: make the design smaller, bring it nearer {edge}, or take a template of plywood from the X1.",
+  "ironTemplate.edge.neck": "the collar",
+  "ironTemplate.edge.brim": "the brim",
+  "ironTemplate.edge.straight": "the edge",
+  "ironTemplate.refused": "{field}: a number from {least} to {most} mm.",
+  "refused.repeatMany": "A repeat makes at most {most} objects.",
+  "refused.spread": "The count is a whole number from 2 to {most}.",
   "parameters.none":
     "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
@@ -3535,6 +3673,8 @@ const EN = {
   "recipe.values": "Values of the recipe",
   "recipe.delete": "Delete the recipe {name}",
   "recipe.saved": "Saved the recipe “{name}”.",
+  "recipe.stopped":
+    "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
   "chat.review":
     "Promptline's check found {count} new problem(s); the assistant fixes them or leaves what is meant so.",
   "settings.selfCheck": "Assistant checks its work",
@@ -3739,8 +3879,7 @@ const EN = {
   "presets.delete": "Delete “{name}”",
   "presets.saveTitle": "Save as Preset",
   "presets.renameTitle": "Rename Preset",
-  "presets.saveDetail":
-    "{material} · {process}: {power} %, {speed} mm/s, {passes}×",
+  "presets.saveDetail": "{material} · {process}: {values}",
   "presets.name": "Name of the preset",
   "presets.placeholder": "Dark",
   "presets.saveButton": "Save",
@@ -3902,6 +4041,9 @@ const EN = {
     "O1, X1, C1, print then cut, multi-device, marks, align, registration",
   // A failure as the page starts.
   "failure.canvas": "Promptline couldn't start its canvas: {reason}",
+  // A failure of the window later on, in a note that goes by itself.
+  "failure.later": "That didn't work: {reason}",
+  "failure.close": "Close",
   // The canvas started again after its graphics engine broke, such as when its memory ran out.
   "canvas.renewed":
     "The canvas ran out of memory and started again. Your drawing is unchanged.",
@@ -4133,6 +4275,7 @@ const DE: Record<MessageKey, string> = {
   "window.toggleSidebar": "Seitenleiste ein- oder ausblenden",
   "window.untitled": "Ohne Titel",
   "file.sampleName": "Beispielprojekt",
+  "number.point": ",",
   "tabs.documents": "Dokumente",
   "tabs.new": "Neuer Tab",
   "tabs.close": "Tab schließen",
@@ -4171,6 +4314,8 @@ const DE: Record<MessageKey, string> = {
   "shortcuts.middle": "Mittlere Maustaste",
   "shortcuts.spaceDrag": "Leertaste + Ziehen",
   "shortcuts.delete": "Entf",
+  "shortcuts.pageUp": "Bild ↑",
+  "shortcuts.pageDown": "Bild ↓",
   "tools.select": "Auswählen",
   "tools.pen": "Zeichenstift",
   "tools.rectangle": "Rechteck",
@@ -4218,6 +4363,7 @@ const DE: Record<MessageKey, string> = {
   "history.start": "Geöffnet",
   "history.you": "Du",
   "history.goTo": "Zurück oder vor zu „{label}“",
+  "history.more": "{count} weitere Schritte zeigen",
   "history.keep": "Zwischenstand merken",
   "history.keepHint":
     "Merkt sich die Zeichnung, wie sie jetzt ist, um mit einem Schritt zu ihr zurückzukehren",
@@ -4558,6 +4704,10 @@ const DE: Record<MessageKey, string> = {
   "guide.noPictures":
     "Der Chat hat noch keine Bilder: Bitte ihn um eine 3D-Ansicht oder ein Bild, oder schick ein Foto.",
   "guide.save": "Speichern",
+  "guide.leave": "Änderungen an der Anleitung verwerfen?",
+  "guide.leaveDetail":
+    "Was du seit dem Öffnen geändert hast, steht noch in keiner PDF. „Speichern“ macht daraus eine neue Version.",
+  "guide.leaveAct": "Änderungen verwerfen",
   "guide.cancel": "Abbrechen",
   "guide.saving": "Wird gespeichert …",
   "guide.refusedTitle": "Die Anleitung braucht einen Titel.",
@@ -4683,6 +4833,8 @@ const DE: Record<MessageKey, string> = {
   "layers.cutMode.kiss": "Halbschnitt",
   "layers.cutMode.through": "Durchschnitt",
   "chat.working": "Läuft",
+  "chat.toolDone": "Fertig",
+  "chat.toolFailed": "Fehlgeschlagen",
   "nest.look.searching": "Sucht die größte Größe",
   "nest.look.fits": "{size} mm passt",
   "nest.look.misses": "{size} mm passt nicht",
@@ -4734,6 +4886,41 @@ const DE: Record<MessageKey, string> = {
   "model3d.look.online": "fal.ai erstellt das 3D-Modell …",
   "model3d.look.done": "3D-Modell erstellt",
   "model3d.look.doneOnline": "3D-Modell von fal.ai erstellt",
+  "look.why.liner": "Das Modell für Strichzeichnungen",
+  "look.why.unsaid": "ohne Angabe von Gründen",
+  "look.why.offline":
+    "{model} ließ sich nicht von {host} laden ({why}): Prüfe die Internetverbindung.",
+  "look.why.damaged": "{model} kam beschädigt an: Versuche es später erneut.",
+  "look.why.noModel": "Das Modell ließ sich nicht laden: {why}",
+  "look.why.stopped": "{model} ist abgebrochen: {why}",
+  "look.why.late": "Es hat zu lange gedauert: Versuche es später erneut.",
+  "look.why.subject":
+    "Das Motiv steht nicht allein im Bild, und ISNet zum Freistellen ließ sich nicht laden: Nimm ein Bild mit transparentem Hintergrund.",
+  "look.why.cutting":
+    "Das Motiv muss zuerst freigestellt werden, und ISNet ließ sich nicht laden: {why}",
+  "look.why.nothingCut":
+    "ISNet hat kein Motiv gefunden, das sich von seiner Umgebung abhebt.",
+  "look.why.nothingSeen":
+    "TripoSR hat im Bild keinen Körper gefunden: Nimm eines von einem ganzen Gegenstand, leicht von oben gesehen.",
+  "look.why.nothingAtPoint":
+    "SAM hat dort kein Objekt gefunden: Klicke mit rechts in die Mitte des Objekts.",
+  "look.why.nothingLeft":
+    "Das Objekt, das SAM gefunden hat, ließ sich nicht aus dem Bild ausschneiden.",
+  "look.why.notPlaced": "Aus der Strichzeichnung ließ sich kein Bild machen.",
+  "look.why.unread": "Tesseract konnte das Bild nicht lesen: {why}",
+  "look.why.falOffline":
+    "fal.ai ist nicht erreichbar ({why}): Prüfe die Internetverbindung.",
+  "look.why.falKey":
+    "fal.ai nimmt den Schlüssel nicht an: Prüfe ihn in den Einstellungen.",
+  "look.why.falNoKey":
+    "fal.ai braucht einen eigenen Schlüssel: Speichere ihn in den Einstellungen.",
+  "look.why.falCredit":
+    "Das Konto des Schlüssels bei fal.ai hat kein Guthaben.",
+  "look.why.falStatus": "fal.ai hat mit HTTP {why} geantwortet",
+  "look.why.falNone": "fal.ai hat kein Modell gemacht: {why}",
+  "look.why.falDownload": "Das Modell ließ sich nicht von fal.ai laden: {why}",
+  "look.why.falWrong":
+    "Mit der Antwort von fal.ai kann Promptline nichts anfangen: Versuche es später erneut.",
   "model3d.look.failed": "Kein 3D-Modell",
   "cutout.look.cutting": "ISNet stellt das Motiv frei …",
   "cutout.look.cpu": "auf dem Prozessor",
@@ -4795,6 +4982,8 @@ const DE: Record<MessageKey, string> = {
   "nest.look.names": "{made} von {of} Namen",
   "combine.look.title": "Kombiniert Formen",
   "combine.look.pairs": "{done} von {of} Paaren",
+  "smooth.look.title": "Glättet Pfade",
+  "smooth.look.paths": "{count} Pfade",
   "mosaic.look.title": "Detailfoto",
   "mosaic.look.photos": "{done} von {of} Fotos",
   "mosaic.look.joining": "Fügt die {of} Fotos zusammen",
@@ -4900,6 +5089,9 @@ const DE: Record<MessageKey, string> = {
   "layers.selectObjects": "Ihre Objekte auswählen",
   "layers.duplicate": "Ebene duplizieren",
   "layers.mergeDown": "Mit der Ebene darunter zusammenführen",
+  "layers.renameIt": "Ebene umbenennen …",
+  "layers.up": "Ebene nach oben",
+  "layers.down": "Ebene nach unten",
   "inspector.lengths": "Länge der Wege",
   "inspector.time": "Laufzeit",
   "inspector.sticker": "Sticker",
@@ -5290,6 +5482,12 @@ const DE: Record<MessageKey, string> = {
   "phone.pairHint":
     "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
   "phone.dropPhoto": "{name} entfernen",
+  "phone.photoComing": "Ein Foto wird vorbereitet",
+  "phone.filesFull":
+    "Eine Nachricht fasst höchstens {count} Fotos und Skizzen. Nimm zuerst eines weg.",
+  "phone.filesLeft":
+    "Weggelassen: {left}. Eine Nachricht fasst höchstens {count} Fotos und Skizzen.",
+  "phone.filesUnread": "Fotos, die dieser Browser nicht lesen kann: {count}",
   "phone.typeCode": "Oder tippe diesen Code auf dem Handy ein:",
   "phone.codeLabel": "Der Code vom Computer",
   "phone.pairButton": "Koppeln",
@@ -5303,9 +5501,17 @@ const DE: Record<MessageKey, string> = {
   "phone.away":
     "Promptline auf dem Computer ist nicht erreichbar. Sobald es dort wieder läuft, verbindet sich diese Seite von selbst.",
   "phone.awayRetry": "Erneut versuchen",
+  "phone.failed":
+    "Nicht erledigt: Promptline auf dem Computer ist nicht erreichbar.",
   "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
+  "phone.notSentAway":
+    "Nicht gesendet: Promptline auf dem Computer ist nicht erreichbar. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald Promptline wieder da ist.",
+  "phone.notSentLarge":
+    "Nicht gesendet: Die Fotos sind zusammen zu groß. Nimm eines weg und sende noch einmal.",
+  "phone.notSentRefused":
+    "Nicht gesendet: Promptline hat die Nachricht nicht angenommen.",
   "phone.replies": "Antworten zum Senden",
   "phone.noteDone": "Promptline ist fertig",
   "phone.noteAsks": "Promptline fragt dich",
@@ -5348,7 +5554,6 @@ const DE: Record<MessageKey, string> = {
   "phone.back": "Zurück",
   "phone.close": "Schließen",
   "phone.runGone": "Dieses Rezept oder diese Vorlage gibt es nicht mehr.",
-  "phone.runFailed": "Promptline hat nicht geantwortet.",
   "phone.templatePlaced": "{name} liegt auf der Arbeitsfläche.",
   "add.shapes": "Formen",
   "add.paper": "Karten & Papier",
@@ -5680,6 +5885,33 @@ const DE: Record<MessageKey, string> = {
     "Eine Scheibe mit den Ziffern 0 bis 9 für jede Ziffer des Codes, auf einer Vierkantachse zwischen zwei Seitenplatten; der Bügel fällt in ihre Kerben, wenn der Code stimmt.",
   "mechanism.make": "Erstellen",
   "mechanism.refused": "{field} nimmt eine Zahl, mehr als 0.",
+  "mechanism.refused.thickness":
+    "Das Material eines Bausatzes ist {least} bis {most} mm stark.",
+  "mechanism.refused.kerf": "Die Schnittbreite ist 0 bis 1 mm.",
+  "mechanism.refused.clearance": "Das Spiel ist 0 bis {most} mm.",
+  "mechanism.refused.knuckles": "Ein Stiftscharnier hat 2 bis 15 Glieder.",
+  "mechanism.refused.radius":
+    "Der Radius eines Glieds ist mehr als 0 und höchstens 100 mm.",
+  "mechanism.refused.pin":
+    "Ein gekaufter Stift ist mehr als 0 und höchstens 50 mm dick.",
+  "mechanism.refused.opening":
+    "Ein Deckel öffnet um mehr als 0 und höchstens 180 Grad.",
+  "mechanism.refused.thinKnuckles":
+    "Die Glieder würden um den Stift brechen: {thickness} mm starkes Material braucht einen Radius von mindestens {least} mm.",
+  "mechanism.refused.latch":
+    "Der Riegel ist höchstens 100 mm breit und 500 mm lang und gleitet höchstens 200 mm weit.",
+  "mechanism.refused.narrowBolt":
+    "Der Riegel würde neben seinem Knauf brechen: {thickness} mm starkes Material braucht eine Breite von mindestens {least} mm.",
+  "mechanism.refused.shortTravel":
+    "Der Riegel gleitet weniger weit in die Falle, als das Material stark ist: Der Weg braucht mindestens {least} mm.",
+  "mechanism.refused.shortBolt":
+    "Der Riegel würde an den Enden des Schlitzes für den Knauf brechen: {thickness} mm starkes Material braucht eine Länge von mindestens {least} mm.",
+  "mechanism.refused.diameter":
+    "Die Scheiben haben mehr als 0 und höchstens 300 mm Durchmesser.",
+  "mechanism.refused.smallDiscs":
+    "Die Scheiben lassen zu wenig Platz für lesbare Ziffern: mindestens {least} mm Durchmesser.",
+  "mechanism.refused.tight":
+    "Was sich dreht oder gleitet, würde klemmen: Es braucht mindestens {least} mm Spiel.",
   "mechanism.refusedZero": "{field} nimmt eine Zahl, 0 oder mehr.",
   "mechanism.refusedCode": "Der Code nimmt 1 bis 6 Ziffern.",
   "living.title": "Biegescharnier nach Biegung",
@@ -6056,6 +6288,58 @@ const DE: Record<MessageKey, string> = {
   "parameters.name": "Name",
   "parameters.expression": "Wert",
   "inspector.keepRatio": "Seitenverhältnis beibehalten",
+  "refused.gone": "Das Objekt ist nicht mehr da.",
+  "refused.locked":
+    "{name} ist gesperrt oder liegt auf einer gesperrten Ebene: Entsperre das zuerst.",
+  "refused.noOutline": "Keines der Objekte hat einen Umriss zum Schneiden.",
+  "refused.plates":
+    "{count} weitere Platten sind zu viele: Eine Zeichnung hat höchstens {most}.",
+  "refused.presets":
+    "Ein Prozess eines Materials behält höchstens {most} Presets: Lösche zuerst eines.",
+  "refused.stretchFlat":
+    "Der Pfad ist zu einer Linie zusammengedrückt und hat keine Länge zum Strecken.",
+  "refused.stretchNothing":
+    "Keine Linie des Pfads kreuzt den Schnitt bei {at} mm, dort streckt sich nichts.",
+  "refused.stretchCurve":
+    "Eine Kurve kreuzt den Schnitt bei {at} mm, das dürfen nur gerade Linien: Schneide dort, wo gerade Linien laufen, etwa entlang eines Stabs.",
+  "refused.stretchFold":
+    "Die geraden Linien bei {at} mm laufen {room} mm ohne Ecke, dort lässt sich der Pfad nur um weniger als das kürzen.",
+  "refused.stretchNone":
+    "{name} hat keine Stelle, die nur gerade Linien kreuzen, und lässt sich in dieser Richtung nicht strecken.",
+  "refused.living":
+    "Diese Zahlen ergeben kein Scharnier: Das Teil ist quer zur Biegung zu schmal für Schlitze in so starkem Material, oder die Biegung ist zu eng.",
+  "refused.livingEdge":
+    "Die Biegung braucht {flex} mm, {name} ist dort aber nur {length} mm lang: Biege weniger oder um einen kleineren Radius.",
+  "refused.stickerContour":
+    "Der Sticker braucht eine geschlossene Kontur zum Schneiden: Mach aus dem Motiv zuerst einen Sticker, oder wähle seine Kontur mit aus.",
+  "refused.sheetLarge":
+    "Der Bogen von {width} × {height} mm ist größer als die Arbeitsfläche.",
+  "refused.stickerLarge":
+    "Der Sticker ist größer als der Bogen innerhalb seiner Ränder.",
+  "refused.peelBorder":
+    "Der Abziehrand des Stickers lässt sich nicht berechnen: Nimm eine Lasche oder keine Abziehhilfe.",
+  "refused.vinylPicture":
+    "{name} ist ein Bild und lässt sich nicht aus Folie schneiden: Zeichne es zuerst in Farben nach.",
+  "refused.vinylVariant":
+    "Nimm zuerst eine Variante: Jede Farbe kommt auf eine eigene Platte, und dort liegen jetzt die Varianten.",
+  "refused.ironNone":
+    "Keine Ebene schneidet etwas zum Aufbügeln: Schneide das Motiv zuerst als Flexfolie, oder wähle bei einer Ebene, die schneidet, als was sie aufgebügelt wird.",
+  "refused.ironWide":
+    "Das Motiv ist {width} mm breit, mehr als {share} % der {garment} mm des Kleidungsstücks: Mach es kleiner, oder setze es auf die Brust oder den Rücken.",
+  "refused.ironNotch":
+    "Teil {number} von {name} ist bedruckt und passt in mehr als einer Lage in sein Fenster, und sein Schnitt lässt um den Druck keine {margin} mm für eine Kerbe: Schneide es mindestens 2 mm außerhalb des Drucks.",
+  "refused.ironOver":
+    "Teil {number} von {name} ragt über {edge} oder die Kerbe des Mittelbruchs: Setze das Motiv weiter weg davon.",
+  "refused.ironLarge":
+    "Die Schablone misst {width} × {height} mm, mehr als die {areaWidth} × {areaHeight} mm, die der X1 schneidet: Mach das Motiv kleiner, oder setze es näher an {edge}.",
+  "refused.ironLargeC1":
+    "Die Schablone misst {width} × {height} mm, mehr als die {areaWidth} × {areaHeight} mm, die der C1 schneidet: Mach das Motiv kleiner, setze es näher an {edge}, oder nimm eine Schablone aus Sperrholz vom X1.",
+  "ironTemplate.edge.neck": "den Kragen",
+  "ironTemplate.edge.brim": "den Schirm",
+  "ironTemplate.edge.straight": "den Rand",
+  "ironTemplate.refused": "{field}: eine Zahl von {least} bis {most} mm.",
+  "refused.repeatMany": "Eine Wiederholung erstellt höchstens {most} Objekte.",
+  "refused.spread": "Die Anzahl ist eine ganze Zahl von 2 bis {most}.",
   "parameters.none":
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",
@@ -7680,6 +7964,8 @@ const DE: Record<MessageKey, string> = {
   "recipe.values": "Werte des Rezepts",
   "recipe.delete": "Rezept {name} löschen",
   "recipe.saved": "Rezept „{name}“ gespeichert.",
+  "recipe.stopped":
+    "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",
   "chat.review":
     "Die Prüfung von Promptline fand {count} neue(s) Problem(e); der Assistent behebt sie oder lässt, was so gewollt ist.",
   "settings.selfCheck": "Assistent prüft seine Arbeit",
@@ -7891,8 +8177,7 @@ const DE: Record<MessageKey, string> = {
   "presets.delete": "„{name}“ löschen",
   "presets.saveTitle": "Als Preset speichern",
   "presets.renameTitle": "Preset umbenennen",
-  "presets.saveDetail":
-    "{material} · {process}: {power} %, {speed} mm/s, {passes}×",
+  "presets.saveDetail": "{material} · {process}: {values}",
   "presets.name": "Name des Presets",
   "presets.placeholder": "Dunkel",
   "presets.saveButton": "Speichern",
@@ -8053,6 +8338,8 @@ const DE: Record<MessageKey, string> = {
     "O1, X1, C1, drucken und schneiden, Mehrgeräte, Marken, ausrichten, Passermarken",
   "failure.canvas":
     "Promptline konnte seine Zeichenfläche nicht starten: {reason}",
+  "failure.later": "Das hat nicht geklappt: {reason}",
+  "failure.close": "Schließen",
   "canvas.renewed":
     "Der Zeichenfläche ging der Speicher aus, sie wurde neu gestartet. Deine Zeichnung ist unverändert.",
   // Die Werkzeuge des C1, ihre Werte, Folie in Farben, Bügelfolie und Anschnitt.
@@ -8291,6 +8578,11 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A number as the language of the texts writes it, where only they are at hand. */
+export function numberText(text: Text, value: number): string {
+  return String(value).replace(".", text("number.point"));
 }
 
 /** A plate, counted from 0, as the window and the phone name it: its number, and its name where it has one. */

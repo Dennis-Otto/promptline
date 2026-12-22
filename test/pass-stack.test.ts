@@ -17,6 +17,7 @@ import {
   pickEdit,
   strokeEdit,
   tintOf,
+  toolOver,
 } from "../src/renderer/pass-stack.ts";
 import {
   createDocument,
@@ -276,6 +277,21 @@ describe("the buttons of the stack", () => {
     assert.equal(passesOf(removed)?.passes.length, 2);
     assert.equal(removed?.kind === "edit" && removed.ui.active, 1);
     assert.equal(removed?.kind === "edit" && removed.ui.tool, "brush");
+    // The pass being edited stays it where one before it goes, or one after it.
+    for (const [gone, active] of [
+      [0, 0],
+      [2, 1],
+    ] as const) {
+      const others = passAct(stacked, `pass:remove:${gone}`, {
+        ...PASS_UI,
+        active: 1,
+      });
+      assert.equal(others?.kind === "edit" && others.ui.active, active);
+      assert.equal(
+        passesOf(others)?.passes[active]?.ink,
+        stacked.passes?.passes[1]?.ink,
+      );
+    }
     const last = passAct(
       picture({ passes: [newPass("white")] }),
       "pass:remove:0",
@@ -492,6 +508,19 @@ describe("the tools of the mask on the canvas", () => {
     assert.deepEqual(tintOf(newPass("white")), [255, 0, 170]);
     assert.deepEqual(tintOf(newPass("raised-varnish")), [255, 190, 30]);
     assert.deepEqual(tintOf(newPass("color")), [0, 150, 255]);
+  });
+});
+
+describe("the tool of the mask over the canvas", () => {
+  it("is that of the stack only over its own picture with passes", () => {
+    const ui = { ...PASS_UI, tool: "brush" as const };
+    const passes = presetPasses("acrylic");
+    assert.equal(toolOver(ui, "photo", picture(passes)), "brush");
+    assert.equal(toolOver(PASS_UI, "photo", picture(passes)), null);
+    // Another picture, one without passes, or nothing selected since.
+    assert.equal(toolOver(ui, "other", picture(passes)), null);
+    assert.equal(toolOver(ui, "photo", picture()), null);
+    assert.equal(toolOver(ui, "photo", null), null);
   });
 });
 

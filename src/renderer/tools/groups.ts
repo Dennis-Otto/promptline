@@ -8,13 +8,8 @@
 
 import { freeName, nameTaken } from "../../shared/document/copies.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
-import {
-  type Document,
-  type DrawObject,
-  type Id,
-  newId,
-} from "../../shared/document/model.ts";
-import { apply, type Operation } from "../../shared/document/operations.ts";
+import { type Document, type Id, newId } from "../../shared/document/model.ts";
+import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { stacked } from "./boolean.ts";
 import type { Edit } from "./shapes.ts";
 
@@ -53,6 +48,34 @@ function membersByGroup(document: Document): ReadonlyMap<Id, readonly Id[]> {
 /** The objects of a group, from the bottom up. */
 export function membersOf(document: Document, group: Id): Id[] {
   return [...(membersByGroup(document).get(group) ?? [])];
+}
+
+/**
+ * What a selection names, for a message that points to it: each group of which it has
+ * every member as the group, and the other objects one by one.
+ */
+export function namedUnits(document: Document, ids: readonly Id[]): Id[] {
+  const chosen = new Set(ids);
+  const whole = new Map<Id, boolean>();
+  const isWhole = (group: Id) => {
+    let known = whole.get(group);
+    if (known === undefined) {
+      known = membersOf(document, group).every((member) => chosen.has(member));
+      whole.set(group, known);
+    }
+    return known;
+  };
+  const groups = new Set<Id>();
+  const alone: Id[] = [];
+  for (const id of ids) {
+    const group = document.objects[id]?.group;
+    if (group && isWhole(group)) {
+      groups.add(group);
+    } else {
+      alone.push(id);
+    }
+  }
+  return [...groups, ...alone];
 }
 
 /** The selection with every group whole whose member it has. */
@@ -156,26 +179,23 @@ export function groupEdit(
     return null;
   }
   const id = newId(document, "group");
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
-  run({ type: "add-group", group: { id, name } });
-  for (const move of gatherMoves(running, order)) {
-    run(move);
-  }
-  const old = new Set<Id>();
-  for (const member of order) {
-    const object = running.objects[member] as DrawObject;
-    if (object.group) {
-      old.add(object.group);
-    }
-    run({ type: "update-object", id: member, patch: { group: id } });
-  }
-  for (const group of emptied(document, running, old)) {
-    run({ type: "remove-group", id: group });
+  const operations: Operation[] = [
+    { type: "add-group", group: { id, name } },
+    ...gatherMoves(document, order),
+    ...order.map(
+      (member): Operation => ({
+        type: "update-object",
+        id: member,
+        patch: { group: id },
+      }),
+    ),
+  ];
+  const old = new Set(
+    order.flatMap((member) => document.objects[member]?.group ?? []),
+  );
+  const grouped = applyAll(document, operations).document;
+  for (const group of emptied(document, grouped, old)) {
+    operations.push({ type: "remove-group", id: group });
   }
   return { label: `Group ${order.length} objects`, operations };
 }
@@ -254,10 +274,7 @@ export function dropEdit(
   if (operations.length === 0) {
     return null;
   }
-  let after = document;
-  for (const operation of operations) {
-    after = apply(after, operation).document;
-  }
+  const after = applyAll(document, operations).document;
   if (object.group) {
     for (const gone of emptied(document, after, new Set([object.group]))) {
       operations.push({ type: "remove-group", id: gone });
@@ -282,11 +299,19 @@ export function tabbedSelection(
     (unit) => last !== undefined && unit.includes(last),
   );
   const next = at === -1 ? (back ? units.length - 1 : 0) : at + (back ? -1 : 1);
-  return units[next] ?? null;
+  const unit = units[next];
+  return unit ? [...unit] : null;
 }
 
+/** The units of each document, which each press of Tab asks for twice. */
+const unitsKnown = new WeakMap<Document, readonly Id[][]>();
+
 /** What Tab goes through, in its order: each object a click could select, a group as one. */
-export function tabbedUnits(document: Document): Id[][] {
+export function tabbedUnits(document: Document): readonly Id[][] {
+  const known = unitsKnown.get(document);
+  if (known) {
+    return known;
+  }
   const units: Id[][] = [];
   const seen = new Set<Id>();
   for (const layer of document.layers) {
@@ -298,12 +323,13 @@ export function tabbedUnits(document: Document): Id[][] {
       if (!object || object.locked || seen.has(id)) {
         continue;
       }
-      const unit = withGroups(document, [id]);
+      const unit = object.group ? membersOf(document, object.group) : [id];
       for (const each of unit) {
         seen.add(each);
       }
       units.push(unit);
     }
   }
+  unitsKnown.set(document, units);
   return units;
 }

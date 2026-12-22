@@ -28,6 +28,7 @@ import {
   MAX_FILES,
   MAX_OBJECTS,
   MAX_PROMPT,
+  messageIdOf,
   messageOf,
   PORT_TRIES,
   pageBuild,
@@ -607,6 +608,19 @@ describe("a message of the phone", () => {
     }
   });
 
+  it("knows a message again by the id that the page gives it", () => {
+    assert.equal(messageIdOf({ prompt: "x", id: "0f1e2d3c" }), "0f1e2d3c");
+    for (const raw of [
+      null,
+      {},
+      { id: 5 },
+      { id: "short" },
+      { id: "a b c d e" },
+    ]) {
+      assert.equal(messageIdOf(raw), null);
+    }
+  });
+
   it("finds the photo of the bed by its key", () => {
     const document = withPhoto(startDocument());
     const key = phoneCanvas(document).photo?.key as string;
@@ -896,14 +910,18 @@ describe("the server of the phone", () => {
       const first = page.parts[0] as {
         locale: string;
         chat: unknown;
+        writing: unknown;
       };
       assert.deepEqual(Object.keys(first), [
         "build",
         "locale",
         "chat",
+        "writing",
         "extras",
       ]);
       assert.equal(first.locale, "en");
+      // None is written: a phone that slept drops the half answer that it still has.
+      assert.equal(first.writing, null);
       assert.deepEqual(first.chat, {
         entries: [],
         working: false,
@@ -1098,6 +1116,28 @@ describe("the server of the phone", () => {
       });
       assert.equal(sent.status, 202);
       assert.deepEqual(prompts, [{ prompt: "A star", files: 1 }]);
+      // A message sent again, as its answer got lost, goes to the agent once.
+      const say = (prompt: string, id: string) =>
+        call(running.port, "POST", "/api/chat", {
+          headers: { cookie },
+          body: JSON.stringify({ prompt, id }),
+        });
+      assert.equal((await say("A ring", "0123456789")).status, 202);
+      assert.equal((await say("A ring", "0123456789")).status, 202);
+      assert.equal(
+        prompts.filter(({ prompt }) => prompt === "A ring").length,
+        1,
+      );
+      // The server knows the newest hundred again, not every message for ever.
+      for (let at = 0; at < 100; at += 1) {
+        await say("More", `message-${at}`);
+      }
+      await say("A ring", "0123456789");
+      assert.equal(
+        prompts.filter(({ prompt }) => prompt === "A ring").length,
+        2,
+      );
+      prompts.length = 0;
       assert.equal(
         (
           await call(running.port, "POST", "/api/chat", {
@@ -1611,6 +1651,12 @@ describe("the page of the phone", () => {
     assert.deepEqual(shrunk(4096, 3072), { width: 2048, height: 1536 });
     assert.deepEqual(shrunk(800, 600), { width: 800, height: 600 });
     assert.deepEqual(shrunk(0, 0), { width: 1, height: 1 });
+    assert.doesNotMatch(photosHtml(["a.jpg"], text), /photo-coming/);
+    // A ring for each photo that is still being made small.
+    assert.equal(
+      photosHtml([], text, 2).match(/class="photo-coming"/g)?.length,
+      2,
+    );
     const html = photosHtml(["a<b>.jpg"], text);
     assert.match(html, /a&lt;b&gt;\.jpg/);
     assert.match(html, /data-drop="0"/);

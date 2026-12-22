@@ -6766,7 +6766,11 @@ export const TOOLS: readonly Tool[] = [
               // The preset that each layer's values are, or null for values of its own.
               layers: own
                 ? document.layers.map((layer) => {
-                    const preset = matchingPreset(own, layer);
+                    const preset = matchingPreset(
+                      own,
+                      layer,
+                      moduleOf(layer, modulesIn(workspace)),
+                    );
                     return {
                       id: layer.id,
                       process: layer.process,
@@ -6930,7 +6934,7 @@ export const TOOLS: readonly Tool[] = [
     name: "save_preset",
     title: "Save a layer's values as a preset",
     description:
-      "Keeps what the laser does on a layer, or on a cell of a material test, its power, speed and passes, and for a cut its kerf, as a preset of the process under a name, such as Dark, in place of a preset of the same name: of the material named, else the one that the cell's test tests, else the drawing's. The layers panel then offers it for every layer of that process.",
+      "Keeps what the laser does on a layer, or on a cell of a material test, its power, speed and passes, for an engraving its lines, dots and beam too, and for a cut its kerf, as a preset of the process under a name, such as Dark, in place of a preset of the same name: of the material named, else the one that the cell's test tests, else the drawing's. The layers panel then offers it for every layer of that process.",
     input: {
       layer: z
         .string()
@@ -6994,7 +6998,7 @@ export const TOOLS: readonly Tool[] = [
     name: "apply_preset",
     title: "Apply a preset to layers",
     description:
-      "Sets layers to a preset of their process, by its name, such as Dark, or standard for the material's own values, of the drawing's material unless another is named: their power, speed and passes, and for a cut the kerf where the preset has one; as one step.",
+      "Sets layers to a preset of their process, by its name, such as Dark, or standard for the material's own values, of the drawing's material unless another is named: all that the laser does on them, in place of their values, and for a cut the kerf where the preset has one; as one step.",
     input: {
       layers: z
         .array(z.string())

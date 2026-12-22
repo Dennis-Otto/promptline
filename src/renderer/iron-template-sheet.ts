@@ -14,9 +14,9 @@ import {
   type IronGarment,
   type IronPlacement,
   type IronTemplate,
-  ironTemplateProblem,
   placesOnShirt,
   TEMPLATE_MATERIALS,
+  TEMPLATE_RANGES,
   type TemplateMaterial,
 } from "../shared/document/iron-template.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
@@ -119,23 +119,30 @@ export function ironTemplateSheetHtml(
 /** The template from the values of the form, an empty number the size's own, or why it is wrong. */
 export function readIronTemplateSheet(
   values: Readonly<Record<string, string>>,
+  locale: Locale = "en",
 ): IronTemplate | string {
+  const text = textOf(locale);
   const garment = IRON_GARMENTS.includes(values.garment as IronGarment)
     ? (values.garment as IronGarment)
     : DEFAULT_IRON_TEMPLATE.garment;
   const numbers: Record<string, number | undefined> = {};
-  for (const name of ["distance", "width", "clearance"]) {
+  for (const name of ["distance", "width", "clearance"] as const) {
     const typed = (values[name] ?? "").trim();
     if (typed === "") {
       continue;
     }
     const value = parseMm(typed);
-    if (value === null) {
-      return `${typed} is no number.`;
+    const [least, most] = TEMPLATE_RANGES[name];
+    if (value === null || value < least || value > most) {
+      return text("ironTemplate.refused", {
+        field: text(`ironTemplate.${name}`),
+        least: formatNumber(locale, least),
+        most: formatNumber(locale, most),
+      });
     }
     numbers[name] = value;
   }
-  const template: IronTemplate = {
+  return {
     garment,
     size: garmentSizes(garment).includes(values.size ?? "")
       ? (values.size as string)
@@ -150,6 +157,4 @@ export function readIronTemplateSheet(
     ...(numbers.distance === undefined ? {} : { distance: numbers.distance }),
     ...(numbers.width === undefined ? {} : { width: numbers.width }),
   };
-  const problem = ironTemplateProblem(template);
-  return problem ? `The template is wrong: ${problem}.` : template;
 }

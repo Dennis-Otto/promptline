@@ -494,6 +494,8 @@ export interface Inspection {
   readonly join?: boolean;
   /** The numbers of a repeat of the selection, as its fields show them. */
   readonly repeat?: RepeatFields;
+  /** How many to spread along the side that the one object follows, as typed last. */
+  readonly spread?: string;
   /** The parameters of the document, below the artboard. */
   readonly parameters?: readonly ParameterRow[];
   /** The gap that the selection of two or more is spaced by, as its field shows it. */
@@ -2293,7 +2295,8 @@ export function inspectorHtml(
     return (
       `<label class="field field-${each.kind}"><span class="label" title="${escapeHtml(each.label)}">${escapeHtml(each.label)}</span>` +
       // A field that takes a formula offers the parameters as "=" begins one.
-      `${swatch}<input name="${each.key}" value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.key === "text" || each.key === "topperText" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
+      // A swatch before it takes the label, so the field says its name itself.
+      `${swatch}<input name="${each.key}"${swatch ? ` aria-label="${escapeHtml(each.label)}"` : ""} value="${escapeHtml(each.value)}"${each.formula === undefined ? "" : ` title="${escapeHtml(`=${each.formula}`)}"`} spellcheck="false" autocomplete="off"${each.kind === "color" || each.key === "text" || each.key === "topperText" ? "" : ' inputmode="decimal"'}${(FORMULA_KEYS as readonly string[]).includes(each.key) ? ' data-formula="field"' : ""}${placeholder}>` +
       // The chain in the width keeps the proportions of the size.
       (each.key === "width" &&
       inspection.fields.some((other) => other.key === "height")
@@ -2708,7 +2711,7 @@ function bendRow(inspection: Inspection, text: Text): string {
       : `<label class="field bend-angle"><span class="label" title="${escapeHtml(text("bend.angle"))}">${escapeHtml(text("bend.angle"))}</span>` +
         `<input type="range" name="bend-angle" min="-${MAX_BEND}" max="${MAX_BEND}" step="1" value="${signed}" list="bend-marks" aria-label="${escapeHtml(text("bend.hint"))}" title="${escapeHtml(text("bend.hint"))}">` +
         `<datalist id="bend-marks"><option value="0"></option></datalist>` +
-        `<input name="bend-degrees" value="${signed}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°</span></label>`;
+        `<input name="bend-degrees" value="${signed}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("bend.angle"))}"><span class="unit">°</span></label>`;
   return (
     `<div class="bend">` +
     angle +
@@ -2741,7 +2744,7 @@ function followRow(inspection: Inspection, text: Text): string {
     `<input name="${name}" value="${escapeHtml(value)}"${placeholder ? ` placeholder="${escapeHtml(placeholder)}" title="${escapeHtml(text("follow.turnHint"))}"` : ""} spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">${unit}</span></label>`;
   return label
     ? `<div class="follow-row"><span>${escapeHtml(label)}</span><button type="button" class="remove-constraint" data-act="follow:release" aria-label="${escapeHtml(text("follow.release"))}" title="${escapeHtml(text("follow.release"))}">${iconSvg(X)}</button></div>` +
-        `<div class="follow-spread"><label class="field field-text"><span class="label" title="${escapeHtml(text("follow.count"))}">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="3" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
+        `<div class="follow-spread"><label class="field field-text"><span class="label" title="${escapeHtml(text("follow.count"))}">${escapeHtml(text("follow.count"))}</span><input name="spread-count" value="${escapeHtml(inspection.spread ?? "3")}" spellcheck="false" autocomplete="off" inputmode="numeric"></label><button type="button" data-act="follow:spread" title="${escapeHtml(text("follow.spreadHint"))}">${escapeHtml(text("follow.spread"))}</button></div>` +
         `<div class="follow-fields">${field("follow-at", "follow.at", at as string, "%")}${field("follow-offset", "follow.offset", offset as string, "mm")}${field("follow-turn", "follow.turn", turn as string, "°", text("follow.turnFree"))}</div>`
     : `<div class="link-row">` +
         `<button type="button" class="bend-option" data-act="follow:pick" title="${escapeHtml(text("follow.pickHint"))}">${iconSvg(Link2)}<span>${escapeHtml(text("follow.pick"))}</span></button>` +
@@ -3584,6 +3587,16 @@ function ratioEdit(
   };
 }
 
+/**
+ * The way along a side of a turned shape, by its share `along` in the direction that the
+ * side has unturned and its share `across`: the one of the two ways that leads away from
+ * the left edge, or the top one, so that this edge stays as the side grows.
+ */
+function forwards(along: number, across: number): [number, number] {
+  const back = Math.abs(along) > 1e-9 ? along < 0 : across < 0;
+  return back ? [-along, -across] : [along, across];
+}
+
 /** The size of a rectangle or an ellipse, whose left and top edges stay where they are. */
 function sizeEdit(
   document: Document,
@@ -3617,21 +3630,20 @@ function sizeEdit(
     return null;
   }
   const radius = value / 2;
-  const [a, b, c, d, e, f] = object.transform;
-  if (key === "width") {
-    return radius === object.radiusX
-      ? null
-      : patchEdit(id, label, {
-          radiusX: radius,
-          transform: [a, b, c, d, e - object.radiusX + radius, f],
-        });
+  const wide = key === "width";
+  const before = wide ? object.radiusX : object.radiusY;
+  if (radius === before) {
+    return null;
   }
-  return radius === object.radiusY
-    ? null
-    : patchEdit(id, label, {
-        radiusY: radius,
-        transform: [a, b, c, d, e, f - object.radiusY + radius],
-      });
+  // Its middle goes along the side that grows, as the ellipse is turned.
+  const [a, b, c, d, e, f] = object.transform;
+  const [along, across] = wide ? forwards(a, b) : forwards(d, c);
+  const [x, y] = wide ? [along, across] : [across, along];
+  const grown = radius - before;
+  return patchEdit(id, label, {
+    [wide ? "radiusX" : "radiusY"]: radius,
+    transform: [a, b, c, d, e + x * grown, f + y * grown],
+  });
 }
 
 function patchEdit(id: Id, label: string, patch: ObjectPatch): Edit {

@@ -367,6 +367,7 @@ export function stickerOf(document: Document, ids: readonly Id[]): Sticker {
   if (contours.length === 0) {
     throw new DocumentError(
       "A sticker sheet takes a sticker with a closed contour to cut: make a sticker of the design first, or select its contour with it.",
+      { key: "refused.stickerContour" },
     );
   }
   return {
@@ -462,6 +463,7 @@ export function stickerSheetEdit(
   ) {
     throw new DocumentError(
       `The sheet of ${width} × ${height} mm is larger than the artboard.`,
+      { key: "refused.sheetLarge", values: { width, height } },
     );
   }
   const sticker = stickerOf(document, ids);
@@ -470,6 +472,7 @@ export function stickerSheetEdit(
     if (peel === "border" && !borders.has(id)) {
       throw new DocumentError(
         "The peel border of the sticker can't be computed.",
+        { key: "refused.peelBorder" },
       );
     }
   }
@@ -551,6 +554,7 @@ export function stickerSheetEdit(
   if (places.length === 0) {
     throw new DocumentError(
       "The sticker is larger than the sheet within its edges.",
+      { key: "refused.stickerLarge" },
     );
   }
   // The block of the stickers in the middle of the sheet.

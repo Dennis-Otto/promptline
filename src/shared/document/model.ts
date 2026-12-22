@@ -6,6 +6,7 @@
  */
 
 import type { SolidNode } from "../crystal/solid.ts";
+import type { Refusal } from "../refusal.ts";
 import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
@@ -1321,9 +1322,18 @@ export function fontProblem(family: string, font: unknown): string | null {
   return null;
 }
 
-/** A change that the document refuses, with what an agent needs to correct it. */
+/**
+ * A change that the document refuses, with what an agent needs to correct it, and where
+ * the window can come to it, what it says instead.
+ */
 export class DocumentError extends Error {
   override name = "DocumentError";
+  readonly refusal: Refusal | undefined;
+
+  constructor(message: string, refusal?: Refusal) {
+    super(message);
+    this.refusal = refusal;
+  }
 }
 
 export const DEFAULT_STYLE: Style = {

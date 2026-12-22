@@ -35,13 +35,15 @@ const field = (name: string, value: string | number, width = "") =>
 
 /**
  * The form of the sheet as HTML: the material and the process chosen, with the ranges
- * that they start with, and the material's name as the title it suggests.
+ * that they start with, and the material's name as the title it suggests; the size of a
+ * cell, the gap and the title as typed before, as they go with neither.
  */
 export function testGridSheetHtml(
   process: Process = "engrave-vector",
   locale: Locale = "en",
   materials: readonly Material[] = [],
   chosen: string | null = null,
+  typed: Readonly<Record<string, string>> = {},
 ): string {
   const text = textOf(locale);
   const material = materials.find((each) => each.id === chosen) ?? null;
@@ -68,9 +70,9 @@ export function testGridSheetHtml(
     `<label class="setting"><span title="${escapeHtml(text("grid.speedHint"))}">${escapeHtml(text("grid.speed"))}</span>${range("speed", start.speed, "mm/s")}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.speedSteps"))}</span>${field("speedSteps", start.speed.steps, "short")}</label>` +
     `<label class="setting"><span>${escapeHtml(text("grid.passes"))}</span>${field("passes", start.passes, "short")}</label>` +
-    `<label class="setting"><span>${escapeHtml(text("grid.cell"))}</span><span class="with-unit">${field("cell", 10)}<span class="unit">mm</span></span></label>` +
-    `<label class="setting"><span>${escapeHtml(text("grid.gap"))}</span><span class="with-unit">${field("gap", 4)}<span class="unit">mm</span></span></label>` +
-    `<label class="setting"><span>${escapeHtml(text("grid.label"))}</span><input name="title" class="title" maxlength="60" autocomplete="off" placeholder="${escapeHtml(placeholder)}"></label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.cell"))}</span><span class="with-unit">${field("cell", typed.cell ?? 10)}<span class="unit">mm</span></span></label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.gap"))}</span><span class="with-unit">${field("gap", typed.gap ?? 4)}<span class="unit">mm</span></span></label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.label"))}</span><input name="title" class="title" value="${escapeHtml(typed.title ?? "")}" maxlength="60" autocomplete="off" placeholder="${escapeHtml(placeholder)}"></label>` +
     `</div><p class="grid-summary"></p><p class="refusal" hidden></p>` +
     `<div class="alert-buttons"><button type="button" data-grid="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("grid.make"))}</button></div>`

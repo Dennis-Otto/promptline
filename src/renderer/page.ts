@@ -306,13 +306,14 @@ export interface AppApi {
   cancelChatResume(): Promise<void>;
   /**
    * Saves a file of the chat where the user chooses: by its file, else a picture by its
-   * data URL; saved, cancelled, or gone where the chat holds it no more.
+   * data URL; saved, cancelled, failed, as an alert then said, or gone where the chat
+   * holds it no more.
    */
   downloadFile(asked: {
     file?: string;
     url?: string;
     name?: string;
-  }): Promise<"saved" | "cancelled" | "gone">;
+  }): Promise<"saved" | "cancelled" | "gone" | "failed">;
   /** Opens a PDF of the chat in the program of the system; whether it did. */
   openFile(file: string): Promise<boolean>;
   /** A picture of the chat whole, as a data URL; null for one that the chat doesn't hold. */
@@ -357,11 +358,15 @@ export interface AppApi {
   onChatReplaced(listener: (message: ChatMessage) => void): void;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
-  /** Commits a step by hand; null, or why the document refused it. */
+  /**
+   * Commits a step by hand, of the drawing of a tab by its id; null, or why the document
+   * refused it, as where another tab shows meanwhile.
+   */
   edit(
     label: string,
     operations: readonly Operation[],
     joins?: string,
+    tab?: number,
   ): Promise<string | null>;
   /** Takes the newest step back, whoever made it; its label, or null without one. */
   undo(): Promise<string | null>;
@@ -587,8 +592,11 @@ export interface AppApi {
   copyText(text: string): Promise<boolean>;
   /** The families of the fonts of the system, read once. */
   fonts(): Promise<{ family: string; style: string }[]>;
-  /** The file of a family of the system as bytes, or null for one it hasn't. */
-  fontBytes(family: string): Promise<Uint8Array | null>;
+  /**
+   * The file of a family of the system as bytes, or null for one it hasn't; one that is
+   * only `listed`, for its preview, the main process doesn't keep for texts along a curve.
+   */
+  fontBytes(family: string, listed?: boolean): Promise<Uint8Array | null>;
   /** A font file that the user picks: its family and a data URL, why not, or null. */
   loadFont(): Promise<{ family: string; src: string } | { why: string } | null>;
   /** Calls the listener with each request of geometry of the chat. */
@@ -984,8 +992,10 @@ function inlineHtml(escaped: string): string {
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }
 
-const BULLET = /^\s*[-*]\s+/;
-const NUMBERED = /^\s*\d+[.)]\s+/;
+/** How an item of a list starts: its indent, its mark, and its number where it has one. */
+const ITEM = /^(\s*)(?:[-*]|(\d{1,9})[.)])\s+/;
+/** The line that opens or closes lines of code. */
+const FENCE = /^\s*```/;
 const HEADING = /^\s*#{1,6}\s+/;
 /** A row of a table: between pipes. */
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
@@ -1020,26 +1030,104 @@ function tableHtml(
   return `<div class="table"><table><thead>${row(head, "th")}</thead><tbody>${rows.map((line) => row(line, "td")).join("")}</tbody></table></div>`;
 }
 
-/** Lines that are neither a table nor a heading: a list, or a paragraph. */
-function linesHtml(lines: readonly string[]): string {
-  for (const [pattern, tag] of [
-    [BULLET, "ul"],
-    [NUMBERED, "ol"],
-  ] as const) {
-    if (lines.every((line) => pattern.test(line))) {
-      const items = lines.map(
-        (line) => `<li>${inlineHtml(line.replace(pattern, ""))}</li>`,
-      );
-      return `<${tag}>${items.join("")}</${tag}>`;
+/**
+ * Lines that are neither a table nor a heading: paragraphs and lists, also a list right
+ * below the line that names it. The first of the lines of an item of a list
+ * (`inItem`) is its words, which take no paragraph of their own.
+ */
+function linesHtml(lines: readonly string[], inItem = false): string {
+  let html = "";
+  let plain: string[] = inItem ? lines.slice(0, 1) : [];
+  const flush = () => {
+    if (plain.length > 0) {
+      const said = plain.map(inlineHtml).join("<br>");
+      html += inItem && html === "" ? said : `<p>${said}</p>`;
+      plain = [];
+    }
+  };
+  for (let at = plain.length; at < lines.length; ) {
+    const line = lines[at] as string;
+    const mark = ITEM.exec(line);
+    // Right below words, only a 1 starts a list, so that a line that begins with a
+    // date, such as "24. December", stays with them.
+    if (mark && (plain.length === 0 || Number(mark[2] ?? 1) === 1)) {
+      flush();
+      const end = listEnd(lines, at);
+      html += listHtml(lines.slice(at, end));
+      at = end;
+    } else {
+      plain.push(line);
+      at += 1;
     }
   }
-  return `<p>${lines.map(inlineHtml).join("<br>")}</p>`;
+  flush();
+  return html;
+}
+
+/** How far the words of a line are indented. */
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+/**
+ * The mark of a line where it starts an item of a list as far left as the list, whose
+ * own indent is given; null for a line within an item, or for none of the list.
+ */
+function itemAt(line: string, indent: number): RegExpExecArray | null {
+  const mark = ITEM.exec(line);
+  return mark && indentOf(line) < indent + 2 ? mark : null;
+}
+
+/** Where the list ends that starts at a line: past its items and the lines indented below them. */
+function listEnd(lines: readonly string[], start: number): number {
+  const first = ITEM.exec(lines[start] as string) as RegExpExecArray;
+  const indent = (first[1] as string).length;
+  const numbered = first[2] !== undefined;
+  let at = start + 1;
+  for (; at < lines.length; at += 1) {
+    const line = lines[at] as string;
+    const mark = itemAt(line, indent);
+    if (
+      mark ? (mark[2] !== undefined) !== numbered : indentOf(line) <= indent
+    ) {
+      break;
+    }
+  }
+  return at;
+}
+
+/**
+ * A list of its lines, each item with those indented below it, such as a list of its
+ * own. A numbered one starts at the number that the agent gave it: a blank line between
+ * two items makes them two lists, of which the second goes on.
+ */
+function listHtml(lines: readonly string[]): string {
+  const first = ITEM.exec(lines[0] as string) as RegExpExecArray;
+  const indent = (first[1] as string).length;
+  const items: string[][] = [];
+  for (const line of lines) {
+    const mark = itemAt(line, indent);
+    if (mark) {
+      items.push([line.slice(mark[0].length)]);
+    } else {
+      items.at(-1)?.push(line);
+    }
+  }
+  const listed = items
+    .map((item) => `<li>${linesHtml(item, true)}</li>`)
+    .join("");
+  if (first[2] === undefined) {
+    return `<ul>${listed}</ul>`;
+  }
+  const start = Number(first[2]);
+  return `<ol${start === 1 ? "" : ` start="${start}"`}>${listed}</ol>`;
 }
 
 /**
  * The text of an agent as HTML, with the little Markdown that the agents write:
- * paragraphs, lists, headings, tables, bold and code. It escapes the text first, so
- * that no markup of the agent reaches the page.
+ * paragraphs, lists, headings, tables, bold and code, lines of code between ``` where no
+ * blank line parts them. It escapes the text first, so that no markup of the agent
+ * reaches the page.
  */
 export function markdownHtml(text: string): string {
   return text.trim().split(BLANK_LINE).map(markdownBlockHtml).join("");
@@ -1061,7 +1149,14 @@ export function markdownBlockHtml(block: string): string {
   for (let at = 0; at < lines.length; at += 1) {
     const line = lines[at] as string;
     const rule = lines[at + 1] ?? "";
-    if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
+    const closed = FENCE.test(line)
+      ? lines.findIndex((each, below) => below > at && FENCE.test(each))
+      : -1;
+    if (closed > 0) {
+      flush();
+      html += `<pre>${lines.slice(at + 1, closed).join("\n")}</pre>`;
+      at = closed;
+    } else if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
       flush();
       const rows: string[] = [];
       at += 2;
@@ -1197,6 +1292,17 @@ export function modelEntryHtml(title: string, text: Text = ENGLISH): string {
   return `<li class="message model3d-entry"><p class="views-title">${escapeHtml(title)}</p>${modelButtonHtml(title, text)}</li>`;
 }
 
+/** How a tool stands, as the dot before its name says it to a screen reader. */
+export function toolStateText(ok: boolean | undefined, text: Text): string {
+  return text(
+    ok === undefined
+      ? "chat.working"
+      : ok
+        ? "chat.toolDone"
+        : "chat.toolFailed",
+  );
+}
+
 /** The row of a tool that the agent called, with how it ended once it did. */
 export function toolRowHtml(
   id: string,
@@ -1206,7 +1312,7 @@ export function toolRowHtml(
   input?: unknown,
 ): string {
   const ended = ok === undefined ? "" : ` data-ok="${ok}"`;
-  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(name, text, input))}</li>`;
+  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" role="img" aria-label="${escapeHtml(toolStateText(ok, text))}"></span>${escapeHtml(toolLabel(name, text, input))}</li>`;
 }
 
 /**
@@ -1250,7 +1356,7 @@ export function chatEntryHtml(
   entries: readonly ChatEntry[],
   at: number,
   context: ChatContext,
-  text: Text = ENGLISH,
+  text: Text,
 ): string {
   const entry = entries[at] as ChatEntry;
   switch (entry.type) {
@@ -1340,21 +1446,6 @@ export function progressHtml(progress: Progress, text: Text = ENGLISH): string {
 }
 
 /**
- * The whole chat of a project as HTML in one piece: each tool in one row with how it
- * ended, as its result marked it while the agent worked. The window draws a long chat
- * from its newest end instead, in blocks (chat-rows.ts).
- */
-export function chatLogHtml(
-  entries: readonly ChatEntry[],
-  text: Text = ENGLISH,
-): string {
-  const context = chatContext(entries);
-  return entries
-    .map((_, at) => chatEntryHtml(entries, at, context, text))
-    .join("");
-}
-
-/**
  * The answers that the chat offers to send next after an entry: those of a message of
  * the agent, none after a message of the user or a turn that failed, else still those
  * offered before.
@@ -1435,7 +1526,7 @@ function pictureJobHtml(
       job.estimate === undefined
         ? ""
         : `<span class="job-cost">${escapeHtml(text("chat.pictureJobEstimate", { cost: formatDollars(text, job.estimate) }))}</span>`;
-    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}${priced}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
+    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" role="img" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}${priced}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
   }
   if (job.state !== "failed") {
     return null;
@@ -1469,7 +1560,7 @@ function solidcraftJobHtml(
         ? text("chat.solidcraft.parts", { done: job.done, total: job.total }) +
           (job.part === null ? "" : ` · ${job.part}`)
         : text(`chat.solidcraft.${job.kind}`);
-  return `<li class="tool picture-job solidcraft-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span></li>`;
+  return `<li class="tool picture-job solidcraft-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state" role="img" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span></li>`;
 }
 
 /**
@@ -1514,6 +1605,14 @@ export function nestLookText(
     return {
       title: text("combine.look.title"),
       detail: text("combine.look.pairs", { done: look.done, of: look.of }),
+    };
+  }
+  if (look.kind === "smoothing") {
+    return {
+      title: text("smooth.look.title"),
+      detail: text("smooth.look.paths", {
+        count: formatNumber(locale, look.count),
+      }),
     };
   }
   if (look.kind === "unfolding") {

@@ -2,13 +2,19 @@
 // the code in the address or by the six digits typed, the chat and the canvas as they
 // come, a message with photos, the answers that the agent offers, and the fingers on
 // the canvas. What decides is in view.ts.
-import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
+import {
+  type Locale,
+  type MessageKey,
+  plateTitle,
+  textOf,
+} from "../../shared/i18n.ts";
 import {
   canvasPictureAddress,
   changedLines,
   guideAddress,
   guidePictureAddress,
   PHONE_ENTRIES,
+  PHONE_FILES,
   type PhoneActed,
   type PhoneAction,
   type PhoneCanvas,
@@ -19,6 +25,7 @@ import {
   type PhoneGuide,
   type PhoneMedia,
   type PhoneOlder,
+  type PhonePictures,
   type PhoneShortcut,
   type PhoneState,
   pictureAddress,
@@ -26,11 +33,7 @@ import {
   shrunk,
   turnNote,
 } from "../../shared/phone.ts";
-import {
-  padSize,
-  type SketchFrame,
-  type SketchNote,
-} from "../../shared/sketch.ts";
+import { padSize, type SketchFrame } from "../../shared/sketch.ts";
 import { packedModel } from "../../shared/solid/packed.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { pictureStyleOptions, styleMenuHtml } from "../chat-models.ts";
@@ -45,6 +48,15 @@ import { openRegionPad, type RegionPad } from "../region/index.ts";
 import { regionSheetHtml } from "../region-sheet.ts";
 import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
+import { CanvasFingers } from "./canvas-fingers.ts";
+import {
+  type Draft,
+  type DraftFile,
+  emptyDraft,
+  returnedDraft,
+  sameDraft,
+  unsentKey,
+} from "./draft.ts";
 import {
   type GuideProgress,
   needHtml,
@@ -62,14 +74,15 @@ import {
   type Box,
   canvasPictureAt,
   canvasSvg,
+  drawnTooFar,
   fitView,
   installHint,
   linePatch,
   lookSvg,
+  mediaAwayHtml,
   movedBy,
   objectChipsHtml,
   pairCodeOf,
-  panView,
   phoneChatRows,
   phoneMediaHtml,
   phoneRepliesHtml,
@@ -78,7 +91,6 @@ import {
   pickAt,
   picksSvg,
   picturesToLoad,
-  pinchView,
   plateFrame,
   plateInView,
   plateNamePlaces,
@@ -164,7 +176,11 @@ let view: View | null = null;
 let shownBox: { width: number; height: number } | null = null;
 const turnBar = $<HTMLElement>(".turn-bar");
 /** The photos for the next message, shrunk, as base64 of JPEG, and the sketches as PNG with their notes. */
-let photos: { name: string; data: string; sketch?: SketchNote }[] = [];
+let photos: readonly DraftFile[] = [];
+/** How many photos were chosen for it that are still being made small. */
+let coming = 0;
+/** Whether the user sent the message while photos were on their way, which it waits for. */
+let sendOnceReady = false;
 /** The objects of the drawing that the next message points at, by their ids. */
 let picked: readonly string[] = [];
 const ask = $<HTMLButtonElement>(".ask");
@@ -207,6 +223,7 @@ function localize() {
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
     [".guide-close", "phone.close"],
     [".guide-need-close", "phone.close"],
+    ["#drawing", "phone.canvas"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -266,9 +283,9 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
     }
     document.body.dataset.shown = tab.dataset.tab;
     liveView.shown(tab.dataset.tab === "live");
+    loadNewer();
     if (tab.dataset.tab === "canvas") {
-      view = null;
-      showCanvas();
+      openCanvas();
     }
   });
 }
@@ -516,8 +533,10 @@ toEndRow.addEventListener("click", () => {
   });
 });
 
+/** The panel of the canvas, which the drawing fills and which stays while the drawing moves. */
+const canvasPanel = $<HTMLElement>("#canvas");
 function box() {
-  const rect = drawing.getBoundingClientRect();
+  const rect = canvasPanel.getBoundingClientRect();
   return { width: rect.width, height: rect.height };
 }
 
@@ -526,10 +545,45 @@ let looking = false;
 let lookVersion = 0;
 let lookTimer: number | undefined;
 
+/**
+ * What the page last drew: a canvas in a language, or its look by its version; null for
+ * nothing of it, as while it shows the drawing of before.
+ */
+let drawn: {
+  readonly canvas: PhoneCanvas;
+  readonly locale: Locale;
+  readonly look: number | null;
+} | null = null;
+/** Whether the view fits the canvas, as it does until the user moves or zooms it. */
+let fitted = true;
+
+/**
+ * The tab of the canvas opens where the user left it, as after a message to the agent. A
+ * drawing of thousands of paths is drawn anew only where it changed meanwhile.
+ */
+function openCanvas() {
+  if (fitted) {
+    // The phone may have been turned meanwhile.
+    view = null;
+  }
+  if (
+    drawn?.canvas === canvas &&
+    drawn?.locale === locale &&
+    drawn.look === (looking ? lookVersion : null)
+  ) {
+    placeCanvas();
+    showPicks();
+  } else {
+    showCanvas();
+  }
+}
+
 function showCanvas() {
-  if (!canvas || $<HTMLElement>("#canvas").hidden) {
+  // The drawing of before the turn stays while it is held.
+  if (!canvas || holding || $<HTMLElement>("#canvas").hidden) {
     return;
   }
+  drawn = { canvas, locale, look: looking ? lookVersion : null };
   drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : waitingPictures(canvasSvg(canvas))}<g class="picks"></g>`;
   showPlateNames(looking ? null : canvas);
   placeCanvas();
@@ -553,7 +607,11 @@ function takeCanvasChange(change: PhoneCanvasChange) {
   const before = canvasLines ?? canvas.svg.split("\n");
   const lines = changedLines(before, change);
   const { svg: _svg, version: _version, ...frame } = canvas;
-  const same = JSON.stringify(frame) === JSON.stringify(change.canvas);
+  // Drawn alone only into the drawing that it changes: another tab may have hidden that
+  // while it changed before, or the drawing of before the turn shows.
+  const same =
+    drawn?.canvas === canvas &&
+    JSON.stringify(frame) === JSON.stringify(change.canvas);
   canvasLines = lines;
   canvas = { ...change.canvas, svg: lines.join("\n"), version: change.version };
   if (looking) {
@@ -561,6 +619,7 @@ function takeCanvasChange(change: PhoneCanvasChange) {
   } else if (!same || !drawChange(before, change)) {
     showCanvas();
   } else {
+    drawn = { canvas, locale, look: null };
     if (picked.length > 0) {
       showPicks();
     }
@@ -749,28 +808,32 @@ function showPhotos() {
     photosHtml(
       photos.map((photo) => photo.name),
       text,
+      coming,
     );
 }
 
 /**
- * The view that the canvas draws, by its viewBox: while a finger moves it, the drawing
- * as drawn moves by a transform, which costs no drawing of its thousands of paths, until
- * the gesture ends and it draws the view anew. A zoom draws anew at once, as a drawing
- * scaled up by a transform is drawn again larger all the same; the pictures fit to the
- * view once the gesture ends.
+ * The view that the canvas draws, by its viewBox: while fingers move and zoom it, the
+ * drawing as drawn moves by a transform, on a layer of its own, which costs no drawing
+ * of its thousands of paths, until the gesture ends or zooms too far and it draws the
+ * view anew; the pictures fit to the view once the gesture ends. A glide to a plate
+ * draws each of its few views, as it shows what lay outside of the first.
  */
 let placed: View | null = null;
 /** The wheel that zooms, which draws the view once it rests. */
 let wheelTimer: number | undefined;
 
-/** The canvas in its view; `moving` while a gesture or a glide goes on. */
-function placeCanvas(moving = false) {
+/** The canvas in its view; `moving` while fingers or a glide move it. */
+function placeCanvas(moving: "fingers" | "glide" | null = null) {
   const size = box();
   // A tab that is hidden has no size: its view waits until it shows.
   if (!canvas || size.width === 0 || size.height === 0) {
     return;
   }
-  view ??= fitView(size, canvas);
+  if (!view) {
+    view = fitView(size, canvas);
+    fitted = true;
+  }
   if (
     moving &&
     placed &&
@@ -778,7 +841,7 @@ function placeCanvas(moving = false) {
     shownBox.height === size.height
   ) {
     drawing.classList.add("moving");
-    if (view.scale === placed.scale) {
+    if (moving === "fingers" && !drawnTooFar(placed, view)) {
       drawing.classList.add("panning");
       drawing.style.transform = movedBy(placed, view);
     } else {
@@ -798,20 +861,24 @@ function placeCanvas(moving = false) {
   // The names of the plates over their corners, as large on the screen as the canvas
   // zooms.
   if (named) {
-    const from = drawing.getBoundingClientRect();
-    const panel = plateNames.getBoundingClientRect();
     const places = plateNamePlaces(named, view);
     plateNames
       .querySelectorAll<HTMLElement>(".plate-tag")
       .forEach((tag, at) => {
         const place = places[at];
         if (place) {
-          tag.style.left = `${from.left - panel.left + place.left}px`;
-          tag.style.top = `${from.top - panel.top + place.top}px`;
+          tag.style.left = `${place.left}px`;
+          tag.style.top = `${place.top}px`;
           tag.style.maxWidth = `${Math.max(96, place.width - 8)}px`;
         }
       });
   }
+}
+
+/** The whole artboard with its plates in the view, as a double tap and its button show it. */
+function fitCanvas() {
+  view = null;
+  placeCanvas();
 }
 
 /** The names of the plates of a canvas over it, or none, as while it shows how it looks lasered. */
@@ -831,6 +898,7 @@ function glideToPlate(at: number) {
   }
   const from = view;
   const to = plateView(size, canvas, at);
+  fitted = false;
   gliding += 1;
   const mine = gliding;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -846,7 +914,7 @@ function glideToPlate(at: number) {
     }
     const share = Math.min(1, (now - start) / 260);
     view = viewBetween(from, to, share);
-    placeCanvas(share < 1);
+    placeCanvas(share < 1 ? "glide" : null);
     if (share < 1) {
       requestAnimationFrame(step);
     } else {
@@ -864,6 +932,10 @@ function take(part: Partial<PhoneState>) {
     locale = part.locale;
     text = textOf(locale);
     localize();
+  }
+  if (part.build !== undefined) {
+    // The first part of a stream: the words that the page has are of the one before.
+    writing = "";
   }
   if (part.writing !== undefined) {
     writing = part.writing
@@ -959,15 +1031,11 @@ function showProjects() {
   }
 }
 projects.addEventListener("change", () => {
-  void post("/api/act", { type: "tab", id: Number(projects.value) })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then((acted) => {
-      if (!acted.ok) {
-        toast(acted.message ?? "");
-      }
-      projects.blur();
-      showProjects();
-    });
+  void act({ type: "tab", id: Number(projects.value) }).then(() => {
+    // The project that is open, which is the one of before where it wasn't changed.
+    projects.blur();
+    showProjects();
+  });
 });
 
 // The recipes of the chat and the user's templates, run with a tap: one that asks for
@@ -1005,29 +1073,23 @@ function runShortcut(chosen: PhoneShortcut) {
     ),
   );
   library.close();
-  void post("/api/act", {
+  void act({
     type: "run",
     kind: chosen.kind,
     shortcut: chosen.id,
     values,
-  })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then(
-      (acted) => {
-        if (!acted.ok) {
-          toast(acted.message ?? "");
-          return;
-        }
-        // A recipe goes on in the chat, a template lies on the canvas.
-        if (chosen.kind === "template") {
-          toast(text("phone.templatePlaced", { name: chosen.name }));
-        }
-        $<HTMLButtonElement>(
-          `[data-tab="${chosen.kind === "recipe" ? "chat" : "canvas"}"]`,
-        ).click();
-      },
-      () => toast(text("phone.runFailed")),
-    );
+  }).then((acted) => {
+    if (!acted.ok) {
+      return;
+    }
+    // A recipe goes on in the chat, a template lies on the canvas.
+    if (chosen.kind === "template") {
+      toast(text("phone.templatePlaced", { name: chosen.name }));
+    }
+    $<HTMLButtonElement>(
+      `[data-tab="${chosen.kind === "recipe" ? "chat" : "canvas"}"]`,
+    ).click();
+  });
 }
 libraryButton.addEventListener("click", () => {
   library.showModal();
@@ -1077,7 +1139,11 @@ function showTurn() {
 }
 $<HTMLButtonElement>(".turn-bar .keep").addEventListener("click", () => {
   turnBar.hidden = true;
-  void post("/api/act", { type: "keep" });
+  void act({ type: "keep" }).then((acted) => {
+    if (acted.away) {
+      showTurn();
+    }
+  });
 });
 $<HTMLButtonElement>(".turn-bar .discard").addEventListener("click", () => {
   const turn = extras?.turn?.turn;
@@ -1085,14 +1151,35 @@ $<HTMLButtonElement>(".turn-bar .discard").addEventListener("click", () => {
     void undoAnswer(turn);
   }
 });
-/** What the app answers to an action of the phone; not done where it can't be reached. */
-async function act(action: PhoneAction): Promise<PhoneActed> {
-  try {
-    const answer = await post("/api/act", action);
-    return (await answer.json()) as PhoneActed;
-  } catch {
-    return { ok: false };
+/** What came of an action, and whether Promptline couldn't be reached for it. */
+type Acted = PhoneActed & { readonly away?: true };
+/**
+ * Has the app do what a tap asks for, and says so in a line where it didn't: why, as the
+ * app said it or as `failed` says where it said nothing, or that it can't be reached.
+ */
+async function act(
+  action: PhoneAction,
+  failed: MessageKey | null = null,
+): Promise<Acted> {
+  const acted: Acted = await post("/api/act", action)
+    .then((answer) => {
+      if (!answer.ok) {
+        throw new Error(`${answer.status}`);
+      }
+      return answer.json() as Promise<PhoneActed>;
+    })
+    .catch(() => ({ ok: false, away: true }));
+  const why = acted.away
+    ? text("phone.failed")
+    : acted.message || (failed ? text(failed) : "");
+  if (!acted.ok && why) {
+    toast(why);
   }
+  return acted;
+}
+/** Asks the app for a step that needs no answer, such as Undo; a line says where it can't be reached. */
+async function step(path: string) {
+  await post(path).catch(() => toast(text("phone.failed")));
 }
 /**
  * Takes back the steps of an answer as one step, as in the window: where steps came
@@ -1133,11 +1220,13 @@ beforeButton.addEventListener("pointerdown", (event) => {
     .then((answer) => (answer.ok ? answer.json() : null))
     .then((before: PhoneCanvas | null) => {
       if (holding && before) {
+        drawn = null;
         drawing.innerHTML = waitingPictures(canvasSvg(before));
         showPlateNames(before);
         placeCanvas();
       }
-    });
+    })
+    .catch(() => toast(text("phone.failed")));
 });
 for (const name of ["pointerup", "pointercancel"] as const) {
   beforeButton.addEventListener(name, () => {
@@ -1153,12 +1242,29 @@ beforeButton.addEventListener("contextmenu", (event) => event.preventDefault());
 const toastLine = $<HTMLElement>(".toast");
 let toastTimer: number | undefined;
 function toast(message: string) {
+  // An open sheet and the whole screen lie over everything outside of them.
+  const sheets = document.querySelectorAll("dialog[open]");
+  (
+    document.fullscreenElement ??
+    sheets[sheets.length - 1] ??
+    document.body
+  ).append(toastLine);
   toastLine.textContent = message;
   toastLine.hidden = false;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastLine.hidden = true;
   }, 4000);
+}
+
+// A line said over a sheet stays as the sheet closes.
+for (const sheet of document.querySelectorAll("dialog")) {
+  sheet.addEventListener("close", () => {
+    if (toastLine.parentElement === sheet) {
+      document.body.append(toastLine);
+    }
+    loadNewer();
+  });
 }
 
 /** Whether the page is paired: the chat and the canvas, or the pairing alone. */
@@ -1274,10 +1380,44 @@ document.addEventListener("visibilitychange", () => {
  * anew and loads it, once for each build, so that a page can't load again and again.
  */
 function renew(build: string) {
-  if (!staleBuild(BUILD, build, sessionStorage.getItem(BUILD_LOADED))) {
+  if (staleBuild(BUILD, build, sessionStorage.getItem(BUILD_LOADED))) {
+    newer = build;
+    loadNewer();
+  }
+}
+/** The newer build that the page loads once nothing of the user's is in its way. */
+let newer: string | null = null;
+/** Where the page keeps the message that waits while it loads anew. */
+const DRAFT = "promptline-draft";
+/** Keeps the message that waits over a load of the page; whether the browser had room for it. */
+function keepDraft(): boolean {
+  try {
+    sessionStorage.setItem(DRAFT, JSON.stringify(draftNow()));
+    return true;
+  } catch {
+    // Its photos are more than the browser keeps: the page waits until it is sent.
+    return false;
+  }
+}
+/**
+ * Loads the newer page, but not under the fingers of the user: while a sheet is open,
+ * such as a sketch, while a message is written or on its way, or the live video shows, it
+ * waits. The message that waits comes along.
+ */
+function loadNewer() {
+  if (
+    newer === null ||
+    coming > 0 ||
+    sending > 0 ||
+    document.activeElement === input ||
+    document.body.dataset.shown === "live" ||
+    document.querySelector("dialog[open]") ||
+    !keepDraft()
+  ) {
     return;
   }
-  sessionStorage.setItem(BUILD_LOADED, build);
+  sessionStorage.setItem(BUILD_LOADED, newer);
+  newer = null;
   void fetch("/", { cache: "reload" })
     .catch(() => undefined)
     .finally(() => location.reload());
@@ -1415,11 +1555,16 @@ async function pair() {
   connect();
 }
 
-async function post(path: string, body: unknown = null) {
+async function post(
+  path: string,
+  body: unknown = null,
+  signal: AbortSignal | null = null,
+) {
   return fetch(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: body === null ? null : JSON.stringify(body),
+    signal,
   });
 }
 
@@ -1450,7 +1595,7 @@ pairForm.addEventListener("submit", (event) => {
 replies.addEventListener("click", (event) => {
   const reply = (event.target as Element).closest<HTMLElement>("[data-reply]");
   if (reply?.textContent) {
-    void post("/api/chat", { prompt: reply.textContent, files: [] });
+    void send({ prompt: reply.textContent, files: [], objects: [] });
   }
 });
 
@@ -1681,21 +1826,12 @@ viewerChoose.addEventListener("click", () => {
     return;
   }
   viewerChoose.disabled = true;
-  void post("/api/act", { type: "choose", key })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then(
-      (acted) => {
-        if (acted.ok) {
-          viewer.close();
-        } else {
-          toast(acted.message || text("phone.chooseFailed"));
-        }
-      },
-      () => toast(text("phone.chooseFailed")),
-    )
-    .finally(() => {
-      viewerChoose.disabled = false;
-    });
+  void act({ type: "choose", key }, "phone.chooseFailed").then((acted) => {
+    if (acted.ok) {
+      viewer.close();
+    }
+    viewerChoose.disabled = false;
+  });
 });
 // A job of pictures in the chat: the time it runs, every second while one runs, and its
 // button that cancels it, as in the window. No timer wakes the phone while none runs.
@@ -1724,10 +1860,11 @@ messages.addEventListener("click", (event) => {
     return;
   }
   cancel.disabled = true;
-  void post("/api/act", {
-    type: "cancel-pictures",
-    id: cancel.dataset.cancelJob,
-  });
+  void act({ type: "cancel-pictures", id: cancel.dataset.cancelJob }).then(
+    (acted) => {
+      cancel.disabled = !acted.away;
+    },
+  );
 });
 
 // How new pictures come, under the field as in the window: a style for the laser,
@@ -1772,10 +1909,15 @@ function pictureChoice(changes: { style?: string; clear?: boolean }) {
   if (!pictures) {
     return;
   }
-  void post("/api/act", {
+  void act({
     type: "picture-style",
-    style: changes.style ?? pictures.style,
+    style: (changes.style ?? pictures.style) as PhonePictures["style"],
     clear: changes.clear ?? pictures.clear,
+  }).then((acted) => {
+    if (!acted.ok) {
+      pictureStyle.blur();
+      showPictureOptions();
+    }
   });
 }
 pictureStyle.addEventListener("change", () =>
@@ -1807,13 +1949,15 @@ styleBody.addEventListener("change", (event) => {
     "[data-style-use]",
   );
   if (use) {
-    void post("/api/act", { type: "style-reference", use: use.checked });
+    void act({ type: "style-reference", use: use.checked }).then((acted) => {
+      use.checked = acted.ok ? use.checked : !use.checked;
+    });
   }
 });
 styleBody.addEventListener("click", (event) => {
   if ((event.target as Element).closest("[data-style-remove]")) {
     styleSheet.close();
-    void post("/api/act", { type: "style-reference", remove: true });
+    void act({ type: "style-reference", remove: true });
   }
 });
 
@@ -1824,15 +1968,13 @@ viewerStyle.addEventListener("click", () => {
     return;
   }
   viewerStyle.disabled = true;
-  void post("/api/act", { type: "style-reference", key })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then((acted) => {
-      if (acted.ok) {
-        viewerStyle.textContent = text("chat.styleReference");
-      } else {
-        viewerStyle.disabled = false;
-      }
-    });
+  void act({ type: "style-reference", key }).then((acted) => {
+    if (acted.ok) {
+      viewerStyle.textContent = text("chat.styleReference");
+    } else {
+      viewerStyle.disabled = false;
+    }
+  });
 });
 
 // Change only this, from the viewer: the picture with the spot marked by finger, and
@@ -2070,7 +2212,11 @@ async function loadMedia() {
     media = (await answer.json()) as PhoneMedia;
     showMedia();
   } catch {
-    toast(text("phone.away"));
+    if (media) {
+      toast(text("phone.away"));
+    } else {
+      mediaList.innerHTML = mediaAwayHtml(text);
+    }
   } finally {
     mediaLoading = false;
     if (mediaAgain && mediaSheet.open) {
@@ -2087,6 +2233,9 @@ $<HTMLButtonElement>(".media-close").addEventListener("click", () =>
   mediaSheet.close(),
 );
 mediaList.addEventListener("click", (event) => {
+  if ((event.target as Element).closest(".media-retry")) {
+    void loadMedia();
+  }
   const key = (event.target as Element).closest<HTMLElement>("[data-picture]")
     ?.dataset.picture;
   if (!(key && media)) {
@@ -2362,25 +2511,79 @@ guideWords.addEventListener("pointercancel", () => {
   swipeFrom = null;
 });
 
+/** The line that says why the last message wasn't sent. */
+const unsentLine = $<HTMLElement>(".unsent");
+/** The last message that came back unsent, with the id that it goes by again. */
+let unsent: { readonly id: string; readonly draft: Draft } | null = null;
+/** An id of chance for a message; the page over plain HTTP has no crypto.randomUUID. */
+const messageId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+/** How many messages are on their way. */
+let sending = 0;
+/** How long a message with its photos may take to Promptline, in ms. */
+const SEND_WITHIN = 60_000;
+/**
+ * Sends a message. One that didn't go, as Promptline answered with a no or not at all,
+ * comes back into the field with its photos and its objects, and a line says why. Sent
+ * again, it goes by the id that it had, so that Promptline takes it once where only its
+ * answer was lost.
+ */
+async function send(draft: Draft) {
+  const id = unsent && sameDraft(unsent.draft, draft) ? unsent.id : messageId();
+  unsentLine.hidden = true;
+  sending += 1;
+  const answer = await post(
+    "/api/chat",
+    { ...draft, id },
+    AbortSignal.timeout(SEND_WITHIN),
+  ).catch(() => null);
+  sending -= 1;
+  if (answer?.ok) {
+    unsent = null;
+    loadNewer();
+    return;
+  }
+  unsent = { id, draft };
+  setDraft(returnedDraft(draft, draftNow()));
+  unsentLine.textContent = text(unsentKey(answer?.status ?? null));
+  unsentLine.hidden = false;
+}
+/** The field as high as its lines with its border, so that one line shows no scroll bar. */
+function growInput() {
+  input.style.height = "";
+  if (input.value) {
+    input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+  }
+}
+/** The message that waits now, and the one that waits next. */
+const draftNow = (): Draft => ({
+  prompt: input.value.trim(),
+  files: photos,
+  objects: picked,
+});
+function setDraft(draft: Draft) {
+  input.value = draft.prompt;
+  photos = draft.files;
+  picked = draft.objects;
+  growInput();
+  showPicks();
+}
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
-  const prompt = input.value.trim();
-  if (!prompt && photos.length === 0) {
+  const draft = draftNow();
+  sendOnceReady = coming > 0;
+  if (sendOnceReady || emptyDraft(draft)) {
     return;
   }
-  const files = photos;
-  const objects = picked;
-  photos = [];
-  picked = [];
-  showPicks();
-  input.value = "";
-  input.style.height = "";
-  void post("/api/chat", { prompt, files, objects }).then((answer) => {
-    if (!answer.ok) {
-      input.value = prompt;
-    }
-  });
+  if (photos.length > PHONE_FILES) {
+    toast(text("phone.filesFull", { count: PHONE_FILES }));
+    return;
+  }
+  setDraft({ prompt: "", files: [], objects: [] });
+  void send(draft);
 });
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -2388,12 +2591,9 @@ input.addEventListener("keydown", (event) => {
     composer.requestSubmit();
   }
 });
-input.addEventListener("input", () => {
-  input.style.height = "";
-  // As high as its lines with its border, so that one line shows no scroll bar.
-  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
-});
-stopButton.addEventListener("click", () => void post("/api/stop"));
+input.addEventListener("input", growInput);
+input.addEventListener("blur", loadNewer);
+stopButton.addEventListener("click", () => void step("/api/stop"));
 
 /** A photo of the phone, shrunk to at most 2048 pixels, as JPEG. */
 async function shrink(file: File): Promise<{ name: string; data: string }> {
@@ -2419,11 +2619,48 @@ async function shrink(file: File): Promise<{ name: string; data: string }> {
     data: url.slice(url.indexOf(",") + 1),
   };
 }
+/** Whether the message has room for one more file; a line says so where it has none. */
+function roomForFile(): boolean {
+  const room = photos.length + coming < PHONE_FILES;
+  if (!room) {
+    toast(text("phone.filesFull", { count: PHONE_FILES }));
+  }
+  return room;
+}
+// One photo after the other, as several large ones at once take more memory than an
+// older phone gives a page.
 photoInput.addEventListener("change", async () => {
   const chosen = [...(photoInput.files ?? [])];
   photoInput.value = "";
-  photos = [...photos, ...(await Promise.all(chosen.map(shrink)))].slice(0, 6);
+  const taken = chosen.slice(
+    0,
+    Math.max(0, PHONE_FILES - photos.length - coming),
+  );
+  const left = chosen.length - taken.length;
+  if (left > 0) {
+    toast(text("phone.filesLeft", { left, count: PHONE_FILES }));
+  }
+  coming += taken.length;
   showPhotos();
+  let unread = 0;
+  for (const file of taken) {
+    const photo = await shrink(file).catch(() => null);
+    coming -= 1;
+    if (photo) {
+      photos = [...photos, photo];
+    } else {
+      unread += 1;
+    }
+    showPhotos();
+  }
+  if (unread > 0) {
+    // The message waits for the user, who sent it with these.
+    sendOnceReady = false;
+    toast(text("phone.filesUnread", { count: unread }));
+  }
+  if (sendOnceReady && coming === 0) {
+    composer.requestSubmit();
+  }
 });
 photoList.addEventListener("click", (event) => {
   const drop = (event.target as Element).closest<HTMLElement>("[data-drop]");
@@ -2705,15 +2942,16 @@ async function openSketch(start?: { key: string; still: SketchStill | null }) {
   });
   sketchSheet.showModal();
 }
-$<HTMLButtonElement>(".sketch-open").addEventListener(
-  "click",
-  () => void openSketch(),
-);
+$<HTMLButtonElement>(".sketch-open").addEventListener("click", () => {
+  if (roomForFile()) {
+    void openSketch();
+  }
+});
 // Draw on It: the pad over the picture that the viewer shows, of an animation the
 // frame shown now.
 $<HTMLButtonElement>(".viewer-draw").addEventListener("click", () => {
   const key = viewed?.keys[viewed.at];
-  if (!key) {
+  if (!(key && roomForFile())) {
     return;
   }
   void stillOf(key).then((still) => {
@@ -2767,7 +3005,7 @@ sketchForm.addEventListener("submit", async (event) => {
       data: base64Of(made.data),
       sketch: made.note,
     },
-  ].slice(0, 6);
+  ];
   showPhotos();
   input.focus();
 });
@@ -2784,89 +3022,51 @@ ask.addEventListener("click", () => {
 // The canvas: one finger moves it, two zoom it, a double tap fits it, and a tap points
 // at an object for the next message, or no more; the buttons undo and redo a step,
 // and fit it.
-const touching = new Map<number, Spot>();
-let start: { view: View; spots: Map<number, Spot> } | null = null;
-let lastTap = 0;
-/** Where and when the one finger touched, which is a tap if it lifts soon and near. */
-let tapStart: { spot: Spot; at: number } | null = null;
-let tapTimer: number | undefined;
+/** Where an event is on the canvas, from the corner of its panel. */
 const spotOf = (event: MouseEvent): Spot => {
-  const rect = drawing.getBoundingClientRect();
+  const rect = canvasPanel.getBoundingClientRect();
   return [event.clientX - rect.left, event.clientY - rect.top];
 };
+const fingers = new CanvasFingers({
+  view: () => view,
+  move: (next) => {
+    view = next;
+    fitted = false;
+    placeCanvas("fingers");
+  },
+  rest: () => {
+    placeCanvas();
+    showPicks();
+  },
+  fit: fitCanvas,
+  tap: (at) => {
+    const id = pickAt(boxesOf(pickable()), at);
+    if (id) {
+      picked = toggled(picked, id);
+      showPicks();
+    }
+  },
+  now: () => performance.now(),
+  later: (run, ms) => {
+    const timer = window.setTimeout(run, ms);
+    return () => window.clearTimeout(timer);
+  },
+});
 drawing.addEventListener("pointerdown", (event) => {
   // A finger takes the view: it ends a glide to a plate.
   gliding += 1;
   drawing.setPointerCapture(event.pointerId);
-  touching.set(event.pointerId, spotOf(event));
-  start = view ? { view, spots: new Map(touching) } : null;
-  if (touching.size === 1) {
-    const now = Date.now();
-    if (now - lastTap < 300 && canvas) {
-      // A double tap fits the canvas, and points at nothing.
-      window.clearTimeout(tapTimer);
-      view = fitView(box(), canvas);
-      placeCanvas();
-    }
-    lastTap = now;
-    tapStart = { spot: spotOf(event), at: now };
-  } else {
-    tapStart = null;
-  }
+  fingers.down(event.pointerId, spotOf(event));
 });
-drawing.addEventListener("pointermove", (event) => {
-  if (!(touching.has(event.pointerId) && start)) {
-    return;
-  }
-  touching.set(event.pointerId, spotOf(event));
-  const ids = [...start.spots.keys()];
-  if (ids.length === 1) {
-    const id = ids[0] as number;
-    view = panView(
-      start.view,
-      start.spots.get(id) as Spot,
-      touching.get(id) as Spot,
-    );
-  } else {
-    const [a, b] = ids as [number, number];
-    view = pinchView(
-      start.view,
-      [start.spots.get(a) as Spot, start.spots.get(b) as Spot],
-      [touching.get(a) as Spot, touching.get(b) as Spot],
-    );
-  }
-  placeCanvas(true);
-});
-for (const name of ["pointerup", "pointercancel"] as const) {
-  drawing.addEventListener(name, (event) => {
-    touching.delete(event.pointerId);
-    start = view ? { view, spots: new Map(touching) } : null;
-    // The last finger lifts: the canvas draws the view that it moved to.
-    if (touching.size === 0 && drawing.classList.contains("moving")) {
-      placeCanvas();
-      showPicks();
-    }
-    const tap = tapStart;
-    tapStart = null;
-    const spot = spotOf(event);
-    if (
-      name === "pointerup" &&
-      tap &&
-      Date.now() - tap.at < 400 &&
-      Math.hypot(spot[0] - tap.spot[0], spot[1] - tap.spot[1]) < 8
-    ) {
-      // A second tap soon after makes it a double tap, which fits the canvas.
-      window.clearTimeout(tapTimer);
-      tapTimer = window.setTimeout(() => {
-        const id = pickAt(boxesOf(pickable()), spot);
-        if (id) {
-          picked = toggled(picked, id);
-          showPicks();
-        }
-      }, 300);
-    }
-  });
-}
+drawing.addEventListener("pointermove", (event) =>
+  fingers.move(event.pointerId, spotOf(event)),
+);
+drawing.addEventListener("pointerup", (event) =>
+  fingers.up(event.pointerId, spotOf(event)),
+);
+drawing.addEventListener("pointercancel", (event) =>
+  fingers.cancel(event.pointerId),
+);
 drawing.addEventListener(
   "wheel",
   (event) => {
@@ -2874,7 +3074,8 @@ drawing.addEventListener(
     gliding += 1;
     if (view) {
       view = zoomView(view, spotOf(event), Math.exp(-event.deltaY / 300));
-      placeCanvas(true);
+      fitted = false;
+      placeCanvas("fingers");
       window.clearTimeout(wheelTimer);
       wheelTimer = window.setTimeout(() => {
         placeCanvas();
@@ -2890,8 +3091,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   button.addEventListener("click", () => {
     const act = button.dataset.act;
     if (act === "fit") {
-      view = null;
-      placeCanvas();
+      fitCanvas();
     } else if (act === "look") {
       looking = !looking;
       lookVersion += 1;
@@ -2920,7 +3120,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
           button.removeAttribute("aria-busy");
         });
     } else {
-      void post(`/api/${act}`);
+      void step(`/api/${act}`);
     }
   });
 }
@@ -2931,5 +3131,11 @@ const liveView = phoneLiveView({ text: () => text, toast, post });
 
 document.body.dataset.shown = "chat";
 localize();
+// The message that waited as the page loaded a newer one.
+const keptDraft = sessionStorage.getItem(DRAFT);
+sessionStorage.removeItem(DRAFT);
+if (keptDraft) {
+  setDraft(JSON.parse(keptDraft) as Draft);
+}
 showBell();
 void pair();

@@ -39,11 +39,16 @@ export function mainFont(): OutlineFont {
 /** The fonts read once, by where their bytes came from. */
 const known = new Map<string, OutlineFont>();
 
-/** A font parsed from its bytes, once for each key. */
+/**
+ * A font parsed from its bytes, once for each key, its letters as they are asked for: a
+ * font of Chinese with all its letters takes a second and tens of megabytes.
+ */
 export function parsedOnce(key: string, bytes: Uint8Array): OutlineFont {
   let parsed = known.get(key);
   if (!parsed) {
-    parsed = opentype.parse(new Uint8Array(bytes).buffer) as OutlineFont;
+    parsed = opentype.parse(new Uint8Array(bytes).buffer, {
+      lowMemory: true,
+    }) as OutlineFont;
     known.set(key, parsed);
   }
   return parsed;

@@ -77,6 +77,22 @@ describe("the sheet of a material test", () => {
     );
   });
 
+  it("keeps the cell, the gap and the title typed for another material or process", () => {
+    const html = testGridSheetHtml("score", "de", MATERIALS, "slate", {
+      process: "score",
+      material: "slate",
+      powerFrom: "77",
+      cell: "6,5",
+      gap: "2",
+      title: 'Rest "A"',
+    });
+    assert.ok(html.includes('name="cell" value="6,5"'));
+    assert.ok(html.includes('name="gap" value="2"'));
+    assert.ok(html.includes('value="Rest &quot;A&quot;" maxlength="60"'));
+    // The ranges start with the values of the material and the process.
+    assert.ok(!html.includes('value="77"'));
+  });
+
   it("starts around the standard values of the material chosen, under its name", () => {
     const html = testGridSheetHtml("cut", "de", MATERIALS, "plywood-3");
     // Half to one and a half times 60 % at 12 mm/s, as birch plywood cuts.

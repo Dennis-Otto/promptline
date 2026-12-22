@@ -372,6 +372,7 @@ describe("Promptline Lite with a drawing of 60 MB", () => {
         "build",
         "locale",
         "chat",
+        "writing",
         "extras",
       ]);
       assert.equal(chat.chat.entries.length, PHONE_ENTRIES);
@@ -534,6 +535,7 @@ describe("Promptline Lite with a drawing of 60 MB", () => {
         "build",
         "locale",
         "chat",
+        "writing",
         "extras",
       ]);
     } finally {

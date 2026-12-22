@@ -5,15 +5,16 @@
  * src/shared/document/copies.ts. As plain functions, so that the tests run them
  * without a page.
  */
+import type { Pasted } from "../../main/clipboard.ts";
 import { named, stillThere } from "../../shared/document/copies.ts";
 import {
   type Document,
   type DrawObject,
+  freshIds,
   type Id,
-  newId,
   topOpenLayer,
 } from "../../shared/document/model.ts";
-import { apply, type Operation } from "../../shared/document/operations.ts";
+import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import type { ImportedShape } from "../../shared/document/svg-import.ts";
 import type { Edit } from "./shapes.ts";
@@ -103,6 +104,27 @@ export function clipboardSvg(
   }).svg;
 }
 
+/** What tells one content of the clipboard from another; null for nothing that pastes. */
+export function clipboardMark(held: Pasted): string | null {
+  return held.svg ?? held.picture?.src ?? (held.pdf ? "pdf" : null);
+}
+
+/**
+ * What a paste puts in: a PDF, the SVG or the picture that another program copied
+ * since, or what Promptline copied itself, as where the clipboard still holds what it
+ * held then, by the mark of that: Promptline's own SVG, or what a copy too large for
+ * the clipboard left there.
+ */
+export function pasteSource(
+  held: Pasted,
+  own: string | null,
+): "pdf" | "svg" | "picture" | "own" {
+  if (clipboardMark(held) === own) {
+    return "own";
+  }
+  return held.pdf ? "pdf" : held.svg ? "svg" : held.picture ? "picture" : "own";
+}
+
 /**
  * The step that pastes what another program copied onto the top open layer: shapes
  * where they lay in it, or a picture at the corner of the artboard; null without an
@@ -135,21 +157,20 @@ export function pastedEdit(
   if (!layer || objects.length === 0) {
     return null;
   }
-  let working = document;
-  const operations: Operation[] = [];
-  const ids: Id[] = [];
-  for (const object of objects) {
-    const id = newId(working, object.kind);
-    const operation: Operation = {
+  // The ids as each would be new after the ones before it, without a drawing of its own
+  // for each: thousands of shapes kept the window still for seconds.
+  const fresh = freshIds(document);
+  const ids = objects.map(({ kind }) => fresh(kind));
+  const operations = objects.map(
+    (object, at): Operation => ({
       type: "add-object",
-      object: { ...object, id } as DrawObject,
+      object: { ...object, id: ids[at] } as DrawObject,
       layer: layer.id,
-      index: layer.objects.length + ids.length,
-    };
-    working = apply(working, operation).document;
-    operations.push(operation);
-    ids.push(id);
-  }
+      index: layer.objects.length + at,
+    }),
+  );
+  // A shape that the drawing doesn't take is refused before it goes.
+  applyAll(document, operations);
   return {
     edit: {
       label: `Paste ${named(ids.length, (objects[0] as { name: string }).name)}`,

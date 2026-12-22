@@ -1,0 +1,41 @@
+/**
+ * What a screen reader says of the chat: each message once it is whole, what failed and
+ * what waits for the user. The list of the chat itself says nothing by itself, as its
+ * words change with each frame while they stream, the time of a job each second, and
+ * older messages come in as the user scrolls up. A plain function, for the tests.
+ */
+import type { ChatEntry } from "../shared/chat-log.ts";
+import type { Text } from "../shared/i18n.ts";
+import type { ChatEvent } from "./page.ts";
+
+/** The words of the agent on one line, without the marks of its Markdown. */
+function spoken(words: string): string {
+  return words
+    .replace(/[*`#|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** What a screen reader says of an entry that comes into the chat; null for one that it leaves be. */
+export function chatSaid(
+  entry: ChatEntry | ChatEvent,
+  text: Text,
+): string | null {
+  switch (entry.type) {
+    case "text":
+    case "note":
+      return spoken(entry.text) || null;
+    case "error":
+      return entry.message;
+    case "done":
+      return entry.ok ? null : entry.text || text("chat.stopped");
+    case "stalled":
+      return text("chat.stalled", { seconds: entry.seconds });
+    case "limit":
+      return text("limit.stopped", {
+        agent: entry.agent === "codex" ? "Codex" : "Claude Code",
+      });
+    default:
+      return null;
+  }
+}

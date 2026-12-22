@@ -25,6 +25,10 @@ import {
 } from "../shared/document/material-library.ts";
 import {
   type Laser,
+  type LaserField,
+  type LaserModule,
+  laserFields as laserFieldsOf,
+  laserOnly,
   laserProblem,
   type Material,
   type MaterialPrice,
@@ -270,11 +274,13 @@ function numberOf(typed: string): number | null {
 /**
  * What the laser does by three fields: none where all are empty, else the power with
  * the speed and the passes, 100 mm/s and one pass where they are empty, as the fields
- * of a layer take them; "wrong" where they are wrong.
+ * of a layer take them; "wrong" where they are wrong. What the sheet has no field for,
+ * the lines per cm, the dots of a picture and the beam, stays as it was `before`.
  */
 function typedLaser(
   read: (key: string) => string,
   prefix: string,
+  before: Laser | undefined,
 ): Laser | null | "wrong" {
   const [power, speed, passes] = (["power", "speed", "passes"] as const).map(
     (key) => read(`${prefix}:${key}`),
@@ -282,11 +288,12 @@ function typedLaser(
   if (power === "" && speed === "" && passes === "") {
     return null;
   }
-  const laser = {
+  const laser = laserOnly({
+    ...before,
     power: numberOf(power) ?? Number.NaN,
     speed: speed === "" ? 100 : (numberOf(speed) ?? Number.NaN),
     passes: passes === "" ? 1 : (numberOf(passes) ?? Number.NaN),
-  };
+  });
   return laserProblem(laser) ? "wrong" : laser;
 }
 
@@ -331,7 +338,11 @@ export function sheetMaterial(
   const laser: Partial<Record<MaterialProcess, Laser>> = {};
   const presets: Partial<Record<MaterialProcess, Preset[]>> = {};
   for (const process of MATERIAL_PROCESSES) {
-    const standard = typedLaser(read, `${process}:${STANDARD}`);
+    const standard = typedLaser(
+      read,
+      `${process}:${STANDARD}`,
+      material.laser[process],
+    );
     if (standard === "wrong") {
       return { refused: "refused.laser", field: `${process}:${STANDARD}` };
     }
@@ -356,7 +367,7 @@ export function sheetMaterial(
         };
       }
       names.add(own.toLowerCase());
-      const typed = typedLaser(read, prefix);
+      const typed = typedLaser(read, prefix, preset.laser);
       if (typed === null || typed === "wrong") {
         return { refused: "refused.laser", field: `${prefix}:power` };
       }
@@ -450,6 +461,39 @@ export function presetAdded(
       ],
     },
   };
+}
+
+/** The values of a laser as the sheet of a preset says them, each with its unit. */
+const VALUE_UNITS: Readonly<Record<Exclude<LaserField, "beam">, string>> = {
+  power: " %",
+  speed: " mm/s",
+  passes: "×",
+  lines: "/cm",
+  dpi: " DPI",
+  dot: " µs",
+};
+
+/**
+ * What a preset of a process keeps of a laser, in words: the values that the panel of
+ * its module shows, such as "30 %, 200 µs, 300 DPI, 1×" for a picture on the diode.
+ */
+export function laserText(
+  laser: Laser,
+  process: MaterialProcess,
+  module: LaserModule,
+  locale: Locale,
+): string {
+  return laserFieldsOf(process, module, laser.beam)
+    .flatMap((field) => {
+      if (field === "beam") {
+        return laser.beam ? [textOf(locale)(`layers.beam.${laser.beam}`)] : [];
+      }
+      const value = laser[field];
+      return value === undefined
+        ? []
+        : [`${formatValue(value, locale)}${VALUE_UNITS[field]}`];
+    })
+    .join(", ");
 }
 
 /** What the small sheet of a preset asks: its title, what it keeps, the name it starts from and its button. */

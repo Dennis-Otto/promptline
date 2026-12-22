@@ -93,6 +93,8 @@ export class DocumentStream {
   #shown: { document: Document; tab: number | undefined } | null = null;
   /** The newest document of a run, which shows with the next frame. */
   #waiting: { document: Document; message: DocumentMessage } | null = null;
+  /** The parts of the page that follow each document that shows. */
+  readonly #followers: (() => void)[] = [];
   /** When the last document showed, and how long that took, in ms. */
   #showed = { at: Number.NEGATIVE_INFINITY, took: 0 };
 
@@ -114,6 +116,15 @@ export class DocumentStream {
     this.#show = show;
     this.#same = same;
     this.#pace = pace;
+  }
+
+  /**
+   * Calls a part of the page after each document that shows, such as the sheet of the
+   * devices, which a message of the main process alone would call too early: its
+   * document may wait for a frame, or have to be asked for whole.
+   */
+  follow(follower: () => void): void {
+    this.#followers.push(follower);
   }
 
   /** Takes a message of the main process, and shows its document. */
@@ -222,6 +233,9 @@ export class DocumentStream {
     const started = this.#pace?.now() ?? 0;
     try {
       this.#show(document, message);
+      for (const follower of this.#followers) {
+        follower();
+      }
     } finally {
       const at = this.#pace?.now() ?? 0;
       this.#showed = { at, took: at - started };

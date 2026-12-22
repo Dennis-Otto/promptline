@@ -169,6 +169,8 @@ F1, or ? outside a field, shows them in the app.
 | Nudge it further | Shift+← ↑ → ↓ | ⇧← ↑ → ↓ |
 | Cancel, or clear the selection | Esc | esc |
 
+A keyboard without a key for `[` and `]`, such as a German one, has Ctrl+Page Up and Ctrl+Page Down in their place, with Shift all the way to the front and to the back.
+
 ### Fields
 
 | What it does | Windows, Linux | macOS |
@@ -216,5 +218,7 @@ F1, or ? outside a field, shows them in the app.
 | New Tab | Ctrl+T | ⌘T |
 | Close Tab | Ctrl+W | ⌘W |
 | Reopen Closed Tab | Ctrl+Shift+T | ⇧⌘T |
+| Next Tab | Ctrl+Tab | ⌃Tab |
+| Previous Tab | Ctrl+Shift+Tab | ⌃⇧Tab |
 | Search the Chat | Ctrl+F | ⌘F |
 | Settings… | Ctrl+, | ⌘, |

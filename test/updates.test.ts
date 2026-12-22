@@ -7,6 +7,7 @@ import {
   type UpdateState,
 } from "../src/main/updates.ts";
 import {
+  downloadShown,
   megabytes,
   updateBadge,
   updateSheetHtml,
@@ -271,6 +272,22 @@ describe("the updates in the window", () => {
       "de",
     );
     assert.match(downloading, /37 % von 101,6 MB/);
+    // The progress alone, which goes into the sheet that shows already.
+    const further = {
+      state: "downloading",
+      version: "0.2.0",
+      notes: "",
+      percent: 58.08,
+      transferred: 2,
+      total: 101_600_000,
+    } as const;
+    const shown = downloadShown(further, "de");
+    assert.match(shown.line, /58 % von 101,6 MB/);
+    assert.equal(shown.percent, "58.1");
+    const whole = updateSheetHtml(further, "de");
+    assert.ok(whole.includes(`>${shown.line}</p>`));
+    assert.ok(whole.includes(`value="${shown.percent}"`));
+    assert.match(downloadShown(further).line, /58 % of 101\.6 MB/);
     assert.match(downloading, /<progress max="100" value="37\.4"/);
     assert.ok(!downloading.includes("update-notes"));
     assert.match(

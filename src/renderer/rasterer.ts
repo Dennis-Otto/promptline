@@ -6,17 +6,22 @@
  * byte as the page drew it, and gives its memory back a while after the last one.
  * Where no worker starts, or one fails, the page draws it itself, as before.
  */
+import type { Look } from "../shared/document/look.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { PictureView } from "../shared/geometry-request.ts";
 import type { Kit } from "./canvas/kit.ts";
 import { rasterize } from "./canvas/raster.ts";
 
-/** A picture for the worker: the document, its density and the part and way of it. */
+/**
+ * A picture for the worker: the document, its density and the part and way of it, and
+ * the look of the material that it is made of, for the preview that a customer sees.
+ */
 export interface RasterJob {
   readonly id: number;
   readonly document: Document;
   readonly dpi: number;
   readonly view: PictureView;
+  readonly look?: Look;
 }
 
 /** The answer of the worker to a picture, by its id: the PNG, or why not; or why it failed. */
@@ -47,7 +52,13 @@ export async function answerRaster(
   kit: Kit | Promise<Kit>,
 ): Promise<RasterReply> {
   try {
-    const answer = rasterize(await kit, job.document, job.dpi, null, job.view);
+    const answer = rasterize(
+      await kit,
+      job.document,
+      job.dpi,
+      job.look ?? null,
+      job.view,
+    );
     return {
       id: job.id,
       answer:
@@ -92,6 +103,7 @@ export type DrawOffPage = (
   document: Document,
   dpi: number,
   view?: PictureView,
+  look?: Look,
 ) => Promise<Uint8Array | string | null>;
 
 /**
@@ -157,7 +169,7 @@ export function rasterer(
       return null;
     }
   };
-  return (document, dpi, view = {}) => {
+  return (document, dpi, view = {}, look?: Look) => {
     if (timer !== null) {
       forget(timer);
       timer = null;
@@ -172,7 +184,13 @@ export function rasterer(
       asked.set(id, done),
     );
     try {
-      worker.postMessage({ id, document, dpi, view });
+      worker.postMessage({
+        id,
+        document,
+        dpi,
+        view,
+        ...(look ? { look } : {}),
+      });
     } catch (error) {
       end(error instanceof Error ? error.message : String(error));
     }

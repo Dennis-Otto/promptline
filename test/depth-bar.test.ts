@@ -408,7 +408,11 @@ describe("the bar of a 3D model of a picture", () => {
         "en",
         0,
       ),
-      { title: "No 3D model", detail: "fal.ai asks for credit.", busy: false },
+      {
+        title: "No 3D model",
+        detail: "The account of the key at fal.ai has no credit.",
+        busy: false,
+      },
     );
   });
 });

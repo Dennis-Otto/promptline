@@ -18,6 +18,34 @@ import { createDocument } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 
 describe("the sheet of a hinge or a lock", () => {
+  it("keeps the thickness, the play and the kerf typed for another kind", () => {
+    const value = (html: string, name: string) =>
+      new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1];
+    const shown = (typed: Record<string, string>) => {
+      const html = mechanismSheetHtml("de", "latch", {
+        thickness: 3,
+        kerf: 0.15,
+        typed,
+      });
+      return ["thickness", "clearance", "kerf", "width"].map((name) =>
+        value(html, name),
+      );
+    };
+    // The bolt is as wide as the thickness typed needs it.
+    assert.deepEqual(shown({}), ["3", "0,2", "0,15", "10"]);
+    const thick = shown({ thickness: "8", clearance: "0,3", kerf: "" });
+    assert.deepEqual(thick.slice(0, 3), ["8", "0,3", ""]);
+    assert.equal(
+      thick[3],
+      value(mechanismSheetHtml("de", "latch", { thickness: 8 }), "width"),
+    );
+    assert.notEqual(thick[3], "10");
+    // One that no kit takes stays in its field, as the user is at it.
+    for (const thickness of ["", "0,1", "300", "x"]) {
+      assert.deepEqual(shown({ thickness }), [thickness, "0,2", "0,15", "10"]);
+    }
+  });
+
   it("asks the kind, then only the numbers of that kind, each with a value that works", () => {
     const html = mechanismSheetHtml();
     assert.ok(
@@ -241,11 +269,11 @@ describe("the sheet of a hinge or a lock", () => {
     );
     assert.equal(
       readMechanismSheet({ ...hinge, knuckles: "2,5" }, "de"),
-      "A pin hinge has 2 to 15 knuckles.",
+      "Ein Stiftscharnier hat 2 bis 15 Glieder.",
     );
     assert.equal(
       readMechanismSheet({ ...hinge, radius: "3" }),
-      "The knuckles leave 0.77 mm round the pin hole, less than the 2.6 mm that 3 mm material keeps whole: a radius of 4.9 mm at least.",
+      "The knuckles would break round the pin: 3 mm material needs a radius of 4.9 mm at least.",
     );
     assert.equal(
       readMechanismSheet({
@@ -263,6 +291,53 @@ describe("the sheet of a hinge or a lock", () => {
       ),
       "Der Code nimmt 1 bis 6 Ziffern.",
     );
+  });
+});
+
+describe("the refusals of the sheet of a hinge or a lock", () => {
+  it("say each reason in the language of the window, with the least that works", () => {
+    const hinge = {
+      kind: "pin-hinge",
+      thickness: "3",
+      knuckles: "3",
+      opening: "110",
+    };
+    const latch = {
+      kind: "latch",
+      thickness: "3",
+      width: "10",
+      length: "50",
+      travel: "12",
+    };
+    const lock = {
+      kind: "number-lock",
+      thickness: "3",
+      code: "12",
+      diameter: "50",
+    };
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ ...hinge, thickness: "30" }, /ist 0,5 bis 20 mm stark/],
+      [{ ...hinge, kerf: "2" }, /Schnittbreite ist 0 bis 1 mm/],
+      [{ ...hinge, clearance: "1" }, /Spiel ist 0 bis 0,5 mm/],
+      [{ ...hinge, radius: "200" }, /Radius eines Glieds/],
+      [{ ...hinge, radius: "3" }, /einen Radius von mindestens 4,9 mm/],
+      [{ ...hinge, pin: "60" }, /höchstens 50 mm dick/],
+      [{ ...hinge, opening: "200" }, /höchstens 180 Grad/],
+      [{ ...latch, travel: "300" }, /gleitet höchstens 200 mm weit/],
+      [{ ...latch, width: "2" }, /eine Breite von mindestens 5,2 mm/],
+      [{ ...latch, travel: "2" }, /Der Weg braucht mindestens 3 mm/],
+      [{ ...latch, length: "15" }, /eine Länge von mindestens 2\d(,\d+)? mm/],
+      [{ ...lock, diameter: "400" }, /höchstens 300 mm Durchmesser/],
+      [{ ...lock, diameter: "15" }, /mindestens \d+ mm Durchmesser/],
+      [{ ...latch, clearance: "0" }, /mindestens 0,1 mm Spiel/],
+    ];
+    for (const [values, reason] of cases) {
+      const german = readMechanismSheet(values, "de");
+      assert.match(String(german), reason);
+      const english = readMechanismSheet(values, "en");
+      assert.equal(typeof english, "string");
+      assert.doesNotMatch(`${german} ${english}`, /[{}]/);
+    }
   });
 });
 

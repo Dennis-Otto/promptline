@@ -16,6 +16,7 @@ import {
   rasterer,
   rasterTransfer,
 } from "../src/renderer/rasterer.ts";
+import { lookOf } from "../src/shared/document/look.ts";
 import {
   createDocument,
   type Document,
@@ -194,6 +195,21 @@ describe("the picture of an export, drawn off the page", () => {
       // Its bytes are its own, which the worker moves to the page.
       assert.deepEqual(rasterTransfer(reply), [reply.answer.buffer]);
     }
+    // Made of its material, as the preview that a customer sees.
+    const look = lookOf("walnut-3");
+    const made = await rasterizeReady(page, document, 100, look);
+    assert.ok(made instanceof Uint8Array);
+    const preview = await drawnInThread({
+      id: 8,
+      document,
+      dpi: 100,
+      view: {},
+      look,
+    });
+    assert.ok("answer" in preview && preview.answer instanceof Uint8Array);
+    assert.deepEqual(Buffer.from(preview.answer), Buffer.from(made));
+    const plain = await rasterizeReady(page, document, 100);
+    assert.notDeepEqual(Buffer.from(plain as Uint8Array), Buffer.from(made));
     // Too large a picture says so, as on the page.
     const huge = await drawnInThread({
       id: 9,
@@ -323,7 +339,7 @@ describe("the worker that draws the pictures of the page", () => {
     const { draw, workers, timers } = made();
     const png = new Uint8Array([137, 80, 78, 71]);
     const first = draw(document, 300);
-    const second = draw(document, 150, { outline: true });
+    const second = draw(document, 150, { outline: true }, lookOf(null));
     assert.equal(workers.length, 1);
     const [worker] = workers as [FakeWorker];
     assert.deepEqual(

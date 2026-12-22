@@ -5,7 +5,7 @@ import {
   ChatRows,
   PICTURE_WEIGHT,
 } from "../src/renderer/chat-rows.ts";
-import { chatLogHtml } from "../src/renderer/page.ts";
+import { chatContext, chatEntryHtml } from "../src/renderer/page.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { longChatEntries } from "./long-chat.ts";
@@ -34,9 +34,12 @@ describe("the rows of a long chat", () => {
     assert.equal(rows.count, 8);
     const html = rows.html(0, rows.count, english);
     assert.deepEqual(placesIn(html), [0, 1, 4, 6, 7]);
+    const context = chatContext(entries);
     assert.equal(
       html.replace(/ data-entry="\d+"/g, ""),
-      chatLogHtml(entries, english),
+      entries
+        .map((_, at) => chatEntryHtml(entries, at, context, english))
+        .join(""),
     );
     // A block from the middle knows how a tool ended, from a result after it.
     assert.match(rows.html(1, 2, english), /data-call="t1" data-ok="true"/);

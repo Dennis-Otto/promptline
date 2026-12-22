@@ -8,6 +8,7 @@ import {
   layerRows,
   moveLayerEdit,
   removeLayerEdit,
+  wholeGroups,
 } from "../src/renderer/layers.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
@@ -18,6 +19,34 @@ const en = textOf("en");
 const de = textOf("de");
 
 describe("the panel of the layers", () => {
+  it("marks a group once every object of it is selected", () => {
+    const loose = welcomeDocument();
+    const [first, second, third, ...rest] = Object.values(loose.objects);
+    assert.ok(first && second && third);
+    const document = {
+      ...loose,
+      objects: Object.fromEntries(
+        [
+          { ...first, group: "group-1" },
+          { ...second, group: "group-1" },
+          { ...third, group: "group-2" },
+          ...rest,
+        ].map((object) => [object.id, object]),
+      ),
+    };
+    const whole = (...ids: string[]) => [
+      ...wholeGroups(document, new Set(ids)),
+    ];
+    assert.deepEqual(whole(), []);
+    assert.deepEqual(whole(first.id), []);
+    assert.deepEqual(whole(second.id), []);
+    assert.deepEqual(whole(first.id, second.id), ["group-1"]);
+    assert.deepEqual(whole(...Object.keys(document.objects)), [
+      "group-1",
+      "group-2",
+    ]);
+  });
+
   it("draws an icon of Lucide as inline SVG", () => {
     const svg = iconSvg(Trash2);
     assert.match(svg, /^<svg class="lucide"/);
@@ -39,6 +68,25 @@ describe("the panel of the layers", () => {
     // The last layer of a document can't be deleted.
     assert.match(layerRows(createDocument(), de), /data-act="remove" disabled/);
     assert.match(layerRows(createDocument(), de), /Layer 1 ausblenden/);
+  });
+
+  it("shows the kerf and the values of the laser with the decimal sign of the language", () => {
+    const document = applyAll(welcomeDocument(), [
+      {
+        type: "update-layer",
+        id: "layer-1",
+        patch: { kerf: 0.15, laser: { power: 60, speed: 12.5, passes: 1 } },
+      },
+    ]).document;
+    const shown = (text: typeof en) =>
+      ["kerf", "laser-power", "laser-speed"].map(
+        (name) =>
+          new RegExp(`name="${name}" value="([^"]+)"`).exec(
+            layerRows(document, text),
+          )?.[1],
+      );
+    assert.deepEqual(shown(en), ["0.15", "60", "12.5"]);
+    assert.deepEqual(shown(de), ["0,15", "60", "12,5"]);
   });
 
   it("changes a layer in one step, with a label, and nothing where it stays", () => {

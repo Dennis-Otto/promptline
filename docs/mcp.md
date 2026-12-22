@@ -253,7 +253,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `list_materials`, `set_material` | List the library of materials with their presets and prices, and set the material of the drawing |
 | `add_material`, `update_material`, `remove_material`, `restore_materials` | Add a material, change it, delete it, and bring Promptline's own back as they came |
 | `add_material_sample` | Adds an example photo of a material, by which the photo of the bed is recognized |
-| `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer or of a test cell as a preset, set layers to one, and rename or delete it |
+| `save_preset`, `apply_preset`, `rename_preset` | Keep the values of a layer, with the lines, dots and beam of an engraving, or of a test cell as a preset, set layers to one, and rename or delete it |
 | `make_material_test` | Lays out a grid of powers and speeds, each cell with values of its own |
 | `make_kerf_test` | Lays out a comb whose slots tell the kerf of a material |
 | `apply_kerf` | Brings every box, kit and layer of the design to the kerf that was measured |
@@ -499,7 +499,7 @@ Beside the PDF Promptline keeps what the guide is made of: its texts, its parts 
 - **By hand.** **Edit** on the card of the guide opens a sheet with the title, the cover picture, which goes back to the finished piece in 3D, and each step's words, tip, caution and pictures. The pictures come from those of the chat: a click on one swaps it, **+** adds one, **×** removes it. A step moves by a drag of its handle, or by the arrow keys on it; **Add a Step** and the bin add and delete one.
 - **By the agent.** `edit_assembly_guide` changes the title or another field, and the steps one change after another: a step's words, parts, view, pictures, tip or caution, or a step moved, added or removed. So the user asks the chat for *make step 3 clearer*, *swap steps 4 and 5* or *show step 2 from above*, and the rest stays as it was. A view draws the step's 3D picture anew in place of its first picture, which is the picture of its view where it had one, and its other pictures stay; with pictures given as well, those follow it instead. It counts the parts of the step and says what to hold anew, as `make_assembly_guide` does.
 
-Both keep the rules of `make_assembly_guide`: every step has words, at least one picture of its own that no other step shows, and only parts of the guide. The editor refuses to save otherwise and says which steps and why, and the sheet stays open. **Save** makes the PDF again as a new version with its date. It goes by its title, so the same title folds it over the older versions, and a new title starts a group of its own. The files of a guide lie beside its PDF in the app's data, so a chat that comes back, as after a start of Promptline, has its guides to edit and to show step by step.
+Both keep the rules of `make_assembly_guide`: every step has words, at least one picture of its own that no other step shows, and only parts of the guide. The editor refuses to save otherwise and says which steps and why, and the sheet stays open. **Cancel** and Escape ask before they throw changes away. **Save** makes the PDF again as a new version with its date. It goes by its title, so the same title folds it over the older versions, and a new title starts a group of its own. The files of a guide lie beside its PDF in the app's data, so a chat that comes back, as after a start of Promptline, has its guides to edit and to show step by step.
 
 ### 3D in SolidCraft
 
