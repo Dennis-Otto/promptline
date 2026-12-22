@@ -73,6 +73,7 @@ import {
   ownOrigin,
   phoneName,
   privateAddress,
+  sentAsJson,
 } from "./guard.ts";
 import { type PhoneLive, serveLive } from "./live.ts";
 import type { PairedPhones } from "./phones.ts";
@@ -299,6 +300,8 @@ export interface RunningPhone {
   readonly securePort: number | null;
   /** How many pages of phones listen now. */
   connected(): number;
+  /** The phones whose page listens now, by their ids, each once. */
+  open(): string[];
   /** Whether a page that listens is in front on its phone, as it last said. */
   watching(): boolean;
   /** Ends the pages of a phone that was taken off the list. */
@@ -314,14 +317,18 @@ export interface RunningPhone {
 /** A body larger than the server takes. */
 class TooLarge extends Error {}
 
-/** The body of a request as JSON, at most `limit` bytes; null for none. */
+/**
+ * The body of a request as JSON, at most `limit` bytes; null for none. A body too large
+ * leaves its request open, so that the answer that says so still reaches the phone: the
+ * request ended with it, and its connection before the answer was through.
+ */
 async function bodyOf(
   request: IncomingMessage,
   limit: number,
 ): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of request) {
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     size += (chunk as Buffer).length;
     if (size > limit) {
       throw new TooLarge();
@@ -702,10 +709,10 @@ export function photoOf(
     : null;
 }
 
-/** Starts the server, at the first port of PORT_TRIES that is free, and resolves once it listens. */
 /** Data packed with gzip in a thread of Node's pool, which leaves the app's own free. */
 const gzipped = promisify(gzip);
 
+/** Starts the server, at the first port of PORT_TRIES that is free, and resolves once it listens. */
 export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const every = options.every ?? 400;
   const heartbeat = options.heartbeat ?? HEARTBEAT;
@@ -734,6 +741,8 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     return built;
   };
   const listening = new Set<{ phone: PairedPhone; response: ServerResponse }>();
+  /** The phones whose page listens now, by their ids, each once. */
+  const open = () => [...new Set([...listening].map(({ phone }) => phone.id))];
   const photoShown = () => options.photoShown?.() ?? true;
   // The pictures of the canvas and the photo of the bed, small, as the phone loads them.
   const pictures = new PhonePictures(options.shrink ?? null);
@@ -958,6 +967,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     options.changed?.();
     request.on("close", () => {
       listening.delete(listener);
+      options.phones.used(phone.id);
       // The next page of the phone says anew whether it is in front, by its own clock.
       if (![...listening].some((each) => each.phone.id === phone.id)) {
         shown.delete(phone.id);
@@ -986,10 +996,13 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     ) {
       return answer(response, 403, { error: "network" });
     }
-    // Only a POST does anything.
+    // Only a POST does anything, and only one as the page makes it.
     if (
       request.method === "POST" &&
-      !ownOrigin(request.headers.origin, request.headers.host)
+      !(
+        ownOrigin(request.headers.origin, request.headers.host) &&
+        sentAsJson(request.headers["content-type"])
+      )
     ) {
       return answer(response, 403, { error: "origin" });
     }
@@ -1066,6 +1079,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       const paired = options.phones.pair(
         typeof body?.code === "string" ? body.code : "",
         phoneName(request.headers["user-agent"]),
+        open(),
       );
       if (!paired) {
         // The code that the window shows ended with this one: it says so at once.
@@ -1098,7 +1112,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         options.phones.spendHandover(code);
         return answer(response, 200, { name: phone.name }, NO_REFERRER);
       }
-      const taken = options.phones.takeHandover(code);
+      const taken = options.phones.takeHandover(code, open());
       if (!taken) {
         return answer(response, 403, { error: "handover" }, NO_REFERRER);
       }
@@ -1438,6 +1452,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     port,
     securePort,
     connected: () => listening.size,
+    open,
     watching,
     drop,
     changed: changedNow,

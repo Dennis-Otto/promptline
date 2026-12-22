@@ -56,8 +56,9 @@ export function hostAllowed(host: string | undefined, port: number): boolean {
 /**
  * Whether what asks for something is the page of this server, by the Origin that a
  * browser adds: no page of another address or of another port of this one, whose
- * requests carry the cookie of the phone too. A request without one, or with "null", as
- * Safari may send it, passes, as no page that a browser names made it.
+ * requests carry the cookie of the phone too. A request without one, or with "null",
+ * passes here, as Safari sends it for the page itself, whose referrer policy names it to
+ * nobody; sentAsJson looks at every request as well.
  */
 export function ownOrigin(
   origin: string | undefined,
@@ -65,6 +66,11 @@ export function ownOrigin(
 ): boolean {
   const from = /^https?:\/\/(.*)$/i.exec(origin ?? "")?.[1];
   return from === undefined || from.toLowerCase() === host?.toLowerCase();
+}
+
+/** Whether a request says that it sends JSON, as each request of the page does. */
+export function sentAsJson(type: string | undefined): boolean {
+  return /^application\/json\s*(?:;|$)/i.test(type ?? "");
 }
 
 /** The value of a cookie of a request, or undefined. */

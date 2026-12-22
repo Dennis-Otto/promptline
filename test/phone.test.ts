@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { connect } from "node:net";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
@@ -13,6 +21,7 @@ import {
   ownOrigin,
   phoneName,
   privateAddress,
+  sentAsJson,
 } from "../src/main/phone/guard.ts";
 import {
   MAX_MISSES,
@@ -34,6 +43,7 @@ import {
   pageBuild,
   photoOf,
 } from "../src/main/phone/server.ts";
+import { whenText } from "../src/renderer/mcp-clients-view.ts";
 import {
   canvasSvg,
   fitView,
@@ -155,6 +165,27 @@ describe("the guard of the phone", () => {
       assert.equal(ownOrigin(other, host), false, other);
     }
     assert.equal(ownOrigin("http://192.168.1.20", undefined), false);
+  });
+
+  it("knows a request that is sent as JSON, as the page sends each", () => {
+    for (const json of [
+      "application/json",
+      "application/json; charset=utf-8",
+      "APPLICATION/JSON",
+    ]) {
+      assert.equal(sentAsJson(json), true, json);
+    }
+    for (const other of [
+      undefined,
+      "",
+      "text/plain",
+      "text/plain; application/json",
+      "application/jsonp",
+      "application/x-www-form-urlencoded",
+      "multipart/form-data; boundary=x",
+    ]) {
+      assert.equal(sentAsJson(other), false, String(other));
+    }
   });
 
   it("reads a cookie by its name", () => {
@@ -347,6 +378,62 @@ describe("the phones paired", () => {
     );
   });
 
+  it("keep the ten used last: the one longest unused makes room, not the one paired first", () => {
+    let time = Date.parse("2026-12-07T10:00:00Z");
+    const phones = new PairedPhones(null, () => new Date(time));
+    const pair = (name: string) => {
+      time += 1000;
+      const paired = phones.pair(phones.code().code, name);
+      assert.ok(paired);
+      return paired;
+    };
+    const mine = pair("Mine");
+    for (let at = 1; at < MAX_PHONES; at += 1) {
+      pair(`Phone ${at}`);
+    }
+    // The phone paired first is the one in use.
+    time += USE_INTERVAL;
+    assert.ok(phones.phone(mine.key));
+    const eleventh = pair("Phone 10");
+    assert.equal(eleventh.gone.length, 1);
+    assert.ok(phones.phone(mine.key));
+    const names = phones.list().map((phone) => phone.name);
+    assert.equal(names.length, MAX_PHONES);
+    assert.equal(names.includes("Phone 1"), false);
+    assert.equal(names[0], "Mine");
+    // A page that only listens asks for nothing: open, it stays, however long ago it began.
+    const [, second, third] = phones.list();
+    assert.ok(second && third);
+    const twelfth = phones.pair(phones.code().code, "Phone 11", [second.id]);
+    assert.deepEqual(twelfth?.gone, [third.id]);
+    // As it closes, it was used until then.
+    time += USE_INTERVAL;
+    phones.used(second.id);
+    phones.used("another");
+    assert.equal(
+      phones.list().find((phone) => phone.id === second.id)?.lastUsed,
+      new Date(time).toISOString(),
+    );
+    assert.equal(pair("Phone 12").gone.includes(second.id), false);
+  });
+
+  it("stay as they were where the file can't be written whole", () => {
+    const where = folder();
+    const file = path.join(where, "phones.json");
+    let time = Date.parse("2026-12-07T10:00:00Z");
+    const phones = new PairedPhones(file, () => new Date(time));
+    phones.setOn(true);
+    const paired = phones.pair(phones.code().code, "iPhone");
+    assert.ok(paired);
+    const before = readFileSync(file, "utf8");
+    // Nothing can be written beside the file, as on a full disk: it keeps what it has.
+    mkdirSync(`${file}.part`);
+    time += USE_INTERVAL;
+    assert.ok(phones.phone(paired.key));
+    assert.equal(readFileSync(file, "utf8"), before);
+    assert.ok(new PairedPhones(file).phone(paired.key));
+  });
+
   it("keep the newest ten, and take a phone off the list", () => {
     const phones = new PairedPhones(null);
     const ids: string[] = [];
@@ -376,6 +463,13 @@ describe("the phones paired", () => {
     const broken = path.join(where, "broken.json");
     writeFileSync(broken, "{");
     assert.deepEqual(new PairedPhones(broken).list(), []);
+    // Put aside, not written over: it may hold phones that someone can still save.
+    assert.deepEqual(
+      readdirSync(where).filter((name) =>
+        name.startsWith("broken.json.broken-"),
+      ).length,
+      1,
+    );
     const empty = path.join(where, "null.json");
     writeFileSync(empty, "null");
     assert.equal(new PairedPhones(empty).on, false);
@@ -1190,12 +1284,20 @@ describe("the server of the phone", () => {
       for (let at = 1; at < MAX_PHONES; at += 1) {
         others.push(await pair("Android Chrome"));
       }
-      const second = await listen(running.port, others[0] as string);
+      // The first makes room, although all the others have their pages open too.
+      const open = await Promise.all(
+        others.map((cookie) => listen(running.port, cookie)),
+      );
+      const [second] = open;
+      assert.ok(second);
       await second.next(1);
-      assert.equal(running.connected(), 2);
+      assert.equal(running.connected(), MAX_PHONES);
       await pair("Android Chrome");
       await first.ended;
-      await until(() => running.connected() === 1, "the end of the first page");
+      await until(
+        () => running.connected() === MAX_PHONES - 1,
+        "the end of the first page",
+      );
       // The Safari of the last takes the place of the second.
       const link = phones.handover(phones.list().at(-1)?.id as string);
       assert.ok(link);
@@ -1229,6 +1331,15 @@ describe("the server of the phone", () => {
         assert.equal((await message(origin)).status, 202);
       }
       assert.equal(prompts.length, 3);
+      // Nor does it take what isn't sent as the page sends it.
+      for (const type of ["text/plain", "application/x-www-form-urlencoded"]) {
+        const other = await call(running.port, "POST", "/api/chat", {
+          headers: { cookie, origin: "null", "content-type": type },
+          body: '{"prompt":"A star"}',
+        });
+        assert.equal(other.status, 403, type);
+      }
+      assert.equal(prompts.length, 3);
       // Nor does it use up the tries of the code.
       const { code, short } = phones.code();
       const wrong = short === "000000" ? "000001" : "000000";
@@ -1251,6 +1362,62 @@ describe("the server of the phone", () => {
       await tries(own, 3);
       assert.equal(heard(), before + 1);
       assert.equal(phones.paused, true);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("says that a body is too large, and goes on listening to the phone that sent it", async () => {
+    const { running } = await served();
+    const socket = connect(running.port, "127.0.0.1");
+    try {
+      let heard = "";
+      let closed = false;
+      socket.setEncoding("utf8");
+      socket.on("data", (text: string) => {
+        heard += text;
+      });
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        closed = true;
+      });
+      const host = `host: 127.0.0.1:${running.port}`;
+      // Half of it, as a phone in a slow Wi-Fi sends it: the answer comes before the rest.
+      socket.write(
+        `POST /api/pair HTTP/1.1\r\n${host}\r\ncontent-type: application/json\r\ncontent-length: 10000\r\n\r\n${"x".repeat(5000)}`,
+      );
+      await until(
+        () => heard.includes('{"error":"large"}'),
+        "the answer to a body too large",
+      );
+      assert.match(heard, /^HTTP\/1\.1 413 /);
+      socket.write(
+        `${"x".repeat(5000)}GET /api/hello HTTP/1.1\r\n${host}\r\n\r\n`,
+      );
+      await until(
+        () => heard.includes('{"error":"pair"}') || closed,
+        "the answer to the next request",
+      );
+      assert.equal(closed, false);
+    } finally {
+      socket.destroy();
+      await running.close();
+    }
+  });
+
+  it("says whose page is open, each phone once", async () => {
+    const { running, pair, phones } = await served();
+    try {
+      const cookie = await pair();
+      await pair("Mozilla/5.0 (Android) Chrome/140");
+      assert.deepEqual(running.open(), []);
+      const one = await listen(running.port, cookie);
+      const two = await listen(running.port, cookie);
+      assert.equal(running.connected(), 2);
+      assert.deepEqual(running.open(), [phones.list()[0]?.id]);
+      one.close();
+      two.close();
+      await until(() => running.open().length === 0, "the end of both pages");
     } finally {
       await running.close();
     }
@@ -1349,6 +1516,7 @@ describe("the control of the phone", () => {
       expires: null,
       phones: [],
       connected: 0,
+      open: [],
       problem: null,
     });
     const on = await control.set(true);
@@ -1729,9 +1897,54 @@ describe("the sheet of the phone", () => {
       },
     ],
     connected: 1,
+    open: [],
     problem: null,
   };
   const now = Date.parse("2026-12-07T10:00:00Z");
+
+  it("tells phones of one name apart by when each was last used, and whose page is open", () => {
+    const phone = {
+      name: "iPhone · Safari",
+      created: "2026-12-01T09:00:00.000Z",
+    };
+    const lastUsed = "2026-12-06T18:30:00.000Z";
+    const uses = (locale: "en" | "de") => {
+      const html = phoneSheetHtml(
+        {
+          ...status,
+          phones: [
+            { ...phone, id: "a", lastUsed },
+            { ...phone, id: "b", lastUsed },
+            { ...phone, id: "c" },
+          ],
+          open: ["b"],
+        },
+        locale,
+        now,
+      );
+      assert.equal(html.split('data-remove="').length - 1, 3);
+      return [...html.matchAll(/<span class="phone-since">([^<]*)</g)].map(
+        (each) => each[1],
+      );
+    };
+    const day = (locale: string) =>
+      new Date(phone.created).toLocaleDateString(locale);
+    assert.deepEqual(uses("en"), [
+      `since ${day("en")} · last used ${whenText(lastUsed, "en")}`,
+      `since ${day("en")} · page open now`,
+      `since ${day("en")}`,
+    ]);
+    assert.deepEqual(uses("de"), [
+      `seit ${day("de")} · zuletzt ${whenText(lastUsed, "de")}`,
+      `seit ${day("de")} · Seite gerade offen`,
+      `seit ${day("de")}`,
+    ]);
+    // A reader of the screen hears which phone each button takes off the list.
+    assert.match(
+      phoneSheetHtml(status, "de", now),
+      /data-remove="p&lt;1&gt;" aria-label="iPhone · Safari entfernen">Entfernen</,
+    );
+  });
 
   it("shows the QR code, the address and the phones", () => {
     const html = phoneSheetHtml(status, "de", now);

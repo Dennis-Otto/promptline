@@ -19,11 +19,11 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
 import { PAIR_TIME, type PairedPhone } from "../../shared/phone.ts";
+import { readKept, writeWholeSync } from "../write-whole.ts";
 import { type HomeAssistant, homeAssistantOf } from "./notify.ts";
 
-/** The most phones that stay paired; a new one beyond takes the place of the one paired first. */
+/** The most phones that stay paired; a new one beyond takes the place of the one longest unused. */
 export const MAX_PHONES = 10;
 /** The wrong codes that end a pairing, so that six digits can't be guessed. */
 export const MAX_MISSES = 5;
@@ -74,22 +74,49 @@ function shownOf({ hash: _hash, from: _from, ...phone }: Kept): PairedPhone {
   return phone;
 }
 
-/** What the file says; off and none for a file that is missing or broken. */
+/**
+ * What the file says; off and none for a file that is missing, or that is broken, which
+ * is put aside.
+ */
 function readStored(file: string): Stored {
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as Record<
-      string,
-      unknown
-    > | null;
-    const notify = homeAssistantOf(raw?.notify);
-    return {
-      on: raw?.on === true,
-      phones: Array.isArray(raw?.phones) ? raw.phones.filter(isKept) : [],
-      ...(notify ? { notify } : {}),
-    };
-  } catch {
-    return { on: false, phones: [] };
-  }
+  return readKept<Stored>(
+    file,
+    (text) => {
+      const raw = JSON.parse(text) as Record<string, unknown> | null;
+      const notify = homeAssistantOf(raw?.notify);
+      return {
+        on: raw?.on === true,
+        phones: Array.isArray(raw?.phones) ? raw.phones.filter(isKept) : [],
+        ...(notify ? { notify } : {}),
+      };
+    },
+    { on: false, phones: [] },
+  );
+}
+
+/** When a phone last asked for anything, else when it was paired, in ms since 1970. */
+function usedAt({ lastUsed, created }: Kept): number {
+  return Date.parse(lastUsed ?? created);
+}
+
+/**
+ * The phones with room for one more, and the ids of those that made it: the one longest
+ * unused goes first, one whose page is open only after all others, and never `spared`,
+ * the phone whose link pairs the new one.
+ */
+function withRoom(
+  phones: readonly Kept[],
+  open: readonly string[],
+  spared?: Kept,
+): { phones: Kept[]; gone: string[] } {
+  const last = (each: Kept) =>
+    open.includes(each.id) ? Number.MAX_SAFE_INTEGER : usedAt(each);
+  const gone = phones
+    .filter((each) => each !== spared)
+    .sort((one, other) => last(one) - last(other))
+    .slice(0, Math.max(0, phones.length - (MAX_PHONES - 1)))
+    .map((each) => each.id);
+  return { phones: phones.filter((each) => !gone.includes(each.id)), gone };
 }
 
 /** A pairing: the code of the QR code, the six digits to type, and when both end, in ms since 1970. */
@@ -180,11 +207,13 @@ export class PairedPhones {
   /**
    * Pairs a phone by the code of the QR code or by the six digits, which then pair no
    * other, and returns the key of the phone, and the ids of those that made room for
-   * it; null for a code that is wrong or ran out. The fifth wrong code ends the pairing.
+   * it, those whose page is `open` last; null for a code that is wrong or ran out. The
+   * fifth wrong code ends the pairing.
    */
   pair(
     code: string,
     name: string,
+    open: readonly string[] = [],
   ): { key: string; phone: PairedPhone; gone: string[] } | null {
     const pairing = this.pairing;
     if (!pairing || pairing.expires <= this.now().getTime()) {
@@ -209,47 +238,48 @@ export class PairedPhones {
       name,
       created: this.now().toISOString(),
     };
-    const before = this.stored.phones;
+    const { phones, gone } = withRoom(this.stored.phones, open);
     this.stored = {
       ...this.stored,
-      phones: [
-        ...before.slice(-(MAX_PHONES - 1)),
-        { ...phone, hash: hashOf(key).toString("hex") },
-      ],
+      phones: [...phones, { ...phone, hash: hashOf(key).toString("hex") }],
     };
     this.save();
-    return {
-      key,
-      phone,
-      gone: before.slice(0, -(MAX_PHONES - 1)).map((each) => each.id),
-    };
+    return { key, phone, gone };
   }
 
   /** The phone of a key, its use noted; undefined for a key of no paired phone. */
   phone(key: string): PairedPhone | undefined {
     const hash = hashOf(key);
-    let found = this.stored.phones.find((each) =>
+    const found = this.stored.phones.find((each) =>
       timingSafeEqual(Buffer.from(each.hash, "hex"), hash),
     );
-    if (!found) {
-      return undefined;
+    return found && shownOf(this.noted(found));
+  }
+
+  /** Notes that a phone was used until now, as its page closes, which only listened. */
+  used(id: string): void {
+    const found = this.stored.phones.find((each) => each.id === id);
+    if (found) {
+      this.noted(found);
     }
+  }
+
+  /** A phone with its use of now noted, once in USE_INTERVAL. */
+  private noted(phone: Kept): Kept {
     const now = this.now();
     if (
-      found.lastUsed === undefined ||
-      now.getTime() - Date.parse(found.lastUsed) >= USE_INTERVAL
+      phone.lastUsed !== undefined &&
+      now.getTime() - Date.parse(phone.lastUsed) < USE_INTERVAL
     ) {
-      const used: Kept = { ...found, lastUsed: now.toISOString() };
-      this.stored = {
-        ...this.stored,
-        phones: this.stored.phones.map((each) =>
-          each === found ? used : each,
-        ),
-      };
-      found = used;
-      this.save();
+      return phone;
     }
-    return shownOf(found);
+    const used: Kept = { ...phone, lastUsed: now.toISOString() };
+    this.stored = {
+      ...this.stored,
+      phones: this.stored.phones.map((each) => (each === phone ? used : each)),
+    };
+    this.save();
+    return used;
   }
 
   /**
@@ -285,10 +315,13 @@ export class PairedPhones {
    * Pairs the browser that opened a link to Safari, as "<name of the phone> · Safari",
    * and returns its key, as pair() does. Where the phone paired a browser so before,
    * that one gets the new key, so that each phone has one Safari on the list and the
-   * key of before gets 401: its id is among those gone. Null for a link that is wrong, used, ran out, or whose
-   * phone was taken off the list, and while the server is off.
+   * key of before gets 401: its id is among those gone. Null for a link that is wrong,
+   * used, ran out, or whose phone was taken off the list, and while the server is off.
    */
-  takeHandover(code: string): {
+  takeHandover(
+    code: string,
+    open: readonly string[] = [],
+  ): {
     key: string;
     phone: PairedPhone;
     replaced: boolean;
@@ -306,9 +339,9 @@ export class PairedPhones {
     const before = this.stored.phones.find((each) => each.from === from.id);
     let phones: Kept[];
     let kept: Kept;
-    const gone: string[] = [];
+    let gone: string[];
     if (before) {
-      gone.push(before.id);
+      gone = [before.id];
       kept = { ...before, name, hash };
       phones = this.stored.phones.map((each) =>
         each === before ? kept : each,
@@ -321,16 +354,9 @@ export class PairedPhones {
         hash,
         from: from.id,
       };
-      phones = [...this.stored.phones];
-      // At the most, the phone paired first makes room, never the one of the link.
-      while (phones.length >= MAX_PHONES) {
-        const [first] = phones.splice(
-          phones.findIndex((each) => each !== from),
-          1,
-        ) as [Kept];
-        gone.push(first.id);
-      }
-      phones.push(kept);
+      const room = withRoom(this.stored.phones, open, from);
+      gone = room.gone;
+      phones = [...room.phones, kept];
     }
     this.stored = { ...this.stored, phones };
     this.save();
@@ -361,13 +387,15 @@ export class PairedPhones {
     return true;
   }
 
-  /** Writes the file; one that can't be written leaves the phones in memory, as they are. */
+  /**
+   * Writes the file whole, as it is written again each minute that a phone is used and a
+   * crash in between would forget every phone; one that can't be written leaves the
+   * phones in memory, as they are.
+   */
   private save(): void {
     if (this.file) {
       try {
-        writeFileSync(this.file, `${JSON.stringify(this.stored, null, 2)}\n`, {
-          mode: 0o600,
-        });
+        writeWholeSync(this.file, `${JSON.stringify(this.stored, null, 2)}\n`);
       } catch {}
     }
   }

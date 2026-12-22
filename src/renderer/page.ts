@@ -1582,10 +1582,11 @@ export function writingHtml(written: string): string {
 
 /**
  * The words of a picture model that refused a request by its own rules, as OpenAI's
- * answer "a safety rejection" or "content policy" for a character of a film or a game.
+ * answer "a safety rejection" or "content policy" for a character of a film or a game;
+ * no connection that a computer refused, such as net::ERR_CONNECTION_REFUSED.
  */
 const REFUSED_BY_RULES =
-  /safety|content.?polic|moderation|rejected|refused|not allowed/i;
+  /safety|content.?polic|moderation|rejected|(?<!connection )\brefused\b|not allowed/i;
 
 /**
  * A job of pictures in the chat: a ring that turns with the time that it runs, while

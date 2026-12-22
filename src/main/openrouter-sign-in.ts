@@ -128,8 +128,9 @@ export async function signInOpenRouter(sign: SignIn): Promise<SignInResult> {
   // page that says so, or why there is none.
   let taken = false;
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
-    const url = new URL(request.url as string, "http://localhost");
-    if (request.method !== "GET" || url.pathname !== CALLBACK_PATH) {
+    // An address that is none, such as "//[", which any program here may ask for.
+    const url = URL.parse(request.url as string, "http://localhost");
+    if (request.method !== "GET" || url?.pathname !== CALLBACK_PATH) {
       response.writeHead(404, { connection: "close" }).end();
       return;
     }

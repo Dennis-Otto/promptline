@@ -52,6 +52,8 @@ export interface PhoneStatus {
   readonly phones: readonly PairedPhone[];
   /** How many phones have the page open now. */
   readonly connected: number;
+  /** Which phones have it open, by their ids. */
+  readonly open: readonly string[];
   /** Why the server didn't start, such as a port that another program holds. */
   readonly problem: string | null;
   /** Whether wrong codes ended the last pairing a moment ago: a new code comes soon. */

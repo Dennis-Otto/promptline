@@ -5,12 +5,10 @@
  * The requests follow the reference of generateContent of the API; the tests answer as
  * it does, and no test calls the API itself, whose pictures cost the user.
  */
-import { writeFileSync } from "node:fs";
-import path from "node:path";
 import type { PictureShape } from "../shared/document/clip.ts";
 import { type PictureModelInfo, tokenCost } from "../shared/picture-models.ts";
 import type { Fetcher } from "./openai-pictures.ts";
-import { answerOf, pictureSignal } from "./picture-request.ts";
+import { answerOf, pictureSignal, savedPictures } from "./picture-request.ts";
 
 /** The models of the API, each of which answers at its own path. */
 export const GOOGLE_API =
@@ -84,11 +82,6 @@ export function googleCost(
     text: tokens(usage.thoughtsTokenCount) + Math.max(0, answer - image),
     image,
   });
-}
-
-/** The ending of a file of a picture of its type, PNG unless the API says otherwise. */
-function endingOf(type: unknown): string {
-  return type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : "png";
 }
 
 /** A part of a request for a picture that it starts from, as a data URL gives it. */
@@ -222,16 +215,7 @@ export async function googlePictures(
     };
   }
   return {
-    files: pictures.map((picture, at) => {
-      const file = path.join(
-        folder,
-        `${name}-${at + 1}.${endingOf(picture.type)}`,
-      );
-      writeFileSync(file, Buffer.from(picture.data, "base64"), {
-        mode: 0o600,
-      });
-      return file;
-    }),
+    ...savedPictures(folder, name, pictures),
     cost: googleCost(info, body?.usageMetadata, pictures.length),
   };
 }

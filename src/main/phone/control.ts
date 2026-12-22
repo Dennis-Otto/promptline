@@ -128,6 +128,7 @@ export class PhoneControl {
       expires: pairing?.expires ?? null,
       phones: this.phones.list(),
       connected: running?.connected() ?? 0,
+      open: running?.open() ?? [],
       problem: this.phones.on ? this.problem : null,
       ...(paused ? { paused } : {}),
     };

@@ -11,7 +11,7 @@ import {
   openRouterKey,
   openRouterPictures,
 } from "../src/main/openrouter.ts";
-import { PictureJobs } from "../src/main/picture-jobs.ts";
+import { type JobRun, PictureJobs } from "../src/main/picture-jobs.ts";
 import {
   openRouterKeyPictures,
   pictureRequest,
@@ -290,6 +290,37 @@ describe("pictures from OpenRouter", () => {
       why: "OpenRouter sent no picture.",
     });
     assert.deepEqual(await ask(null), { why: "OpenRouter sent no picture." });
+    // It had begun its answer with success when the model refused or failed.
+    assert.deepEqual(
+      await ask({
+        error: { code: 403, message: "Flagged" },
+        usage: { cost: 0 },
+      }),
+      {
+        why: "OpenRouter refused the picture by its rules (Flagged).",
+        cost: 0,
+      },
+    );
+    assert.deepEqual(
+      await ask({ error: { code: "server_error", message: "Overloaded" } }),
+      { why: "OpenRouter made no picture: Overloaded" },
+    );
+    // One that it refuses at once may be charged too, where it says so.
+    assert.deepEqual(
+      await openRouterPictures(
+        api(() =>
+          Response.json(
+            { error: { message: "Down" }, usage: { cost: 0.01 } },
+            { status: 500 },
+          ),
+        ).fetcher,
+        "sk-or-1",
+        GPT,
+        { prompt: "x", from: [] },
+        where,
+      ),
+      { why: "OpenRouter made no picture: Down", cost: 0.01 },
+    );
   });
 });
 
@@ -473,6 +504,51 @@ describe("pictures of OpenRouter in the chat", () => {
     });
     assert.equal(generatedProblem(origin), null);
     assert.equal(shown[0]?.length, 2);
+  });
+
+  it("say how many of the drafts didn't come and why, but not of a job that was cancelled", async () => {
+    const host = {
+      program: async () => null,
+      home: "",
+      attached: attachedFiles(),
+      show: () => {},
+      folder,
+    };
+    // Of three drafts, the first comes, and the model refuses the others.
+    const ask = (run?: JobRun) => {
+      let asked = 0;
+      return openRouterKeyPictures(
+        host,
+        "sk-or-1",
+        async () => {
+          asked += 1;
+          return asked === 1
+            ? picture()
+            : new Response(JSON.stringify({ error: { message: "Flagged" } }), {
+                status: 403,
+              });
+        },
+        "openrouter-nano-banana-3",
+        pictureRequest("a fox", 3, [], undefined, {}),
+        run,
+      );
+    };
+    const made = await ask();
+    assert.ok("files" in made);
+    assert.equal(made.files.length, 1);
+    assert.deepEqual(made.missing, {
+      count: 2,
+      why: "OpenRouter refused the picture by its rules (Flagged).",
+    });
+    const stop = new AbortController();
+    const cancelled = await ask({
+      id: "pictures-1",
+      signal: stop.signal,
+      landed: () => stop.abort(),
+    });
+    assert.ok("files" in cancelled);
+    assert.equal(cancelled.files.length, 1);
+    assert.equal("missing" in cancelled, false);
   });
 
   it("count what a draft cost that a cancelled job asked for, and end its request", async () => {

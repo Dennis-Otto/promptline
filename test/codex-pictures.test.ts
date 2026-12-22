@@ -619,7 +619,10 @@ describe("the drafts of a request for pictures", () => {
     ]);
     const request = pictureRequest("a fox", 2, [], undefined, {});
     const a = path.join(home, "generated_images", "t-1", "a.png");
-    assert.deepEqual(await chatPictures(some.host, request), { files: [a] });
+    assert.deepEqual(await chatPictures(some.host, request), {
+      files: [a],
+      missing: { count: 1, why: "I can't." },
+    });
     // Without a job, they show together at the end.
     assert.deepEqual(
       some.shown.map((each) => [each.job, each.pictures.length]),

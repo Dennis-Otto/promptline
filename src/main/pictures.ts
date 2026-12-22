@@ -285,8 +285,9 @@ function costOf(made: readonly Made[]): { cost?: number } {
 /**
  * Makes the drafts of a request side by side, each by `one`, and shows each as it
  * comes: in the slideshow of the job, which grows, or all together at the end where
- * no job runs. The files of all, or why there are none, with what they cost, which
- * counts a draft that came after the job was cancelled too, as its request was paid.
+ * no job runs. The files of all, how many didn't come and why, or why there are none,
+ * with what they cost, which counts a draft that came after the job was cancelled too,
+ * as its request was paid.
  */
 async function drafts(
   host: PictureHost,
@@ -346,16 +347,20 @@ async function drafts(
     }),
   );
   const cost = costOf(made);
+  const failed = made.flatMap((each) => ("why" in each ? [each.why] : []));
+  const [why] = failed;
   if (all.length === 0) {
-    const failed = made.find((each) => "why" in each) as
-      | { readonly why: string }
-      | undefined;
-    return { why: failed?.why ?? "No picture came.", ...cost };
+    return { why: why ?? "No picture came.", ...cost };
   }
   if (!run) {
     shown(host, all);
   }
-  return { files: all, ...cost };
+  // Drafts that a cancelled job ended are no news.
+  const missing =
+    why === undefined || run?.signal.aborted
+      ? {}
+      : { missing: { count: failed.length, why } };
+  return { files: all, ...missing, ...cost };
 }
 
 /** Asks Codex for pictures for the chat, a run for each draft, side by side; their files, or why there are none. */

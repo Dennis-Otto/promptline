@@ -1935,13 +1935,17 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   const at = `http://127.0.0.1:${on.port}`;
   const paired = await fetch(`${at}/api/pair`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ code: on.code }),
   });
   const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
   const ask = (method: string, where: string, body?: unknown) =>
     fetch(`${at}${where}`, {
       method,
-      headers: { cookie: cookie as string },
+      headers: {
+        cookie: cookie as string,
+        "content-type": "application/json",
+      },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   const connected = async () => {
@@ -5468,13 +5472,17 @@ describe("the chat of the app", () => {
     const at = `http://127.0.0.1:${on.port}`;
     const paired = await fetch(`${at}/api/pair`, {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: on.code }),
     });
     const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
     const ask = (method: string, where: string, body?: unknown) =>
       fetch(`${at}${where}`, {
         method,
-        headers: { cookie: cookie as string },
+        headers: {
+          cookie: cookie as string,
+          "content-type": "application/json",
+        },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     /** What the phone may do besides, as the first event of its page says. */
@@ -7810,7 +7818,10 @@ describe("the phone in the home network", () => {
   ) =>
     fetch(`http://127.0.0.1:${port}${at}`, {
       method,
-      headers: options.cookie ? { cookie: options.cookie } : {},
+      headers: {
+        "content-type": "application/json",
+        ...(options.cookie ? { cookie: options.cookie } : {}),
+      },
       ...(options.body ? { body: options.body } : {}),
     });
 
@@ -8237,11 +8248,39 @@ describe("pictures of Nano Banana in the app", () => {
             "The pictures cost $0.034; $0.067 this month so far.",
       ),
     );
+    // Of two drafts, one that the model refuses: the chat says that it is missing and why.
+    const answers = net.fetch as (
+      url: string,
+      init: RequestInit,
+    ) => Promise<Response>;
+    let drafts = 0;
+    net.fetch = async (url: string, init: RequestInit) => {
+      drafts += 1;
+      return drafts === 1
+        ? Response.json({ promptFeedback: { blockReason: "SAFETY" } })
+        : answers(url, init);
+    };
+    fake.sent.length = 0;
+    const some = (await fake.served[0]?.generate?.("a fox", 2, [])) as {
+      files: string[];
+      missing?: { count: number };
+    };
+    assert.equal(some.files.length, 1);
+    assert.equal(some.missing?.count, 1);
+    assert.ok(
+      fake.sent.some(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { text?: string }).text ===
+            "1 picture didn't come: The Gemini API refused the picture by its rules (SAFETY).",
+      ),
+    );
+    net.fetch = answers;
     // Beyond the budget, a job waits for the next month, and the next start knows the month.
     call("set-settings", { pictureBudget: "0,05" });
     const before = asked.length;
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
-      why: "The budget of pictures for this month is reached: $0.067 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+      why: "The budget of pictures for this month is reached: $0.101 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
     });
     assert.equal(asked.length, before);
     assert.ok(new PictureSpend(spendFile).month() > 0.067);

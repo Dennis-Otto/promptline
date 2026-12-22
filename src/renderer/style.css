@@ -8534,8 +8534,9 @@ svg.sheet-font-icon {
 }
 
 #phone-sheet .phone-list li {
-  display: flex;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 8px;
   align-items: center;
   padding: 6px 12px;
   background: var(--fill);
@@ -8554,15 +8555,14 @@ svg.sheet-font-icon {
   border-radius: var(--radius-control);
 }
 
-#phone-sheet .phone-name {
-  flex: 1;
-}
-
+/* Since when and how lately a phone is used, below its name, whose button is beside both. */
 #phone-sheet .phone-since {
+  grid-column: 1;
   color: var(--text-secondary);
 }
 
 #phone-sheet .phone-remove {
+  grid-area: 1 / 2 / span 2;
   height: 24px;
   padding: 0 10px;
   border-radius: var(--radius-control);

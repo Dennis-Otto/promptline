@@ -9,10 +9,12 @@ import { qrModules } from "../shared/document/qr.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import {
   type NotifyStatus,
+  type PairedPhone,
   type PhoneStatus,
   pairAddress,
 } from "../shared/phone.ts";
 import { escapeHtml } from "./html.ts";
+import { whenText } from "./mcp-clients-view.ts";
 
 /** The type of a photo of the phone by its name; none for another file. */
 export function pictureType(name: string): string {
@@ -29,6 +31,27 @@ export function qrSvg(text: string): string {
   const modules = qrModules(text, "M") as boolean[][];
   const size = modules.length;
   return `<svg class="phone-qr" viewBox="-4 -4 ${size + 8} ${size + 8}" role="img" aria-label="QR"><rect x="-4" y="-4" width="${size + 8}" height="${size + 8}" fill="#ffffff"/><path fill="#000000" d="${gridOutline(modules, 1)}"/></svg>`;
+}
+
+/**
+ * What tells phones of one name apart, such as two iPhones: since when each is paired,
+ * and that its page is open now, else when it was last used.
+ */
+function phoneUse(
+  phone: PairedPhone,
+  status: PhoneStatus,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  const since = text("phone.since", {
+    date: new Date(phone.created).toLocaleDateString(locale),
+  });
+  if (status.open.includes(phone.id)) {
+    return `${since} · ${text("phone.openNow")}`;
+  }
+  return phone.lastUsed
+    ? `${since} · ${text("phone.lastUsed", { date: whenText(phone.lastUsed, locale) })}`
+    : since;
 }
 
 /** The sheet of the phone, as the status of the main process says it, at a time in ms. */
@@ -70,7 +93,7 @@ export function phoneSheetHtml(
     ? `<ul class="phone-list">${status.phones
         .map(
           (phone) =>
-            `<li><span class="phone-name">${escapeHtml(phone.name)}</span><span class="phone-since">${escapeHtml(text("phone.since", { date: new Date(phone.created).toLocaleDateString(locale) }))}</span><button type="button" class="phone-remove" data-remove="${escapeHtml(phone.id)}">${escapeHtml(text("phone.remove"))}</button></li>`,
+            `<li><span class="phone-name">${escapeHtml(phone.name)}</span><span class="phone-since">${escapeHtml(phoneUse(phone, status, locale))}</span><button type="button" class="phone-remove" data-remove="${escapeHtml(phone.id)}" aria-label="${escapeHtml(text("phone.removeNamed", { name: phone.name }))}">${escapeHtml(text("phone.remove"))}</button></li>`,
         )
         .join("")}</ul>`
     : `<p class="phone-hint">${escapeHtml(text("phone.none"))}</p>`;

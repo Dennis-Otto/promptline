@@ -129,6 +129,27 @@ describe("the tools of the pictures of the chat", () => {
       files: ["/codex/a.png"],
       cancelled: true,
     });
+    // One of which not all came says how many are missing and why.
+    const missing = { count: 1, why: "Refused by its rules" };
+    const some = pictureJobs.start(2, async () => ({
+      files: ["/codex/a.png"],
+      missing,
+    }));
+    assert.deepEqual(await run(workspace, "wait_for_pictures", { job: some }), {
+      files: ["/codex/a.png"],
+      missing,
+    });
+    const waited = await run(
+      {
+        history,
+        client: "codex",
+        changed: () => {},
+        generate: async () => ({ files: ["/codex/a.png"], missing }),
+      },
+      "generate_pictures",
+      { prompt: "a fox", count: 2 },
+    );
+    assert.deepEqual((waited as { missing?: unknown }).missing, missing);
   });
 
   it("change one spot of a picture of the drawing or of the chat, by a box or a mask", async () => {

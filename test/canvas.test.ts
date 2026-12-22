@@ -2762,6 +2762,7 @@ describe("mount", () => {
         expires: null,
         phones: [],
         connected: 0,
+        open: [],
         problem: null,
       }),
       set: async () => {

@@ -61,7 +61,10 @@ export interface Answer {
   body: Buffer;
 }
 
-/** A request of a phone to the server, as node:http makes it: no header that the test doesn't give. */
+/**
+ * A request of a phone to the server, as node:http makes it: a POST as JSON, as the page
+ * sends it, and no other header that the test doesn't give.
+ */
 export function call(
   port: number,
   method: string,
@@ -75,7 +78,11 @@ export function call(
         port,
         method,
         path: at,
-        headers: { host: `127.0.0.1:${port}`, ...options.headers },
+        headers: {
+          host: `127.0.0.1:${port}`,
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...options.headers,
+        },
       },
       (answer) => {
         const chunks: Buffer[] = [];
