@@ -169,6 +169,41 @@ describe("the check for the machine off the page", () => {
     assert.equal(found.length, 2);
   });
 
+  it("gives the worker one document at a time, and after its answer the newest alone", () => {
+    const fake = fakeWorker();
+    const clock = timers();
+    const check = checker(() => fake.worker, clock.wait, clock.forget);
+    const found: Finding[][] = [];
+    const change = (x: number) =>
+      check(document(x), [], (findings) => found.push(findings));
+    const posted = () => fake.jobs.map((job) => job.id);
+    const answer = () =>
+      fake.worker.onmessage?.({
+        data: answerCheck(fake.jobs.at(-1) as CheckJob),
+      });
+    // Twenty steps of an agent, each a moment after the one before, while the first is checked.
+    for (let step = 0; step < 20; step += 1) {
+      change(step === 19 ? 900 : 10);
+      clock.run();
+    }
+    assert.deepEqual(posted(), [1]);
+    answer();
+    assert.deepEqual(posted(), [1, 20]);
+    assert.equal(found.length, 0);
+    // A change that comes while the newest is checked waits its moment first.
+    change(10);
+    answer();
+    assert.deepEqual(posted(), [1, 20]);
+    clock.run();
+    assert.deepEqual(posted(), [1, 20, 21]);
+    answer();
+    assert.deepEqual(found, [checkDocument(document(10), [])]);
+    // Nothing waits any more, and the next change goes at once.
+    change(900);
+    clock.run();
+    assert.deepEqual(posted(), [1, 20, 21, 22]);
+  });
+
   it("checks on the page what waits once the worker fails, and all that follows", () => {
     const fake = fakeWorker();
     const clock = timers();

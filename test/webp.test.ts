@@ -347,6 +347,7 @@ describe("a WebP written again by the page", () => {
   it("is drawn off the page at its size and written as the type asked for", async () => {
     const calls: unknown[][] = [];
     const bitmap = { width: 3, height: 2, close: () => calls.push(["close"]) };
+    let made: Uint8Array | null = new Uint8Array([7, 8, 9]);
     const page = {
       read: async (blob: Blob) => {
         calls.push([
@@ -359,15 +360,16 @@ describe("a WebP written again by the page", () => {
       canvas: (width: number, height: number) => {
         calls.push(["canvas", width, height]);
         return {
+          size: [width, height],
           getContext: (kind: string) => ({
             drawImage: (image: unknown, x: number, y: number) =>
               calls.push(["draw", kind, image === bitmap, x, y]),
           }),
-          convertToBlob: async (options: unknown) => {
-            calls.push(["write", options]);
-            return new Blob([new Uint8Array([7, 8, 9])]);
-          },
         };
+      },
+      file: async (canvas: { size: number[] }, ...asked: unknown[]) => {
+        calls.push(["write", canvas.size, ...asked]);
+        return made;
       },
     } as unknown as PicturePage;
     assert.equal(JPEG_QUALITY, 0.92);
@@ -380,10 +382,16 @@ describe("a WebP written again by the page", () => {
       ["canvas", 3, 2],
       ["draw", "2d", true, 0, 0],
       ["close"],
-      ["write", { type: "image/jpeg", quality: 0.92 }],
+      ["write", [3, 2], "image/jpeg", 0.92],
     ]);
     await webpAs(lying, "image/jpeg", page);
     assert.deepEqual(calls[5], ["read", "image/jpeg", [...lying]]);
+    // A canvas that the browser makes no file of.
+    made = null;
+    assert.equal(
+      await webpAs(new Uint8Array([1, 2]), "image/jpeg", page),
+      "the window made no file of the WebP",
+    );
   });
 
   it("says why where the page can't read it", async () => {

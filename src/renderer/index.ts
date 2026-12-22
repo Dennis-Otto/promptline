@@ -538,6 +538,7 @@ import {
   zoomShown,
   zoomTyped,
 } from "./canvas/zooming.ts";
+import { canvasFile } from "./canvas-file/index.ts";
 import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
@@ -1378,6 +1379,7 @@ const kit = life.kit;
 const picturePage: PicturePage = {
   read: (blob) => createImageBitmap(blob),
   canvas: (width, height) => new OffscreenCanvas(width, height),
+  file: canvasFile,
 };
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
@@ -7575,6 +7577,7 @@ async function openSketch(start?: { file: string; still: SketchStill | null }) {
     changed: (empty) => {
       add.disabled = empty;
     },
+    write: canvasFile,
   });
   sketchSheet.showModal();
 }
@@ -7677,6 +7680,7 @@ async function openRegion(file: string, url: string) {
       height: Math.max(200, innerHeight - 340),
     },
     changed: ready,
+    write: canvasFile,
   });
   field.addEventListener("input", ready);
   regionSheet.showModal();

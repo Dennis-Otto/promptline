@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   answerFit,
-  FIT_PROGRESS_MS,
   type FitAnswer,
   type FitJob,
   type FitWorker,
   fitter,
 } from "../src/renderer/fitter.ts";
 import { boxOf } from "../src/shared/document/check.ts";
-import { countFits } from "../src/shared/document/fits.ts";
+import { countFits, FIT_PROGRESS_MS } from "../src/shared/document/fits.ts";
 import {
   createDocument,
   type Document,

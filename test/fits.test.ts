@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { fitsHtml, fitsPart } from "../src/renderer/fits-view.ts";
 import { inspectorHtml } from "../src/renderer/inspector.ts";
 import { inZone } from "../src/shared/document/bed.ts";
@@ -8,8 +9,10 @@ import { boxOf } from "../src/shared/document/check.ts";
 import {
   countFits,
   type Fits,
+  type FitsLaid,
   fitSteps,
   fitsAt,
+  layFits,
   MAX_FITS,
 } from "../src/shared/document/fits.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -17,6 +20,7 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  type Matrix,
   plateLeft,
   plateTop,
 } from "../src/shared/document/model.ts";
@@ -412,10 +416,76 @@ describe("the count in the inspector", () => {
   });
 });
 
+describe("the copies laid in one go for a thread", () => {
+  it("lie as countFits lays them, and it says every so often where those so far lie", () => {
+    // Circles of 20 mm on an artboard of 80 mm: seven more one by one, eight in rows.
+    const ring: DrawObject = {
+      id: "ring",
+      name: "Ring",
+      kind: "ellipse",
+      radiusX: 10,
+      radiusY: 10,
+      transform: [1, 0, 0, 1, 13, 13],
+      style: STYLE,
+      process: null,
+    };
+    const document = {
+      ...board([ring]),
+      artboard: { width: 80, height: 80 },
+    };
+    const fits = countFits(document, ["ring"], boxOf);
+    const said: number[] = [];
+    let clock = 0;
+    const laid = layFits(
+      document,
+      ["ring"],
+      boxOf,
+      {},
+      (matrices) => said.push(matrices.length),
+      () => {
+        clock += 1;
+        return clock;
+      },
+      1,
+    );
+    assert.deepEqual(laid, { matrices: fits?.matrices, capped: false });
+    assert.equal(fits?.count, 8);
+    assert.ok(said.length > 1);
+    assert.ok(said.every((count) => count <= (fits?.count ?? 0)));
+    // However quick the copies come, once before the search for rows: those one by one.
+    const once: number[] = [];
+    layFits(
+      document,
+      ["ring"],
+      boxOf,
+      {},
+      (matrices) => once.push(matrices.length),
+      () => 0,
+    );
+    assert.deepEqual(once, [7]);
+    // By the clock of the thread, and without anyone who hears it, the same.
+    assert.deepEqual(layFits(document, ["ring"], boxOf, {}), laid);
+    assert.equal(layFits(document, ["gone"], boxOf, {}), null);
+  });
+});
+
 describe("the chat tool count_fits", () => {
   const tool = TOOLS.find((each) => each.name === "count_fits");
 
-  it("counts, shows each copy to the window, and places them where asked", () => {
+  /** A thread that says where the first so many copies lie, for each of the numbers, and then the end. */
+  const saying = (counts: readonly number[]): Work => ({
+    run: async (job, input, progress) => {
+      const laid = await inlineWork.run(job, input);
+      for (const count of counts) {
+        (progress as (matrices: readonly Matrix[]) => void)(
+          (laid as FitsLaid).matrices.slice(0, count),
+        );
+      }
+      return laid;
+    },
+  });
+
+  it("counts, shows the copies to the window as they are laid, and places them where asked", async () => {
     assert.ok(tool);
     const document = applyAll(board([square("sq", 50, 3, 3)]), [
       { type: "add-group", group: { id: "g", name: "Pair" } },
@@ -431,27 +501,39 @@ describe("the chat tool count_fits", () => {
       client: "Test agent",
       changed: () => {},
       progress: (look) => looks.push(look),
+      // The thread says at each of its steps where the copies laid so far lie.
+      work: saying([0, 1, 6, 14]),
     };
-    assert.deepEqual(tool.run(space, { ids: ["Square"] } as never), {
+    assert.deepEqual(await tool.run(space, { ids: ["Square"] } as never), {
       count: 14,
       capped: false,
     });
     assert.equal(space.history.document, document);
     assert.equal(looks.at(-1), null);
+    // None laid yet shows nothing new.
     assert.deepEqual(
-      looks.flatMap((look) => (look?.kind === "fitting" ? [look.count] : [])),
-      Array.from({ length: 14 }, (_, at) => at + 1),
+      looks.flatMap((look) =>
+        look?.kind === "fitting"
+          ? [[look.count, Object.keys(look.document.objects).length]]
+          : [],
+      ),
+      [
+        [1, 2],
+        [6, 7],
+        [14, 15],
+      ],
     );
     // The part by the id of its object counts the same.
     assert.equal(
-      (tool.run(space, { ids: ["sq"] } as never) as { count: number }).count,
+      ((await tool.run(space, { ids: ["sq"] } as never)) as { count: number })
+        .count,
       14,
     );
     // A group by its name, placed as one step.
-    const placed = tool.run(space, { ids: ["Pair"], place: true } as never) as {
-      count: number;
-      copies: string[];
-    };
+    const placed = (await tool.run(space, {
+      ids: ["Pair"],
+      place: true,
+    } as never)) as { count: number; copies: string[] };
     assert.equal(placed.count, 14);
     assert.equal(placed.copies.length, 14);
     assert.equal(Object.keys(space.history.document.objects).length, 15);
@@ -461,14 +543,71 @@ describe("the chat tool count_fits", () => {
       client: "Test agent",
       changed: () => {},
     };
-    assert.deepEqual(tool.run(quiet, { ids: ["g"], place: true } as never), {
-      count: 0,
-      capped: false,
-      copies: [],
-    });
+    assert.deepEqual(
+      await tool.run(quiet, { ids: ["g"], place: true } as never),
+      { count: 0, capped: false, copies: [] },
+    );
   });
 
-  it("refuses a part without a size", () => {
+  it("counts again where the user changes the drawing meanwhile, and gives up where it changes each time", async () => {
+    assert.ok(tool);
+    /** A chat whose user puts another square on the drawing in each of the first counts. */
+    const meanwhile = (changes: number) => {
+      const history = new History(board([square("sq", 50, 3, 3)]));
+      const looks: (NestLook | null)[] = [];
+      let counted = 0;
+      const space: Workspace = {
+        history,
+        client: "Test agent",
+        changed: () => {},
+        progress: (look) => looks.push(look),
+        work: {
+          run: async (job, input, progress) => {
+            counted += 1;
+            if (counted <= changes) {
+              history.commit({
+                label: "Add a square",
+                author: { kind: "user" },
+                operations: [
+                  {
+                    type: "add-object",
+                    layer: history.document.layers[0]?.id as string,
+                    index: 0,
+                    object: square(`by-hand-${counted}`, 50, 60 * counted, 60),
+                  },
+                ],
+              });
+            }
+            return saying([1]).run(job, input, progress);
+          },
+        },
+      };
+      return { space, looks, counts: () => counted };
+    };
+    const once = meanwhile(1);
+    const made = (await tool.run(once.space, {
+      ids: ["sq"],
+      place: true,
+    } as never)) as { count: number };
+    // One less than beside the part alone, as the square of the user keeps its room.
+    assert.equal(made.count, 13);
+    assert.equal(once.counts(), 2);
+    assert.equal(
+      Object.keys(once.space.history.document.objects).length,
+      2 + 13,
+    );
+    // The count of the drawing as it was before shows nothing in the window.
+    assert.equal(once.looks.length, 2);
+    const always = meanwhile(9);
+    await assert.rejects(
+      async () => tool.run(always.space, { ids: ["sq"] } as never),
+      /The drawing changed each time while this was counted/,
+    );
+    assert.equal(always.counts(), 3);
+    assert.deepEqual(always.looks, [null]);
+  });
+
+  it("refuses a part without a size", async () => {
     assert.ok(tool);
     // A document of an older Promptline, without groups.
     const { groups: _groups, ...older } = board([
@@ -489,8 +628,8 @@ describe("the chat tool count_fits", () => {
       client: "Test agent",
       changed: () => {},
     };
-    assert.throws(
-      () => tool.run(space, { ids: ["Words"] } as never),
+    await assert.rejects(
+      async () => tool.run(space, { ids: ["Words"] } as never),
       /None of the objects has a size to count/,
     );
   });

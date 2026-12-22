@@ -8,6 +8,7 @@
 import { createWorker, OEM } from "tesseract.js";
 import { dataUrlBytes } from "../../shared/base64.ts";
 import { TEXT_LANGUAGES } from "../../shared/document/text-read.ts";
+import { canvasFile } from "../canvas-file/index.ts";
 import { type Recognized, withItsWorker } from "../read-text.ts";
 
 /** The pixels of the longer side that a picture is read at, at least, as small letters read badly. */
@@ -42,8 +43,13 @@ async function prepared(src: string): Promise<{
   context.imageSmoothingQuality = "high";
   context.drawImage(picture, 0, 0, width, height);
   picture.close();
+  // In a worker: on the page, it would wait until the page rests.
+  const png = await canvasFile(canvas, "image/png");
+  if (!png) {
+    throw new Error("The page made no PNG of the picture.");
+  }
   return {
-    png: await canvas.convertToBlob({ type: "image/png" }),
+    png: new Blob([png as Uint8Array<ArrayBuffer>]),
     width,
     height,
   };

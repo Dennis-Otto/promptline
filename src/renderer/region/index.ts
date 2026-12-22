@@ -6,6 +6,7 @@
  * the picture changes, clear where it stays. What decides lies in
  * src/shared/region-edit.ts in the main process.
  */
+import { type CanvasFile, pageFile } from "../canvas-file.ts";
 import type { RegionTool } from "../region-sheet.ts";
 
 /** The colour of the marks, which the sheet shows half transparent over the picture. */
@@ -38,6 +39,8 @@ export interface RegionOptions {
   readonly room: { readonly width: number; readonly height: number };
   /** Called after each change, with whether nothing is marked now. */
   readonly changed: (empty: boolean) => void;
+  /** Writes the marks as a file; on the thread of the page unless given, as on the phone. */
+  readonly write?: CanvasFile;
 }
 
 /** Opens the pad in the markup of regionSheetHtml inside root. */
@@ -253,10 +256,7 @@ export function openRegionPad(
       if (nothing) {
         return null;
       }
-      const blob = await new Promise<Blob | null>((done) =>
-        ink.toBlob(done, "image/png"),
-      );
-      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+      return (options.write ?? pageFile)(ink, "image/png");
     },
     empty: () => nothing,
     close() {
