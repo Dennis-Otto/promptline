@@ -10,6 +10,7 @@
 - **The check measures arcs and curves as far as they reach.** A plate with round corners, a circle or an alignment mark near an edge was reported off the artboard, by up to the radius of its arcs, and the chat aligned such a part that far off. Path data as Lucide writes it, with the flags of its arcs together, had no size at all, so that nothing said that it lies off the artboard or is open.
 - **A straight cut is no longer called a part smaller than 0.5 mm**, and a finding about a device, such as material too thick for the C1's mat, stays let stand when the design moves.
 - **A path keeps its constraints when it is scaled.** Its fixed lengths and pinned points kept their old numbers, and the next change of a point pulled the path out of shape.
+- **The import of DXF takes more files as they are.** Files of thousands of arcs or of very long polylines failed with an error of the program. Slots and circles drawn as polylines lay half off the artboard, parts mirrored in the program of CAD lay in the wrong place, lines that take the colour of their layer came in black, and empty lines at the end made a file no DXF.
 
 ### Performance
 
