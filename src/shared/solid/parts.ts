@@ -430,6 +430,35 @@ export function partSvg(part: SolidPart): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNumber(width)}mm" height="${svgNumber(height)}mm" viewBox="0 0 ${svgNumber(width)} ${svgNumber(height)}"><g transform="translate(${svgNumber(-x)} ${svgNumber(-y)})"><g fill="#000000" fill-rule="evenodd" stroke="none">${part.elements.join("")}</g></g></svg>`;
 }
 
+/** The size of a sheet in the name of a material, such as 600 x 400 mm or 600 × 400 × 3 mm. */
+const SHEET_SIZE =
+  /\d+(?:[.,]\d+)?(?:\s*mm)?(?:\s*[x×*]\s*\d+(?:[.,]\d+)?(?:\s*mm\b)?)+/gi;
+
+/** A number as people write it, with a point or a comma. */
+const numberOf = (text: string) => Number(text.replace(",", "."));
+
+/** The shortest side of a sheet, in mm: a number below is none, as in 2 x 3 mm glued. */
+const LEAST_SIDE = 50;
+
+/**
+ * The thickness that the name of a material says, in mm, or null: the first number of
+ * mm that isn't of the size of its sheet; of a sheet of three numbers the least.
+ */
+function namedThickness(name: string): number | null {
+  const said = name
+    .replace(SHEET_SIZE, (size) => {
+      const sides = (size.match(/\d+(?:[.,]\d+)?/g) as string[]).map(numberOf);
+      const least = Math.min(...sides);
+      return sides.length > 2
+        ? ` ${least} mm `
+        : least >= LEAST_SIDE
+          ? " "
+          : size;
+    })
+    .match(/(\d+(?:[.,]\d+)?)\s*mm\b/i);
+  return said ? numberOf(said[1] as string) : null;
+}
+
 /**
  * The thickness of the material in mm: as the user's library has the material of the
  * drawing, or as its name says it, as in "Poplar plywood 6 mm"; null where neither does.
@@ -443,9 +472,5 @@ export function materialThickness(
     return null;
   }
   const own = library.find((each) => each.id === material.id);
-  if (own) {
-    return own.thickness;
-  }
-  const said = /(\d+(?:[.,]\d+)?)\s*mm\b/i.exec(material.name);
-  return said ? Number((said[1] as string).replace(",", ".")) : null;
+  return own ? own.thickness : namedThickness(material.name);
 }

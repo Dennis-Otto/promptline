@@ -816,14 +816,23 @@ const PARTS_NAMED = 16;
 
 /**
  * The words of a plate or a part that the laser cuts for itself, not for the build:
- * tests and samples, spares and jigs, in English and German.
+ * tests and samples, spares and jigs, in English and German. Each starts a word, so that
+ * a transparent window, whose name has a spare in it, is built; a German word may end in
+ * a test as well, such as Materialtest.
  */
 const OUT_OF_BUILD =
-  /test|probe|prüf|pruef|muster|sample|versuch|kalibr|calibr|kerf|ersatz|spare|reserve|schablone|template|jig/i;
+  /(?<!\p{L})(?:test|probe|prüf|pruef|muster|sample|versuch|kalibr|calibr|kerf|ersatz|spare|reserve|schablone|template|jigs?(?!\p{L}))|(?:test|probe|muster|schablone|versuch)(?:e|s|n|en)?(?!\p{L})/iu;
+
+/**
+ * Words with one of those in them that name a part of the build all the same: English
+ * words that end like a test, and the spare wheel or the reserve tank of a model car.
+ */
+const BUILT_ALL_THE_SAME =
+  /(?<!\p{L})(?:(?:la|grea|fas|bes|pro|con|brigh|ligh|tigh|shor|swee|smar|nea|fla)test|protests?|contests?|(?:reserve|ersatz)-?\s?(?:rad|räder|reifen|tank|kanister)|spare\s+(?:wheel|tyre|tire|tank)s?)(?!\p{L})/giu;
 
 /** Whether a plate or a part says by its name that it stays out of the build, as a test. */
 export function outOfBuild(name: string): boolean {
-  return OUT_OF_BUILD.test(name);
+  return OUT_OF_BUILD.test(name.replace(BUILT_ALL_THE_SAME, " "));
 }
 
 /**

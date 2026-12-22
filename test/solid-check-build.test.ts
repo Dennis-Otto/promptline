@@ -99,6 +99,14 @@ describe("the parts that a build of the box takes", () => {
       buildParts(renamed, ASSEMBLED, T).map((each) => each.name),
       ["bottom", "Lid", "Front", "Wall", "Wall (2)", "Wall (3)"],
     );
+    // A part that has such a name itself keeps it, alone.
+    const own = renamed.map((part) =>
+      part.id === "lid" ? named("Wall (2)")(part) : part,
+    );
+    assert.deepEqual(
+      buildParts(own, ASSEMBLED, T).map((each) => each.name),
+      ["bottom", "Wall (2)", "Front", "Wall", "Wall (3)", "Wall (4)"],
+    );
   });
 });
 

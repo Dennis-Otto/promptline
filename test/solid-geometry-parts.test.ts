@@ -514,6 +514,21 @@ describe("the thickness of the material", () => {
     assert.equal(materialThickness(named("mdf", "MDF 4.5 MM"), []), 4.5);
   });
 
+  it("is not the size of the sheet that the name says beside it", () => {
+    for (const [name, thickness] of [
+      ["Sperrholz 600 x 400 mm, 3 mm", 3],
+      ["Birke 300x200 mm 4 mm", 4],
+      ["Poplar 600 × 400 × 3 mm", 3],
+      ["MDF 2,5 mm x 300 mm x 300 mm", 2.5],
+      ["Pappel 3mm (300 mm * 200 mm)", 3],
+      ["Birch 300x200, 5 mm", 5],
+      ["Plywood, glued 2 x 3 mm", 3],
+      ["Acrylic 600 x 400 mm", null],
+    ] as const) {
+      assert.equal(materialThickness(named("own", name), []), thickness, name);
+    }
+  });
+
   it("is unknown where the name doesn't say it", () => {
     assert.equal(materialThickness(named("cork", "Cork"), library), null);
     assert.equal(materialThickness(named("felt", "Felt 3 mms"), library), null);
