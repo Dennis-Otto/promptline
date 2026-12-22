@@ -85,6 +85,7 @@ import {
   printsInPasses,
 } from "./print-passes.ts";
 import { SeenFile } from "./seen-file.ts";
+import { NO_VERSIONS, type Version, type Versions } from "./versions.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work, type XsMade } from "./work/jobs.ts";
 import { SIDE_THREADS } from "./work/thread.ts";
@@ -109,6 +110,8 @@ export interface Dialogs {
   over(name: string): Promise<SaveOver>;
   /** Tells the user that a file can't be opened or saved, and why. */
   failed(message: string, detail: string): Promise<void>;
+  /** Tells the user that a project can't be opened, and why; true where they open the version kept of it instead. */
+  earlier(message: string, detail: string): Promise<boolean>;
   /** The path to export an SVG to, or null when the user cancels. */
   exportTo(suggested: string): Promise<string | null>;
   /** Tells the user what a file lacks, which they may want to know. */
@@ -333,6 +336,10 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects, with their designs. */
   written: WrittenFiles = memoryWritten();
+  /** The earlier versions of the projects, which a save adds to; none without a folder of data. */
+  versions: Versions = NO_VERSIONS;
+  /** A time in the language of the window, such as that of an earlier version. */
+  when: (time: number) => string = (time) => new Date(time).toISOString();
   /** Reads the pixels of a picture for its print passes: PNG here, the rest by Electron's codec in the app. */
   decodePicture: PictureDecoder = pictureDecoder();
   /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
@@ -1495,7 +1502,7 @@ export class Project {
     // SVG where the name says no other kind.
     const file = await this.#whereTo(
       (suggested) => this.#dialogs.exportTo(suggested),
-      `${this.name}.svg`,
+      `${safeName(this.name)}.svg`,
       /\.(svg|dxf|png)$/i,
       ".svg",
     );
@@ -1652,7 +1659,7 @@ export class Project {
   async #saveAs(before: Moment, why?: string): Promise<boolean> {
     const file = await this.#whereTo(
       (suggested) => this.#dialogs.save(suggested, why),
-      `${this.#nameOf(before.own)}.${EXTENSION}`,
+      `${safeName(this.#nameOf(before.own))}.${EXTENSION}`,
       ENDING,
       `.${EXTENSION}`,
     );
@@ -1672,17 +1679,21 @@ export class Project {
     { own, revision, document, chat }: Moment,
     seen: SeenFile,
   ): Promise<boolean> {
+    // Saved again without a change it makes no version, which would push out an earlier one.
+    const same =
+      own.file === file && own.saved === revision && own.kept === chat;
     try {
+      const bytes = await this.#work.run("pack", {
+        document,
+        app: this.#app,
+        chat,
+      });
+      await this.versions.before(file);
       // Whole or not at all, so that the project saved before stays until this one is there.
-      await seen.written(
-        file,
-        await this.#work.run("pack", {
-          document,
-          app: this.#app,
-          chat,
-        }),
-        writeWhole,
-      );
+      await seen.written(file, bytes, writeWhole);
+      if (!same) {
+        await this.versions.saved(file, bytes);
+      }
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notSaved", { file: path.basename(file) }),
@@ -1721,7 +1732,22 @@ export class Project {
     }
     const seen = new SeenFile();
     await seen.read(file);
-    const opened = await this.#read(file);
+    const [newest] = this.versions.of(file);
+    let instead = false;
+    const opened = await this.#read(
+      file,
+      // What Promptline kept of it at the last save, where there is something.
+      newest &&
+        (async (message, why) => {
+          instead = await this.#dialogs.earlier(
+            message,
+            `${why}\n\n${this.#text("file.earlierKept", { when: this.when(newest.saved) })}`,
+          );
+        }),
+    );
+    if (instead) {
+      return this.#openVersion(file, newest as Version, place);
+    }
     if (!(opened && place())) {
       return false;
     }
@@ -1762,14 +1788,50 @@ export class Project {
    */
   async openSample(place: () => boolean = () => true): Promise<boolean> {
     const sample = this.#sample();
-    if (!(sample && (await this.mayLeave()))) {
-      return false;
-    }
-    const opened = await this.#read(sample);
+    return (
+      sample !== null &&
+      (await this.mayLeave()) &&
+      this.#openCopy(sample, "sample", place)
+    );
+  }
+
+  /**
+   * Opens an earlier version of the project of a file as a document without a file, named
+   * after both, once the changes of this one are safe: the file stays as it is until the
+   * user saves the version over it. `place` as open asks it.
+   */
+  async openVersion(
+    file: string,
+    version: Version,
+    place: () => boolean = () => true,
+  ): Promise<boolean> {
+    return (await this.mayLeave()) && this.#openVersion(file, version, place);
+  }
+
+  #openVersion(
+    file: string,
+    version: Version,
+    place: () => boolean,
+  ): Promise<boolean> {
+    const name = path.basename(file).replace(ENDING, "");
+    return this.#openCopy(
+      version.file,
+      { title: `${name} (${this.when(version.saved)})` },
+      place,
+    );
+  }
+
+  /** Opens a project as a copy without a file under a name, so that its own file stays as it is. */
+  async #openCopy(
+    file: string,
+    named: ProjectName,
+    place: () => boolean,
+  ): Promise<boolean> {
+    const opened = await this.#read(file);
     if (!(opened && place())) {
       return false;
     }
-    this.#replace(opened.document, null, opened.chat, "sample");
+    this.#replace(opened.document, null, opened.chat, named);
     return true;
   }
 
@@ -1790,9 +1852,11 @@ export class Project {
     return true;
   }
 
-  /** A project read from its file; null where it can't be, which a dialog says. */
+  /** A project read from its file; null where it can't be, which a dialog says, unless another is given. */
   async #read(
     file: string,
+    failed: (message: string, why: string) => Promise<void> = (message, why) =>
+      this.#dialogs.failed(message, why),
   ): Promise<{ document: Document; chat: ChatLog; left?: LeftBehind } | null> {
     try {
       const read = await this.#work.run("open", { file, app: this.#app });
@@ -1806,7 +1870,7 @@ export class Project {
         ...(read.left ? { left: read.left } : {}),
       };
     } catch (error) {
-      await this.#dialogs.failed(
+      await failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
         this.#why(error),
       );

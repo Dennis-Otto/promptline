@@ -107,10 +107,12 @@ async function writtenOver(file: string, bytes: Uint8Array): Promise<void> {
 export async function writeNew(file: string, bytes: Uint8Array): Promise<void> {
   const opened = await open(file, "wx");
   try {
-    await opened.writeFile(bytes);
-    await opened.close();
+    try {
+      await opened.writeFile(bytes);
+    } finally {
+      await opened.close();
+    }
   } catch (error) {
-    await opened.close().catch(() => {});
     await rm(file, { force: true });
     throw error;
   }

@@ -22,6 +22,7 @@ import {
   type SaveOver,
   type Unsaved,
 } from "../src/main/project.ts";
+import { type Version, versionsIn } from "../src/main/versions.ts";
 import { inlineWork, packTabs, type Work } from "../src/main/work/jobs.ts";
 import { fromJson } from "../src/shared/as-json.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
@@ -189,6 +190,7 @@ function dialogs(answers: {
   importFrom?: string | null;
   folder?: string | null;
   over?: SaveOver;
+  earlier?: boolean;
   /** Runs while the user is asked about a file changed elsewhere. */
   asking?: (() => void) | undefined;
 }) {
@@ -213,6 +215,10 @@ function dialogs(answers: {
     },
     failed: async (message) => {
       asked.push(`failed ${message}`);
+    },
+    earlier: async (message, detail) => {
+      asked.push(`earlier ${message} ${detail}`);
+      return answers.earlier ?? false;
     },
     exportTo: async (suggested) => {
       asked.push(`export ${suggested}`);
@@ -782,6 +788,71 @@ describe("the project of the window", () => {
     assert.match(asked.at(-1) ?? "", /couldn't be saved/);
     assert.deepEqual(readFileSync(file), before);
     assert.equal(opened.dirty, true);
+  });
+
+  it("keeps a version at each save with a change, opens one as a copy, and offers the last where the file doesn't open", async () => {
+    const file = path.join(folder, "Versioned.promptline");
+    const answers: Parameters<typeof project>[0] = { save: file };
+    const { history, opened, asked } = project(answers);
+    opened.versions = versionsIn(tempFolder("promptline-versions-"));
+    opened.when = () => "12:00";
+    assert.equal(await opened.save(), true);
+    const before = history.document;
+    history.commit(hide);
+    assert.equal(await opened.save(), true);
+    // Saved again without a change, it is no version that pushes out another.
+    assert.equal(await opened.save(), true);
+    const versions = opened.versions.of(file);
+    assert.equal(versions.length, 2);
+    // The earlier one opens without a file, so that the project stays as it is.
+    const whole = readFileSync(file);
+    assert.equal(await opened.openVersion(file, versions[1] as Version), true);
+    assert.deepEqual(history.document, before);
+    assert.equal(opened.file, null);
+    assert.equal(opened.name, "Versioned (12:00)");
+    assert.equal(opened.dirty, false);
+    asked.length = 0;
+    answers.save = null;
+    assert.equal(await opened.save(), false);
+    // Its name is one that a file may have.
+    assert.deepEqual(asked, ["save Versioned (12_00).promptline"]);
+    assert.deepEqual(readFileSync(file), whole);
+    // A file that no longer opens: the last version instead, where the user wants it.
+    writeFileSync(file, whole.subarray(0, 100));
+    asked.length = 0;
+    assert.equal(await opened.open(file), false);
+    assert.equal(asked.length, 1);
+    assert.match(
+      asked[0] ?? "",
+      /^earlier Versioned\.promptline couldn't be opened\. The file is damaged.*\n\nPromptline kept its version of 12:00\./,
+    );
+    answers.earlier = true;
+    assert.equal(await opened.open(file, () => false), false);
+    assert.equal(await opened.open(file), true);
+    assert.equal(opened.name, "Versioned (12:00)");
+    assert.equal(
+      history.document.layers.find((layer) => layer.id === "engrave")?.visible,
+      false,
+    );
+    // Changes that the user keeps hold a version back.
+    history.undo();
+    history.commit({
+      ...hide,
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { visible: true } },
+      ],
+    });
+    assert.equal(await opened.openVersion(file, versions[1] as Version), false);
+    // A version that is gone by then says so.
+    const gone = project({});
+    assert.equal(
+      await gone.opened.openVersion(file, {
+        file: path.join(folder, "gone"),
+        saved: 0,
+      }),
+      false,
+    );
+    assert.match(gone.asked[0] ?? "", /^failed gone couldn't be opened/);
   });
 
   it("saves nothing when the user cancels, and says why a save fails", async () => {

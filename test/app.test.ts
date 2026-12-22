@@ -7358,6 +7358,70 @@ describe("the project of the app", () => {
     assert.deepEqual(JSON.parse(readFileSync(recentFile, "utf8")), []);
   });
 
+  it("offers the earlier versions of the project worked on in the menu File, each in a tab of its own", async () => {
+    for (const platform of ["win32", "darwin"] as const) {
+      const folder = tempFolder("promptline-versions-");
+      const file = path.join(folder, "Box.promptline");
+      const fake = fakeElectron(false);
+      startApp(
+        fake.electron,
+        { ...paths, versions: path.join(folder, "versions") },
+        platform,
+        undefined,
+        fake.mcp,
+        {},
+      );
+      await fake.becomeReady();
+      type Item = {
+        label?: string;
+        click?: () => void;
+        submenu?: Item[];
+        enabled?: boolean;
+      };
+      // The menu bar of macOS as it was made last, or the menu that the button opens.
+      const versions = () => {
+        if (platform === "win32") {
+          fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
+        }
+        const items =
+          platform === "win32"
+            ? (fake.menus.at(-1)?.template as Item[])
+            : ((fake.applicationMenus.at(-1) as { template: Item[] })
+                .template[1]?.submenu ?? []);
+        return (
+          items.find((item) => item.label === "Earlier Versions")?.submenu ?? []
+        );
+      };
+      const run = (command: string) =>
+        fake.handlers.get("project")?.(...([{}, command] as never[]));
+      assert.deepEqual(versions(), [
+        { label: "No Earlier Versions", enabled: false },
+      ]);
+      (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+        async () => ({ canceled: false, filePath: file });
+      await run("save");
+      assert.equal(versions().length, 1);
+      fake.handlers.get("edit")?.(
+        ...([{}, { label: "Hide", operations: hide }] as never[]),
+      );
+      await run("save");
+      const items = versions();
+      assert.equal(items.length, 2);
+      // Such as 22 Dec 2026, 14:05.
+      assert.match(items[1]?.label ?? "", /^\d+ \w+ \d{4}, \d\d:\d\d$/);
+      items[1]?.click?.();
+      for (let wait = 0; wait < 1000 && tabsOf(fake).length < 2; wait += 1) {
+        await new Promise((done) => setTimeout(done, 10));
+      }
+      assert.deepEqual(
+        tabsOf(fake).map((tab) => tab.name),
+        ["Box", `Box (${items[1]?.label})`],
+      );
+      // The version has no file, and so no versions of its own.
+      assert.equal(versions()[0]?.enabled, false);
+    }
+  });
+
   it("starts with one new document, and gives back each tab that a crash left", async () => {
     const folder = tempFolder("promptline-tabs-");
     const sample = {

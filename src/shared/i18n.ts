@@ -2381,6 +2381,11 @@ const EN = {
   "file.clearRecent": "Clear Menu",
   "file.save": "Save",
   "file.saveAs": "Save As…",
+  "file.earlier": "Earlier Versions",
+  "file.noEarlier": "No Earlier Versions",
+  "file.openEarlier": "Open Earlier Version",
+  "file.earlierKept":
+    "Promptline kept its version of {when}. It opens without a file, for you to save where you want.",
   "file.file": "File",
   "file.edit": "Edit",
   "file.view": "View",
@@ -6964,6 +6969,11 @@ const DE: Record<MessageKey, string> = {
   "file.clearRecent": "Liste leeren",
   "file.save": "Speichern",
   "file.saveAs": "Speichern unter …",
+  "file.earlier": "Frühere Versionen",
+  "file.noEarlier": "Keine früheren Versionen",
+  "file.openEarlier": "Frühere Version öffnen",
+  "file.earlierKept":
+    "Promptline hat die Version vom {when} aufgehoben. Sie öffnet sich ohne Datei, damit du sie speicherst, wo du willst.",
   "file.file": "Ablage",
   "file.edit": "Bearbeiten",
   "file.view": "Darstellung",
@@ -9249,6 +9259,14 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A day and a time of the day as the language writes them, such as 22 Dec 2026, 14:05. */
+export function timeText(time: number, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(time);
 }
 
 /** A number as the language of the texts writes it, where only they are at hand. */

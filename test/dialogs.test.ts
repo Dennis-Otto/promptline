@@ -184,6 +184,26 @@ describe("the dialogs of the project", () => {
     }
   });
 
+  it("offer the version kept of a project that doesn't open", async () => {
+    for (const [response, opens] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const { dialog, calls } = fakeDialog({ response });
+      const dialogs = electronDialogs(dialog, () => null);
+      assert.equal(await dialogs.earlier("No", "Why"), opens);
+      assert.deepEqual(calls[0]?.[0], {
+        type: "error",
+        noLink: true,
+        message: "No",
+        detail: "Why",
+        buttons: ["Open Earlier Version", "Cancel"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+    }
+  });
+
   it("ask in the page where it can, and in a message box where it can't", async () => {
     const asked: unknown[] = [];
     const inPage =

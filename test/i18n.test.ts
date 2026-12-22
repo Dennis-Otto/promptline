@@ -418,6 +418,7 @@ describe("the main process in German", () => {
         unsaved: async () => "cancel",
         over: async () => "cancel",
         failed: async () => {},
+        earlier: async () => false,
         exportTo: async () => null,
         warned: async () => {},
         importFrom: async () => null,

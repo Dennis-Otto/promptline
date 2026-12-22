@@ -67,7 +67,8 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 
 - **After a crash,** the next start offers the changes that weren't saved, from a copy that is at most two minutes old.
 - **The file was changed elsewhere,** such as on another computer through a synced folder: *Save* asks before it writes over it. *Save As…* keeps both.
-- **A project doesn't open, or not all of it came in:** Promptline says why. Where a newer Promptline saved it, update the one on this computer. Where the file is damaged, as after a copy that broke off, take another copy of it. *Save As…* keeps the file as it is; *Save* would take what is missing out of it for good.
+- **A project doesn't open, or not all of it came in:** Promptline says why. Where a newer Promptline saved it, update the one on this computer. Where the file is damaged, as after a copy that broke off, open the earlier version that it offers, or take another copy of it. *Save As…* keeps the file as it is; *Save* would take what is missing out of it for good.
+- **You saved something that you didn't want:** *Earlier Versions* in the menu *File* has [what you saved before](editor.md#projects-tabs-and-files).
 - **After a wrong step,** undo takes it back, and the panel *History* goes to any step since you opened the project.
 
 ## Report a problem
