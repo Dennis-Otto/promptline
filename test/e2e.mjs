@@ -11958,14 +11958,16 @@ async function plateMachinesSteps(page) {
       ),
     "The second plate didn't go to the O1",
   );
-  const onO1 = await page.evaluate(() => ({
-    head: document.querySelector("#panel-inspector .inspect-head span")
-      ?.textContent,
-    back: document.querySelector('#panel-inspector [data-act="plate-back"]'),
-  }));
-  expect(
-    /330 × 420 mm · xTool O1/.test(onO1.head ?? "") && onO1.back === null,
-    `The O1's plate shows ${JSON.stringify(onO1)} in the inspector.`,
+  // The inspector follows once the click is over.
+  await waitFor(
+    () =>
+      /330 × 420 mm · xTool O1/.test(
+        document.querySelector("#panel-inspector .inspect-head span")
+          ?.textContent ?? "",
+      ) &&
+      document.querySelector('#panel-inspector [data-act="plate-back"]') ===
+        null,
+    "The inspector doesn't show the O1's plate",
   );
   // Like Plate 1 again: the artboard's machine.
   await page.click('#panel-inspector [data-act="plate-machine:"]');
