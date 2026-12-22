@@ -284,6 +284,31 @@ describe("the parts in the window", () => {
       () => call({ type: "gear", numbers: { teeth: 2 } }),
       /The gear is wrong: its teeth are 6 to 200/,
     );
+    // A number that the part doesn't have was kept without a word, and the part drawn
+    // by its defaults.
+    assert.throws(
+      () => call({ type: "gear", numbers: { toothCount: 12, modul: 3 } }),
+      /A gear has no toothCount, modul: its numbers are teeth, module, bore\./,
+    );
+    const answer = call({ type: "slot", numbers: { slotLength: 30 } });
+    assert.deepEqual(answer, {
+      id: answer.id,
+      numbers: { slotLength: 30, slotWidth: 6 },
+      box: { x: 35, y: 47, width: 30, height: 6 },
+    });
+    // What was drawn stays what it is: a gear in its place lost the outline.
+    for (const drawn of ["star", "frame"]) {
+      assert.throws(
+        () => call({ type: "gear", id: drawn }),
+        /is no part of numbers, so add_part would draw over it/,
+      );
+    }
+    for (const place of [{ x: 0 }, { y: 0 }, { layer: "engrave" }]) {
+      assert.throws(
+        () => call({ type: "tag", id, ...place }),
+        /changes the numbers of the part alone: update_object moves it/,
+      );
+    }
     const placed = call({ type: "tslot", y: 0, layer: "engrave" });
     assert.deepEqual(
       (space.history.document.objects[placed.id] as Path).transform,

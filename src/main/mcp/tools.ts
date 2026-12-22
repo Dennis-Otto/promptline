@@ -7846,7 +7846,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_part",
     title: "Add or change a part of the workshop",
     description:
-      "Adds a parametric part to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. The parts and their numbers (lengths in mm), each with its default: gear (teeth 20, module 2, bore 5; involute teeth, centred at x, y), comb (material 3, slots 6, slotStep 0.05, slotDepth 8; a kerf test: each slot a step narrower than the material, the one that holds tight tells the kerf), dovetail (boardLength 80, boardBreadth 40, tails 3, tailDepth 6, tailAngle 10 degrees; two boards side by side, tails and sockets), tslot (screw 3, screwLength 12, nut 5.7, nutThickness 2.6, nutAt 5; the slot of a screw and its nut, open at the top at x, y, to subtract from the edge of a board), tag (tagLength 60, tagBreadth 25, tagCorner 4, hole 5), coaster (diameter 95, scallops 12, 0 for a plain circle; centred), slot (slotLength 20, slotWidth 6; round ends, centred, along x; the width at most the length). Returns its id.",
+      "Adds a parametric part to cut, which keeps its numbers and which the inspector changes, or with id changes the numbers of one there is. The parts and their numbers (lengths in mm), each with its default: gear (teeth 20, module 2, bore 5; involute teeth, centred at x, y), comb (material 3, slots 6, slotStep 0.05, slotDepth 8; a kerf test: each slot a step narrower than the material, the one that holds tight tells the kerf), dovetail (boardLength 80, boardBreadth 40, tails 3, tailDepth 6, tailAngle 10 degrees; two boards side by side, tails and sockets), tslot (screw 3, screwLength 12, nut 5.7, nutThickness 2.6, nutAt 5; the slot of a screw and its nut, open at the top at x, y, to subtract from the edge of a board), tag (tagLength 60, tagBreadth 25, tagCorner 4, hole 5), coaster (diameter 95, scallops 12, 0 for a plain circle; centred), slot (slotLength 20, slotWidth 6; round ends, centred, along x; the width at most the length). A number that the part doesn't have is refused, and so is an id of anything but such a part. Returns its id, its numbers and the box of what it draws.",
     input: {
       type: z.enum(PART_TYPES),
       numbers: z
@@ -7864,30 +7864,61 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { type, numbers, id, x, y, layer }) => {
       const document = workspace.history.document;
-      const before = id ? document.objects[objectId(document, id)] : undefined;
-      const start =
-        before?.kind === "path" && before.generator?.type === type
-          ? before.generator
-          : PART_DEFAULTS[type];
+      const before = id
+        ? (document.objects[objectId(document, id)] as DrawObject)
+        : undefined;
+      const now = before?.kind === "path" ? before.generator : undefined;
+      if (
+        before &&
+        !(PART_TYPES as readonly (string | undefined)[]).includes(now?.type)
+      ) {
+        throw new DocumentError(
+          `${before.name} is no part of numbers, so add_part would draw over it: leave id out for a new part. update_shape changes a polygon, a star or a hinge, add_puzzle a puzzle, update_object anything else.`,
+        );
+      }
+      if (before && (x ?? y ?? layer) !== undefined) {
+        throw new DocumentError(
+          "With id, add_part changes the numbers of the part alone: update_object moves it, and move_objects brings it onto another layer.",
+        );
+      }
+      const known = Object.keys(PART_DEFAULTS[type]).filter(
+        (key) => key !== "type",
+      );
+      const foreign = Object.keys(numbers ?? {}).filter(
+        (key) => !known.includes(key),
+      );
+      if (foreign.length > 0) {
+        throw new DocumentError(
+          `A ${type} has no ${foreign.join(", ")}: its numbers are ${known.join(", ")}.`,
+        );
+      }
+      const start = now?.type === type ? now : PART_DEFAULTS[type];
       const generator = { ...start, ...numbers, type } as Generator;
       const problem = generatorProblem(generator);
       if (problem) {
         throw new DocumentError(`The ${type} is wrong: ${problem}.`);
       }
+      const answer = (after: Document, made: string) => ({
+        id: made,
+        numbers: Object.fromEntries(
+          Object.entries(generator).filter(([key]) => key !== "type"),
+        ),
+        ...boxAfter(after, [made]),
+      });
       if (before) {
         noLocked(document, [before.id]);
-        step(workspace, `Change the ${type}`, [
+        const after = step(workspace, `Change the ${type}`, [
           {
             type: "update-object",
             id: before.id,
             patch: { generator, d: generatorPath(generator) },
           },
         ]);
-        return { id: before.id };
+        return answer(after, before.id);
       }
       const made = newId(document, "path");
       const target = targetLayer(document, layer);
-      step(workspace, `Add a ${type}`, [
+      const after = step(workspace, `Add a ${type}`, [
         {
           type: "add-object",
           layer: target,
@@ -7908,7 +7939,7 @@ export const TOOLS: readonly Tool[] = [
           },
         },
       ]);
-      return { id: made };
+      return answer(after, made);
     },
   }),
   tool({
