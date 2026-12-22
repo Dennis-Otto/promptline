@@ -6,7 +6,7 @@
  * block, which still grows, is drawn again, and that once a frame. What shows is the
  * HTML of markdownHtml for all the words, block by block.
  */
-import { BLANK_LINE, markdownBlockHtml } from "./page.ts";
+import { blankLines, blocksOf, markdownBlockHtml } from "./page.ts";
 
 /** What a growing message shows already: its words, and how far its finished blocks reach. */
 export interface Grown {
@@ -32,9 +32,6 @@ export interface GrownStep {
   readonly cut: number;
 }
 
-/** Every blank line between blocks, as markdownHtml splits a message at them. */
-const BLANKS = new RegExp(BLANK_LINE.source, "g");
-
 /**
  * The last blank line between words: where it starts and where the last block starts
  * after it; both 0 where there is none. Blank lines before the first word and after the
@@ -47,12 +44,12 @@ export function lastBlank(source: string): {
   const lead = source.length - source.trimStart().length;
   let start = 0;
   let cut = 0;
-  for (const match of source.trimEnd().matchAll(BLANKS)) {
-    if (match.index < lead) {
+  for (const blank of blankLines(source.trimEnd())) {
+    if (blank.start < lead) {
       continue;
     }
-    start = match.index;
-    cut = match.index + match[0].length;
+    start = blank.start;
+    cut = blank.end;
   }
   return { start, cut };
 }
@@ -62,8 +59,7 @@ export function lastBlank(source: string): {
  * message, whose spaces at its start markdownHtml leaves out.
  */
 function finishedHtml(words: string, first: boolean): string {
-  return (first ? words.trimStart() : words)
-    .split(BLANK_LINE)
+  return blocksOf(first ? words.trimStart() : words)
     .filter((block) => block !== "")
     .map(markdownBlockHtml)
     .join("");

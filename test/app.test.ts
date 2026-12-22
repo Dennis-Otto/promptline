@@ -9084,6 +9084,14 @@ describe("pictures of Nano Banana in the app", () => {
     await call("provider-key-page", "google");
     assert.ok(fake.calls.includes("open https://aistudio.google.com/apikey"));
     assert.equal(call("provider-key-page", "other"), undefined);
+    // So does a link of an answer, which leads to the public web alone.
+    const opened = fake.calls.length;
+    assert.equal(await call("open-link", "https://192.168.1.20/move"), false);
+    assert.equal(await call("open-link", "file:///C:/Windows"), false);
+    assert.equal(await call("open-link", null), false);
+    assert.equal(fake.calls.length, opened);
+    assert.equal(await call("open-link", "https://www.NABU.de/kasten"), true);
+    assert.equal(fake.calls.at(-1), "open https://www.nabu.de/kasten");
   });
 });
 

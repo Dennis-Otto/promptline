@@ -447,6 +447,7 @@ import {
 } from "../shared/sketch.ts";
 import { modelReader } from "../shared/solid/model-delta.ts";
 import { limitsText } from "../shared/usage-text.ts";
+import { webLink } from "../shared/web-address.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { accentProperties } from "./accent.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
@@ -813,6 +814,7 @@ import {
   laserText,
   materialDetailHtml,
   materialListHtml,
+  materialStep,
   materialsSheetHtml,
   presetAdded,
   presetNameFree,
@@ -7383,6 +7385,24 @@ function openView(event: Event) {
     showMediaPicture(at);
   }
 }
+// A link of an answer, in the chat or in the notes of a release, opens in the browser of
+// the system once the user has seen where it leads: its address can come from a page that
+// others wrote, and can carry what the chat knows.
+document.addEventListener("click", (event) => {
+  const link = (event.target as Element).closest<HTMLAnchorElement>(
+    "a.web-link",
+  );
+  if (!link) {
+    return;
+  }
+  event.preventDefault();
+  const site = webLink(link.href)?.site ?? "";
+  void askPage(
+    text("chat.link.ask", { site }),
+    link.href,
+    text("chat.link.open"),
+  ).then((open) => open && window.app.openLink(link.href));
+});
 messages.addEventListener("click", openView);
 messages.addEventListener("keydown", openView);
 // The 3D model to turn, from its entry in the chat, the button under a view or the
@@ -14602,7 +14622,11 @@ function showMaterialsSheet() {
     materialShown = library.materials[0]?.id ?? null;
   }
   const material = shownMaterial();
+  const inList = list.contains(document.activeElement);
   list.innerHTML = materialListHtml(library, materialShown, locale);
+  if (inList) {
+    list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+  }
   (
     materialsForm.querySelector(
       '[data-materials-act="delete"]',
@@ -14653,6 +14677,12 @@ function detailValues(): Record<string, string> {
  * waits for: each keeps the whole material, so it would take the change back.
  */
 let materialKept: Promise<unknown> = Promise.resolve();
+/** The field of the details whose value was refused, and still is; null for none. */
+function refusedField(): HTMLElement | null {
+  return materialsForm.querySelector<HTMLElement>(
+    ".materials-detail [aria-invalid]",
+  );
+}
 /** Keeps the material shown as its fields say it, or marks the field that is wrong. */
 function keepShownMaterial() {
   const material = shownMaterial();
@@ -14676,9 +14706,19 @@ function keepShownMaterial() {
   );
 }
 materialsForm.addEventListener("change", (event) => {
-  if ((event.target as HTMLElement).closest(".materials-detail")) {
-    keepShownMaterial();
+  const field = event.target as HTMLInputElement | HTMLSelectElement;
+  if (!field.closest(".materials-detail")) {
+    return;
   }
+  // No price leaves no amount behind, which would ask what it is for.
+  if (field.name === "price-per" && field.value === "") {
+    for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
+      '.materials-detail input[name^="price-"]',
+    )) {
+      input.value = "";
+    }
+  }
+  keepShownMaterial();
 });
 // Enter in a field keeps it, as leaving it does, and leaves the sheet open.
 materialsForm.addEventListener("keydown", (event) => {
@@ -14686,6 +14726,16 @@ materialsForm.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && field.matches(".materials-detail input")) {
     event.preventDefault();
     keepShownMaterial();
+  } else if (field.matches(".material-item")) {
+    // The arrow keys go through the list, as through any list to choose from.
+    const items = [
+      ...materialsForm.querySelectorAll<HTMLElement>(".material-item"),
+    ];
+    const to = materialStep(event.key, items.indexOf(field), items.length);
+    if (to !== null) {
+      event.preventDefault();
+      items[to]?.click();
+    }
   }
 });
 materialsForm.addEventListener("submit", (event) => event.preventDefault());
@@ -14693,13 +14743,25 @@ materialsForm.addEventListener("click", (event) => {
   void materialsClick(event.target as HTMLElement);
 });
 async function materialsClick(target: HTMLElement) {
-  const item = target.closest<HTMLElement>("[data-material]");
-  if (item?.classList.contains("material-item")) {
+  // The details name their material too, but a click in them chooses none.
+  const named = target.closest<HTMLElement>("[data-material]");
+  const item = named?.classList.contains("material-item") ? named : null;
+  const act = target.closest<HTMLElement>("[data-materials-act]")?.dataset
+    .materialsAct;
+  // A value refused as this very press left its field stays to be read and changed,
+  // where the sheet would close or show another material without it; Escape lets it go.
+  const refused = refusedField();
+  if (refused && (item || act === "done")) {
+    refused.focus();
+    return;
+  }
+  if (item) {
     materialShown = item.dataset.material as string;
     refuseMaterial("");
     showMaterialsSheet();
     return;
   }
+  // With what was typed a moment before, whose save ends first.
   await materialKept;
   const material = shownMaterial();
   const added = target.closest<HTMLElement>("[data-preset-add]")?.dataset
@@ -14733,9 +14795,7 @@ async function materialsClick(target: HTMLElement) {
     );
     return;
   }
-  switch (
-    target.closest<HTMLElement>("[data-materials-act]")?.dataset.materialsAct
-  ) {
+  switch (act) {
     case "new": {
       const made = await window.app.addMaterial(
         text("materials.newName"),
@@ -22297,24 +22357,6 @@ offsetForm.addEventListener("click", (event) => {
               },
         );
       });
-  } else if (target.closest("[data-offset-keep]")) {
-    showOffsetSheet();
-    const kept = offsetKept(offsetState, settings.deviceOffsets, locale);
-    if (kept.offset) {
-      void window.app.setSettings({
-        deviceOffsets: offsetsWith(
-          settings.deviceOffsets,
-          offsetState.pair,
-          kept.offset,
-        ),
-      });
-    }
-    showOffsetSheet({
-      x: kept.offset ? "" : offsetState.x,
-      y: kept.offset ? "" : offsetState.y,
-      message: kept.message,
-      failed: kept.offset === null,
-    });
   } else if (target.closest("[data-offset-forget]")) {
     void window.app.setSettings({
       deviceOffsets: offsetsWith(
@@ -22326,6 +22368,30 @@ offsetForm.addEventListener("click", (event) => {
     showOffsetSheet({ message: text("offset.forgotten"), failed: false });
   } else if (target.closest("[data-offset-close]")) {
     offsetSheet.close();
+  }
+});
+// The numbers read make the offset, by the button or by Enter in their fields.
+offsetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  showOffsetSheet();
+  const kept = offsetKept(offsetState, settings.deviceOffsets, locale);
+  if (kept.offset) {
+    void window.app.setSettings({
+      deviceOffsets: offsetsWith(
+        settings.deviceOffsets,
+        offsetState.pair,
+        kept.offset,
+      ),
+    });
+  }
+  showOffsetSheet({
+    x: kept.offset ? "" : offsetState.x,
+    y: kept.offset ? "" : offsetState.y,
+    message: kept.message,
+    failed: kept.offset === null,
+  });
+  if (!kept.offset) {
+    offsetForm.querySelector<HTMLInputElement>('input[name="x"]')?.select();
   }
 });
 

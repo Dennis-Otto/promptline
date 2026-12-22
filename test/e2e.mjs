@@ -508,7 +508,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openLink,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -13287,7 +13287,7 @@ async function multiDeviceSteps(page, app) {
       `A group of 40 said "${wrong}".`,
     );
     await page.fill('#offset-form input[name="x"]', "17");
-    await page.click("#offset-form [data-offset-keep]");
+    await page.press('#offset-form input[name="x"]', "Enter");
     await waitFor(
       () =>
         /Offset O1 → X1: X 0\.2, Y -0\.3 mm/.test(
@@ -17373,6 +17373,47 @@ async function model3dSteps(page, app) {
       { selector: sheet, yaw: first.yaw, distance: first.distance },
       { timeout: 5_000 },
     );
+    // Straight from above by its button, which shows the engraving of the lid, then
+    // turned and nearer by the keys.
+    await page.click('#model-sheet [data-view="top"]');
+    const [fromAbove] = await sample(page, sheet, [mark]);
+    const above = await state(page, sheet);
+    await page.focus(`${sheet} canvas`);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("+");
+    await frame(page);
+    const keyed = await state(page, sheet);
+    expect(
+      dark(fromAbove) &&
+        above.pitch > 1.5 &&
+        Math.abs(keyed.yaw - above.yaw - Math.PI / 12) < 1e-6 &&
+        Math.abs(keyed.distance * 1.2 - above.distance) < 1e-6,
+      `From above, the lid shows ${fromAbove}, at ${JSON.stringify(above)}, and after the keys the view is at ${JSON.stringify(keyed)}.`,
+    );
+    // The graphics card started again: the view draws itself anew without a turn.
+    const again = await page.evaluate(async (selector) => {
+      const stage = document.querySelector(selector);
+      const canvas = stage.querySelector("canvas");
+      const lose = canvas
+        .getContext("webgl2")
+        .getExtension("WEBGL_lose_context");
+      const { frames } = stage.model3d.state();
+      const back = new Promise((resolve) => {
+        canvas.addEventListener("webglcontextrestored", resolve, {
+          once: true,
+        });
+      });
+      lose.loseContext();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      lose.restoreContext();
+      await back;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return stage.model3d.state().frames - frames;
+    }, sheet);
+    expect(again > 0, "The 3D view stayed empty once its context came back.");
+    await page.click("#model-sheet [data-reset]");
+    await frame(page);
     // The slider takes the model apart, every part of each box the way it comes off: the
     // lid goes up, its engraving on it.
     const slide = (target, selector, value) =>
@@ -19206,6 +19247,22 @@ async function materialsSteps(page, app) {
         ?.dataset.material.startsWith("own-") &&
       document.activeElement?.getAttribute("name") === "name",
   );
+  // A value that is refused keeps the sheet and says why, also as Done leaves its field.
+  await page.fill('#materials-form [name="thickness"]', "0");
+  await page.click('#materials-sheet [data-materials-act="done"]');
+  const stayed = await page.evaluate(() => ({
+    open: document.querySelector("#materials-sheet").open,
+    field: document.activeElement?.getAttribute("name"),
+    why: document.querySelector("#materials-form .material-refusal")
+      .textContent,
+  }));
+  expect(
+    stayed.open &&
+      stayed.field === "thickness" &&
+      stayed.why === "The thickness is above 0 and at most 60 mm.",
+    `A thickness of 0 and Done left the sheet at ${JSON.stringify(stayed)}.`,
+  );
+  await page.fill('#materials-form [name="thickness"]', "3");
   await page.fill('#materials-form [name="name"]', "Probe Kork");
   await page.press('#materials-form [name="name"]', "Enter");
   await page.waitForFunction(() =>
@@ -19216,6 +19273,29 @@ async function materialsSteps(page, app) {
   const id = await page.$eval(
     '.material-item[aria-selected="true"]',
     (item) => item.dataset.material,
+  );
+  // The arrow keys go through the list, which keeps the keyboard.
+  await page.focus('.material-item[aria-selected="true"]');
+  const chosen = () =>
+    page.evaluate(() => ({
+      id: document.querySelector('.material-item[aria-selected="true"]').dataset
+        .material,
+      focused: document.activeElement?.dataset.material,
+      name: document.querySelector('#materials-form [name="name"]').value,
+    }));
+  await page.keyboard.press("Home");
+  const first = await chosen();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
+  const last = await chosen();
+  expect(
+    first.id !== id &&
+      first.focused === first.id &&
+      last.id === id &&
+      last.focused === id &&
+      last.name === "Probe Kork",
+    `The keys of the list went to ${JSON.stringify({ first, last })}.`,
   );
   const png = await app.evaluate(({ nativeImage }) => {
     const size = 64;

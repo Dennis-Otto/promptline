@@ -1791,6 +1791,20 @@ function showViewed() {
   viewerStyle.disabled = false;
   viewerStyle.textContent = text("chat.styleReferenceSet");
 }
+// A link of an answer opens once the user has seen where it leads, as in the window.
+messages.addEventListener("click", (event) => {
+  const link = (event.target as Element).closest<HTMLAnchorElement>(
+    "a.web-link",
+  );
+  if (
+    link &&
+    !confirm(
+      `${text("chat.link.ask", { site: link.hostname })}\n\n${link.href}`,
+    )
+  ) {
+    event.preventDefault();
+  }
+});
 messages.addEventListener("click", (event) => {
   const tile = (event.target as Element).closest<HTMLElement>("[data-picture]");
   if (!tile?.dataset.picture) {

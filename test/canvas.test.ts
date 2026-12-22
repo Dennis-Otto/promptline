@@ -2777,6 +2777,7 @@ describe("mount", () => {
     reportProblem: async () => true,
     problemReport: async () => "No errors were recorded.",
     openIssue: async () => {},
+    openLink: async () => true,
     orderFiles: async () => null,
     quote: async () => {
       throw new Error("no quote in this test");
@@ -3487,6 +3488,15 @@ describe("the chat", () => {
       '<li class="message failure" data-job="pictures-4">No pictures: No &lt;quota&gt;</li>',
     );
     assert.equal(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-6",
+        state: "failed",
+        why: "connect ECONNREFUSED 104.18.7.192:443",
+      }),
+      '<li class="message failure" data-job="pictures-6">No pictures: connect ECONNREFUSED 104.18.7.192:443</li>',
+    );
+    assert.equal(
       chatEventHtml({ type: "picture-job", id: "pictures-5", state: "failed" }),
       '<li class="message failure" data-job="pictures-5">No pictures: </li>',
     );
@@ -3682,6 +3692,65 @@ describe("the chat", () => {
       "<p>Paste:</p><pre>&lt;g&gt;\n  **a**</pre><p>Then save.</p>",
     );
     assert.equal(markdownHtml("```\nab"), "<p>```<br>ab</p>");
+    // Blank lines part no lines of code, and those after them are words again.
+    assert.equal(
+      markdownHtml("```\na *b* c\n\n- d\n```\n\nThen *e*.\n\n```\nf"),
+      "<pre>a *b* c\n\n- d</pre><p>Then <em>e</em>.</p><p>```<br>f</p>",
+    );
+  });
+
+  /** A link as the chat shows it, with the site that it leads to where its words don't say it. */
+  const linked = (href: string, words: string, site?: string) =>
+    `<a class="web-link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer">${words}</a>${site ? ` <span class="link-site">(${site})</span>` : ""}`;
+
+  it("links the pages that the agent names, and says which site its words lead to", () => {
+    assert.equal(
+      markdownHtml(
+        "It is 28 mm ([**NABU**, 2024](https://www.nabu.de/kasten?a=1&b=2)).",
+      ),
+      `<p>It is 28 mm (${linked("https://www.nabu.de/kasten?a=1&amp;b=2", "<strong>NABU</strong>, 2024", "nabu.de")}).</p>`,
+    );
+    // An address as it stands, without the mark of its sentence.
+    assert.equal(
+      markdownHtml("See https://nabu.de/kasten, or **https://nabu.de/**."),
+      `<p>See ${linked("https://nabu.de/kasten", "https://nabu.de/kasten")}, or <strong>${linked("https://nabu.de/", "https://nabu.de/")}</strong>.</p>`,
+    );
+    assert.equal(
+      markdownHtml("[nabu.de](https://nabu.de/a_(b))"),
+      `<p>${linked("https://nabu.de/a_(b)", "nabu.de")}</p>`,
+    );
+    // Words that name another site don't hide where they lead.
+    assert.equal(
+      markdownHtml("[https://bank.com](https://evil.example/)"),
+      `<p>${linked("https://evil.example/", "https://bank.com", "evil.example")}</p>`,
+    );
+    // The asterisks and the brackets of an address are its own.
+    assert.equal(
+      markdownHtml("*see* [a](https://a.de/*x*?q=[1]) *so*"),
+      `<p><em>see</em> ${linked("https://a.de/&#42;x&#42;?q=[1]", "a", "a.de")} <em>so</em></p>`,
+    );
+  });
+
+  it("leaves code, devices of the home network and markup within an address as they are written", () => {
+    assert.equal(
+      markdownHtml("`[a](https://a.de)` and `https://a.de`"),
+      "<p><code>&#91;a&#93;(https&#58;//a.de)</code> and <code>https&#58;//a.de</code></p>",
+    );
+    for (const words of [
+      "[go](https://192.168.1.20/move)",
+      "[go](http://xtool-x1.local/move)",
+      "[go](javascript:alert)",
+      "https://xtool-x1/move",
+    ]) {
+      assert.equal(markdownHtml(words), `<p>${words}</p>`);
+    }
+    // What would end the attribute ends the address.
+    const html = markdownHtml('[x](https://a.de/"onclick="y) https://a.de/"b');
+    assert.doesNotMatch(html, /onclick="y/);
+    assert.match(
+      html,
+      /^<p>\[x\]\(<a class="web-link" href="https:\/\/a\.de\/"/,
+    );
   });
 
   it("shows tables and headings of the agent", () => {

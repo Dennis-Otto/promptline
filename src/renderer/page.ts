@@ -108,6 +108,7 @@ import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { ModelUpdate } from "../shared/solid/model-delta.ts";
 import type { ProductRequest } from "../shared/solid/product.ts";
 import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
+import { trimmedAddress, webLink } from "../shared/web-address.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { CrystalScene } from "./crystal3d/index.ts";
@@ -552,6 +553,8 @@ export interface AppApi {
   reportProblem(problem: { message: string; stack?: string }): Promise<boolean>;
   /** The report of the last errors, as Markdown for an issue. */
   problemReport(): Promise<string>;
+  /** Opens an address that an answer of the agent leads to in the browser of the system; false for none of the public web. */
+  openLink(address: string): Promise<boolean>;
   /** Opens the page of a new issue on GitHub, empty. */
   openIssue(): Promise<void>;
   /** Saves each plate of an order as a file of xTool Studio in a folder the user chooses: how many, or null. */
@@ -1061,18 +1064,67 @@ const ITALIC =
   /(?<![\p{L}\p{N}*/\\])\*(?![\s*/]|\.\p{L})([^*]*[^\s*\\])\*(?![\p{L}\p{N}*])/gu;
 
 /**
- * Bold, italic and code within a line that escapeHtml already escaped. Names with
+ * An address in a line that escapeHtml already escaped: as Markdown links words to it,
+ * the words in brackets before it, or as it stands. Of what is escaped, it holds only
+ * the "and" of its query.
+ */
+const LINK =
+  /\[([^[\]]+)\]\((https:\/\/(?:&amp;|[^\s<>&()]|\((?:&amp;|[^\s<>&()])*\))+)\)|https:\/\/(?:&amp;|[^\s<>&*])+/g;
+
+/** The words of code, which stay as they are: what Markdown reads in them, written as numbers. */
+function plainMarks(html: string): string {
+  return html.replace(
+    /[*[\]]|:(?=\/\/)/g,
+    (mark) => `&#${mark.codePointAt(0)};`,
+  );
+}
+
+/**
+ * A link of an answer, whose words may say anything: the site that it leads to follows
+ * them, unless they are the site or the address. The page asks before it opens one.
+ */
+function linkHtml(address: string, words: string): string | null {
+  const link = webLink(address.replaceAll("&amp;", "&"));
+  if (!link) {
+    return null;
+  }
+  // An asterisk of the address makes nothing italic.
+  const href = escapeHtml(link.address).replaceAll("*", "&#42;");
+  const site = [link.site, `www.${link.site}`, address].includes(words)
+    ? ""
+    : ` <span class="link-site">(${escapeHtml(link.site)})</span>`;
+  return `<a class="web-link" href="${href}" title="${href}" target="_blank" rel="noopener noreferrer">${words}</a>${site}`;
+}
+
+/** The addresses of a line as links; one that leads to no page of the public web stays as it was written. */
+function linkedHtml(escaped: string): string {
+  return escaped.replace(
+    LINK,
+    (whole: string, words: string | undefined, address: string | undefined) => {
+      if (words !== undefined && address !== undefined) {
+        return linkHtml(address, words) ?? whole;
+      }
+      const bare = trimmedAddress(whole);
+      const link = linkHtml(bare, bare);
+      return link ? `${link}${whole.slice(bare.length)}` : whole;
+    },
+  );
+}
+
+/**
+ * Bold, italic, code and links within a line that escapeHtml already escaped. Names with
  * underscores, such as those of tools and files, stay as they are, as the agents write
  * italic with asterisks.
  */
 function inlineHtml(escaped: string): string {
   return (
-    escaped
-      // The asterisks of code are its own.
-      .replace(
+    linkedHtml(
+      // The asterisks, the brackets and the addresses of code are its own.
+      escaped.replace(
         /`([^`]+)`/g,
-        (_, code: string) => `<code>${code.replaceAll("*", "&#42;")}</code>`,
-      )
+        (_, code: string) => `<code>${plainMarks(code)}</code>`,
+      ),
+    )
       // What is italic within bold, then bold, then what is italic with bold in it.
       .replace(ITALIC, "<em>$1</em>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -1213,16 +1265,60 @@ function listHtml(lines: readonly string[]): string {
 
 /**
  * The text of an agent as HTML, with the little Markdown that the agents write:
- * paragraphs, lists, headings, tables, bold, italic and code, lines of code between ``` where no
- * blank line parts them. It escapes the text first, so that no markup of the agent
- * reaches the page.
+ * paragraphs, lists, headings, tables, bold, italic, code, links and lines of code
+ * between ```. It escapes the text first, so that no markup of the agent reaches the page.
  */
 export function markdownHtml(text: string): string {
-  return text.trim().split(BLANK_LINE).map(markdownBlockHtml).join("");
+  return blocksOf(text.trim()).map(markdownBlockHtml).join("");
 }
 
-/** A blank line between the blocks of a text of an agent. */
-export const BLANK_LINE = /\n\s*\n/;
+/** Where a blank line between two blocks of a text starts, and where the block after it does. */
+export interface BlankLine {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** The lines of code of a text, from the line that opens them to the end of the one that closes them. */
+function codeOf(text: string): BlankLine[] {
+  const code: BlankLine[] = [];
+  let opened: number | null = null;
+  let start = 0;
+  for (const line of text.split("\n")) {
+    if (FENCE.test(line)) {
+      if (opened === null) {
+        opened = start;
+      } else {
+        code.push({ start: opened, end: start + line.length });
+        opened = null;
+      }
+    }
+    start += line.length + 1;
+  }
+  return code;
+}
+
+/** The blank lines that part the blocks of a text of an agent: all but those within its lines of code. */
+export function blankLines(text: string): BlankLine[] {
+  const code = codeOf(text);
+  let at = 0;
+  return [...text.matchAll(/\n\s*\n/g)].flatMap((match) => {
+    const start = match.index;
+    while (at < code.length && (code[at] as BlankLine).end <= start) {
+      at += 1;
+    }
+    return start > (code[at]?.start ?? Number.POSITIVE_INFINITY)
+      ? []
+      : [{ start, end: start + match[0].length }];
+  });
+}
+
+/** The blocks of a text of an agent, which markdownBlockHtml draws one by one. */
+export function blocksOf(text: string): string[] {
+  const blanks = blankLines(text);
+  return [...blanks, { start: text.length, end: text.length }].map(
+    (blank, at) => text.slice(blanks[at - 1]?.end ?? 0, blank.start),
+  );
+}
 
 /** One block of a text of an agent as HTML: a paragraph, a list, headings and tables. */
 export function markdownBlockHtml(block: string): string {
@@ -1958,11 +2054,6 @@ export function toolForKey(event: {
   return TOOLS.find((tool) => tool.key === event.key.toLowerCase())?.id ?? null;
 }
 
-/**
- * The zoom that Shift+0 (the real size), Shift+1 (the artboard) and Shift+2 (the
- * selection) choose, as in other editors; by the place of the key, so that it holds for
- * each layout of the keyboard.
- */
 /** Zoom in or out by key: Cmd on macOS, Ctrl elsewhere, with + (or =) or −; null for another key. */
 export function zoomStepForKey(
   event: {
@@ -1985,6 +2076,11 @@ export function zoomStepForKey(
       : null;
 }
 
+/**
+ * The zoom that Shift+0 (the real size), Shift+1 (the artboard) and Shift+2 (the
+ * selection) choose, as in other editors; by the place of the key, so that it holds for
+ * each layout of the keyboard.
+ */
 export function zoomForKey(event: {
   code: string;
   shiftKey: boolean;

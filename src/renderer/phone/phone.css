@@ -595,6 +595,14 @@ body[data-shown="chat"] .turn-bar .before {
 .message.agent > :last-child {
   margin-bottom: 0;
 }
+/* A link of an answer, and the site that it leads to behind words that say another. */
+.web-link {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+.link-site {
+  color: var(--muted);
+}
 .message.agent table {
   border-collapse: collapse;
   font-size: 14px;
@@ -1244,9 +1252,15 @@ body[data-paired="false"] .tabs {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.model3d-reset {
+.model3d-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.model3d-reset,
+.model3d-view {
   height: 44px;
-  padding: 0 20px;
+  padding: 0 16px;
   border: 0;
   border-radius: 22px;
   background: var(--agent);

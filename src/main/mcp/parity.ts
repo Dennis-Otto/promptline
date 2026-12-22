@@ -966,7 +966,6 @@ export const PARITY: Readonly<Record<string, Way>> = {
       "laser:device-offset",
       "click:data-step-offset",
       "click:data-offset-open",
-      "click:data-offset-keep",
       "click:data-offset-forget",
     ],
     ["measure_device_offset"],

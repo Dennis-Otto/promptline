@@ -29,10 +29,12 @@ import {
 } from "../shared/papercraft/paper.ts";
 import {
   MAX_SHAPE,
+  SHAPE_COUNTS,
   SHAPE_DEFAULTS,
   SHAPE_KINDS,
   SHAPE_NUMBERS,
   type ShapeKind,
+  shapeTakes,
 } from "../shared/papercraft/shapes.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
@@ -82,9 +84,6 @@ export const PAPER_SHEET_START: PaperSheetState = {
   marks: true,
 };
 
-/** The whole numbers among those of a shape. */
-const COUNTS = new Set(["sides", "rings", "detail"]);
-
 /** A select of a few values, each with its label. */
 function select(
   name: string,
@@ -129,7 +128,7 @@ export function papercraftSheetHtml(
           .map((key) =>
             row(
               `papercraft.${key}` as MessageKey,
-              COUNTS.has(key)
+              SHAPE_COUNTS[key]
                 ? `<input name="${key}" value="${escapeHtml(state.numbers[key] ?? String(start[key]))}" inputmode="numeric" autocomplete="off">`
                 : `<span class="with-unit"><input name="${key}" value="${escapeHtml(state.numbers[key] ?? formatNumber(locale, start[key] as number))}" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span>`,
             ),
@@ -282,14 +281,16 @@ export function paperSheetAsk(
     for (const key of SHAPE_NUMBERS[state.shape]) {
       const typed = state.numbers[key];
       const value = typed === undefined ? start[key] : parseMm(typed);
-      if (
-        value === null ||
-        value === undefined ||
-        value < 0 ||
-        value > MAX_SHAPE ||
-        (COUNTS.has(key) && !Number.isInteger(value))
-      ) {
-        return refused(`papercraft.${key}` as MessageKey, 0, MAX_SHAPE);
+      // As the main process takes it, which would refuse it once the sheet is gone.
+      if (value === null || !shapeTakes(key, value as number)) {
+        const label = `papercraft.${key}` as MessageKey;
+        const count = SHAPE_COUNTS[key];
+        return count || key === "top"
+          ? refused(label, ...(count ?? [0, MAX_SHAPE]))
+          : text("papercraft.refusedAbove", {
+              field: text(label),
+              most: formatNumber(locale, MAX_SHAPE),
+            });
       }
       shape[key] = value;
     }

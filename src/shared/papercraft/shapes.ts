@@ -145,6 +145,23 @@ export const MAX_RINGS = 32;
 /** The most splits of an icosphere. */
 export const MAX_DETAIL = 3;
 
+/** The least and the most of each number of a shape that counts something. */
+export const SHAPE_COUNTS: Readonly<
+  Partial<Record<keyof Shape, readonly [number, number]>>
+> = {
+  sides: [3, MAX_SIDES],
+  rings: [2, MAX_RINGS],
+  detail: [0, MAX_DETAIL],
+};
+
+/** Whether a shape takes a number: a count within its limits, or a size above 0, the top of a cone also 0. */
+export function shapeTakes(key: keyof Shape, value: number): boolean {
+  const count = SHAPE_COUNTS[key];
+  return count
+    ? Number.isInteger(value) && value >= count[0] && value <= count[1]
+    : (value > 0 || (value === 0 && key === "top")) && value <= MAX_SHAPE;
+}
+
 /** The numbers of a shape with those its kind starts with where it gives none. */
 export function shapeOf(given: Shape): FullShape {
   const start = SHAPE_DEFAULTS[given.kind];
@@ -160,27 +177,16 @@ export function shapeOf(given: Shape): FullShape {
 export function shapeProblem(given: Shape): string | null {
   const shape = shapeOf(given);
   for (const key of SHAPE_NUMBERS[shape.kind]) {
-    const value = shape[key] as number;
-    if (key === "sides") {
-      if (!Number.isInteger(value) || value < 3 || value > MAX_SIDES) {
-        return `A ${shape.kind} has 3 to ${MAX_SIDES} sides.`;
-      }
-    } else if (key === "rings") {
-      if (!Number.isInteger(value) || value < 2 || value > MAX_RINGS) {
-        return `A ball has 2 to ${MAX_RINGS} rings.`;
-      }
-    } else if (key === "detail") {
-      if (!Number.isInteger(value) || value < 0 || value > MAX_DETAIL) {
-        return `An icosphere is split 0 to ${MAX_DETAIL} times.`;
-      }
-    } else if (
-      !Number.isFinite(value) ||
-      value < 0 ||
-      (value === 0 && key !== "top") ||
-      value > MAX_SHAPE
-    ) {
-      return `The ${key} takes a number of mm above 0 and at most ${MAX_SHAPE}.`;
+    if (shapeTakes(key, shape[key] as number)) {
+      continue;
     }
+    return key === "sides"
+      ? `A ${shape.kind} has 3 to ${MAX_SIDES} sides.`
+      : key === "rings"
+        ? `A ball has 2 to ${MAX_RINGS} rings.`
+        : key === "detail"
+          ? `An icosphere is split 0 to ${MAX_DETAIL} times.`
+          : `The ${key} takes a number of mm above 0 and at most ${MAX_SHAPE}.`;
   }
   return null;
 }

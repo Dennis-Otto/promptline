@@ -304,6 +304,10 @@ describe("the sheet of the offset", () => {
       html,
       /<input name="x" value="" inputmode="numeric"[^>]*placeholder="1–29" title="Gib eine ganze Zahl zwischen 1 und 29 ein.">/,
     );
+    // Enter in a field keeps the numbers, as the one button that submits the form.
+    assert.deepEqual(html.match(/<button type="submit"[^>]*>/g), [
+      '<button type="submit" class="primary" data-offset-keep>',
+    ]);
     assert.doesNotMatch(html, /data-offset-forget/);
     assert.doesNotMatch(html, /offset-message/);
     const c1 = offsetSheetHtml(

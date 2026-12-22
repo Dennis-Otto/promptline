@@ -43,6 +43,9 @@ describe("the words of the agent as they stream", () => {
     // The blank lines before the first word and after the last close no block.
     assert.deepEqual(lastBlank("One\n\nTwo\n\n"), { start: 3, cut: 5 });
     assert.deepEqual(lastBlank("\n\nOne"), { start: 0, cut: 0 });
+    // Nor those within lines of code, once a line closes them.
+    assert.deepEqual(lastBlank("A\n\n```\nb\n\nc"), { start: 8, cut: 10 });
+    assert.deepEqual(lastBlank("A\n\n```\nb\n\nc\n```"), { start: 1, cut: 3 });
   });
 
   it("draws no empty paragraph for a message of spaces alone", () => {

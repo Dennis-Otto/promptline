@@ -1,8 +1,9 @@
 /**
  * What the 3D view shows round the model, in the window and on the phone alike: what
  * the hands do, a note where the parts lie flat or the thickness is a guess, the slider
- * that pulls the parts apart, a slider for each joint that moves its parts, and the
- * button that brings the view back. And how the marks of a face become a picture on
+ * that pulls the parts apart, a slider for each joint that moves its parts, the buttons
+ * that look at it from the front, a side, the back or above, and the one that brings the
+ * view back. And how the marks of a face become a picture on
  * it. Plain functions, which the tests take without a page.
  */
 
@@ -13,6 +14,7 @@ import type {
   SolidModel,
 } from "../../shared/solid/model.ts";
 import { escapeHtml } from "../html.ts";
+import { STRAIGHT_VIEWS } from "./orbit.ts";
 
 /** How many pixels a mm of the marks of a face takes at most. */
 export const MARK_DENSITY = 8;
@@ -37,7 +39,7 @@ export function jointValueText(
     : `${formatNumber(locale, Math.round(value * 10) / 10)} mm`;
 }
 
-/** The controls under the model: the notes, the hint, the sliders and Reset. */
+/** The controls under the model: the notes, the hint, the sliders, the views and Reset. */
 export function controlsHtml(
   model: Omit<SolidModel, "parts"> & { readonly parts: readonly unknown[] },
   text: Text,
@@ -68,7 +70,11 @@ export function controlsHtml(
         `<label class="model3d-slider"><span>${escapeHtml(joint.name)}</span><input type="range" data-joint="${escapeHtml(joint.name)}" min="${joint.min}" max="${joint.max}" step="${jointStep(joint)}" value="0"><output>${escapeHtml(jointValueText(joint, 0, locale))}</output></label>`,
     )
     .join("");
-  return `${notes.map((note) => `<p class="model3d-note">${escapeHtml(note)}</p>`).join("")}${assemble}<p class="model3d-hint">${escapeHtml(text(touch ? "model3d.hintTouch" : "model3d.hint"))}</p><div class="model3d-bar"><label class="model3d-slider"><span>${escapeHtml(text("model3d.apart"))}</span><input type="range" data-apart min="0" max="100" step="1" value="0"></label>${joints}<button type="button" class="model3d-reset" data-reset>${escapeHtml(text("model3d.reset"))}</button></div>`;
+  const views = STRAIGHT_VIEWS.map(
+    (view) =>
+      `<button type="button" class="model3d-view" data-view="${view}">${escapeHtml(text(`model3d.view.${view}`))}</button>`,
+  ).join("");
+  return `${notes.map((note) => `<p class="model3d-note">${escapeHtml(note)}</p>`).join("")}${assemble}<p class="model3d-hint">${escapeHtml(text(touch ? "model3d.hintTouch" : "model3d.hint"))}</p><div class="model3d-bar"><label class="model3d-slider"><span>${escapeHtml(text("model3d.apart"))}</span><input type="range" data-apart min="0" max="100" step="1" value="0"></label>${joints}<div class="model3d-views" role="group" aria-label="${escapeHtml(text("model3d.views"))}">${views}<button type="button" class="model3d-reset" data-reset>${escapeHtml(text("model3d.reset"))}</button></div></div>`;
 }
 
 /** The size of the picture of a face of a size in mm, in pixels, its longer side at most as given. */
