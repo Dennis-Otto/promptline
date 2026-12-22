@@ -634,8 +634,20 @@ describe("a model unfolded", () => {
     const frame = faceFrame(solid, piece.faces[0]?.face as number);
     assert.equal(frame.points.length, 4);
     assert.ok(z.every((value) => Math.abs(value - (z[0] as number)) < 1e-9));
+    // Half way, each side stands at half of its right angle to the face it folds from.
     const half = foldPiece(solid, piece, 0.5);
     assert.equal(half.length, 6);
+    const facing = (face: number) => {
+      const at = piece.faces.findIndex((each) => each.face === face);
+      const [a, b, c] = half[at] as [Vec3, Vec3, Vec3];
+      return unit(cross(minus(b, a), minus(c, b)));
+    };
+    assert.equal(piece.folds.length, 5);
+    for (const { from, to } of piece.folds) {
+      assert.ok(
+        Math.abs(dot(facing(from.face), facing(to.face)) - Math.SQRT1_2) < 1e-9,
+      );
+    }
   });
 
   it("hinges a face to an edge exactly", () => {

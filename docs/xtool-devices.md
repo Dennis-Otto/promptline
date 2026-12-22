@@ -391,7 +391,7 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
   - The X1 cuts both. Lay the stop into the top left corner of the board and the jig against it.
   - Save the jig as a template to use it again: it stays a jig.
   - `make_jig` does the same in the chat, with the number of pockets, the room, the board and the stop.
-- **Print into the jig.** Lay the blanks into the jig and the jig onto the board. The selected design goes into every pocket, for one print job. The jig lies where the scan finds it, else against its corner stop. `fill_jig` does the same in the chat.
+- **Print into the jig.** Lay the blanks into the jig and the jig onto the board. The selected design goes into every pocket, for one print job. The jig lies where the scan finds it, else against its corner stop, and the board shows its outline and its blanks there. `fill_jig` does the same in the chat.
 - **One sheet for print and cut.** *Nest on One Sheet: O1 + X1 (330 × 320 mm)* under *More › Arrange* in the inspector, there where the drawing has a plate on the O1's board, or `nest_objects` with `sheet` in the chat, nests within the sheet that both machines take. Each plate is used from its top left corner, and its corners are marked. The same layout then prints on the O1 and cuts on the X1, or on the C1 with its 304.8 mm mat, laid into the corner that each counts from.
 
 ### Round a cup

@@ -461,7 +461,11 @@ describe("the tools of the pictures of the chat", () => {
     // The picture it starts from, then the style of the project.
     assert.equal(first?.from.length, 2);
     assert.equal(first?.from[1], url(png(2, 2)));
-    assert.match(first?.prompt ?? "", /a woodcut fox|style/i);
+    // Its own words, the style chosen for the laser, and what the last picture is for.
+    assert.match(
+      first?.prompt ?? "",
+      /^a fox\n\nStyle: a woodcut print, .*A diode laser makes it, .*\n\nThe last attached picture is the style reference of this project: /,
+    );
   });
 
   it("fill the placeholder with the first draft that comes, while the others still run", async () => {

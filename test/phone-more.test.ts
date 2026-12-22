@@ -327,8 +327,11 @@ describe("the push of Home Assistant", () => {
       /Sent: look at your phone/,
     );
     assert.match(
-      phoneNotifyHtml(missing, "en", { kind: "failed", message: "HTTP 401" }),
-      /didn&#39;t take it: HTTP 401|didn't take it: HTTP 401/,
+      phoneNotifyHtml(missing, "en", {
+        kind: "failed",
+        message: "<b>HTTP 401</b>",
+      }),
+      /didn&#39;t take it: &lt;b&gt;HTTP 401&lt;\/b&gt;<\/p>$/,
     );
   });
 });

@@ -222,6 +222,7 @@ describe("a series of names from the main process", () => {
 
   it("is a tool of the chat, which first says what becomes of the names", async () => {
     const space = workspace(bauble());
+    const before = space.history.document;
     const preview = await personalize(space, {
       template: ["Muster"],
       names: ["Anna", "Ben", "Maximiliane-Sophie", "Łukasz"],
@@ -238,7 +239,7 @@ describe("a series of names from the main process", () => {
       missing: [{ name: "Łukasz", characters: "Ł" }],
       unfitted: [],
     });
-    assert.equal(space.history.document, space.history.document);
+    assert.equal(space.history.document, before);
     assert.equal(space.history.steps.length, 0);
     // In the work thread where the app has one, and in the fonts of this computer.
     let worked = 0;

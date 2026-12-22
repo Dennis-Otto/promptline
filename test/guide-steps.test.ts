@@ -3,7 +3,7 @@
 // editor of the window, and the guide on the phone.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ChatPictures } from "../src/main/chat-pictures.ts";
@@ -458,7 +458,6 @@ describe("a guide kept beside its PDF", () => {
     // Without what it is made of, or with a wrong one, it is no guide to read.
     allowed.delete(path.join(own, GUIDE_SOURCE));
     assert.equal(readKeptGuide(made.file, read), null);
-    const wrong = path.join(folder, "wrong");
     writeFileSync(path.join(folder, GUIDE_SOURCE), '{"title":3}');
     assert.equal(
       readKeptGuide(
@@ -467,7 +466,6 @@ describe("a guide kept beside its PDF", () => {
       ),
       null,
     );
-    assert.equal(existsSync(wrong), false);
     // A guide without its source keeps the PDF alone.
     const plain = await keptGuide(electron, "<p>Box</p>", "Box.pdf", folder);
     assert.deepEqual(plain.files, []);

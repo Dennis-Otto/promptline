@@ -183,6 +183,17 @@ export class HlsLive {
     return this.#inits.get(stream) ?? null;
   }
 
+  /** The segments as they stand now, for a player whose watch ended, which plays them to their end. */
+  copy(): HlsLive {
+    const copy = new HlsLive();
+    copy.#segments.push(...this.#segments);
+    for (const [stream, data] of this.#inits) {
+      copy.#inits.set(stream, data);
+    }
+    copy.#gone = this.#gone;
+    return copy;
+  }
+
   /** Forgets every segment, as no phone watches any more; the numbers go on. */
   reset(): void {
     this.#gone += this.#segments.filter(
