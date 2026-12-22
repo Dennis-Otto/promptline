@@ -349,6 +349,96 @@ async function liveStep(phone, fake, expect) {
   }
 }
 
+/** Where the first square stands on the screen, how wide it is, and what the page points at. */
+const square = (phone) =>
+  phone.evaluate(() => {
+    const box = document.querySelector("#o0").getBoundingClientRect();
+    const ask = document.querySelector(".ask");
+    return {
+      left: Math.round(box.left),
+      width: Math.round(box.width * 10) / 10,
+      asked: ask.checkVisibility() ? ask.textContent : null,
+    };
+  });
+
+/**
+ * The canvas under real fingers: it goes as far as one moves, the name of its plate with
+ * it, also while the finger is down; a tap points at an object; a double tap fits the
+ * canvas and points at nothing, even where the second touch slips by a pixel; and two
+ * quick moves are no double tap.
+ */
+async function canvasStep(phone, _fake, expect) {
+  await phone.click('[data-tab="canvas"]');
+  await phone.waitForSelector("#o0");
+  const fitted = await square(phone);
+  const tag = () =>
+    phone.evaluate(() =>
+      Math.round(
+        document.querySelector(".plate-tag").getBoundingClientRect().left -
+          document.querySelector(".artboard").getBoundingClientRect().left,
+      ),
+    );
+  const tagged = await tag();
+  await phone.drag([80, 560], [200, 560], { held: true });
+  const held = await square(phone);
+  const tagHeld = await tag();
+  await phone.touch("touchEnd", []);
+  // Another move at once goes on from there, and doesn't fit the canvas.
+  await phone.drag([200, 560], [160, 560]);
+  const moved = await square(phone);
+  expect(
+    held.left === fitted.left + 120 &&
+      Math.abs(tagHeld - tagged) <= 1 &&
+      moved.left === fitted.left + 80 &&
+      moved.asked === null,
+    `The canvas went from ${fitted.left} to ${held.left} px as a finger moved 120 px, its name by ${tagHeld - tagged} px off, then to ${moved.left} px as it moved 40 px back.`,
+  );
+  // Two fingers apart from 60 to 120 px zoom it twice.
+  const middle = { x: 195, y: 400 };
+  const two = (half) => [
+    [middle.x - half, middle.y],
+    [middle.x + half, middle.y],
+  ];
+  await phone.touch("touchStart", two(30));
+  for (let half = 35; half <= 60; half += 5) {
+    await phone.touch("touchMove", two(half));
+    await phone.waitForTimeout(16);
+  }
+  await phone.touch("touchEnd", []);
+  const zoomed = await square(phone);
+  expect(
+    Math.abs(zoomed.width - 2 * fitted.width) < 0.5,
+    `Two fingers zoomed the canvas from ${fitted.width} to ${zoomed.width} px a square.`,
+  );
+  for (const slip of [0, 1]) {
+    await phone.tap(200, 400);
+    await phone.waitForTimeout(60);
+    await phone.touch("touchStart", [[200, 400]]);
+    if (slip) {
+      await phone.touch("touchMove", [[201, 400]]);
+    }
+    await phone.touch("touchEnd", []);
+    await phone.waitForTimeout(450);
+    const again = await square(phone);
+    expect(
+      again.left === fitted.left && again.asked === null,
+      `A double tap with ${slip} px of slip left ${JSON.stringify(again)}, not ${JSON.stringify(fitted)}.`,
+    );
+    await phone.drag([80, 560], [140, 560]);
+    await phone.waitForTimeout(400);
+  }
+  const spot = await phone.evaluate(() => {
+    const box = document.querySelector("#o0").getBoundingClientRect();
+    return [box.left + box.width / 2, box.top + box.height / 2];
+  });
+  await phone.tap(...spot);
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#drawing .pick").length === 1,
+    null,
+    { timeout: 5_000 },
+  );
+}
+
 /** The X1's live video as the app tells the phone of it, which nobody watches yet. */
 const LIVE = {
   paired: true,
@@ -370,6 +460,7 @@ export async function phonePageSteps(
     [unsentStep],
     [writingStep],
     [liveStep, { extras: extras({ live: LIVE }) }],
+    [canvasStep, { canvas: canvasOf(60, { plates: 2, names: ["Front", ""] }) }],
   ];
   for (const [step, first, size] of steps) {
     const fake = await standIn(folder, firstOf(first));

@@ -6,3 +6,7 @@
   twice in its chat, the second time cut off in the middle.
 - The Live tab of the phone asks a Promptline that is closed again after a second, then ever later,
   instead of hundreds of times a second, and says that Promptline can't be reached.
+- The canvas of the phone goes along with your finger: it went only half as far, and stuttered, as
+  the names of the plates ran ahead. Two quick moves no longer fit it.
+- A double tap on the canvas of the phone fits it and nothing else: it also pointed at an object, and
+  the least slip of the second tap undid it.

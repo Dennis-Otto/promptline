@@ -41,6 +41,7 @@ import { openRegionPad, type RegionPad } from "../region/index.ts";
 import { regionSheetHtml } from "../region-sheet.ts";
 import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
+import { CanvasFingers } from "./canvas-fingers.ts";
 import {
   type Draft,
   type DraftFile,
@@ -73,7 +74,6 @@ import {
   movedBy,
   objectChipsHtml,
   pairCodeOf,
-  panView,
   phoneChatRows,
   phoneMediaHtml,
   phoneRepliesHtml,
@@ -82,7 +82,6 @@ import {
   pickAt,
   picksSvg,
   picturesToLoad,
-  pinchView,
   plateFrame,
   plateInView,
   plateNamePlaces,
@@ -802,16 +801,14 @@ function placeCanvas(moving = false) {
   // The names of the plates over their corners, as large on the screen as the canvas
   // zooms.
   if (named) {
-    const from = drawing.getBoundingClientRect();
-    const panel = plateNames.getBoundingClientRect();
     const places = plateNamePlaces(named, view);
     plateNames
       .querySelectorAll<HTMLElement>(".plate-tag")
       .forEach((tag, at) => {
         const place = places[at];
         if (place) {
-          tag.style.left = `${from.left - panel.left + place.left}px`;
-          tag.style.top = `${from.top - panel.top + place.top}px`;
+          tag.style.left = `${place.left}px`;
+          tag.style.top = `${place.top}px`;
           tag.style.maxWidth = `${Math.max(96, place.width - 8)}px`;
         }
       });
@@ -2835,89 +2832,54 @@ ask.addEventListener("click", () => {
 // The canvas: one finger moves it, two zoom it, a double tap fits it, and a tap points
 // at an object for the next message, or no more; the buttons undo and redo a step,
 // and fit it.
-const touching = new Map<number, Spot>();
-let start: { view: View; spots: Map<number, Spot> } | null = null;
-let lastTap = 0;
-/** Where and when the one finger touched, which is a tap if it lifts soon and near. */
-let tapStart: { spot: Spot; at: number } | null = null;
-let tapTimer: number | undefined;
+const canvasPanel = $<HTMLElement>("#canvas");
+/** Where an event is on the canvas, from the corner of its panel, which stays while the drawing moves. */
 const spotOf = (event: MouseEvent): Spot => {
-  const rect = drawing.getBoundingClientRect();
+  const rect = canvasPanel.getBoundingClientRect();
   return [event.clientX - rect.left, event.clientY - rect.top];
 };
+const fingers = new CanvasFingers({
+  view: () => view,
+  move: (next) => {
+    view = next;
+    placeCanvas(true);
+  },
+  rest: () => {
+    placeCanvas();
+    showPicks();
+  },
+  fit: () => {
+    view = null;
+    placeCanvas();
+  },
+  tap: (at) => {
+    const id = pickAt(boxesOf(pickable()), at);
+    if (id) {
+      picked = toggled(picked, id);
+      showPicks();
+    }
+  },
+  now: () => performance.now(),
+  later: (run, ms) => {
+    const timer = window.setTimeout(run, ms);
+    return () => window.clearTimeout(timer);
+  },
+});
 drawing.addEventListener("pointerdown", (event) => {
   // A finger takes the view: it ends a glide to a plate.
   gliding += 1;
   drawing.setPointerCapture(event.pointerId);
-  touching.set(event.pointerId, spotOf(event));
-  start = view ? { view, spots: new Map(touching) } : null;
-  if (touching.size === 1) {
-    const now = Date.now();
-    if (now - lastTap < 300 && canvas) {
-      // A double tap fits the canvas, and points at nothing.
-      window.clearTimeout(tapTimer);
-      view = fitView(box(), canvas);
-      placeCanvas();
-    }
-    lastTap = now;
-    tapStart = { spot: spotOf(event), at: now };
-  } else {
-    tapStart = null;
-  }
+  fingers.down(event.pointerId, spotOf(event));
 });
-drawing.addEventListener("pointermove", (event) => {
-  if (!(touching.has(event.pointerId) && start)) {
-    return;
-  }
-  touching.set(event.pointerId, spotOf(event));
-  const ids = [...start.spots.keys()];
-  if (ids.length === 1) {
-    const id = ids[0] as number;
-    view = panView(
-      start.view,
-      start.spots.get(id) as Spot,
-      touching.get(id) as Spot,
-    );
-  } else {
-    const [a, b] = ids as [number, number];
-    view = pinchView(
-      start.view,
-      [start.spots.get(a) as Spot, start.spots.get(b) as Spot],
-      [touching.get(a) as Spot, touching.get(b) as Spot],
-    );
-  }
-  placeCanvas(true);
-});
-for (const name of ["pointerup", "pointercancel"] as const) {
-  drawing.addEventListener(name, (event) => {
-    touching.delete(event.pointerId);
-    start = view ? { view, spots: new Map(touching) } : null;
-    // The last finger lifts: the canvas draws the view that it moved to.
-    if (touching.size === 0 && drawing.classList.contains("moving")) {
-      placeCanvas();
-      showPicks();
-    }
-    const tap = tapStart;
-    tapStart = null;
-    const spot = spotOf(event);
-    if (
-      name === "pointerup" &&
-      tap &&
-      Date.now() - tap.at < 400 &&
-      Math.hypot(spot[0] - tap.spot[0], spot[1] - tap.spot[1]) < 8
-    ) {
-      // A second tap soon after makes it a double tap, which fits the canvas.
-      window.clearTimeout(tapTimer);
-      tapTimer = window.setTimeout(() => {
-        const id = pickAt(boxesOf(pickable()), spot);
-        if (id) {
-          picked = toggled(picked, id);
-          showPicks();
-        }
-      }, 300);
-    }
-  });
-}
+drawing.addEventListener("pointermove", (event) =>
+  fingers.move(event.pointerId, spotOf(event)),
+);
+drawing.addEventListener("pointerup", (event) =>
+  fingers.up(event.pointerId, spotOf(event)),
+);
+drawing.addEventListener("pointercancel", (event) =>
+  fingers.cancel(event.pointerId),
+);
 drawing.addEventListener(
   "wheel",
   (event) => {
