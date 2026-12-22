@@ -1339,10 +1339,12 @@ body.thinking .working {
   padding: 4px 4px 10px;
 }
 
+/* A word of the title stays whole beside a long detail, as of a cup, and breaks only
+   where it would take most of the row. */
 .inspect-head strong {
-  min-width: 0;
+  max-width: 75%;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .inspect-head span {

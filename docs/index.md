@@ -156,6 +156,12 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own Cl
 
     The X1 with its UV module engraves photos, texts and 3D models inside blocks of K9 crystal, seen in 3D in the glass first ([inside a crystal](xtool-devices.md#inside-a-crystal)).
 
+- :material-cup-outline:{ .lg .middle } **Round a cup**
+
+    ---
+
+    Cups, tumblers and bottles drawn as they stand, printed by the O1 or engraved by the X1 on their rotary attachments, the X1's experimental ([round a cup](xtool-devices.md#round-a-cup-on-the-x1)).
+
 - :material-printer-outline:{ .lg .middle } **Print and cut**
 
     ---

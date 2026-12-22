@@ -171,6 +171,16 @@ describe("a cup on the X1's rotary attachment in the inspector", () => {
     assert.equal(act("cup-motor:top"), null);
     const rolled = after(document, act("cup-grip:rollers"));
     assert.deepEqual(rolled.artboard, round({ grip: "rollers" }));
+    // In the chuck, xTool Studio makes up for its taper, on the rollers nothing does.
+    assert.match(
+      inspect(document, [], bounds, "de").detail,
+      /23 % schmaler, was die Bildkorrektur von xTool Studio ausgleicht$/,
+    );
+    assert.match(inspect(rolled, [], bounds, "de").detail, /23 % schmaler$/);
+    assert.match(
+      inspect(rolled, [], bounds, "de").hint ?? "",
+      /Links und rechts treffen sich hinten/,
+    );
     const turned = after(rolled, act("cup-motor:bottom", rolled));
     assert.deepEqual(turned.artboard.cup, {
       ...TUMBLER,

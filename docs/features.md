@@ -8,7 +8,7 @@ An overview by theme, each with the page that goes deeper. If you want to try it
 
 ## Made for xTool
 
-The artboard is the working area of your machine: the bed of the X1 laser, a board of the O1 printer or a cup on its rotary attachment, or the mat of the C1 cutter. Everything measures in millimetres.
+The artboard is the working area of your machine: the bed of the X1 laser, a board of the O1 printer, a cup on the rotary attachment of either, or the mat of the C1 cutter. Everything measures in millimetres.
 
 Each layer says what the machine does: cut, score, engrave as lines, engrave in greys, print, or print and cut. On the X1 it also says with which laser module, such as the diode for engraving and the CO2 laser for cutting.
 

@@ -1031,10 +1031,10 @@ function documentOf(
   let artboard: Artboard;
   if (first?.cup) {
     // As long as the machine starts with, or as the design reaches along the cup.
-    const reach = Object.values(objects).map((object) => {
-      const box = boxOf(object);
-      return box ? Math.ceil(box.y + box.height) : 0;
-    });
+    const reach = Object.values(objects)
+      .map(boxOf)
+      .filter((box) => box !== null)
+      .map((box) => Math.ceil(box.y + box.height));
     artboard = cupArtboard(
       first.cup,
       Math.max((machine as XsMachine).height, ...reach),

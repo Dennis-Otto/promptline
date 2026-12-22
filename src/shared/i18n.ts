@@ -2500,6 +2500,9 @@ const EN = {
   "setup.machine.x1-rotary": "laser, round a cup",
   "machine.x1-rotary": "xTool X1 · rotary",
   "inspector.rotary": "Rotary attachment RA3",
+  "inspector.cupNarrowerRolled": " · {narrow} % narrower at its narrow end",
+  "inspector.cupHint":
+    "The artboard is the surface of the cup unrolled, its middle on the front. Its left and its right edge meet on the back, or at the handle: a design all round the cup ends at both edges alike.",
   "inspector.rotaryUntried":
     "No X1 has engraved round a cup from Promptline yet: check in xTool Studio where the design lies and which way up, and try it first on a cup that may go wrong",
   "inspector.grip.outside": "Jaws outside",
@@ -6838,6 +6841,9 @@ const DE: Record<MessageKey, string> = {
   "setup.machine.x1-rotary": "Laser, rund um einen Becher",
   "machine.x1-rotary": "xTool X1 · Drehaufsatz",
   "inspector.rotary": "Drehaufsatz RA3",
+  "inspector.cupNarrowerRolled": " · am schmalen Ende {narrow} % schmaler",
+  "inspector.cupHint":
+    "Die Arbeitsfläche ist die abgewickelte Oberfläche des Bechers, ihre Mitte liegt vorn. Links und rechts treffen sich hinten oder am Griff: Ein Motiv rund um den Becher endet an beiden Kanten gleich.",
   "inspector.rotaryUntried":
     "Noch hat kein X1 aus Promptline um einen Becher graviert: Prüfe in xTool Studio, wo das Motiv liegt und wie herum, und probier es zuerst an einem Becher, der misslingen darf",
   "inspector.grip.outside": "Backen außen",

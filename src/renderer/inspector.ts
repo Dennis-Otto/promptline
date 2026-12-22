@@ -911,7 +911,16 @@ function artboardInspection(
       ? text("inspector.sizeOn", {
           ...size,
           machine: machineName(machine, text),
-        }) + (narrow > 0 ? text("inspector.cupNarrower", { narrow }) : "")
+        }) +
+        (narrow > 0
+          ? text(
+              // On the rollers of the X1's attachment, nothing makes up for it.
+              cup?.grip === "rollers"
+                ? "inspector.cupNarrowerRolled"
+                : "inspector.cupNarrower",
+              { narrow },
+            )
+          : "")
       : text("inspector.size", size),
     fields: [
       ...(cup
@@ -1030,7 +1039,7 @@ function artboardInspection(
             },
           ]),
     ],
-    hint: text("inspector.artboardHint"),
+    hint: text(cup ? "inspector.cupHint" : "inspector.artboardHint"),
     parameters: parameterRows(document, locale),
   };
 }
