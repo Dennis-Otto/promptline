@@ -72,6 +72,28 @@ describe("fitting a blank's rim", () => {
     assert.deepEqual([joined[0]?.first, joined[0]?.last], [350, 49]);
   });
 
+  it("makes one arc of two free runs that lie on one circle", () => {
+    // A quarter of a circle of 10 mm, left free in two halves of too few points each.
+    const points = Array.from({ length: 160 }, (_, at): Point => {
+      const turn = (at / 159) * (Math.PI / 2);
+      return [10 * Math.cos(turn), 10 * Math.sin(turn)];
+    });
+    const joined = merged(
+      points,
+      [
+        { first: 0, last: 79, kind: "free" },
+        { first: 80, last: 159, kind: "free" },
+      ],
+      0.05,
+    );
+    assert.equal(joined.length, 1);
+    const [arc] = joined;
+    assert.ok(arc?.kind === "arc" && arc.circle);
+    assert.deepEqual([arc.first, arc.last], [0, 159]);
+    assert.ok(Math.abs(arc.circle.radius - 10) < 0.01);
+    assert.ok(Math.hypot(...arc.circle.centre) < 0.01);
+  });
+
   it("measures a point far from the shape against all of it", () => {
     const square: Point[] = [
       [0, 0],

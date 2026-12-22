@@ -13,6 +13,7 @@ import {
   MAX_STYLE_URL,
   styleReferenceProblem,
 } from "../src/shared/document/model.ts";
+import { apply } from "../src/shared/document/operations.ts";
 
 const SMALL = new Uint8Array([0xff, 0xd8, 1, 2, 3]);
 const SRC = `data:image/jpeg;base64,${Buffer.from(SMALL).toString("base64")}`;
@@ -64,6 +65,19 @@ describe("the style reference of a project", () => {
     assert.equal(firstStyleStep(kept, reference), null);
     // A picture that can't be one sets none.
     assert.equal(firstStyleStep(fresh, null), null);
+  });
+
+  it("goes into the document as a picture alone, never as the address of one", () => {
+    const set = (src: string) =>
+      apply(createDocument(), {
+        type: "set-style-reference",
+        reference: { src },
+      }).document.styleReference;
+    assert.deepEqual(set(SRC), { src: SRC });
+    assert.throws(
+      () => set("https://example.com/fox.jpg"),
+      /The style reference is wrong: it is a picture as a data URL/,
+    );
   });
 
   it("tells the agent whether there is one, whether it is on, and its prompt", () => {
