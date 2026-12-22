@@ -603,6 +603,21 @@ describe("the library of templates", () => {
     assert.equal(readdirSync(folder).length, 2);
   });
 
+  it("keeps the template before where the new one of its name can't be written whole", () => {
+    const folder = path.join(tempFolder("promptline-templates-"), "templates");
+    const library = new TemplateLibrary(folder, () => "t1");
+    library.save("Sign", sign());
+    const before = readFileSync(path.join(folder, "t1.json"), "utf8");
+    // Nothing can be written beside it, as on a full disk.
+    mkdirSync(path.join(folder, "t1.json.part"));
+    assert.throws(() => library.save("Sign", welcomeDocument()));
+    assert.equal(readFileSync(path.join(folder, "t1.json"), "utf8"), before);
+    assert.deepEqual(
+      library.list().map((each) => each.name),
+      ["Sign"],
+    );
+  });
+
   it("renames a template to a name that no other has, and deletes it", () => {
     const folder = tempFolder("promptline-templates-");
     let count = 0;
@@ -822,12 +837,51 @@ describe("the tools of templates", () => {
     );
   });
 
+  it("gives a template another name, which no other has, or deletes it", async () => {
+    const space = workspace();
+    await run(space, "save_template", { name: "Stern", ids: ["star"] });
+    await run(space, "save_template", { name: "Rahmen", ids: ["frame"] });
+    const steps = space.history.steps.length;
+    assert.deepEqual(
+      await run(space, "rename_template", {
+        template: "stern",
+        name: " Mond ",
+      }),
+      { renamed: "Stern", name: "Mond" },
+    );
+    await assert.rejects(
+      async () =>
+        run(space, "rename_template", { template: "Mond", name: "rahmen" }),
+      /The library has a template rahmen already\./,
+    );
+    await assert.rejects(
+      async () => run(space, "rename_template", { template: "Mond" }),
+      /Give the new name, or remove: true\./,
+    );
+    await assert.rejects(
+      async () =>
+        run(space, "rename_template", { template: "Stern", name: "x" }),
+      /The library has no template Stern; it has Mond, Rahmen\./,
+    );
+    assert.deepEqual(
+      await run(space, "rename_template", { template: "Mond", remove: true }),
+      { removed: "Mond" },
+    );
+    assert.deepEqual(
+      space.templates?.list().map((each) => each.name),
+      ["Rahmen"],
+    );
+    // The library is no part of the drawing: no step.
+    assert.equal(space.history.steps.length, steps);
+  });
+
   it("has no library in a client other than Promptline", async () => {
     const space = { ...workspace(), templates: undefined };
     for (const [name, input] of [
       ["list_templates", {}],
       ["insert_template", { name: "Stern" }],
       ["save_template", { name: "Stern" }],
+      ["rename_template", { template: "Stern", remove: true }],
     ] as const) {
       await assert.rejects(
         async () => run(space, name, input),

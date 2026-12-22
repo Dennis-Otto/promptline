@@ -621,6 +621,7 @@ import { orderFileText } from "../../shared/document/table.ts";
 import {
   insertTemplateEdit,
   MAX_TEMPLATE_NAME,
+  type Template,
   templateFields,
   templateOf,
 } from "../../shared/document/templates.ts";
@@ -808,6 +809,7 @@ import {
 } from "./reading.ts";
 import {
   KEPT_ITEMS,
+  MAX_ANSWERS,
   MAX_CALLS,
   MAX_RESULT,
   REFUSED,
@@ -1366,7 +1368,7 @@ export interface Workspace {
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
-    | Pick<TemplateLibrary, "list" | "find" | "save">
+    | Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove">
     | undefined;
   /** Who does the long work, such as a check, off the main process; the main process itself without it. */
   readonly work?: Work | undefined;
@@ -2174,13 +2176,30 @@ function patchedLaser(
 /** The library of templates of the workspace; a DocumentError where there is none. */
 function templatesOf(
   workspace: Workspace,
-): Pick<TemplateLibrary, "list" | "find" | "save"> {
+): Pick<TemplateLibrary, "list" | "find" | "save" | "rename" | "remove"> {
   if (!workspace.templates) {
     throw new DocumentError(
       "This client has no library of templates: only Promptline keeps one.",
     );
   }
   return workspace.templates;
+}
+
+/** A template of the library by its name, in any case; a DocumentError that names those there are. */
+function templateNamed(
+  library: Pick<TemplateLibrary, "list" | "find">,
+  name: string,
+): Template {
+  const template = library.find(name);
+  if (!template) {
+    const names = library.list().map((each) => each.name);
+    throw new DocumentError(
+      names.length === 0
+        ? "The library has no templates yet; save_template keeps one."
+        : `The library has no template ${name}; it has ${names.join(", ")}.`,
+    );
+  }
+  return template;
 }
 
 /** The icons of the workspace; a DocumentError where there are none. */
@@ -7409,16 +7428,7 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, { name, values, x, y }) => {
-      const library = templatesOf(workspace);
-      const template = library.find(name);
-      if (!template) {
-        const names = library.list().map((each) => each.name);
-        throw new DocumentError(
-          names.length === 0
-            ? "The library has no templates yet; save_template keeps one."
-            : `The library has no template ${name}; it has ${names.join(", ")}.`,
-        );
-      }
+      const template = templateNamed(templatesOf(workspace), name);
       const document = workspace.history.document;
       const given = Object.fromEntries(
         Object.entries(values ?? {}).map(([key, value]) => [
@@ -7486,6 +7496,38 @@ export const TOOLS: readonly Tool[] = [
         templateOf(document, idsOf(document, ids ?? [])),
       );
       return { name: saved.name, ...templateFields(saved.document) };
+    },
+  }),
+  tool({
+    name: "rename_template",
+    title: "Rename a template",
+    description:
+      "Gives a template of the user's library another name, which no other has, or with remove deletes it for good, which undo doesn't bring back: only where the user asked for it. What was put into drawings from it stays as it is.",
+    input: {
+      template: z.string().min(1).describe("Its name"),
+      name: z
+        .string()
+        .min(1)
+        .max(MAX_TEMPLATE_NAME)
+        .optional()
+        .describe("The new name"),
+      remove: z.boolean().optional().describe("Deletes the template"),
+    },
+    readOnly: false,
+    run: (workspace, { template: ref, name, remove }) => {
+      const library = templatesOf(workspace);
+      const template = templateNamed(library, ref);
+      if (remove) {
+        library.remove(template.id);
+        return { removed: template.name };
+      }
+      if (name === undefined) {
+        throw new DocumentError("Give the new name, or remove: true.");
+      }
+      return {
+        renamed: template.name,
+        name: library.rename(template.id, name).name,
+      };
     },
   }),
   tool({
@@ -13769,7 +13811,7 @@ export const TOOLS: readonly Tool[] = [
     name: "align_camera",
     title: "Align the camera with the laser",
     description:
-      "Finds the test cross, once scored, on a photo by the X1's overview camera, and aligns the camera with the laser by it: its offset, and with two crosses or more the height of the bed. The thickness is that of the card or wood the cross was scored on. Returns how many crosses it found of how many, and the new alignment.",
+      "Finds the test cross, once scored, on a photo by the X1's overview camera, and aligns the camera with the laser by it: its offset, and with two crosses or more the height of the bed. The thickness is that of the card or wood the cross was scored on. Crosses that don't lie to each other as the test cross has them don't count, such as lines of the honeycomb beside a small card. Returns how many it found of how many, how far they still lie from where they belong at most (off, in mm, with two or more), and the new alignment.",
     input: {
       thickness: z
         .number()
@@ -18911,7 +18953,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, and goes then where it is still empty. Render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting run inside it too, each in turn; Escape ends a nesting, and with it run_tools. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures after them, and how many steps of the history it made: 1, or 0 where nothing changed. Refused before anything runs, as it waits for the user, a machine or a model, or leaves what run_tools couldn't take back, each called on its own: ${Object.keys(REFUSED).join(", ")}; ${REFUSED_WITH}.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, and goes then where it is still empty. Render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting run inside it too, each in turn; Escape ends a nesting, and with it run_tools. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), and shorter still where all of them come to more than ${MAX_ANSWERS}, the pictures after them, and how many steps of the history it made: 1, or 0 where nothing changed. Refused before anything runs, as it waits for the user, a machine or a model, or leaves what run_tools couldn't take back, each called on its own: ${Object.keys(REFUSED).join(", ")}; ${REFUSED_WITH}.`,
     input: {
       label: z
         .string()

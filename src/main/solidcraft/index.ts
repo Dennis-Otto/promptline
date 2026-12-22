@@ -104,8 +104,15 @@ export function solidcraft(port?: number): Solidcraft {
           : solidcraftPrograms(process.platform, process.env, existsSync);
       },
       listening: (at) => (standIn() ? Promise.resolve(true) : listening(at)),
-      launch: (program, args) =>
-        spawn(program, [...args], { detached: true, stdio: "ignore" }).unref(),
+      launch: (program, args) => {
+        const app = spawn(program, [...args], {
+          detached: true,
+          stdio: "ignore",
+        });
+        // One that the system doesn't let start ends the wait for its window, not the app.
+        app.on("error", () => undefined);
+        app.unref();
+      },
       open,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },

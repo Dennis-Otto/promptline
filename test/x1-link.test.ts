@@ -27,7 +27,7 @@ import {
   eventsOf,
   FILE_TYPE,
   HEARTBEAT_TIMEOUT,
-  type LaserError,
+  LaserError,
   MAX_FILE,
   PING_ID,
   REQUEST_TIMEOUT,
@@ -76,6 +76,18 @@ describe("the frames of the X1", () => {
         [PAYLOAD.json, [...new TextEncoder().encode('{"a":1}')]],
         [PAYLOAD.file, [1, 2, 3]],
       ],
+    );
+  });
+
+  it("don't wait for the length that a broken header says, which would hold back all after it", () => {
+    const whole = frameOf(new Uint8Array([1, 2, 3]), PAYLOAD.file, false);
+    // Its length says 16 MB, which never come; its check sum says that it is wrong.
+    const broken = Uint8Array.from(whole);
+    broken.set([0xff, 0xff, 0xff], 2);
+    const read = new FrameReader().push(new Uint8Array([...broken, ...whole]));
+    assert.deepEqual(
+      read.map(({ payload }) => [...payload]),
+      [[1, 2, 3]],
     );
   });
 });
@@ -711,6 +723,15 @@ describe("the link to the X1", () => {
     await assert.rejects(
       away.link.connect("t"),
       (error: unknown) => (error as LaserError).problem === "unreachable",
+    );
+    // One with another certificate than at its pairing is there, and says what it takes.
+    const other = linked();
+    (other.x1 as { open: unknown }).open = async () => {
+      throw new LaserError("pairing", "The certificate of the laser changed.");
+    };
+    await assert.rejects(
+      other.link.connect("t"),
+      (error: unknown) => (error as LaserError).problem === "pairing",
     );
     // A new token replaces the old one; a session without its own token keeps none.
     const renewed = linked();

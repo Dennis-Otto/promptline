@@ -60,6 +60,7 @@ import {
   solidParts,
 } from "../../shared/solid/parts.ts";
 import { type Look, type Pose, viewFrames } from "../../shared/solid/views.ts";
+import { related } from "../mcp/reading.ts";
 import type { WrittenFiles } from "../written-files.ts";
 import { type ReadBack, readBack } from "./back.ts";
 import {
@@ -478,6 +479,7 @@ function planOf(document: Document, options: BuildOptions): BuildPlan {
   if (thickness === null) {
     throw new DocumentError(
       "The thickness of the material isn't known: choose the material of the drawing, or give the thickness to place_parts.",
+      { key: "solidcraft.noThickness" },
     );
   }
   const parts = solidParts(document);
@@ -485,6 +487,7 @@ function planOf(document: Document, options: BuildOptions): BuildPlan {
   if (chosen.length === 0) {
     throw new DocumentError(
       "Nothing is cut out: a part to build is a closed outline on a shown layer that cuts.",
+      { key: "solidcraft.nothingCut" },
     );
   }
   const planned = chosen.map((each) => ({
@@ -1082,8 +1085,9 @@ export interface SolidcraftHost {
     readonly built: BuildResult | null;
   }>;
   /**
-   * The design as SolidCraft has it now against the plates: its last build where
-   * SolidCraft still has it open, else the design saved beside the project, opened.
+   * The design as SolidCraft has it now against the plates: its last build, never one of
+   * another project, where SolidCraft still has it open, else the design saved beside the
+   * project, opened.
    */
   readBack(
     document: Document,
@@ -1096,6 +1100,8 @@ export interface SolidcraftHost {
 /** The last build of a design in a session, as SolidCraft as the app uses it keeps it. */
 interface LastBuild {
   readonly document: Document;
+  /** The design file beside its project, also where the build went beside that; null for a project without a file. */
+  readonly project: string | null;
   readonly result: BuildResult;
   /** The id of SolidCraft's tab of the build; null where SolidCraft names none. */
   readonly id: string | null;
@@ -1105,6 +1111,23 @@ interface LastBuild {
    * anew where the user changed the design in SolidCraft since.
    */
   memo: ViewMemo;
+}
+
+/**
+ * Whether the last build is of a design: of the same project, or of the same drawing, as
+ * one that was saved since. SolidCraft keeps the tabs of other projects open too, whose
+ * parts often have the same names, such as Lid: read back against this design, they would
+ * put the outlines of the other one into its plates.
+ */
+function isOf(
+  build: LastBuild,
+  document: Document,
+  project: string | null,
+): boolean {
+  return (
+    (project !== null && sameFile(build.project, project)) ||
+    related(build.document, document)
+  );
 }
 
 /**
@@ -1174,6 +1197,7 @@ export function solidcraftHost(
     });
     last = {
       document,
+      project: project.file,
       result,
       id: await builtDesign(steps, result.file),
       record,
@@ -1254,6 +1278,7 @@ export function solidcraftHost(
           : null;
         const shown =
           (kept !== null &&
+            isOf(kept, document, project.file) &&
             (await shownDesign(steps, kept.result.file, kept.id)) !== null) ||
           (saved !== null &&
             ((await shownDesign(steps, saved)) !== null ||

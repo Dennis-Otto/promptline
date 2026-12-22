@@ -414,6 +414,8 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   "scan-failed": "laser.problemScanFailed",
   "home-failed": "laser.problemHomeFailed",
   "round-cup": "laser.roundCup",
+  calibration: "laser.problemCalibration",
+  "no-cross": "laser.alignedNone",
   failed: "laser.problemFailed",
 };
 
@@ -692,9 +694,15 @@ export function shotText(shot: Shot, locale: Locale = "en"): string {
 /** What the test cross found, in a line. */
 export function alignedText(aligned: Alignment, locale: Locale = "en"): string {
   const text = textOf(locale);
-  return aligned.found === 0
-    ? text("laser.alignedNone")
-    : text("laser.aligned", { found: aligned.found, of: aligned.of });
+  const { found, of, off } = aligned;
+  // One cross alone has no other to lie off from.
+  return found > 1
+    ? text("laser.alignedWithin", {
+        found,
+        of,
+        off: formatNumber(locale, off),
+      })
+    : text("laser.aligned", { found, of });
 }
 
 /**

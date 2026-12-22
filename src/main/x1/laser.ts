@@ -17,7 +17,7 @@
  */
 
 import type { O1Board } from "../../shared/camera/board.ts";
-import { CROSSES, crossNear, fitted } from "../../shared/camera/cross.ts";
+import { agreeing, CROSSES, crossNear } from "../../shared/camera/cross.ts";
 import { type FoundPiece, onBed } from "../../shared/camera/found.ts";
 import {
   type Camera,
@@ -252,7 +252,7 @@ async function dotOffset(link: X1Link): Promise<Point> {
   return dotOffsetOf(config);
 }
 
-/** Refuses to measure while the lid of the X1 is open, as far as it says. */
+/** Refuses to go on while the lid of the X1 is open, as far as it says. */
 async function lidClosed(link: X1Link): Promise<void> {
   const lid: Record<string, unknown> = await link
     .request("GET", LID)
@@ -260,6 +260,19 @@ async function lidClosed(link: X1Link): Promise<void> {
   if (lid.lidStatus) {
     throw new LaserError("lid-open", "The lid of the laser is open.");
   }
+}
+
+/**
+ * Moves the head or the bed as `move` does, but nothing under an open lid: the user may
+ * open it in the middle of a detail photo or a measurement and reach in. The head then
+ * stays where it is, rather than go home under a hand.
+ */
+async function moveClosed(
+  link: X1Link,
+  to: Parameters<typeof move>[1],
+): Promise<void> {
+  await lidClosed(link);
+  await move(link, to);
 }
 
 /** Measure mode on or off, once the X1 says that its mode changed. */
@@ -651,10 +664,15 @@ export function measurePoint(
   return deepestPoint(largest, corner);
 }
 
-/** What the test cross found: how many crosses, and the alignment it changed to. */
+/** What the test cross found: how many crosses that agree, and the alignment it changed to. */
 export interface Alignment {
   readonly found: number;
   readonly of: number;
+  /**
+   * How far the crosses lie from where they belong at most, in mm, now that the camera is
+   * aligned by them; 0 for one cross, which nothing else checks.
+   */
+  readonly off: number;
   readonly alignment: Point;
   readonly bedZ: number;
 }
@@ -954,7 +972,7 @@ export class Laser {
         .catch(() => this.deps.studioFile(record.serial, name));
       if (file === null) {
         throw new LaserError(
-          "transfer",
+          "calibration",
           `Neither the laser nor xTool Studio has the calibration ${name} of the camera.`,
         );
       }
@@ -965,7 +983,7 @@ export class Laser {
     const made = cameraOf(files[0], files[1], camera === "near");
     if (typeof made === "string") {
       throw new LaserError(
-        "transfer",
+        "calibration",
         `The calibration of the camera is wrong: ${made}.`,
       );
     }
@@ -1462,9 +1480,9 @@ export class Laser {
    * each place of the grid and comes to rest, the camera takes a photo, made straight
    * as capture makes it, and lays it where the head was; `progress` hears how many are
    * done and sees the detail photo so far, small. The head goes home at the end, also
-   * when cancelled or when something fails, and the light goes back as it was. Each
-   * photo is made straight at the top of the material, at a height that the red dot
-   * measured, else for material of a thickness, so that what lies on it lies where it
+   * when cancelled or when something fails, and the light goes back as it was; where the
+   * user opens the lid meanwhile, the head stops and stays where it is. Each photo is
+   * made straight at the top of the material, at a height that the red dot measured, else for material of a thickness, so that what lies on it lies where it
    * is. At the end, neighbours are matched where they overlap, and all are made
    * straight again as they agree: at the depth where the material lies, where the
    * thickness or the height was a little off, each where its head really stopped. With
@@ -1517,6 +1535,7 @@ export class Laser {
             if (this.#cancelled) {
               return { result: "cancelled", done, of };
             }
+            await lidClosed(link);
             moved = true;
             await move(link, { x, y });
             await this.deps.clock.wait(MOSAIC_SETTLE);
@@ -1557,7 +1576,7 @@ export class Laser {
           }
           // The head home, where the overview camera sees the bed free.
           if (moved) {
-            await quietly(() => move(link, { x: 0, y: 0 }));
+            await quietly(() => moveClosed(link, { x: 0, y: 0 }));
           }
         }
         const { capture } = await this.#found(
@@ -1635,7 +1654,8 @@ export class Laser {
    * measured, else for material of a thickness. `progress` hears how many are done. A
    * point that the close camera can't see from any place of the head gets none. The
    * head goes home at the end, also where something fails, and the light goes back as
-   * it was. Not yet tried on an X1.
+   * it was; under a lid that the user opened meanwhile, the head stays where it is. Not
+   * yet tried on an X1.
    */
   captureMarks(
     points: readonly Point[],
@@ -1677,6 +1697,7 @@ export class Laser {
           for (const [done, [x, y]] of points.entries()) {
             const head = (at: number, from: number, end: number) =>
               round(Math.min(end, Math.max(0, at - from)));
+            await lidClosed(link);
             moved = true;
             await move(link, {
               x: head(x, record.near[0] + cx, WORK.width),
@@ -1720,7 +1741,7 @@ export class Laser {
           }
           // The head home, where the overview camera sees the bed free.
           if (moved) {
-            await quietly(() => move(link, { x: 0, y: 0 }));
+            await quietly(() => moveClosed(link, { x: 0, y: 0 }));
           }
         }
         return { result: "taken", shots };
@@ -1742,8 +1763,9 @@ export class Laser {
    * rises and the dot measures again, precisely, else precisely where it is. A risen
    * bed goes down beneath the head at home before the next point. Whatever happens,
    * measure mode goes off, the head home and a risen bed back down, as far as the X1
-   * still listens: where it doesn't, as once the link dropped, the error says that the
-   * bed may stand raised, and nothing moves by itself later. The window asks the user
+   * still listens and its lid is closed: where it doesn't, as once the link dropped, the
+   * error says that the bed may stand raised, also after a measurement that went well,
+   * and nothing moves by itself later. The window asks the user
    * before the head moves (decisions 0231 and 0253); several points are one question.
    */
   measureHeights(points: readonly Point[]): Promise<number[]> {
@@ -1776,7 +1798,7 @@ export class Laser {
     const offset = await dotOffset(link);
     let bed = await bedHeight(link);
     if (Math.abs(bed) > 0.1) {
-      await move(link, { v: 0 });
+      await moveClosed(link, { v: 0 });
       bed = await bedHeight(link);
     }
     let measuring = false;
@@ -1788,17 +1810,17 @@ export class Laser {
         await quietly(() => measureMode(link, "off"));
       }
       // The head home first: the bed goes down only beneath it.
-      await quietly(() => move(link, { x: 0, y: 0 }));
+      await quietly(() => moveClosed(link, { x: 0, y: 0 }));
       return (
         !lifted ||
-        move(link, { v: 0 }).then(
+        moveClosed(link, { v: 0 }).then(
           () => true,
           () => false,
         )
       );
     };
     try {
-      await move(link, {
+      await moveClosed(link, {
         x: CALIBRATION_BLOCK[0],
         y: CALIBRATION_BLOCK[1],
       });
@@ -1808,13 +1830,13 @@ export class Laser {
       for (const point of points) {
         // The bed risen for the point before goes down first, beneath the head at home.
         if (lifted) {
-          await move(link, { x: 0, y: 0 });
-          await move(link, { v: 0 });
+          await moveClosed(link, { x: 0, y: 0 });
+          await moveClosed(link, { v: 0 });
           lifted = false;
           bed = await bedHeight(link);
         }
         const target = headFor(point, offset);
-        await move(link, { x: target[0], y: target[1] });
+        await moveClosed(link, { x: target[0], y: target[1] });
         const rough = await dotDistance(link, "rough");
         let distance: number;
         if (rough <= PRECISE_RANGE) {
@@ -1822,17 +1844,18 @@ export class Laser {
         } else {
           bed = await bedHeight(link);
           const lift = liftFor(rough, reference, bed, force);
-          await move(link, { x: 0, y: 0 });
+          await moveClosed(link, { x: 0, y: 0 });
           if (lift > BED_TRAVEL) {
             throw new LaserError(
               "refused",
               "The bed can't rise far enough for the red dot to measure.",
             );
           }
+          await lidClosed(link);
           lifted = true;
           await move(link, { v: lift });
           bed = Math.max(0, lift);
-          await move(link, { x: target[0], y: target[1] });
+          await moveClosed(link, { x: target[0], y: target[1] });
           distance = await dotDistance(link, "precise");
         }
         const height = thicknessOf(distance, reference, bed, force);
@@ -1852,7 +1875,13 @@ export class Laser {
             `${(error as Error).message} The bed of the X1 may still stand raised: a new measurement lowers it first.`,
           );
     }
-    await ended();
+    if (!(await ended())) {
+      // The heights are right, but the next job would start with the bed up.
+      throw new LaserError(
+        "bed-raised",
+        "The red dot measured, but the bed of the X1 may still stand raised: a new measurement lowers it first.",
+      );
+    }
     return heights;
   }
 
@@ -1871,8 +1900,10 @@ export class Laser {
 
   /**
    * Aligns the overview camera with the laser by the test cross scored on material of
-   * a thickness: finds the crosses, fits their offset and spread, and keeps what they
-   * say. Where it finds none, it changes nothing.
+   * a thickness: finds the crosses, fits the offset and the spread of those that agree,
+   * and keeps what they say. What it takes for a cross where none lies, such as lines of
+   * the honeycomb beside the card, agrees with no other and doesn't count. Where it finds
+   * none, or too few agree, it changes nothing.
    */
   alignCamera(thickness: number): Promise<Alignment> {
     return this.#alone(() =>
@@ -1892,17 +1923,24 @@ export class Laser {
         );
         if (pairs.length === 0) {
           throw new LaserError(
-            "transfer",
+            "no-cross",
             "No cross of the test stands out on the photo.",
           );
         }
         const [cx, cy, cz] = cameraCentre(model);
         const [ax, ay] = record.alignment;
-        const fit = fitted(
+        const agreed = agreeing(
           pairs.map(({ expected }) => expected),
           pairs.map(({ found }) => found),
           [cx - ax, cy - ay],
         );
+        if (!agreed) {
+          throw new LaserError(
+            "no-cross",
+            `The ${pairs.length} crosses found on the photo don't lie to each other as the test cross has them, so the alignment stays as it was: score the crosses on card that lies under all of them.`,
+          );
+        }
+        const { fit, count, off } = agreed;
         // The surface lies as much nearer than assumed as the crosses spread more.
         const assumed = this.#depth(record, thickness, undefined, bed);
         const surface = cz + (assumed - cz) / fit.scale;
@@ -1910,10 +1948,15 @@ export class Laser {
           round(ax + fit.shift[0] / fit.scale),
           round(ay + fit.shift[1] / fit.scale),
         ];
-        const bedZ =
-          pairs.length > 1 ? round(surface + thickness + bed) : record.bedZ;
+        const bedZ = count > 1 ? round(surface + thickness + bed) : record.bedZ;
         this.#keep({ alignment, bedZ });
-        return { found: pairs.length, of: CROSSES.length, alignment, bedZ };
+        return {
+          found: count,
+          of: CROSSES.length,
+          off: round(off, 1),
+          alignment,
+          bedZ,
+        };
       }),
     );
   }

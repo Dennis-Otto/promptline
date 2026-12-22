@@ -56,6 +56,10 @@ export type LaserProblem =
   | "home-failed"
   /** The artboard is the surface of a cup, under which no picture of the flat bed lies. */
   | "round-cup"
+  /** Neither the X1 nor xTool Studio has a calibration of its camera that can be read. */
+  | "calibration"
+  /** The photo shows no cross of the test cross, or too few that agree, to align the camera by. */
+  | "no-cross"
   /** Promptline itself failed, not the device: an error of its own. */
   | "failed";
 
@@ -182,17 +186,27 @@ export class X1Link {
   }
 
   /**
+   * A socket of the client, open: a LaserError of who opens it stays what it is, as of
+   * another certificate, which only a new pairing takes; any other error says that the
+   * laser can't be reached.
+   */
+  async #opened(channel: Channel): Promise<WebSocketLink> {
+    try {
+      return await this.open(channel);
+    } catch (error) {
+      throw error instanceof LaserError
+        ? error
+        : new LaserError("unreachable", (error as Error).message);
+    }
+  }
+
+  /**
    * Opens a session with the token of an earlier pairing; with `button`, pairs where
    * the laser asks for its button, calls `button` then and waits for the press. The
    * token that the laser issued, which the next session gives again.
    */
   async connect(token: string, button?: () => void): Promise<string> {
-    let socket: WebSocketLink;
-    try {
-      socket = await this.open("instruction");
-    } catch (error) {
-      throw new LaserError("unreachable", (error as Error).message);
-    }
+    const socket = await this.#opened("instruction");
     this.#socket = socket;
     this.#reader = new FrameReader();
     socket.listen({
@@ -475,12 +489,7 @@ export class X1Link {
     if (!this.#socket) {
       throw new LaserError("closed", "The link to the laser is closed.");
     }
-    let media: WebSocketLink;
-    try {
-      media = await this.open("media_stream");
-    } catch (error) {
-      throw new LaserError("unreachable", (error as Error).message);
-    }
+    const media = await this.#opened("media_stream");
     const ping = () => {
       if (!media.closed) {
         media.send(this.#message("GET", "/v1/user/ping", PING_ID, {}));
@@ -563,12 +572,7 @@ export class X1Link {
     }
     const packets = Number(handshake.packetsize);
     const window = Math.min(WINDOW, packets > 0 ? packets : WINDOW);
-    let stream: WebSocketLink;
-    try {
-      stream = await this.open("file_stream");
-    } catch (error) {
-      throw new LaserError("unreachable", (error as Error).message);
-    }
+    const stream = await this.#opened("file_stream");
     const bytes = new Uint8Array(size);
     try {
       await new Promise<void>((resolve, reject) => {

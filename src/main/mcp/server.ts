@@ -154,7 +154,7 @@ export interface McpOptions {
   readonly papercraft?: Workspace["papercraft"];
   /** The icons of the library, for search_icons and add_icon. */
   readonly icons?: Workspace["icons"];
-  /** The user's templates, for list_templates, insert_template and save_template. */
+  /** The user's templates, for list_templates, insert_template, save_template and rename_template. */
   readonly templates?: Workspace["templates"];
   /** Who does the long work, such as check_document, off the main process. */
   readonly work?: Workspace["work"];

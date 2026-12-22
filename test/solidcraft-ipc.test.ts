@@ -110,14 +110,43 @@ describe("the build in SolidCraft from the menu File", () => {
       detail:
         "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
     });
-    const empty = handled(async () => {
-      throw new DocumentError("Nothing is cut out.");
+    const odd = handled(async () => {
+      throw new DocumentError("Odd.");
     });
-    assert.deepEqual(await empty.run(), {
+    assert.deepEqual(await odd.run(), {
       ok: false,
       problem: "design",
-      detail: "Nothing is cut out.",
+      detail: "Odd.",
     });
+    // What Promptline knows itself, in the language of the window, without the tools of
+    // the agent that the words for the chat name.
+    const said = async (error: Error) => {
+      const answer = await handled(async () => {
+        throw error;
+      }).run();
+      assert.equal(answer.ok, false);
+      return answer.ok ? "" : answer.detail;
+    };
+    assert.match(
+      await said(
+        new DocumentError("give it to place_parts", {
+          key: "solidcraft.noThickness",
+        }),
+      ),
+      /^Promptline weiß nicht, wie dick das Material ist\./,
+    );
+    assert.match(
+      await said(
+        new DocumentError("Nothing is cut out.", {
+          key: "solidcraft.nothingCut",
+        }),
+      ),
+      /^Nichts wird ausgeschnitten\./,
+    );
+    assert.match(
+      await said(new SolidcraftError("start", "didn't open")),
+      /^SolidCraft hat sein Fenster nicht innerhalb von 60 Sekunden geöffnet\./,
+    );
   });
 
   it("builds nothing where the user didn't save a project without a file, and says why", async () => {
