@@ -107,6 +107,7 @@ import {
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
 import {
+  cutsVinyl,
   FOILS,
   IRON_ON_MATERIALS,
   PENS,
@@ -350,6 +351,7 @@ import {
   presetNamed,
   presetsOf,
   renamedPreset,
+  valuesOfProcess,
   withoutPreset,
   withoutSample,
   withPreset,
@@ -399,9 +401,9 @@ import {
   DocumentError,
   type DrawObject,
   type Generated,
+  type Group,
   isReserved,
   type Layer,
-  layerOf,
   MAX_BLANK_MARGIN,
   MAX_CENTRE_DISTANCE,
   MAX_CHECK_MARKS,
@@ -1899,17 +1901,55 @@ const testRange = (low: number, high: number, what: string) =>
       `${what}: from one value to another, ${low} to ${high}, in 1 to ${MAX_TEST_SIDE} steps`,
     );
 
-/** A layer of the document by its id or its name; a DocumentError where it has none. */
-function layerNamed(document: Document, ref: string) {
-  const layer =
-    document.layers.find((each) => each.id === ref) ??
-    document.layers.find(
-      (each) => each.name.toLowerCase() === ref.trim().toLowerCase(),
-    );
+/**
+ * A layer of the document by its id or its name, as the panel of the layers shows it, case
+ * aside: a later call of run_tools names a layer that an earlier one
+ * made, whose id it can't know yet. A DocumentError where it has none, or several, such as
+ * a new Gravur beside the Gravur of a new document: the call names one by its id.
+ */
+function layerNamed(document: Document, ref: string): Layer {
+  const { layers } = document;
+  const byId = layers.find((each) => each.id === ref);
+  if (byId) {
+    return byId;
+  }
+  const key = ref.trim().toLowerCase();
+  const [layer, ...more] = layers.filter(
+    (each) => each.name.trim().toLowerCase() === key,
+  );
   if (!layer) {
     throw noSuchLayer(document, ref);
   }
+  if (more.length > 0) {
+    throw new DocumentError(
+      `${more.length + 1} layers have the name ${ref}: ${[layer, ...more].map((each) => `${each.id} (${each.process})`).join(", ")}; name one by its id.`,
+    );
+  }
   return layer;
+}
+
+/** A new layer of a process, with what the drawing's material says for it, as set_material sets it. */
+function newLayer(
+  workspace: Workspace,
+  id: string,
+  name: string,
+  process: Process,
+): Layer {
+  return {
+    id,
+    name,
+    visible: true,
+    locked: false,
+    process,
+    objects: [],
+    ...valuesOfProcess(
+      workspace.history.document,
+      null,
+      process,
+      modulesHere(workspace),
+      libraryOf(workspace),
+    ),
+  };
 }
 
 /** The modules of the X1 for each kind of work, as the settings choose them. */
@@ -2330,21 +2370,35 @@ function heightsChange(
   );
 }
 
-/** The thickness given, or that of a material of the library; a DocumentError without either. */
-function thicknessOf(
+/**
+ * The thickness that a call names, itself or by a material of the library; undefined
+ * where it names neither, and a DocumentError for a material that the library lacks.
+ */
+function thicknessGiven(
+  workspace: Workspace,
   thickness: number | undefined,
   material: string | undefined,
-  library: readonly Material[] = MATERIALS,
-): number {
-  const made =
+): number | undefined {
+  return (
     thickness ??
-    (material ? materialOf(material, library)?.thickness : undefined);
-  if (made === undefined) {
+    (material ? materialById(workspace, material).thickness : undefined)
+  );
+}
+
+/** The thickness of the drawing's material, which a photo of it lies at; undefined for none. */
+function drawingThickness(workspace: Workspace): number | undefined {
+  return chosenMaterial(workspace.history.document, libraryOf(workspace))
+    ?.material?.thickness;
+}
+
+/** The thickness that a call can't do without; a DocumentError where nothing names it. */
+function neededThickness(thickness: number | undefined): number {
+  if (thickness === undefined) {
     throw new DocumentError(
       "Give the thickness of the material in mm, or a material preset that has one.",
     );
   }
-  return made;
+  return thickness;
 }
 
 /**
@@ -2603,6 +2657,38 @@ async function noPartsOnHolders(workspace: Workspace): Promise<void> {
       .map((object) => object.name);
     throw new DocumentError(
       `Parts lie on an area kept free, such as a clamp, or nearer to it than ${check.gap} mm: ${[...new Set(names)].join(", ")}. Move them off first, as nest_objects does, and check_document again; where the user says it is right so, acknowledge_findings lets it stand.`,
+    );
+  }
+}
+
+/** Why vinyl never goes under a laser, and what to do instead. */
+const NO_VINYL =
+  "it is PVC, which gives off chlorine. Move it to a plate of the C1, or make its plate one (set_plate_machine with machine c1), and tell the user why.";
+
+/**
+ * Refuses a job of a laser that would cut vinyl, which the check calls an error that
+ * nobody lets stand: these objects, on a machine by its id.
+ */
+function noVinylOnLaser(
+  document: Document,
+  ids: readonly string[],
+  machine: string | undefined,
+): void {
+  const vinyl = isLaserMachine(machine)
+    ? ids.filter((id) => {
+        const layer = layerHolding(document, id);
+        const object = document.objects[id] as DrawObject;
+        return (
+          layer.visible &&
+          cutsVinyl(layer) &&
+          object.helper !== true &&
+          (object.process ?? layer.process) !== "none"
+        );
+      })
+    : [];
+  if (vinyl.length > 0) {
+    throw new DocumentError(
+      `A laser would cut the vinyl ${namesOf(document, vinyl)}, so nothing was opened: ${NO_VINYL}`,
     );
   }
 }
@@ -4550,6 +4636,30 @@ function freePlace(
   };
 }
 
+/** How far a new thing lies from the edges of its plate unless a call gives its place, in mm. */
+const NEW_INSET = 10;
+
+/**
+ * Where a new thing goes: the place that a call gives on the canvas, else this far from
+ * the top left corner of the plate that the window shows, which tools take unless told.
+ */
+function newPlace(
+  workspace: Workspace,
+  { x, y }: { x?: number | undefined; y?: number | undefined },
+  inset = NEW_INSET,
+): { x: number; y: number } {
+  const { document } = workspace.history;
+  const at = shownPlate(workspace);
+  return {
+    x: x ?? plateLeft(document, at) + inset,
+    y: y ?? plateTop(document, at) + inset,
+  };
+}
+
+/** What the place of a new thing says of the one that it takes unless given. */
+const unlessGiven = (inset = NEW_INSET) =>
+  `on the canvas; ${inset} from that of the plate shown unless given`;
+
 /** The height of the capitals of a text, which sets its size of font in its font. */
 const capHeight = mm(
   "How high the capitals of a text are, as letters 12 mm high on a sign mean: sets the size of the font that gives it in the font, in place of fontSize",
@@ -4710,12 +4820,68 @@ function idsOf(document: Document, refs: readonly string[]): string[] {
   return ids;
 }
 
-/** The group that a call names by its id or its name, where no object has it. */
-function groupNamed(document: Document, ref: string) {
+/**
+ * The group that a call names by its id or its name, where no object has it: undefined
+ * for none, and a DocumentError where several have the name, as an import may bring them.
+ */
+function groupNamed(document: Document, ref: string): Group | undefined {
   return document.objects[ref] === undefined
-    ? (document.groups?.[ref] ??
-        Object.values(document.groups ?? {}).find((each) => each.name === ref))
+    ? oneGroup(ref, Object.values(document.groups ?? {}))
     : undefined;
+}
+
+/** The one of the groups by its id, else by its name; undefined for none, and a DocumentError for several of the name. */
+function oneGroup<Of extends Group>(
+  ref: string,
+  groups: readonly Of[],
+): Of | undefined {
+  const byId = groups.find((each) => each.id === ref);
+  if (byId) {
+    return byId;
+  }
+  const named = groups.filter((each) => each.name === ref);
+  if (named.length > 1) {
+    throw new DocumentError(
+      `${named.length} groups are named ${ref}: ${named.map((each) => each.id).join(", ")}; name one by its id.`,
+    );
+  }
+  return named[0];
+}
+
+/** The groups that keep the numbers they are drawn from: what each is, and the tool that makes one. */
+const MADE_GROUPS = {
+  box: ["box", "add_finger_box"],
+  topper: ["cake topper", "add_cake_topper"],
+  mechanism: ["hinge, latch or lock", "add_mechanism"],
+  folding: ["folding box, card or envelope", "add_folding"],
+} as const;
+
+/** A group with its numbers of a kind. */
+type MadeGroup<Kind extends keyof typeof MADE_GROUPS> = Group &
+  Required<Pick<Group, Kind>>;
+
+/**
+ * The group with numbers of a kind, such as a box, that a call names by its id or its
+ * name: a DocumentError where none is one, or several of them have the name.
+ */
+function madeGroup<Kind extends keyof typeof MADE_GROUPS>(
+  document: Document,
+  ref: string,
+  kind: Kind,
+): MadeGroup<Kind> {
+  const group = oneGroup(
+    ref,
+    Object.values(document.groups ?? {}).filter(
+      (each): each is MadeGroup<Kind> => each[kind] !== undefined,
+    ),
+  );
+  if (!group) {
+    const [what, maker] = MADE_GROUPS[kind];
+    throw new DocumentError(
+      `The document has no ${what} ${ref}; ${maker} makes one.`,
+    );
+  }
+  return group;
 }
 
 /** How a list of ids describes itself, for the tools that take groups. */
@@ -5166,6 +5332,7 @@ const freePictureName = (document: Document) =>
  * a new layer for raster engraving named after it; with the id it gets.
  */
 function pictureOperations(
+  workspace: Workspace,
   document: Document,
   picture: {
     readonly name: string;
@@ -5188,14 +5355,7 @@ function pictureOperations(
       : [
           {
             type: "add-layer" as const,
-            layer: {
-              id: layer,
-              name: picture.name,
-              visible: true,
-              locked: false,
-              process: "engrave-raster" as const,
-              objects: [],
-            },
+            layer: newLayer(workspace, layer, picture.name, "engrave-raster"),
             index: document.layers.length,
           },
         ]),
@@ -5341,22 +5501,6 @@ function emptiedByStep(history: History, transaction: Transaction): string[] {
     return [];
   }
   return emptiedLayers(before, after, made);
-}
-
-/** The id of a layer that a call names by its id or its name. */
-function layerId(document: Document, ref: string): string {
-  if (document.layers.some((layer) => layer.id === ref)) {
-    return ref;
-  }
-  const named = document.layers.filter((layer) => layer.name === ref);
-  if (named.length === 1) {
-    return (named[0] as Document["layers"][number]).id;
-  }
-  throw new DocumentError(
-    named.length === 0
-      ? noSuchLayer(document, ref).message
-      : `${named.length} layers have the name ${ref}: ${named.map((layer) => layer.id).join(", ")}; name one by its id.`,
-  );
 }
 
 /**
@@ -5558,28 +5702,10 @@ interface KeepSlotsWanted {
   readonly each?: boolean | undefined;
 }
 
-/** The top layer that is neither locked nor hidden, where a new object goes unless a call names one. */
-function targetLayer(document: Document, id: string | undefined): string {
-  if (id) {
-    // A layer by its id, or by its name, as a later call of run_tools names a layer
-    // that an earlier one made, whose id it can't know yet.
-    const wanted = id.trim().toLowerCase();
-    const named = document.layers.filter(
-      (layer) => layer.name.trim().toLowerCase() === wanted,
-    );
-    if (document.layers.some((layer) => layer.id === id)) {
-      return id;
-    }
-    // Two layers of one name, such as a new Gravur beside the Gravur of a new
-    // document: the call names one by its id, rather than hear that none exists.
-    if (named.length > 1) {
-      throw new DocumentError(
-        `${named.length} layers have the name ${id}: ${named.map((layer) => `${layer.id} (${layer.process})`).join(", ")}; name one by its id.`,
-      );
-    }
-    return named.length === 1
-      ? (named[0] as Document["layers"][number]).id
-      : id;
+/** The layer that a call names, else the top one that is neither locked nor hidden, where a new object goes. */
+function targetLayer(document: Document, ref: string | undefined): string {
+  if (ref) {
+    return layerNamed(document, ref).id;
   }
   const open = topOpenLayer(document);
   if (!open) {
@@ -5630,6 +5756,33 @@ function gradientOf(
   value: z.infer<typeof gradient> | undefined,
 ): Gradient | null | undefined {
   return value ? { ...value, angle: value.angle ?? 0 } : value;
+}
+
+/** The style of a new object: that of its kind, with the fill or the gradient and the stroke that the call gives. */
+function painted(
+  base: Style,
+  {
+    fill,
+    stroke,
+    strokeWidth,
+    gradient: shade,
+  }: {
+    readonly fill?: string | null | undefined;
+    readonly stroke?: string | null | undefined;
+    readonly strokeWidth?: number | undefined;
+    readonly gradient?: z.infer<typeof gradient> | undefined;
+  },
+): Style {
+  return {
+    fill: shade
+      ? (shade.stops[0]?.color as string)
+      : fill === undefined
+        ? base.fill
+        : fill,
+    stroke: stroke === undefined ? base.stroke : stroke,
+    strokeWidth: strokeWidth ?? base.strokeWidth,
+    ...(shade ? { gradient: gradientOf(shade) as Gradient } : {}),
+  };
 }
 
 /** The layer of each object, by the list of the layers of a document, which no step changes in place. */
@@ -5971,7 +6124,7 @@ export const TOOLS: readonly Tool[] = [
         }
         if (chosen.some((key) => key.startsWith("vinyl-laser:"))) {
           throw new DocumentError(
-            "Vinyl on a plate that a laser cuts never stands: it is PVC, which gives off chlorine. Move it to a plate of the C1, or make its plate one (set_plate_machine with machine c1), and tell the user why.",
+            `Vinyl on a plate that a laser cuts never stands: ${NO_VINYL}`,
           );
         }
         const edit = acknowledgeEdit(
@@ -6032,6 +6185,8 @@ export const TOOLS: readonly Tool[] = [
       }
       if (ids) {
         const parts = idsOf(document, ids);
+        // A locked outline would become a helper, which the machine leaves out.
+        noLocked(document, parts);
         step(
           workspace,
           parts.length === 1 ? "Keep an area free" : "Keep areas free",
@@ -6351,7 +6506,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_shape",
     title: "Add a shape",
     description:
-      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that is neither locked nor hidden. Returns its id, its layer and the box of what it draws: x, y, width and height in mm; and its name where another object or group had the one given, which then takes a number, as names are aliases, one each.",
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, or a living hinge (slits of slit, bridge and spacing that fill width by height from the top left corner at x, y), which keeps its numbers, to a layer, by default the top one that is neither locked nor hidden. Returns its id, its layer and the box of what it draws: x, y, width and height in mm; and its name where another object or group had the one given, which then takes a number, as names are aliases, one each.",
     input: {
       kind: z.enum(["rect", "ellipse", "path", "polygon", "star", "hinge"]),
       slit: mm("How long a slit of a hinge is").positive().optional(),
@@ -6407,19 +6562,7 @@ export const TOOLS: readonly Tool[] = [
         id,
         name,
         transform: [1, 0, 0, 1, args.x, args.y] as const,
-        style: {
-          fill: args.gradient
-            ? (args.gradient.stops[0]?.color as string)
-            : args.fill === undefined
-              ? DEFAULT_STYLE.fill
-              : args.fill,
-          stroke:
-            args.stroke === undefined ? DEFAULT_STYLE.stroke : args.stroke,
-          strokeWidth: args.strokeWidth ?? DEFAULT_STYLE.strokeWidth,
-          ...(args.gradient
-            ? { gradient: gradientOf(args.gradient) as Gradient }
-            : {}),
-        },
+        style: painted(DEFAULT_STYLE, args),
         process: null,
       };
       const missing = (what: string) =>
@@ -6494,8 +6637,7 @@ export const TOOLS: readonly Tool[] = [
         object = { ...common, kind: "path", d: args.d };
       }
       const layer = targetLayer(document, args.layer);
-      const index =
-        document.layers.find((each) => each.id === layer)?.objects.length ?? 0;
+      const index = layerNamed(document, layer).objects.length;
       const after = step(workspace, `Add ${object.name}`, [
         { type: "add-object", object, layer, index },
       ]);
@@ -6733,7 +6875,9 @@ export const TOOLS: readonly Tool[] = [
             ].map((value) => Math.round(value * 1e9) / 1e9 + 0);
           }
         }
-        const style = restyled(object.style, {
+        // From the paint that a new font asks for, as single lines take no fill.
+        const drawn = (patch.style as Style | undefined) ?? object.style;
+        const style = restyled(drawn, {
           fill,
           stroke,
           strokeWidth,
@@ -7143,8 +7287,10 @@ export const TOOLS: readonly Tool[] = [
       "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials. A drawing that names it keeps its values and its name.",
     input: { id: z.string() },
     readOnly: false,
-    run: (workspace, { id }) => {
-      changingLibrary(workspace).remove(id);
+    run: (workspace, { id: ref }) => {
+      const library = changingLibrary(workspace);
+      const { id } = materialById(workspace, ref);
+      library.remove(id);
       return { removed: id };
     },
   }),
@@ -7361,8 +7507,9 @@ export const TOOLS: readonly Tool[] = [
           );
         }
         const left = library.save(withoutSample(kept, sample.id));
-        return { material, samples: left.samples?.length ?? 0 };
+        return { material: kept.id, samples: left.samples?.length ?? 0 };
       }
+      const { id } = materialById(workspace, material);
       let made: Material;
       if (file) {
         if (!workspace.attachment) {
@@ -7370,7 +7517,7 @@ export const TOOLS: readonly Tool[] = [
             "This client has no files of the chat: only Promptline's chat sends them.",
           );
         }
-        made = library.sampleFromFile(material, workspace.attachment(file));
+        made = library.sampleFromFile(id, workspace.attachment(file));
       } else {
         const marked =
           x !== undefined &&
@@ -7379,14 +7526,25 @@ export const TOOLS: readonly Tool[] = [
           height !== undefined
             ? { x, y, width, height }
             : null;
+        if (
+          !marked &&
+          [x, y, width, height].some((each) => each !== undefined)
+        ) {
+          throw new DocumentError(
+            "Give the part of the bed photo by x, y, width and height together, or none of them.",
+          );
+        }
         made = library.sampleFromBed(
-          material,
+          id,
           canvasBed(workspace.history.document),
           marked,
         );
       }
       // The material has the example photo just kept, at least.
-      return { material, samples: (made.samples as readonly unknown[]).length };
+      return {
+        material: id,
+        samples: (made.samples as readonly unknown[]).length,
+      };
     },
   }),
   tool({
@@ -8586,8 +8744,8 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe("The id or name of a part whose numbers change"),
-      x: mm("Where it goes across").optional(),
-      y: mm("Where it goes down").optional(),
+      x: mm(`Where it goes across, ${unlessGiven(50)}`).optional(),
+      y: mm(`Where it goes down, ${unlessGiven(50)}`).optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
@@ -8646,6 +8804,7 @@ export const TOOLS: readonly Tool[] = [
         return answer(after, before.id);
       }
       const made = newId(document, "path");
+      const place = newPlace(workspace, { x, y }, 50);
       const target = targetLayer(document, layer);
       const after = step(workspace, `Add a ${type}`, [
         {
@@ -8660,7 +8819,7 @@ export const TOOLS: readonly Tool[] = [
             id: made,
             kind: "path",
             name: made,
-            transform: [1, 0, 0, 1, x ?? 50, y ?? 50],
+            transform: [1, 0, 0, 1, place.x, place.y],
             style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
             process: "cut",
             d: generatorPath(generator),
@@ -8844,13 +9003,10 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether to also fit the diameter of the round part of each, false unless given",
         ),
-      free: z
-        .number()
-        .int()
-        .min(1)
+      free: plateInput
         .optional()
         .describe(
-          "A plate, counted from 1, whose largest empty rectangle to find",
+          "A plate, by its number counted from 1 or its name, whose largest empty rectangle to find",
         ),
     },
     readOnly: true,
@@ -8861,14 +9017,9 @@ export const TOOLS: readonly Tool[] = [
           "Name the objects, groups or layers to measure, or the plate whose free rectangle to find.",
         );
       }
-      if (free !== undefined && free > platesOf(document)) {
-        throw new DocumentError(
-          `The drawing takes ${platesOf(document)} plate(s), so there is no plate ${free}.`,
-        );
-      }
       return measureReport(document, ids ?? [], {
         diameter,
-        free: free === undefined ? undefined : free - 1,
+        free: free === undefined ? undefined : plateNamed(document, free),
       });
     },
   }),
@@ -9058,7 +9209,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_layer",
     title: "Add a layer",
     description:
-      "Adds a layer on top, with a name and what the machine does with its objects; or with from, a copy of a layer with its objects and its settings right above it, open, as Duplicate of the menu of a layer does, under the name given, else the name of the layer and copy. Returns its id, and the ids of the copied objects, of many the first and how many more; get_document with the layer lists all.",
+      "Adds a layer on top, with a name and what the machine does with its objects, and with the power, speed, passes and kerf that the drawing's material has for that, as set_material sets them; or with from, a copy of a layer with its objects and its settings right above it, open, as Duplicate of the menu of a layer does, under the name given, else the name of the layer and copy. Returns its id, the laser and the kerf that it took from the material, and the ids of the copied objects, of many the first and how many more; get_document with the layer lists all.",
     input: {
       name: z.string().min(1).optional(),
       process: process.optional(),
@@ -9073,10 +9224,10 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { name, process: chosen, from }) => {
       const document = workspace.history.document;
       if (from !== undefined) {
-        const source = layerId(document, from);
+        const source = layerNamed(document, from);
         const made = layerCopyEdit(
           document,
-          source,
+          source.id,
           (of) => name ?? `${of} copy`,
         ) as NonNullable<ReturnType<typeof layerCopyEdit>>;
         const operations = chosen
@@ -9085,7 +9236,16 @@ export const TOOLS: readonly Tool[] = [
               {
                 type: "update-layer",
                 id: made.layer,
-                patch: { process: chosen },
+                patch: {
+                  process: chosen,
+                  ...valuesOfProcess(
+                    document,
+                    source,
+                    chosen,
+                    modulesHere(workspace),
+                    libraryOf(workspace),
+                  ),
+                },
               } as Operation,
             ]
           : made.edit.operations;
@@ -9105,28 +9265,18 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const id = newId(document, "layer");
+      const layer = newLayer(workspace, id, name, chosen);
       step(workspace, `Add the layer ${name}`, [
-        {
-          type: "add-layer",
-          layer: {
-            id,
-            name,
-            visible: true,
-            locked: false,
-            process: chosen,
-            objects: [],
-          },
-          index: document.layers.length,
-        },
+        { type: "add-layer", layer, index: document.layers.length },
       ]);
-      return { id };
+      return { id, ...definedOf({ laser: layer.laser, kerf: layer.kerf }) };
     },
   }),
   tool({
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which every export makes up for by moving each outline cut half of it outwards and each hole in one half of it inwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
+      "Changes the name, the process, with which the values of the laser become those of the drawing's material for it, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which every export makes up for by moving each outline cut half of it outwards and each hole in one half of it inwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
       id: z.string().describe("The id or the name of the layer"),
       name: z.string().min(1).optional(),
@@ -9177,20 +9327,33 @@ export const TOOLS: readonly Tool[] = [
       { id: ref, kerf, laser, cutMode, module, c1, ironOn, ...rest },
     ) => {
       const document = workspace.history.document;
-      // By its name too, as a later call of run_tools names a layer that an earlier one
-      // made, whose id it can't know yet.
-      const layer = layerOf(document, targetLayer(document, ref));
+      const layer = layerNamed(document, ref);
       const { id } = layer;
       const tools = c1LayerPatch(document, layer, {
         process: rest.process,
         c1,
         ironOn,
       });
+      // Another process takes the material's values for it, never those of the one before.
+      const values = rest.process
+        ? valuesOfProcess(
+            document,
+            {
+              ...layer,
+              module:
+                module === undefined ? layer.module : (module ?? undefined),
+            },
+            rest.process,
+            modulesHere(workspace),
+            libraryOf(workspace),
+          )
+        : {};
       const patch = {
         ...(module === undefined ? {} : { module: module ?? undefined }),
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
+        ...values,
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
         ...(laser === undefined ? {} : { laser: laser ?? undefined }),
         ...(cutMode === undefined ? {} : { cutMode: cutMode ?? undefined }),
@@ -9202,6 +9365,15 @@ export const TOOLS: readonly Tool[] = [
       return {
         id,
         changed: Object.keys(patch),
+        // The values that came or went with the process, where the call gives none.
+        ...("laser" in values && laser === undefined
+          ? {
+              laser: values.laser ?? null,
+              laserFrom: values.laser
+                ? `the drawing's material, for ${rest.process}`
+                : `none: the values before were for ${layer.process}, and the drawing has no material with values for ${rest.process}. Give laser, or set_material.`,
+            }
+          : {}),
         ...(ironOn ? { note: ironOnNote(ironOn) } : {}),
       };
     },
@@ -9222,7 +9394,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { id: ref, position }) => {
       const document = workspace.history.document;
-      const layer = layerOf(document, targetLayer(document, ref));
+      const layer = layerNamed(document, ref);
       const { id } = layer;
       const count = document.layers.length;
       const index = Math.max(0, count - 1 - Math.min(position, count - 1));
@@ -9255,7 +9427,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { id: ref, objects, to }) => {
       const document = workspace.history.document;
-      const id = layerId(document, ref);
+      const { id } = layerNamed(document, ref);
       const index = document.layers.findIndex((layer) => layer.id === id);
       const layer = document.layers[index] as Document["layers"][number];
       if (document.layers.length === 1) {
@@ -9286,7 +9458,7 @@ export const TOOLS: readonly Tool[] = [
                 index > 0 ? index - 1 : index + 1
               ] as Document["layers"][number]
             ).id
-          : layerId(document, to);
+          : layerNamed(document, to).id;
       const edit = mergeLayerEdit(document, id, into);
       if (!edit) {
         throw new DocumentError(
@@ -9400,14 +9572,7 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether what doesn't fit goes onto further plates, true unless given; false keeps to the first, or to plate",
         ),
-      plate: z
-        .union([
-          z.number().int().min(1),
-          z
-            .string()
-            .min(1)
-            .max(MAX_PLATE_NAME * 2),
-        ])
+      plate: plateInput
         .optional()
         .describe(
           "The plate to nest onto, by its number counted from 1 or its name, the plates before it left as they are; the first unless given",
@@ -9546,28 +9711,22 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first 200 of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds.",
     input: {
-      plate: z
-        .number()
-        .int()
-        .min(1)
+      plate: plateInput
         .optional()
         .describe(
-          "Only this plate, counted from 1, with the ids of all its objects",
+          "Only this plate, by its number counted from 1 or its name, with the ids of all its objects",
         ),
     },
     readOnly: true,
     run: (workspace, { plate }) => {
       const document = workspace.history.document;
       const plates = plateSummaries(document);
-      if (plate !== undefined && plate > plates.length) {
-        throw new DocumentError(
-          `The drawing has ${plates.length} plate(s), so there is no plate ${plate}.`,
-        );
-      }
+      const only =
+        plate === undefined ? undefined : plateNamed(document, plate);
       return {
         shown: shownPlate(workspace) + 1,
         plates: plates
-          .filter((each) => plate === undefined || each.at === plate - 1)
+          .filter((each) => only === undefined || each.at === only)
           .map((each) => plateEntry(document, each, plate !== undefined)),
       };
     },
@@ -9578,15 +9737,9 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Shows a plate of the drawing, as the user's click on it in the bar of the plates does, so that the user watches where you work: the window glides to it and marks it, the phone too, and the photo of the bed moves under it, as the material for it lies in the laser. It becomes the plate that the tools take where they name none: capture_bed and the scans lay their photo under it, open_in_xtool opens it, render_preview shows it and add_icon puts its icon into its middle. Name the plate by its number, counted from 1, or by its name, as the user or name_plate gave it. Show a plate when the user asks for one, and on your own before you work on a plate other than the one shown, such as before you put parts on it, look at it, photograph its material or open it in xTool Studio; list_plates and get_document say which plate shows. A plate that the drawing doesn't take is refused with the plates that it does; add_plate adds one, and the drafts of variants are no plates. Returns the plate, with its name where it has one, x and y of its top left corner on the canvas in mm, how many objects it holds (objectCount; list_plates with the plate lists their ids) and how long the laser runs it, and how many plates the drawing takes.",
     input: {
-      plate: z
-        .union([
-          z.number().int().min(1),
-          z
-            .string()
-            .min(1)
-            .max(MAX_PLATE_NAME * 2),
-        ])
-        .describe("The plate: its number, counted from 1, or its name"),
+      plate: plateInput.describe(
+        "The plate: its number, counted from 1, or its name",
+      ),
     },
     readOnly: false,
     run: (workspace, { plate }) => {
@@ -9667,7 +9820,9 @@ export const TOOLS: readonly Tool[] = [
     title: "Name a plate",
     description: `Gives a plate, counted from 1, a name of its own besides its number, so that the user tells the plates apart, such as the material or the person it is for: the window shows it in the bar of the plates and over the plate as Plate 2 · Oak, the phone over the plate, and the files for xTool Studio carry it. Name a plate when the user asks, or when the plates differ in what they are for and the user would mix them up; an empty name takes the name away. At most ${MAX_PLATE_NAME} characters on one line. The name stays with its plate as nesting fills and empties the plates, and goes with a plate that is removed. Returns the names of all the plates, "" for a plate without one.`,
     input: {
-      plate: z.number().int().min(1).describe("The plate, counted from 1"),
+      plate: plateInput.describe(
+        "The plate, by its number counted from 1 or the name that it has",
+      ),
       name: z
         .string()
         .max(MAX_PLATE_NAME * 2)
@@ -9679,12 +9834,7 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { plate, name }) => {
       const document = workspace.history.document;
       const plates = platesOf(document);
-      if (plate > plates) {
-        throw new DocumentError(
-          `There is no plate ${plate}: the drawing takes ${plates}. add_plate adds one.`,
-        );
-      }
-      const edit = namePlateEdit(document, plate - 1, name);
+      const edit = namePlateEdit(document, plateNamed(document, plate), name);
       if (edit) {
         step(workspace, edit.label, edit.operations);
       }
@@ -9720,14 +9870,18 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Removes an empty plate, counted from 1; the plates after it move one place to the left with what lies on them. A plate that holds objects stays: move or delete them first. Returns how many plates the drawing takes.",
     input: {
-      plate: z.number().int().min(1).describe("The plate, counted from 1"),
+      plate: plateInput.describe(
+        "The plate, by its number counted from 1 or its name",
+      ),
     },
     readOnly: false,
     run: (workspace, { plate }) => {
-      const edit = removePlateEdit(workspace.history.document, plate - 1);
+      const { document } = workspace.history;
+      const at = plateNamed(document, plate);
+      const edit = removePlateEdit(document, at);
       if (!edit) {
         throw new DocumentError(
-          `Plate ${plate} can't be removed: only an empty plate of a drawing of several goes.`,
+          `Plate ${at + 1} can't be removed: only an empty plate of a drawing of several goes.`,
         );
       }
       step(workspace, edit.label, edit.operations);
@@ -9740,15 +9894,9 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Makes a plate after the first on a machine of its own, as each plate is a job of its own: x1 (the X1, 615 × 320 mm), c1 (the C1, 304.8 × 304.8 mm), o1 (the O1, 330 × 420 mm) or o1-small (the O1 on its small board, 330 × 122 mm); \"\" makes it on the artboard's machine again, which set_artboard chooses and which every plate without one of its own follows, the first plate always. So one project holds the parts that the X1 cuts and the prints of the O1 together, such as a box of wood and its printed lid. The plate takes the working area of its machine: the check, the processes that it offers, the nesting, the file for xTool Studio and open_in_xtool go by it, and the window shows it so. Where a machine makes the places of the plates larger or smaller, every plate moves with what lies on it, as one step; the photo of the bed under the plate goes where it came from another device. A back is made on its front's machine, which you choose instead; the O1 engraves no plate of two sides. Use it when the user wants parts of one project on another machine, rather than a second project. Returns the plates, each with its machine, its size and how many objects it holds (objectCount; list_plates lists their ids).",
     input: {
-      plate: z
-        .union([
-          z.number().int().min(1),
-          z
-            .string()
-            .min(1)
-            .max(MAX_PLATE_NAME * 2),
-        ])
-        .describe("The plate: its number, counted from 1, or its name"),
+      plate: plateInput.describe(
+        "The plate: its number, counted from 1, or its name",
+      ),
       machine: z
         .enum(["", ...PLATE_MACHINES])
         .describe(
@@ -9776,17 +9924,9 @@ export const TOOLS: readonly Tool[] = [
     title: "Engrave a plate on both sides",
     description: `Engraves a plate on both sides, as two jobs, such as a puzzle box with pictures on both faces of its parts: the plate holds the front, and a new plate right after it the back, made on the same machine, which you then draw the back onto with the usual tools. The window shows on the back's plate the front turned over, its blank, the line that it turns over about and the outlines of its parts, as the back lies in the laser once turned, so put each engraving of the back onto the outline of its part there; turnedParts gives their boxes on the canvas. The front's job engraves and scores the front and finds the blank: with align jig it cuts the blank out of the sheet last, and the sheet, which stays where it lies, holds the blank turned over in its hole; with frame it scores four corners round the blank onto what it lies on. The back's job engraves the back and cuts the front's parts out, turned over, as they can only come out once both sides are done; never draw them again on the back. The blank is the box of what the front makes with a margin round it (5 mm unless given), or the one given, in mm from the corner of the front's plate. flip sideways turns it about its upright middle line (left becomes right), upside-down about its level one. The file for xTool Studio and open_in_xtool give the two jobs as two plates in their order, and make_assembly_guide puts a step to turn the blank over at its start. The check warns of engravings of the back off the blank. Called again for a plate of two sides, it changes how it turns over, how it is found or its blank; remove makes it a plate of one side again, its back's plate going where it is empty. Refused on the O1, which turns nothing over, on the C1 with a jig, whose blade cuts no blank to hold, for a plate that is a back itself, and while the drawing has variants. Returns the front and the back plate, the blank, the axis, the corner of the back's plate and the front's parts there turned over.`,
     input: {
-      plate: z
-        .union([
-          z.number().int().min(1),
-          z
-            .string()
-            .min(1)
-            .max(MAX_PLATE_NAME * 2),
-        ])
-        .describe(
-          "The plate of the front: its number, counted from 1, or its name",
-        ),
+      plate: plateInput.describe(
+        "The plate of the front: its number, counted from 1, or its name",
+      ),
       flip: z
         .enum(SIDE_FLIPS)
         .optional()
@@ -9860,15 +10000,12 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that the new state is in the new tab and that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, and a note where it is a new tab beside the one of the state before.',
+      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that the new state is in the new tab and that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), while a part lies on an area kept free or nearer to it than the gap, or where a laser would cut vinyl. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, and a note where it is a new tab beside the one of the state before.',
     input: {
-      plate: z
-        .number()
-        .int()
-        .min(1)
+      plate: plateInput
         .optional()
         .describe(
-          "The plate, counted from 1, the one that the window shows unless given",
+          "The plate, by its number counted from 1 or its name; the one that the window shows unless given",
         ),
       ids: z
         .array(z.string())
@@ -9909,24 +10046,17 @@ export const TOOLS: readonly Tool[] = [
       const lying = [
         ...new Set((ids ?? []).map((id) => plateOf(document, id))),
       ];
+      const named =
+        plate === undefined ? undefined : plateNamed(document, plate);
       if (
         lying.length > 1 ||
-        (plate !== undefined && ids && lying[0] !== plate - 1)
+        (named !== undefined && ids && lying[0] !== named)
       ) {
         throw new DocumentError(
           `The objects lie on plate(s) ${lying.map((at) => at + 1).join(", ")}: each plate is a job of its own, so open the objects of one plate at a time, and name no other plate with them.`,
         );
       }
-      const at = ids
-        ? (lying[0] as number)
-        : plate === undefined
-          ? shownPlate(workspace)
-          : plate - 1;
-      if (at >= plates) {
-        throw new DocumentError(
-          `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
-        );
-      }
+      const at = lying[0] ?? named ?? shownPlate(workspace);
       // A plate that several devices make opens step by step, each on its device.
       const made = projectSteps(document).filter((each) => each.plate === at);
       if (!ids && new Set(made.map((each) => each.device)).size > 1) {
@@ -9934,6 +10064,11 @@ export const TOOLS: readonly Tool[] = [
           `Plate ${at + 1} is made on several devices: ${made.map(stepWords).join(", then ")}. Open each step on its own with open_step_in_xtool, the first first; list_steps names them.`,
         );
       }
+      noVinylOnLaser(
+        document,
+        ids ?? plateObjects(document, at),
+        machineOf(plateArtboard(document, at), workspace.machines?.())?.id,
+      );
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
       const went = await open(
@@ -10111,6 +10246,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       waitedFor(workspace, projectSteps(document), chosen, anyway);
+      noVinylOnLaser(document, chosen.ids, chosen.device);
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, chosen.plate);
       const went = await open(chosen.key);
@@ -10879,12 +11015,11 @@ export const TOOLS: readonly Tool[] = [
     title: "List the parts to build in 3D",
     description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name where it isn't its id, its plate counted from 1, whose name plateNames gives by its number where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate in holeBoxes (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next. Each answer carries the version of the drawing that it read: with that version as since, list_parts lists only the parts whose entry changed after it, by you or by the user, and the ids of those that went (removed), the same call otherwise; a version too old or unknown lists them all, with sinceUnknown. Read the parts once, then with since.`,
     input: {
-      plate: z
-        .number()
-        .int()
-        .min(1)
+      plate: plateInput
         .optional()
-        .describe("Only the parts of this plate, counted from 1"),
+        .describe(
+          "Only the parts of this plate, by its number counted from 1 or its name",
+        ),
       offset: z
         .number()
         .int()
@@ -10903,8 +11038,10 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: true,
-    run: (workspace, { plate, offset = 0, since }) => {
+    run: (workspace, { plate: chosen, offset = 0, since }) => {
       const document = workspace.history.document;
+      const plate =
+        chosen === undefined ? undefined : plateNamed(document, chosen) + 1;
       const { before, said } = versionOf(document, since);
       const { thickness, parts } = partEntries(workspace, document, plate);
       let listed = parts;
@@ -11647,25 +11784,10 @@ export const TOOLS: readonly Tool[] = [
         notBusy(solid);
       }
       const document = workspace.history.document;
-      const group = (wanted: string, what: "box" | "mechanism") => {
-        const named = Object.values(document.groups ?? {}).filter(
-          (each) => each.name === wanted,
-        );
-        const found =
-          document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
-        if (!found?.[what]) {
-          throw new DocumentError(
-            what === "box"
-              ? `The document has no box ${wanted}; add_finger_box makes one.`
-              : `The document has no hinge, latch or lock ${wanted}; add_mechanism makes one.`,
-          );
-        }
-        return found.id;
-      };
       const mounts = Object.fromEntries(
         on.map((each) => [
-          group(each.kit, "mechanism"),
-          each.box === null ? null : group(each.box, "box"),
+          madeGroup(document, each.kit, "mechanism").id,
+          each.box === null ? null : madeGroup(document, each.box, "box").id,
         ]),
       );
       const parts = solidParts(document);
@@ -12332,8 +12454,8 @@ export const TOOLS: readonly Tool[] = [
         .describe("The name, on one line"),
       fontFamily,
       ...topperInput,
-      x: mm("The left edge").optional(),
-      y: mm("The top edge").optional(),
+      x: mm(`The left edge, ${unlessGiven()}`).optional(),
+      y: mm(`The top edge, ${unlessGiven()}`).optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
@@ -12345,8 +12467,7 @@ export const TOOLS: readonly Tool[] = [
         ...definedOf(wanted),
       });
       const place = {
-        x: x ?? 10,
-        y: y ?? 10,
+        ...newPlace(workspace, { x, y }),
         layer: targetLayer(document, layer),
       };
       return then(fontFor(workspace, document, topper.fontFamily), (font) =>
@@ -12373,16 +12494,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { group: wanted, ...changes }) => {
       const document = workspace.history.document;
-      const named = Object.values(document.groups ?? {}).filter(
-        (each) => each.name === wanted,
-      );
-      const group =
-        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
-      if (!group?.topper) {
-        throw new DocumentError(
-          `The document has no cake topper ${wanted}; add_cake_topper makes one.`,
-        );
-      }
+      const group = madeGroup(document, wanted, "topper");
       const topper = checkedTopper({ ...group.topper, ...definedOf(changes) });
       return then(fontFor(workspace, document, topper.fontFamily), (font) =>
         topperStep(workspace, topper, topperText(font, topper), {
@@ -12469,7 +12581,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "With the overview camera: true measures the height with the red dot at the middle of the design on the plate shown where it lies on the material, else at the middle of the largest piece, else at the point deepest inside it, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. Unless given, the same, but a height that the red dot measured with a photo before still holds while the material and the bed are the same, and then nothing is measured. false measures nothing. The height measured before, else the thickness given, else 3 mm, counts where nothing is measured",
+          "With the overview camera: true measures the height with the red dot at the middle of the design on the plate shown where it lies on the material, else at the middle of the largest piece, else at the point deepest inside it, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. Unless given, the same, but a height that the red dot measured with a photo before still holds while the material and the bed are the same, and then nothing is measured. false measures nothing. The height measured before, else the thickness given, else that of the drawing's material, else 3 mm, counts where nothing is measured",
         ),
     },
     readOnly: false,
@@ -12484,11 +12596,8 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const before = document.bed?.heights;
       const height = meanHeight(before) ?? undefined;
-      const given =
-        thickness ??
-        (material
-          ? materialOf(material, libraryOf(workspace))?.thickness
-          : undefined);
+      const given = thicknessGiven(workspace, thickness, material);
+      const assumed = given ?? drawingThickness(workspace);
       const materialId = document.material?.id ?? null;
       // Whether the height measured before still holds for the photo, taken first at
       // it, and else why it is measured again, which the answer says.
@@ -12499,12 +12608,12 @@ export const TOOLS: readonly Tool[] = [
       // The overview photo measures the height unless told not to, at the middle of
       // the design on the plate shown, where the laser works; unless asked to, not
       // where the height measured before holds for the same material on the same bed.
-      // With the height measured, the one measured before, else the thickness given,
-      // else 3 mm, counts only where nothing is measured.
+      // With the height measured, the one measured before, else the thickness given or
+      // that of the drawing's material, else 3 mm, counts only where nothing is measured.
       const measured =
         (measure ?? camera !== "near")
           ? await laser.captureMeasured(
-              given ?? 3,
+              assumed ?? DEFAULT_THICKNESS,
               (first) => {
                 if (height !== undefined) {
                   seen.change = measure
@@ -12532,8 +12641,8 @@ export const TOOLS: readonly Tool[] = [
           camera ?? "far",
           // With a height measured, the thickness only names the material.
           height === undefined
-            ? thicknessOf(thickness, material, libraryOf(workspace))
-            : (given ?? 3),
+            ? neededThickness(assumed)
+            : (assumed ?? DEFAULT_THICKNESS),
           height,
         ));
       const now =
@@ -12605,7 +12714,7 @@ export const TOOLS: readonly Tool[] = [
         .max(60)
         .optional()
         .describe(
-          "The thickness of the material on the honeycomb, in mm, as for capture_bed",
+          "The thickness of the material on the honeycomb, in mm; that of the drawing's material unless given",
         ),
       material: z
         .string()
@@ -12654,7 +12763,10 @@ export const TOOLS: readonly Tool[] = [
       try {
         made = await laser.captureMosaic(
           area,
-          thicknessOf(thickness, material, libraryOf(workspace)),
+          neededThickness(
+            thicknessGiven(workspace, thickness, material) ??
+              drawingThickness(workspace),
+          ),
           (plan) =>
             workspace.confirmMove?.({
               kind: "mosaic",
@@ -12946,8 +13058,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Cut first, then print: the X1 cut the parts of a design, the user laid them loose on the O1's board and scanned it. Tells each outline that the scan under the drawing found by its shape as the part of the design that it is, wherever it lies and however it lies turned, also turned over and touching another part, and lays that part's print exactly onto it, as one step: no marks, no burnt printed edges. The parts are the closed shapes that the X1 cuts (process cut) on the design's plate, the first plate other than the scan's that cuts unless plate says; a part's print is each object of the O1's processes (engrave or print-and-cut) whose middle lies on it, the smallest part it lies on. A part turned over takes no print unless mirrored is true, as its back lies up: tell the user to turn it over and scan again. The canvas shows the outlines found, blue those that took a print, orange the others, and each print gliding onto its part. Refuses without a scan of the O1's board under the drawing: fetch_o1_scan puts the newest under it (start: true scans anew), or pass fetch. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate of the scan counted from 1, how many parts the design has and how many took their print, the parts not found (missing), turned over (turned) and touching another, counted from 1 in the order that a reader goes, how many outlines found are no part (strangers, such as an offcut), and the ids of each print by its part.",
     input: {
-      plate: z
-        .union([z.number().int().min(1), z.string().min(1)])
+      plate: plateInput
         .optional()
         .describe(
           "The plate of the design that the X1 cut, by its number from 1 or its name",
@@ -13081,7 +13192,9 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const group = jig === undefined ? undefined : groupNamed(document, jig);
       if (jig !== undefined && !group) {
-        throw new DocumentError(`No group is named ${jig}.`);
+        throw new DocumentError(
+          `No group is named ${jig}: make_jig makes a jig, and without jig the newest is filled.`,
+        );
       }
       const filled = await fillJig(seriesDeps(workspace), {
         ...options,
@@ -13219,9 +13332,15 @@ export const TOOLS: readonly Tool[] = [
       if (scan) {
         return freeOnScan(workspace, by);
       }
+      const fits = ({ width, height }: { width: number; height: number }) =>
+        width > 2 * by && height > 2 * by;
+      // Nothing is left of one as narrow as twice the margin, which the answer says.
+      const narrow = (rectangles ?? []).flatMap((each, at) =>
+        fits(each) ? [] : [at + 1],
+      );
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
-          .filter(({ width, height }) => width > 2 * by && height > 2 * by)
+          .filter(fits)
           .map(({ x, y, width, height }): BedPoint[] => [
             [x + by, y + by],
             [x + width - by, y + by],
@@ -13232,7 +13351,7 @@ export const TOOLS: readonly Tool[] = [
       ];
       if (zone.length === 0) {
         throw new DocumentError(
-          "Give rectangles wider and taller than twice the margin, or outlines, or clear.",
+          "Give rectangles wider and taller than twice the margin, or outlines, or clear, find or scan.",
         );
       }
       // In mm on the canvas: the zone goes under the plate of its first point, with
@@ -13260,7 +13379,14 @@ export const TOOLS: readonly Tool[] = [
           ),
         },
       ]);
-      return bedSummary(workspace);
+      return {
+        ...bedSummary(workspace),
+        ...(narrow.length > 0
+          ? {
+              leftOut: `Rectangle ${narrow.join(", ")}: nothing of it is left within the margin of ${by} mm.`,
+            }
+          : {}),
+      };
     },
   }),
   tool({
@@ -13543,10 +13669,6 @@ export const TOOLS: readonly Tool[] = [
       if (plate !== undefined) {
         showPlateIn(workspace, at);
       }
-      const library = libraryOf(workspace);
-      const own = document.material
-        ? materialOf(document.material.id, library)?.thickness
-        : undefined;
       const outcome = await alignToMarks(
         {
           history: workspace.history,
@@ -13565,8 +13687,8 @@ export const TOOLS: readonly Tool[] = [
           near,
           under,
           thickness:
-            thickness ??
-            (material ? thicknessOf(undefined, material, library) : own) ??
+            thicknessGiven(workspace, thickness, material) ??
+            drawingThickness(workspace) ??
             DEFAULT_THICKNESS,
         },
       );
@@ -13620,12 +13742,11 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Takes the photo or scan away with all that was found on it, as one step; alone",
         ),
-      plate: z
-        .number()
-        .int()
-        .min(1)
+      plate: plateInput
         .optional()
-        .describe("The plate, counted from 1, that the photo goes under"),
+        .describe(
+          "The plate that the photo goes under, by its number counted from 1 or its name",
+        ),
     },
     readOnly: false,
     run: (workspace, { shown, found, kept, remove, plate }) => {
@@ -13661,18 +13782,14 @@ export const TOOLS: readonly Tool[] = [
         if (!bed) {
           throw new DocumentError("The document has no photo of the bed yet.");
         }
-        const plates = platesOf(document);
-        if (plate !== undefined && plate > plates) {
-          throw new DocumentError(
-            `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
-          );
-        }
         step(workspace, "Change the bed photo", [
           {
             type: "set-bed",
             bed: bedOnPlate(
               { ...bed, kept: kept ?? bed.kept },
-              plate === undefined ? bedPlate(document) : plate - 1,
+              plate === undefined
+                ? bedPlate(document)
+                : plateNamed(document, plate),
             ),
           },
         ]);
@@ -13829,7 +13946,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { thickness, material }) =>
       pairedLaser(workspace).alignCamera(
-        thicknessOf(thickness, material, libraryOf(workspace)),
+        neededThickness(thicknessGiven(workspace, thickness, material)),
       ),
   }),
   tool({
@@ -13891,8 +14008,8 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { ids: refs, layer: ref }) => {
       const document = workspace.history.document;
       const ids = idsOf(document, refs);
-      // By its name too, as the panel of the layers shows it.
-      const layer = targetLayer(document, ref);
+      const layer = layerNamed(document, ref).id;
+      noLocked(document, ids);
       const there = new Set(
         document.layers.find((each) => each.id === layer)?.objects,
       );
@@ -13946,11 +14063,11 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { group: ref }) => {
       const document = workspace.history.document;
-      const group =
-        document.groups?.[ref] ??
-        Object.values(document.groups ?? {}).find((each) => each.name === ref);
+      const group = groupNamed(document, ref);
       if (!group) {
-        throw new DocumentError(`The document has no group ${ref}.`);
+        throw new DocumentError(
+          `The document has no group ${ref}; get_document lists its groups.`,
+        );
       }
       const members = Object.values(document.objects).filter(
         (object) => object.group === group.id,
@@ -14328,9 +14445,10 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const shown = ids ? withOnly(document, idsOf(document, ids)) : document;
-      const { width, height } = shown.artboard;
-      // Of several plates, the plate that the window shows, where the user looks.
+      // Of several plates, the plate that the window shows, where the user looks, as
+      // large as the working area of its machine.
       const plate = shownPlate(workspace);
+      const { width, height } = plateArtboard(document, plate);
       const area =
         region ??
         (zoom
@@ -15343,7 +15461,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "cut_out_object",
     title: "Cut out the object at a point",
-    description: `Cuts out the object at a point of a picture, named by its id or name, here on the computer, without the picture model, its quota or an upload: SAM (Segment Anything, as SlimSAM) finds the object at the point and makes the rest of the picture clear, so that one of several things on a photo stays, such as one cup of a table, one person of a group, or one flower of a bunch, where remove_background would keep them all. x and y are the point in mm on the artboard, as render_preview and list_objects give positions: on the middle of the object, not its edge. part takes the whole object (the default), a part of it, or a detail, as SAM sees three sizes of what lies there. SAM downloads once (${SAM_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then sees the picture in a few seconds. An engraved picture is engraved again. One step; the user's right click on a selected picture offers the same, Cut Out the Object Here. Returns the id.`,
+    description: `Cuts out the object at a point of a picture, named by its id or name, here on the computer, without the picture model, its quota or an upload: SAM (Segment Anything, as SlimSAM) finds the object at the point and makes the rest of the picture clear, so that one of several things on a photo stays, such as one cup of a table, one person of a group, or one flower of a bunch, where remove_background would keep them all. x and y are the point in mm on the artboard, as get_document gives positions: on the middle of the object, not its edge. part takes the whole object (the default), a part of it, or a detail, as SAM sees three sizes of what lies there. SAM downloads once (${SAM_MEGABYTES} MB) at its first use, as the bar above the canvas shows, then sees the picture in a few seconds. An engraved picture is engraved again. One step; the user's right click on a selected picture offers the same, Cut Out the Object Here. Returns the id.`,
     input: {
       id: z.string().describe("The id or the name of the picture"),
       x: mm("The point across, on the artboard"),
@@ -15659,7 +15777,7 @@ export const TOOLS: readonly Tool[] = [
       let placeholder: string | undefined;
       if (place) {
         const document = workspace.history.document;
-        const held = pictureOperations(document, {
+        const held = pictureOperations(workspace, document, {
           name: freePictureName(document),
           ...place,
           height:
@@ -16169,7 +16287,7 @@ export const TOOLS: readonly Tool[] = [
         );
         if ("why" in made || !made.files[0]) {
           throw new DocumentError(
-            `Codex prepared no picture: ${"why" in made ? made.why : "none came"}`,
+            `The picture model prepared no picture: ${"why" in made ? made.why : "none came"}`,
           );
         }
         await replacePicture(workspace, picture.id, made.files[0]);
@@ -16248,7 +16366,7 @@ export const TOOLS: readonly Tool[] = [
     name: "sticker_from_picture",
     title: "Make a sticker of a picture",
     description:
-      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": with style photo, the default, ISNet cuts its subject out here on the computer, in seconds, without the picture model (which frees it onto white only where ISNet can\'t come); with style cartoon, ChatGPT redraws its subject as a cartoon on white, which takes a minute or two, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Where neither can, the picture stays as it is and gets its contour. Returns whether the background went and by what (ISNet or the picture model), the contours and the marks.',
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": with style photo, the default, ISNet cuts its subject out here on the computer, in seconds, without the picture model (which frees it onto white only where ISNet can\'t come); with style cartoon, the picture model redraws its subject as a cartoon on white, which takes a minute or two, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Where neither can, the picture stays as it is and gets its contour. Returns whether the background went and by what (ISNet or the picture model), the contours and the marks.',
     input: {
       id: z.string().describe("The id or the name of the picture"),
       style: z
@@ -16406,7 +16524,7 @@ export const TOOLS: readonly Tool[] = [
         ratio = natural.width / natural.height;
         pictureName = name ?? freePictureName(document);
         checkFreeName(document, pictureName, "");
-        const placed = pictureOperations(document, {
+        const placed = pictureOperations(workspace, document, {
           name: pictureName,
           x: 0,
           y: 0,
@@ -16534,7 +16652,7 @@ export const TOOLS: readonly Tool[] = [
           ? natural.width
           : (args.height * natural.width) / natural.height);
       const height = args.height ?? (width * natural.height) / natural.width;
-      const { id, layer, operations } = pictureOperations(document, {
+      const { id, layer, operations } = pictureOperations(workspace, document, {
         name,
         x: args.x,
         y: args.y,
@@ -17149,26 +17267,20 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const layer = targetLayer(document, args.layer);
-      if (!document.layers.some((each) => each.id === layer)) {
-        throw noSuchLayer(document, layer);
-      }
       const size = args.size ?? ICON_SIZE;
       // Its place on the plate, as the parts of list_parts have theirs.
       const plate =
         args.plate === undefined
           ? shownPlate(workspace)
           : plateNamed(document, args.plate);
+      const board = plateArtboard(document, plate);
       const { added, ...box } = await geometryStep(workspace, {
         kind: "icon",
         ids: [],
         icon: { name: icon.name, nodes: icon.nodes },
         place: {
-          x:
-            plateLeft(document, plate) +
-            (args.x ?? (document.artboard.width - size) / 2),
-          y:
-            plateTop(document, plate) +
-            (args.y ?? (document.artboard.height - size) / 2),
+          x: plateLeft(document, plate) + (args.x ?? (board.width - size) / 2),
+          y: plateTop(document, plate) + (args.y ?? (board.height - size) / 2),
           size,
           layer,
           ...(args.icon && args.name ? { name: args.name } : {}),
@@ -17310,11 +17422,10 @@ export const TOOLS: readonly Tool[] = [
                       ? args.strokeWidth
                       : SINGLE_LINE_STROKE,
                 }
-              : {
-                  fill: args.fill === undefined ? "#000000" : args.fill,
-                  stroke: args.stroke ?? null,
-                  strokeWidth: args.strokeWidth ?? 0,
-                },
+              : painted(
+                  { fill: "#000000", stroke: null, strokeWidth: 0 },
+                  args,
+                ),
             process: null,
             text: args.text,
             fontFamily: family,
@@ -17343,14 +17454,7 @@ export const TOOLS: readonly Tool[] = [
               ? [
                   {
                     type: "add-layer" as const,
-                    layer: {
-                      id: layer,
-                      name: "Score",
-                      visible: true,
-                      locked: false,
-                      process: "score" as const,
-                      objects: [],
-                    },
+                    layer: newLayer(workspace, layer, "Score", "score"),
                     index: document.layers.length,
                   },
                 ]
@@ -17431,8 +17535,8 @@ export const TOOLS: readonly Tool[] = [
           "Whether the lid lies on top without fingers, for a hinge; a lid with it",
         ),
       outer: z.boolean().optional().describe("Whether the sizes are outside"),
-      x: mm("The left edge of the row of panels").optional(),
-      y: mm("The top edge of the row of panels").optional(),
+      x: mm(`The left edge of the row of panels, ${unlessGiven()}`).optional(),
+      y: mm(`The top edge of the row of panels, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
@@ -17447,8 +17551,7 @@ export const TOOLS: readonly Tool[] = [
       let made: ReturnType<typeof boxEdit>;
       try {
         made = boxEdit(document, size, {
-          x: x ?? 10,
-          y: y ?? 10,
+          ...newPlace(workspace, { x, y }),
           layer: targetLayer(document, chosen),
           ...(name === undefined ? {} : { name }),
         });
@@ -17484,15 +17587,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { group: wanted, ...changes }) => {
       const document = workspace.history.document;
-      const groups = Object.values(document.groups ?? {});
-      const named = groups.filter((each) => each.name === wanted);
-      const group =
-        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
-      if (!group?.box) {
-        throw new DocumentError(
-          `The document has no box ${wanted}; add_finger_box makes one.`,
-        );
-      }
+      const group = madeGroup(document, wanted, "box");
       const given = Object.fromEntries(
         Object.entries(changes).filter(([, value]) => value !== undefined),
       );
@@ -17525,8 +17620,8 @@ export const TOOLS: readonly Tool[] = [
       kind: z.enum(MECHANISM_KINDS),
       thickness: mm("The thickness of the material").positive().max(20),
       ...mechanismInput,
-      x: mm("The left edge of the rows of parts").optional(),
-      y: mm("The top edge of the rows of parts").optional(),
+      x: mm(`The left edge of the rows of parts, ${unlessGiven()}`).optional(),
+      y: mm(`The top edge of the rows of parts, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
@@ -17543,8 +17638,7 @@ export const TOOLS: readonly Tool[] = [
       let made: ReturnType<typeof mechanismEdit>;
       try {
         made = mechanismEdit(document, m, {
-          x: x ?? 10,
-          y: y ?? 10,
+          ...newPlace(workspace, { x, y }),
           layer: targetLayer(document, layer),
           ...(name === undefined ? {} : { name }),
         });
@@ -17568,16 +17662,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { group: wanted, ...changes }) => {
       const document = workspace.history.document;
-      const named = Object.values(document.groups ?? {}).filter(
-        (each) => each.name === wanted,
-      );
-      const group =
-        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
-      if (!group?.mechanism) {
-        throw new DocumentError(
-          `The document has no hinge, latch or lock ${wanted}; add_mechanism makes one.`,
-        );
-      }
+      const group = madeGroup(document, wanted, "mechanism");
       const m = checkedMechanism({
         ...group.mechanism,
         ...definedOf(changes),
@@ -17675,8 +17760,8 @@ export const TOOLS: readonly Tool[] = [
         .optional(),
       glue: mm("How wide the glue flap of a box is").positive().optional(),
       fold: z.enum(CARD_FOLDS).optional().describe("Where a card folds"),
-      x: mm("The left edge").optional(),
-      y: mm("The top edge").optional(),
+      x: mm(`The left edge, ${unlessGiven()}`).optional(),
+      y: mm(`The top edge, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
       text: z
         .string()
@@ -17750,8 +17835,7 @@ export const TOOLS: readonly Tool[] = [
           document,
           folding,
           {
-            x: x ?? 10,
-            y: y ?? 10,
+            ...newPlace(workspace, { x, y }),
             ...(name === undefined ? {} : { name }),
           },
           words,
@@ -17790,16 +17874,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { group: wanted, ...changes }) => {
       const document = workspace.history.document;
-      const named = Object.values(document.groups ?? {}).filter(
-        (each) => each.name === wanted,
-      );
-      const group =
-        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
-      if (!group?.folding) {
-        throw new DocumentError(
-          `The document has no folding box, card or envelope ${wanted}; add_folding makes one.`,
-        );
-      }
+      const group = madeGroup(document, wanted, "folding");
       const folding = keptFolding({
         ...group.folding,
         ...Object.fromEntries(
@@ -18641,7 +18716,8 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { ids: refs, dx, dy, layer }) => {
       const document = workspace.history.document;
       const ids = idsOf(document, refs);
-      const into = layer === undefined ? undefined : layerId(document, layer);
+      const into =
+        layer === undefined ? undefined : layerNamed(document, layer).id;
       const target = document.layers.find((each) => each.id === into);
       if (target?.locked) {
         throw new DocumentError(

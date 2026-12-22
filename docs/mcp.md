@@ -77,7 +77,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `open_in_xtool` | Opens a plate, some objects of it or one print in xTool Studio, from a file beside the project ([the files](xtool-devices.md#several-plates)) |
+| `open_in_xtool` | Opens a plate, some objects of it or one print in xTool Studio, never vinyl for a laser, from a file beside the project ([the files](xtool-devices.md#several-plates)) |
 | `set_laser_modules` | Sets which module of the X1 cuts, scores and engraves, and gives the layers its values |
 | `list_print_passes` | Lists the prints of a picture that lie on top of each other on the O1 ([prints on top of each other](xtool-devices.md#prints-on-top-of-each-other)) |
 | `add_print_pass` | Adds a print of colour, white, varnish or relief to a picture on the O1, or the prints of a preset |
@@ -266,7 +266,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `add_layer`, `update_layer`, `move_layer` | Add, change and move a layer: its process, its values, its module of the X1 or its tool of the C1 |
+| `add_layer`, `update_layer`, `move_layer` | Add, change and move a layer: its process, with the values that the drawing's material has for it, its own values, its module of the X1 or its tool of the C1 |
 | `remove_layer` | Removes a layer, its objects with it or moved onto another |
 | `set_artboard` | Sets the size of the artboard, or the machine that it is the working area of |
 | `set_cup` | Makes the artboard the surface of a cup on the rotary attachment of the O1 or of the X1 ([round a cup on the X1](xtool-devices.md#round-a-cup-on-the-x1)) |
@@ -312,6 +312,10 @@ The tools name an object by its id or by its name: names are aliases, which no t
 `combine_shapes`, `add_contour`, `add_icon`, `make_stamp`, `engrave_picture`, `compare_engraving`, `trace_picture`, `make_layered_picture` and `make_inlay` need the window, whose CanvasKit computes the geometry; it has a minute for one step, as many detailed shapes take it some seconds. While the workers of the window still combine shapes, it says so after each pair and every few seconds, and `combine_shapes` waits on, up to ten minutes, as the outline of a plane can take minutes. Where nothing would change, the error says why: shapes that don't overlap, an open line without an area, a picture or a text without an outline, or a contour inside that leaves nothing of shapes thinner than twice its distance, with their size.
 
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
+
+- **No argument goes unread.** A call with an argument that its tool doesn't have, also inside another, is refused before anything happens, with the arguments that there are: `add_text` with `size` wrote its text 10 mm high before and said nothing. Each refusal names its argument, such as `parts[1].at[2]: expected number`.
+- **A name stands for one thing.** Where two layers or two groups have the name that a call gives, it is refused with their ids. A plate goes by its number or its name in every tool that takes one.
+- **What a call leaves out follows the window.** Panels, kits, foldings, toppers and parts without a place go onto the plate that the window shows, and a photo of the bed without a thickness lies at that of the drawing's material.
 
 A tool that adds or moves objects answers with their box, x, y, width and height in mm, so that the agent places the next object without measuring first: `add_shape`, `add_text`, `add_icon`, `combine_shapes`, `add_contour`, `outline_stroke`, `group_objects`, `align_objects`, `repeat_objects`, `update_object` and `transform_objects`.
 
@@ -361,7 +365,7 @@ The agent can do what the user does in the window, and the user watches it there
 - **The view.** `get_view` reads what the window shows: the selection, the plate, the zoom, the part of the canvas in sight and the switches of the status bar. `set_view` and `select_objects` change them through the same functions as the buttons and the clicks of the user, so that the canvas follows at once. They change nothing of the drawing and make no step of the history.
 - **Stop means stop.** A tool that is still at work as the user presses **Stop** in the chat, or as another client goes, changes nothing any more, and `sticker_from_picture` or `vectorize_picture` then asks no picture model in its place. A tool also changes only the drawing that it began with: where the user went to another tab or opened a file meanwhile, it is refused rather than change that one. A job of pictures that was started goes on, with a **Cancel** of its own.
 - **What you change meanwhile stays.** Some tools wait for the window for seconds or minutes, such as `combine_shapes`, `make_sticker`, `cut_out_object` or `engrave_picture`. Where you move, crop or change an object that such a call works on in that time, the call changes nothing and asks the agent to make it again of the object as it is now. Changes of anything else don't disturb it.
-- **Rules as refusals.** What the window can't do, the tools refuse with a message that says why and what to do instead: selecting an object on a hidden or a locked layer, copying onto a locked layer, moving a locked object in the stack, changing or removing a locked object, showing objects on a hidden layer. Among several objects, a locked one stays as it is and the answer names it, as in `transform_objects`, `update_object` and `nest_objects`, whose parts keep off it.
+- **Rules as refusals.** What the window can't do, the tools refuse with a message that says why and what to do instead: selecting an object on a hidden or a locked layer, copying onto a locked layer, moving a locked object in the stack, changing or removing a locked object or giving it another layer, showing objects on a hidden layer. Among several objects, a locked one stays as it is and the answer names it, as in `transform_objects`, `update_object` and `nest_objects`, whose parts keep off it.
 - **A test that keeps it so.** `test/agent-parity.test.ts` reads every action of the window from what the window is built of: the command registry, the menus, the shortcuts, the controls and sheets of the page, the fields and buttons of the inspector and the buttons of the sheet of the devices. `src/main/mcp/parity.ts` names the tools of each, or one of a few reasons why the agent needs none, such as a dialog of the system that only the user's hand answers. A new button without either turns the test red. [Decision 0447](decisions/0447-every-action-of-the-window-has-a-tool-of-the-agent-or-a-reason.md) says why.
 
 ### The check

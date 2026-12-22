@@ -6,10 +6,11 @@
  * each as it happens, as the user watches; and a call that fails takes back the calls
  * before it, so that nothing of it stays half done.
  */
-import { z } from "zod";
+import type { z } from "zod";
 import type { History, Transaction } from "../../shared/document/history.ts";
 import { stillEmpty } from "../../shared/document/layer-removal.ts";
 import { DocumentError } from "../../shared/document/model.ts";
+import { argumentsOf } from "./arguments.ts";
 import { stillAsked, whyEnded } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
@@ -339,13 +340,7 @@ export function recording(history: History, made: Transaction[]): History {
 
 /** What is wrong with the arguments of a call, as zod found it, in one line. */
 function wrongArguments(error: z.ZodError): string {
-  return error.issues
-    .map((issue) =>
-      issue.path.length > 0
-        ? `${issue.path.join(".")}: ${issue.message}`
-        : issue.message,
-    )
-    .join("; ");
+  return error.issues.map((issue) => issue.message).join("; ");
 }
 
 /** A call checked before anything runs: its tool, and its arguments as the tool reads them. */
@@ -377,7 +372,7 @@ function checkedCalls(
         `${where} can't run inside run_tools: ${refusedAlways}. ${nothing}`,
       );
     }
-    const parsed = z.object(tool.input).safeParse(call.args ?? {});
+    const parsed = argumentsOf(tool.input).safeParse(call.args ?? {});
     if (!parsed.success) {
       throw new DocumentError(
         `${where} has wrong arguments: ${wrongArguments(parsed.error)}. ${nothing}`,

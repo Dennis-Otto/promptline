@@ -242,6 +242,7 @@ import {
   modulesEdit,
   presetEdit,
   renamedPreset,
+  valuesOfProcess,
   withoutPreset,
   withoutSample,
   withPreset,
@@ -13758,10 +13759,19 @@ layerList.addEventListener("change", (event) => {
     void choosePreset(id, select.value);
     return;
   }
+  // With what the drawing's material says for the process, never the values of the one before.
   if (current && id && select.dataset.act === "process") {
+    const process = select.value as Document["layers"][number]["process"];
     void commit(
       layerPatchEdit(current, id, {
-        process: select.value as Document["layers"][number]["process"],
+        process,
+        ...valuesOfProcess(
+          current,
+          current.layers.find((layer) => layer.id === id) ?? null,
+          process,
+          modulesHere(),
+          library.materials,
+        ),
       }),
     );
   }
