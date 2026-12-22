@@ -5,7 +5,7 @@
  * serial number and kind of device in the text of its service. The C1 is of the kind
  * DQ003.
  */
-
+import { isIP } from "node:net";
 import {
   DISCOVERY_TIME,
   type FoundLaser,
@@ -118,12 +118,12 @@ export function serviceTexts(bytes: Uint8Array): Record<string, string>[] {
   return services;
 }
 
-/** The C1s that an answer names, at the address in their text or that it came from. */
+/** The C1s that an answer names, at the address in their text, where it is one, or that it came from. */
 export function foundC1s(bytes: Uint8Array, from: string): FoundLaser[] {
   return serviceTexts(bytes)
     .filter((texts) => texts.deviceCode === C1_CODE)
     .map((texts) => ({
-      ip: texts.ip || from,
+      ip: isIP(texts.ip ?? "") === 4 ? (texts.ip as string) : from,
       name: texts.deviceName || "xTool C1",
       serial: texts.deviceSN || texts.sn || "",
       firmware: "",

@@ -392,6 +392,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.send("alert-answer", id, response),
     // The clipboard of the system, which other drawing programs share.
     readClipboard: (): Promise<unknown> => ipcRenderer.invoke("read-clipboard"),
+    pasteFile: (at: number): Promise<unknown> =>
+        ipcRenderer.invoke("paste-file", at),
     pastePdf: (): Promise<unknown> => ipcRenderer.invoke("paste-pdf"),
     copyText: (text: string): Promise<unknown> =>
         ipcRenderer.invoke("copy-text", text),

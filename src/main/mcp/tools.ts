@@ -986,7 +986,7 @@ import type { AtommHost } from "../atomm-project.ts";
 import { type BlankSearcher, traceBlanks } from "../blank-trace.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { AGENT_PIXELS } from "../chat-pictures.ts";
-import { mainFont, parsedOnce } from "../font.ts";
+import { keptFont, mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import { boardCutEdit, boardScanOperations } from "../o1/ipc.ts";
@@ -19652,9 +19652,6 @@ function outlineOf(
   return d;
 }
 
-/** A font parsed once for each key, where the history finds it too, for the texts along a curve. */
-const parsedFont = parsedOnce;
-
 /**
  * The font of a family for the outline of a text: Inter, which Promptline brings, a
  * font that the document keeps, or one of this computer, read from its file, which
@@ -19674,10 +19671,7 @@ function fontFor(
   }
   const kept = document.fonts?.[family];
   if (kept) {
-    return parsedFont(
-      kept.src,
-      Buffer.from(kept.src.slice(kept.src.indexOf(",") + 1), "base64"),
-    );
+    return keptFont(kept);
   }
   const missing = () =>
     new DocumentError(
@@ -19690,7 +19684,8 @@ function fontFor(
     if (!bytes) {
       throw missing();
     }
-    return parsedFont(`system:${family}`, bytes);
+    // Where the history finds it too, for the texts along a curve.
+    return parsedOnce(`system:${family}`, () => bytes);
   });
 }
 

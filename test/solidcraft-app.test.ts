@@ -16,6 +16,7 @@ import type { CapturedView } from "../src/main/solidcraft/views.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { smallCodec } from "./picture-codec.ts";
 import { tempFolder } from "./temp.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -353,13 +354,7 @@ describe("SolidCraft in the app", () => {
     const { host, asked, read } = fakeHost(animation);
     const saving = savingIn();
     // A codec that makes a small preview of the first frame.
-    const fake = await started(host, "linux", {
-      createFromBuffer: () => ({
-        isEmpty: () => false,
-        getSize: () => ({ width: 20, height: 10 }),
-        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
-      }),
-    });
+    const fake = await started(host, "linux", smallCodec(1));
     const solid = fake.served[0]?.solidcraft;
     assert.ok(solid);
     const document = fake.served[0]?.history.document as Document;

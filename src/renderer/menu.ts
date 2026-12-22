@@ -150,6 +150,7 @@ const SEPARATOR = { separator: true } as const;
 /** What the context menu depends on. */
 export interface MenuState {
   readonly selected: number;
+  /** Whether Promptline copied something, which paste in place puts right where it was. */
   readonly canPaste: boolean;
   /** Whether a style was copied, which Paste Style gives the selection. */
   readonly canPasteStyle?: boolean;
@@ -226,7 +227,8 @@ export function contextMenu(
   const where = (offered: boolean | undefined, ...ids: MenuCommand[]) =>
     offered ? ids.map((id) => item(id)) : [];
   const history = [item("undo"), item("redo")];
-  const paste = item("paste", { enabled: state.canPaste });
+  // Always there: what another program copied shows only once it is asked for.
+  const paste = item("paste");
   // The copies right where the originals were, as parts that must stay aligned.
   const pasteInPlace = item("paste-in-place", { enabled: state.canPaste });
   if (state.selected > 0) {

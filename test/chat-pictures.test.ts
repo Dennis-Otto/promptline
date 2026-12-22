@@ -5,6 +5,7 @@ import {
   COMPACT_QUALITY,
   compacter,
   fileKey,
+  onWhite,
   type PictureCodec,
   pictureType,
   SLIDE_PIXELS,
@@ -213,8 +214,9 @@ describe("the pictures of the chat", () => {
 
 describe("the small pictures of the chat", () => {
   /** A codec that reads a picture of the size its first two bytes say, in tens of pixels. */
-  const codec: PictureCodec & { asked: unknown[] } = {
+  const codec: PictureCodec & { asked: unknown[]; made: unknown[] } = {
     asked: [],
+    made: [],
     createFromBuffer: (buffer) => ({
       isEmpty: () => buffer.length < 2,
       getSize: () => ({
@@ -223,9 +225,17 @@ describe("the small pictures of the chat", () => {
       }),
       resize: (options) => {
         codec.asked.push(options);
-        return { toJPEG: (quality) => Buffer.from([0xff, 0xd8, quality]) };
+        return {
+          // Its third byte says how clear the picture is, on black where it isn't opaque.
+          toBitmap: () => Buffer.from([0, 0, 0, buffer[2] ?? 255]),
+          toJPEG: (quality) => Buffer.from([0xff, 0xd8, quality]),
+        };
       },
     }),
+    createFromBitmap: (pixels, size) => {
+      codec.made.push([[...pixels], size]);
+      return { toJPEG: (quality) => Buffer.from([0xff, 0xd8, quality, 1]) };
+    },
   };
 
   it("are at most a few hundred pixels on their longer side, never larger than the picture", () => {
@@ -254,6 +264,29 @@ describe("the small pictures of the chat", () => {
     // A picture that the codec can't read, or no codec, makes none.
     assert.equal(shrink(new Uint8Array([1])), null);
     assert.equal(shrinker()(new Uint8Array([160, 80])), null);
+  });
+
+  it("lie on white where they are clear, as a JPEG would show that black", () => {
+    const shrink = shrinker(codec);
+    codec.made.length = 0;
+    // Opaque: the picture itself.
+    assert.equal(shrink(new Uint8Array([160, 80, 255]))?.length, 3);
+    assert.deepEqual(codec.made, []);
+    // A black that is a quarter there is a light grey on white.
+    assert.equal(shrink(new Uint8Array([160, 80, 64]))?.length, 4);
+    assert.deepEqual(codec.made, [
+      [[191, 191, 191, 255], { width: 320, height: 160 }],
+    ]);
+    // Each pixel by its own alpha, by which its colours are dimmed already: clear all
+    // over is white, half a red a light red, an opaque one as it was.
+    const pixels = Buffer.from([0, 0, 0, 0, 0, 0, 128, 128, 1, 2, 3, 255]);
+    assert.deepEqual(
+      [...(onWhite(pixels) ?? [])],
+      [255, 255, 255, 255, 127, 127, 255, 255, 1, 2, 3, 255],
+    );
+    // The pixels given stay as they are, and an opaque picture gives none.
+    assert.equal(pixels[0], 0);
+    assert.equal(onWhite(Buffer.from([1, 2, 3, 255])), null);
   });
 
   it("know their type by their first bytes", () => {

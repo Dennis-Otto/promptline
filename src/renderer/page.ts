@@ -613,6 +613,11 @@ export interface AppApi {
   readClipboard(): Promise<Pasted>;
   /** Imports the PDF that the clipboard of the system holds, as File → Import does; false without one. */
   pastePdf(): Promise<boolean>;
+  /**
+   * Takes a file copied in a file manager, by its place among the names that
+   * readClipboard gave, as dropFile takes one dropped.
+   */
+  pasteFile(at: number): Promise<boolean | { readonly model: string }>;
   /** Puts the SVG of what Promptline copied onto the clipboard of the system. */
   writeClipboard(svg: string): Promise<boolean>;
   /** Puts a text of the chat onto the clipboard as plain text. */

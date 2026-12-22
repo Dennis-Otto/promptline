@@ -18,7 +18,7 @@ import {
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -47,6 +47,7 @@ import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
+import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
@@ -506,7 +507,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pasteFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -1222,9 +1223,7 @@ async function steps(page, app) {
       declinedMove.measured.value === null,
     `The question before the head moves came as ${JSON.stringify(declinedMove)}`,
   );
-  const allowedMove = await askedToMeasure((question) =>
-    question.click("#confirm button.default"),
-  );
+  const allowedMove = await askedToMeasure(sayYes);
   const questionsLeft = await app.evaluate(
     ({ BrowserWindow }) =>
       new Promise((resolve) => {
@@ -5830,6 +5829,58 @@ async function steps(page, app) {
     clipboardBefore,
   );
 
+  // Two drawings copied in a file manager paste one after the other, as a drop brings
+  // them in; undo takes each back. The clipboard of the system is left out of it.
+  const copiedFiles = ["Copied lid.svg", "Copied base.svg"].map((name) =>
+    path.join(runTemp, name),
+  );
+  for (const file of copiedFiles) {
+    writeFileSync(
+      file,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="1" y="2" width="5" height="4"/></svg>',
+    );
+  }
+  await app.evaluate(
+    ({ clipboard }, list) => {
+      globalThis.readClipboardBefore = clipboard.read;
+      clipboard.read = async () => [
+        { types: ["text/uri-list"], getType: async () => new Blob([list]) },
+      ];
+    },
+    copiedFiles.map((file) => pathToFileURL(file).href).join("\r\n"),
+  );
+  const layerNames = () =>
+    page.$$eval("#layers .layer .name", (names) =>
+      names.map((each) => each.textContent),
+    );
+  const layersBefore = await layerNames();
+  await page.keyboard.press(`${mod}+v`);
+  await page.waitForFunction(
+    (count) =>
+      document.querySelectorAll("#layers .layer .name").length === count,
+    layersBefore.length + copiedFiles.length,
+    { timeout: 10_000 },
+  );
+  const layersPasted = (await layerNames()).filter(
+    (name) => !layersBefore.includes(name),
+  );
+  expect(
+    layersPasted.sort().join() === "Copied base,Copied lid",
+    `Files copied in a file manager pasted as ${layersPasted.join()}`,
+  );
+  for (let left = copiedFiles.length - 1; left >= 0; left -= 1) {
+    await page.keyboard.press(`${mod}+z`);
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll("#layers .layer .name").length === count,
+      layersBefore.length + left,
+      { timeout: 5_000 },
+    );
+  }
+  await app.evaluate(({ clipboard }) => {
+    clipboard.read = globalThis.readClipboardBefore;
+  });
+
   // A drag on the empty canvas draws the selection rectangle, which selects what it
   // touches: across the whole artboard, every object.
   await page.keyboard.press("Escape");
@@ -10025,14 +10076,13 @@ async function startScanSteps(page, app) {
       { timeout: 15_000 },
     );
     const asked = await question.evaluate(() => document.body.textContent);
-    await (yes
-      ? question.click("#confirm button.default")
-      : question.keyboard.press("Escape")
-    ).catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
+    await (yes ? sayYes(question) : question.keyboard.press("Escape")).catch(
+      (error) => {
+        if (!question.isClosed()) {
+          throw error;
+        }
+      },
+    );
     return { asked, result: await started };
   };
   const textOf = (answer) =>
@@ -14652,9 +14702,11 @@ async function fontListSteps(page, app) {
   );
   if (computer.length > 0) {
     const kept = JSON.parse(readFileSync(cache, "utf8"));
+    // A collection keeps several fonts in one file.
+    const names = Object.values(kept.files ?? {}).flatMap(({ fonts }) => fonts);
     expect(
-      kept.version === 1 && Object.keys(kept.files).length >= computer.length,
-      `The cache of the fonts keeps ${Object.keys(kept.files ?? {}).length} files for ${computer.length} fonts.`,
+      kept.version === 2 && names.length >= computer.length,
+      `The cache of the fonts, of version ${kept.version}, keeps ${names.length} names for ${computer.length} fonts.`,
     );
   }
   // The list of the inspector, opened again, offers them still.

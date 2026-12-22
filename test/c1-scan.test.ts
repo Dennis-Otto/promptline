@@ -23,7 +23,7 @@ import {
 } from "../src/main/c1/ucp.ts";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import type { LaserIpc } from "../src/main/x1/ipc.ts";
-import type { LaserError } from "../src/main/x1/link.ts";
+import { LaserError } from "../src/main/x1/link.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ScanProgress } from "../src/shared/device-scan.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -432,6 +432,83 @@ describe("the C1's own scan of its mat", () => {
         null,
       );
     }
+  });
+
+  describe("while an answer goes missing", () => {
+    /** A cutter whose C1 fails some of the questions about the running scan. */
+    const failing = (
+      fails: (question: number) => Error | null,
+      now: () => Date = () => new Date(0),
+    ) => {
+      const c1 = new StandInC1(() => new Uint8Array([0]));
+      const link = c1.link();
+      const { post } = link.transport;
+      let started = false;
+      let questions = 0;
+      link.transport.post = async (path, body, headers) => {
+        started ||= body.capabilityId === START_SCAN.capability;
+        if (started && body.capabilityId === LAST_SCAN.capability) {
+          questions += 1;
+          const error = fails(questions);
+          if (error) {
+            throw error;
+          }
+        }
+        return post(path, body, headers);
+      };
+      const codec = memoryCodec();
+      codec.jpeg(MAT);
+      const cutter = new Cutter({
+        link: () => link,
+        udp: () => ({ send: () => {}, listen: () => {}, close: () => {} }),
+        clock: { wait: async () => {} },
+        store: { read: () => STAND_IN_C1, write: () => {} },
+        codec,
+        now,
+      });
+      return { cutter, questions: () => questions };
+    };
+
+    it("waits on for the scan, which the C1 runs by itself", async () => {
+      const lost = ["unreachable", "timeout", "closed"] as const;
+      const { cutter } = failing((question) => {
+        const problem = lost[question - 1];
+        return problem ? new LaserError(problem, "The WLAN is slow.") : null;
+      });
+      const scan = await cutter.scan(async () => true);
+      assert.equal(scan?.photo.camera, "scan");
+    });
+
+    it("ends at once where the C1 says no, or Promptline fails itself", async () => {
+      for (const error of [
+        new LaserError("pairing", "The session of the C1 ended."),
+        new Error("A mistake."),
+      ]) {
+        const { cutter, questions } = failing(() => error);
+        await assert.rejects(
+          cutter.scan(async () => true),
+          error,
+        );
+        assert.equal(questions(), 1);
+      }
+    });
+
+    it("says why the C1 didn't answer where it is gone, three minutes at most by the clock", async () => {
+      let now = 0;
+      const { cutter, questions } = failing(
+        () => {
+          // Each question waits for the time that a call may take.
+          now += 15_000;
+          return new LaserError("unreachable", "The C1 doesn't answer.");
+        },
+        () => new Date(now),
+      );
+      await assert.rejects(
+        cutter.scan(async () => true),
+        /The C1 doesn't answer/,
+      );
+      assert.equal(questions(), SCAN_LIMIT / 15_000);
+    });
   });
 
   it("gives up after three minutes without a new scan", async () => {

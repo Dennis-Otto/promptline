@@ -230,6 +230,15 @@ describe("why a picture became nothing, in German", () => {
       await refused(answer(200, {})),
       /^Mit der Antwort von fal\.ai/,
     );
+    assert.match(
+      await refused({
+        ...queued,
+        json: async () => {
+          throw new SyntaxError("Unexpected token '<'");
+        },
+      }),
+      /^Mit der Antwort von fal\.ai/,
+    );
     assert.equal(
       await refused(
         queued,
@@ -250,7 +259,8 @@ describe("why a picture became nothing, in German", () => {
       /^Mit der Antwort von fal\.ai/,
     );
     assert.equal(
-      await refused(queued, done, made, new Error("reset")),
+      // Asked for again, as the model is paid, until it stays away.
+      await refused(queued, done, made, new Error("reset"), new Error("reset")),
       "Das Modell ließ sich nicht von fal.ai laden: reset",
     );
     assert.match(

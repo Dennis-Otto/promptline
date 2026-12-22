@@ -406,13 +406,13 @@ On its rotary attachment, the O1 prints round cups, tumblers and bottles. *O1 ·
 
 The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its last scan, or starts a new one, with `fetch_c1_scan`.
 
-- **Finding and pairing.** The window finds the C1 by mDNS, with a question for the service `_ucp._tcp.local`, or at its IP address. The pairing waits for the button of the C1.
+- **Finding and pairing.** The window finds the C1 by mDNS, with a question for the service `_ucp._tcp.local`, or at its IP address. The pairing waits for the button of the C1. Where the paired C1 doesn't answer at its address, as after the router gave it another, Promptline looks for it once more and goes on at the new address without the button: its certificate says that it is the same C1.
 - **The certificate.** It is of Let's Encrypt for `<serial>.xtooldevice.com`. The pairing checks that it names the serial number that the C1 gives and pins that name ([decision 0243](decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md)); the keychain of the system seals the token of the pairing.
 - **The last scan.** The fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. *Fetch last scan* asks the scanner for its last result, a JPEG at 300 dpi, and downloads it.
 - **Start scan.** The C1 scans the loaded mat as xTool Studio's button of the scan does ([decision 0496](decisions/0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
   - First Promptline asks the C1 for its status, which moves nothing: no mat loaded, or a C1 that runs, feeds or scans already, says so, and nothing starts.
-  - A window of Promptline then asks; only its default button starts the scan.
-  - The C1 pulls the mat through by itself, and Promptline asks every 1.5 s until its last result names a new scan, for three minutes at most. The bar above the canvas and the sheet say each step.
+  - A window of Promptline then asks; only its default button starts the scan, and only once the window has stood there for a moment, so that a key that you still type to the chat starts nothing.
+  - The C1 pulls the mat through by itself, and Promptline asks every 1.5 s until its last result names a new scan, for three minutes at most, also where the network loses an answer. The bar above the canvas and the sheet say each step.
   - The new scan lies under the drawing as the last one does. `fetch_c1_scan` with `start` does the same from the chat, after the same window. Nothing is cut.
 - **The calibration.** The C1 keeps a matrix from its frame in mm to the pixels of a raw scan at 600 dpi, mirrored, and where it found a square at the top right of the mat. Promptline reads it from the store of the configuration, as xTool Studio does, since the store of calibrations answers "no plan registered".
 - **The mat.** Its corner lies 1.03 mm right of and 2.52 mm below that square. Each pixel of the mat, 8 per mm, is read where the matrix puts it, and each column of the sensor is evened out against its neighbours, which takes out the fine stripes of the scan. On a C1, this lay within 0.3 mm of the picture that xTool Studio made from the same scan.

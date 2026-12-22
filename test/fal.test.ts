@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   FAL_EVERY,
   FAL_LONGEST,
+  FAL_LOST,
   FAL_MODEL,
   FAL_QUEUE,
   FalError,
@@ -269,6 +270,98 @@ describe("a model of fal.ai", () => {
       ),
       /HTTP 404: gone/,
     );
+  });
+
+  it("keeps a model that it queued through a moment without a connection, as the user pays for it", async () => {
+    /** Answers in turn, one of which is a connection that breaks. */
+    const inTurn = (...answers: (FalResponse | Error)[]) => {
+      return () => {
+        const next = answers.shift();
+        if (next instanceof Error || !next) {
+          throw next ?? new Error("asked once more");
+        }
+        return next;
+      };
+    };
+    const lost = () => new Error("net::ERR_NETWORK_CHANGED");
+    const cut: FalResponse = {
+      ...answer(200, GLB),
+      arrayBuffer: async () => {
+        throw lost();
+      },
+    };
+    const clock = { now: 0 };
+    const asked: { url: string; method: string }[] = [];
+    const glb = await falModel(
+      fakeFal(
+        {
+          [`${FAL_QUEUE}/${FAL_MODEL}`]: [SUBMITTED],
+          [`${REQUESTS}/status`]: inTurn(
+            answer(200, { status: "IN_QUEUE" }),
+            lost(),
+            answer(503, { detail: "no healthy upstream" }),
+            // The page of a hotel's network, which is no JSON.
+            answer(200, undefined),
+            answer(200, { status: "COMPLETED" }),
+          ),
+          [REQUESTS]: inTurn(
+            lost(),
+            answer(200, { model_mesh: { url: "https://v3.fal.media/m.glb" } }),
+          ),
+          "https://v3.fal.media/m.glb": inTurn(
+            lost(),
+            answer(502, undefined),
+            cut,
+            answer(200, GLB),
+          ),
+        },
+        asked,
+        clock,
+      ),
+      "secret",
+      "data:,",
+    );
+    assert.deepEqual(glb, GLB);
+    // One model, queued and paid once.
+    assert.equal(asked.filter((each) => each.method === "POST").length, 1);
+    assert.equal(clock.now, 8 * FAL_EVERY);
+    // A connection that stays away ends it after a minute, saying why.
+    clock.now = 0;
+    await assert.rejects(
+      falModel(
+        fakeFal(
+          {
+            [`${FAL_QUEUE}/${FAL_MODEL}`]: [SUBMITTED],
+            [`${REQUESTS}/status`]: () => {
+              throw lost();
+            },
+          },
+          [],
+          clock,
+        ),
+        "secret",
+        "data:,",
+      ),
+      (error: unknown) =>
+        error instanceof FalError &&
+        /couldn't be reached \(net::ERR_NETWORK_CHANGED\)/.test(error.message),
+    );
+    assert.equal(clock.now, FAL_LOST);
+    // Before it is queued, nothing is paid yet, and the user hears of it at once.
+    clock.now = 0;
+    await assert.rejects(
+      falModel(
+        fakeFal(
+          { [`${FAL_QUEUE}/${FAL_MODEL}`]: [answer(503, undefined)] },
+          [],
+          clock,
+        ),
+        "secret",
+        "data:,",
+      ),
+      /HTTP 503/,
+    );
+    assert.equal(clock.now, 0);
   });
 
   it("cancels a model that takes too long", async () => {

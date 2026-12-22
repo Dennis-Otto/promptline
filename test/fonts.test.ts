@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -25,6 +26,8 @@ import {
   knownFonts,
   loadedFont,
   MAX_FONT,
+  MAX_FONT_FILE,
+  MAX_SYSTEM_FONT,
   namesOf,
   scanFonts,
   systemFonts,
@@ -40,6 +43,7 @@ import { packProject, unpackProject } from "../src/shared/document/file.ts";
 import { DocumentError, fontProblem } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { textOf } from "../src/shared/i18n.ts";
 import { tempFolder } from "./temp.ts";
 
 const resolve = createRequire(import.meta.url).resolve;
@@ -79,8 +83,13 @@ describe("the fonts of the system", () => {
       style: "Regular",
     });
     assert.equal(fontNames(new Uint8Array([1, 2, 3])), null);
+    /** The names of a font that says them in English, for Windows alone. */
     const named = (names: Record<string, string>) =>
-      namesOf({ getEnglishName: (name) => names[name] });
+      namesOf({
+        windows: Object.fromEntries(
+          Object.entries(names).map(([name, en]) => [name, { en }]),
+        ),
+      });
     assert.deepEqual(
       named({ typographicFamily: "Big ", typographicSubfamily: "Light" }),
       { family: "Big", style: "Light" },
@@ -91,6 +100,39 @@ describe("the fonts of the system", () => {
     });
     assert.equal(named({ fontFamily: " " }), null);
     assert.equal(named({}), null);
+    assert.equal(namesOf({}), null);
+    // MS Gothic names itself for Windows, and for the Mac no more than its licence.
+    assert.deepEqual(
+      namesOf({
+        macintosh: { license: { en: "Microsoft supplied font." } },
+        windows: {
+          fontFamily: { ja: "ＭＳ ゴシック", en: "MS Gothic" },
+          fontSubfamily: { ja: "標準", en: "Regular" },
+        },
+      }),
+      { family: "MS Gothic", style: "Regular" },
+    );
+    // The first system with a family says the style too, as before.
+    assert.deepEqual(
+      namesOf({
+        unicode: { fontFamily: { en: "Big Light" } },
+        windows: {
+          typographicFamily: { en: "Big" },
+          typographicSubfamily: { en: "Light" },
+        },
+      }),
+      { family: "Big Light", style: "Regular" },
+    );
+    // A font without a name in English goes by the one that it has.
+    assert.deepEqual(
+      namesOf({
+        windows: {
+          fontFamily: { zh: "站酷快乐体" },
+          fontSubfamily: { zh: "Regular" },
+        },
+      }),
+      { family: "站酷快乐体", style: "Regular" },
+    );
     const folder = tempFolder("promptline-fonts-");
     mkdirSync(path.join(folder, "nested"));
     copyFileSync(BOLD, path.join(folder, "a-bold.woff"));
@@ -98,7 +140,10 @@ describe("the fonts of the system", () => {
     copyFileSync(REGULAR, path.join(folder, "c-again.woff"));
     writeFileSync(path.join(folder, "broken.ttf"), "no font");
     writeFileSync(path.join(folder, "notes.txt"), "no font either");
-    writeFileSync(path.join(folder, "huge.otf"), new Uint8Array(MAX_FONT + 1));
+    writeFileSync(
+      path.join(folder, "large.otf"),
+      new Uint8Array(MAX_SYSTEM_FONT + 1),
+    );
     const found = await systemFonts(
       [folder, path.join(folder, "missing")],
       noPause,
@@ -156,7 +201,9 @@ describe("the fonts of the system", () => {
     copyFileSync(REGULAR, path.join(folder, "regular.woff"));
     copyFileSync(BOLD, path.join(folder, "bold.woff"));
     writeFileSync(path.join(folder, "broken.ttf"), "no font");
-    writeFileSync(path.join(folder, "huge.otf"), new Uint8Array(MAX_FONT + 1));
+    // As long as the largest file and one byte more, without a byte written to the disk.
+    writeFileSync(path.join(folder, "huge.otf"), "");
+    truncateSync(path.join(folder, "huge.otf"), MAX_FONT_FILE + 1);
     const read: string[] = [];
     // A start of the app: a library of its own on the same cache file.
     const start = () =>
@@ -173,17 +220,19 @@ describe("the fonts of the system", () => {
       (await library.families()).map((each) => each.family);
     const first = start();
     assert.deepEqual(await names(first), ["Inter", "Inter Bold"]);
-    // Each file read once, the one larger than MAX_FONT not at all.
+    // Each file read once, the one larger than MAX_FONT_FILE not at all.
     assert.deepEqual(read.sort(), ["bold.woff", "broken.ttf", "regular.woff"]);
     const kept = JSON.parse(readFileSync(cache, "utf8"));
     assert.equal(kept.version, FONT_CACHE_VERSION);
     assert.deepEqual(kept.files[path.join(folder, "huge.otf")], {
-      size: MAX_FONT + 1,
+      size: MAX_FONT_FILE + 1,
       mtime: statSync(path.join(folder, "huge.otf")).mtimeMs,
-      family: null,
-      style: null,
+      fonts: [],
     });
-    assert.equal(kept.files[path.join(folder, "broken.ttf")].family, null);
+    assert.deepEqual(kept.files[path.join(folder, "broken.ttf")].fonts, []);
+    assert.deepEqual(kept.files[path.join(folder, "regular.woff")].fonts, [
+      { family: "Inter", style: "Regular" },
+    ]);
     // Asked again, and after a new start: nothing read, the cache as it was.
     read.length = 0;
     // When the cache was written last, read through the open file, as a look at its
@@ -246,20 +295,20 @@ describe("the fonts of the system", () => {
     copyFileSync(REGULAR, path.join(folder, "regular.woff"));
     const file = path.join(folder, "regular.woff");
     const { size, mtimeMs } = statSync(file);
-    const named = { family: "Old", style: "Regular" };
+    const fonts = [{ family: "Old", style: "Regular" }];
     const read = async () => new Uint8Array(readFileSync(file));
     // Known with the same size and time: its names as they were, nothing read.
     const kept = await scanFonts(
       [folder],
-      new Map([[file, { size, mtime: mtimeMs, names: named }]]),
+      new Map([[file, { size, mtime: mtimeMs, fonts }]]),
       noPause,
       async () => assert.fail("read"),
     );
     assert.deepEqual(kept.fonts, [{ family: "Old", style: "Regular", file }]);
     // The same size at another time, or another size: read again.
     for (const known of [
-      { size, mtime: mtimeMs - 1000, names: named },
-      { size: size + 1, mtime: mtimeMs, names: named },
+      { size, mtime: mtimeMs - 1000, fonts },
+      { size: size + 1, mtime: mtimeMs, fonts },
     ]) {
       const scanned = await scanFonts(
         [folder],
@@ -296,8 +345,22 @@ describe("the fonts of the system", () => {
 
   it("read a cache of its version alone, and of it the entries that are ones", () => {
     const known = new Map<string, KnownFont>([
-      ["/a.ttf", { size: 1, mtime: 2, names: { family: "A", style: "Bold" } }],
-      ["/b.ttf", { size: 3, mtime: 4, names: null }],
+      [
+        "/a.ttf",
+        { size: 1, mtime: 2, fonts: [{ family: "A", style: "Bold" }] },
+      ],
+      ["/b.ttf", { size: 3, mtime: 4, fonts: [] }],
+      [
+        "/c.ttc",
+        {
+          size: 5,
+          mtime: 6,
+          fonts: [
+            { family: "C", style: "Regular", face: 0 },
+            { family: "C", style: "Bold", face: 2 },
+          ],
+        },
+      ],
     ]);
     assert.deepEqual(knownFonts(JSON.parse(fontCacheJson(known))), known);
     assert.equal(knownFonts(null).size, 0);
@@ -313,11 +376,22 @@ describe("the fonts of the system", () => {
           version: FONT_CACHE_VERSION,
           files: {
             "/none": null,
-            "/size": { size: "1", mtime: 2, family: null },
-            "/time": { size: 1, family: null },
-            "/style": { size: 1, mtime: 2, family: "A" },
-            "/family": { size: 1, mtime: 2, style: "Bold" },
-            "/ok": { size: 1, mtime: 2, family: "A", style: "Bold" },
+            "/size": { size: "1", mtime: 2, fonts: [] },
+            "/time": { size: 1, fonts: [] },
+            "/fonts": { size: 1, mtime: 2 },
+            "/style": { size: 1, mtime: 2, fonts: [{ family: "A" }] },
+            "/family": { size: 1, mtime: 2, fonts: [{ style: "Bold" }] },
+            "/face": {
+              size: 1,
+              mtime: 2,
+              fonts: [{ family: "A", style: "Bold", face: "1" }],
+            },
+            "/null": { size: 1, mtime: 2, fonts: [null] },
+            "/ok": {
+              size: 1,
+              mtime: 2,
+              fonts: [{ family: "A", style: "Bold" }],
+            },
           },
         }).keys(),
       ],
@@ -346,6 +420,21 @@ describe("the fonts of the system", () => {
     assert.match(
       String(loadedFont(new Uint8Array(MAX_FONT + 1), "big.ttf")),
       /larger than 10 MB/,
+    );
+    assert.equal(loadedFont(null, "gone.ttf"), "gone.ttf couldn't be read.");
+    // In the language of the window.
+    const de = textOf("de");
+    assert.equal(
+      loadedFont(null, "weg.ttf", de),
+      "weg.ttf lässt sich nicht lesen.",
+    );
+    assert.equal(
+      loadedFont(new Uint8Array(MAX_FONT + 1), "groß.ttf", de),
+      "groß.ttf ist größer als 10 MB.",
+    );
+    assert.match(
+      String(loadedFont(new Uint8Array(4), "x.ttf", de)),
+      /^x\.ttf ist keine Schrift, die Promptline liest/,
     );
   });
 });

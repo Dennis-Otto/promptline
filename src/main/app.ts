@@ -233,6 +233,7 @@ import {
   THUMB_PIXELS,
 } from "./chat-pictures.ts";
 import {
+  clipboardFiles,
   clipboardPdf,
   copyText,
   readClipboard,
@@ -260,6 +261,7 @@ import {
   Tabs,
   unpackTabs,
 } from "./document-tabs.ts";
+import { IMPORTED_FILE, OPENED_FILE, takesDropped } from "./dropped.ts";
 import { falModel, falQueue } from "./fal.ts";
 import { flatIpc } from "./flat-ipc.ts";
 import { learnFont, mainLayout } from "./font.ts";
@@ -5446,19 +5448,19 @@ export function startApp(
     // A file dropped onto the window: a project opens in a tab, as Open does, a drawing or
     // a picture comes into the document, as Import does, and a model of 3D waits in the
     // sheet that takes it apart.
-    ipcMain.handle("drop-file", (_event, file: unknown) => {
-      if (typeof file !== "string" || !path.isAbsolute(file)) {
-        return false;
-      }
-      if (/\.(promptline|xc?s)$/i.test(file)) {
+    const takeDropped = (file: string) => {
+      if (OPENED_FILE.test(file)) {
         return openFile(file);
       }
       return (
-        droppedModel(file) ??
-        (/\.(svg|dxf|pdf|ai|png|jpe?g|webp)$/i.test(file) &&
-          opened.import(file))
+        droppedModel(file) ?? (IMPORTED_FILE.test(file) && opened.import(file))
       );
-    });
+    };
+    ipcMain.handle("drop-file", (_event, file: unknown) =>
+      typeof file === "string" && path.isAbsolute(file)
+        ? takeDropped(file)
+        : false,
+    );
     // The recipes of the chat, which hold for every project.
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
     const keepRecipes = (next: Recipe[]) => {
@@ -5685,10 +5687,21 @@ export function startApp(
       );
     setMenuBar();
     // The clipboard of the system, which other drawing programs share.
-    ipcMain.handle("read-clipboard", () => readClipboard(clipboard));
-    // A PDF that the clipboard holds comes in as an import does.
+    ipcMain.handle("read-clipboard", () =>
+      readClipboard(clipboard, takesDropped),
+    );
+    /** What the clipboard holds; nothing where it can't be read. */
+    const onClipboard = () => clipboard.read().catch(() => []);
+    // A file copied in a file manager, by its place among those that read-clipboard
+    // named, comes in as one dropped onto the window does.
+    ipcMain.handle("paste-file", async (_event, at: unknown) => {
+      const files = await clipboardFiles(await onClipboard(), takesDropped);
+      const file = typeof at === "number" ? files[at] : undefined;
+      return file !== undefined && takeDropped(file);
+    });
+    // The data of a PDF that the clipboard holds comes in as an import does.
     ipcMain.handle("paste-pdf", async () => {
-      const pdf = await clipboardPdf(await clipboard.read().catch(() => []));
+      const pdf = await clipboardPdf(await onClipboard());
       return pdf !== null && opened.pastePdf(pdf);
     });
     ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
@@ -5726,9 +5739,11 @@ export function startApp(
         return null;
       }
       const bytes = await readFile(file).catch(() => null);
-      const loaded = bytes
-        ? loadedFont(new Uint8Array(bytes), path.basename(file))
-        : `${path.basename(file)} couldn't be read.`;
+      const loaded = loadedFont(
+        bytes && new Uint8Array(bytes),
+        path.basename(file),
+        text,
+      );
       return typeof loaded === "string" ? { why: loaded } : loaded;
     });
     ipcMain.handle("appearance", () => ({
