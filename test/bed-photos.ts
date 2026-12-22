@@ -124,3 +124,19 @@ export function inShadow(
   }
   return { ...photo, data };
 }
+
+/**
+ * A photo whose light falls off evenly from its left edge to a share of it at its right,
+ * as the fill light of the X1 does across a large sheet.
+ */
+export function fallingOff(photo: Rgba, least: number): Rgba {
+  const data = new Uint8ClampedArray(photo.data);
+  for (let at = 0; at < data.length; at += 4) {
+    const across = ((at / 4) % photo.width) / photo.width;
+    for (let channel = 0; channel < 3; channel += 1) {
+      data[at + channel] =
+        (data[at + channel] as number) * (1 - (1 - least) * across);
+    }
+  }
+  return { ...photo, data };
+}

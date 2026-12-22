@@ -217,9 +217,10 @@ describe("findBlanks", () => {
     assert.deepEqual(findBlanks(faint, SCALE, { board }).blanks, []);
     const { blanks } = findBlanks(faint, SCALE, { board, point: [40, 30] });
     assert.equal(blanks.length, 1);
-    const { box, sure } = blanks[0] as (typeof blanks)[number];
+    const { box, loops } = blanks[0] as (typeof blanks)[number];
     assert.ok(Math.abs(box.x - 14) < 0.2 && Math.abs(box.width - 48) < 0.3);
-    assert.equal(sure, false);
+    const { rms } = outlineError([shape.outline], loops);
+    assert.ok(rms < 0.3, `${rms}`);
   });
 
   it("leaves out a patch that shows no rim anywhere", () => {
@@ -240,6 +241,144 @@ describe("findBlanks", () => {
     });
     assert.deepEqual(blanks, []);
     assert.deepEqual(stages, ["rough", "rim", "fitted"]);
+  });
+
+  it("tells three coasters in a row apart, of slate or clear acrylic, that cover most of the board", () => {
+    // Each row takes in more of the coasters than of the board, whose greys lie near it,
+    // their rims have gaps, and they lie on most of the ring where the board is measured.
+    for (const material of ["slate", "clear"] as const) {
+      const shapes = [26, 71, 116].map((x) => ({
+        outline: circle(x, 34, 20),
+        holes: [],
+      }));
+      const photo = renderScene({
+        width: 142,
+        height: 60,
+        blanks: shapes.map((shape) => ({ shape, material })),
+        seed: 3,
+      });
+      const { blanks } = findBlanks(photo, SCALE, {
+        board: boardColour(photo, SCALE),
+      });
+      assert.equal(blanks.length, 3, material);
+      for (const { loops, box } of blanks) {
+        const shape = shapes.find(
+          ({ outline }) =>
+            Math.abs(Math.min(...outline.map(([x]) => x)) - box.x) < 1,
+        );
+        assert.ok(shape, `${material} at ${box.x}`);
+        const { rms, max } = outlineError([shape.outline], loops);
+        assert.ok(rms < 0.1 && max < 0.6, `${material}: ${rms}, ${max}`);
+      }
+    }
+  });
+
+  it("knows the bare board where coasters lie nearly out to its edges", () => {
+    // They cover more than half of the ring where the board is measured. The first lies
+    // on the board's own print, which its outline takes in.
+    const outlines = [26, 71, 116].map((x) => circle(x, 26, 20));
+    const photo = renderScene({
+      width: 142,
+      height: 52,
+      blanks: outlines.map((outline) => ({
+        shape: { outline, holes: [] },
+        material: "slate",
+      })),
+      seed: 3,
+    });
+    const { blanks } = findBlanks(photo, SCALE, {
+      board: boardColour(photo, SCALE),
+    });
+    const byLeft = [...blanks].sort((one, two) => one.box.x - two.box.x);
+    assert.equal(byLeft.length, 3);
+    for (const at of [1, 2]) {
+      const { max } = outlineError(
+        [outlines[at] as (typeof outlines)[number]],
+        (byLeft[at] as (typeof blanks)[number]).loops,
+      );
+      assert.ok(max < 0.6, `${at}: ${max}`);
+    }
+  });
+
+  it("finds a coloured card as grey as the board, and its hole, by its colour alone", () => {
+    // Neither has an edge of grey: 84 on average, as the board.
+    const [width, height] = [600, 500];
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const card =
+          x >= 150 &&
+          x < 450 &&
+          y >= 150 &&
+          y < 350 &&
+          Math.hypot(x - 220, y - 250) >= 30;
+        data.set(
+          card ? [150, 60, 42, 255] : [84, 84, 84, 255],
+          (y * width + x) * 4,
+        );
+      }
+    }
+    const { blanks } = findBlanks({ data, width, height }, SCALE, {
+      board: [84, 84, 84],
+    });
+    assert.equal(blanks.length, 1);
+    const [{ box, loops }] = blanks as [(typeof blanks)[number]];
+    assert.deepEqual(
+      [box.x, box.y, box.width, box.height].map((mm) => Math.round(mm * 5) / 5),
+      [15, 15, 30, 20],
+    );
+    assert.equal(loops.length, 2);
+  });
+
+  it("keeps the hole of a ring whose material shows its rim in part, or is all edges", () => {
+    // The light leaves half of a hole's rim in clear acrylic faint; glass shows the board,
+    // and the hole's rim closes only by wider gaps; brushed metal is all edges.
+    for (const [material, radius] of [
+      ["clear", 3],
+      ["clear", 7],
+      ["clear", 12],
+      ["glass", 7],
+      ["mirror", 12],
+      ["metal", 7],
+    ] as const) {
+      const shape = {
+        outline: circle(38, 38, 20),
+        holes: [circle(38, 38, radius)],
+      };
+      const { blanks } = found([shape], material);
+      assert.equal(blanks.length, 1);
+      const [blank] = blanks as [(typeof blanks)[number]];
+      assert.equal(blank.loops.length, 2, `${material} ${radius}`);
+      const { max } = outlineError(
+        [shape.outline, ...shape.holes],
+        blank.loops,
+      );
+      assert.ok(max < 0.4, `${material} ${radius}: ${max}`);
+    }
+  });
+
+  it("rounds each corner of a sheet, however straight a circle fits its sides", () => {
+    // Each came out with a corner as sharp as if it weren't rounded, 0.8 mm off or more.
+    for (const [material, [x, y, width, height], [across, down], seed] of [
+      ["clear", [15, 15, 60, 50], [90, 90], 1],
+      ["red-card", [15.37, 16.46, 49, 27], [80, 75], 16],
+      ["glass", [16.11, 16.46, 33, 25], [80, 75], 58],
+    ] as const) {
+      const shape = { outline: roundedRect(x, y, width, height, 3), holes: [] };
+      const photo = renderScene({
+        width: across,
+        height: down,
+        blanks: [{ shape, material }],
+        seed,
+      });
+      const { blanks } = findBlanks(photo, SCALE, {
+        board: boardColour(photo, SCALE),
+      });
+      const [blank] = blanks as [(typeof blanks)[number]];
+      const { max } = outlineError([shape.outline], blank.loops);
+      assert.ok(max < 0.4, `${material}: ${max}`);
+      assert.equal(blank.sure, true);
+    }
   });
 
   it("finds only the blank that the user clicked on", () => {
