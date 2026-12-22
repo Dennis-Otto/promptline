@@ -1406,6 +1406,32 @@ body[data-guide-drag="x"] {
   border-bottom: 0.5px solid var(--separator);
 }
 
+/* The buttons at the bottom of every sheet of the class, whichever it is. */
+.sheet .sheet-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.sheet .sheet-buttons button {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 13px;
+  /* A label stays on one line; where the buttons don't fit, the row breaks. */
+  white-space: nowrap;
+}
+
+.sheet .sheet-buttons button.primary {
+  background: var(--accent);
+  color: white;
+  font-weight: 500;
+}
+
 /* The status bar: numbers in tabular figures, as the readouts of an instrument. */
 #statusbar {
   position: fixed;
@@ -2480,6 +2506,7 @@ dialog.previews {
 #living-sheet .alert-buttons button.default,
 #stretch-sheet .alert-buttons button.default,
 #slots-sheet .alert-buttons button.default,
+#problem-sheet .alert-buttons button.default,
 #code-sheet .alert-buttons button.default,
 #stamp-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default,
@@ -6046,7 +6073,6 @@ body.thinking .quick-actions {
     #series-sheet,
     #order-sheet,
     #quote-sheet,
-    #quote-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -6063,7 +6089,6 @@ body.thinking .quick-actions {
 :is(
     #series-sheet,
     #order-sheet,
-    #quote-sheet,
     #quote-sheet,
     #recipe-sheet,
     #recipe-values,
@@ -6396,6 +6421,12 @@ body.thinking .quick-actions {
   width: 72px;
 }
 
+#quote-sheet .quote-field .with-unit {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
 #quote-sheet .quote-body {
   max-height: min(60vh, 520px);
   margin-top: 8px;
@@ -6516,75 +6547,6 @@ body.thinking .quick-actions {
   gap: 6px;
   align-items: center;
   margin-top: 10px;
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #media-sheet,
-    #model-sheet,
-    #guide-editor
-  ).sheet
-  .sheet-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #media-sheet,
-    #model-sheet,
-    #guide-editor
-  ).sheet
-  .sheet-buttons
-  button {
-  min-width: 88px;
-  height: 28px;
-  padding: 0 14px;
-  border-radius: var(--radius-control);
-  background: var(--fill);
-  font-size: 13px;
-  /* A label stays on one line; where the buttons don't fit, the row breaks. */
-  white-space: nowrap;
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #media-sheet,
-    #model-sheet,
-    #guide-editor
-  ).sheet
-  .sheet-buttons
-  button.primary {
-  background: var(--accent);
-  color: white;
-  font-weight: 500;
 }
 
 :is(#vector-sheet, #layered-sheet, #laser-sheet) .settings-group {
@@ -8198,6 +8160,7 @@ svg.sheet-font-icon {
 }
 
 #phone-sheet #phone-notify .phone-notify-buttons button {
+  background: var(--fill);
   height: 26px;
   padding: 0 12px;
   border-radius: var(--radius-control);
@@ -10043,6 +10006,8 @@ button.live-camera[aria-pressed="true"] {
 
 .offset-steps {
   display: grid;
+  /* As wide as the sheet, which the two fields of the last step went past. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 8px 0;
   padding-left: 20px;
@@ -10053,7 +10018,8 @@ button.live-camera[aria-pressed="true"] {
 }
 
 .offset-fields {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -10061,9 +10027,9 @@ button.live-camera[aria-pressed="true"] {
   color: var(--red, #ff3b30);
 }
 
-.offset-buttons {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 12px;
+/* The two jobs of the test, each a button of its step. */
+.offset-steps [data-offset-open] {
+  height: 28px;
+  padding: 0 14px;
+  background: var(--fill);
 }

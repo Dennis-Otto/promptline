@@ -22,6 +22,8 @@
   **Undo**, and shows what is still so.
 - The phone shows the button for a photo of the bed only where an X1 is paired, and the sheet that
   saves a recipe offers the messages after it only where there are some.
+- The sheets for a quote, for a crystal and for the offset between two devices have their buttons
+  again, which stood there as plain words, and the steps of the offset no longer run out of the sheet.
 
 ### Performance
 
