@@ -64,7 +64,7 @@ export async function crowdedTabsSteps(page, app, { expect }) {
     await page.hover("#doc-tabs [aria-selected='true']");
     await page.mouse.wheel(0, -2_000);
     await page.waitForFunction(
-      () => document.querySelector("#doc-tabs").scrollLeft === 0,
+      () => document.querySelector("#doc-tabs .doc-row").scrollLeft === 0,
       null,
       { timeout: 5_000 },
     );

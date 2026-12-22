@@ -3589,9 +3589,9 @@ function showTabs(list: TabList) {
     document.activeElement !== null &&
     docTabs.contains(document.activeElement) &&
     heldFocus.has(document.activeElement);
-  const scrolled = docTabs.scrollLeft;
+  const scrolled = docTabs.firstElementChild?.scrollLeft ?? 0;
   docTabs.innerHTML = tabsHtml(list, locale);
-  docTabs.scrollLeft = scrolled;
+  (docTabs.firstElementChild as HTMLElement).scrollLeft = scrolled;
   const chosen = docTabs.querySelector<HTMLElement>('[aria-selected="true"]');
   // Of more tabs than fit, the one chosen comes into view.
   chosen?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -3827,7 +3827,10 @@ docTabs.addEventListener("pointercancel", endTabDrag);
 docTabs.addEventListener(
   "wheel",
   (event) => {
-    docTabs.scrollLeft += event.deltaX || event.deltaY;
+    const row = docTabs.firstElementChild;
+    if (row) {
+      row.scrollLeft += event.deltaX || event.deltaY;
+    }
   },
   { passive: true },
 );

@@ -49,7 +49,9 @@ export function distinctNames(names: readonly string[]): string[] {
 export function tabsHtml(list: TabList, locale: Locale = "en"): string {
   const text = textOf(locale);
   const names = distinctNames(list.tabs.map((tab) => tab.name));
+  // The tabs in a row of their own, which scrolls where they don't fit, and the + after it.
   return (
+    '<div class="doc-row" role="presentation">' +
     list.tabs
       .map((tab, index) => {
         const active = tab.id === list.active;
@@ -68,6 +70,7 @@ export function tabsHtml(list: TabList, locale: Locale = "en"): string {
         );
       })
       .join("") +
+    "</div>" +
     `<button type="button" class="doc-new" data-new-tab aria-label="${escapeHtml(text("tabs.new"))}" title="${escapeHtml(text("tabs.new"))}">${iconSvg(Plus)}</button>`
   );
 }

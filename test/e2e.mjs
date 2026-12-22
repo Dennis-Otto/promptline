@@ -473,6 +473,26 @@ async function steps(page, app) {
     drawn.objects === "4" && drawn.skipped === "0",
     `The canvas drew ${JSON.stringify(drawn)}, not the 3 shapes and the title of the welcome document.`,
   );
+  // Without a graphics card, as on the Linux of the CI, Chromium plays WebGL on the CPU,
+  // which takes seconds for a large path: the canvas draws in software instead, whether
+  // or not that WebGL was there when the app started.
+  const slowWebgl = await page.evaluate(
+    () =>
+      document.createElement("canvas").getContext("webgl2", {
+        failIfMajorPerformanceCaveat: true,
+      }) === null,
+  );
+  if (slowWebgl) {
+    await page
+      .waitForFunction(
+        () => document.querySelector("#canvas").dataset.renderer === "software",
+        null,
+        { timeout: 20_000 },
+      )
+      .catch(() => {
+        throw new Error("The canvas draws on a WebGL that the CPU plays.");
+      });
+  }
 
   // The page reaches only the calls of window.app.
   const calls = await page.evaluate(() =>

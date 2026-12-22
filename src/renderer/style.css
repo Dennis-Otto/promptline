@@ -436,19 +436,24 @@ svg.lucide {
   min-width: 0;
 }
 
-/* More tabs than fit scroll in their row, rather than run on under the buttons beside it,
-   and the + stays at its end; 2 px above and below are for the shadow of the tab shown. */
 #doc-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
   max-width: 100%;
+  app-region: no-drag;
+}
+
+/* More tabs than fit scroll in their row, rather than run on under the buttons beside it,
+   and the + stays at its end; 2 px above and below are for the shadow of the tab shown. */
+#doc-tabs .doc-row {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
   padding: 2px 0;
   overflow-x: auto;
-  scroll-padding-inline: 0 32px;
   scrollbar-width: none;
-  app-region: no-drag;
 }
 
 #doc-tabs .doc-tab {
@@ -513,17 +518,8 @@ svg.lucide {
 }
 
 #doc-tabs .doc-new {
-  position: sticky;
-  right: 0;
   flex: none;
   width: 28px;
-  background: var(--ruler-background);
-}
-
-#doc-tabs .doc-new:hover {
-  background:
-    linear-gradient(var(--fill-hover), var(--fill-hover)),
-    var(--ruler-background);
 }
 
 #tools {
