@@ -1677,7 +1677,7 @@ describe("the MCP server of the app", () => {
   it("nests in the worker that the app brings", async () => {
     const folder = tempFolder("promptline-worker-");
     const worker = path.join(folder, "nest-worker.cjs");
-    // A worker that has nothing to lay, as the real one for no parts.
+    // A worker that finds no way to lay the part.
     writeFileSync(
       worker,
       'const { parentPort } = require("node:worker_threads"); parentPort.once("message", () => parentPort.postMessage({ type: "done", result: null }));',
@@ -1693,9 +1693,34 @@ describe("the MCP server of the app", () => {
         {},
       );
       await fake.becomeReady();
+      const history = fake.served[0]?.history;
+      assert.ok(history);
+      history.commit({
+        label: "A square",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            layer: history.document.layers[0]?.id as string,
+            index: 0,
+            object: {
+              id: "square",
+              kind: "rect",
+              name: "Square",
+              transform: [1, 0, 0, 1, 10, 10],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 20,
+              height: 20,
+              cornerRadius: 0,
+            },
+          },
+        ],
+      });
+      // The answer of the worker, which the nesting in the main process would not give.
       assert.equal(
         await fake.handlers.get("nest")?.(
-          ...([{}, { ids: [], turn: false }] as never[]),
+          ...([{}, { ids: ["square"], turn: false }] as never[]),
         ),
         null,
       );
