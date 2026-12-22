@@ -3517,7 +3517,10 @@ const tabViews = new Map<
 let shownTab: number | null = null;
 // The name of the tab that is worked on, as its tab shows it, which a quote names.
 let activeTabName = "";
+/** The tabs that the bar shows, for the bar in another language. */
+let tabList: TabList | null = null;
 function showTabs(list: TabList) {
+  tabList = list;
   // The keys of the bar stay in it where the arrows went from tab to tab.
   const held =
     document.activeElement !== null &&
@@ -9422,8 +9425,10 @@ function showStartPage(shown: Document) {
     Object.keys(shown.objects).length === 0 &&
     shownTab !== null &&
     !startDismissed.has(shownTab);
+  // Made anew each time it comes up: projects were opened and saved since.
+  const comes = wanted && startPage.hidden;
   startPage.hidden = !wanted;
-  if (wanted && !startShown) {
+  if (comes || (wanted && !startShown)) {
     startShown = true;
     void window.app.recentFiles().then((recent) => {
       startPage.innerHTML = startPageHtml(recent, recipes, locale);
@@ -12155,6 +12160,11 @@ function applySettings(next: Settings) {
     locale = language;
     text = textOf(locale);
     localizePage();
+    if (tabList) {
+      showTabs(tabList);
+    }
+    // The start page, over which the sheet of the first start asks for the language.
+    startShown = false;
     if (current) {
       showLayers(current);
     }
