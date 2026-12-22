@@ -678,6 +678,8 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
+import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
+import { noteText } from "../../shared/flat/notes.ts";
 import { textOf } from "../../shared/i18n.ts";
 import {
   MAX_PROGRESS_ITEM,
@@ -726,6 +728,7 @@ import {
 } from "../../shared/window-view.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import type { OffsetPart } from "../device-steps.ts";
+import { FLAT_LIMITS, type FlatSource, makeFlat } from "../flat.ts";
 import {
   guidePage,
   guidePictureName,
@@ -888,7 +891,11 @@ import {
   type LetterMismatch,
   type LetterPlace,
 } from "../../shared/solid/part-letters.ts";
-import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
+import {
+  materialThickness,
+  type SolidPart,
+  solidParts,
+} from "../../shared/solid/parts.ts";
 import {
   formatKind,
   MAX_FRAMES as MAX_PRODUCT_FRAMES,
@@ -2973,6 +2980,9 @@ function chatSvg(workspace: Workspace, file: string): SvgFile {
 function nestingOf(workspace: Workspace): Nesting {
   return workspace.nesting ?? new Nesting(() => inProcessThread(25, 0));
 }
+
+/** A number to a hundredth, as an answer says it. */
+const hundredth = (value: number) => Math.round(value * 100) / 100;
 
 /** Why make_inlay makes no inlay, as the chat says it. */
 const INLAY_REFUSED: Record<InlayRefusal, string> = {
@@ -8582,7 +8592,6 @@ export const TOOLS: readonly Tool[] = [
           );
           step(workspace, made.label, made.operations);
           // The numbers that the lines show, for the agent to read.
-          const hundredth = (value: number) => Math.round(value * 100) / 100;
           return {
             group: made.group,
             x: hundredth(made.box.x),
@@ -17753,6 +17762,156 @@ export const TOOLS: readonly Tool[] = [
         showPlateIn(workspace, made.plate);
       }
       return made;
+    },
+  }),
+  tool({
+    name: "make_flat_parts",
+    title: "Take a 3D model apart into flat parts",
+    description:
+      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together again in the 3D view, all in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as STL or 3MF first), the model that an object of the drawing holds (picture, as add_3d_model made it), or the body that SolidCraft has open (solidcraft, body names one where it has several). Each board of the model becomes a part with its outline, its round holes round and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards, and boards that take the same place get fingers at their corners, tabs and slots where one ends on another, or half a slot each where they cross (fingers false ends one at the other instead). A body that is no board, such as a vase or an animal, comes apart into layers as thick as the sheet, each with the line where the next one stands and, as pins gives a diameter, with holes for pins through all of them. way boards or way layers does only the one. sheet is the thickness of the sheet in mm: that of the drawing's material, else of the model's boards, unless given; a board as thick as two or more sheets is glued of them. size makes the model so long along its longest side; scale makes it as large as its boards are as thick as sheet, so that the joints of the model fit. up is the axis of the file that points up (y for a GLB, z for the others). letters scores the letter of each part where the assembled piece hides it, as label_parts does; for layers unless given. A part cut from a sheet of another thickness goes onto plates of its own and stays out of the 3D view; a rod is named to buy. Refuses a model whose parts are larger than the artboard, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user; assemble_parts isn't needed after it, offer_3d_view and make_assembly_guide take the parts as they stand.",
+    input: {
+      file: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a file of a model that the user sent with a message of the chat",
+        ),
+      picture: z
+        .string()
+        .optional()
+        .describe("The id of an object of the drawing that holds a model"),
+      solidcraft: z
+        .boolean()
+        .optional()
+        .describe("Whether to take the body that SolidCraft has open"),
+      body: z
+        .string()
+        .optional()
+        .describe("The name of the body in SolidCraft, where it has several"),
+      name: z
+        .string()
+        .min(1)
+        .max(60)
+        .optional()
+        .describe(
+          "What the parts are called that the file doesn't name; its own name unless given",
+        ),
+      sheet: mm("How thick the sheet is that the laser cuts")
+        .min(FLAT_LIMITS.sheet[0])
+        .max(FLAT_LIMITS.sheet[1])
+        .optional(),
+      size: mm("How long the longest side of the model becomes")
+        .min(FLAT_LIMITS.size[0])
+        .max(FLAT_LIMITS.size[1])
+        .optional(),
+      scale: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the model becomes so large that its boards are as thick as sheet",
+        ),
+      way: z
+        .enum(KIT_WAYS)
+        .optional()
+        .describe(
+          "auto takes the boards as they are and the rest in layers, boards leaves the rest out, layers cuts all of it into layers",
+        ),
+      across: z
+        .enum(UPS)
+        .optional()
+        .describe(
+          "The axis that the layers are stacked along as the model stands: x to the right, y to the back, z up; the one with the fewest steps unless given",
+        ),
+      up: z
+        .enum(UPS)
+        .optional()
+        .describe("The axis of the file that points up"),
+      fingers: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether boards that take the same place get fingers, tabs and slots; true unless given",
+        ),
+      pins: mm(
+        "How wide the holes for pins through the layers are; none unless given",
+      )
+        .min(FLAT_LIMITS.pins[0])
+        .max(FLAT_LIMITS.pins[1])
+        .optional(),
+      letters: z
+        .boolean()
+        .optional()
+        .describe("Whether each part gets its letter where the piece hides it"),
+    },
+    readOnly: false,
+    run: async (workspace, { file, picture, solidcraft, body, ...ask }) => {
+      const sources: FlatSource[] = [
+        ...(file === undefined ? [] : [{ kind: "file" as const, file }]),
+        ...(picture === undefined
+          ? []
+          : [
+              {
+                kind: "picture" as const,
+                id: objectId(workspace.history.document, picture),
+              },
+            ]),
+        ...(solidcraft ? [{ kind: "solidcraft" as const, body }] : []),
+      ];
+      if (sources.length !== 1) {
+        throw new DocumentError(
+          "Give one model to take apart: a file, a picture or solidcraft.",
+        );
+      }
+      // The body of SolidCraft would wait behind what SolidCraft does.
+      if (solidcraft) {
+        notBusy(workspace.solidcraft);
+      }
+      const made = await makeFlat(
+        {
+          history: workspace.history,
+          commit: (label, operations) => {
+            step(workspace, label, operations);
+          },
+          read: workspace.attachment,
+          solidcraft: workspace.papercraft?.solidcraft,
+          thickness: () =>
+            materialThickness(workspace.history.document, libraryOf(workspace)),
+          work: workspace.work ?? inlineWork,
+          nesting: nestingOf(workspace),
+          show: (look) => workspace.progress?.(look),
+        },
+        { ...ask, source: sources[0] as FlatSource },
+      );
+      if (!made) {
+        throw new DocumentError(
+          "The drawing changed while the model came apart, so nothing was added: ask again.",
+        );
+      }
+      const [first] = made.plates;
+      if (first && first.at > 0) {
+        showPlateIn(workspace, first.at);
+      }
+      const { notes, plates, size, ...rest } = made;
+      return {
+        ...rest,
+        size: size.map(hundredth),
+        parts: made.parts.map((part) => ({
+          ...part,
+          width: hundredth(part.width),
+          height: hundredth(part.height),
+          thickness: hundredth(part.thickness),
+        })),
+        bodies: made.bodies.map((each) => ({
+          ...each,
+          thickness: hundredth(each.thickness),
+          size: each.size.map(hundredth),
+        })),
+        plates: plates.map(({ at, sheet }) => ({
+          plate: at + 1,
+          sheet: hundredth(sheet),
+        })),
+        notes: notes.map((each) => noteText(each)),
+      };
     },
   }),
   tool({
