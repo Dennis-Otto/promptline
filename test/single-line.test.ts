@@ -16,8 +16,11 @@ import {
 } from "../src/shared/document/single-line.ts";
 import {
   capShare,
+  missingCharacters,
+  type OutlineFont,
   sizeForCaps,
   textOutline,
+  textWidth,
 } from "../src/shared/document/text.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -75,6 +78,27 @@ describe("the single-line fonts", () => {
       singleLineFont("Hershey Script"),
     );
     assert.equal(knownFont(welcomeDocument(), "Inter"), mainFont());
+  });
+
+  it("draw the quotes, the apostrophe and the dots that they lack by others of theirs", () => {
+    for (const family of SINGLE_LINE_FAMILIES) {
+      const font = singleLineFont(family) as OutlineFont;
+      assert.deepEqual(
+        missingCharacters(font, "Anna’s ‘Café’ ‚so‘ „Hallo“ … STRAẞE"),
+        [],
+        family,
+      );
+      const strokes = (words: string) => textOutline(font, words, 10);
+      assert.equal(strokes("Anna’s"), strokes("Anna's"), family);
+      // Two commas close to each other on the line, three points apart.
+      const parts = (words: string) => strokes(words)?.split("M").length ?? 0;
+      assert.equal(parts("„") - 1, 2 * (parts(",") - 1), family);
+      assert.equal(parts("…") - 1, 3 * (parts(".") - 1), family);
+      assert.ok(textWidth(font, "„", 10) < 2 * textWidth(font, ",", 10));
+      assert.equal(heightOf(strokes("„") ?? ""), heightOf(strokes(",") ?? ""));
+      // One that they have none for stays missing.
+      assert.deepEqual(missingCharacters(font, "a→"), ["→"]);
+    }
   });
 
   it("stroke a text that goes into one, and fill it again out of it", () => {
