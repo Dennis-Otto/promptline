@@ -25,7 +25,7 @@ import {
   usedAt,
   WEEK,
 } from "../shared/agent-usage.ts";
-import { guideFileName } from "../shared/assembly-guide.ts";
+import { guideFileName, guidePictureNames } from "../shared/assembly-guide.ts";
 import {
   type Attachment,
   attachmentsOf,
@@ -3105,14 +3105,10 @@ export function startApp(
       if (!read) {
         return null;
       }
-      const names = [
-        ...(read.source.cover === null ? [] : [read.source.cover]),
-        ...read.source.steps.flatMap((step) => step.pictures),
-      ];
       return {
         source: read.source,
         pictures: Object.fromEntries(
-          names.flatMap((name) => {
+          guidePictureNames(read.source).flatMap((name) => {
             const bytes = read.picture(name);
             return bytes ? [[name, guidePictureUrl(name, bytes)]] : [];
           }),

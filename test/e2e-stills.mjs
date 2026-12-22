@@ -320,18 +320,25 @@ export async function stillsSteps(page, { client, expect, webgl }) {
   );
 
   // A guide draws the views of its steps itself, in the same call, each the first
-  // picture of its step, and makes its PDF of them.
+  // picture of its step, and makes its PDF of them, each part put on by one step.
   const guideStarted = Date.now();
+  const places = (from, to) =>
+    Array.from({ length: to - from + 1 }, (_, at) => from + at);
   const guided = await client.callTool({
     name: "make_assembly_guide",
     arguments: {
       title: "Five boxes",
       steps: [
-        { text: "Lay the first box down.", view: { parts: 6 } },
+        { text: "Put the first box together.", view: { focus: places(1, 6) } },
         {
-          text: "Put the lid of the second on.",
-          view: { parts: 12, focus: [12] },
+          text: "Put the walls of the second on its bottom.",
+          view: { focus: places(7, 11) },
         },
+        { text: "Put the lid of the second on.", view: { focus: [12] } },
+        ...[13, 19, 25].map((from, at) => ({
+          text: `Put box ${at + 3} together.`,
+          view: { focus: places(from, from + 5) },
+        })),
       ],
     },
   });
@@ -345,12 +352,13 @@ export async function stillsSteps(page, { client, expect, webgl }) {
   expect(
     typeof guide.file === "string" &&
       guide.file.endsWith(".pdf") &&
-      guide.pictures?.length === 2 &&
-      guide.pictures[1].new?.length === 1,
+      guide.pictures?.length === 7 &&
+      guide.pictures[2].new?.length === 1 &&
+      guide.pictures[6].cover === true,
     `make_assembly_guide with views answered ${guideText.slice(0, 400)}.`,
   );
   console.log(
-    `A guide with 2 views of its own: its PDF in ${Date.now() - guideStarted} ms.`,
+    `A guide with 6 views of its own and the piece on its cover: its PDF in ${Date.now() - guideStarted} ms.`,
   );
   await productSteps(page, { client, expect }, out);
 }
