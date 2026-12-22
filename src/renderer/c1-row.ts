@@ -26,7 +26,7 @@ import {
 } from "../shared/document/c1-tools.ts";
 import type { Layer } from "../shared/document/model.ts";
 import type { LayerPatch } from "../shared/document/operations.ts";
-import type { Text } from "../shared/i18n.ts";
+import { numberText, type Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
 
@@ -51,7 +51,7 @@ const CHOICES: Readonly<Partial<Record<C1Key, readonly string[]>>> = {
   effect: PRINT_EFFECTS,
 };
 
-/** The tool of the C1, its values and the material ironed onto fabric of a layer, as HTML. */
+/** The tool of the C1, its values and the material ironed onto fabric of a layer, as HTML, the numbers as the language writes them. */
 export function c1RowHtml(layer: Layer, text: Text): string {
   const tool = c1ToolOf(layer);
   if (!tool) {
@@ -95,7 +95,7 @@ export function c1RowHtml(layer: Layer, text: Text): string {
         return `<label class="c1-check" title="${escapeHtml(text("hint.bleed"))}"><input type="checkbox" class="c1-switch" data-act="c1-${key}" name="c1-${key}"${on ? " checked" : ""} aria-label="${of(label)}">${escapeHtml(label)}</label>`;
       }
       const value = own[key];
-      return `<label title="${escapeHtml(label)}"><input data-act="c1-${key}" name="c1-${key}" value="${value === undefined ? "" : escapeHtml(String(value))}" placeholder="${escapeHtml(String(c1Default(tool, key)))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${of(label)}"><span class="unit">${UNITS[key]}</span></label>`;
+      return `<label title="${escapeHtml(label)}"><input data-act="c1-${key}" name="c1-${key}" value="${value === undefined ? "" : numberText(text, value as number)}" placeholder="${numberText(text, c1Default(tool, key) as number)}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${of(label)}"><span class="unit">${UNITS[key]}</span></label>`;
     })
     .join("");
   // The material ironed onto fabric that the layer is cut or printed in.

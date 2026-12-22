@@ -686,6 +686,7 @@ export function withPreset(
   if (!same && presets.length >= MAX_PRESETS) {
     throw new DocumentError(
       `A process of a material keeps at most ${MAX_PRESETS} presets.`,
+      { key: "refused.presets", values: { most: MAX_PRESETS } },
     );
   }
   const preset: Preset = {

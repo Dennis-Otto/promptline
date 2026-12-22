@@ -469,7 +469,9 @@ export function weedingEdit(
   const objects = ids.map((id) => document.objects[id] as DrawObject);
   const cuts = weedingCuts(objects.flatMap(objectLines), weeding, within);
   if (!cuts) {
-    throw new DocumentError("None of the objects has an outline to weed.");
+    throw new DocumentError("None of the objects has an outline to weed.", {
+      key: "refused.noOutline",
+    });
   }
   const own = document.layers.find(
     (layer) =>

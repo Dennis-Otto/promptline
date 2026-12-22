@@ -37,6 +37,7 @@ const EN = {
   "window.toggleSidebar": "Show or hide the sidebar",
   "window.untitled": "Untitled",
   "file.sampleName": "Sample Project",
+  "number.point": ".",
   "tabs.documents": "Documents",
   "tabs.new": "New Tab",
   "tabs.close": "Close Tab",
@@ -458,6 +459,10 @@ const EN = {
   "guide.noPictures":
     "The chat has no pictures yet: ask it for a 3D view or a picture, or send a photo.",
   "guide.save": "Save",
+  "guide.leave": "Discard the changes to the guide?",
+  "guide.leaveDetail":
+    "What you changed since you opened it is in no PDF yet. Save makes a new version of it.",
+  "guide.leaveAct": "Discard Changes",
   "guide.cancel": "Cancel",
   "guide.saving": "Saving…",
   "guide.refusedTitle": "The guide needs a title.",
@@ -632,6 +637,40 @@ const EN = {
   "model3d.look.online": "fal.ai makes the 3D model…",
   "model3d.look.done": "3D model made",
   "model3d.look.doneOnline": "3D model made by fal.ai",
+  // Why a model made nothing of a picture, in the bar above the canvas.
+  "look.why.liner": "The model of line drawings",
+  "look.why.unsaid": "it didn't say why",
+  "look.why.offline":
+    "{model} didn't load from {host} ({why}): check the connection to the internet.",
+  "look.why.damaged": "{model} came damaged: try again later.",
+  "look.why.noModel": "The model didn't load: {why}",
+  "look.why.stopped": "{model} stopped: {why}",
+  "look.why.late": "It took too long: try again later.",
+  "look.why.subject":
+    "The subject doesn't stand alone in the picture, and ISNet, which cuts it out, didn't load: take a picture with a clear background.",
+  "look.why.cutting":
+    "The subject has to be cut out first, and ISNet didn't load: {why}",
+  "look.why.nothingCut":
+    "ISNet found no subject that stands out from what is round it.",
+  "look.why.nothingSeen":
+    "TripoSR found no body in the picture: take one of a whole object, seen from a little above.",
+  "look.why.nothingAtPoint":
+    "SAM found no object there: right-click the middle of the object.",
+  "look.why.nothingLeft":
+    "The object that SAM found couldn't be cut out of the picture.",
+  "look.why.notPlaced": "The line drawing couldn't be made a picture.",
+  "look.why.unread": "Tesseract couldn't read the picture: {why}",
+  "look.why.falOffline":
+    "fal.ai can't be reached ({why}): check the connection to the internet.",
+  "look.why.falKey": "fal.ai doesn't take the key: check it in the settings.",
+  "look.why.falNoKey":
+    "fal.ai needs a key of your own: save it in the settings.",
+  "look.why.falCredit": "The account of the key at fal.ai has no credit.",
+  "look.why.falStatus": "fal.ai answered with HTTP {why}",
+  "look.why.falNone": "fal.ai made no model: {why}",
+  "look.why.falDownload": "The model didn't load from fal.ai: {why}",
+  "look.why.falWrong":
+    "fal.ai gave an answer that Promptline can't use: try again later.",
   "model3d.look.failed": "No 3D model",
   "cutout.look.cutting": "ISNet cuts the subject out…",
   "cutout.look.cpu": "on the processor",
@@ -1929,6 +1968,58 @@ const EN = {
   "parameters.name": "Name",
   "parameters.expression": "Value or formula",
   "inspector.keepRatio": "Keep the proportions",
+  "refused.gone": "The object is gone.",
+  "refused.locked":
+    "{name} is locked or lies on a locked layer: unlock it first.",
+  "refused.noOutline": "None of the objects has an outline to cut.",
+  "refused.plates":
+    "{count} more plates are too many: a drawing has at most {most}.",
+  "refused.presets":
+    "A process of a material keeps at most {most} presets: delete one first.",
+  "refused.stretchFlat":
+    "The path is flattened to a line, so it has no length to stretch.",
+  "refused.stretchNothing":
+    "No line of the path crosses the cut at {at} mm, so nothing stretches there.",
+  "refused.stretchCurve":
+    "A curve crosses the cut at {at} mm, which only straight lines may: cut where straight lines run, such as along a stake.",
+  "refused.stretchFold":
+    "The straight lines at {at} mm run {room} mm without a corner, so the path gets shorter there by less than that.",
+  "refused.stretchNone":
+    "{name} has no place that only straight lines cross, so it can't stretch that way.",
+  "refused.living":
+    "These numbers make no hinge: the part is too narrow across the bend for slits in material this thick, or the bend is too tight.",
+  "refused.livingEdge":
+    "The bend takes {flex} mm, but {name} is only {length} mm long there: bend it less or round a smaller radius.",
+  "refused.stickerContour":
+    "The sticker needs a closed contour to cut: make a sticker of the design first, or select its contour with it.",
+  "refused.sheetLarge":
+    "The sheet of {width} × {height} mm is larger than the artboard.",
+  "refused.stickerLarge":
+    "The sticker is larger than the sheet within its edges.",
+  "refused.peelBorder":
+    "The peel border of the sticker can't be computed: take a tab, or no peel help.",
+  "refused.vinylPicture":
+    "{name} is a picture, which can't be cut from vinyl: trace it in colours first.",
+  "refused.vinylVariant":
+    "Take a variant first: each colour goes on a plate of its own, where the variants lie now.",
+  "refused.ironNone":
+    "No layer cuts anything to iron on: cut the design in vinyl first with Iron-on vinyl switched on, or choose at a layer that cuts what it is ironed on as.",
+  "refused.ironWide":
+    "The design is {width} mm wide, more than {share} % of the {garment} mm of the garment: make it smaller, or place it on the chest or the back.",
+  "refused.ironNotch":
+    "Piece {number} of {name} is printed and fits its window more than one way round, and its cut leaves no {margin} mm around the print for a notch: cut it at least 2 mm outside the print.",
+  "refused.ironOver":
+    "Piece {number} of {name} comes over {edge} or the notch of the crease: place the design further from it.",
+  "refused.ironLarge":
+    "The template is {width} × {height} mm, larger than the {areaWidth} × {areaHeight} mm that the X1 cuts: make the design smaller, or bring it nearer {edge}.",
+  "refused.ironLargeC1":
+    "The template is {width} × {height} mm, larger than the {areaWidth} × {areaHeight} mm that the C1 cuts: make the design smaller, bring it nearer {edge}, or take a template of plywood from the X1.",
+  "ironTemplate.edge.neck": "the collar",
+  "ironTemplate.edge.brim": "the brim",
+  "ironTemplate.edge.straight": "the edge",
+  "ironTemplate.refused": "{field}: a number from {least} to {most} mm.",
+  "refused.repeatMany": "A repeat makes at most {most} objects.",
+  "refused.spread": "The count is a whole number from 2 to {most}.",
   "parameters.none":
     "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
@@ -4097,6 +4188,7 @@ const DE: Record<MessageKey, string> = {
   "window.toggleSidebar": "Seitenleiste ein- oder ausblenden",
   "window.untitled": "Ohne Titel",
   "file.sampleName": "Beispielprojekt",
+  "number.point": ",",
   "tabs.documents": "Dokumente",
   "tabs.new": "Neuer Tab",
   "tabs.close": "Tab schließen",
@@ -4518,6 +4610,10 @@ const DE: Record<MessageKey, string> = {
   "guide.noPictures":
     "Der Chat hat noch keine Bilder: Bitte ihn um eine 3D-Ansicht oder ein Bild, oder schick ein Foto.",
   "guide.save": "Speichern",
+  "guide.leave": "Änderungen an der Anleitung verwerfen?",
+  "guide.leaveDetail":
+    "Was du seit dem Öffnen geändert hast, steht noch in keiner PDF. „Speichern“ macht daraus eine neue Version.",
+  "guide.leaveAct": "Änderungen verwerfen",
   "guide.cancel": "Abbrechen",
   "guide.saving": "Wird gespeichert …",
   "guide.refusedTitle": "Die Anleitung braucht einen Titel.",
@@ -4694,6 +4790,41 @@ const DE: Record<MessageKey, string> = {
   "model3d.look.online": "fal.ai erstellt das 3D-Modell …",
   "model3d.look.done": "3D-Modell erstellt",
   "model3d.look.doneOnline": "3D-Modell von fal.ai erstellt",
+  "look.why.liner": "Das Modell für Strichzeichnungen",
+  "look.why.unsaid": "ohne Angabe von Gründen",
+  "look.why.offline":
+    "{model} ließ sich nicht von {host} laden ({why}): Prüfe die Internetverbindung.",
+  "look.why.damaged": "{model} kam beschädigt an: Versuche es später erneut.",
+  "look.why.noModel": "Das Modell ließ sich nicht laden: {why}",
+  "look.why.stopped": "{model} ist abgebrochen: {why}",
+  "look.why.late": "Es hat zu lange gedauert: Versuche es später erneut.",
+  "look.why.subject":
+    "Das Motiv steht nicht allein im Bild, und ISNet zum Freistellen ließ sich nicht laden: Nimm ein Bild mit transparentem Hintergrund.",
+  "look.why.cutting":
+    "Das Motiv muss zuerst freigestellt werden, und ISNet ließ sich nicht laden: {why}",
+  "look.why.nothingCut":
+    "ISNet hat kein Motiv gefunden, das sich von seiner Umgebung abhebt.",
+  "look.why.nothingSeen":
+    "TripoSR hat im Bild keinen Körper gefunden: Nimm eines von einem ganzen Gegenstand, leicht von oben gesehen.",
+  "look.why.nothingAtPoint":
+    "SAM hat dort kein Objekt gefunden: Klicke mit rechts in die Mitte des Objekts.",
+  "look.why.nothingLeft":
+    "Das Objekt, das SAM gefunden hat, ließ sich nicht aus dem Bild ausschneiden.",
+  "look.why.notPlaced": "Aus der Strichzeichnung ließ sich kein Bild machen.",
+  "look.why.unread": "Tesseract konnte das Bild nicht lesen: {why}",
+  "look.why.falOffline":
+    "fal.ai ist nicht erreichbar ({why}): Prüfe die Internetverbindung.",
+  "look.why.falKey":
+    "fal.ai nimmt den Schlüssel nicht an: Prüfe ihn in den Einstellungen.",
+  "look.why.falNoKey":
+    "fal.ai braucht einen eigenen Schlüssel: Speichere ihn in den Einstellungen.",
+  "look.why.falCredit":
+    "Das Konto des Schlüssels bei fal.ai hat kein Guthaben.",
+  "look.why.falStatus": "fal.ai hat mit HTTP {why} geantwortet",
+  "look.why.falNone": "fal.ai hat kein Modell gemacht: {why}",
+  "look.why.falDownload": "Das Modell ließ sich nicht von fal.ai laden: {why}",
+  "look.why.falWrong":
+    "Mit der Antwort von fal.ai kann Promptline nichts anfangen: Versuche es später erneut.",
   "model3d.look.failed": "Kein 3D-Modell",
   "cutout.look.cutting": "ISNet stellt das Motiv frei …",
   "cutout.look.cpu": "auf dem Prozessor",
@@ -6014,6 +6145,58 @@ const DE: Record<MessageKey, string> = {
   "parameters.name": "Name",
   "parameters.expression": "Wert",
   "inspector.keepRatio": "Seitenverhältnis beibehalten",
+  "refused.gone": "Das Objekt ist nicht mehr da.",
+  "refused.locked":
+    "{name} ist gesperrt oder liegt auf einer gesperrten Ebene: Entsperre das zuerst.",
+  "refused.noOutline": "Keines der Objekte hat einen Umriss zum Schneiden.",
+  "refused.plates":
+    "{count} weitere Platten sind zu viele: Eine Zeichnung hat höchstens {most}.",
+  "refused.presets":
+    "Ein Prozess eines Materials behält höchstens {most} Presets: Lösche zuerst eines.",
+  "refused.stretchFlat":
+    "Der Pfad ist zu einer Linie zusammengedrückt und hat keine Länge zum Strecken.",
+  "refused.stretchNothing":
+    "Keine Linie des Pfads kreuzt den Schnitt bei {at} mm, dort streckt sich nichts.",
+  "refused.stretchCurve":
+    "Eine Kurve kreuzt den Schnitt bei {at} mm, das dürfen nur gerade Linien: Schneide dort, wo gerade Linien laufen, etwa entlang eines Stabs.",
+  "refused.stretchFold":
+    "Die geraden Linien bei {at} mm laufen {room} mm ohne Ecke, dort lässt sich der Pfad nur um weniger als das kürzen.",
+  "refused.stretchNone":
+    "{name} hat keine Stelle, die nur gerade Linien kreuzen, und lässt sich in dieser Richtung nicht strecken.",
+  "refused.living":
+    "Diese Zahlen ergeben kein Scharnier: Das Teil ist quer zur Biegung zu schmal für Schlitze in so starkem Material, oder die Biegung ist zu eng.",
+  "refused.livingEdge":
+    "Die Biegung braucht {flex} mm, {name} ist dort aber nur {length} mm lang: Biege weniger oder um einen kleineren Radius.",
+  "refused.stickerContour":
+    "Der Sticker braucht eine geschlossene Kontur zum Schneiden: Mach aus dem Motiv zuerst einen Sticker, oder wähle seine Kontur mit aus.",
+  "refused.sheetLarge":
+    "Der Bogen von {width} × {height} mm ist größer als die Arbeitsfläche.",
+  "refused.stickerLarge":
+    "Der Sticker ist größer als der Bogen innerhalb seiner Ränder.",
+  "refused.peelBorder":
+    "Der Abziehrand des Stickers lässt sich nicht berechnen: Nimm eine Lasche oder keine Abziehhilfe.",
+  "refused.vinylPicture":
+    "{name} ist ein Bild und lässt sich nicht aus Folie schneiden: Zeichne es zuerst in Farben nach.",
+  "refused.vinylVariant":
+    "Nimm zuerst eine Variante: Jede Farbe kommt auf eine eigene Platte, und dort liegen jetzt die Varianten.",
+  "refused.ironNone":
+    "Keine Ebene schneidet etwas zum Aufbügeln: Schneide das Motiv zuerst als Flexfolie, oder wähle bei einer Ebene, die schneidet, als was sie aufgebügelt wird.",
+  "refused.ironWide":
+    "Das Motiv ist {width} mm breit, mehr als {share} % der {garment} mm des Kleidungsstücks: Mach es kleiner, oder setze es auf die Brust oder den Rücken.",
+  "refused.ironNotch":
+    "Teil {number} von {name} ist bedruckt und passt in mehr als einer Lage in sein Fenster, und sein Schnitt lässt um den Druck keine {margin} mm für eine Kerbe: Schneide es mindestens 2 mm außerhalb des Drucks.",
+  "refused.ironOver":
+    "Teil {number} von {name} ragt über {edge} oder die Kerbe des Mittelbruchs: Setze das Motiv weiter weg davon.",
+  "refused.ironLarge":
+    "Die Schablone misst {width} × {height} mm, mehr als die {areaWidth} × {areaHeight} mm, die der X1 schneidet: Mach das Motiv kleiner, oder setze es näher an {edge}.",
+  "refused.ironLargeC1":
+    "Die Schablone misst {width} × {height} mm, mehr als die {areaWidth} × {areaHeight} mm, die der C1 schneidet: Mach das Motiv kleiner, setze es näher an {edge}, oder nimm eine Schablone aus Sperrholz vom X1.",
+  "ironTemplate.edge.neck": "den Kragen",
+  "ironTemplate.edge.brim": "den Schirm",
+  "ironTemplate.edge.straight": "den Rand",
+  "ironTemplate.refused": "{field}: eine Zahl von {least} bis {most} mm.",
+  "refused.repeatMany": "Eine Wiederholung erstellt höchstens {most} Objekte.",
+  "refused.spread": "Die Anzahl ist eine ganze Zahl von 2 bis {most}.",
   "parameters.none":
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",
@@ -8219,6 +8402,11 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A number as the language of the texts writes it, where only they are at hand. */
+export function numberText(text: Text, value: number): string {
+  return String(value).replace(".", text("number.point"));
 }
 
 /** A plate, counted from 0, as the window and the phone name it: its number, and its name where it has one. */

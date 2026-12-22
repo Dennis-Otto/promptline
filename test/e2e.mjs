@@ -39,6 +39,7 @@ import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
+import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
@@ -1732,6 +1733,31 @@ async function steps(page, app) {
     (await page.$$("#laser-sheet .laser-found li")).length === 0,
     "The search offers the paired X1 to pair again.",
   );
+  // An address typed while the search runs stays as it ends, with the cursor behind it.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("laser-discover");
+    ipcMain.handle(
+      "laser-discover",
+      () =>
+        new Promise((resolve) => {
+          globalThis.endSearch = () => resolve({ ok: true, value: [] });
+        }),
+    );
+  });
+  await page.click('#laser-sheet [data-laser="search"]:not([disabled])');
+  await page.waitForSelector('#laser-sheet [data-laser="search"][disabled]');
+  await page.click('#laser-sheet [name="address"]');
+  await page.keyboard.type("192.0.2.");
+  await app.evaluate(() => globalThis.endSearch());
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="search"]:not([disabled])',
+  );
+  await page.keyboard.type("20");
+  const address = await page.inputValue('#laser-sheet [name="address"]');
+  expect(
+    address === "192.0.2.20",
+    `The address typed while the search ran is "${address}".`,
+  );
   await page.click('#laser-sheet [data-laser="back"]:not([disabled])');
   await page.click('#laser-sheet [data-laser="close"]');
   await laserStatus(unpaired);
@@ -3306,7 +3332,52 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  for (let step = 0; step < 4; step += 1) {
+  // By the keyboard: Tab goes to a colour, the arrows move it, which keeps the focus,
+  // and Enter chooses the next one.
+  const doneSteps = () =>
+    page.evaluate(async () => (await window.app.history()).done.length);
+  const stepsOfGradient = await doneSteps();
+  const offsetOf = () =>
+    page.$eval('.gradient-bar .stop[data-stop="1"]', (stop) =>
+      Number(stop.dataset.offset),
+    );
+  const stopBefore = await offsetOf();
+  const stopMoved = (hundredths) =>
+    page.waitForFunction(
+      (offset) => {
+        const stop = document.querySelector(
+          '.gradient-bar .stop[data-stop="1"]',
+        );
+        return (
+          stop !== null &&
+          stop === document.activeElement &&
+          Math.abs(Number(stop.dataset.offset) - offset) < 0.002
+        );
+      },
+      stopBefore + hundredths / 100,
+      { timeout: 5_000 },
+    );
+  await page.focus('.gradient-bar .stop[data-stop="0"]');
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
+  await stopMoved(1);
+  await page.keyboard.press("Shift+ArrowRight");
+  await stopMoved(11);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => {
+      const stop = document.querySelector('.gradient-bar .stop[data-stop="2"]');
+      return (
+        stop === document.activeElement &&
+        stop?.getAttribute("aria-pressed") === "true"
+      );
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const byKeys = (await doneSteps()) - stepsOfGradient;
+  for (let step = 0; step < 4 + byKeys; step += 1) {
     await page.evaluate(() => window.app.undo());
   }
   await page.waitForFunction(
@@ -7635,6 +7706,7 @@ async function pointerSteps(page, app) {
     await textToolSteps(page, mod);
     await spacePanSteps(page, layers);
     await undoKeySteps(page, mod, layers);
+    await panelFieldSteps(page, layers, { expect });
   } finally {
     await clearProbes(page, layers);
   }
@@ -18372,7 +18444,19 @@ async function guideEditSteps(page, call, guide) {
       refusal.versions === before + 1,
     `A step without a picture of its own was answered with ${JSON.stringify(refusal)}.`,
   );
+  // Escape asks before the change is lost: kept, the editor stays as it was; Cancel asks
+  // too, and the change discarded closes it.
+  await page.focus(`${step(1)} textarea[name="text"]`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#alert[open]");
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForSelector("#alert", { state: "hidden" });
+  expect(
+    await page.evaluate(() => document.querySelector("#guide-editor").open),
+    "The editor of the guide closed though its changes were kept.",
+  );
   await page.click("#guide-editor .guide-edit-cancel");
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForSelector("#guide-editor", { state: "hidden" });
   // The words, a new picture of the chat, the order; saved as a new version.
   await openEditor(guide.file);

@@ -187,7 +187,7 @@ import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
 import { fitSteps, fitsAt } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
-import type { Gradient } from "../shared/document/gradient.ts";
+import { type Gradient, sortedStops } from "../shared/document/gradient.ts";
 import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import {
   type Icon,
@@ -322,7 +322,7 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
-import { repeatEdit } from "../shared/document/repeat.ts";
+import { MAX_COPIES, repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
 import { sidedNames } from "../shared/document/sides.ts";
@@ -331,7 +331,7 @@ import {
   singleLineFont,
 } from "../shared/document/single-line.ts";
 import { smoothEdit } from "../shared/document/smooth-path.ts";
-import { spreadEdit } from "../shared/document/spread.ts";
+import { MAX_ALONG, spreadEdit } from "../shared/document/spread.ts";
 import {
   DEFAULT_STAMP,
   STAMP_RUBBER,
@@ -414,6 +414,7 @@ import {
   recipeName,
   recipePrompts,
 } from "../shared/recipes.ts";
+import { refusalWords } from "../shared/refusal.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { GridChoice, Settings } from "../shared/settings.ts";
 import {
@@ -618,10 +619,12 @@ import {
   recolored,
   reversed,
   startGradient,
+  stopStep,
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
 import {
+  changedGuide,
   coverHtml,
   draftOf,
   type EditorGuide,
@@ -684,7 +687,6 @@ import {
   variablesOf,
 } from "./inspector.ts";
 import { KeptLast } from "./kept-last.ts";
-import { LargerPictures } from "./larger-kept.ts";
 import {
   canvasTakes,
   enterIsCanvas,
@@ -692,6 +694,7 @@ import {
   type KeyFocus,
   keyFocus,
 } from "./keys.ts";
+import { LargerPictures } from "./larger-kept.ts";
 import {
   alignedText,
   bedToggled,
@@ -864,6 +867,7 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import { PanelPress, PanelRedraw, takenOnLeaving } from "./panel-redraw.ts";
 import {
   activeOf,
   PASS_UI,
@@ -1624,6 +1628,22 @@ addEventListener(
   },
   true,
 );
+/**
+ * Draws a panel anew with what the user has in hand in it (panel-redraw.ts); a control
+ * that the keyboard brought the focus to keeps its keys as it is drawn anew.
+ */
+function drawPanel(
+  redraw: PanelRedraw,
+  panel: HTMLElement,
+  same: boolean,
+  write: () => void,
+) {
+  const before = document.activeElement as HTMLElement | null;
+  const again = redraw.draw(panel, before, same, write);
+  if (before && again) {
+    heldFocus.passOn(before, again);
+  }
+}
 /** Where the focus is as a key comes to a part of the page. */
 function keyFocusAt(target: EventTarget | null): KeyFocus {
   const on = target instanceof Element ? target : document.body;
@@ -2996,6 +3016,8 @@ let panelsAt = 0;
 let panelsTook = 0;
 /** The panels of a frame of a drag that they skipped, which follow a moment later. */
 let panelsLater: ReturnType<typeof setTimeout> | undefined;
+/** A press on the inspector or the layers, whose redraws wait for its click. */
+const panelPress = new PanelPress();
 /**
  * Shows the inspector, the quick actions and the start page for a drawing. While a drag
  * goes on, panels that take long follow it a few times a second, and the frame they
@@ -3004,6 +3026,9 @@ let panelsLater: ReturnType<typeof setTimeout> | undefined;
 function showPanels(shown: Document, selected: readonly string[]) {
   const now = performance.now();
   clearTimeout(panelsLater);
+  if (panelPress.holds("inspector", () => showPanels(shown, selected))) {
+    return;
+  }
   // The pen between two points, a guide and the edge of the sidebar drag as well.
   const dragging =
     gesture ||
@@ -3060,10 +3085,13 @@ function paintSwatches(root: ParentNode) {
 }
 
 /**
- * Shows the values of the selection in the inspector. A field with the focus keeps it,
- * and a field that the user is typing in keeps what they typed.
+ * Shows the values of the selection in the inspector. A control with the focus keeps it,
+ * and a field that the user is typing in keeps what they typed (panel-redraw.ts).
  */
 const inspector = document.querySelector("#panel-inspector") as HTMLElement;
+const inspectorRedraw = new PanelRedraw();
+/** The tab and the selection that the inspector shows. */
+let inspectorShows = "";
 /** Whether a width or a height typed keeps the proportions, as the chain in the width says. */
 let keepRatio = false;
 /** How many pieces the price in the inspector is reckoned for. */
@@ -3091,11 +3119,6 @@ function priceNow(shown: Document) {
   return price;
 }
 function showInspector(shown: Document, selected: readonly string[]) {
-  const focused =
-    document.activeElement instanceof HTMLInputElement &&
-    inspector.contains(document.activeElement)
-      ? document.activeElement
-      : null;
   // With nothing selected, the time of the job and the order of the cuts wait while the
   // chat hides the inspector, as the price does.
   const resting = selected.length === 0 && inspector.hidden;
@@ -3148,23 +3171,26 @@ function showInspector(shown: Document, selected: readonly string[]) {
       ),
     ].map((input) => input.dataset.act),
   );
-  inspector.innerHTML =
+  const html =
     selectedPointHtml(shown) +
     inspectorHtml(
-      withPassUi(
-        price && inspection
-          ? { ...inspection, price }
-          : fits && inspection
-            ? { ...inspection, fits }
-            : inspection,
-      ),
+      withPassUi({
+        ...inspection,
+        spread: spreadCount,
+        ...(price ? { price } : fits ? { fits } : {}),
+      }),
       locale,
       selectedStop,
       keepRatio,
       openGroups(),
     );
-  // What is selected anew fades in; a change of the same selection doesn't move.
   const inspected = selected.join(" ");
+  const shows = `${shownTab} ${inspected}`;
+  drawPanel(inspectorRedraw, inspector, shows === inspectorShows, () => {
+    inspector.innerHTML = html;
+  });
+  inspectorShows = shows;
+  // What is selected anew fades in; a change of the same selection doesn't move.
   if (inspected !== lastInspected) {
     lastInspected = inspected;
     animate(inspector, "refresh");
@@ -3177,15 +3203,6 @@ function showInspector(shown: Document, selected: readonly string[]) {
   sayNested(inspected);
   paintSwatches(inspector);
   paintGradient(inspector);
-  const again =
-    focused &&
-    inspector.querySelector<HTMLInputElement>(`input[name="${focused.name}"]`);
-  if (focused && again) {
-    if (focused.value !== focused.defaultValue) {
-      again.value = focused.value;
-    }
-    again.focus();
-  }
   // A text just written: its words, selected to type over. What was typed before the
   // field came goes in as though typed there, and Enter or Escape then leave it.
   if (pendingText && shown.objects[pendingText]) {
@@ -4702,20 +4719,54 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     }
   }
 });
+/**
+ * The field that a key goes to: where the key itself drew the inspector anew, as for a
+ * step that waited for its frame, the field that took the place of its target.
+ */
+function fieldOfKey(event: KeyboardEvent): EventTarget | null {
+  return event.target instanceof Element && !event.target.isConnected
+    ? document.activeElement
+    : event.target;
+}
 // Enter in a field of the inspector takes its value and leaves it, as Tab would, so
 // that the next Ctrl+Z undoes in the document.
 inspector.addEventListener("keydown", (event) => {
-  const input = event.target as HTMLInputElement;
+  const input = fieldOfKey(event);
   if (
     event.key === "Enter" &&
     input instanceof HTMLInputElement &&
     input.type !== "checkbox" &&
-    !input.closest(".parameters")
+    (input !== event.target || !input.closest(".parameters"))
   ) {
     // Leaving the field takes its value, once.
     input.blur();
   }
 });
+// A press on the inspector or the layers finds the button that it began on, whatever
+// step comes meanwhile.
+for (const selector of ["#panel-inspector", "#panel-layers"]) {
+  document
+    .querySelector(selector)
+    ?.addEventListener("pointerdown", () => panelPress.begin(), {
+      capture: true,
+    });
+}
+for (const type of ["pointerup", "pointercancel"]) {
+  // The click comes with the end of the press, before the page does more.
+  addEventListener(type, () => setTimeout(() => panelPress.end()));
+}
+// A press on the canvas leaves the field first, whose value is of the object selected
+// until then: the browser takes the focus away only once the press selected another.
+canvas.addEventListener(
+  "pointerdown",
+  () => {
+    const field = document.activeElement;
+    if (field instanceof HTMLInputElement && inspector.contains(field)) {
+      field.blur();
+    }
+  },
+  { capture: true },
+);
 
 // While the parameters are offered under a field, the arrow keys go through them, Enter
 // and Tab take the one marked and Escape closes them, before anything else takes the keys.
@@ -4921,15 +4972,12 @@ addEventListener("keydown", (event) => {
   }
   // Escape in a field of the inspector puts its value back and leaves it; the words of
   // a text keep what was typed, as in xTool Studio, and leaving takes them.
-  if (
-    event.key === "Escape" &&
-    event.target instanceof HTMLInputElement &&
-    inspector.contains(event.target)
-  ) {
-    if (event.target.name !== "text") {
-      event.target.value = event.target.defaultValue;
+  const left = event.key === "Escape" ? fieldOfKey(event) : null;
+  if (left instanceof HTMLInputElement && inspector.contains(left)) {
+    if (left.name !== "text") {
+      left.value = left.defaultValue;
     }
-    event.target.blur();
+    left.blur();
     return;
   }
   if (pen.draft && !keys.inField && forCanvas) {
@@ -8307,6 +8355,8 @@ const guideSave = guideEditor.querySelector(
   ".guide-edit-save",
 ) as HTMLButtonElement;
 let guideEdited: EditorGuide | null = null;
+/** The guide as the editor opened with it. */
+let guideOpened: EditorGuide | null = null;
 /** The pictures of the guide edited by their names, and those of the chat to choose from. */
 let guideUrls: Readonly<Record<string, string>> = {};
 let guideChoices: readonly GuidePictureChoice[] = [];
@@ -8337,7 +8387,8 @@ async function editGuide(file: string, button: HTMLButtonElement) {
       button.dataset.done = "gone";
       return;
     }
-    guideEdited = editorOf(file, read.source);
+    guideOpened = editorOf(file, read.source);
+    guideEdited = guideOpened;
     guideUrls = read.pictures;
     guideChoices = choices;
     guidePicking = null;
@@ -8500,13 +8551,32 @@ function guideDropped() {
 }
 guideList.addEventListener("pointerup", guideDropped);
 guideList.addEventListener("pointercancel", guideDropped);
+/** Closes the editor, once the user agrees to lose what was changed in it. */
+async function leaveGuide() {
+  if (
+    !(guideOpened && guideEdited && changedGuide(guideOpened, guideEdited)) ||
+    (await askPage(
+      text("guide.leave"),
+      text("guide.leaveDetail"),
+      text("guide.leaveAct"),
+    ))
+  ) {
+    guideEditor.close();
+  }
+}
 guideEditor
   .querySelector(".guide-edit-cancel")
-  ?.addEventListener("click", () => guideEditor.close());
-guideEditor.addEventListener("cancel", (event) => {
-  // Escape closes the picker first, then the sheet.
-  if (!guidePicker.hidden) {
-    event.preventDefault();
+  ?.addEventListener("click", () => void leaveGuide());
+// Escape closes the picker first, then the sheet. By its key, as the browser closes a
+// sheet by a second Escape whatever the page says to its event cancel.
+guideEditor.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") {
+    return;
+  }
+  event.preventDefault();
+  if (guidePicker.hidden) {
+    void leaveGuide();
+  } else {
     guidePicker.hidden = true;
     guidePicking = null;
   }
@@ -9762,9 +9832,13 @@ addEventListener(
 // and a value that the field doesn't take says why.
 inspector.addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
-  if (!current) {
+  // The browser takes the value of a field that a redraw takes away, typed by half.
+  if (!current || inspectorRedraw.drawing) {
     return;
   }
+  inspectorRedraw.taken();
+  // Refused before, it says so again below where the new value is wrong too.
+  input.removeAttribute("aria-invalid");
   // A field of the stack of prints of a picture on the O1.
   const passInput = input.closest<HTMLInputElement>("[data-pass-field]");
   if (passInput) {
@@ -11364,20 +11438,13 @@ function insertCompletion(index: number) {
     start + chosen.name.length,
   );
   closeVariables();
-  // Set by the page, the value takes leaving the field to commit, once: where the
-  // field sends its own change, that one.
-  const own = () => {
-    field.removeEventListener("blur", commitOnce);
-  };
-  const commitOnce = () => {
-    field.removeEventListener("change", own);
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  field.addEventListener("change", own, { once: true });
-  field.addEventListener("blur", commitOnce, { once: true });
+  // Set by the page, the value takes leaving the field, or Enter, to commit.
+  inspectorRedraw.typed(field);
+  takenOnLeaving(field);
 }
 inspector.addEventListener("input", (event) => {
   const field = event.target;
+  inspectorRedraw.typed(field);
   if (field instanceof HTMLInputElement && field.dataset.formula) {
     offerVariables(field);
   }
@@ -11578,7 +11645,11 @@ inspector.addEventListener("click", (event) => {
               boundsOf(object, measure),
             );
       if (typeof made === "string") {
-        act.title = made;
+        // The numbers are right each by itself, so the copies are too many.
+        act.title =
+          typeof repeat === "string"
+            ? repeat
+            : text("refused.repeatMany", { most: MAX_COPIES });
         act.setAttribute("aria-invalid", "true");
         return;
       }
@@ -11595,7 +11666,8 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       const made = spreadEdit(current, id, Number(spreadCount.trim()));
       if (typeof made === "string") {
-        act.title = made;
+        // The object follows a side, or the button wouldn't be there: the count is wrong.
+        act.title = text("refused.spread", { most: MAX_ALONG });
         act.setAttribute("aria-invalid", "true");
         return;
       }
@@ -12837,12 +12909,26 @@ const materialSelect = document.querySelector("#material") as HTMLSelectElement;
 const layersPanel = document.querySelector("#panel-layers") as HTMLElement;
 /** Whether the objects of the layers wait for their panel to show. */
 let treesWaiting = false;
+const layersRedraw = new PanelRedraw();
+/** The tab whose layers the list shows. */
+let layersTab: number | null = null;
 /**
  * Lists the layers again, with the presets of the material, unless the user is
  * renaming one, which keeps its field; and the material of the drawing above them.
- * After a step of the document, a list that comes out the same stays as it is.
+ * After a step of the document, a list that comes out the same stays as it is, and one
+ * that is written again keeps the focus and what is typed (panel-redraw.ts).
  */
 function showLayers(shown: Document, stepped = false) {
+  if (
+    stepped &&
+    panelPress.holds("layers", () => {
+      if (current) {
+        showLayers(current);
+      }
+    })
+  ) {
+    return;
+  }
   const chosen = chosenMaterial(shown, library.materials, locale);
   const picker = materialOptionsHtml(library.materials, locale, {
     chosen: chosen?.id ?? null,
@@ -12874,7 +12960,10 @@ function showLayers(shown: Document, stepped = false) {
     );
     if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
-      layerList.innerHTML = rows;
+      drawPanel(layersRedraw, layerList, layersTab === shownTab, () => {
+        layerList.innerHTML = rows;
+      });
+      layersTab = shownTab;
       treeWritten += 1;
       placeTreeRests();
     }
@@ -13137,8 +13226,18 @@ layerList.addEventListener("click", (event) => {
     void commit(removeLayerEdit(current, id));
   }
 });
+layerList.addEventListener("input", (event) =>
+  layersRedraw.typed(event.target),
+);
 layerList.addEventListener("change", (event) => {
+  // The browser takes the value of a field that a redraw takes away, typed by half.
+  if (layersRedraw.drawing) {
+    return;
+  }
+  layersRedraw.taken();
   const select = event.target as HTMLSelectElement;
+  // Refused before, it says so again below where the new value is wrong too.
+  select.removeAttribute("aria-invalid");
   const id = layerIdOf(select);
   // The tool of the C1 that runs the layer and its values, and iron-on vinyl.
   const act = select.dataset.act ?? "";
@@ -13161,13 +13260,13 @@ layerList.addEventListener("change", (event) => {
   // What the laser does on the layer: the values shown together, over those that its
   // module doesn't show, or none where all are empty.
   if (current && id && select.dataset.act?.startsWith("laser-")) {
-    const row = select.closest(".laser") as HTMLElement;
+    const fields = [
+      ...(select.closest(".laser") as HTMLElement).querySelectorAll<
+        HTMLInputElement | HTMLSelectElement
+      >('[name^="laser-"]'),
+    ];
     const typed = Object.fromEntries(
-      [
-        ...row.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
-          '[name^="laser-"]',
-        ),
-      ].map((field) => [field.name.slice("laser-".length), field.value]),
+      fields.map((field) => [field.name.slice("laser-".length), field.value]),
     );
     const laser = typedLaser(
       typed,
@@ -13177,6 +13276,10 @@ layerList.addEventListener("change", (event) => {
       select.setAttribute("aria-invalid", "true");
       select.title = text("refused.laser");
       return;
+    }
+    // One that waited for another value of the layer is taken with it.
+    for (const field of fields) {
+      field.removeAttribute("aria-invalid");
     }
     void commit(layerPatchEdit(current, id, { laser }));
     return;
@@ -14063,7 +14166,7 @@ presetForm.addEventListener("submit", (event) => {
       ? renamedPreset(material, process, asked.renamed, field.value)
       : withPreset(material, process, field.value, laser, layer.kerf).material;
   } catch (error) {
-    refusal.textContent = (error as Error).message;
+    refusal.textContent = refusalWords(error, locale);
     refusal.hidden = false;
     return;
   }
@@ -15247,6 +15350,44 @@ inspector.addEventListener("pointerup", (event) => {
   );
   selectedStop = moved.index;
   void commit(gradientEdit(current, selection, moved.gradient));
+});
+
+// By the keyboard, Enter or Space on a marker selects it, as a click does, and the
+// arrows move it along the bar, those in a row one step that undo takes back at once.
+inspector.addEventListener("click", (event) => {
+  const stop = (event.target as Element).closest<HTMLElement>(".stop");
+  // The pointer selected it as it was let go.
+  if (stop && event.detail === 0) {
+    selectedStop = Number(stop.dataset.stop);
+    repaint();
+  }
+});
+inspector.addEventListener("keydown", (event) => {
+  const stop = (event.target as Element).closest<HTMLElement>(".stop");
+  const by = stop ? stopStep(event.key, event.shiftKey) : null;
+  const gradient = shownGradient();
+  if (!(stop && by !== null && gradient && current)) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const index = Number(stop.dataset.stop);
+  const moved = movedStop(
+    gradient,
+    index,
+    (sortedStops(gradient)[index]?.offset ?? 0) + by,
+  );
+  selectedStop = moved.index;
+  sliding = nudgeRun(sliding, [...selection, "stop"], performance.now());
+  const edit = gradientEdit(current, selection, moved.gradient);
+  void commit(edit && { ...edit, joins: sliding.key }).then(() => {
+    // Past another marker, it has that one's place in the row, and the focus with it.
+    if (moved.index !== index) {
+      inspector
+        .querySelector<HTMLElement>(`.stop[data-stop="${moved.index}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  });
 });
 
 // The tree of the objects in the panel of the layers: a click selects an object or a
@@ -17743,6 +17884,13 @@ function showDeviceButton() {
   }
   showSteps();
 }
+const laserRedraw = new PanelRedraw();
+/** What the sheet shows: a device, or the pairing of one. */
+let laserShows = "";
+/**
+ * Shows the sheet of the devices again, with changes. What is typed into it meanwhile,
+ * such as an address while the search still runs, stays, and so does the focus.
+ */
 function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
     return;
@@ -17753,7 +17901,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     ? chosenMaterial(current, library.materials, locale)
     : null;
   laserState = followedMaterial(
-    { ...laserState, ...changes },
+    { ...laserState, ...laserFields(), ...changes },
     chosen?.id ?? null,
     library.materials,
   );
@@ -17787,19 +17935,18 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     bedView,
     current ? markGroups(current).length > 0 : false,
   );
-  // A step of an agent that comes while a number is typed leaves the cursor in it.
-  redrawn(
-    laserForm,
-    () => {
-      laserForm.innerHTML = html;
-    },
-    document.activeElement,
-  );
+  const shows = laserState.adding ? "adding" : laserState.device;
+  drawPanel(laserRedraw, laserForm, shows === laserShows, () => {
+    laserForm.innerHTML = html;
+  });
+  laserShows = shows;
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
 }
 async function openLaserSheet() {
   const statuses = await deviceStatuses();
+  // Opened anew, it starts without what was typed the last time.
+  laserForm.innerHTML = "";
   laserState = {
     ...laserSheetState(
       statuses,
@@ -19228,7 +19375,7 @@ function weedingMade(): ReturnType<typeof weedingEdit> | string | null {
             layer: text("sticker.layer"),
           });
   } catch (error) {
-    made = (error as Error).message;
+    made = refusalWords(error, locale);
   }
   return made;
 }
@@ -19279,7 +19426,7 @@ function vinylMade(): ReturnType<typeof vinylEdit> | string | null {
           vinylNamesOf(locale),
         );
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showVinylPreview = previewSheet(vinylSheet, vinylForm, vinylMade);
@@ -19328,12 +19475,10 @@ ironTemplateForm.addEventListener("change", (event) => {
   if (field.name !== "garment") {
     return;
   }
-  const kept = readIronTemplateSheet({
-    ...ironTemplateValues(),
-    size: "",
-    distance: "",
-    width: "",
-  });
+  const kept = readIronTemplateSheet(
+    { ...ironTemplateValues(), size: "", distance: "", width: "" },
+    locale,
+  );
   // A number typed wrong goes with the garment before.
   const chosen =
     typeof kept === "string"
@@ -19354,13 +19499,13 @@ function ironTemplateMade():
   if (!current) {
     return null;
   }
-  const template = readIronTemplateSheet(ironTemplateValues());
+  const template = readIronTemplateSheet(ironTemplateValues(), locale);
   try {
     return typeof template === "string"
       ? template
       : ironTemplateEdit(current, template, ironTemplateNamesOf(locale));
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showIronTemplatePreview = previewSheet(
@@ -19765,7 +19910,7 @@ async function stickerMade(): Promise<
         : sheetMade;
     }
   } catch (error) {
-    made = (error as Error).message;
+    made = refusalWords(error, locale);
   }
   return made;
 }
@@ -20053,7 +20198,7 @@ function foldingMade(): ReturnType<typeof foldingWithTextEdit> | string | null {
       foldingTextNamesOf(locale),
     );
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showFoldingPreview = previewSheet(foldingSheet, foldingForm, foldingMade);
@@ -20623,8 +20768,9 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
       typeof size === "string" || !layer
         ? String(size)
         : boxEdit(current, size, { x: boxAt[0], y: boxAt[1], layer: layer.id });
-  } catch (error) {
-    made = (error as Error).message;
+  } catch {
+    // Only its numbers make no box.
+    made = text("refused.box");
   }
   return made;
 }
@@ -20867,7 +21013,7 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
       mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);
     return generators.mechanismEdit(current, kit, { x, y, layer: layer.id });
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showMechanismPreview = previewSheet(
@@ -20928,7 +21074,7 @@ function livingMade(): (Edit & { id: string }) | string | null {
       thickness: sheetThickness(current),
     });
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showLivingPreview = previewSheet(livingSheet, livingForm, livingMade);
@@ -20975,7 +21121,7 @@ function stretchMade(): Edit | string | null {
   try {
     return generators.stretchEdit(current, stretchPath, request);
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showStretchPreview = previewSheet(stretchSheet, stretchForm, stretchMade);
@@ -21025,7 +21171,7 @@ function slotsMade(): Edit | string | null {
   try {
     return generators.keepSlotsEdit(current, slotsObjects, wanted);
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showSlotsPreview = previewSheet(slotsSheet, slotsForm, slotsMade);

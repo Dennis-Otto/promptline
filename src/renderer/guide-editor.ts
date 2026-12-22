@@ -355,6 +355,11 @@ export function draftOf(editor: EditorGuide): GuideDraft {
   };
 }
 
+/** Whether the editor holds anything else than what it opened with, which closing it would lose. */
+export function changedGuide(opened: EditorGuide, now: EditorGuide): boolean {
+  return JSON.stringify(draftOf(opened)) !== JSON.stringify(draftOf(now));
+}
+
 /** What the editor says for why a guide can't be saved, each reason a sentence. */
 export function editRefusalText(
   refusals: readonly GuideEditRefusal[],

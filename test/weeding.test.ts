@@ -27,6 +27,7 @@ import {
   weedingEdit,
   weedingProblem,
 } from "../src/shared/document/weeding.ts";
+import { germanRefusal } from "./refused.ts";
 
 /** A closed square of a side from its top left corner. */
 const square = (x: number, y: number, side = 10) => ({
@@ -356,6 +357,10 @@ describe("weeding a design", () => {
     assert.deepEqual(objectLines(text), []);
     const document = documentWith([text]);
     assert.throws(() => weedingEdit(document, ["t"]), /has an outline to weed/);
+    assert.equal(
+      germanRefusal(() => weedingEdit(document, ["t"])),
+      "Keines der Objekte hat einen Umriss zum Schneiden.",
+    );
     assert.throws(
       () => weedingEdit(document, ["t"], { margin: -1, lines: "both" }),
       /The weeding is wrong/,
