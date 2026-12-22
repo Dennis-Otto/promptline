@@ -9771,6 +9771,9 @@ function showPalette() {
     ?.scrollIntoView({ block: "nearest" });
 }
 function openPalette() {
+  // The inspector as it is now, whose buttons the search offers, and not as it waits for
+  // the end of a press just before.
+  panelPress.end();
   paletteInput.value = "";
   paletteActive = 0;
   showPalette();
