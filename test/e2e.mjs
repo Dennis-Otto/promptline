@@ -4762,12 +4762,12 @@ async function steps(page, app) {
     buttons.map((button) => button.textContent).join(),
   );
   expect(order === "Don't Save,Cancel,Save", `The sheet offers ${order}.`);
-  // A note of the page, as that a drawing without a print takes no alignment marks,
+  // A note of the page, as that a drawing without a measured kerf takes none,
   // waits for the answer rather than taking the place of the question.
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.webContents.send(
       "menu-command",
-      "align-marks",
+      "apply-kerf",
     ),
   );
   await page.waitForTimeout(200);
@@ -4780,7 +4780,7 @@ async function steps(page, app) {
     () =>
       document.querySelector("#alert")?.open &&
       document.querySelector("#alert-title")?.textContent ===
-        "No alignment marks",
+        "Nothing to bring to the kerf",
     null,
     { timeout: 5_000 },
   );
