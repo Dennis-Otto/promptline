@@ -25,6 +25,7 @@ import {
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { newIds } from "./new-ids.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
 import { type NestEdit, shapeNestEdit } from "./shape-nest.ts";
@@ -234,23 +235,11 @@ export function svgFilesEdit(
   const left = options.x ?? NEST_MARGIN;
   const { id: layer, process, added } = layerFor(document, options.layer);
   const operations: Operation[] = added ? [added] : [];
-  const taken = new Set([
-    ...Object.keys(document.objects),
-    ...Object.keys(document.groups ?? {}),
-    ...document.layers.map((each) => each.id),
-  ]);
   const names = new Set([
     ...Object.values(document.objects).map((object) => object.name),
     ...Object.values(document.groups ?? {}).map((group) => group.name),
   ]);
-  const idFor = (kind: string) => {
-    let n = 1;
-    while (taken.has(`${kind}-${n}`)) {
-      n += 1;
-    }
-    taken.add(`${kind}-${n}`);
-    return `${kind}-${n}`;
-  };
+  const { next: idFor } = newIds(document);
   const nameFor = (wanted: string) => {
     let name = wanted;
     for (let n = 2; names.has(name); n += 1) {

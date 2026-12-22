@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
+import { get } from "node:http";
+import { after, before, describe, it, mock } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { lateMcp } from "../src/main/mcp/later.ts";
@@ -587,6 +588,37 @@ describe("the MCP server", () => {
     });
     assert.ok(get.status < 500);
     stop.abort();
+  });
+
+  it("answers a path that is no URL, and ends the connection of a request that fails", async () => {
+    const { port } = new URL(running.url);
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      get({ host: "127.0.0.1", port, path: "//" }, (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      }).on("error", reject);
+    });
+    assert.equal(status, 404);
+    const warned = mock.method(console, "warn", () => {});
+    const failing = await startMcp({
+      history,
+      clients: new Map(),
+      allowed: {
+        get: () => {
+          throw new Error("the file of the clients is broken");
+        },
+      },
+      changed: () => {},
+    });
+    try {
+      await assert.rejects(
+        fetch(failing.url, { headers: { authorization: "Bearer any" } }),
+      );
+      assert.equal(warned.mock.callCount(), 1);
+    } finally {
+      warned.mock.restore();
+      await failing.close();
+    }
   });
 
   it("passes on an error that is no refusal of the document", async () => {

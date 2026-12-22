@@ -46,6 +46,7 @@ import {
 import { objectLines } from "../src/shared/document/weeding.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { germanRefusal } from "./refused.ts";
 
 /** A closed square of a side from its top left corner. */
 const square = (x: number, y: number, side = 20): Point[] => [
@@ -209,6 +210,10 @@ describe("a sticker sheet", () => {
       /make a sticker of the design first/,
     );
     assert.throws(() => stickerOf(alone, []), /closed contour to cut/);
+    assert.match(
+      germanRefusal(() => stickerOf(alone, ["Probe"])),
+      /^Der Sticker braucht eine geschlossene Kontur zum Schneiden/,
+    );
     // A contour that doesn't hold the picture isn't its.
     const beside = onC1([
       ["print", picture("Probe", 50, 50)],
@@ -720,6 +725,31 @@ describe("a sticker sheet", () => {
     assert.throws(
       () => stickerSheetEdit(small, ["Probe"]),
       /The sheet of 210 × 297 mm is larger than the artboard/,
+    );
+    assert.equal(
+      germanRefusal(() => stickerSheetEdit(small, ["Probe"])),
+      "Der Bogen von 210 × 297 mm ist größer als die Arbeitsfläche.",
+    );
+    assert.match(
+      germanRefusal(() =>
+        stickerSheetEdit(document, ["Probe"], {
+          ...DEFAULT_STICKER_SHEET,
+          cut: "through",
+          peel: "border",
+        }),
+      ),
+      /^Der Abziehrand des Stickers lässt sich nicht berechnen/,
+    );
+    assert.equal(
+      germanRefusal(() =>
+        stickerSheetEdit(document, ["Probe"], {
+          ...DEFAULT_STICKER_SHEET,
+          size: "custom",
+          width: 30,
+          height: 30,
+        }),
+      ),
+      "Der Sticker ist größer als der Bogen innerhalb seiner Ränder.",
     );
     assert.throws(
       () =>

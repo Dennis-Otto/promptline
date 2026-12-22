@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
   askCodex,
+  CODEX_RULES_FILE,
   CODEX_TOKEN_VARIABLE,
   catalogModels,
   codexChatArgs,
@@ -208,6 +209,10 @@ describe("Codex as the agent of the chat", () => {
       "read-only",
       "-",
     ]);
+    // The rules of Promptline come from a file of its folder.
+    assert.ok(
+      first.includes(`project_doc_fallback_filenames=['${CODEX_RULES_FILE}']`),
+    );
     // No value is quoted, for the command line of Windows.
     assert.ok(first.every((arg) => !arg.includes('"')));
     const resumed = codexChatArgs({
@@ -770,6 +775,39 @@ describe("what the user writes while Codex works", () => {
     }
     assert.equal(events.length, 3);
     assert.equal(steering.waiting, 1);
+  });
+
+  it("runs nothing where the stop button comes before it, as while the links or the rollouts are read", async () => {
+    for (const early of [true, false]) {
+      const stopping = new AbortController();
+      if (early) {
+        stopping.abort();
+      }
+      let started = 0;
+      const events: unknown[] = [];
+      for await (const event of askCodex(
+        () => {
+          started += 1;
+          return killableProcess([THREAD, BEGIN, message("Drawn."), END]).child;
+        },
+        "Draw",
+        turn,
+        textOf("en"),
+        stopping.signal,
+        undefined,
+        {
+          thread: async () => null,
+          latest: async () => {
+            stopping.abort();
+            return null;
+          },
+        },
+      )) {
+        events.push(event);
+      }
+      assert.equal(started, 0);
+      assert.deepEqual(events, [{ type: "done", ok: false, text: "" }]);
+    }
   });
 
   it("goes on with nothing where the stop button ends it too", async () => {

@@ -1,29 +1,25 @@
 /**
- * The file of the settings in the user's data: read at the start, where a missing or
- * broken file gives the defaults, and written after each change, readable only by
- * the user.
+ * The file of the settings in the user's data: read at the start, where a missing file
+ * gives the defaults, as a broken one does, which is put aside, and written after each
+ * change, readable only by the user.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import {
   checkSettings,
   DEFAULT_SETTINGS,
   type Settings,
 } from "../shared/settings.ts";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 
 /** The settings in the file, each value checked, the defaults for what is missing or wrong. */
 export function readSettings(file: string): Settings {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-  return checkSettings(DEFAULT_SETTINGS, raw).settings;
+  return readKept(
+    file,
+    (text) => checkSettings(DEFAULT_SETTINGS, JSON.parse(text)).settings,
+    DEFAULT_SETTINGS,
+  );
 }
 
 /** Writes the settings, readable and writable by the user alone. */
 export function writeSettings(file: string, settings: Settings): void {
-  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`, {
-    mode: 0o600,
-  });
+  writeWholeSync(file, `${JSON.stringify(settings, null, 2)}\n`);
 }

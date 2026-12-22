@@ -54,8 +54,8 @@ import { weedingProblem } from "./weeding.ts";
 /** What of an object an operation may change: anything but its id and its kind. */
 export type ObjectPatch = Partial<Omit<DrawObject, "id" | "kind">> &
   Record<string, unknown>;
-/** What of a layer an operation may change: anything but its id and its objects. */
-export type LayerPatch = Partial<Omit<Layer, "id" | "objects">>;
+/** What of a layer an operation may change: anything but its id, its objects and that it is vinyl. */
+export type LayerPatch = Partial<Omit<Layer, "id" | "objects" | "vinyl">>;
 
 export type Operation =
   | {
@@ -389,7 +389,7 @@ function applyWhole(
     case "update-layer": {
       const layer = layerOf(document, operation.id);
       const forbidden = Object.keys(operation.patch).filter(
-        (key) => key === "id" || key === "objects",
+        (key) => key === "id" || key === "objects" || key === "vinyl",
       );
       if (forbidden.length > 0) {
         throw new DocumentError(

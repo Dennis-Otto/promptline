@@ -3,13 +3,14 @@
 // Studio keeps it. The unit tests cover the Laser with fakes of all of these.
 import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { connect } from "node:tls";
 import { MessageChannelMain, nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Material } from "../../shared/document/materials.ts";
+import { recordStore, type Sealing } from "../device-record.ts";
 import type { Work } from "../work/jobs.ts";
 import type { Udp } from "./discovery.ts";
 import { Laser, type LaserRecord, workVision } from "./laser.ts";
@@ -164,51 +165,19 @@ export const codec = {
 };
 
 /**
- * The record in a file, its token encrypted where the system can, otherwise not kept.
- * It is read once until it is written again: the status of the laser asks for it each
- * time a phone looks, many times a second while the agent writes.
+ * Seals the tokens of the pairings by the keychain of the system, where it has one; the
+ * C1's store takes it too.
  */
-export function store<Kept extends { readonly token: string }>(
-  file: string,
-): { read(): Kept | null; write(record: Kept | null): void } {
-  let kept: { readonly record: Kept | null } | null = null;
-  const read = (): Kept | null => {
-    try {
-      const raw = JSON.parse(readFileSync(file, "utf8")) as Kept & {
-        secret?: string;
-      };
-      const token =
-        raw.secret && safeStorage.isEncryptionAvailable()
-          ? safeStorage.decryptString(Buffer.from(raw.secret, "base64"))
-          : "";
-      const { secret: _secret, ...record } = raw;
-      return { ...record, token } as unknown as Kept;
-    } catch {
-      return null;
-    }
-  };
-  return {
-    read() {
-      kept ??= { record: read() };
-      return kept.record;
-    },
-    write(record) {
-      kept = null;
-      if (!record) {
-        writeFileSync(file, "null\n", { mode: 0o600 });
-        return;
-      }
-      const { token, ...rest } = record;
-      const secret =
-        token && safeStorage.isEncryptionAvailable()
-          ? safeStorage.encryptString(token).toString("base64")
-          : undefined;
-      writeFileSync(file, `${JSON.stringify({ ...rest, secret }, null, 2)}\n`, {
-        mode: 0o600,
-      });
-    },
-  };
-}
+export const keychain: Sealing = {
+  seal: (token) =>
+    safeStorage.isEncryptionAvailable()
+      ? safeStorage.encryptString(token).toString("base64")
+      : null,
+  open: (sealed) =>
+    safeStorage.isEncryptionAvailable()
+      ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
+      : "",
+};
 
 /** Where xTool Studio keeps the cameras' calibration of its X1s, by serial number. */
 function studioFolder(): string {
@@ -254,7 +223,7 @@ export function x1Laser(
     link,
     udp,
     clock,
-    store: store<LaserRecord>(path.join(userData, "x1.json")),
+    store: recordStore<LaserRecord>(path.join(userData, "x1.json"), keychain),
     codec,
     studioFile,
     now: () => new Date(),

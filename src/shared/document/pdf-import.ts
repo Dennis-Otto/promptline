@@ -7,6 +7,7 @@
  * the first page onto the plate that the window shows, each further page onto a plate
  * of its own. Plain functions, so that the main process and the tests share them.
  */
+
 import { encodePng } from "../png.ts";
 import { dataUrlOf } from "./image.ts";
 import {
@@ -21,6 +22,7 @@ import {
   platesOf,
   type Style,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import {
   apply,
@@ -195,7 +197,9 @@ function pictureOf(picture: DrawnPicture, number: number): ImportedPicture {
     width: tidy(width),
     height: tidy(height),
     src: dataUrlOf(
-      encodePng({ width: columns, height: rows, rgba: picture.pixels }),
+      picture.png
+        ? picture.pixels
+        : encodePng({ width: columns, height: rows, rgba: picture.pixels }),
       "image/png",
     ),
   };
@@ -469,19 +473,7 @@ export function pdfImportEdit(
   if (shapes.length + pictures.length === 0) {
     throw new Error("It has no shapes that Promptline can draw.");
   }
-  const used = new Set([
-    ...Object.keys(document.objects),
-    ...Object.keys(document.groups ?? {}),
-    ...document.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (kind: string) => {
-    let n = 1;
-    while (used.has(`${kind}-${n}`)) {
-      n += 1;
-    }
-    used.add(`${kind}-${n}`);
-    return `${kind}-${n}`;
-  };
+  const { next: fresh } = newIds(document);
   const colors = given
     ? []
     : [...new Set(shapes.map((shape) => colorKey(shape.style)))];

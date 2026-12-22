@@ -595,6 +595,21 @@ describe("the row of a layer on the C1", () => {
     assert.doesNotMatch(foiled, /data-act="iron-on"/);
     const none = { ...cut, process: "none" as const };
     assert.equal(c1RowHtml(none, text), "");
+    // The numbers as the language writes them, typed and xTool Studio's own.
+    const pen = {
+      ...cut,
+      process: "score" as const,
+      c1: { tool: "pen-line", width: 0.5 } as C1Settings,
+      ironOn: undefined,
+    };
+    assert.match(
+      c1RowHtml(pen, textOf("de")),
+      /name="c1-width" value="0,5" placeholder="0,4"/,
+    );
+    assert.match(
+      c1RowHtml(pen, text),
+      /name="c1-width" value="0.5" placeholder="0.4"/,
+    );
     const ironed = c1RowHtml({ ...cut, ironOn: "vinyl" }, text);
     assert.match(ironed, /value="vinyl" selected/);
     for (const choices of [FOILS, TIPS, PENS, PATTERNS, PRINT_EFFECTS]) {

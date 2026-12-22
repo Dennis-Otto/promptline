@@ -43,6 +43,34 @@ function workspace(document: Document = grouped()) {
   return { space, call };
 }
 
+/** A drawing of so many dots on one layer, each in the next of the groups. */
+function many(count: number, groups: readonly string[]): Document {
+  return applyAll(createDocument(), [
+    ...groups.map(
+      (id): Operation => ({ type: "add-group", group: { id, name: id } }),
+    ),
+    ...Array.from(
+      { length: count },
+      (_, at): Operation => ({
+        type: "add-object",
+        layer: "layer-1",
+        index: at,
+        object: {
+          id: `dot-${at}`,
+          kind: "ellipse",
+          name: `dot-${at}`,
+          transform: [1, 0, 0, 1, at, 0],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          radiusX: 1,
+          radiusY: 1,
+          group: groups[at % groups.length] as string,
+        },
+      }),
+    ),
+  ]).document;
+}
+
 describe("the names that a call gives", () => {
   it("stand for an object, the members of a group or the objects of a layer", () => {
     const document = grouped();
@@ -163,6 +191,31 @@ describe("the names that a call gives", () => {
     ]);
     assert.deepEqual(emptiedGroups(welcomeDocument(), ["star"]), []);
   });
+
+  it("find the members of every group in one pass over the drawing", () => {
+    const groups = Array.from({ length: 50 }, (_, at) => `g-${at}`);
+    const document = many(200, groups);
+    let passes = 0;
+    const counted: Document = {
+      ...document,
+      objects: new Proxy(document.objects, {
+        ownKeys(target) {
+          passes += 1;
+          return Reflect.ownKeys(target);
+        },
+      }),
+    };
+    assert.deepEqual(emptiedGroups(counted, membersOf(counted, "g-7")), [
+      "g-7",
+    ]);
+    // A pass over all the objects for each group took 2 s of a large drawing.
+    assert.ok(passes <= 1, `${passes} passes`);
+    // From the bottom up, and a list of its own for each caller.
+    const members = membersOf(counted, "g-3");
+    assert.deepEqual(members, ["dot-3", "dot-53", "dot-103", "dot-153"]);
+    members.pop();
+    assert.equal(membersOf(counted, "g-3").length, 4);
+  });
 });
 
 describe("the tools with groups", () => {
@@ -195,6 +248,107 @@ describe("the tools with groups", () => {
     assert.equal(copies.copies.length, 2);
     const dimensions = call("add_dimensions", { ids: ["Shapes"] });
     assert.ok(dimensions.group);
+  });
+
+  it("change and move thousands of objects at once in a moment", () => {
+    const { space, call } = workspace(many(6_000, ["a", "b"]));
+    const started = performance.now();
+    call("update_object", {
+      id: "layer-1",
+      stroke: "#e03131",
+      left: 5,
+      width: 300,
+    });
+    call("add_layer", { name: "Other", process: "score" });
+    call("move_objects", { ids: ["a"], layer: "Other" });
+    call("move_objects", { ids: ["dot-0", "dot-1"], layer: "Other" });
+    // A document after each of them took ten seconds and more.
+    assert.ok(performance.now() - started < 5_000);
+    const { layers, objects } = space.history.document;
+    assert.equal(layers[0]?.objects.length, 2_999);
+    // One that lies there already goes up to the top, then the next upon it.
+    assert.deepEqual(layers[1]?.objects.slice(-2), ["dot-0", "dot-1"]);
+    assert.equal(objects["dot-7"]?.style.stroke, "#e03131");
+  });
+
+  it("answer about thousands of objects with the first of them and how many more", async () => {
+    const document = many(600, ["a", "b", "c"]);
+    const cases: [string, object, string, number][] = [
+      ["remove_objects", { ids: ["layer-1"] }, "removed", 600],
+      ["reserve_area", { ids: ["layer-1"] }, "ids", 600],
+      ["add_layer", { from: "layer-1" }, "objects", 600],
+      ["repeat_objects", { ids: ["dot-0"], columns: 300 }, "copies", 299],
+    ];
+    for (const [name, args, key, count] of cases) {
+      const answer = workspace(document).call(name, { ...args });
+      assert.equal((answer[key] as string[]).length, 200, name);
+      assert.equal(answer.more, count - 200, name);
+      assert.ok(JSON.stringify(answer).length < 3_500, name);
+    }
+    // The groups of thousands of parts lie where parts says, the first of them.
+    const single = many(
+      450,
+      Array.from({ length: 225 }, (_, at) => `g-${at}`),
+    );
+    const { call } = workspace(
+      applyAll(single, [
+        { type: "set-artboard", artboard: { width: 600, height: 300 } },
+      ]).document,
+    );
+    const nested = (await call("nest_objects", {
+      ids: ["layer-1"],
+    })) as { parts: unknown[]; moreParts: number };
+    assert.equal(nested.parts.length, 200);
+    assert.equal(nested.moreParts, 25);
+  });
+
+  it("refuse a layer or a group that holds nothing, rather than crash or take all", async () => {
+    const { space, call } = workspace();
+    call("add_layer", { name: "Empty", process: "cut" });
+    space.history.commit({
+      label: "Older file",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-group", group: { id: "hollow", name: "Hollow" } },
+      ],
+    });
+    const before = space.history.document;
+    for (const [name, args] of [
+      ["transform_objects", { scale: 2 }],
+      ["scale_keeping_slots", { scale: 2, thickness: 3 }],
+      ["start_variants", { count: 2 }],
+      ["reserve_area", {}],
+      ["repeat_objects", { columns: 2 }],
+    ] as const) {
+      assert.throws(
+        () => call(name, { ...args, ids: ["Empty"] }),
+        /^DocumentError: Empty has no objects\.$/,
+        name,
+      );
+    }
+    assert.throws(
+      () => call("transform_objects", { scale: 2, ids: ["Empty", "Hollow"] }),
+      /^DocumentError: Empty, Hollow have no objects\.$/,
+    );
+    // It opened plate "undefined", and the photo of the bed went to "plate NaN".
+    let opened = 0;
+    Object.assign(space, {
+      openInXtool: async () => {
+        opened += 1;
+        return { tab: "Tab" };
+      },
+    });
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["Empty"] }),
+      /Empty has no objects/,
+    );
+    assert.equal(opened, 0);
+    assert.equal(space.history.document, before);
+    // Reading what holds nothing is no mistake, nor is taking it away.
+    assert.equal(call("get_document", { ids: ["Empty"] }).total, 0);
+    assert.deepEqual(call("remove_objects", { ids: ["Empty"] }), {
+      removed: [],
+    });
   });
 
   it("take a group of one object where a tool takes one, and name the members of a larger one", () => {

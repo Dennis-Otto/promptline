@@ -29,6 +29,7 @@ import {
 } from "../src/main/guide-pdf.ts";
 import { chatGuideFile } from "../src/main/phone/server.ts";
 import {
+  changedGuide,
   coverHtml,
   designUrl,
   draftOf,
@@ -62,6 +63,7 @@ import {
 import { downloadCardHtml } from "../src/renderer/phone/view.ts";
 import { swipeDirection } from "../src/renderer/phone/zoom.ts";
 import {
+  chaptersOf,
   editedSteps,
   editRefusals,
   GUIDE_LIMITS,
@@ -223,6 +225,43 @@ describe("a guide kept beside its PDF", () => {
     }
   });
 
+  it("takes chapters through changes of its steps: in the middle, at the front, moved, begun and taken away", () => {
+    const step = (text: string, chapter?: string): GuideStepSource => ({
+      text,
+      parts: [],
+      pictures: [ONE],
+      ...(chapter === undefined ? {} : { chapter }),
+    });
+    const steps = [step("a", "Frame"), step("b", "Frame"), step("c", "Lid")];
+    const said = (now: readonly GuideStepSource[]) =>
+      now.map(({ text, chapter }) => `${text}:${chapter ?? "-"}`).join(" ");
+    const add = (after: number, chapter?: string) =>
+      said(
+        editedSteps(steps, [
+          { op: "add", after, text: "n", pictures: [ONE], chapter },
+        ]),
+      );
+    // A new step lies in the chapter of the one before it, or of the first.
+    assert.equal(add(1), "a:Frame n:Frame b:Frame c:Lid");
+    assert.equal(add(0), "n:Frame a:Frame b:Frame c:Lid");
+    assert.equal(add(3, "Paint"), "a:Frame b:Frame c:Lid n:Paint");
+    const change = (step: number, chapter: string) =>
+      said(editedSteps(steps, [{ op: "change", step, chapter }]));
+    // A chapter begun takes the steps after it that were in the same one.
+    assert.equal(change(1, "Body"), "a:Body b:Body c:Lid");
+    assert.equal(change(2, "Floor"), "a:Frame b:Floor c:Lid");
+    assert.equal(change(3, ""), "a:Frame b:Frame c:-");
+    assert.equal(
+      said(editedSteps(steps, [{ op: "change", step: 1, text: "x" }])),
+      "x:Frame b:Frame c:Lid",
+    );
+    assert.deepEqual(chaptersOf([...steps, step("d"), step("e", "Lid")]), [
+      { title: "Frame", from: 0, to: 1 },
+      { title: "Lid", from: 2, to: 2 },
+      { title: "Lid", from: 4, to: 4 },
+    ]);
+  });
+
   it("keeps what each step counts and holds, the objects of its parts and its plates", () => {
     const full: GuideSource = {
       ...SOURCE,
@@ -233,8 +272,13 @@ describe("a guide kept beside its PDF", () => {
         plates: [1, 2],
       })),
       plates: [{ number: 2, name: "", svg: "<svg></svg>" }],
+      chapters: [{ title: "Frame", picture: TWO }],
       steps: [
-        { ...(SOURCE.steps[0] as GuideStepSource), counts: { A: 1 } },
+        {
+          ...(SOURCE.steps[0] as GuideStepSource),
+          chapter: "Frame",
+          counts: { A: 1 },
+        },
         {
           ...(SOURCE.steps[1] as GuideStepSource),
           counts: { B: GUIDE_LIMITS.count },
@@ -247,6 +291,10 @@ describe("a guide kept beside its PDF", () => {
     assert.deepEqual(guideSourceFrom(kept), full);
     const guide = guideOf(full, (name) => name);
     assert.deepEqual(guide.plates, full.plates);
+    assert.deepEqual(guideOf(full, (name) => `u:${name}`).chapters, [
+      { title: "Frame", picture: `u:${TWO}` },
+    ]);
+    assert.equal(guide.steps[0]?.chapter, "Frame");
     // Its own picture on the cover, else the finished piece in 3D.
     assert.deepEqual(guide.cover, { url: ONE });
     assert.deepEqual(guideOf({ ...full, cover: null }, (name) => name).cover, {
@@ -278,6 +326,12 @@ describe("a guide kept beside its PDF", () => {
       { ...full, parts: [{ ...part, plates: [0] }] },
       { ...full, parts: [{ ...part, plates: ["1"] }] },
       { ...full, piece: "piece.png" },
+      { ...full, chapters: "Frame" },
+      { ...full, chapters: [null] },
+      { ...full, chapters: [{ title: "", picture: TWO }] },
+      { ...full, chapters: [{ title: "Frame", picture: "a.png" }] },
+      { ...full, steps: [{ ...step, chapter: "" }] },
+      { ...full, steps: [{ ...step, chapter: "x".repeat(61) }] },
       { ...full, plates: {} },
       { ...full, plates: [null] },
       { ...full, plates: [{ ...plate, number: 0 }] },
@@ -701,6 +755,7 @@ describe("a guide edited in the window, as the main process takes it", () => {
       steps: [
         {
           ...(SOURCE.steps[0] as GuideStepSource),
+          chapter: "Frame",
           counts: { A: 1 },
           hold: "Halte A.",
         },
@@ -735,6 +790,28 @@ describe("a guide edited in the window, as the main process takes it", () => {
       savedGuide({ ...from, source: { ...counted, piece: FOUR } }, sent, chat),
       { refused: [{ kind: "gone" }] },
     );
+    // The chapters keep their pictures, show in the editor, and a new step lies in the last.
+    const chaptered: GuideSource = {
+      ...counted,
+      chapters: [{ title: "Frame", picture: TWO }],
+      steps: counted.steps.map((each) => ({ ...each, chapter: "Frame" })),
+    };
+    const open = editorOf("/chat/guide/Box.pdf", chaptered);
+    const kept = savedGuide(
+      { ...from, source: chaptered },
+      draftOf(open),
+      chat,
+    );
+    assert.ok("kept" in kept);
+    assert.deepEqual(kept.kept.source.chapters, chaptered.chapters);
+    assert.ok(kept.kept.pictures.has(TWO));
+    assert.equal(kept.kept.source.steps[1]?.chapter, "Frame");
+    assert.equal(withNewStep(open).steps.at(-1)?.chapter, "Frame");
+    assert.equal(
+      stepsHtml(open, () => "", en).match(/guide-edit-chapter">Frame</g)
+        ?.length,
+      1,
+    );
     assert.deepEqual(saved.kept.source.steps[0], counted.steps[0]);
     assert.equal(saved.kept.source.steps[1]?.counts, undefined);
     const step = sent.steps[0];
@@ -742,6 +819,7 @@ describe("a guide edited in the window, as the main process takes it", () => {
       { ...sent, steps: [{ ...step, counts: { B: 1 } }] },
       { ...sent, steps: [{ ...step, counts: { A: 0 } }] },
       { ...sent, steps: [{ ...step, parts: 3, counts: { A: 1 } }] },
+      { ...sent, steps: [{ ...step, chapter: 3 }] },
       { ...sent, steps: [{ ...step, hold: 3 }] },
       {
         ...sent,
@@ -1099,6 +1177,13 @@ describe("the editor of a guide in the window", () => {
       ].join(" "),
     );
     assert.equal(editRefusalText([], de), de("guide.refusedFailed"));
+    // Closing it loses something only where it holds something else than at first.
+    assert.equal(changedGuide(editor, fixed), true);
+    assert.equal(changedGuide(editor, typed(editor, 0, "tip", "Neu")), true);
+    assert.equal(
+      changedGuide(editor, movedStep(movedStep(editor, 0, 1), 1, 0)),
+      false,
+    );
     assert.deepEqual(draftOf(fixed), {
       from: "/chat/guide/Box.pdf",
       title: "Box",
@@ -1318,13 +1403,14 @@ describe("a guide step by step on the phone", () => {
           pictures: [],
           hold: "Halte B.",
           tip: "Gerade.",
+          chapter: "Räder <4>",
         },
         { text: "Leg A hin.", parts: ["A"], counts: { A: 1 }, pictures: [] },
       ],
     });
     assert.equal(
       stepHtml(counted, link, 0, de).replace(/<img [^>]*>/g, ""),
-      '<h3 class="guide-step-title">Schritt 1</h3><div class="guide-words" lang="de"><p class="guide-paragraph">Steck zwei B in A.</p></div><ul class="guide-uses"><li class="guide-part"><span class="guide-letter">B</span><span class="guide-part-name">Peg &lt;small&gt; <b>2×</b></span><small>Platte 2</small></li><li class="guide-part before"><span class="guide-letter">A</span><span class="guide-part-name">Base</span></li></ul><p class="guide-note hold"><b>Festhalten</b><span>Halte B.</span></p><p class="guide-note tip"><b>Tipp</b><span>Gerade.</span></p>',
+      '<p class="guide-chapter">Räder &lt;4&gt;</p><h3 class="guide-step-title">Schritt 1</h3><div class="guide-words" lang="de"><p class="guide-paragraph">Steck zwei B in A.</p></div><ul class="guide-uses"><li class="guide-part"><span class="guide-letter">B</span><span class="guide-part-name">Peg &lt;small&gt; <b>2×</b></span><small>Platte 2</small></li><li class="guide-part before"><span class="guide-letter">A</span><span class="guide-part-name">Base</span></li></ul><p class="guide-note hold"><b>Festhalten</b><span>Halte B.</span></p><p class="guide-note tip"><b>Tipp</b><span>Gerade.</span></p>',
     );
     // One piece of a step that counts is counted too.
     assert.match(

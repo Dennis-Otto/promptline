@@ -143,7 +143,11 @@ export function stepHtml(
     at === guide.steps.length - 1 && guide.finish
       ? `<div class="guide-finish"><h3>${escapeHtml(text("guide.done"))}</h3><p class="guide-finish-text">${escapeHtml(guide.finish)}</p></div>`
       : "";
-  return `<h3 class="guide-step-title">${escapeHtml(text("guide.step", { n: at + 1 }))}</h3><div class="guide-words" lang="${guide.language}">${words}</div>${parts.length > 0 ? `<ul class="guide-uses">${parts.join("")}</ul>` : ""}${note("hold", step.hold)}${note("tip", step.tip)}${note("warning", step.warning)}${finish}`;
+  const chapter =
+    step.chapter === undefined
+      ? ""
+      : `<p class="guide-chapter">${escapeHtml(step.chapter)}</p>`;
+  return `${chapter}<h3 class="guide-step-title">${escapeHtml(text("guide.step", { n: at + 1 }))}</h3><div class="guide-words" lang="${guide.language}">${words}</div>${parts.length > 0 ? `<ul class="guide-uses">${parts.join("")}</ul>` : ""}${note("hold", step.hold)}${note("tip", step.tip)}${note("warning", step.warning)}${finish}`;
 }
 
 /**

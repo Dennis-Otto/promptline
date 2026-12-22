@@ -32,26 +32,31 @@ export function fitsPart(
   if (!first) {
     return null;
   }
-  const hidden = document.layers.some(
-    (layer) =>
-      !layer.visible &&
-      objects.some((object) => layer.objects.includes(object.id)),
-  );
-  if (hidden || objects.some((object) => object.helper)) {
+  // One group first: most large selections are none, which costs no look at the rest.
+  const group = first.group;
+  if (
+    objects.length > 1 &&
+    !(group && objects.every((object) => object.group === group))
+  ) {
+    return null;
+  }
+  // A set, as a hidden layer may hold thousands, and so may the group.
+  const chosen = new Set(objects.map((object) => object.id));
+  if (
+    objects.some((object) => object.helper) ||
+    document.layers.some(
+      (layer) => !layer.visible && layer.objects.some((id) => chosen.has(id)),
+    )
+  ) {
     return null;
   }
   if (objects.length === 1) {
     return [first.id];
   }
-  const group = first.group;
   const members = Object.values(document.objects).filter(
-    (object) => group && object.group === group,
+    (object) => object.group === group,
   );
-  return group &&
-    objects.every((object) => object.group === group) &&
-    members.length === objects.length
-    ? objects.map((object) => object.id)
-    : null;
+  return members.length === objects.length ? [...chosen] : null;
 }
 
 /** The row of the inspector: the count, or that it counts, and the button that places them. */

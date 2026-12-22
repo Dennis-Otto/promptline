@@ -6,9 +6,8 @@
  * on it, or with cut lines around what is printed on it. Each call that can fail
  * answers why, as the calls of the X1 do.
  */
-import { scanFreeZone } from "../../shared/camera/free.ts";
 import { MATERIAL_MARGIN } from "../../shared/camera/material.ts";
-import { scanCutEdit, scanLoops } from "../../shared/camera/scan-cut.ts";
+import { CUT_MARGIN, scanCutEdit } from "../../shared/camera/scan-cut.ts";
 import type { ScanProgress } from "../../shared/device-scan.ts";
 import {
   movedLoops,
@@ -20,6 +19,8 @@ import type { Document } from "../../shared/document/model.ts";
 import { plateLeft, plateTop } from "../../shared/document/model.ts";
 import { turning } from "../../shared/document/trace.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
+import { freeZoneOf, loopsOf } from "../scan-work.ts";
+import { inlineWork, type Work } from "../work/jobs.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
 import {
   addressesOf,
@@ -84,9 +85,13 @@ export function cutterHandlers(
   shown: () => number = () => 0,
   // Asks the user whether the C1 may scan, in a window of the app's own (0231).
   confirm: (move: HeadMove) => Promise<boolean> = async () => false,
+  // The thread of the work, which finds the print and the free sheet on a scan.
+  work: Work = inlineWork,
 ): void {
-  // The scan under the drawing, as one step, and what the window says of it.
-  const put = (scan: MatScan, label: string): Scanned => {
+  const pixels = (src: string) => cutter.picture(src);
+  // The scan under the plate that showed as the call began, as one step, and what the
+  // window says of it.
+  const put = (scan: MatScan, label: string, plate: number): Scanned => {
     const { photo, zone, pieces, outlines } = scan;
     changed(
       history.commit({
@@ -101,7 +106,7 @@ export function cutterHandlers(
               zone,
               undefined,
               outlines,
-              shown(),
+              plate,
             ),
           },
         ],
@@ -133,32 +138,35 @@ export function cutterHandlers(
     return cutter.status();
   });
   ipcMain.handle("cutter-scan", () =>
-    answered(async () =>
-      put(await cutter.lastScan(), "Fetch the scan of the C1"),
-    ),
+    answered(async () => {
+      const plate = shown();
+      return put(await cutter.lastScan(), "Fetch the scan of the C1", plate);
+    }),
   );
   // The C1 scans its mat once the user agreed; the window hears each step.
   ipcMain.handle("cutter-start-scan", (event) =>
     answered(async (): Promise<Scanned | null> => {
+      const plate = shown();
       const say = (progress: ScanProgress | null) =>
         event.sender.send("scan-progress", "c1", progress);
       const scan = await cutter
         .scan(() => confirm({ kind: "c1-scan" }), say)
         .finally(() => say(null));
-      return scan ? put(scan, "Scan the mat of the C1") : null;
+      return scan ? put(scan, "Scan the mat of the C1", plate) : null;
     }),
   );
   // Print on paper, scan it at the C1, and one step puts the last scan under the
   // drawing with a cut line around each printed shape, where it lies on the mat.
   ipcMain.handle("cutter-cut", () =>
     answered(async (): Promise<ScanCut> => {
-      const { photo, zone, outlines } = await cutter.lastScan();
       // The lines lie on the print where the scan lies, under the plate shown.
       const plate = shown();
+      const { photo, zone, outlines } = await cutter.lastScan();
+      const loops = await loopsOf(work, photo, pixels, CUT_MARGIN);
       const edit = scanCutEdit(
         history.document,
         movedLoops(
-          scanLoops(photo, (src) => cutter.picture(src)),
+          loops,
           plateLeft(history.document, plate),
           plateTop(history.document, plate),
         ),
@@ -199,14 +207,12 @@ export function cutterHandlers(
   // What of a sheet used before is still free, on the scan under the drawing: the
   // zone where nesting places parts, as one step. The C1 has no part in it.
   ipcMain.handle("cutter-free", () =>
-    answered((): Freed => {
-      const before = history.document.bed;
-      const zone = scanFreeZone(
-        before,
-        (src) => cutter.picture(src),
-        MATERIAL_MARGIN,
-      );
-      if (!(before && zone)) {
+    answered(async (): Promise<Freed> => {
+      const { bed: before } = history.document;
+      const zone = await freeZoneOf(work, before, pixels, MATERIAL_MARGIN);
+      // The bed as it is by now, while the scan looked at still lies there.
+      const { bed } = history.document;
+      if (!(zone && bed && bed.photo === before?.photo)) {
         throw new LaserError(
           "no-scan",
           "The drawing has no scan of the C1 under it.",
@@ -218,7 +224,7 @@ export function cutterHandlers(
           history.commit({
             label: "Find the free material",
             author: { kind: "user" },
-            operations: [{ type: "set-bed", bed: { ...before, zone } }],
+            operations: [{ type: "set-bed", bed: { ...bed, zone } }],
           }),
         );
       }

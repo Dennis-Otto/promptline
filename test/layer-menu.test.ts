@@ -4,10 +4,12 @@ import {
   duplicateLayerEdit,
   layerObjects,
   mergeDownEdit,
+  stepLayerEdit,
 } from "../src/renderer/layers.ts";
 import { layerMenu } from "../src/renderer/menu.ts";
 import { groupEdit } from "../src/renderer/tools/groups.ts";
-import { processOf } from "../src/shared/document/model.ts";
+import type { Edit } from "../src/renderer/tools/shapes.ts";
+import { type Layer, processOf } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -105,9 +107,36 @@ describe("the menu of a layer", () => {
         "Ihre Objekte auswählen",
         "Ebene duplizieren",
         "Mit der Ebene darunter zusammenführen",
+        "Ebene umbenennen …",
+        "Ebene nach oben",
+        "Ebene nach unten",
       ],
     );
     assert.equal((items[2] as { enabled: boolean }).enabled, false);
     assert.equal((layerMenu(true)[2] as { enabled: boolean }).enabled, true);
+  });
+
+  it("moves a layer past its neighbour, only where one lies there", () => {
+    const [bottom, top] = welcome.layers as [Layer, Layer];
+    const order = (edit: Edit | null) =>
+      edit &&
+      applyAll(welcome, edit.operations).document.layers.map(({ id }) => id);
+    assert.deepEqual(order(stepLayerEdit(welcome, bottom.id, "up")), [
+      top.id,
+      bottom.id,
+    ]);
+    assert.deepEqual(order(stepLayerEdit(welcome, top.id, "down")), [
+      top.id,
+      bottom.id,
+    ]);
+    assert.equal(stepLayerEdit(welcome, top.id, "up"), null);
+    assert.equal(stepLayerEdit(welcome, bottom.id, "down"), null);
+    assert.equal(stepLayerEdit(welcome, "gone", "up"), null);
+    const enabled = (below: boolean, above: boolean) =>
+      layerMenu(below, "en", above).flatMap((item) =>
+        "id" in item && /-(up|down)$/.test(item.id) ? [item.enabled] : [],
+      );
+    assert.deepEqual(enabled(true, false), [true, false, true]);
+    assert.deepEqual(enabled(false, true), [false, true, false]);
   });
 });

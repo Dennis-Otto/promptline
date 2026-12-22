@@ -20,6 +20,18 @@ body:
     attributes:
       label: Area
       options:
+        - Chat and agents
+        - Canvas and tools
+        - Check for the machine
+        - "3D, guides and product pictures"
+        - Pictures
+        - xTool X1
+        - xTool O1
+        - xTool C1
+        - "Open in xTool Studio, import and export"
+        - Phone
+        - Installation and updates
+        - Documentation
         - Other
     validations:
       required: true
@@ -27,10 +39,36 @@ body:
     id: version
     attributes:
       label: Version
-      description: The release you use.
-      placeholder: "1.0.0"
+      description: The release you use, as *Check for Updates…* in the menu of Promptline says.
+      placeholder: "1.46.0"
     validations:
       required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS on Apple silicon
+        - macOS on Intel
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent of the chat
+      description: Only where the chat is part of the problem.
+      options:
+        - Claude Code
+        - ChatGPT through Codex
+        - Another client over MCP
+  - type: input
+    id: device
+    attributes:
+      label: Device and firmware
+      description: Only where a device is part of the problem, such as an X1, its laser module and its firmware.
+      placeholder: "xTool X1, CO2 55 W, firmware 40.140.003"
   - type: textarea
     id: reproduce
     attributes:
@@ -40,7 +78,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: The relevant lines of the log, without secrets.
+      description: What *Report a Problem…* in the menu of Promptline copies. It holds the last errors of the app, without paths, names of files, addresses or serial numbers.
       render: text
   - type: checkboxes
     id: checks

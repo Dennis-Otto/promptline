@@ -26,6 +26,8 @@
     ></canvas>
     <!-- What Tab selected on the canvas, said to a screen reader. -->
     <p id="canvas-status" class="visually-hidden" role="status" aria-live="polite"></p>
+    <!-- Each whole message of the chat, for a screen reader (chat-said.ts). -->
+    <p id="chat-status" class="visually-hidden" role="status" aria-live="polite"></p>
     <!-- The start page of an empty tab: the question of the chat first, then ideas, recipes and projects. -->
     <section id="start-page" class="glass" aria-label="Start" hidden></section>
     <!-- The marks of the constraints of the path whose points are edited, above the canvas. -->
@@ -671,7 +673,7 @@
             Promptline only.
           </p>
         </div>
-        <ol id="messages" class="messages" aria-live="polite"></ol>
+        <ol id="messages" class="messages"></ol>
         <!-- Read further up, an arrow over the end of the chat jumps back to the newest message. -->
         <div class="chat-end">
           <button

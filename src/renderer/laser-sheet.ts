@@ -61,6 +61,7 @@ import {
   meanHeight,
   type Point,
 } from "../shared/document/bed.ts";
+import { CRYSTAL_MACHINE, isCrystal } from "../shared/document/crystal.ts";
 import { isO1, MACHINES, type Machine } from "../shared/document/machines.ts";
 import type { ChosenMaterial } from "../shared/document/material-library.ts";
 import {
@@ -118,11 +119,15 @@ export function deviceOf(found: Pick<FoundLaser, "code">): SheetDevice {
   return DEVICE_CODES[found.code] ?? "x1";
 }
 
-/** The device of a machine by its id: the O1 on each of its boards; none for another. */
+/** The device of a machine by its id: the O1 on each of its boards, the X1 inside a crystal too; none for another. */
 export function machineDevice(
   machine: string | undefined,
 ): SheetDevice | undefined {
-  return isO1(machine) ? "o1" : SHEET_DEVICES.find((each) => each === machine);
+  return isO1(machine)
+    ? "o1"
+    : machine === CRYSTAL_MACHINE
+      ? "x1"
+      : SHEET_DEVICES.find((each) => each === machine);
 }
 
 /** The device whose photo of the bed comes from a source: the C1's scan, the O1's board, else the X1. */
@@ -269,11 +274,14 @@ export function deviceEdit(
     device === "o1" && isO1(artboard.machine) ? artboard.machine : device;
   const machine = MACHINES.find((each) => each.id === id) as Machine;
   const operations: Operation[] = [];
-  // Round a cup, the artboard is the cup's, whatever its size.
+  // Round a cup, the artboard is the cup's, whatever its size, and inside a crystal,
+  // which the X1 engraves, the crystal's.
   const same =
-    artboard.machine === machine.id &&
-    (machine.rotary === true ||
-      (artboard.width === machine.width && artboard.height === machine.height));
+    (device === "x1" && isCrystal(artboard)) ||
+    (artboard.machine === machine.id &&
+      (machine.rotary === true ||
+        (artboard.width === machine.width &&
+          artboard.height === machine.height)));
   if (!same) {
     operations.push({
       type: "set-artboard",
@@ -389,6 +397,7 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   transfer: "laser.problemTransfer",
   "no-scan": "laser.problemNoScan",
   "out-of-reach": "laser.problemOutOfReach",
+  "bed-raised": "laser.problemBedRaised",
   "lid-open": "laser.problemLidOpen",
   busy: "laser.problemBusy",
   "wrong-board": "laser.problemWrongBoard",
@@ -687,11 +696,10 @@ export function deviceButtonText(
   locale: Locale = "en",
 ): string {
   const say = textOf(locale);
-  return machine === "x1" || machine === "c1"
-    ? say("laser.deviceNamed", { device: machine.toUpperCase() })
-    : isO1(machine)
-      ? say("laser.deviceNamed", { device: "O1" })
-      : say("laser.open");
+  const device = machineDevice(machine);
+  return device
+    ? say("laser.deviceNamed", { device: DEVICE_NAMES[device] })
+    : say("laser.open");
 }
 
 /** The plate that the sheet lasers, of a drawing of several: which, of how many, and what lies on it. */
@@ -1054,7 +1062,7 @@ export function laserSheetHtml(
     const status = state.statuses[each];
     // The O1's board that the drawing is set up for, else its large one.
     const area = MACHINES.find(
-      ({ id }) => id === (machineDevice(machine) === each ? machine : each),
+      ({ id }) => id === (each === "o1" && isO1(machine) ? machine : each),
     ) as Machine;
     const size = say("laser.area", {
       width: formatNumber(locale, area.width),
@@ -1192,7 +1200,7 @@ export function laserSheetHtml(
         none: text("laser.materialOther"),
       },
     )}</label>` +
-    `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
+    `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(formatNumber(locale, state.thickness))}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
     suggestionHtml(state, locale) +
     actionsHtml(

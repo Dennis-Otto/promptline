@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { historyHtml } from "../src/renderer/history-panel.ts";
+import { historyHtml, STEPS_SHOWN } from "../src/renderer/history-panel.ts";
 
 describe("the list of the history", () => {
   it("shows the newest step at the top, those undone above it, and the start below", () => {
@@ -53,6 +53,44 @@ describe("the list of the history", () => {
       /data-step="3" data-heights title="Zurück oder vor zu „Bett fotografieren und Höhe messen“/,
     );
     assert.equal(html.split("data-heights").length - 1, 2);
+  });
+
+  it("shows the steps around the current one of a long history, and the others where asked", () => {
+    const steps = (count: number) =>
+      Array.from({ length: count }, (_, at) => ({
+        label: `Move ${at}`,
+        agent: null,
+      }));
+    const long = {
+      done: steps(2_000),
+      undone: steps(450),
+      checkpoints: [
+        { name: "Early", position: 3 },
+        { name: "Late", position: 1_990 },
+      ],
+    };
+    const positions = (html: string) =>
+      [...html.matchAll(/data-step="(\d+)"/g)].map((m) => Number(m[1]));
+    const html = historyHtml(long, "de");
+    const shown = positions(html);
+    assert.equal(shown.length, 2 * STEPS_SHOWN + 1);
+    assert.equal(shown[0], 2_000 + STEPS_SHOWN);
+    assert.equal(shown.at(-2), 2_000 - STEPS_SHOWN + 1);
+    assert.equal(shown.at(-1), 0);
+    assert.match(html, /data-more-steps>250 weitere Schritte zeigen</);
+    assert.match(html, /data-more-steps>1\D?800 weitere Schritte zeigen</);
+    // A checkpoint among the steps left out can still be brought back.
+    assert.match(html, /data-checkpoint="Early"/);
+    assert.match(html, /data-checkpoint="Late"/);
+    const whole = historyHtml(long, "de", Number.POSITIVE_INFINITY);
+    assert.equal(positions(whole).length, 2_451);
+    assert.equal(whole.includes("data-more-steps"), false);
+    assert.equal(
+      historyHtml({ done: steps(STEPS_SHOWN), undone: [] }).includes(
+        "data-more-steps",
+      ),
+      false,
+    );
   });
 
   it("marks the start as current when no step is done, in English by default", () => {

@@ -218,6 +218,11 @@ export function phoneMediaHtml(media: PhoneMedia, text: Text): string {
   return grid + list;
 }
 
+/** In place of the pictures and the files, where the app can't be reached: why there are none, and the button that asks again. */
+export function mediaAwayHtml(text: Text): string {
+  return `<p class="media-none">${escapeHtml(text("phone.away"))}</p><button type="button" class="media-retry">${escapeHtml(text("phone.awayRetry"))}</button>`;
+}
+
 /** How many answers of the agent the page keeps drawn as HTML, the latest used last. */
 export const KEPT_WORDS = 400;
 /** The answers of the agent drawn as HTML, by their words. */
@@ -241,8 +246,11 @@ export function wordsHtml(words: string): string {
   return html;
 }
 
-/** How the row of the words that the agent writes now starts. */
-export const WRITING_ROW = '<li class="message agent writing">';
+/**
+ * How the row of the words that the agent writes now starts. A screen reader hears them
+ * once, as the message that they become: this row is drawn anew many times a second.
+ */
+export const WRITING_ROW = '<li class="message agent writing" aria-live="off">';
 
 /** The row of the words that the agent writes now, as they stream. */
 export function writingRowHtml(writing: string): string {
@@ -816,6 +824,20 @@ export function movedBy(from: View, to: View): string {
   return `translate(${tidy(to.x - factor * from.x)}px, ${tidy(to.y - factor * from.y)}px) scale(${tidy(factor)})`;
 }
 
+/** How much larger or smaller than drawn a canvas shows before it is drawn anew. */
+const COARSE = 2;
+const BARE = 0.75;
+
+/**
+ * Whether two fingers zoomed a canvas so far from the view that it was drawn in that it
+ * is drawn anew under them: larger, its lines grow coarse; smaller, the screen around it
+ * stays bare. Until then its picture is scaled, which costs no drawing of its paths.
+ */
+export function drawnTooFar(drawn: View, shown: View): boolean {
+  const factor = shown.scale / drawn.scale;
+  return factor > COARSE || factor < BARE;
+}
+
 /** The view that shows the whole artboard in a box, with its plates beside it, and a margin around. */
 export function fitView(
   box: { readonly width: number; readonly height: number },
@@ -1006,14 +1028,26 @@ export function pairCodeOf(hash: string): string | null {
   return /^#([A-Za-z0-9_-]{16,64})$/.exec(hash)?.[1] ?? null;
 }
 
-/** The photos that go with the next message, each with a button that takes it off. */
-export function photosHtml(names: readonly string[], text: Text): string {
-  return names
-    .map(
-      (name, at) =>
-        `<li class="photo-chip"><span class="file-name">${escapeHtml(name)}</span><button type="button" data-drop="${at}" aria-label="${escapeHtml(text("phone.dropPhoto", { name }))}">×</button></li>`,
+/**
+ * The photos that go with the next message, each with a button that takes it off, then
+ * a ring for each of the `coming`, which are still being made small.
+ */
+export function photosHtml(
+  names: readonly string[],
+  text: Text,
+  coming = 0,
+): string {
+  return (
+    names
+      .map(
+        (name, at) =>
+          `<li class="photo-chip"><span class="file-name">${escapeHtml(name)}</span><button type="button" data-drop="${at}" aria-label="${escapeHtml(text("phone.dropPhoto", { name }))}">×</button></li>`,
+      )
+      .join("") +
+    `<li class="photo-coming" role="img" aria-label="${escapeHtml(text("phone.photoComing"))}"></li>`.repeat(
+      coming,
     )
-    .join("");
+  );
 }
 
 /** The box of an element of the drawing on the screen, in CSS pixels from the corner of the canvas. */

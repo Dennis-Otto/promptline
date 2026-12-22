@@ -43,7 +43,7 @@ export interface PhoneStatus {
   readonly port: number | null;
   /** The addresses of this computer in the home network, the likeliest first. */
   readonly addresses: readonly string[];
-  /** The code that pairs one more phone, and when it ends, in ms since 1970; null while off. */
+  /** The code that pairs one more phone, and when it ends, in ms since 1970; null while off or paused. */
   readonly code: string | null;
   /** The six digits that pair a phone where they are typed, as the code does; null while off. */
   readonly short: string | null;
@@ -53,6 +53,8 @@ export interface PhoneStatus {
   readonly connected: number;
   /** Why the server didn't start, such as a port that another program holds. */
   readonly problem: string | null;
+  /** Whether wrong codes ended the last pairing a moment ago: a new code comes soon. */
+  readonly paused?: boolean;
 }
 
 /** The canvas as the phone draws it: the artboard in mm, the drawing, and the photo of the bed under it. */
@@ -590,6 +592,9 @@ export function turnNote(
     message: plain(said) || text("phone.noteDoneMessage"),
   };
 }
+
+/** The most photos and sketches that go with a message of the phone. */
+export const PHONE_FILES = 6;
 
 /** A photo or a file that the phone sends with a message, or a sketch drawn there with its note. */
 export interface PhoneFile {

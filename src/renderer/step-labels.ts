@@ -82,6 +82,11 @@ const EXACT: Record<string, string> = {
   "Place on the material": "Aufs Material legen",
   "Take a detail photo": "Detailfoto aufnehmen",
   "Fetch the scan of the C1": "Scan des C1 holen",
+  "Scan the mat of the C1": "Matte des C1 scannen",
+  "Fetch the scan of the O1's board": "Scan der Platte des O1 holen",
+  "Scan the O1's board": "Platte des O1 scannen",
+  "Align to the print": "Am Druck ausrichten",
+  "Change the print passes": "Drucke des Bildes ändern",
   "Place the alignment marks": "Ausrichtmarken setzen",
   "Remove the alignment marks": "Ausrichtmarken entfernen",
   "Align to the marks": "An Marken ausrichten",
@@ -94,6 +99,24 @@ const EXACT: Record<string, string> = {
   "Cut around the print": "Druck ausschneiden",
   "Use the xTool X1": "xTool X1 verwenden",
   "Use the xTool C1": "xTool C1 verwenden",
+  "Use the xTool O1": "xTool O1 verwenden",
+  "Use the board in the xTool O1": "Eingelegte Platte des xTool O1 verwenden",
+  "Trace a blank": "Rohling nachzeichnen",
+  "Trace the blanks": "Rohlinge nachzeichnen",
+  "Place on 1 blank": "Auf 1 Rohling platzieren",
+  "Print onto 1 cut part": "Auf 1 geschnittenes Teil drucken",
+  "Make a jig for 1 blank": "Schablone für 1 Rohling erstellen",
+  "Print into the jig's pocket": "In die Tasche der Schablone drucken",
+  "Mark the sheet": "Blatt markieren",
+  "Lay the artboard round a cup": "Arbeitsfläche um einen Becher legen",
+  "Assemble the parts in 3D": "Teile in 3D zusammensetzen",
+  "Change the parts in 3D": "Teile in 3D ändern",
+  "Change the order of the parts in 3D": "Reihenfolge der Teile in 3D ändern",
+  "Set the joints in 3D": "Gelenke in 3D setzen",
+  "Take over the changes from SolidCraft":
+    "Änderungen aus SolidCraft übernehmen",
+  "Change how objects lie in the crystal":
+    "Lage der Objekte im Kristall ändern",
   "Change the bed photo": "Bettfoto ändern",
   "Remove the bed photo": "Bettfoto entfernen",
   "Remove the scan": "Scan entfernen",
@@ -135,8 +158,12 @@ const PROCESSES: Record<string, string> = {
   "print and cut": "Drucken & schneiden",
 };
 
-/** The parts of the workshop, as the chat adds or changes them. */
+/** The parts of the workshop and the shapes by numbers, as the chat adds or changes them. */
 const PARTS: Record<string, string> = {
+  polygon: "Vieleck",
+  star: "Stern",
+  hinge: "Biegescharnier",
+  puzzle: "Puzzle",
   gear: "Zahnrad",
   comb: "Fugen-Testkamm",
   dovetail: "Schwalbenschwanz-Verbindung",
@@ -210,6 +237,9 @@ const FIELDS: Record<string, string> = {
   "knob size": "Nasengröße",
   seed: "Variante",
   frame: "Rahmen",
+  margin: "Rand",
+  pitch: "Punktabstand",
+  layer: "Ebenenabstand",
   "artboard width": "Breite der Arbeitsfläche",
   "artboard height": "Höhe der Arbeitsfläche",
   "point x": "Punkt X",
@@ -231,6 +261,13 @@ const FIELDS: Record<string, string> = {
 
 const field = (name: string) => FIELDS[name.toLowerCase()] ?? name;
 
+/** The names of PARTS, for the patterns that name one. */
+const PART = Object.keys(PARTS).join("|");
+
+/** A count with its noun, with the ending of its plural where it is more than one. */
+const count = (many: string, noun: string, plural = "e") =>
+  `${many} ${noun}${many === "1" ? "" : plural}`;
+
 /** Names with the name of an object or a number, by their pattern, the first that fits. */
 const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Add plate (\d+)$/, (a) => `Platte ${a} hinzufügen`],
@@ -241,6 +278,81 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     /^Move the bed photo to plate (\d+)$/,
     (a) => `Bettfoto unter Platte ${a} legen`,
   ],
+  [
+    /^Change the back of plate (\d+)$/,
+    (a) => `Rückseite von Platte ${a} ändern`,
+  ],
+  [
+    /^Engrave plate (\d+) on one side$/,
+    (a) => `Platte ${a} einseitig gravieren`,
+  ],
+  [
+    /^Make plate (\d+) on the artboard's machine$/,
+    (a) => `Platte ${a} auf der Maschine der Arbeitsfläche fertigen`,
+  ],
+  [
+    /^Make plate (\d+) on the (.+)$/,
+    (a, b) => `Platte ${a} auf dem ${b} fertigen`,
+  ],
+  [/^Open step (\d+) again$/, (a) => `Schritt ${a} wieder öffnen`],
+  [
+    /^Step (\d+) opened in xTool Studio$/,
+    (a) => `Schritt ${a} in xTool Studio geöffnet`,
+  ],
+  [/^Step (\d+) done$/, (a) => `Schritt ${a} erledigt`],
+  // The parts of the design in 3D, the blanks, the jigs and the cut parts.
+  [/^Place (\d+) parts? in 3D$/, (a) => `${count(a, "Teil")} in 3D platzieren`],
+  [
+    /^Leave (\d+) parts? out of 3D$/,
+    (a) => `${count(a, "Teil")} in 3D weglassen`,
+  ],
+  [
+    /^Take away (\d+) part letters?$/,
+    (a) => `${count(a, "Teilebuchstabe", "n")} entfernen`,
+  ],
+  [
+    /^Score the letters of (\d+) parts?$/,
+    (a) => `Buchstaben von ${count(a, "Teil", "en")} ritzen`,
+  ],
+  [/^Place on (\d+) blanks$/, (a) => `Auf ${a} Rohlingen platzieren`],
+  [
+    /^Print onto (\d+) cut parts$/,
+    (a) => `Auf ${a} geschnittene Teile drucken`,
+  ],
+  [
+    /^Make a jig for (\d+) blanks$/,
+    (a) => `Schablone für ${a} Rohlinge erstellen`,
+  ],
+  [
+    /^Print into (\d+) pockets of the jig$/,
+    (a) => `In ${a} Taschen der Schablone drucken`,
+  ],
+  // The crystal and a cup.
+  [
+    /^Make the (?:artboard a crystal of|crystal) (.+) mm$/,
+    (a) => `Kristall von ${a} mm anlegen`,
+  ],
+  [/^Set the (\S+) of the crystal$/, (a) => `${field(a)} des Kristalls setzen`],
+  [/^Place (.+) in the crystal$/, (a) => `${a} im Kristall platzieren`],
+  [/^Put (.+) into the crystal$/, (a) => `${a} in den Kristall setzen`],
+  [/^Turn (.+)$/, (a) => `${a} drehen`],
+  [
+    /^Lay the artboard round a cup of (.+) mm$/,
+    (a) => `Arbeitsfläche um einen Becher von ${a} mm legen`,
+  ],
+  [
+    /^Keep the artboard as the machine (.+)$/,
+    (a) => `Arbeitsfläche als Maschine ${a} merken`,
+  ],
+  [/^Delete the machine (.+)$/, (a) => `Maschine ${a} löschen`],
+  [
+    /^Apply the preset (.+) of (.+)$/,
+    (a, b) => `Preset ${a} von ${b} anwenden`,
+  ],
+  [/^Make (.+) sharp at 500 PPI$/, (a) => `${a} auf 500 PPI scharf machen`],
+  [/^Bring (.+) to 500 PPI$/, (a) => `${a} auf 500 PPI bringen`],
+  [/^Stretch (.+)$/, (a) => `${a} strecken`],
+  [/^Add a living hinge to (.+)$/, (a) => `Biegescharnier in ${a} schneiden`],
   [/^Set the laser modules$/, () => "Lasermodule festlegen"],
   [
     /^Run (.+) on the module (\S+)$/,
@@ -316,14 +428,8 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     (a) => `Intarsie aus ${a} Form(en) erstellen`,
   ],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
-  [
-    /^Add a (gear|comb|dovetail|tslot|tag|coaster|slot)$/,
-    (a) => `${PARTS[a]} hinzufügen`,
-  ],
-  [
-    /^Change the (gear|comb|dovetail|tslot|tag|coaster|slot)$/,
-    (a) => `${PARTS[a]} ändern`,
-  ],
+  [new RegExp(`^Add a (${PART})$`), (a) => `${PARTS[a]} hinzufügen`],
+  [new RegExp(`^Change the (${PART})$`), (a) => `${PARTS[a]} ändern`],
   [
     /^Set the laser of (.+) to (.+) % at (.+) mm\/s$/,
     (a, b, c) => `Laser von ${a} auf ${b} % bei ${c} mm/s setzen`,
@@ -433,6 +539,11 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Set the (.+) by a formula$/, (a) => `${field(a)} per Formel setzen`],
   [/^Set the artboard to (.+)$/, (a) => `Arbeitsfläche auf ${a} setzen`],
   [/^Set the tabs of (.+)$/, (a) => `Haltestege von ${a} setzen`],
+  [
+    /^Set (.+) to the standard values of (.+)$/,
+    (a, b) => `${a} auf die Standardwerte von ${b} setzen`,
+  ],
+  [/^Set (.+) to (.+) of (.+)$/, (a, b, c) => `${a} auf ${b} von ${c} setzen`],
   [/^Set (.+)$/, (a) => `${a} setzen`],
   [/^Delete (.+)$/, (a) => `${a} löschen`],
   [/^Duplicate (.+)$/, (a) => `${a} duplizieren`],

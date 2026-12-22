@@ -40,6 +40,10 @@ import {
   unpaired,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
+import {
+  CRYSTAL_DEFAULTS,
+  crystalArtboard,
+} from "../src/shared/document/crystal.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -94,6 +98,45 @@ describe("the list of the xTool devices", () => {
     // An artboard of no xTool device, or of a machine of the user's own.
     assert.equal(deviceButtonText(undefined), "xTool devices");
     assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");
+  });
+
+  it("knows a crystal as a drawing for the X1, and leaves it as it is", () => {
+    const crystal = {
+      ...createDocument(),
+      artboard: crystalArtboard(60, 40, { depth: 40, ...CRYSTAL_DEFAULTS }),
+    };
+    const { machine } = crystal.artboard;
+    assert.equal(machineDevice(machine), "x1");
+    assert.equal(deviceButtonText(machine), "xTool X1");
+    assert.equal(openingDevice(machine, NONE, "c1"), "x1");
+    assert.equal(deviceEdit(crystal, "x1"), null);
+    assert.equal(
+      deviceEdit(crystal, "c1")?.operations[0]?.type,
+      "set-artboard",
+    );
+    // The list says that it is used, with the area of its bed, not of the crystal.
+    const html = laserSheetHtml(
+      { ...laserSheetState(X1_ONLY, null), adding: false },
+      undefined,
+      "de",
+      machine,
+    );
+    assert.match(
+      html,
+      /data-laser="use:x1"[\s\S]*?615 × 320[\s\S]*?class="device-used"/,
+    );
+  });
+
+  it("shows the thickness of a material as the language writes it", () => {
+    const state = { ...laserSheetState(X1_ONLY, null), thickness: "0.5" };
+    assert.match(
+      laserSheetHtml(state, undefined, "de"),
+      /name="thickness" value="0,5"/,
+    );
+    assert.match(
+      laserSheetHtml(state, undefined, "en"),
+      /name="thickness" value="0.5"/,
+    );
   });
 
   it("opens on the device of the artboard, and pairs one where none is", () => {
@@ -1538,6 +1581,22 @@ describe("the steps of a scan of the O1 or the C1", () => {
     assert.match(
       problem("lid-open", "o1", "de"),
       /^Der Deckel des O1 ist offen/,
+    );
+  });
+
+  it("say that the bed of the X1 may stand raised after a measurement that broke off", () => {
+    const raised = {
+      ok: false as const,
+      problem: "bed-raised" as const,
+      message: "The link closed.",
+    };
+    assert.match(
+      laserProblemText(raised, "en", "x1"),
+      /^The measurement broke off, and the bed of the X1 may still stand raised\. .*lowers the bed first\.$/,
+    );
+    assert.match(
+      laserProblemText(raised, "de", "x1"),
+      /das Bett des X1 steht vielleicht noch angehoben\. .*senkt das Bett zuerst ab\.$/,
     );
   });
 });

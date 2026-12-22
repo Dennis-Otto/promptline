@@ -142,7 +142,9 @@ export function foldingTextEdit(
     ? boundsOf(outlinesOfData(first).lines.concat(outlinesOfData(first).loops))
     : null;
   if (!(first && box)) {
-    throw new DocumentError("The words have no letter to draw.");
+    throw new DocumentError("The words have no letter to draw.", {
+      key: "refused.text",
+    });
   }
   // Smaller where they don't fit the panel.
   const scale = Math.min(

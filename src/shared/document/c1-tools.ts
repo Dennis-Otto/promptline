@@ -38,6 +38,14 @@ export function ironsMirrored(material: IronOnMaterial | undefined): boolean {
   return material === "vinyl" || material === "light-paper";
 }
 
+/** Whether a layer is cut in vinyl, which is PVC and gives off chlorine under a laser. */
+export function cutsVinyl(layer: {
+  readonly vinyl?: true | undefined;
+  readonly ironOn?: IronOnMaterial | undefined;
+}): boolean {
+  return layer.vinyl === true || layer.ironOn === "vinyl";
+}
+
 /**
  * Why a layer of a process isn't of a material ironed onto fabric: vinyl is only cut,
  * and transfer paper is printed and cut, but nothing scores it; null where it is.

@@ -12,7 +12,6 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
-  cellsOf,
   columnHints,
   designTexts,
   type FontOf,
@@ -36,6 +35,7 @@ import {
 } from "../src/shared/document/personalize.ts";
 import { MAX_SERIES } from "../src/shared/document/series.ts";
 import { singleLineFont } from "../src/shared/document/single-line.ts";
+import { cellsOf } from "../src/shared/document/table.ts";
 import {
   capShare,
   FONT_FAMILY,

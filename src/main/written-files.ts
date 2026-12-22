@@ -6,7 +6,7 @@
  * as the recent projects do, since they are no choice of the user.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 
 /** How many files the list keeps, the newest. */
 export const MAX_WRITTEN = 500;
@@ -39,25 +39,19 @@ export function memoryWritten(): WrittenFiles {
 /**
  * The list kept in a file: read at the first question, written at each change, the
  * oldest left out past MAX_WRITTEN. A file that is missing or no list is an empty
- * list, and one that can't be written keeps the list in memory.
+ * list, a broken one is put aside, and one that can't be written keeps the list in
+ * memory.
  */
 export function writtenFiles(file: string): WrittenFiles {
   let files: Map<string, string> | null = null;
   const read = (): Map<string, string> => {
     if (!files) {
-      files = new Map();
-      try {
-        const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-        for (const [path, design] of Object.entries(
+      const raw = readKept(file, (text) => JSON.parse(text) as unknown, null);
+      files = new Map(
+        Object.entries(
           typeof raw === "object" && raw !== null ? raw : {},
-        )) {
-          if (typeof design === "string") {
-            files.set(path, design);
-          }
-        }
-      } catch {
-        // None yet, or not a list: an empty one.
-      }
+        ).filter(([, design]) => typeof design === "string"),
+      );
     }
     return files;
   };
@@ -74,7 +68,7 @@ export function writtenFiles(file: string): WrittenFiles {
         held.delete(oldest);
       }
       try {
-        writeFileSync(file, JSON.stringify(Object.fromEntries(held)));
+        writeWholeSync(file, JSON.stringify(Object.fromEntries(held)));
       } catch {
         // The list stays in memory until the next change.
       }

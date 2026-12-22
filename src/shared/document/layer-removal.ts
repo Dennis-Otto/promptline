@@ -8,6 +8,7 @@
 import type { Transaction } from "./history.ts";
 import type { Document, Id, Layer } from "./model.ts";
 import type { Operation } from "./operations.ts";
+import { emptiedGroups } from "./refs.ts";
 
 /** A step of the history, as the window and the chat commit it. */
 interface Edit {
@@ -20,8 +21,9 @@ function layerOrNull(document: Document, id: Id): Layer | null {
 }
 
 /**
- * The step that deletes a layer with its objects, which undo brings back together;
- * null for the last layer, which a document keeps, or one that is gone.
+ * The step that deletes a layer with its objects and the groups that then hold none,
+ * whose names stayed taken otherwise, which undo brings back together; null for the last
+ * layer, which a document keeps, or one that is gone.
  */
 export function deleteLayerEdit(document: Document, id: Id): Edit | null {
   const layer = layerOrNull(document, id);
@@ -34,6 +36,10 @@ export function deleteLayerEdit(document: Document, id: Id): Edit | null {
       ...layer.objects.map((object) => ({
         type: "remove-object" as const,
         id: object,
+      })),
+      ...emptiedGroups(document, layer.objects).map((group) => ({
+        type: "remove-group" as const,
+        id: group,
       })),
       { type: "remove-layer", id },
     ],

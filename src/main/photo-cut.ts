@@ -10,7 +10,6 @@ import {
   CUT_MARGIN,
   type PrintKinds,
   scanCutEdit,
-  scanLoops,
 } from "../shared/camera/scan-cut.ts";
 import { movedLoops } from "../shared/document/bed.ts";
 import type { History } from "../shared/document/history.ts";
@@ -22,6 +21,8 @@ import {
 } from "../shared/document/model.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { ScanCut } from "./c1/ipc.ts";
+import { loopsOf } from "./scan-work.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 import { answered, InputError, type LaserIpc } from "./x1/ipc.ts";
 
 /** Whether a photo under the drawing is one of the X1's cameras, which the call cuts on. */
@@ -49,20 +50,29 @@ export function photoCutHandlers(
   history: History,
   changed: (document: Document) => void,
   text: Text = textOf("en"),
+  // The thread of the work, which finds the print on the photo.
+  work: Work = inlineWork,
 ): void {
   ipcMain.handle("laser-cut-print", (_event, given) =>
-    answered((): ScanCut => {
-      const document = history.document;
-      const photo = document.bed?.photo;
+    answered(async (): Promise<ScanCut> => {
+      const photo = history.document.bed?.photo;
       if (!(photo && isX1Photo(photo.camera))) {
         throw new InputError(text("laser.problemNoPhoto"));
       }
       // The lines lie on the print where the photo lies, under the plate of the photo.
-      const plate = bedPlate(document);
+      const plate = bedPlate(history.document);
+      const loops = await loopsOf(
+        work,
+        photo,
+        picture,
+        CUT_MARGIN,
+        printKindsOf(given),
+      );
+      const { document } = history;
       const edit = scanCutEdit(
         document,
         movedLoops(
-          scanLoops(photo, picture, CUT_MARGIN, undefined, printKindsOf(given)),
+          loops,
           plateLeft(document, plate),
           plateTop(document, plate),
         ),

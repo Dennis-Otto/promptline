@@ -546,7 +546,7 @@ describe("cleaning up paths from the menu and the chat", () => {
     );
   });
 
-  it("cleans the paths in one step, and says that none lie on others after it", () => {
+  it("cleans the paths in one step, and says that none lie on others after it", async () => {
     const space: Workspace = {
       history: new History(
         drawn(
@@ -561,10 +561,10 @@ describe("cleaning up paths from the menu and the chat", () => {
     const call = (input: object) => {
       const tool = TOOLS.find((each) => each.name === "normalize_paths");
       assert.ok(tool);
-      return tool.run(space, input as never) as Record<string, unknown>;
+      return tool.run(space, input as never) as Promise<unknown>;
     };
     // The check changes nothing.
-    assert.deepEqual(call({ check: true }), {
+    assert.deepEqual(await call({ check: true }), {
       changed: false,
       turned: 0,
       joined: 0,
@@ -574,7 +574,7 @@ describe("cleaning up paths from the menu and the chat", () => {
     });
     assert.equal(space.history.steps.length, 0);
     // Of the group alone, the copy goes; the short line stays.
-    assert.deepEqual(call({ ids: ["g1"] }), {
+    assert.deepEqual(await call({ ids: ["g1"] }), {
       changed: true,
       turned: 0,
       joined: 0,
@@ -584,7 +584,7 @@ describe("cleaning up paths from the menu and the chat", () => {
       left: 0,
     });
     assert.equal(space.history.steps.at(-1)?.label, "Clean up 2 path(s)");
-    assert.deepEqual(call({ tolerance: 0.1 }), {
+    assert.deepEqual(await call({ tolerance: 0.1 }), {
       changed: true,
       turned: 0,
       joined: 0,
@@ -593,7 +593,7 @@ describe("cleaning up paths from the menu and the chat", () => {
       removed: ["c"],
       left: 0,
     });
-    assert.deepEqual(call({}), {
+    assert.deepEqual(await call({}), {
       changed: false,
       turned: 0,
       joined: 0,

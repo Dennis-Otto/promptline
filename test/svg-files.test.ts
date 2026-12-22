@@ -6,6 +6,7 @@ import { MAX_PICTURE, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { Nesting, type NestThread } from "../src/main/nesting.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
+import { MACHINES } from "../src/shared/document/machines.ts";
 import { boxOfIds, roundOf } from "../src/shared/document/measure.ts";
 import {
   createDocument,
@@ -605,6 +606,7 @@ describe("the chat tool import_svg", () => {
     const watched: Workspace = {
       ...placing(Object.fromEntries(paths.map((file) => [file, square]))).space,
       progress: (look) => looks.push(look),
+      machines: () => MACHINES,
     };
     const tool = TOOLS.find((each) => each.name === "import_svg");
     const shown = (await tool?.run(watched, { files: paths } as never)) as {

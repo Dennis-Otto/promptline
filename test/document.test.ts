@@ -4,7 +4,6 @@ import fc from "fast-check";
 import {
   History,
   historyList,
-  propose,
   type Transaction,
 } from "../src/shared/document/history.ts";
 import { changedSince } from "../src/shared/document/lineage.ts";
@@ -991,6 +990,17 @@ describe("History", () => {
     assert.equal(history.document.layers[1]?.objects.length, 0);
     assert.equal(history.redo(), "Add two");
     assert.deepEqual(history.document.layers[1]?.objects, ["a", "b"]);
+    // What a step led to goes and comes with it, however often.
+    const newest = history.steps.at(-1);
+    assert.ok(newest);
+    history.extend(newest, [
+      { type: "update-object", id: "a", patch: { name: "Sharp" } },
+    ]);
+    for (const _time of [1, 2, 3]) {
+      history.undo();
+      history.redo();
+      assert.equal(history.document.objects.a?.name, "Sharp");
+    }
     history.undo();
     history.undo();
     assert.deepEqual(history.document, start);
@@ -1063,16 +1073,6 @@ describe("History", () => {
     );
     assert.equal(history.document, before);
     assert.equal(history.canUndo, false);
-  });
-
-  it("proposes a step without taking it", () => {
-    const document = sample();
-    const proposed = propose(document, move);
-    assert.deepEqual(
-      (proposed.objects.r as DrawObject).transform,
-      [1, 0, 0, 1, 5, 5],
-    );
-    assert.deepEqual(document.objects.r?.transform, IDENTITY);
   });
 });
 

@@ -9,12 +9,13 @@
  * as xTool Studio writes what Promptline knows. Plain functions, for the main process
  * and the tests.
  */
+
 import { strFromU8, unzipSync } from "fflate";
-import { base64Bytes, bytesBase64 } from "../base64.ts";
+import { base64Bytes } from "../base64.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { C1_PROCESSES, type C1Settings, c1Read } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
-import { pictureSize } from "./image.ts";
+import { dataUrlOf, pictureSize } from "./image.ts";
 import {
   type Beam,
   DEFAULT_MODULE,
@@ -45,6 +46,7 @@ import {
   type Style,
   tidyPlateName,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import { transformedPath } from "./path-data.ts";
 import { plateOf } from "./plate-objects.ts";
@@ -840,7 +842,7 @@ function objectOf(
       style: { fill: null, stroke: null, strokeWidth: 0 },
       width: size.width * kx,
       height: size.height * ky,
-      src: `data:image/${size.type};base64,${bytesBase64(bytes)}`,
+      src: dataUrlOf(bytes, `image/${size.type}`),
     };
   }
   if (text(display.dPath)) {
@@ -1147,20 +1149,8 @@ export function xsImportEdit(
       .map((id) => [id, plateOf(project, id)] as const),
   );
   const kept = (id: Id) => (plateOfObject.get(id) as number) < room;
-  const taken = new Set([
-    ...Object.keys(target.objects),
-    ...Object.keys(target.groups ?? {}),
-    ...target.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (id: Id) => {
-    const prefix = id.replace(/-\d+$/, "");
-    let count = 1;
-    while (taken.has(`${prefix}-${count}`)) {
-      count += 1;
-    }
-    taken.add(`${prefix}-${count}`);
-    return `${prefix}-${count}`;
-  };
+  const { next } = newIds(target);
+  const fresh = (id: Id) => next(id.replace(/-\d+$/, ""));
   // The groups of the objects that come.
   const used = new Set(
     [...plateOfObject.keys()]

@@ -16,6 +16,7 @@ import {
   stretchedPath,
 } from "../src/shared/document/stretch.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { germanRefusal } from "./refused.ts";
 
 /** A topper as letters in a box of 60 × 20 mm on two stakes, their points ending at 90 mm. */
 const TOPPER =
@@ -169,6 +170,49 @@ describe("a path stretched at a cut", () => {
     assert.throws(
       () => stretchedPath(TOPPER, [1, 0, 0, 0, 0, 0], "x", 30, 5),
       /flattened to a line/,
+    );
+  });
+
+  it("says in the window what it refuses, in its language", () => {
+    const refused = (
+      d: string,
+      axis: "x" | "y",
+      at: number,
+      by: number,
+      transform: Matrix = IDENTITY,
+    ) => germanRefusal(() => stretchedPath(d, transform, axis, at, by));
+    assert.equal(
+      refused("M0 0 C 0 10 10 10 10 0 Z", "y", 3.5, 5),
+      "Eine Kurve kreuzt den Schnitt bei 3,5 mm, das dürfen nur gerade Linien: Schneide dort, wo gerade Linien laufen, etwa entlang eines Stabs.",
+    );
+    assert.equal(
+      refused(TOPPER, "y", 50, -60),
+      "Die geraden Linien bei 50 mm laufen 60 mm ohne Ecke, dort lässt sich der Pfad nur um weniger als das kürzen.",
+    );
+    assert.equal(
+      refused(TOPPER, "x", 200, 5),
+      "Keine Linie des Pfads kreuzt den Schnitt bei 200 mm, dort streckt sich nichts.",
+    );
+    assert.equal(
+      refused(TOPPER, "x", 30, 5, [1, 0, 0, 0, 0, 0]),
+      "Der Pfad ist zu einer Linie zusammengedrückt und hat keine Länge zum Strecken.",
+    );
+    const round = withPath({
+      d: "M0 0 C 10 -10 20 -10 30 0 C 20 10 10 10 0 0 Z",
+    });
+    assert.equal(
+      germanRefusal(() => stretchEdit(round, "topper", { axis: "x", by: 5 })),
+      "Topper hat keine Stelle, die nur gerade Linien kreuzen, und lässt sich in dieser Richtung nicht strecken.",
+    );
+    assert.equal(
+      germanRefusal(() =>
+        stretchEdit(withPath({ locked: true }), "topper", { axis: "y", by: 5 }),
+      ),
+      "Topper ist gesperrt oder liegt auf einer gesperrten Ebene: Entsperre das zuerst.",
+    );
+    assert.equal(
+      germanRefusal(() => stretchEdit(round, "gone", { axis: "y", by: 5 })),
+      "Das Objekt ist nicht mehr da.",
     );
   });
 });

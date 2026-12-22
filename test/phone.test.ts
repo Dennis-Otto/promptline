@@ -10,12 +10,14 @@ import {
   COOKIE,
   cookieOf,
   hostAllowed,
+  ownOrigin,
   phoneName,
   privateAddress,
 } from "../src/main/phone/guard.ts";
 import {
   MAX_MISSES,
   MAX_PHONES,
+  MISS_PAUSE,
   PairedPhones,
   USE_INTERVAL,
 } from "../src/main/phone/phones.ts";
@@ -26,6 +28,7 @@ import {
   MAX_FILES,
   MAX_OBJECTS,
   MAX_PROMPT,
+  messageIdOf,
   messageOf,
   PORT_TRIES,
   pageBuild,
@@ -126,6 +129,32 @@ describe("the guard of the phone", () => {
     assert.equal(hostAllowed("evil.example:47323", 47323), false);
     assert.equal(hostAllowed("192.168.1.2", 47323), false);
     assert.equal(hostAllowed(undefined, 47323), false);
+  });
+
+  it("lets only the page of this server ask for something, by its address and port", () => {
+    const host = "192.168.1.20:47323";
+    for (const own of [
+      "http://192.168.1.20:47323",
+      "HTTP://192.168.1.20:47323",
+      // Safari may send none, or "null", such as after a link of the app.
+      undefined,
+      "null",
+      "",
+      "capacitor://localhost",
+    ]) {
+      assert.equal(ownOrigin(own, host), true, String(own));
+    }
+    for (const other of [
+      "http://evil.example",
+      "https://evil.example",
+      "http://192.168.1.20:8080",
+      "http://192.168.1.20",
+      "http://192.168.1.20:47323.evil.example",
+      "http://192.168.1.21:47323",
+    ]) {
+      assert.equal(ownOrigin(other, host), false, other);
+    }
+    assert.equal(ownOrigin("http://192.168.1.20", undefined), false);
   });
 
   it("reads a cookie by its name", () => {
@@ -275,6 +304,12 @@ describe("the phones paired", () => {
       );
     }
     assert.ok(phones.pair(fresh.short, "Android"));
+    // Between the two, a moment without a code, so that a new one is no new chance.
+    assert.equal(phones.paused, true);
+    time += MISS_PAUSE - 1;
+    assert.equal(phones.paused, true);
+    time += 1;
+    assert.equal(phones.paused, false);
     // A code that ran out pairs nothing, right or wrong.
     const late = phones.code();
     time += PAIR_TIME;
@@ -573,6 +608,19 @@ describe("a message of the phone", () => {
     }
   });
 
+  it("knows a message again by the id that the page gives it", () => {
+    assert.equal(messageIdOf({ prompt: "x", id: "0f1e2d3c" }), "0f1e2d3c");
+    for (const raw of [
+      null,
+      {},
+      { id: 5 },
+      { id: "short" },
+      { id: "a b c d e" },
+    ]) {
+      assert.equal(messageIdOf(raw), null);
+    }
+  });
+
   it("finds the photo of the bed by its key", () => {
     const document = withPhoto(startDocument());
     const key = phoneCanvas(document).photo?.key as string;
@@ -862,14 +910,18 @@ describe("the server of the phone", () => {
       const first = page.parts[0] as {
         locale: string;
         chat: unknown;
+        writing: unknown;
       };
       assert.deepEqual(Object.keys(first), [
         "build",
         "locale",
         "chat",
+        "writing",
         "extras",
       ]);
       assert.equal(first.locale, "en");
+      // None is written: a phone that slept drops the half answer that it still has.
+      assert.equal(first.writing, null);
       assert.deepEqual(first.chat, {
         entries: [],
         working: false,
@@ -1064,6 +1116,28 @@ describe("the server of the phone", () => {
       });
       assert.equal(sent.status, 202);
       assert.deepEqual(prompts, [{ prompt: "A star", files: 1 }]);
+      // A message sent again, as its answer got lost, goes to the agent once.
+      const say = (prompt: string, id: string) =>
+        call(running.port, "POST", "/api/chat", {
+          headers: { cookie },
+          body: JSON.stringify({ prompt, id }),
+        });
+      assert.equal((await say("A ring", "0123456789")).status, 202);
+      assert.equal((await say("A ring", "0123456789")).status, 202);
+      assert.equal(
+        prompts.filter(({ prompt }) => prompt === "A ring").length,
+        1,
+      );
+      // The server knows the newest hundred again, not every message for ever.
+      for (let at = 0; at < 100; at += 1) {
+        await say("More", `message-${at}`);
+      }
+      await say("A ring", "0123456789");
+      assert.equal(
+        prompts.filter(({ prompt }) => prompt === "A ring").length,
+        2,
+      );
+      prompts.length = 0;
       assert.equal(
         (
           await call(running.port, "POST", "/api/chat", {
@@ -1103,6 +1177,83 @@ describe("the server of the phone", () => {
     await running.close();
     await second.ended;
     assert.equal(running.connected(), 0);
+  });
+
+  it("ends the page of a phone that makes room for the eleventh, or for a Safari", async () => {
+    const { running, pair, phones } = await served();
+    try {
+      // On, as a link to Safari holds only then.
+      phones.setOn(true);
+      const first = await listen(running.port, await pair("iPhone Safari"));
+      await first.next(1);
+      const others: string[] = [];
+      for (let at = 1; at < MAX_PHONES; at += 1) {
+        others.push(await pair("Android Chrome"));
+      }
+      const second = await listen(running.port, others[0] as string);
+      await second.next(1);
+      assert.equal(running.connected(), 2);
+      await pair("Android Chrome");
+      await first.ended;
+      await until(() => running.connected() === 1, "the end of the first page");
+      // The Safari of the last takes the place of the second.
+      const link = phones.handover(phones.list().at(-1)?.id as string);
+      assert.ok(link);
+      const taken = await call(running.port, "POST", "/api/handover/take", {
+        body: JSON.stringify({ code: link.code }),
+      });
+      assert.equal(taken.status, 200);
+      await second.ended;
+      assert.equal(phones.list().length, MAX_PHONES);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("does nothing that a page of another address or port asks, and says as wrong codes end the code", async () => {
+    const { running, pair, phones, prompts, asked } = await served();
+    try {
+      const cookie = await pair();
+      const own = `http://127.0.0.1:${running.port}`;
+      const message = (origin?: string) =>
+        call(running.port, "POST", "/api/chat", {
+          headers: { cookie, ...(origin ? { origin } : {}) },
+          body: JSON.stringify({ prompt: "A star", files: [] }),
+        });
+      // Another server on this computer: the browser sends it the cookie all the same.
+      const refused = await message("http://127.0.0.1:8080");
+      assert.equal(refused.status, 403);
+      assert.deepEqual(JSON.parse(String(refused.body)), { error: "origin" });
+      assert.equal(prompts.length, 0);
+      for (const origin of [own, "null", undefined]) {
+        assert.equal((await message(origin)).status, 202);
+      }
+      assert.equal(prompts.length, 3);
+      // Nor does it use up the tries of the code.
+      const { code, short } = phones.code();
+      const wrong = short === "000000" ? "000001" : "000000";
+      const tries = (origin: string, count: number) =>
+        Promise.all(
+          Array.from({ length: count }, () =>
+            call(running.port, "POST", "/api/pair", {
+              headers: { origin },
+              body: JSON.stringify({ code: wrong }),
+            }),
+          ),
+        );
+      await tries("https://evil.example", MAX_MISSES);
+      assert.equal(phones.code().code, code);
+      // The page itself: the fifth ends the code, which the window hears of once.
+      const heard = () => asked.filter((each) => each === "changed").length;
+      const before = heard();
+      await tries(own, MAX_MISSES - 1);
+      assert.equal(heard(), before);
+      await tries(own, 3);
+      assert.equal(heard(), before + 1);
+      assert.equal(phones.paused, true);
+    } finally {
+      await running.close();
+    }
   });
 
   it("closes a page whose answer fails once it began", async () => {
@@ -1207,6 +1358,11 @@ describe("the control of the phone", () => {
     assert.ok(on.code && on.expires);
     assert.match(String(on.short), /^\d{6}$/);
     assert.deepEqual(certified, [["192.168.1.20"]]);
+    // A code only for who shows it: none while the sheet of the window is closed.
+    const closed = control.status(false);
+    assert.deepEqual([closed.code, closed.short], [null, null]);
+    assert.equal(closed.port, on.port);
+    assert.equal("paused" in closed, false);
     // Again: the server that runs stays.
     assert.equal((await control.set(true)).port, on.port);
     assert.equal(certified.length, 1);
@@ -1217,7 +1373,8 @@ describe("the control of the phone", () => {
       () => {},
       () => [],
     );
-    assert.equal((await later.resume()).on, true);
+    const resumed = await later.resume();
+    assert.deepEqual([resumed.on, resumed.code], [true, null]);
     await later.close();
     // A phone pairs, then goes off the list.
     const paired = await call(on.port as number, "POST", "/api/pair", {
@@ -1225,6 +1382,13 @@ describe("the control of the phone", () => {
     });
     assert.equal(paired.status, 200);
     assert.equal(changes, 1);
+    // Wrong codes end the code, and the sheet hears that a new one comes soon.
+    const { short } = control.status();
+    for (let at = 0; at < MAX_MISSES; at += 1) {
+      phones.pair(short === "000000" ? "000001" : "000000", "Android");
+    }
+    const paused = control.status();
+    assert.deepEqual([paused.code, paused.paused], [null, true]);
     const id = control.status().phones[0]?.id as string;
     assert.equal(control.remove("other").phones.length, 1);
     assert.equal(control.remove(id).phones.length, 0);
@@ -1487,6 +1651,12 @@ describe("the page of the phone", () => {
     assert.deepEqual(shrunk(4096, 3072), { width: 2048, height: 1536 });
     assert.deepEqual(shrunk(800, 600), { width: 800, height: 600 });
     assert.deepEqual(shrunk(0, 0), { width: 1, height: 1 });
+    assert.doesNotMatch(photosHtml(["a.jpg"], text), /photo-coming/);
+    // A ring for each photo that is still being made small.
+    assert.equal(
+      photosHtml([], text, 2).match(/class="photo-coming"/g)?.length,
+      2,
+    );
     const html = photosHtml(["a<b>.jpg"], text);
     assert.match(html, /a&lt;b&gt;\.jpg/);
     assert.match(html, /data-drop="0"/);
@@ -1603,6 +1773,9 @@ describe("the sheet of the phone", () => {
       phoneSheetHtml({ ...status, addresses: [] }),
       new RegExp(text("phone.noNetwork")),
     );
+    const paused = phoneSheetHtml({ ...status, code: null, paused: true });
+    assert.match(paused, new RegExp(text("phone.paused")));
+    assert.equal(paused.includes("phone-qr"), false);
   });
 
   it("draws a QR code that scanners read, and knows the photos by their names", () => {

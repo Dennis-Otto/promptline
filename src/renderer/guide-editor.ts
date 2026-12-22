@@ -29,6 +29,8 @@ export interface EditorStep {
   readonly text: string;
   readonly tip: string;
   readonly warning: string;
+  /** The chapter that the step belongs to, as the guide was made. */
+  readonly chapter?: string | undefined;
   readonly parts: readonly string[];
   /** How many of each part the step puts on, and what to hold, as the guide was made: kept as they are. */
   readonly counts?: StepCounts | undefined;
@@ -72,6 +74,7 @@ export function editorOf(from: string, source: GuideSource): EditorGuide {
       parts: step.parts,
       ...(step.counts === undefined ? {} : { counts: step.counts }),
       ...(step.hold === undefined ? {} : { hold: step.hold }),
+      ...chapterOf(step),
       pictures: step.pictures.map((name) => ({ name })),
     })),
   };
@@ -135,7 +138,14 @@ export function stepsHtml(
   text: Text,
 ): string {
   const steps = editor.steps
-    .map((step, at) => stepHtml(step, at, editor.steps.length, url, text))
+    .map((step, at) => {
+      const heading =
+        step.chapter !== undefined &&
+        step.chapter !== editor.steps[at - 1]?.chapter
+          ? `<li class="guide-edit-chapter">${escapeHtml(step.chapter)}</li>`
+          : "";
+      return `${heading}${stepHtml(step, at, editor.steps.length, url, text)}`;
+    })
     .join("");
   const add =
     editor.steps.length < GUIDE_LIMITS.steps
@@ -271,12 +281,27 @@ export function unpictured(
   );
 }
 
+/** The chapter of a step, for another in the same; nothing without one. */
+function chapterOf(
+  step: { readonly chapter?: string | undefined } | undefined,
+): { chapter?: string } {
+  return step?.chapter === undefined ? {} : { chapter: step.chapter };
+}
+
 /** The editor with a new step at its end, without words or pictures yet. */
 export function withNewStep(editor: EditorGuide): EditorGuide {
   const id = Math.max(-1, ...editor.steps.map((step) => step.id)) + 1;
   return withSteps(editor, [
     ...editor.steps,
-    { id, text: "", tip: "", warning: "", parts: [], pictures: [] },
+    {
+      id,
+      text: "",
+      tip: "",
+      warning: "",
+      parts: [],
+      pictures: [],
+      ...chapterOf(editor.steps.at(-1)),
+    },
   ]);
 }
 
@@ -351,8 +376,14 @@ export function draftOf(editor: EditorGuide): GuideDraft {
       tip: step.tip,
       warning: step.warning,
       ...(step.hold === undefined ? {} : { hold: step.hold }),
+      ...chapterOf(step),
     })),
   };
+}
+
+/** Whether the editor holds anything else than what it opened with, which closing it would lose. */
+export function changedGuide(opened: EditorGuide, now: EditorGuide): boolean {
+  return JSON.stringify(draftOf(opened)) !== JSON.stringify(draftOf(now));
 }
 
 /** What the editor says for why a guide can't be saved, each reason a sentence. */

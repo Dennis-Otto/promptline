@@ -64,6 +64,7 @@ function inverse([a, b, c, d, e, f]: Matrix): Matrix {
   if (Math.abs(det) < 1e-12) {
     throw new DocumentError(
       "The path is flattened to a line by its transform, so it has no length to stretch.",
+      { key: "refused.stretchFlat" },
     );
   }
   return [
@@ -262,17 +263,23 @@ export function stretchedPath(
   if (cut.crossing === 0) {
     throw new DocumentError(
       `No line of the path crosses ${axis} = ${tidy(at)} mm, so nothing there stretches.`,
+      { key: "refused.stretchNothing", values: { at: tidy(at) } },
     );
   }
   if (cut.curved) {
     throw new DocumentError(
       `A curve crosses ${axis} = ${tidy(at)} mm: only straight lines may cross where a path stretches. Cut where straight lines run, such as along a stake.`,
+      { key: "refused.stretchCurve", values: { at: tidy(at) } },
     );
   }
   const room = cut.band.to - cut.band.from;
   if (by < 0 && -by >= room) {
     throw new DocumentError(
       `The straight lines at ${tidy(at)} mm run ${tidy(room)} mm without a corner, so the path shortens there by less than that; shorter would fold it.`,
+      {
+        key: "refused.stretchFold",
+        values: { at: tidy(at), room: tidy(room) },
+      },
     );
   }
   const index = axis === "x" ? 0 : 1;
@@ -336,7 +343,9 @@ export function stretchEdit(
 ): Stretched {
   const object = document.objects[id] as DrawObject | undefined;
   if (!object) {
-    throw new DocumentError(`The document has no object ${id}.`);
+    throw new DocumentError(`The document has no object ${id}.`, {
+      key: "refused.gone",
+    });
   }
   if (object.kind !== "path") {
     throw new DocumentError(
@@ -346,6 +355,7 @@ export function stretchEdit(
   if (object.locked === true || layerHolding(document, id).locked) {
     throw new DocumentError(
       `${object.name} is locked or lies on a locked layer: unlock it first.`,
+      { key: "refused.locked", values: { name: object.name } },
     );
   }
   const { axis, by } = request;
@@ -360,6 +370,7 @@ export function stretchEdit(
     if (!longest) {
       throw new DocumentError(
         `${object.name} has no band that only straight lines cross ${axis === "x" ? "across" : "down"}, so it can't stretch that way.`,
+        { key: "refused.stretchNone", values: { name: object.name } },
       );
     }
     at = tidy((longest.from + longest.to) / 2);

@@ -28,7 +28,7 @@
 
 [description_good]
 status = "Met"
-justification = "The README says in its first lines what Promptline is: an AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter, whose chat with Claude Code or Codex draws the part, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio: https://github.com/Dennis-Otto/promptline#readme"
+justification = "The README says in its first lines what Promptline is: you describe a part in the chat, and Claude Code or Codex draws it in millimetres, checks it for the xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio: https://github.com/Dennis-Otto/promptline#readme"
 
 [interact]
 status = "Met"
@@ -112,7 +112,7 @@ justification = "No security mechanism depends on a broken algorithm. MD5 appear
 
 [crypto_weaknesses]
 status = "Met"
-justification = "Security relies on TLS defaults, SHA-256, HMAC-SHA-256 and ECDSA P-256; the X1 is pinned by the SHA-256 fingerprint of its certificate and the C1 by the name in its certificate. SHA-1 and MD5 occur only as protocol checksums, not as security mechanisms."
+justification = "Security relies on TLS defaults, SHA-256, HMAC-SHA-256 and ECDSA P-256; the X1 and the O1 are pinned by the SHA-256 fingerprint of their certificate and the C1 by the name in its certificate. SHA-1 and MD5 occur only as protocol checksums, not as security mechanisms."
 
 [crypto_pfs]
 status = "Met"
@@ -236,7 +236,7 @@ justification = "Credentials are kept apart from the settings and the projects a
 
 [crypto_used_network]
 status = "Unmet"
-justification = "Every connection to a service or a device that offers TLS uses it: OpenAI, Hugging Face, the releases on GitHub, the X1 and the C1. The page for phones in the home network, off until the user turns it on, speaks only plain HTTP, as docs/phone.md says (its HTTPS port only sends Safari on), and the push of Home Assistant and the addresses that the user writes in a message use the scheme that the user gives."
+justification = "Every connection to a service or a device that offers TLS uses it: OpenAI, Google, OpenRouter, fal.ai, Atomm, Hugging Face, the releases on GitHub, the X1, the O1 and the C1. The page for phones in the home network, off until the user turns it on, speaks only plain HTTP, as docs/phone.md says (its HTTPS port only sends Safari on), and the push of Home Assistant and the addresses that the user writes in a message use the scheme that the user gives."
 
 [crypto_tls12]
 status = "Met"
@@ -244,11 +244,11 @@ justification = "Every TLS connection uses Electron's Node or Chromium, whose lo
 
 [crypto_certificate_verification]
 status = "Met"
-justification = "Every HTTPS request goes through Electron's net.fetch or Node, which verify certificates, and Promptline turns that off nowhere. The X1 and the C1 sit at addresses of the home network that no public certificate names, so their checks are pinned instead: the X1's certificate must chain to xTool's root and keep the SHA-256 fingerprint seen at the pairing, the C1's must chain to a known root and name the serial number of the paired device: https://github.com/Dennis-Otto/promptline/blob/main/docs/decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md"
+justification = "Every HTTPS request goes through Electron's net.fetch or Node, which verify certificates, and Promptline turns that off nowhere. The X1, the O1 and the C1 sit at addresses of the home network that no public certificate names, so their checks are pinned instead: the certificate of the X1 and of the O1 must chain to xTool's root and keep the SHA-256 fingerprint seen at the pairing, the C1's must chain to a known root and name the serial number of the paired device: https://github.com/Dennis-Otto/promptline/blob/main/docs/decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md"
 
 [crypto_verification_private]
 status = "Met"
-justification = "Certificates are verified in the TLS handshake, before any request with a key or a token is sent: by net.fetch and Node for the services, by the check of the C1's name during the handshake, and for the X1 by its fingerprint on secureConnect, before the WebSocket that carries its token opens."
+justification = "Certificates are verified in the TLS handshake, before any request with a key or a token is sent: by net.fetch and Node for the services, by the check of the C1's name during the handshake, and for the X1 and the O1 by their fingerprint on secureConnect, before the WebSocket that carries its token opens."
 
 [input_validation]
 status = "Met"

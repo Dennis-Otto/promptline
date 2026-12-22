@@ -125,7 +125,7 @@ describe("one region of a picture of the chat remade", () => {
     };
     const hooks: JobHooks = { first: () => {} };
     assert.deepEqual(
-      startRegionEdit(
+      await startRegionEdit(
         host,
         { file: "a.png", mask: MASK, prompt: "a hat" },
         2,
@@ -158,19 +158,27 @@ describe("one region of a picture of the chat remade", () => {
       [0, 0, 1, 1, 0, 0, 1, 1],
     );
     // One draft and no hooks unless asked.
-    startRegionEdit(host, { file: "a.png", mask: MASK, prompt: "a hat" });
+    await startRegionEdit(host, { file: "a.png", mask: MASK, prompt: "a hat" });
     assert.deepEqual(started.at(-1), { count: 1, hooks: {} });
     // Why none starts.
     assert.deepEqual(
-      startRegionEdit(host, { file: "gone.png", mask: MASK, prompt: "a hat" }),
+      await startRegionEdit(host, {
+        file: "gone.png",
+        mask: MASK,
+        prompt: "a hat",
+      }),
       { problem: "gone" },
     );
     assert.deepEqual(
-      startRegionEdit(host, { file: "photo.jpg", mask: MASK, prompt: "a hat" }),
+      await startRegionEdit(host, {
+        file: "photo.jpg",
+        mask: MASK,
+        prompt: "a hat",
+      }),
       { problem: "png" },
     );
     assert.deepEqual(
-      startRegionEdit(host, {
+      await startRegionEdit(host, {
         file: "a.png",
         mask: new Uint8Array([1, 2]),
         prompt: "a hat",
@@ -178,7 +186,7 @@ describe("one region of a picture of the chat remade", () => {
       { problem: "mask" },
     );
     assert.deepEqual(
-      startRegionEdit(host, {
+      await startRegionEdit(host, {
         file: "a.png",
         mask: encodePng(pixels(4, 2, () => [0, 0, 0, 0])),
         prompt: "a hat",

@@ -1,13 +1,12 @@
 /**
  * The user's library of materials in a file of the user's data, materials.json,
  * readable and writable by the user alone, which holds for every project: read at the
- * start, where a missing or broken file gives Promptline's materials, and written after
- * each change, which the windows hear of. Without a file, the library stays in memory.
+ * start, where a missing file gives Promptline's materials, as a broken one does, which
+ * is put aside, and written after each change, which the windows hear of. Without a file, the library stays in memory.
  * Its example photos are made here, by the codec of the main process, from the photo
  * of the bed under the drawing or from a picture file, for the window and the agents
  * alike.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import {
   type Box,
   bedRegion,
@@ -35,6 +34,7 @@ import {
 } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
 import { DocumentError } from "../shared/document/model.ts";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 import type { Codec } from "./x1/laser.ts";
 
 /** The most bytes of a picture file that an example photo is made from. */
@@ -63,11 +63,7 @@ export function markedBox(raw: unknown): Box | null {
 
 /** The library of a file; Promptline's materials where it is missing or broken. */
 export function readMaterialLibrary(file: string): StoredLibrary {
-  try {
-    return libraryFrom(JSON.parse(readFileSync(file, "utf8")));
-  } catch {
-    return EMPTY_LIBRARY;
-  }
+  return readKept(file, (text) => libraryFrom(JSON.parse(text)), EMPTY_LIBRARY);
 }
 
 /** Writes the library, readable and writable by the user alone. */
@@ -75,10 +71,9 @@ export function writeMaterialLibrary(
   file: string,
   stored: StoredLibrary,
 ): void {
-  writeFileSync(
+  writeWholeSync(
     file,
     `${JSON.stringify({ format: FORMAT, version: 1, ...stored }, null, 2)}\n`,
-    { mode: 0o600 },
   );
 }
 

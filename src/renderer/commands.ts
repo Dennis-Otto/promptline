@@ -438,8 +438,8 @@ export const COMMANDS: readonly Command[] = [
     acts: ["background"],
     words: "words.background",
   }),
+  // Only the menu of a right click offers it, whose point says which object.
   menu("cut-out-object", "menu.cutOutObject", "picture", {
-    acts: ["background"],
     words: "words.background",
   }),
   menu("read-text", "menu.readText", "picture", {
@@ -660,6 +660,9 @@ export const COMMANDS: readonly Command[] = [
   menu("layer-select", "layers.selectObjects", "edit"),
   menu("layer-duplicate", "layers.duplicate", "edit"),
   menu("layer-merge-down", "layers.mergeDown", "edit"),
+  menu("layer-rename", "layers.renameIt", "edit"),
+  menu("layer-up", "layers.up", "edit"),
+  menu("layer-down", "layers.down", "edit"),
 ];
 
 const BY_ID = new Map<string, Command>(

@@ -3,8 +3,8 @@
  * under Open Recent. They live in a file of their own in the user's data, apart from
  * the settings, as they are no choice of the user.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 
 /** How many projects the menu keeps. */
 export const MAX_RECENT = 10;
@@ -36,12 +36,7 @@ export function withoutRecent(
 
 /** The list of a file, or none where it is missing or isn't a list of paths. */
 export function readRecent(file: string): string[] {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return [];
-  }
+  const raw = readKept(file, (text) => JSON.parse(text) as unknown, []);
   return Array.isArray(raw)
     ? raw
         .filter(
@@ -53,7 +48,7 @@ export function readRecent(file: string): string[] {
 
 /** Writes the list, readable and writable by the user alone. */
 export function writeRecent(file: string, files: readonly string[]): void {
-  writeFileSync(file, `${JSON.stringify(files, null, 2)}\n`, { mode: 0o600 });
+  writeWholeSync(file, `${JSON.stringify(files, null, 2)}\n`);
 }
 
 /**

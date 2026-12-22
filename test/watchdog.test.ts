@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ChatEvent } from "../src/main/agents/claude.ts";
 import {
+  CALL_PATIENCE,
   type Clock,
   retryMessage,
   STALL_AFTER,
@@ -37,11 +38,12 @@ function turn() {
 /** A clock whose timers run when the test says, and what it set and cleared. */
 function clock() {
   const timers = new Map<number, () => void>();
+  const waits: number[] = [];
   let count = 0;
   const cleared: unknown[] = [];
   const fake: Clock = {
     set: (run, ms) => {
-      assert.equal(ms, 1000);
+      waits.push(ms);
       count += 1;
       timers.set(count, run);
       return count;
@@ -56,7 +58,7 @@ function clock() {
     timers.delete(id);
     run();
   };
-  return { fake, ring, timers, cleared };
+  return { fake, ring, timers, cleared, waits };
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -90,6 +92,40 @@ describe("the watch over a turn that hangs", () => {
       { type: "stalled", seconds: 1 },
     ]);
     assert.equal(time.timers.size, 0);
+    assert.deepEqual(new Set(time.waits), new Set([1000]));
+  });
+
+  it("waits five times as long while the agent writes the call of a tool, and notices a hang there too", async () => {
+    const { events, say, end } = turn();
+    const time = clock();
+    const seen: unknown[] = [];
+    const reading = (async () => {
+      for await (const event of watchdog(events, 60_000, time.fake)) {
+        seen.push(event);
+      }
+    })();
+    await tick();
+    const calling = { type: "calling", id: "t1", name: "batch" } as const;
+    say(calling);
+    await tick();
+    // The first while is long, those after it as ever.
+    time.ring();
+    await tick();
+    time.ring();
+    await tick();
+    say({ type: "text", text: "Done" });
+    await tick();
+    assert.deepEqual(time.waits, [60_000, 300_000, 60_000, 60_000, 60_000]);
+    end();
+    await reading;
+    assert.deepEqual(seen, [
+      calling,
+      { type: "stalled", seconds: 300 },
+      { type: "stalled", seconds: 360 },
+      { type: "text", text: "Done" },
+    ]);
+    // The longest that a hang goes unnoticed.
+    assert.equal(STALL_AFTER * CALL_PATIENCE, 5 * 60_000);
   });
 
   it("waits without a word while a tool of Promptline runs", async () => {

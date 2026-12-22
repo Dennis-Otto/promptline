@@ -66,7 +66,7 @@ import {
   type Process,
 } from "../shared/document/model.ts";
 import type { LayerPatch } from "../shared/document/operations.ts";
-import { type Text, textOf } from "../shared/i18n.ts";
+import { numberText, type Text, textOf } from "../shared/i18n.ts";
 import { c1RowHtml } from "./c1-row.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
@@ -217,7 +217,16 @@ function objectNode(
 /** An item of the tree of a layer: an object, or a group with its members of the layer. */
 export type TreeItem =
   | { readonly object: DrawObject }
-  | { readonly group: Group; readonly members: readonly DrawObject[] };
+  | {
+      readonly group: Group;
+      readonly members: readonly DrawObject[];
+      /**
+       * Where the members that it lists while it is open begin and end, for a piece of a
+       * large group (treePieces); the first piece alone has the row of the group.
+       */
+      readonly from?: number;
+      readonly to?: number;
+    };
 
 /** The items of the tree of each layer of a document, kept by the document, which never changes. */
 const itemsKept = new WeakMap<Document, Map<Id, readonly TreeItem[]>>();
@@ -264,9 +273,11 @@ export function treeItems(
 
 /** How many rows an item shows: a group its own, and those of its members while it is open. */
 export function itemRows(item: TreeItem, collapsed: ReadonlySet<Id>): number {
-  return "group" in item && !collapsed.has(item.group.id)
-    ? 1 + item.members.length
-    : 1;
+  if (!("group" in item) || collapsed.has(item.group.id)) {
+    return 1;
+  }
+  const { from = 0, to = item.members.length } = item;
+  return (from === 0 ? 1 : 0) + to - from;
 }
 
 /** The rows of an item: an object with the icon of its kind and its name, a group as a folder with its members below it unless it is folded. */
@@ -279,41 +290,101 @@ function itemHtml(
   if ("object" in item) {
     return objectNode(item.object, selected, text);
   }
-  const { group, members } = item;
+  const { group, members, from = 0, to = members.length } = item;
   const open = !collapsed.has(group.id);
+  const listed = open
+    ? `<li class="members"><ul>${members
+        .slice(from, to)
+        .map((each) => objectNode(each, selected, text))
+        .join("")}</ul></li>`
+    : "";
+  if (from > 0) {
+    return listed;
+  }
   const all = members.every((each) => selected.has(each.id));
-  const row =
+  return (
     `<li class="node group" data-group="${escapeHtml(group.id)}" aria-selected="${all}" aria-expanded="${open}">` +
     `<button type="button" class="caret" data-act="fold" aria-label="${escapeHtml(text(open ? "tree.fold" : "tree.unfold"))}">${iconSvg(open ? ChevronDown : ChevronRight)}</button>` +
     `<span class="icon" aria-hidden="true">${iconSvg(Folder)}</span>` +
     `<span class="name" title="${escapeHtml(text("tree.rename"))}">${escapeHtml(group.name)}</span>` +
     referButton("refer-group", group.name, text) +
-    `<span class="count">${members.length}</span></li>`;
-  return open
-    ? `${row}<li class="members"><ul>${members.map((each) => objectNode(each, selected, text)).join("")}</ul></li>`
-    : row;
+    `<span class="count">${members.length}</span></li>${listed}`
+  );
 }
 
 /**
  * How many rows make a part of a tree at least: a large tree shows the parts that
  * scroll into view, and each other part as a placeholder as high as its rows, so that
- * the page holds a few hundred rows, not tens of thousands. A part holds whole items,
- * so an open group ends the part that it begins in.
+ * the page holds a few hundred rows, not tens of thousands. A part holds whole pieces
+ * of the tree (treePieces), so an open group ends the part that it begins in, unless it
+ * has more members than a part: then it goes on in parts of its own.
  */
 export const TREE_PART = 60;
+
+/**
+ * The groups of which every object is selected, found in one pass over the objects, as
+ * the tree marks its groups anew at each change of the selection, such as each frame of
+ * a selection rectangle.
+ */
+export function wholeGroups(
+  document: Document,
+  selected: ReadonlySet<Id>,
+): ReadonlySet<Id> {
+  const whole = new Set<Id>();
+  const parted = new Set<Id>();
+  for (const { id, group } of Object.values(document.objects)) {
+    if (group) {
+      (selected.has(id) ? whole : parted).add(group);
+    }
+  }
+  return new Set([...whole].filter((group) => !parted.has(group)));
+}
 
 /** Which parts of the tree of a layer show in full; the others wait as placeholders. */
 export type TreeParts = (layer: Id, part: number) => boolean;
 
-/** The parts of a tree: the index of the first item of each, and how many rows each shows. */
+/**
+ * The items of a tree as its parts hold them: each as it is, but an open group of more
+ * members than a part in pieces of as many, the first with the row of the group.
+ */
+function treePieces(
+  items: readonly TreeItem[],
+  collapsed: ReadonlySet<Id>,
+): readonly TreeItem[] {
+  return items.flatMap((item): readonly TreeItem[] => {
+    if (
+      !("group" in item) ||
+      item.members.length <= TREE_PART ||
+      collapsed.has(item.group.id)
+    ) {
+      return [item];
+    }
+    const { group, members } = item;
+    return Array.from(
+      { length: Math.ceil(members.length / TREE_PART) },
+      (_, at) => ({
+        group,
+        members,
+        from: at * TREE_PART,
+        to: Math.min(members.length, (at + 1) * TREE_PART),
+      }),
+    );
+  });
+}
+
+/**
+ * The parts of a tree: its pieces, the index of the first piece of each part, and how
+ * many rows each part shows.
+ */
 export function treePartsOf(
   items: readonly TreeItem[],
   collapsed: ReadonlySet<Id>,
-): { starts: number[]; rows: number[] } {
+): { pieces: readonly TreeItem[]; starts: number[]; rows: number[] } {
+  const pieces = treePieces(items, collapsed);
   const starts: number[] = [];
   const rows: number[] = [];
   let filled = TREE_PART;
-  items.forEach((item, at) => {
+  pieces.forEach((item, at) => {
     if (filled >= TREE_PART) {
       starts.push(at);
       rows.push(0);
@@ -323,7 +394,7 @@ export function treePartsOf(
     filled += shows;
     rows[rows.length - 1] = filled;
   });
-  return { starts, rows };
+  return { pieces, starts, rows };
 }
 
 /**
@@ -338,19 +409,19 @@ export function treePartHtml(
   text: Text,
 ): string {
   const items = treeItems(document, layer);
-  const { starts } = treePartsOf(items, state.collapsed);
-  return partHtml(items, starts, part, new Set(state.selection), state, text);
+  const { pieces, starts } = treePartsOf(items, state.collapsed);
+  return partHtml(pieces, starts, part, new Set(state.selection), state, text);
 }
 
 function partHtml(
-  items: readonly TreeItem[],
+  pieces: readonly TreeItem[],
   starts: readonly number[],
   part: number,
   selected: ReadonlySet<Id>,
   state: TreeState,
   text: Text,
 ): string {
-  const html = items
+  const html = pieces
     .slice(starts[part], starts[part + 1])
     .map((item) => itemHtml(item, selected, state.collapsed, text))
     .join("");
@@ -376,15 +447,15 @@ export function treeOf(
     return "";
   }
   const selected = new Set(state.selection);
-  const { starts, rows } = parts
+  const { pieces, starts, rows } = parts
     ? treePartsOf(items, state.collapsed)
-    : { starts: [0], rows: [] };
+    : { pieces: items, starts: [0], rows: [] };
   const html =
     parts && starts.length > 1
       ? starts
           .map((_, part) =>
             parts(layer.id, part)
-              ? partHtml(items, starts, part, selected, state, text)
+              ? partHtml(pieces, starts, part, selected, state, text)
               : `<li class="tree-rest" data-part="${part}" data-rows="${rows[part]}" aria-hidden="true"></li>`,
           )
           .join("")
@@ -449,7 +520,7 @@ export function layerRows(
               .join("") +
             "</select>"
           : layer.process === "cut" && !c1
-            ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
+            ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf === undefined ? "" : numberText(text, layer.kerf)}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
             : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         // The presets of the material for the process, which set what the laser does.
@@ -527,7 +598,7 @@ function laserFieldHtml(layer: Layer, key: LaserField, text: Text): string {
     );
   }
   const value = layer.laser?.[key];
-  return `<label><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : escapeHtml(String(value))}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
+  return `<label><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : numberText(text, value)}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
 }
 
 /**
@@ -648,6 +719,17 @@ export function moveLayerEdit(
     label: `Move ${layer.name}`,
     operations: [{ type: "move-layer", id, index }],
   };
+}
+
+/** The step that moves a layer past the one above it, or past the one below; null where none lies there. */
+export function stepLayerEdit(
+  document: Document,
+  id: Id,
+  way: "up" | "down",
+): Edit | null {
+  const at = document.layers.findIndex((layer) => layer.id === id);
+  const fromTop = document.layers.length - 1 - at;
+  return moveLayerEdit(document, id, way === "up" ? fromTop - 1 : fromTop + 1);
 }
 
 /** The step that adds an empty layer on top, with a name of its own. */

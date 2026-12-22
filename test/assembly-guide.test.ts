@@ -175,6 +175,13 @@ describe("the parts of an assembly guide", () => {
         ["B", "Peg", 4],
       ],
     );
+    // A layer stands for its objects, by its id or its name.
+    assert.deepEqual(
+      guideParts(design, [{ name: "All", ids: ["Cut"], count: 1 }]).map(
+        ({ objects, width }) => [objects, width],
+      ),
+      [[["a", "b"], 145.25]],
+    );
     // What a step takes shows filled in the accent.
     const taken = partsPicture(design, ["b"], true)?.svg ?? "";
     assert.match(taken, /fill="#d6e6ff" stroke="none"/);
@@ -637,6 +644,40 @@ describe("the page of an assembly guide", () => {
     );
   });
 
+  it("shows its chapters on the cover, each with the piece as its steps leave it, and before their steps", () => {
+    const step = (text: string, chapter?: string) => ({
+      text,
+      parts: [],
+      pictures: [],
+      chapter,
+    });
+    const chaptered: Guide = {
+      ...full,
+      chapters: [{ title: "Rahmen <1>", picture: PICTURE }],
+      steps: [
+        step("Eins."),
+        step("Zwei.", "Rahmen <1>"),
+        step("Drei.", "Rahmen <1>"),
+        step("Vier.", "Deckel"),
+      ],
+    };
+    const html = guideHtml(chaptered, de);
+    assert.match(
+      html,
+      /<section class="cover chaptered">.*<ol class="chapters"><li><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><b>Rahmen &lt;1&gt;<\/b><small>Schritte 2 bis 3<\/small><\/li><li><b>Deckel<\/b><small>Schritt 4<\/small><\/li><\/ol><div class="made">/,
+    );
+    assert.equal(html.match(/<h2 class="chapter">/g)?.length, 2);
+    assert.match(
+      html,
+      /<h2 class="chapter">Rahmen &lt;1&gt; <span>Schritte 2 bis 3<\/span><\/h2><div class="step"><div class="number">2<\/div>/,
+    );
+    // One chapter alone needs no overview.
+    assert.doesNotMatch(
+      guideHtml({ ...chaptered, steps: chaptered.steps.slice(0, 3) }, de),
+      /class="chapters"/,
+    );
+  });
+
   it("leaves out what the guide hasn't", () => {
     const plain: Guide = {
       title: "Peg",
@@ -1041,19 +1082,23 @@ describe("a file of the chat to download", () => {
         },
       },
     } as never;
+    const why: string[][] = [];
+    const failed = async (file: string, reason: string) => {
+      why.push([file, reason]);
+    };
     const target = path.join(folder, "saved.pdf");
     assert.equal(
-      await downloadChatFile(electron, { file: guide }, attached.read),
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
       "cancelled",
     );
     answer = { canceled: false, filePath: "" };
     assert.equal(
-      await downloadChatFile(electron, { file: guide }, attached.read),
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
       "cancelled",
     );
     answer = { canceled: false, filePath: target };
     assert.equal(
-      await downloadChatFile(electron, { file: guide }, attached.read),
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
       "saved",
     );
     assert.equal(readFileSync(target, "utf8"), "%PDF-1.7 guide");
@@ -1066,11 +1111,22 @@ describe("a file of the chat to download", () => {
         electron,
         { file: "/elsewhere/a.pdf" },
         attached.read,
+        failed,
       ),
       "gone",
     );
     assert.equal(asked.length, 3);
     assert.equal(existsSync(path.join(folder, "a.pdf")), false);
+    // Where it can't be written, as over a file that another program has open, the
+    // user hears why, and the call doesn't fail: here a folder has the name.
+    answer = { canceled: false, filePath: folder };
+    assert.equal(
+      await downloadChatFile(electron, { file: guide }, attached.read, failed),
+      "failed",
+    );
+    assert.equal(why.length, 1);
+    assert.equal(why[0]?.[0], path.basename(folder));
+    assert.ok((why[0]?.[1] ?? "").length > 0);
   });
 
   it("opens where it is a PDF of the chat", async () => {

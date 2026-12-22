@@ -11,6 +11,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { lookWhy } from "./look-why.ts";
 import { jobTime } from "./page.ts";
 
 /** Megabytes as the bar shows them: whole ones, tenths below ten. */
@@ -147,7 +148,7 @@ export function depthLookText(
     case "cutout-failed":
       return {
         title: text("cutout.look.failed"),
-        detail: look.why,
+        detail: lookWhy(look.why, text),
         busy: false,
       };
     case "segment":
@@ -161,7 +162,7 @@ export function depthLookText(
     case "segment-failed":
       return {
         title: text("segment.look.failed"),
-        detail: look.why,
+        detail: lookWhy(look.why, text),
         busy: false,
       };
     case "lines":
@@ -182,11 +183,15 @@ export function depthLookText(
         busy: false,
       };
     case "text-failed":
-      return { title: text("text.look.failed"), detail: look.why, busy: false };
+      return {
+        title: text("text.look.failed"),
+        detail: lookWhy(look.why, text),
+        busy: false,
+      };
     case "lines-failed":
       return {
         title: text("lines.look.failed"),
-        detail: look.why,
+        detail: lookWhy(look.why, text),
         busy: false,
       };
     case "model3d-online":
@@ -208,7 +213,7 @@ export function depthLookText(
     case "model3d-failed":
       return {
         title: text("model3d.look.failed"),
-        detail: look.why,
+        detail: lookWhy(look.why, text),
         busy: false,
       };
     case "done":
@@ -220,6 +225,12 @@ export function depthLookText(
             remake: text("depth.remakePictureModel"),
           }
         : { title: text("depth.look.drawn"), detail: "", busy: false };
+    case "tab-kept":
+      return {
+        title: text("tabs.kept"),
+        detail: text("tabs.keptWhy"),
+        busy: false,
+      };
     default:
       return {
         title: text("depth.look.failed"),

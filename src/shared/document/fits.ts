@@ -220,7 +220,9 @@ export function* fitMatrices(
   // On the cells of the nesting.
   const cell = Math.max(0.5, side / 1200);
   const by = Math.ceil(gap / cell + 1);
-  // Without material found, the artboard less its margin is where the copies go.
+  // Without material found, the artboard less its margin is where the copies go: all of
+  // an artboard too small for the usual margin, but nowhere where the call gave one that
+  // leaves no room.
   const area =
     zone ??
     (margin > 0 && 2 * margin < Math.min(width, height)
@@ -232,7 +234,9 @@ export function* fitMatrices(
             [margin, height - margin],
           ] as Point[],
         ]
-      : null);
+      : options.margin
+        ? []
+        : null);
   const sheet = sheetOf(artboard, cell, by, area);
   const taken = takenOf(sheet);
   // What lies on the plate already keeps its room, the part among them: what the

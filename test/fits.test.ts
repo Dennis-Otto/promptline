@@ -87,6 +87,22 @@ function boxesOf(document: Document, fits: Fits) {
 }
 
 describe("how many more fit", () => {
+  it("finds no room where the margin given takes all of the artboard", () => {
+    const document = board([square("sq", 5, 3, 3)]);
+    const count = (margin?: number) =>
+      countFits(document, ["sq"], boxOf, { margin })?.count;
+    // The artboard is 200 mm high: 96 mm leave 8, 100 mm and more leave none.
+    assert.ok((count(96) as number) > 0);
+    assert.equal(count(100), 0);
+    assert.equal(count(150), 0);
+    // The usual margin leaves all of an artboard too small for it.
+    const small = {
+      ...board([square("sq", 2, 3, 1)]),
+      artboard: { width: 300, height: 6 },
+    };
+    assert.ok((countFits(small, ["sq"], boxOf, {})?.count as number) > 0);
+  });
+
   it("counts the copies that fit onto the artboard less its margin, beside the part", () => {
     const document = board([square("sq", 50, 3, 3)]);
     const fits = countFits(document, ["sq"], boxOf);
@@ -379,6 +395,35 @@ describe("the count in the inspector", () => {
       },
     ]).document;
     assert.equal(fitsPart(hidden, ["sq"]), null);
+  });
+
+  it("looks once at each object of a hidden layer, however many are selected", () => {
+    const ids = Array.from({ length: 400 }, (_, at) => `part-${at}`);
+    let looks = 0;
+    const hidden = new Proxy(
+      ids.map((id) => `hidden ${id}`),
+      {
+        get(target, key, receiver) {
+          looks += typeof key === "string" && /^\d+$/.test(key) ? 1 : 0;
+          return Reflect.get(target, key, receiver);
+        },
+      },
+    );
+    const base = document.layers[0] as (typeof document.layers)[number];
+    const large = {
+      ...document,
+      objects: Object.fromEntries(
+        ids.map((id) => [id, { ...square(id, 1, 0, 0), group: "g" }]),
+      ),
+      layers: [
+        { ...base, id: "away", visible: false, objects: hidden },
+        { ...base, objects: ids },
+      ],
+    };
+    assert.deepEqual(fitsPart(large, ids), ids);
+    assert.equal(looks <= ids.length, true, `${looks} looks`);
+    // Some objects of a group are no part.
+    assert.equal(fitsPart(large, ids.slice(0, 2)), null);
   });
 
   it("says the count as it grows, and offers to place them once it ends", () => {

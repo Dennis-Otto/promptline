@@ -78,6 +78,67 @@ describe("a layer that goes", () => {
     assert.ok(same?.operations.every((each) => each.type !== "update-object"));
   });
 
+  it("goes with the groups that then hold nothing, whose names are free again", () => {
+    const welcome = applyAll(welcomeDocument(), [
+      { type: "add-group", group: { id: "shapes", name: "Shapes" } },
+      { type: "update-object", id: "star", patch: { group: "shapes" } },
+      { type: "update-object", id: "circle", patch: { group: "shapes" } },
+      { type: "add-group", group: { id: "sign", name: "Sign" } },
+      { type: "update-object", id: "frame", patch: { group: "sign" } },
+      { type: "update-object", id: "title", patch: { group: "sign" } },
+    ]).document;
+    const edit = deleteLayerEdit(welcome, "engrave");
+    const history = new History(welcome);
+    history.commit({
+      label: "Delete",
+      author: { kind: "user" },
+      operations: edit?.operations ?? [],
+    });
+    // The sign still has its frame on the other layer.
+    assert.deepEqual(Object.keys(history.document.groups ?? {}), ["sign"]);
+    history.undo();
+    assert.deepEqual(history.document, welcome);
+  });
+
+  it("leaves no name taken for the agent, nor one of an older file", () => {
+    const { space, call } = workspace();
+    call("add_layer", { name: "Parts", process: "cut" });
+    const draw = () =>
+      call("group_objects", {
+        ids: [0, 10].map(
+          (x) =>
+            (
+              call("add_shape", {
+                kind: "rect",
+                x,
+                y: 0,
+                width: 5,
+                height: 5,
+                layer: "Parts",
+              }) as { id: string }
+            ).id,
+        ),
+        name: "Box",
+      });
+    draw();
+    call("remove_layer", { id: "Parts", objects: "delete" });
+    call("add_layer", { name: "Parts", process: "cut" });
+    draw();
+    // A group that held nothing already goes where it is named.
+    space.history.commit({
+      label: "Older",
+      author: { kind: "user" },
+      operations: [{ type: "add-group", group: { id: "old", name: "Old" } }],
+    });
+    assert.deepEqual(call("remove_objects", { ids: ["Old"] }), { removed: [] });
+    assert.deepEqual(
+      Object.values(space.history.document.groups ?? {}).map(
+        (group) => group.name,
+      ),
+      ["Box"],
+    );
+  });
+
   it("is known as made by an agent, and goes once a step empties it, but never the last", () => {
     const made = agentLayers([
       {

@@ -145,8 +145,9 @@ contextBridge.exposeInMainWorld("app", {
         label: string,
         operations: unknown,
         joins?: string,
+        tab?: number,
     ): Promise<string | null> =>
-        ipcRenderer.invoke("edit", { label, operations, joins }),
+        ipcRenderer.invoke("edit", { label, operations, joins, tab }),
     undo: (): Promise<string | null> => ipcRenderer.invoke("undo"),
     redo: (): Promise<string | null> => ipcRenderer.invoke("redo"),
     history: (): Promise<unknown> => ipcRenderer.invoke("history"),
@@ -309,7 +310,8 @@ contextBridge.exposeInMainWorld("app", {
     // The phone in the home network: on or off, its QR code, the phones paired, and
     // each message of a phone, which the page sends as its own.
     phone: {
-        status: (): Promise<unknown> => ipcRenderer.invoke("phone-status"),
+        status: (pairs = true): Promise<unknown> =>
+            ipcRenderer.invoke("phone-status", pairs),
         set: (on: boolean): Promise<unknown> =>
             ipcRenderer.invoke("phone-set", on),
         remove: (id: string): Promise<unknown> =>
@@ -385,8 +387,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("write-clipboard", svg),
     // The fonts of the system, and a font file that the user loads.
     fonts: (): Promise<unknown> => ipcRenderer.invoke("fonts"),
-    fontBytes: (family: string): Promise<unknown> =>
-        ipcRenderer.invoke("font-bytes", family),
+    fontBytes: (family: string, listed?: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("font-bytes", family, listed),
     loadFont: (): Promise<unknown> => ipcRenderer.invoke("load-font"),
     // The geometry that the chat asks for, which the page computes with CanvasKit.
     onGeometry: (listener: (asked: unknown) => void): void => {

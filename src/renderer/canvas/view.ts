@@ -75,6 +75,23 @@ export function fitBox(
   };
 }
 
+/**
+ * Whether a drawing that comes in place of another fits into the view anew: where its
+ * artboard has another size, as that of a project opened in place of the empty one, and
+ * the view is still the one that fitted the artboard before, which the user never moved.
+ */
+export function fitsAnew(
+  before: { readonly width: number; readonly height: number } | undefined,
+  now: { readonly width: number; readonly height: number },
+  untouched: boolean,
+): boolean {
+  return (
+    untouched &&
+    before !== undefined &&
+    (before.width !== now.width || before.height !== now.height)
+  );
+}
+
 function clampScale(scale: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 }

@@ -85,6 +85,13 @@ export const MAX_CLEARANCE = 0.5;
 /** The nearest that a design comes to the collar, the brim or the edge, in mm. */
 export const MIN_DISTANCE = 10;
 
+/** What the numbers of a template take, from the least to the most, in mm. */
+export const TEMPLATE_RANGES = {
+  distance: [MIN_DISTANCE, 400],
+  width: [100, 1000],
+  clearance: [MIN_CLEARANCE, MAX_CLEARANCE],
+} as const;
+
 /** The numbers of a size of a garment, in mm. */
 interface GarmentSize {
   /** The width of the collar of a T-shirt, or of the brim of a cap. */
@@ -246,21 +253,28 @@ export function ironTemplateProblem(template: IronTemplate): string | null {
   if (
     template.distance !== undefined &&
     (!Number.isFinite(template.distance) ||
-      template.distance < MIN_DISTANCE ||
-      template.distance > 400)
+      template.distance < TEMPLATE_RANGES.distance[0] ||
+      template.distance > TEMPLATE_RANGES.distance[1])
   ) {
     return `the distance is ${MIN_DISTANCE} to 400 mm`;
   }
   if (
     template.width !== undefined &&
     (!Number.isFinite(template.width) ||
-      template.width < 100 ||
-      template.width > 1000)
+      template.width < TEMPLATE_RANGES.width[0] ||
+      template.width > TEMPLATE_RANGES.width[1])
   ) {
     return "the width of the garment is 100 to 1000 mm";
   }
   return null;
 }
+
+/** The edges of garments, as the window names them within a sentence. */
+const EDGE_NAMES = {
+  neck: { key: "ironTemplate.edge.neck" },
+  brim: { key: "ironTemplate.edge.brim" },
+  straight: { key: "ironTemplate.edge.straight" },
+} as const;
 
 /** The edge of the garment that the template lies against. */
 type Edge =
@@ -1154,6 +1168,7 @@ export function templatePlan(
   if (layers.length === 0) {
     throw new DocumentError(
       "No layer cuts a material ironed onto fabric: cut the design in heat transfer vinyl first (make_vinyl with iron), or make a layer that cuts heat transfer vinyl or transfer paper (update_layer ironOn).",
+      { key: "refused.ironNone" },
     );
   }
   const garment = garmentOf(template);
@@ -1166,6 +1181,14 @@ export function templatePlan(
   if (design.width > tooWide * garment.width) {
     throw new DocumentError(
       `The design is ${tidy(design.width)} mm wide, more than ${Math.round(tooWide * 100)} % of the ${garment.width} mm of the garment that it is placed on: make it smaller, or place it on the chest or the back.`,
+      {
+        key: "refused.ironWide",
+        values: {
+          width: tidy(design.width),
+          share: Math.round(tooWide * 100),
+          garment: garment.width,
+        },
+      },
     );
   }
   // Where the design starts: below the collar's lowest point, the edge, or above the brim.
@@ -1217,6 +1240,14 @@ export function templatePlan(
         if (!cut) {
           throw new DocumentError(
             `Piece ${number} of ${layer.layer.name} carries print and fits its window more than one way round, and its cut has no margin of ${tidy(NOTCH.depth + MIN_MARGIN)} mm around the print for a notch that turns it only the right way: cut it at least 2 mm outside the print (make_sticker distance 2).`,
+            {
+              key: "refused.ironNotch",
+              values: {
+                number,
+                name: layer.layer.name,
+                margin: tidy(NOTCH.depth + MIN_MARGIN),
+              },
+            },
           );
         }
         own = cut;
@@ -1226,6 +1257,14 @@ export function templatePlan(
       if (!window.every((point) => inside(outline, point))) {
         throw new DocumentError(
           `Piece ${number} of ${layer.layer.name} doesn't fit on its template: it comes over the ${garment.edge.kind === "neck" ? "collar" : garment.edge.kind === "brim" ? "brim" : "edge"} or the notch of the crease. Place the design further from it (distance).`,
+          {
+            key: "refused.ironOver",
+            values: {
+              number,
+              name: layer.layer.name,
+              edge: EDGE_NAMES[garment.edge.kind],
+            },
+          },
         );
       }
       return { number, piece, outline: own, window, notched: isNotched };
@@ -1395,12 +1434,26 @@ export function ironTemplateEdit(
   if (!(upright || turned)) {
     throw new DocumentError(
       `The template is ${tidy(box.width)} × ${tidy(box.height)} mm, larger than the ${area.width} × ${area.height} mm that the ${machine.toUpperCase()} cuts: make the design smaller, bring it nearer the ${plan.garment.edge.kind === "neck" ? "collar" : plan.garment.edge.kind === "brim" ? "brim" : "edge"}${machine === "c1" ? ", or make the template of plywood on the X1" : ""}.`,
+      {
+        key: machine === "c1" ? "refused.ironLargeC1" : "refused.ironLarge",
+        values: {
+          width: tidy(box.width),
+          height: tidy(box.height),
+          areaWidth: area.width,
+          areaHeight: area.height,
+          edge: EDGE_NAMES[plan.garment.edge.kind],
+        },
+      },
     );
   }
   const plates = platesOf(document);
   if (plates + plan.sheets.length > MAX_PLATES) {
     throw new DocumentError(
       `Each template goes on a plate of its own, and ${plan.sheets.length} take more plates than the ${MAX_PLATES} that a drawing has.`,
+      {
+        key: "refused.plates",
+        values: { count: plan.sheets.length, most: MAX_PLATES },
+      },
     );
   }
   let running = document;

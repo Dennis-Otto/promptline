@@ -6,6 +6,7 @@ import {
   presetSelectHtml,
 } from "../src/renderer/layers.ts";
 import {
+  laserText,
   materialDetailHtml,
   materialListHtml,
   materialsSheetHtml,
@@ -315,6 +316,33 @@ describe("the sheet of the materials", () => {
     assert.match(html, /Abbrechen.*Speichern/);
   });
 
+  it("says what a preset keeps of the laser, as the panel of its module shows it", () => {
+    const photo = {
+      power: 12.5,
+      speed: 100,
+      passes: 1,
+      lines: 140,
+      dpi: 300,
+      dot: 200,
+      beam: "swing" as const,
+    };
+    assert.equal(
+      laserText(photo, "engrave-raster", "20@blue", "de"),
+      "Schwingend, 12,5 %, 200 µs, 300 DPI, 1×",
+    );
+    assert.equal(
+      laserText(photo, "engrave-raster", "55@co2", "en"),
+      "12.5 %, 100 mm/s, 140/cm, 1×",
+    );
+    // Values that the layer leaves to xTool Studio say nothing.
+    const plain = { power: 20, speed: 300, passes: 2 };
+    assert.equal(
+      laserText(plain, "engrave-vector", "20@blue", "en"),
+      "20 %, 300 mm/s, 2×",
+    );
+    assert.equal(laserText(plain, "cut", "55@co2", "en"), "20 %, 300 mm/s, 2×");
+  });
+
   it("knows which names a preset may take", () => {
     assert.equal(
       presetNameFree(WITH_DARK, "engrave-vector", " Light ", null),
@@ -488,6 +516,50 @@ describe("the fields of the details", () => {
       speed: 100,
       passes: 1,
     });
+  });
+
+  it("keep what they don't show: the lines, the dots and the beam of each value", () => {
+    const photo = {
+      id: "preset-1",
+      name: "Photo",
+      laser: {
+        power: 30,
+        speed: 100,
+        passes: 1,
+        dpi: 300,
+        dot: 200,
+        beam: "swing" as const,
+      },
+    };
+    const area = { power: 55, speed: 550, passes: 1, lines: 140 };
+    const material: Material = {
+      ...PLYWOOD,
+      laser: { ...PLYWOOD.laser, "engrave-vector": area },
+      presets: { "engrave-raster": [photo] },
+    };
+    // Another thickness leaves every value of the laser as it was.
+    assert.deepEqual(
+      sheetMaterial(material, { ...fields(material), thickness: "4" }, "en"),
+      { material: { ...material, thickness: 4 } },
+    );
+    // Another power changes the power alone.
+    const read = sheetMaterial(
+      material,
+      {
+        ...fields(material),
+        "engrave-vector:standard:power": "60",
+        "engrave-raster:preset-1:power": "35",
+      },
+      "en",
+    );
+    assert.ok("material" in read);
+    assert.deepEqual(read.material.laser["engrave-vector"], {
+      ...area,
+      power: 60,
+    });
+    assert.deepEqual(read.material.presets?.["engrave-raster"], [
+      { ...photo, laser: { ...photo.laser, power: 35 } },
+    ]);
   });
 
   it("change the user's presets by their fields, and keep one that came since", () => {

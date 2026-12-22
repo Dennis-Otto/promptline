@@ -8,16 +8,15 @@
  * Each call that can fail answers why, as the calls of the X1 do.
  */
 import { BOARD_HEIGHTS, BOARD_WIDTH } from "../../shared/camera/board.ts";
-import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
   type ScanCutNames,
   scanCutEdit,
-  scanLoops,
 } from "../../shared/camera/scan-cut.ts";
 import type { ScanProgress } from "../../shared/device-scan.ts";
 import {
   movedLoops,
+  type Point,
   photographedBed,
   zoneArea,
 } from "../../shared/document/bed.ts";
@@ -33,6 +32,8 @@ import type { NestLook } from "../../shared/nest-look.ts";
 import { traceLook } from "../../shared/trace-look.ts";
 import { type Traced, traceBlanks } from "../blank-trace.ts";
 import type { ScanCut } from "../c1/ipc.ts";
+import { loopsOf } from "../scan-work.ts";
+import { inlineWork, type Work } from "../work/jobs.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
 import {
   addressesOf,
@@ -79,16 +80,15 @@ export interface PrinterCalls {
 /**
  * The step that fetches a scan of the O1's board and cuts around its print: the scan
  * under the drawing and the board its artboard, as boardScanOperations puts it, then a
- * cut line around each printed shape, a margin away, where the scan shows it, on the
- * first layer that cuts, as a group. The O1 cuts nothing itself: a laser or the C1
+ * cut line around each printed shape, the loops found on the scan in mm on the board, on
+ * the first layer that cuts, as a group. The O1 cuts nothing itself: a laser or the C1
  * does, the material laid there as it lay on the board.
  */
 export function boardCutEdit(
   document: Document,
   scan: BoardScan,
   plate: number,
-  pixels: (src: string) => Rgba | null,
-  margin: number,
+  loops: readonly (readonly Point[])[],
   names: ScanCutNames,
 ): ReturnType<typeof scanCutEdit> {
   const before = boardScanOperations(document, scan, plate);
@@ -96,11 +96,7 @@ export function boardCutEdit(
   const board = applyAll(document, before).document;
   return scanCutEdit(
     document,
-    movedLoops(
-      scanLoops(scan.photo, pixels, margin),
-      plateLeft(board, plate),
-      plateTop(board, plate),
-    ),
+    movedLoops(loops, plateLeft(board, plate), plateTop(board, plate)),
     names,
     before,
     "Fetch the scan of the O1's board",
@@ -171,17 +167,22 @@ export function printerHandlers(
   confirm: (move: HeadMove) => Promise<boolean> = async () => false,
   // Shows the blanks of a scan on the canvas as they are found.
   show: (look: NestLook | null) => void = () => {},
+  // The thread of the work, which finds the print on a scan.
+  work: Work = inlineWork,
 ): void {
   // The blanks of a new scan as they are found, over the drawing, the scan under it.
-  const look: BlankLook = (photo, stage) =>
-    show(traceLook(history.document, photo, stage, shown(), true));
-  // The scan under the drawing, as one step, and what the window says of it.
-  const put = (scan: BoardScan, label: string): BoardScanned => {
+  const lookOn =
+    (plate: number): BlankLook =>
+    (photo, stage) =>
+      show(traceLook(history.document, photo, stage, plate, true));
+  // The scan under the plate that showed as the call began, as one step, and what the
+  // window says of it.
+  const put = (scan: BoardScan, label: string, plate: number): BoardScanned => {
     changed(
       history.commit({
         label,
         author: { kind: "user" },
-        operations: boardScanOperations(history.document, scan, shown()),
+        operations: boardScanOperations(history.document, scan, plate),
       }),
     );
     show(null);
@@ -215,44 +216,51 @@ export function printerHandlers(
   });
   ipcMain.handle("printer-board", () => answered(() => printer.board()));
   ipcMain.handle("printer-scan", () =>
-    answered(async () =>
-      put(
-        await printer.lastScan(look).finally(() => show(null)),
+    answered(async () => {
+      const plate = shown();
+      return put(
+        await printer.lastScan(lookOn(plate)).finally(() => show(null)),
         "Fetch the scan of the O1's board",
-      ),
-    ),
+        plate,
+      );
+    }),
   );
   // The O1 scans its board once the user agreed; the window hears each step.
   ipcMain.handle("printer-start-scan", (event) =>
     answered(async (): Promise<BoardScanned | null> => {
+      const plate = shown();
       const say = (progress: ScanProgress | null) =>
         event.sender.send("scan-progress", "o1", progress);
       const scan = await printer
-        .scanBoard((board) => confirm({ kind: "o1-scan", board }), say, look)
+        .scanBoard(
+          (board) => confirm({ kind: "o1-scan", board }),
+          say,
+          lookOn(plate),
+        )
         .finally(() => {
           say(null);
           show(null);
         });
-      return scan ? put(scan, "Scan the O1's board") : null;
+      return scan ? put(scan, "Scan the O1's board", plate) : null;
     }),
   );
   // Print on the O1, scan the board in xTool Studio, and one step puts the last scan
   // under the drawing with a cut line around each printed shape, where it lies.
   ipcMain.handle("printer-cut", () =>
     answered(async (): Promise<ScanCut> => {
+      const plate = shown();
       const scan = await printer.lastScan();
-      const edit = boardCutEdit(
-        history.document,
-        scan,
-        shown(),
+      const loops = await loopsOf(
+        work,
+        scan.photo,
         (src) => printer.picture(src),
         CUT_MARGIN,
-        {
-          title: text("scanCut.title"),
-          line: text("scanCut.line"),
-          cutLayer: text("sticker.layer"),
-        },
       );
+      const edit = boardCutEdit(history.document, scan, plate, loops, {
+        title: text("scanCut.title"),
+        line: text("scanCut.line"),
+        cutLayer: text("sticker.layer"),
+      });
       changed(
         history.commit({
           label: edit.label,

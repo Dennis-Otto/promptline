@@ -85,6 +85,11 @@ export function isO1(machine: string | undefined): boolean {
   return machine === "o1" || machine === "o1-small" || machine === "o1-rotary";
 }
 
+/** Whether a machine of xTool works with a laser: the X1, inside a crystal too. */
+export function isLaserMachine(machine: string | undefined): boolean {
+  return machine === "x1" || machine === "x1-crystal";
+}
+
 /**
  * The machines of xTool that Promptline is made for, with their working areas as
  * xTool gives them: the X1's; the O1's on its large board, on its small board and round

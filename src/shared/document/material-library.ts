@@ -10,11 +10,14 @@
 import type { Surface } from "../camera/recognise.ts";
 import { documentMaterial } from "./look.ts";
 import {
+  BEAMS,
   DEFAULT_MODULE,
   DEFAULT_MODULES,
   LASER_MODULES,
   type Laser,
+  type LaserField,
   type LaserModule,
+  laserFields,
   laserKey,
   laserOnly,
   laserProblem,
@@ -561,8 +564,9 @@ export function presetsOf(
 
 /**
  * The preset of a material whose values a layer has, by the layer's process: the same
- * power, speed and passes, and the same kerf where the preset has one; null for none,
- * the user's own values.
+ * of each value that its module shows, such as the dots of a picture on the diode in
+ * place of its speed, a beam that nobody set as the swinging one that it is, and the
+ * same kerf where the preset has one; null for none, the user's own values.
  */
 export function matchingPreset(
   material: Material,
@@ -573,12 +577,15 @@ export function matchingPreset(
   if (!laser) {
     return null;
   }
+  const fields = laserFields(layer.process, module, laser.beam);
+  const shown = (values: Laser, field: LaserField) =>
+    field === "beam" ? (values.beam ?? BEAMS[0]) : values[field];
   return (
     presetsOf(material, layer.process, module).find(
       (preset) =>
-        preset.laser.power === laser.power &&
-        preset.laser.speed === laser.speed &&
-        preset.laser.passes === laser.passes &&
+        fields.every(
+          (field) => shown(preset.laser, field) === shown(laser, field),
+        ) &&
         (preset.kerf === undefined || preset.kerf === layer.kerf),
     ) ?? null
   );
@@ -663,7 +670,8 @@ function presetNameProblem(
 
 /**
  * The material with values kept as a preset of a process under a name, in place of one
- * of the same name; the kerf only for a cut. A DocumentError says why not.
+ * of the same name: all that the laser does, the lines, the dots and the beam of an
+ * engraving too; the kerf only for a cut. A DocumentError says why not.
  */
 export function withPreset(
   material: Material,
@@ -688,12 +696,13 @@ export function withPreset(
   if (!same && presets.length >= MAX_PRESETS) {
     throw new DocumentError(
       `A process of a material keeps at most ${MAX_PRESETS} presets.`,
+      { key: "refused.presets", values: { most: MAX_PRESETS } },
     );
   }
   const preset: Preset = {
     id: same?.id ?? newPresetId(material),
     name: tidy,
-    laser: { power: laser.power, speed: laser.speed, passes: laser.passes },
+    laser: laserOnly(laser),
     ...(process === "cut" && kerfOk(kerf) ? { kerf } : {}),
   };
   return {

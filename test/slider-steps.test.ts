@@ -92,6 +92,32 @@ describe("sliderSteps", () => {
     assert.equal(nothing, 0);
   });
 
+  it("engraves the steps after one that failed, and says why it did", async () => {
+    let nothing = 0;
+    const engraved: number[] = [];
+    const commit = sliderSteps(
+      async (step: number) => {
+        if (step === 40) {
+          throw new Error("no memory");
+        }
+        engraved.push(step);
+        return "made" as const;
+      },
+      () => {
+        nothing += 1;
+      },
+    );
+    await assert.rejects(commit(40), /no memory/);
+    assert.equal(nothing, 1);
+    await commit(45);
+    // One that waits while another fails is engraved too.
+    const both = commit(40);
+    void commit(50);
+    await assert.rejects(both, /no memory/);
+    assert.deepEqual(engraved, [45, 50]);
+    assert.equal(nothing, 1);
+  });
+
   it("shows the picture as it is where nothing came of the last step", async () => {
     const { started, engrave, end } = engraving();
     let nothing = 0;

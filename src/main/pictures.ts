@@ -8,26 +8,13 @@
  */
 import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { clearedBackground } from "../shared/document/background.ts";
 import type { Framed } from "../shared/document/clip.ts";
 import { isWebp, pictureMm, pictureSize } from "../shared/document/image.ts";
 import type { Generated } from "../shared/document/model.ts";
+import type { RegionEdit } from "../shared/drafts.ts";
 import { PICTURE_CATALOG } from "../shared/picture-models.ts";
 import type { PictureShape, PictureStyle } from "../shared/picture-styles.ts";
-import {
-  decodePng,
-  encodePng,
-  hasClearBackground,
-  type Pixels,
-} from "../shared/png.ts";
-import {
-  apiMask,
-  composited,
-  feathered,
-  markedRegion,
-  regionBox,
-  regionWords,
-} from "../shared/region-edit.ts";
+import { regionBox, regionWords } from "../shared/region-edit.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { generatePictures, MAX_PICTURES } from "./agents/codex.ts";
 import { googlePictures } from "./google-pictures.ts";
@@ -39,13 +26,7 @@ import {
 import { OPENROUTER, openRouterPictures } from "./openrouter.ts";
 import type { JobRun, Made } from "./picture-jobs.ts";
 import type { ConvertWebp } from "./webp.ts";
-
-/** A region of a picture to remake, and the rest kept exactly: the picture, and the weight of each pixel. */
-export interface RegionEdit {
-  readonly original: Pixels;
-  /** From 0, kept, to 1, remade, for each pixel, as regionOf reads the user's mask. */
-  readonly region: Float32Array;
-}
+import { inlineWork, type Work } from "./work/jobs.ts";
 
 /**
  * A request for pictures: the words for the picture model, how many, the pictures to
@@ -123,20 +104,24 @@ function pngUrl(bytes: Uint8Array): string {
 /**
  * The pictures that new ones start from: those of the request, and for an edit of a
  * region, the picture itself and, where the model takes no mask, the picture with the
- * region marked.
+ * region marked; and the mask of the region for a model that takes one.
  */
-function sources(request: PictureRequest, marked: boolean): string[] {
-  const region = request.region;
-  if (!region) {
-    return [...request.from];
+async function sources(
+  host: PictureHost,
+  request: PictureRequest,
+  marked: boolean,
+): Promise<{ from: string[]; mask?: Uint8Array<ArrayBuffer> | undefined }> {
+  if (!request.region) {
+    return { from: [...request.from] };
   }
-  const original = pngUrl(encodePng(region.original));
-  return marked
-    ? [
-        original,
-        pngUrl(encodePng(markedRegion(region.original, region.region))),
-      ]
-    : [original];
+  const { files } = await (host.work ?? inlineWork).run("regionFiles", {
+    edit: request.region,
+    marked,
+  });
+  return {
+    from: [files.original, ...(files.marked ? [files.marked] : [])].map(pngUrl),
+    mask: files.mask,
+  };
 }
 
 /**
@@ -200,6 +185,8 @@ export interface PictureHost {
   folder(): string;
   /** Makes a new picture of WebP the PNG or the JPEG that the window makes of it. */
   readonly convert?: ConvertWebp | undefined;
+  /** Who works on the pixels of the pictures, off the main process in the app. */
+  readonly work?: Work | undefined;
 }
 
 /** Whether a picture is a GIF, by its first bytes, such as an animation of the 3D model. */
@@ -249,44 +236,31 @@ async function readableDraft(
 }
 
 /**
- * A new picture as the request wants it: with a clear background where it asked for
- * one, made clear here where the model left one, and for an edit of a region, laid
- * into that region alone, so that the rest is the picture as it was. Its file, which
- * may be a new one in the folder of the request, never in that of Codex, whose next
- * run would take it for one of its own; null for an edit whose picture can't be read.
+ * A new picture as the request wants it, as finishedDraft makes it (shared/drafts.ts).
+ * Its file, which may be a new one in the folder of the request, never in that of
+ * Codex, whose next run would take it for one of its own; null for an edit whose picture
+ * can't be read.
  */
-function finished(
+async function finished(
   file: string,
   request: PictureRequest,
   host: PictureHost,
   folder: string,
   draft: number,
-): string | null {
+): Promise<string | null> {
   if (!request.clear && !request.region) {
     return file;
   }
-  const pixels = decodePng(host.attached.read(file));
-  if (!pixels) {
+  const made = await (host.work ?? inlineWork).run("finishedDraft", {
+    bytes: host.attached.read(file),
+    clear: request.clear === true,
+    edit: request.region,
+  });
+  if (made === "unreadable") {
     // A JPEG or a WebP can't be laid into a region; one with a background stays as it came.
     return request.region ? null : file;
   }
-  let made = pixels;
-  if (request.region) {
-    const { original, region } = request.region;
-    made = composited(
-      original,
-      pixels,
-      feathered(region, original.width, original.height),
-    );
-  }
-  if (request.clear && !hasClearBackground(made)) {
-    // The model kept a background: the local removal takes the plain one away.
-    const cleared = clearedBackground(made.rgba, made.width, made.height);
-    if (cleared) {
-      made = { width: made.width, height: made.height, rgba: cleared.rgba };
-    }
-  }
-  if (made === pixels) {
+  if (made === "kept") {
     return file;
   }
   // Each draft's own, as the runs of Codex may name their pictures alike.
@@ -294,7 +268,7 @@ function finished(
     folder,
     `${path.parse(file).name}-${draft}${request.region ? "-region" : "-clear"}.png`,
   );
-  writeFileSync(out, encodePng(made), { mode: 0o600 });
+  writeFileSync(out, made, { mode: 0o600 });
   return out;
 }
 
@@ -326,41 +300,49 @@ async function drafts(
   const all: string[] = [];
   const made = await Promise.all(
     Array.from({ length: count }, async (_, at): Promise<Made> => {
-      const result = await one(at + 1, count);
-      if (!("files" in result) || run?.signal.aborted) {
-        return result;
-      }
-      const paid = result.cost === undefined ? {} : { cost: result.cost };
-      // Each picture keeps what its own request cost, which goes with it onto the artboard.
-      const own = { ...origin, ...paid };
-      // Registered first, so that each is a file of the chat that the tools may read.
-      for (const file of result.files) {
-        host.attached.add(file, own);
-      }
-      const readable = await Promise.all(
-        result.files.map((file) =>
-          readableDraft(file, host, folder, at + 1, own),
-        ),
-      );
-      const files = readable.flatMap((file) => {
-        const done = finished(file, request, host, folder, at + 1);
-        if (done && done !== file) {
-          host.attached.add(done, own);
+      let paid: { cost?: number } = {};
+      try {
+        const result = await one(at + 1, count);
+        if (!("files" in result) || run?.signal.aborted) {
+          return result;
         }
-        return done ? [done] : [];
-      });
-      if (files.length === 0) {
-        return {
-          why: "The new picture couldn't be laid into the region: it is no PNG.",
-          ...paid,
-        };
+        paid = result.cost === undefined ? {} : { cost: result.cost };
+        // Each picture keeps what its own request cost, which goes with it onto the artboard.
+        const own = { ...origin, ...paid };
+        // Registered first, so that each is a file of the chat that the tools may read.
+        for (const file of result.files) {
+          host.attached.add(file, own);
+        }
+        const readable = await Promise.all(
+          result.files.map((file) =>
+            readableDraft(file, host, folder, at + 1, own),
+          ),
+        );
+        const files: string[] = [];
+        for (const file of readable) {
+          const done = await finished(file, request, host, folder, at + 1);
+          if (done && done !== file) {
+            host.attached.add(done, own);
+          }
+          files.push(...(done ? [done] : []));
+        }
+        if (files.length === 0) {
+          return {
+            why: "The new picture couldn't be laid into the region: it is no PNG.",
+            ...paid,
+          };
+        }
+        all.push(...files);
+        if (run) {
+          shown(host, files, run.id);
+          run.landed(files);
+        }
+        return { files, ...paid };
+      } catch (error) {
+        // A draft that fails, such as on a full disk, fails alone: the others go on, and
+        // what it cost counts.
+        return { why: (error as Error).message, ...paid };
       }
-      all.push(...files);
-      if (run) {
-        shown(host, files, run.id);
-        run.landed(files);
-      }
-      return { files, ...paid };
     }),
   );
   const cost = costOf(made);
@@ -393,7 +375,10 @@ export async function chatPictures(
   // The pictures that the new ones start from, as files that Codex is given; for an
   // edit of a region, the picture and the picture with the region marked, as image_gen
   // takes no mask.
-  const references = referenceFiles(folder, sources(request, true));
+  const references = referenceFiles(
+    folder,
+    (await sources(host, request, true)).from,
+  );
   return drafts(
     host,
     request,
@@ -436,15 +421,8 @@ export async function keyPictures(
     };
   }
   const folder = host.folder();
-  const region = request.region;
   // An edit of a region goes with its mask, which the API takes with its alpha.
-  const mask = region
-    ? encodePng(
-        apiMask(region.region, region.original.width, region.original.height),
-        true,
-      )
-    : undefined;
-  const from = sources(request, false);
+  const { from, mask } = await sources(host, request, false);
   const shape = request.shape;
   return drafts(
     host,
@@ -493,7 +471,7 @@ export async function googleKeyPictures(
   const folder = host.folder();
   // An edit of a region goes as the picture and the picture with the region marked, as
   // the API takes no mask.
-  const from = sources(request, true);
+  const { from } = await sources(host, request, true);
   const prompt = promptOf(request, true);
   return drafts(
     host,
@@ -540,7 +518,7 @@ export async function openRouterKeyPictures(
   const folder = host.folder();
   // An edit of a region goes as the picture and the picture with the region marked, as
   // the API of images takes no mask.
-  const from = sources(request, true);
+  const { from } = await sources(host, request, true);
   const prompt = promptOf(request, true);
   return drafts(
     host,
@@ -576,7 +554,7 @@ export async function standInPictures(
   run?: JobRun,
 ): Promise<Made> {
   const folder = host.folder();
-  referenceFiles(folder, sources(request, true));
+  referenceFiles(folder, (await sources(host, request, true)).from);
   writeFileSync(
     path.join(folder, "request.json"),
     JSON.stringify({
