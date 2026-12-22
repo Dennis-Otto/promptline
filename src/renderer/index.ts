@@ -84,7 +84,11 @@ import {
   keysOf as findingKeys,
   restoreEdit,
 } from "../shared/document/acknowledge.ts";
-import { type Alignment, alignEdit } from "../shared/document/align.ts";
+import {
+  type Alignment,
+  alignEdit,
+  plateUnder,
+} from "../shared/document/align.ts";
 import {
   markGroups,
   marksEdit,
@@ -663,6 +667,7 @@ import {
   editRefusalText,
   movedStep,
   ordered,
+  outdatedText,
   type Picking,
   picked,
   pickerHtml,
@@ -2571,7 +2576,7 @@ function shownBoxes(
 }
 /**
  * A point of a new shape where it lines up with the edges and the middles of the
- * others and of the artboard, within six pixels, while snapping is on; the guides
+ * others and of the plate under it, within six pixels, while snapping is on; the guides
  * show with what.
  */
 function guided(
@@ -2582,10 +2587,11 @@ function guided(
   if (!(snapping && view && current)) {
     return point;
   }
+  const at = { x: point[0], y: point[1], width: 0, height: 0 };
   const lined = smartSnap(
-    { x: point[0], y: point[1], width: 0, height: 0 },
+    at,
     others,
-    current.artboard,
+    plateUnder(current, at),
     (6 * window.devicePixelRatio) / view.scale,
   );
   guides = lined.guides;
@@ -6249,11 +6255,14 @@ canvas.addEventListener("pointermove", (event) => {
     // within six pixels, before the grid.
     guides = [];
     const start = gesture.start;
-    if (snapping && start) {
+    const plate =
+      start &&
+      plateUnder(current, { ...start, x: start.x + dx, y: start.y + dy });
+    if (snapping && start && plate) {
       const lined = smartSnap(
         { ...start, x: start.x + dx, y: start.y + dy },
         gesture.others,
-        current.artboard,
+        plate,
         (6 * window.devicePixelRatio) / view.scale,
       );
       dx += lined.dx;
@@ -6263,6 +6272,7 @@ canvas.addEventListener("pointermove", (event) => {
       const even = evenSnap(
         { ...start, x: start.x + dx, y: start.y + dy },
         gesture.others,
+        plate,
         (6 * window.devicePixelRatio) / view.scale,
       );
       dx += lined.dx === 0 ? even.dx : 0;
@@ -6277,11 +6287,11 @@ canvas.addEventListener("pointermove", (event) => {
     }
     // How far it lies from those beside it, as lines with their lengths.
     distances =
-      snapping && start
+      snapping && start && plate
         ? spacings(
             { ...start, x: start.x + dx, y: start.y + dy },
             gesture.others,
-            current.artboard,
+            plate,
           )
         : [];
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
@@ -8655,6 +8665,9 @@ const guidePicker = guideEditor.querySelector(".guide-picker") as HTMLElement;
 const guideRefused = guideEditor.querySelector(
   ".guide-edit-refused",
 ) as HTMLElement;
+const guideOutdated = guideEditor.querySelector(
+  ".guide-edit-outdated",
+) as HTMLElement;
 const guideSave = guideEditor.querySelector(
   ".guide-edit-save",
 ) as HTMLButtonElement;
@@ -8699,6 +8712,9 @@ async function editGuide(file: string, button: HTMLButtonElement) {
     guideTitle.value = guideEdited.title;
     guidePicker.hidden = true;
     guideSaid(null);
+    const outdated = outdatedText(read.changed, text);
+    guideOutdated.hidden = outdated === null;
+    guideOutdated.textContent = outdated;
     showGuideEditor();
     guideEditor.showModal();
   } finally {

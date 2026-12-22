@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { dataUrlBytes } from "../src/shared/base64.ts";
 import type { Block, Columns } from "../src/shared/crystal/columns.ts";
 import { type Mesh, meshBox, writeModel } from "../src/shared/crystal/mesh.ts";
 import {
@@ -16,7 +17,6 @@ import {
   modelSize,
   openShare,
   placeModel,
-  urlBytes,
 } from "../src/shared/crystal/model3d.ts";
 import type { Grid } from "../src/shared/crystal/raster.ts";
 import type { Picture } from "../src/shared/document/model.ts";
@@ -159,7 +159,7 @@ function opaque(pixels: Pixels): number {
 describe("the data URL of a model", () => {
   it("turns bytes into a data URL of base64 and back", () => {
     assert.equal(bytesUrl(MESH_URL, Uint8Array.of(1, 2, 3)), `${MESH_URL}AQID`);
-    assert.deepEqual(urlBytes(`${MESH_URL}AQID`), Uint8Array.of(1, 2, 3));
+    assert.deepEqual(dataUrlBytes(`${MESH_URL}AQID`), Uint8Array.of(1, 2, 3));
     // Many bytes go in pieces, which together are the same.
     const many = Uint8Array.from(
       { length: 100_000 },
@@ -167,7 +167,7 @@ describe("the data URL of a model", () => {
     );
     const url = bytesUrl(CLOUD_URL, many);
     assert.ok(url.startsWith(CLOUD_URL));
-    assert.deepEqual(urlBytes(url), many);
+    assert.deepEqual(dataUrlBytes(url), many);
   });
 });
 

@@ -347,10 +347,12 @@ export interface AppApi {
   chatPicture(file: string): Promise<string | null>;
   /**
    * An assembly guide of the chat by the file of its PDF, for its editor: what it is
-   * made of, each picture as a data URL by its name; null where it is gone.
+   * made of, each picture as a data URL by its name, and the parts that the design has
+   * otherwise now, by their letters, a new one by its name; null where it is gone.
    */
   guideRead(file: string): Promise<{
     readonly source: GuideSource;
+    readonly changed: readonly string[];
     readonly pictures: Readonly<Record<string, string>>;
   } | null>;
   /** The pictures of the chat that the editor of a guide offers, the newest first, each small. */

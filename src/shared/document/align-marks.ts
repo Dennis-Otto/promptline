@@ -400,7 +400,14 @@ export function marksEdit(
   for (const id of [...gone, ...there.map((marks) => marks.id)]) {
     fresh.free(id);
   }
-  const known = document.layers.find((each) => MARK_LAYERS.includes(each.name));
+  // The layer of marks of before, unless it is hidden or no longer prints, which would
+  // leave the marks off the print, or have the laser cut them.
+  const known = document.layers.find(
+    (each) =>
+      MARK_LAYERS.includes(each.name) &&
+      each.visible &&
+      PRINTS.includes(each.process),
+  );
   const layer = known?.id ?? fresh.next("layer");
   if (!known) {
     operations.push({

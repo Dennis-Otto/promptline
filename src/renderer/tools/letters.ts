@@ -18,6 +18,7 @@ import {
   type Piece,
   piecesOf,
   polygonData,
+  scaleOf,
   stakesOf,
   type Topper,
   type TopperText,
@@ -159,7 +160,8 @@ function outlined(
 }
 
 /**
- * The outline of a text or a path with a bridge for each island in it that one holds:
+ * The outline of a text or a path with a bridge for each island in it that one holds, as
+ * wide as asked where it lies, however its transform scales it:
  * each cut out of the pieces that it reaches alone, as a long text has hundreds, which
  * CanvasKit took half a minute to cut anew with each bridge. Null where it holds none.
  */
@@ -173,6 +175,7 @@ export function stencilOutline(
     return null;
   }
   const loops = loopsOf(shape);
+  const wide = width / scaleOf(object);
   let pieces = ownPieces(shape);
   let held = 0;
   for (const piece of piecesOf(loops)) {
@@ -181,7 +184,7 @@ export function stencilOutline(
       const inside = loops.filter(
         (loop) => loop !== hole && inZone([hole], loop[0] as Point),
       );
-      for (const bridge of bridgesOf(piece, hole, inside, width).slice(
+      for (const bridge of bridgesOf(piece, hole, inside, wide).slice(
         0,
         TRIES,
       )) {
@@ -306,7 +309,10 @@ export function weldOutline(
     return null;
   }
   const baseline = baselineOf(pieces);
-  const width = options.width ?? joinWidth(capHeightOf(pieces, baseline));
+  // As wide as asked where the letters lie, however their transform scales them.
+  const scale = scaleOf(object);
+  const width =
+    (options.width ?? joinWidth(capHeightOf(pieces, baseline) * scale)) / scale;
   const barred = options.bar
     ? (combined(
         geometry,

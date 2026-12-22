@@ -9,6 +9,7 @@
  * spans of its columns; the points of a cloud come as they are. Plain functions, for
  * the thread of the work and the tests.
  */
+import { bytesBase64, dataUrlBytes } from "../base64.ts";
 import type { CrystalLook, ModelOf, Picture } from "../document/model.ts";
 import type { Pixels } from "../png.ts";
 import type { Block, Columns } from "./columns.ts";
@@ -37,23 +38,9 @@ export interface Model3d {
   readonly box: Box3;
 }
 
-/** The bytes of a data URL of base64. */
-export function urlBytes(url: string): Uint8Array {
-  const text = atob(url.slice(url.indexOf(",") + 1));
-  const bytes = new Uint8Array(text.length);
-  for (let at = 0; at < text.length; at += 1) {
-    bytes[at] = text.charCodeAt(at);
-  }
-  return bytes;
-}
-
 /** A data URL of bytes, of a start such as MESH_URL. */
 export function bytesUrl(start: string, bytes: Uint8Array): string {
-  let text = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return start + btoa(text);
+  return start + bytesBase64(bytes);
 }
 
 /** The meshes read last, by their data URL, as the same model is read for every view. */
@@ -66,7 +53,7 @@ function meshOfUrl(url: string): Mesh {
     return kept;
   }
   const mesh = readModel(
-    urlBytes(url),
+    dataUrlBytes(url),
     url.startsWith(MESH_URL) ? "glb" : "ply",
   );
   read.set(url, mesh);

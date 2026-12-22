@@ -10300,6 +10300,16 @@ button.live-camera[aria-pressed="true"] {
   background: white;
 }
 
+/* What the design has otherwise since the guide was made. */
+.guide-edit-outdated {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
+  font-size: 12px;
+}
+
 .guide-edit-refused {
   margin: 10px 0 0;
   padding: 8px 10px;

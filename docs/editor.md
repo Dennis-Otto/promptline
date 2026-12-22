@@ -29,8 +29,8 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 
 ## Select, move and size
 
-- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches. A group is selected as a whole. With the canvas in focus, Tab goes from object to object.
-- **Move** with a drag. Lines show what an object lines up with, and the distance shows beside it. Type a number while you drag, and Enter moves it exactly that far.
+- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches: a shape by its line, or by its area where it is filled, so that a drag inside a frame takes what lies in it and leaves the frame. A group is selected as a whole. With the canvas in focus, Tab goes from object to object.
+- **Move** with a drag. Lines show what an object lines up with, the edges and the middle of its plate among them, and the distance shows beside it, to the next object or the edge of the plate. Type a number while you drag, and Enter moves it exactly that far.
 - **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
 - **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. Every number takes a [formula](parametric.md) that starts with `=`.
 - **Nudge** with the arrow keys, 1 mm a press and 10 mm with Shift, unless you change it in the settings.

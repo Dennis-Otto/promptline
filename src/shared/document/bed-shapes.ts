@@ -16,6 +16,7 @@ import {
   type DrawObject,
   type Id,
   type Layer,
+  topOpenLayer,
 } from "./model.ts";
 import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
@@ -112,11 +113,11 @@ export function added(
   };
 }
 
-/** The layer that a step adds to: the one named, else the top one that isn't locked. */
+/** The layer that a step adds to: the one named, else the top one that shows and isn't locked. */
 export function layerOf(document: Document, layer: Id | undefined): Layer {
   const found = layer
     ? document.layers.find((each) => each.id === layer)
-    : [...document.layers].reverse().find((each) => !each.locked);
+    : topOpenLayer(document);
   if (!found) {
     throw new DocumentError(
       layer
