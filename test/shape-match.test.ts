@@ -365,6 +365,31 @@ describe("shapes that touch", () => {
     }
   });
 
+  it("are parted however large they are", () => {
+    // Two plates of 100 mm with a neck between them: 330,000 cells to look at.
+    const plates: Loops = [
+      [
+        [0, 0],
+        [100, 0],
+        [100, 46],
+        [100.5, 46],
+        [100.5, 0],
+        [200.5, 0],
+        [200.5, 100],
+        [100.5, 100],
+        [100.5, 54],
+        [100, 54],
+        [100, 100],
+        [0, 100],
+      ],
+    ];
+    const pieces = splitShape(plates, 2);
+    assert.equal(pieces?.length, 2);
+    for (const piece of pieces ?? []) {
+      assert.ok(Math.abs(areaOf(piece[0] as Point[]) - 10_000) < 150);
+    }
+  });
+
   it("are left whole where they never fall apart", () => {
     const square: Loops = [
       [

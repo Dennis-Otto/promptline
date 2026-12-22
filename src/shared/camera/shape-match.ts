@@ -537,7 +537,8 @@ export function splitShape(
   const height = Math.ceil((Math.max(...ys) - top) / cell) + 3;
   const cells = zoneCells(loops, width, height, cell, left, top);
   const distance = insideDistance({ cells, width, height });
-  const deepest = Math.max(...distance);
+  // One after the other: a shape of a few cm has more cells than a call takes arguments.
+  const deepest = distance.reduce((most, each) => Math.max(most, each), 0);
   const least = cells.reduce((sum, on) => sum + on, 0) / 20;
   let seeds: number[][] | null = null;
   // The shape shrinks a pixel at a time.
