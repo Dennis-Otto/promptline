@@ -303,10 +303,56 @@ function bezier(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
   return lerp(lerp(a, b, t), lerp(b, c, t), t);
 }
 
+/** How near to its ends a segment takes a new point, as a share of it, so that the point lies on neither. */
+const LEAST_SHARE = 1 / 1024;
+
+/**
+ * Where a segment passes a point nearest, as t of it, and how far that is: on a straight
+ * side where the point falls onto it; on a curve the best of 64 places, then nearer and
+ * nearer between the places beside it.
+ */
+function nearestOn(
+  from: Anchor,
+  to: Anchor,
+  point: Point,
+): { t: number; distance: number } {
+  const away = ([x, y]: Point) => Math.hypot(x - point[0], y - point[1]);
+  const within = (t: number) =>
+    Math.min(1 - LEAST_SHARE, Math.max(LEAST_SHARE, t));
+  if (!(from.out || to.in)) {
+    const [dx, dy] = [to.at[0] - from.at[0], to.at[1] - from.at[1]];
+    const length = dx * dx + dy * dy;
+    const t = within(
+      length > 0
+        ? ((point[0] - from.at[0]) * dx + (point[1] - from.at[1]) * dy) / length
+        : 0,
+    );
+    return { t, distance: away(lerp(from.at, to.at, t)) };
+  }
+  const at = (t: number) =>
+    away(bezier(from.at, from.out ?? from.at, to.in ?? to.at, to.at, t));
+  let best = { t: 1 / 64, distance: at(1 / 64) };
+  for (let step = 2; step < 64; step += 1) {
+    const distance = at(step / 64);
+    if (distance < best.distance) {
+      best = { t: step / 64, distance };
+    }
+  }
+  for (let reach = 1 / 128; reach > 1e-6; reach /= 2) {
+    for (const t of [within(best.t - reach), within(best.t + reach)]) {
+      const distance = at(t);
+      if (distance < best.distance) {
+        best = { t, distance };
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * The parts with a point added on the segment nearest to a point within the
- * tolerance, the curve split where it is, its shape unchanged; and the new point.
- * Null where no segment is near.
+ * tolerance, where it passes nearest, the curve split there, its shape unchanged; and
+ * the new point. Null where no segment is near.
  */
 export function insertPoint(
   parts: readonly Draft[],
@@ -323,21 +369,16 @@ export function insertPoint(
     const count = part.anchors.length;
     const segments = part.closed ? count : count - 1;
     for (let index = 0; index < segments; index += 1) {
-      const from = part.anchors[index] as Anchor;
-      const to = part.anchors[(index + 1) % count] as Anchor;
-      for (let step = 1; step < 64; step += 1) {
-        const t = step / 64;
-        const at = bezier(
-          from.at,
-          from.out ?? from.at,
-          to.in ?? to.at,
-          to.at,
-          t,
-        );
-        const distance = Math.hypot(at[0] - point[0], at[1] - point[1]);
-        if (distance <= tolerance && (!best || distance < best.distance)) {
-          best = { part: partIndex, index, t, distance };
-        }
+      const near = nearestOn(
+        part.anchors[index] as Anchor,
+        part.anchors[(index + 1) % count] as Anchor,
+        point,
+      );
+      if (
+        near.distance <= tolerance &&
+        (!best || near.distance < best.distance)
+      ) {
+        best = { part: partIndex, index, ...near };
       }
     }
   }
