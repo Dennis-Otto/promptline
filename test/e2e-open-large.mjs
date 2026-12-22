@@ -1,5 +1,5 @@
 // A project of thousands of paths opened as a user opens one: the canvas draws it in
-// parts, and the window answers between them, a click, a zoom, a step and Select All on
+// parts, and the window answers between them, a click, the wheel, a step and Select All on
 // the way, before the panels show it, once and whole. test/e2e.mjs runs these steps with
 // its own helpers. The project is synthetic, made from numbers here.
 import { rmSync, writeFileSync } from "node:fs";
@@ -12,6 +12,14 @@ import { decodePng } from "../src/shared/png.ts";
 const [ACROSS, DOWN, PLATES] = [50, 40, 3];
 const PARTS = ACROSS * DOWN * PLATES;
 
+/**
+ * Where the first part lies, below all others, and where a step moves it: so far from them
+ * that a click finds it alone in a small window too, as that of the CI, where the rows of
+ * the others lie two pixels apart.
+ */
+const ALONE = [20, 400];
+const MOVED = [300, 400];
+
 /** Generous limits in ms, for a machine that runs other tests at the same time. */
 const LIMIT = 60_000;
 
@@ -20,7 +28,7 @@ const LIMIT = 60_000;
  * its own and of `seed`, as CanvasKit keeps a path that it read once.
  */
 function project(seed) {
-  const base = createDocument({ width: 600, height: 300 });
+  const base = createDocument({ width: 600, height: 440 });
   const parts = Array.from({ length: PARTS }, (_, at) => {
     const plate = Math.floor(at / (ACROSS * DOWN));
     const own = at % (ACROSS * DOWN);
@@ -34,8 +42,12 @@ function project(seed) {
         0,
         0,
         1,
-        plate * 660 + 20 + (own % ACROSS) * 11,
-        15 + Math.floor(own / ACROSS) * 6.8,
+        ...(at === 0
+          ? ALONE
+          : [
+              plate * 660 + 20 + (own % ACROSS) * 11,
+              15 + Math.floor(own / ACROSS) * 6.8,
+            ]),
       ],
       style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
       process: null,
@@ -220,11 +232,11 @@ export async function openLargeSteps(
       `${other * 100} % of the pixels of the large project differ drawn in parts.`,
     );
 
-    // On the way: a click selects a part, a zoom moves the view, a step moves the part,
+    // On the way: a click selects a part, the wheel moves the view, a step moves the part,
     // and Select All takes every one, while the drawing goes on.
     opened = await open(2);
     await drawnInPart(page);
-    const [x, y] = [20 + 3 * 11, 15 + 30 * 6.8 + 2];
+    const [x, y] = [ALONE[0], ALONE[1] + 2];
     await page.mouse.click(...(await placeOf(page, x, y)));
     await page.waitForFunction(
       () => document.querySelector("#canvas").dataset.selected !== "",
@@ -236,20 +248,21 @@ export async function openLargeSteps(
       objects: Number(dataset.objects),
     }));
     expect(
-      clicked.selected === `part-${30 * ACROSS + 4}`,
+      clicked.selected === "part-1",
       `A click on the project that opens selected ${JSON.stringify(clicked)}.`,
     );
-    await page.mouse.wheel(0, -240);
+    // Up, as the lower edge of a small window lies below the status bar.
+    await page.mouse.wheel(0, 120);
     const refused = await page.evaluate(
-      (id) =>
+      ([id, x, y]) =>
         window.app.edit("Move a part", [
           {
             type: "update-object",
             id,
-            patch: { transform: [1, 0, 0, 1, 20, 290] },
+            patch: { transform: [1, 0, 0, 1, x, y] },
           },
         ]),
-      clicked.selected,
+      [clicked.selected, ...MOVED],
     );
     expect(!refused, `The step on the way was refused: ${refused}`);
     await page.locator("#canvas").focus();
@@ -265,7 +278,7 @@ export async function openLargeSteps(
     await opened();
     await page.keyboard.press("Escape");
     // The part lies where the step put it, on the canvas too.
-    await page.mouse.click(...(await placeOf(page, 20, 292)));
+    await page.mouse.click(...(await placeOf(page, MOVED[0], MOVED[1] + 2)));
     await page.waitForFunction(
       (id) => document.querySelector("#canvas").dataset.selected === id,
       clicked.selected,
