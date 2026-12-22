@@ -5989,6 +5989,15 @@ export const TOOLS: readonly Tool[] = [
       if (rest.tabs === null) {
         patch.tabs = undefined;
       }
+      // Drawn anew, a parametric shape or a code is a plain path from then on, as one whose
+      // points the user moved, and the constraints of its old points no longer hold.
+      if (rest.d !== undefined && object.kind === "path") {
+        for (const key of ["generator", "code", "constraints"] as const) {
+          if (object[key] !== undefined) {
+            patch[key] = undefined;
+          }
+        }
+      }
       if (reserved === true) {
         patch.reserved = true;
       } else if (
@@ -6004,13 +6013,9 @@ export const TOOLS: readonly Tool[] = [
           patch.transform = [a, b, c, d, x ?? e, y ?? f];
         }
         if (rotation !== undefined) {
-          // Turned by the difference about the middle of its box, where it is then.
-          const placed = {
-            ...object,
-            ...(patch.transform ? { transform: patch.transform } : {}),
-            ...(rest.width === undefined ? {} : { width: rest.width }),
-            ...(rest.height === undefined ? {} : { height: rest.height }),
-          } as DrawObject;
+          // Turned by the difference about the middle of its box, as it is then, with its
+          // new words or outline too.
+          const placed = { ...object, ...patch } as DrawObject;
           const [a, b, c, d, e, f] = placed.transform;
           const turn =
             ((rotation - (Math.atan2(b, a) * 180) / Math.PI) * Math.PI) / 180;
