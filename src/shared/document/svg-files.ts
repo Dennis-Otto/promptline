@@ -17,6 +17,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  freshIds,
   type Id,
   type Layer,
   noSuchLayer,
@@ -234,23 +235,11 @@ export function svgFilesEdit(
   const left = options.x ?? NEST_MARGIN;
   const { id: layer, process, added } = layerFor(document, options.layer);
   const operations: Operation[] = added ? [added] : [];
-  const taken = new Set([
-    ...Object.keys(document.objects),
-    ...Object.keys(document.groups ?? {}),
-    ...document.layers.map((each) => each.id),
-  ]);
   const names = new Set([
     ...Object.values(document.objects).map((object) => object.name),
     ...Object.values(document.groups ?? {}).map((group) => group.name),
   ]);
-  const idFor = (kind: string) => {
-    let n = 1;
-    while (taken.has(`${kind}-${n}`)) {
-      n += 1;
-    }
-    taken.add(`${kind}-${n}`);
-    return `${kind}-${n}`;
-  };
+  const idFor = freshIds(document);
   const nameFor = (wanted: string) => {
     let name = wanted;
     for (let n = 2; names.has(name); n += 1) {

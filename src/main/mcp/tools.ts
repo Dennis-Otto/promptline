@@ -675,7 +675,7 @@ import {
   weedingEdit,
 } from "../../shared/document/weeding.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
-import { readXtool, XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
+import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import {
@@ -16024,9 +16024,10 @@ export const TOOLS: readonly Tool[] = [
       let read: Awaited<ReturnType<typeof readPdf>>;
       let edit: ReturnType<typeof pdfImportEdit>;
       try {
-        read = await readPdf(bytes, args.pages);
+        read = await readPdf(bytes, args.pages, workspace.work ?? inlineWork);
+        // Into the drawing as it is now, which the user may have changed meanwhile.
         edit = pdfImportEdit(
-          document,
+          workspace.history.document,
           read.pages,
           name.replace(PDF_FILE, ""),
           shownPlate(workspace),
@@ -16135,7 +16136,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, args) => {
+    run: async (workspace, args) => {
       if (!workspace.attachment) {
         throw new DocumentError(
           "This client can import no files: only the chat of Promptline sends them.",
@@ -16147,7 +16148,10 @@ export const TOOLS: readonly Tool[] = [
           `${name} is no project of xTool Studio or xTool Creative Space, whose file ends in .xs or .xcs.`,
         );
       }
-      const read = readXtool(name, workspace.attachment(args.file));
+      const read = await (workspace.work ?? inlineWork).run("readXtool", {
+        name,
+        bytes: workspace.attachment(args.file),
+      });
       const objects = Object.keys(read.document.objects).length;
       if (objects === 0) {
         throw new DocumentError(

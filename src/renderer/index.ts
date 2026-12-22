@@ -13490,7 +13490,10 @@ quoteForm.addEventListener("submit", (event) => {
     .quotePdf({ ...quoteAsk(), design: activeTabName })
     .then((saved) => {
       if (saved) {
-        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.textContent =
+          "name" in saved
+            ? text("quote.saved", { name: saved.name })
+            : text("quote.notSaved", { why: saved.problem });
         quoteSaved.hidden = false;
       }
     })

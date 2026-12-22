@@ -7,9 +7,13 @@
 import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT, saidMore } from "../shared/chat-log.ts";
-import { withSource } from "../shared/document/acknowledge.ts";
+import {
+  addedIds,
+  withKeys,
+  withSource,
+} from "../shared/document/acknowledge.ts";
 import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
-import { seedBoxes } from "../shared/document/check.ts";
+import { leanDocument, seedBoxes } from "../shared/document/check.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
@@ -30,16 +34,17 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  freshIds,
   MAX_PLATES,
   newId,
   plateArtboard,
   withOnly,
   withoutHelpers,
+  withVouched,
 } from "../shared/document/model.ts";
-import type { Operation } from "../shared/document/operations.ts";
+import { applyAll, type Operation } from "../shared/document/operations.ts";
 import {
   notesOf,
-  type PdfImportEdit,
   type PdfRead,
   pageList,
   pdfImportEdit,
@@ -54,7 +59,7 @@ import { stepDocument } from "../shared/document/step-job.ts";
 import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
-import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
+import { XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
 import {
   MAX_XS,
@@ -75,7 +80,7 @@ import {
   printsInPasses,
 } from "./print-passes.ts";
 import type { ConvertWebp } from "./webp.ts";
-import { inlineWork, type Work } from "./work/jobs.ts";
+import { inlineWork, type Work, type XsMade } from "./work/jobs.ts";
 import { SIDE_THREADS } from "./work/thread.ts";
 import { writeWhole } from "./write-whole.ts";
 import { memoryWritten, type WrittenFiles } from "./written-files.ts";
@@ -132,7 +137,9 @@ export const LEAVING_SAVES = 3;
 
 /** The commands of the menu File, which the page sends too. */
 /** What opens a file in xTool Studio: null where it did, else why not. */
-export type OpenInXtool = (file: string) => string | null;
+export type OpenInXtool = (
+  file: string,
+) => string | null | Promise<string | null>;
 
 /** What opening a design in xTool Studio did. */
 export interface XtoolOpened {
@@ -189,9 +196,28 @@ export interface ProjectState {
   readonly kept?: ChatLog;
 }
 
+/** The most characters of the name of an object, a plate or a pass in the name of a file, of which a system takes 255 in all. */
+const MOST_NAME = 60;
+
 /** A name that a file name can hold, its characters that no system allows as _. */
 function safeName(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, "_");
+}
+
+/**
+ * A name of the drawing, such as that of an object, after that of the project in the
+ * name of a file: on one line, as a text of several names its object so, and cut short
+ * where it is long.
+ */
+function shortName(name: string): string {
+  const letters = [
+    ...safeName(name)
+      .replace(/[\s\p{Cc}]+/gu, " ")
+      .trim(),
+  ];
+  return letters.length > MOST_NAME
+    ? `${letters.slice(0, MOST_NAME - 1).join("")}…`
+    : letters.join("");
 }
 
 /** Whether a file for xTool Studio has the name, alone or with a number after it, "Box (2).xs". */
@@ -234,7 +260,11 @@ export class Project {
   #plate = 0;
   /** Who packs and reads the project files, off the main process in the app. */
   readonly #work: Work;
-  /** Counts the projects taken up, so that a save that ends after another was taken up leaves it be. */
+  /**
+   * Counts the projects taken up, so that a save that ends after another was taken up
+   * leaves it be, and what waits before it reads the drawing, such as an export for its
+   * pictures, stops rather than taking that of another tab.
+   */
   #taken = 0;
   /** The module of the X1 for each kind of work, as the settings choose them, which the files for xTool Studio take. */
   modules: () => ProcessModules = () => DEFAULT_MODULES;
@@ -450,11 +480,12 @@ export class Project {
     if (!file) {
       return false;
     }
+    const taken = this.#taken;
     const name = path.basename(file);
     const fail = this.#failure(name);
     if (XS_FILE.test(name)) {
       const read = await this.#readXs(file, fail);
-      return read !== null && this.#importXs(name, read, fail);
+      return read !== null && this.#importXs(name, read, fail, taken);
     }
     let imported: ReturnType<typeof importSvg>;
     let data: Buffer;
@@ -464,7 +495,7 @@ export class Project {
         return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
       }
       if (PDF_FILE.test(name)) {
-        return this.importPdf(name, new Uint8Array(data), fail);
+        return this.importPdf(name, new Uint8Array(data), fail, taken);
       }
       // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
       // the window makes of it; anything else is read as SVG.
@@ -478,7 +509,9 @@ export class Project {
       }
       const picture = pictureSize(bytes);
       if (picture) {
-        return this.#importPicture(name, bytes, picture);
+        return taken === this.#taken
+          ? this.#importPicture(name, bytes, picture)
+          : fail(this.#text("file.otherTab"));
       }
       imported = /\.dxf$/i.test(name)
         ? importDxf(data.toString("utf8"))
@@ -489,50 +522,36 @@ export class Project {
     if (imported.shapes.length === 0) {
       return fail(this.#text("file.importEmpty"));
     }
-    const document = this.#history.document;
-    const layer = newId(document, "layer");
-    const taken = new Set(Object.keys(document.objects));
-    const idFor = (kind: string) => {
-      let number = 1;
-      while (taken.has(`${kind}-${number}`) || `${kind}-${number}` === layer) {
-        number += 1;
-      }
-      taken.add(`${kind}-${number}`);
-      return `${kind}-${number}`;
-    };
-    const operations: Operation[] = [
-      {
-        type: "add-layer",
-        layer: {
-          id: layer,
-          name: name.replace(/\.(svg|dxf)$/i, ""),
-          visible: true,
-          locked: false,
-          process: "none",
-          objects: [],
+    const edit = (document: Document) => {
+      const fresh = freshIds(document);
+      const layer = fresh("layer");
+      const operations: Operation[] = [
+        {
+          type: "add-layer",
+          layer: {
+            id: layer,
+            name: name.replace(/\.(svg|dxf)$/i, ""),
+            visible: true,
+            locked: false,
+            process: "none",
+            objects: [],
+          },
+          index: document.layers.length,
         },
-        index: document.layers.length,
-      },
-      ...imported.shapes.map(
-        (shape, index): Operation => ({
-          type: "add-object",
-          layer,
-          index,
-          object: { ...shape, id: idFor(shape.kind), process: null },
-        }),
-      ),
-    ];
-    try {
-      // What the file brings as it is the check marks as in the template.
-      this.#history.commit({
-        label: `Import ${name}`,
-        author: { kind: "user" },
-        operations: withSource(document, operations),
-      });
-    } catch (error) {
-      return fail((error as Error).message);
+        ...imported.shapes.map(
+          (shape, index): Operation => ({
+            type: "add-object",
+            layer,
+            index,
+            object: { ...shape, id: fresh(shape.kind), process: null },
+          }),
+        ),
+      ];
+      return { label: `Import ${name}`, operations };
+    };
+    if (!(await this.#putIn(edit, fail, taken))) {
+      return false;
     }
-    this.#changed(this.#history.document);
     if (imported.skipped.length > 0) {
       await this.#dialogs.warned(
         this.#text("file.importLeft", { file: name }),
@@ -540,6 +559,73 @@ export class Project {
       );
     }
     return true;
+  }
+
+  /**
+   * Commits the step that puts a file into the drawing, which `edit` makes for the
+   * drawing as it is, with the findings that the file's own shapes bring marked as in
+   * the template: the thread of the work finds them, as the check of 10,000 shapes
+   * takes a second. Where the drawing changed meanwhile, the step is made anew, for
+   * what it is then. What `edit` made; null after saying why nothing came in, such as
+   * where another tab shows by then, which the file doesn't go into.
+   */
+  async #putIn<
+    Edit extends {
+      readonly label: string;
+      readonly operations: readonly Operation[];
+    },
+  >(
+    edit: (document: Document) => Edit,
+    fail: (why: string) => Promise<boolean>,
+    taken: number,
+  ): Promise<Edit | null> {
+    try {
+      const document = this.#history.document;
+      let made = edit(document);
+      let operations = await this.#sourced(document, made.operations);
+      if (taken !== this.#taken) {
+        await fail(this.#text("file.otherTab"));
+        return null;
+      }
+      const now = this.#history.document;
+      if (now !== document) {
+        made = edit(now);
+        operations = withSource(now, made.operations);
+      }
+      this.#history.commit({
+        label: made.label,
+        author: { kind: "user" },
+        operations,
+      });
+      this.#changed(this.#history.document);
+      return made;
+    } catch (error) {
+      await fail((error as Error).message);
+      return null;
+    }
+  }
+
+  /** The operations of a step that puts in a file, as withSource, the check of its shapes in the thread of the work. */
+  async #sourced(
+    document: Document,
+    operations: readonly Operation[],
+  ): Promise<Operation[]> {
+    const added = addedIds(operations);
+    // The import wrote the base64 of the file's pictures itself, which needs no check.
+    const pictures = operations.flatMap((operation) =>
+      operation.type === "add-object" && operation.object.kind === "image"
+        ? [operation.object.src]
+        : [],
+    );
+    const after = withVouched(
+      new Set(pictures),
+      () => applyAll(document, operations).document,
+    );
+    const keys = await this.#work.run("sourceKeys", {
+      document: leanDocument(withOnly(after, added)),
+      added,
+    });
+    return withKeys(after, operations, keys);
   }
 
   /** Imports a PDF that the clipboard holds: a file copied in a file manager, or the data of one. */
@@ -570,6 +656,7 @@ export class Project {
     name: string,
     bytes: Uint8Array,
     fail = this.#failure(name),
+    taken = this.#taken,
   ): Promise<boolean> {
     if (!isPdf(bytes)) {
       return fail(
@@ -578,7 +665,7 @@ export class Project {
     }
     let read: PdfRead;
     try {
-      read = await readPdf(bytes);
+      read = await readPdf(bytes, undefined, this.#work);
     } catch (error) {
       const why = (error as Error).message;
       return fail(why === PDF_LOCKED ? this.#text("file.pdfLocked") : why);
@@ -596,25 +683,21 @@ export class Project {
     if (read.pages.every((page) => page.drawing.drawn.length === 0)) {
       return fail([this.#text("file.importEmpty"), ...loose].join("\n\n"));
     }
-    const document = this.#history.document;
-    let edit: PdfImportEdit;
-    try {
-      edit = pdfImportEdit(
-        document,
-        read.pages,
-        name.replace(PDF_FILE, ""),
-        this.plate,
-        { pictures: this.#text("file.pdfPictures") },
-      );
-      this.#history.commit({
-        label: edit.label,
-        author: { kind: "user" },
-        operations: withSource(document, edit.operations),
-      });
-    } catch (error) {
-      return fail((error as Error).message);
+    const edit = await this.#putIn(
+      (document) =>
+        pdfImportEdit(
+          document,
+          read.pages,
+          name.replace(PDF_FILE, ""),
+          this.plate,
+          { pictures: this.#text("file.pdfPictures") },
+        ),
+      fail,
+      taken,
+    );
+    if (!edit) {
+      return false;
     }
-    this.#changed(this.#history.document);
     const left = [
       ...edit.pagesLeft,
       ...Array.from(
@@ -671,20 +754,23 @@ export class Project {
       // Its size first, so that a large file isn't read for nothing; by one handle,
       // so that what is read is the file whose size was looked at.
       const handle = await openFile(file, "r");
+      let bytes: Uint8Array;
       try {
         const { size } = await handle.stat();
         if (size > MAX_XS) {
           await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
           return null;
         }
-        return readXtool(
-          file,
-          new Uint8Array(await handle.readFile()),
-          this.#xsNames(),
-        );
+        bytes = new Uint8Array(await handle.readFile());
       } finally {
         await handle.close();
       }
+      // Read by the thread of the work, as one with many pictures takes seconds.
+      return await this.#work.run("readXtool", {
+        name: file,
+        bytes,
+        names: this.#xsNames(),
+      });
     } catch (error) {
       await fail((error as Error).message);
       return null;
@@ -709,21 +795,20 @@ export class Project {
     name: string,
     read: XsRead,
     fail: (why: string) => Promise<boolean>,
+    taken: number,
   ): Promise<boolean> {
     if (Object.keys(read.document.objects).length === 0) {
       return fail(this.#text("file.importEmpty"));
     }
-    const edit = xsImportEdit(
-      this.#history.document,
-      read.document,
-      name.replace(XS_FILE, ""),
+    const edit = await this.#putIn(
+      (document) =>
+        xsImportEdit(document, read.document, name.replace(XS_FILE, "")),
+      fail,
+      taken,
     );
-    this.#history.commit({
-      label: edit.label,
-      author: { kind: "user" },
-      operations: withSource(this.#history.document, edit.operations),
-    });
-    this.#changed(this.#history.document);
+    if (!edit) {
+      return false;
+    }
     await this.#leftOut(name, [...read.skipped, ...edit.left]);
     return true;
   }
@@ -756,7 +841,7 @@ export class Project {
       of === 1
         ? base
         : this.#text("order.plateFile", { name: base, at: at + 1, of });
-    return alias ? `${named} – ${safeName(alias)}` : named;
+    return alias ? `${named} – ${shortName(alias)}` : named;
   }
 
   /**
@@ -794,23 +879,22 @@ export class Project {
     if (at !== undefined) {
       this.plate = at;
     }
+    const taken = this.#taken;
     const project = await this.saveFirst(this.#text("xtool.saveFirst"));
     if (!project) {
       return null;
     }
     await this.settled();
+    if (taken !== this.#taken) {
+      return this.#notOpened(this.#text("file.otherTab"));
+    }
     // The marks of a print of the O1 that the X1 or the C1 cuts after it, not of a part.
     const marks = only ? undefined : this.#marked(this.plate);
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
     const chosen = only ? withOnly(whole, only) : whole;
-    const document = await this.#madeUpForKerf(
-      withoutHelpers(plates > 1 ? plateDocument(chosen, shown) : chosen),
-    );
-    if (!document) {
-      return null;
-    }
+    // The names now, before the window is asked for the kerf: another tab may show then.
     const plateName = this.#plateName(
       shown,
       plates,
@@ -818,12 +902,19 @@ export class Project {
     );
     // The objects alone under the name of the first, and how many more.
     const name = only
-      ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
+      ? `${plateName} – ${shortName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
       : plateName;
+    const title = plates > 1 || only ? name : this.name;
+    const document = await this.#madeUpForKerf(
+      withoutHelpers(plates > 1 ? plateDocument(chosen, shown) : chosen),
+    );
+    if (!document) {
+      return null;
+    }
     const went = await this.#passesToXtool(
       path.dirname(project),
       name,
-      plates > 1 || only ? name : this.name,
+      title,
       document,
       pass,
     );
@@ -910,7 +1001,7 @@ export class Project {
     return print.pass
       ? this.#text("pass.file", {
           at,
-          ink: safeName(
+          ink: shortName(
             print.pass.name ?? this.#text(`pass.ink.${print.pass.ink}`),
           ),
         })
@@ -930,11 +1021,15 @@ export class Project {
     offsets: Offsets,
     title: (step: DeviceStep, document: Document) => string,
   ): Promise<XtoolOpened | null> {
+    const taken = this.#taken;
     const project = await this.saveFirst(this.#text("xtool.saveFirst"));
     if (!project) {
       return null;
     }
     await this.settled();
+    if (taken !== this.#taken) {
+      return this.#notOpened(this.#text("file.otherTab"));
+    }
     const found = projectSteps(this.#history.document).find(
       (each) => each.key === key,
     );
@@ -949,17 +1044,17 @@ export class Project {
     const step = projectSteps(whole).find(
       (each) => each.key === key,
     ) as DeviceStep;
+    const name = `${this.#plateName(
+      step.plate,
+      platesOf(whole),
+      this.#sidedNames(whole)?.[step.plate] ?? "",
+    )} – ${shortName(title(step, whole))}`;
     const document = await this.#madeUpForKerf(
       withoutHelpers(stepDocument(whole, step, offsets)),
     );
     if (!document) {
       return null;
     }
-    const name = `${this.#plateName(
-      step.plate,
-      platesOf(whole),
-      this.#sidedNames(whole)?.[step.plate] ?? "",
-    )} – ${safeName(title(step, whole))}`;
     const folder = path.dirname(project);
     // A print of the passes of the O1: its pictures as they print, with their inks.
     const prints =
@@ -993,13 +1088,18 @@ export class Project {
     // The design and the files of the job, made in the thread of the work and zipped
     // with the pictures deflated side by side, so that the window never waits for them.
     const now = Date.now();
-    const job = await this.#work.run("xs", {
-      document,
-      name: title,
-      now,
-      modules: this.modules(),
-      inks,
-    });
+    let job: XsMade;
+    try {
+      job = await this.#work.run("xs", {
+        document,
+        name: title,
+        now,
+        modules: this.modules(),
+        inks,
+      });
+    } catch (error) {
+      return this.#notOpened((error as Error).message);
+    }
     // The same design as a file opened before: that file again, where it still is.
     const again = before.findLast(([, sent]) => sent === job.design)?.[0];
     let file = again && (await readFile(again).catch(() => null)) ? again : "";
@@ -1018,7 +1118,7 @@ export class Project {
     }
     // The newest of its name now, whose tab the next state names as the one before.
     this.written.set(file, job.design);
-    const refused = this.#xtool(file);
+    const refused = await this.#xtool(file);
     if (refused) {
       return this.#notOpened(refused);
     }
@@ -1142,8 +1242,8 @@ export class Project {
         going.push(made(going.length));
       }
       const { name, job, zipped } = going[at] as ReturnType<typeof made>;
-      left.push(...(await job).skipped);
       try {
+        left.push(...(await job).skipped);
         files.push(await this.#written(folder, name, await zipped));
       } catch (error) {
         // The plates after it, made meanwhile, are not written.
@@ -1169,6 +1269,17 @@ export class Project {
    * a folder that the user chooses, as savePlates does an order; the files, or null.
    */
   async saveXtool(): Promise<string[] | null> {
+    this.savedMarks = [];
+    // The pictures at their density first, as every plate keeps those that it is made of.
+    const taken = this.#taken;
+    await this.settled();
+    if (taken !== this.#taken) {
+      await this.#dialogs.failed(
+        this.#text("order.notSaved"),
+        this.#text("file.otherTab"),
+      );
+      return null;
+    }
     // The marks of each plate that the O1 prints, as opening it in xTool Studio places them.
     this.savedMarks = Array.from(
       { length: platesOf(this.#history.document) },
@@ -1187,15 +1298,14 @@ export class Project {
       full.length > 0
         ? full.map((at) => plateDocument(document, at))
         : [document];
+    // The names now, before the prints are made: another tab may show then.
+    const plateNames = plates.map((_plate, at) =>
+      this.#plateName(at, plates.length, names?.[full[at] as number] ?? ""),
+    );
     const files: { document: Document; name: string; inks?: PassInks }[] = [];
-    // The prints of every plate of the O1 with print passes made side by side, once
-    // the pictures are at their density.
-    const printed = plates.map((plate) => printsInPasses(plate));
-    if (printed.includes(true)) {
-      await this.settled();
-    }
-    const made = plates.map((plate, at) => {
-      if (!printed[at]) {
+    // The prints of every plate of the O1 with print passes made side by side.
+    const made = plates.map((plate) => {
+      if (!printsInPasses(plate)) {
         return null;
       }
       const prints = passPrints(plate, this.#work, this.decodePicture);
@@ -1204,22 +1314,14 @@ export class Project {
       return prints;
     });
     for (const [at, plate] of plates.entries()) {
-      const name = this.#plateName(
-        at,
-        plates.length,
-        names?.[full[at] as number] ?? "",
-      );
-      if (!printed[at]) {
+      const name = plateNames[at] as string;
+      const printing = made[at];
+      if (!printing) {
         files.push({ document: plate, name });
         continue;
       }
       // A plate of the O1 with print passes a file for each print.
-      const prints = await this.#prints(
-        plate,
-        undefined,
-        true,
-        made[at] as ReturnType<typeof passPrints>,
-      );
+      const prints = await this.#prints(plate, undefined, true, printing);
       if (!prints) {
         return null;
       }
@@ -1294,7 +1396,15 @@ export class Project {
     if (!chosen) {
       return false;
     }
+    const taken = this.#taken;
     await this.settled();
+    if (taken !== this.#taken) {
+      await this.#dialogs.failed(
+        this.#text("file.notExported", { file: path.basename(chosen) }),
+        this.#text("file.otherTab"),
+      );
+      return false;
+    }
     // The objects named alone, such as the selection, or the plate that shows, without
     // the objects that only help to draw: the artboard is the first plate's, and would
     // give that one whichever shows.

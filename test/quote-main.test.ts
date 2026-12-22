@@ -163,15 +163,27 @@ describe("the quote of the window", () => {
         },
       },
     } as unknown as Pick<ElectronApi, "BrowserWindow" | "dialog">;
-    assert.equal(
+    assert.deepEqual(
       await saveQuotePdf(electron, "<p>Quote</p>", "Quote Clock.pdf", folder),
-      target,
+      { file: target },
     );
     assert.equal(readFileSync(target, "utf8"), "%PDF-1.7 quote");
     assert.deepEqual(asked[0], {
       defaultPath: "Quote Clock.pdf",
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
+    // Where it can't be written, as over a file that a viewer has open, it says why.
+    answer = { canceled: false, filePath: path.join(folder, "gone", "a.pdf") };
+    const refused = await saveQuotePdf(
+      electron,
+      "<p>Quote</p>",
+      "a.pdf",
+      folder,
+    );
+    assert.match(
+      refused && "problem" in refused ? refused.problem : "",
+      /ENOENT/,
+    );
     answer = { canceled: true };
     assert.equal(
       await saveQuotePdf(electron, "<p>Quote</p>", "Quote.pdf", folder),

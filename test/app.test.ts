@@ -4119,11 +4119,12 @@ describe("the chat of the app", () => {
         canceled: false,
         filePath: path.join(quotes, options.defaultPath),
       });
-    assert.equal(
-      await call("quote-pdf", { count: 2, design: "Box" }),
-      "Quote Box.pdf",
-    );
-    assert.equal(await call("quote-pdf", {}), "Quote Untitled.pdf");
+    assert.deepEqual(await call("quote-pdf", { count: 2, design: "Box" }), {
+      name: "Quote Box.pdf",
+    });
+    assert.deepEqual(await call("quote-pdf", {}), {
+      name: "Quote Untitled.pdf",
+    });
     // The chat's quote on a card of its own.
     const offeredQuote =
       (await options?.offerQuote?.("<p>Quote</p>", "Quote Box.pdf")) ?? "";

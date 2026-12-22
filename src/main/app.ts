@@ -1688,6 +1688,7 @@ export function startApp(
       },
       attached,
       convert: convertWebp,
+      work,
       // Each request in a folder of the app's data, as the user chooses of its
       // pictures and places them later, after a start too.
       folder: folders.pictures,
@@ -1793,6 +1794,8 @@ export function startApp(
       // While a job runs, the chat shows what it will cost with the model chosen now.
       (count) => estimateOf(settings.pictureModel, count),
       (job, run) => ownDrawing.when(drawingOf(job), run),
+      // A picture that can't be placed stays in the chat, and the report says why.
+      problems.record.bind(problems, "app"),
     );
     /** The jobs of pictures that run for the drawing that is open now. */
     const jobsHere = () =>
@@ -1880,13 +1883,14 @@ export function startApp(
     );
     // One region of a picture of the chat remade, in the window or on the phone: a job
     // of the picture model, whose new pictures keep the rest exactly.
-    const changeRegion = (raw: unknown) => {
+    const changeRegion = async (raw: unknown) => {
       const ask = regionAskOf(raw);
       return ask
         ? startRegionEdit(
             {
               read: attached.read,
               generate,
+              work,
               start: (count, make, hooks) =>
                 pictureJobs.start(count, make, hooks),
             },
@@ -2456,7 +2460,14 @@ export function startApp(
         text,
         modulesOf(settings),
         (file) =>
-          openInXtool(file, platform, environment, existsSync, launchDetached),
+          openInXtool(
+            file,
+            platform,
+            environment,
+            existsSync,
+            launchDetached,
+            text,
+          ),
       );
     ipcMain.handle("workflow", (_event, raw: unknown) => {
       const ask = (raw ?? {}) as Record<string, unknown>;
@@ -3227,13 +3238,15 @@ export function startApp(
         ask.design || text("window.untitled"),
         localeOf(settings),
       );
-      const file = await saveQuotePdf(
+      const saved = await saveQuotePdf(
         electron,
         made.html,
         made.name,
         folders.exports(),
       );
-      return file && path.basename(file);
+      return saved && "file" in saved
+        ? { name: path.basename(saved.file) }
+        : saved;
     });
     /** The guides of the chat that keep what they are made of, the oldest first. */
     function chatGuides(): { file: string; name: string }[] {
@@ -4641,7 +4654,7 @@ export function startApp(
             if (!slide) {
               return { ok: false, message: text("region.gone") };
             }
-            const started = changeRegion({
+            const started = await changeRegion({
               file: slide.path,
               mask: new Uint8Array(Buffer.from(action.mask, "base64")),
               prompt: action.prompt,
@@ -4849,7 +4862,14 @@ export function startApp(
       chatHolder,
       pageKerf(askGeometry),
       (file) =>
-        openInXtool(file, platform, environment, existsSync, launchDetached),
+        openInXtool(
+          file,
+          platform,
+          environment,
+          existsSync,
+          launchDetached,
+          text,
+        ),
       paths.sample ?? null,
       work,
     );

@@ -107,16 +107,21 @@ export function quoteDocument(
   };
 }
 
+/** A quote saved, by the path of its file, or why it wasn't. */
+export type QuoteSaved =
+  { readonly file: string } | { readonly problem: string };
+
 /**
  * The page of a quote printed as a PDF and saved where the user chooses, with the name
- * given: the file, or null where the user cancelled.
+ * given: the file, or why it couldn't be written, such as over one that a viewer still
+ * has open; null where the user cancelled.
  */
 export async function saveQuotePdf(
   electron: Pick<ElectronApi, "BrowserWindow" | "dialog">,
   html: string,
   name: string,
   folder: string,
-): Promise<string | null> {
+): Promise<QuoteSaved | null> {
   const chosen = await electron.dialog.showSaveDialog({
     defaultPath: name,
     filters: [{ name: "PDF", extensions: ["pdf"] }],
@@ -124,6 +129,11 @@ export async function saveQuotePdf(
   if (chosen.canceled || !chosen.filePath) {
     return null;
   }
-  writeFileSync(chosen.filePath, await guidePdf(electron, html, folder));
-  return chosen.filePath;
+  const bytes = await guidePdf(electron, html, folder);
+  try {
+    writeFileSync(chosen.filePath, bytes);
+  } catch (error) {
+    return { problem: (error as Error).message };
+  }
+  return { file: chosen.filePath };
 }

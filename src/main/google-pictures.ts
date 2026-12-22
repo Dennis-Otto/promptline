@@ -10,6 +10,7 @@ import path from "node:path";
 import type { PictureShape } from "../shared/document/clip.ts";
 import { type PictureModelInfo, tokenCost } from "../shared/picture-models.ts";
 import type { Fetcher } from "./openai-pictures.ts";
+import { answerOf, pictureSignal } from "./picture-request.ts";
 
 /** The models of the API, each of which answers at its own path. */
 export const GOOGLE_API =
@@ -170,14 +171,14 @@ export async function googlePictures(
           imageConfig,
         },
       }),
-      ...(signal ? { signal } : {}),
+      signal: pictureSignal(signal),
     });
   } catch (error) {
     return {
       why: `The Gemini API couldn't be reached: ${(error as Error).message}`,
     };
   }
-  const body = (await response.json().catch(() => null)) as {
+  const answer = await answerOf<{
     candidates?: {
       content?: { parts?: Part[] };
       finishReason?: unknown;
@@ -185,7 +186,11 @@ export async function googlePictures(
     promptFeedback?: { blockReason?: unknown };
     usageMetadata?: UsageMetadata;
     error?: { message?: unknown; status?: unknown };
-  } | null;
+  }>(response);
+  if ("broken" in answer) {
+    return { why: `The answer of the Gemini API broke off: ${answer.broken}` };
+  }
+  const { body } = answer;
   if (!response.ok) {
     return { why: refusal(response.status, body?.error) };
   }

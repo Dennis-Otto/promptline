@@ -615,6 +615,69 @@ describe("pictures kept at 500 pixels per inch of their size", () => {
     assert.equal(keeper.busy(), false);
   });
 
+  it("goes on with the others where a picture is deleted while the model downloads, or the window fails for it", async () => {
+    const unhandled: unknown[] = [];
+    const heard = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", heard);
+    const { asked, geometry } = window();
+    let downloaded: () => void = () => {};
+    const coming = new Promise<void>((resolve) => {
+      downloaded = resolve;
+    });
+    const { history, clock, looks, keeper, place } = kept({
+      geometry,
+      model: () => coming,
+    });
+    const remove = (id: string) =>
+      history.commit({
+        label: "Delete",
+        author: { kind: "user" },
+        operations: [{ type: "remove-object", id }],
+      });
+    place();
+    place({ id: "owl", name: "Owl" });
+    clock.fire();
+    await settle();
+    assert.equal(keeper.state("fox"), "sharpening");
+    remove("fox");
+    assert.deepEqual(looks.at(-1), {
+      kind: "upscale-download",
+      received: 1,
+      total: 2,
+    });
+    downloaded();
+    await settle();
+    // The owl is made sharp, and the bar says so last.
+    assert.deepEqual(
+      asked.filter((each) => each.method === "model").map((each) => each.ids),
+      [["owl"]],
+    );
+    assert.equal(keeper.state("owl"), null);
+    assert.deepEqual(looks.at(-1), {
+      kind: "ppi-done",
+      name: "Owl",
+      method: "model",
+    });
+    // A window that fails for a picture that is gone by then failed nothing.
+    const failing = kept({
+      geometry: (async () => {
+        failing.history.commit({
+          label: "Delete",
+          author: { kind: "user" },
+          operations: [{ type: "remove-object", id: "fox" }],
+        });
+        return { unavailable: "closed" };
+      }) as unknown as AskGeometry,
+    });
+    failing.place();
+    failing.clock.fire();
+    await settle();
+    assert.equal(failing.looks.at(-1), null);
+    assert.equal(failing.keeper.busy(), false);
+    process.off("unhandledRejection", heard);
+    assert.deepEqual(unhandled, []);
+  });
+
   it("waits by the clock of the app where it is given none", async () => {
     const { geometry } = window();
     const history = new History(empty());

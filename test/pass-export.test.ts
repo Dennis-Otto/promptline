@@ -287,6 +287,38 @@ describe("the pictures of the print passes", () => {
       Math.abs(found.dx - 2) <= 0.3 && Math.abs(found.dy + 1) <= 0.3,
       `${found.dx}, ${found.dy}`,
     );
+    // A PNG that the thread can't read either.
+    assert.deepEqual(
+      await alignedToScan(
+        scanned,
+        { ...picture, src: "data:image/png;base64,AAAA" },
+        decode,
+        inlineWork,
+      ),
+      { problem: "unreadable" },
+    );
+    // The main process reads neither, and the thread finds the same place as from pixels.
+    const pixels = await alignedToScan(
+      scanned,
+      picture,
+      (src) => decode(src),
+      inlineWork,
+    );
+    assert.deepEqual(pixels, found);
+    const posted: Record<string, unknown>[] = [];
+    await alignedToScan(scanned, picture, decode, {
+      run: async (job, input, progress) => {
+        posted.push(input as unknown as Record<string, unknown>);
+        return inlineWork.run(job, input, progress);
+      },
+    });
+    assert.deepEqual(
+      posted.map((ask) => [
+        Object.keys(ask.source as object),
+        Object.keys(ask.scan as object),
+      ]),
+      [[["png"], ["png"]]],
+    );
     const blank = {
       ...scanned,
       bed: boardScan(

@@ -2903,6 +2903,10 @@ const EN = {
   "pass.hint.pick": "Click a colour of the picture.",
   "pass.hint.brush": "Paint over the picture.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
+  "xtool.notInstalled":
+    "xTool Studio isn't installed where its installer puts it.",
+  "xtool.notStarted":
+    "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
@@ -2924,6 +2928,8 @@ const EN = {
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.otherTab":
+    "Another tab was opened before Promptline was done. Go back to the tab of the drawing and start again.",
   "file.webpUnread":
     "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
   "file.importLeft": "{file} came in without some of its elements.",
@@ -3157,6 +3163,8 @@ const EN = {
     "the VAT in the settings, under Quote: 0 for a small business, else such as 19",
   "quote.pdf": "Save as PDF…",
   "quote.saved": "Saved as {name}.",
+  "quote.notSaved":
+    "The PDF couldn't be saved. If it is open in another program, close it there and save again. ({why})",
   "quote.close": "Close",
   "quote.wait": "Reckoning…",
   "order.timeDevices": "Time",
@@ -7004,6 +7012,10 @@ const DE: Record<MessageKey, string> = {
     "Der Scan zeigt nichts, was dem Bild in seiner Nähe gleicht.",
   "pass.hint.pick": "Klick auf eine Farbe des Bildes.",
   "pass.hint.brush": "Mal über das Bild.",
+  "xtool.notInstalled":
+    "xTool Studio ist nicht dort installiert, wo sein Installationsprogramm es ablegt.",
+  "xtool.notStarted":
+    "Das System hat xTool Studio nicht gestartet ({why}), etwa weil es als Administrator laufen soll oder ein Virenscanner es blockiert. Öffne die Datei dort selbst: {file}",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":
@@ -7026,6 +7038,8 @@ const DE: Record<MessageKey, string> = {
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.otherTab":
+    "Es wurde ein anderer Tab geöffnet, bevor Promptline fertig war. Geh zurück in den Tab der Zeichnung und starte noch einmal.",
   "file.webpUnread":
     "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
@@ -7268,6 +7282,8 @@ const DE: Record<MessageKey, string> = {
     "die Umsatzsteuer in den Einstellungen unter Angebot: 0 als Kleinunternehmer, sonst etwa 19",
   "quote.pdf": "Als PDF sichern …",
   "quote.saved": "Gesichert als {name}.",
+  "quote.notSaved":
+    "Das PDF konnte nicht gesichert werden. Ist es in einem anderen Programm geöffnet, schließ es dort und sichere noch einmal. ({why})",
   "quote.close": "Schließen",
   "quote.wait": "Wird gerechnet …",
   "order.timeDevices": "Zeit",

@@ -478,7 +478,6 @@ describe("pictures from the API of OpenAI", () => {
       size: "1536x1024",
       background: "transparent",
     });
-    assert.equal(fresh.asked[0]?.init.signal, stop.signal);
     // An edit of one region goes with its mask, and with a clear background where asked.
     const edit = api(() => pictures(1));
     const mask = new Uint8Array([1, 2, 3]);
@@ -502,7 +501,17 @@ describe("pictures from the API of OpenAI", () => {
     assert.equal(sent.name, "mask.png");
     assert.equal(sent.type, "image/png");
     assert.deepEqual(new Uint8Array(await sent.arrayBuffer()), mask);
-    assert.equal(edit.asked[0]?.init.signal, stop.signal);
+    // Both stop with the job, whose signal each request hears beside that of its time.
+    const signals = [fresh, edit].map((each) => each.asked[0]?.init.signal);
+    assert.deepEqual(
+      signals.map((signal) => signal?.aborted),
+      [false, false],
+    );
+    stop.abort();
+    assert.deepEqual(
+      signals.map((signal) => signal?.aborted),
+      [true, true],
+    );
     // Without a mask or a clear background, the form has neither.
     const plain = api(() => pictures(1));
     await openaiPictures(
@@ -514,7 +523,8 @@ describe("pictures from the API of OpenAI", () => {
     const plainForm = plain.asked[0]?.init.body as FormData;
     assert.equal(plainForm.get("background"), null);
     assert.equal(plainForm.get("mask"), null);
-    assert.equal("signal" in (plain.asked[0]?.init ?? {}), false);
+    // One without a job ends after its time alone.
+    assert.equal(plain.asked[0]?.init.signal?.aborted, false);
   });
 
   it("says why there are none", async () => {
