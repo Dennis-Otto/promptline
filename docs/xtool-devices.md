@@ -533,7 +533,7 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 - an address in black ink in *EMS Readability*, 4 mm high, on a layer of the pen (`DQ_BRUSH_LINE`);
 - the folds stay on their own layer, which embosses them.
 
-The pen and the foil follow a line once, so only the single-line fonts are offered: *Hershey Sans*, *Hershey Script*, *EMS Readability* and *EMS Allure*. A font of outlines is refused, as each letter would be drawn twice round its edge; a box takes no words, which `add_text` writes on it.
+The pen and the foil follow a line once, so only the single-line fonts are offered: *Hershey Sans*, *Hershey Script*, *EMS Readability* and *EMS Allure*. They write the names of most of Europe, such as Łukasz, Jiří, Gergő and Yıldız: a letter with a mark that a font lacks is made of its letter and its mark. A font of outlines is refused, as each letter would be drawn twice round its edge; a box takes no words, which `add_text` writes on it.
 
 ### Papercraft from 3D
 

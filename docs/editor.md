@@ -41,7 +41,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 - **Rectangle and ellipse:** drag. Shift makes a square or a circle, Alt starts from the middle.
 - **Pen:** a click sets a corner, a drag a smooth point with its handles. A click on the first point closes the path; Enter, Escape or a double click ends an open one. Shift keeps a line at 0, 45 or 90°, and Backspace takes the last point away.
 - **Text:** click where it should stand and type. Escape, Enter or a click elsewhere keeps the words. A double click on a text gives them to type over. The inspector has the font, the size or the height of the capitals, the spacing, and under *More… → Shape* the bend of a text.
-- **Fonts.** Inter, the fonts of your computer, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter. Those write the names of most of Europe, such as Łukasz, Jiří, Gergő and Yıldız: a letter with a mark that a font lacks is made of its letter and its mark.
+- **Fonts.** Inter, the fonts of your computer, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter.
 - **Points:** a double click on a shape, or *Edit Points* in its context menu, shows its points. Drag a point or a handle; Alt moves one handle alone. A double click makes a corner a curve or a curve a corner, or adds a point on a line. Delete takes a point away, Escape ends it.
 - **Measure:** drag from one point to another, and the status bar says the distance and the angle. *Add Dimensions* in the inspector draws the width and the height of the selection as lines that no export takes.
 

@@ -9,7 +9,7 @@
 import { boxOf } from "./check.ts";
 import { nextPoint, pointsOf } from "./constraints.ts";
 import { objectIndex } from "./lineage.ts";
-import type { Centre, Document, DrawObject, Follow, Id } from "./model.ts";
+import type { Centre, Document, DrawObject, Follow } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Point, parsePath } from "./path-data.ts";
 
@@ -523,7 +523,7 @@ export function nearestSide(
  */
 export function followedAnew(
   document: Document,
-  id: Id,
+  id: DrawObject["id"],
   changed: Pick<DrawObject & { kind: "path" }, "d" | "transform">,
   reach: number,
 ): Operation[] {
