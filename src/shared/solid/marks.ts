@@ -1,6 +1,6 @@
 /**
  * What is engraved, scored or printed on the faces of a part, as SolidCraft lays it on
- * them, as decision 0000 says: exactly as the plates show it, on the face that the
+ * them, as decision 0384 says: exactly as the plates show it, on the face that the
  * laser worked on, and on the back where another plate holds the part turned over.
  *
  * The marks of a face go from the bottom up, as the canvas draws its layers: the

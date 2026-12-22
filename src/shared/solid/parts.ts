@@ -1,6 +1,6 @@
 /**
  * The parts of a design as the laser cuts them out, for SolidCraft to build them in 3D
- * as decision 0000 hands them over. A part is each closed outline that a shown layer
+ * as decision 0384 hands them over. A part is each closed outline that a shown layer
  * cuts on a plate, with the closed outlines right inside it as its holes, by the rule
  * of even and odd. It doesn't matter whether they are parts of one path or objects of
  * their own, as the walls of a box and the holes for its axles are.

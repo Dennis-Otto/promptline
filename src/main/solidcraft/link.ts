@@ -1,6 +1,6 @@
 /**
  * The link to SolidCraft, the open CAD app that builds the parts of a design in 3D, as
- * decision 0000 says. Promptline finds the app where its installer puts it and starts
+ * decision 0384 says. Promptline finds the app where its installer puts it and starts
  * its window with the port that agents control it by, unless it runs with that port
  * already. Then it talks to it through SolidCraft's own MCP server, which its command
  * line program serves, so that the user watches each part arrive in the window.

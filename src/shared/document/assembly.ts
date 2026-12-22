@@ -1,7 +1,7 @@
 /**
  * How the parts of a design go together in 3D: where each part that the laser cuts
  * out lies in the world, as the chat and the user agree on it, so that SolidCraft
- * builds the design assembled, as decision 0000 says. The world is in mm, x to the
+ * builds the design assembled, as decision 0384 says. The world is in mm, x to the
  * right, y to the back and z up.
  *
  * A part lies by the face that the laser worked on, its laser side: which way that

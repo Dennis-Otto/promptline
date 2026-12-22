@@ -1,5 +1,5 @@
 /**
- * The changes that the user made in SolidCraft, taken into the plates, as decision 0000
+ * The changes that the user made in SolidCraft, taken into the plates, as decision 0384
  * says: the outline and holes of each changed part in place of its old ones, where they lie
  * on its plate, its engravings as they are; each new part, as thick as the material, on a
  * new plate; the placements and joints of the 3D assembly following the new outlines.

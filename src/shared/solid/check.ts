@@ -1,5 +1,5 @@
 /**
- * The check of a build against the plates, as decision 0000 says: after each build,
+ * The check of a build against the plates, as decision 0384 says: after each build,
  * Promptline reads back what SolidCraft made, its bodies as it measures them and its
  * pictures as its design file keeps them, and compares each with what the plates say.
  * So a part that is missing, too thin, in the wrong place or mirrored, a picture that is

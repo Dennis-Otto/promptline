@@ -1,5 +1,5 @@
 /**
- * The way back from SolidCraft into the plates, as decision 0000 says: the outline of each
+ * The way back from SolidCraft into the plates, as decision 0384 says: the outline of each
  * placed part as SolidCraft has it now, read from the face of its laser side, against its
  * outline on its plate; and the parts that the user made in SolidCraft, read from their
  * largest flat face. A sketch on the face takes its edges, which SolidCraft gives as SVG,

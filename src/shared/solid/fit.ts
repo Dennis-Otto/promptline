@@ -1,6 +1,6 @@
 /**
  * The fit of the assembled parts, from their outlines and where they lie, without
- * SolidCraft, as decision 0000 says: along each edge of each part, the slots that the
+ * SolidCraft, as decision 0384 says: along each edge of each part, the slots that the
  * fingers of another part fill and the fingers that go into the slots of another. A slot
  * with nothing in it, a finger inside another part, a part below the floor or one that
  * touches nothing shows a part that lies wrong: turned, mirrored, the wrong way up or in

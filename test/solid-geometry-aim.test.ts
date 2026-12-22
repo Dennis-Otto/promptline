@@ -115,6 +115,25 @@ describe("where the camera of a step of a guide looks", () => {
     assert.deepEqual(lid.through, []);
   });
 
+  it("looks from a corner above at a part covered on every side, through what covers it", () => {
+    // A filler in a frame, between two plates.
+    const filler = box([20, 20, 3], [80, 40, 6]);
+    const around = [
+      box([0, 0, 0], [100, 60, 3]),
+      box([0, 0, 3], [100, 20, 6]),
+      box([0, 40, 3], [100, 60, 6]),
+      box([0, 20, 3], [20, 40, 6]),
+      box([80, 20, 3], [100, 40, 6]),
+      box([0, 0, 6], [100, 60, 9]),
+    ];
+    const aim = aimAt([filler], around);
+    assert.equal(aim.pitch, ISO_PITCH);
+    assert.ok(Math.abs(Math.sin(2 * aim.yaw)) > 0.5);
+    // The plate on top is in the way, not the one that it lies on.
+    assert.ok(aim.through.includes(5));
+    assert.ok(!aim.through.includes(0));
+  });
+
   it("shows nothing see-through where others hide little of the new part", () => {
     // A strip in front of the lower edge of a board hides less than the share.
     const board = box([0, 20, 0], [100, 23, 50]);
