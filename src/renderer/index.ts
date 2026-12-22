@@ -530,6 +530,7 @@ import {
   steppedZoom,
   typedZoom,
   wheelZoom,
+  wheelZooms,
   type ZoomChoice,
   zoomChoices,
   zoomChoicesHtml,
@@ -5803,10 +5804,10 @@ canvas.addEventListener(
       return;
     }
     const ratio = window.devicePixelRatio;
-    // Pinch and Ctrl with the wheel zoom about the pointer, a notch by 10 %; the wheel
-    // alone pans. Either ends a glide.
+    // Pinch and Ctrl or ⌘ with the wheel zoom about the pointer, a notch by 10 %; the
+    // wheel alone pans. Either ends a glide.
     gliding += 1;
-    view = event.ctrlKey
+    view = wheelZooms(event)
       ? zoom(
           view,
           wheelZoom(event),

@@ -38,7 +38,18 @@ export interface Wheel {
 }
 
 /**
- * The factor that a turn of the wheel with Ctrl, or a pinch, zooms by, above 1 nearer:
+ * Whether a turn of the wheel zooms rather than pans: with Ctrl, which a pinch of the
+ * trackpad comes with too, or with ⌘, as the sheet of the shortcuts names it on a Mac.
+ */
+export function wheelZooms(event: {
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+}): boolean {
+  return event.ctrlKey || event.metaKey;
+}
+
+/**
+ * The factor that a turn of the wheel with Ctrl or ⌘, or a pinch, zooms by, above 1 nearer:
  * 1.1 for a notch of a mouse towards the screen, however many pixels the system makes
  * of it, and a part of that for a part of a notch, as fine wheels send; a pinch as
  * smoothly as before, in proportion to its small steps. A line is a third of a notch,
