@@ -69,6 +69,8 @@ export type NestLook =
       readonly document: Document;
       readonly count: number;
     }
+  /** The parts of the drawing, which the thread of the work puts together in 3D now. */
+  | { readonly kind: "assembling"; readonly document: Document }
   /**
    * The pieces of the paper of a model laid onto the drawing so far, of how many,
    * before they are nested; `window` where the window's own sheet started it, which the

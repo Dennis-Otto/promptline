@@ -180,13 +180,19 @@ describe("stickers", () => {
       strokeWidth: 0.1,
     });
     assert.equal(done.objects.circle?.process, "print-and-cut");
-    assert.equal(
+    // As many stickers as contours: two of two shapes, or one round both.
+    const label = (...ids: string[]) =>
       stepLabel(
-        stickerEdit(welcome, ["circle", "star"], contour())?.label ?? "",
+        stickerEdit(welcome, ["circle", "star"], {
+          operations: ids.flatMap((id) => contour(id).operations),
+        })?.label ?? "",
         "de",
-      ),
+      );
+    assert.equal(
+      label("circle-contour", "star-contour"),
       "2 Sticker erstellen",
     );
+    assert.equal(label("circle-contour"), "Sticker erstellen");
   });
 
   it("add a layer that cuts where there is none, and need a contour", () => {
@@ -242,13 +248,14 @@ describe("stickers", () => {
       contours: ["circle-contour"],
     });
     assert.deepEqual(asked, [
-      { kind: "contour", ids: ["circle"], distance: 2 },
+      { kind: "contour", stickers: true, ids: ["circle"], distance: 2 },
     ]);
     // Around its holes too, where asked.
     answers.unshift(contour("circle-holes"));
     await call({ ids: ["circle"], holes: true });
     assert.deepEqual(asked.at(-1), {
       kind: "contour",
+      stickers: true,
       ids: ["circle"],
       distance: 2,
       holes: true,

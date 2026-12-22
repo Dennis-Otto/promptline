@@ -485,7 +485,7 @@ export function mechanismDefaults(
 export interface KitPart {
   /** What it is in the kit, as "lid-knuckle", "pin", "bolt" or "disc". */
   readonly role: string;
-  /** Its name, as "knuckle 1" or "disc 2". */
+  /** Its name, as "knuckle 1" or "disc 2 for digit 7". */
   readonly name: string;
   readonly d: string;
   /** The size of its box in mm, the outline widened by half the kerf. */
@@ -847,7 +847,10 @@ function lockParts(m: NumberLock): KitPart[] {
       hub,
     );
   return [
-    ...[...m.code].map((digit, at) => disc(m, Number(digit), `disc ${at + 1}`)),
+    // Each named by its place and its digit, as only so the user tells the discs apart.
+    ...[...m.code].map((digit, at) =>
+      disc(m, Number(digit), `disc ${at + 1} for digit ${digit}`),
+    ),
     ...Array.from({ length: count + 1 }, (_, at) =>
       kitPart(
         "washer",
@@ -1463,12 +1466,15 @@ function lockLaid(
           oz + rim + bar / 2,
         ]);
   });
+  // The discs and the bar move on the side plate that stands on the lid, so that they go
+  // up with the lid.
+  const base = ids[side1] as string;
   const joints: Record<string, Joint> = {};
   ids.slice(0, count).forEach((id, at) => {
     joints[`Disc ${at + 1}`] = {
       kind: "hinge",
       part: id,
-      base: null,
+      base,
       from: [tidy6(ox), tidy6(y), tidy6(z)],
       to: [tidy6(ox + stack), tidy6(y), tidy6(z)],
       min: -180,
@@ -1479,7 +1485,7 @@ function lockLaid(
   joints.Bar = {
     kind: "slide",
     part: ids[side1 + 3] as string,
-    base: null,
+    base,
     from: [tidy6(ox + stack / 2), tidy6(y), tidy6(top)],
     to: [tidy6(ox + stack / 2), tidy6(y), tidy6(top - 10)],
     min: 0,

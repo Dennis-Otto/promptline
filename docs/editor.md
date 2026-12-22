@@ -104,7 +104,7 @@ A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, 
 
 The buttons of the status bar switch the views; the same are in the context menu of the empty canvas.
 
-- **Zoom.** Ctrl with the wheel zooms about the pointer, the wheel alone moves the view, and so does a drag with the middle button or with Space held. The percent in the status bar is a field: type a number, or open its list to fit the artboard or the selection.
+- **Zoom.** Ctrl with the wheel zooms about the pointer, the wheel alone moves the view, and so does a drag with the middle button or with Space held. The percent in the status bar is a field: type a number, or open its list to fit the artboard, with the plates or the drafts beside it, or the selection.
 - **Grid and snapping.** The grid follows the zoom unless you set its spacing. With snapping on, the pointer catches corners, points and middles of other objects first, then the grid.
 - **Guides.** Drag one out of a ruler; objects snap to it. Drag it back into the ruler to remove it.
 - **Outline View** shows every shape as a thin line, as the laser follows it.

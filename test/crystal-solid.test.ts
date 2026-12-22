@@ -10,6 +10,7 @@ import {
   type SolidNode,
   shapeCount,
   solidProblem,
+  tightBox,
 } from "../src/shared/crystal/solid.ts";
 
 type Point = [number, number, number];
@@ -468,6 +469,25 @@ describe("a model joined with the shapes", () => {
     assert.equal(shapeCount({ shape: "model", size: [1, 1, 1], mesh: 0 }), 1);
   });
 
+  it("stretches the box that it gives of its solid to its size, not the looser one", () => {
+    // Two balls of 10 mm in a soft join: 20 mm wide, in a box of 32 mm.
+    const pair = {
+      shape: "union",
+      smooth: 6,
+      of: [
+        { shape: "sphere", r: 5, at: [-5, 0, 0] },
+        { shape: "sphere", r: 5, at: [5, 0, 0] },
+      ],
+    } as const;
+    const box = { min: [-10, -5, -5], max: [10, 5, 5] } as const;
+    const size = [40, 20, 20] as const;
+    const tight = fieldOf({ shape: "model", size, solid: pair, box });
+    near(tight(20, 0, 0), 0);
+    assert.ok(tight(19, 0, 0) < 0);
+    const loose = fieldOf({ shape: "model", size, solid: pair });
+    assert.ok(loose(19, 0, 0) > 0);
+  });
+
   it("has the box of its size about its middle", () => {
     sameBox(
       boxOf({ shape: "model", size: [4, 6, 8], mesh: 0, at: [1, 0, 0] }),
@@ -627,6 +647,134 @@ describe("the box of a solid", () => {
         }
       }
     }
+  });
+});
+
+describe("the box of what a solid fills", () => {
+  /** How far a solid reaches on a fine grid within its loose box, and how far apart its points lie. */
+  function sampled(node: SolidNode): { box: Box3; step: number } {
+    const field = fieldOf(node);
+    const { min, max } = boxOf(node);
+    const sides = 48;
+    const at = (axis: 0 | 1 | 2, index: number) =>
+      min[axis] + ((max[axis] - min[axis]) * index) / sides;
+    const least = [Infinity, Infinity, Infinity] as [number, number, number];
+    const most = [-Infinity, -Infinity, -Infinity] as typeof least;
+    for (let i = 0; i <= sides; i += 1) {
+      for (let j = 0; j <= sides; j += 1) {
+        for (let k = 0; k <= sides; k += 1) {
+          const point: Point = [at(0, i), at(1, j), at(2, k)];
+          if (field(...point) <= 0) {
+            for (const axis of [0, 1, 2] as const) {
+              least[axis] = Math.min(least[axis], point[axis]);
+              most[axis] = Math.max(most[axis], point[axis]);
+            }
+          }
+        }
+      }
+    }
+    return {
+      box: { min: least, max: most },
+      step:
+        Math.max(...([0, 1, 2] as const).map((a) => max[a] - min[a])) / sides,
+    };
+  }
+
+  const BEAR: SolidNode = {
+    shape: "union",
+    smooth: 6,
+    of: [
+      { shape: "ellipsoid", size: [36, 44, 30] },
+      { shape: "sphere", r: 14, at: [0, 30, 0] },
+      { shape: "sphere", r: 5, at: [10, 42, 0], mirror: "x" },
+    ],
+  };
+
+  it("is that of its body where an outline, a soft join or a turn leaves its box half empty", () => {
+    const plate: [number, number][] = [
+      [0, 0],
+      [40, 0],
+      [40, 20],
+      [0, 20],
+    ];
+    for (const [node, wanted] of [
+      [
+        { shape: "extrude", points: plate, depth: 10 },
+        [
+          [0, 0, -5],
+          [40, 20, 5],
+        ],
+      ],
+      [
+        { shape: "union", of: [{ shape: "sphere", r: 20 }], turn: [45, 45, 0] },
+        [
+          [-20, -20, -20],
+          [20, 20, 20],
+        ],
+      ],
+      [
+        { shape: "box", size: [40, 30, 20] },
+        [
+          [-20, -15, -10],
+          [20, 15, 10],
+        ],
+      ],
+    ] as [SolidNode, [Point, Point]][]) {
+      const tight = tightBox(fieldOf(node), boxOf(node));
+      // A hundredth of its longest side more at most, and never less.
+      for (const axis of [0, 1, 2] as const) {
+        const [min, max] = wanted;
+        assert.ok(tight.min[axis] <= min[axis] && tight.max[axis] >= max[axis]);
+        near(tight.min[axis], min[axis], 0.5);
+        near(tight.max[axis], max[axis], 0.5);
+      }
+    }
+  });
+
+  it("cuts nothing off, and leaves no more room than the grid of the body tells", () => {
+    for (const node of [
+      BEAR,
+      { shape: "union", of: [BEAR], turn: [20, 30, 0] },
+      { shape: "heart", size: 40, depth: 10 },
+      { shape: "torus", r: 12, tube: 2, turn: [30, 60, 0] },
+      {
+        shape: "subtract",
+        of: [
+          { shape: "box", size: [40, 40, 40] },
+          { shape: "box", size: [41, 41, 41], at: [20, 0, 0] },
+        ],
+      },
+    ] as SolidNode[]) {
+      const { box, step } = sampled(node);
+      const tight = tightBox(fieldOf(node), boxOf(node));
+      for (const axis of [0, 1, 2] as const) {
+        const below = box.min[axis] - tight.min[axis];
+        const above = tight.max[axis] - box.max[axis];
+        assert.ok(
+          below > -1e-3 && below < 2.5 * step,
+          `${node.shape} ${below}`,
+        );
+        assert.ok(
+          above > -1e-3 && above < 2.5 * step,
+          `${node.shape} ${above}`,
+        );
+      }
+    }
+  });
+
+  it("stays the box of its shapes where nothing of the body is found, or not soon", () => {
+    const box: Box3 = { min: [-5, -5, -5], max: [5, 5, 5] };
+    sameBox(
+      tightBox(() => 50, box),
+      box.min as Point,
+      box.max as Point,
+    );
+    // A field that is near a surface everywhere and at none.
+    sameBox(
+      tightBox(() => 0.09, box),
+      box.min as Point,
+      box.max as Point,
+    );
   });
 });
 
@@ -824,6 +972,15 @@ describe("why a solid is wrong", () => {
         { shape: "model", size: [1, 1, 1], mesh: 0 },
         "a model has the number of one of the 0 meshes that it may join",
       ],
+      [
+        {
+          shape: "model",
+          size: [1, 1, 1],
+          solid: ball,
+          box: { min: [0, 0, 0] },
+        },
+        "a model has a box of its solid of the least and the most x, y and z",
+      ],
       // A model says what is wrong with its solid.
       [
         { shape: "model", size: [1, 1, 1], solid: { shape: "sphere", r: -1 } },
@@ -849,6 +1006,11 @@ describe("why a solid is wrong", () => {
     assert.equal(
       solidProblem({ shape: "model", size: [2, 2, 2], solid: model(1) }, 2),
       null,
+    );
+    // The box is that of a solid: a mesh has its own.
+    assert.equal(
+      solidProblem({ ...model(1), box: { min: [0, 0, 0], max: [1, 1, 1] } }, 2),
+      "a model has a box of its solid of the least and the most x, y and z",
     );
     for (const wrong of [2, -1, 0.5, "0"]) {
       assert.equal(

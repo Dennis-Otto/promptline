@@ -1,6 +1,6 @@
 /**
  * What is engraved, scored or printed on the faces of a part, as SolidCraft lays it on
- * them, as decision 0000 says: exactly as the plates show it, on the face that the
+ * them, as decision 0384 says: exactly as the plates show it, on the face that the
  * laser worked on, and on the back where another plate holds the part turned over.
  *
  * The marks of a face go from the bottom up, as the canvas draws its layers: the
@@ -34,6 +34,21 @@ export const MARKING: readonly Process[] = [
   "score",
   "print-and-cut",
 ];
+
+/** The name of a letter's object, by which a letter is known, on any layer. */
+const LETTER_NAME = /^part letter\b/i;
+
+/** The name of a layer of letters. */
+const LETTERS_LAYER = /^part letters$/i;
+
+/** Whether an object is a letter of label_parts: a text of capitals named so, or on a layer of letters. */
+export function isLetter(object: DrawObject, layer: Layer): boolean {
+  return (
+    object.kind === "text" &&
+    /^[A-Z]{1,3}$/.test(object.text) &&
+    (LETTER_NAME.test(object.name) || LETTERS_LAYER.test(layer.name))
+  );
+}
 
 /** A face of a part as a plate shows it: the plate, the face's box there and its outline. */
 export interface FaceArea {

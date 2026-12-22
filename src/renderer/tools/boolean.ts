@@ -13,12 +13,14 @@ import {
   newId,
   stacked,
 } from "../../shared/document/model.ts";
-import {
-  apply,
-  applyAll,
-  type Operation,
-} from "../../shared/document/operations.ts";
+import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { emptiedGroups } from "../../shared/document/refs.ts";
+import {
+  type Bounds,
+  boundsOf,
+  outlinesOfData,
+} from "../../shared/document/region.ts";
+import { running } from "../../shared/document/running.ts";
 import { withoutHoles, withoutSpecks } from "../../shared/document/subpaths.ts";
 import { MIN_HOLE_AREA } from "../../shared/document/trace.ts";
 import type { Edit } from "./shapes.ts";
@@ -136,7 +138,7 @@ export interface Combined {
 export async function combinedLive(
   outlines: readonly string[],
   op: BooleanOp,
-  geometry: Combining,
+  geometry: Pick<Combining, "combine">,
   progress: (made: Combined) => void = () => {},
 ): Promise<string | null> {
   // The shapes so far, by the first outline that each took in: the map keeps the
@@ -423,6 +425,56 @@ export function combineLook(
 export const SLIVER_AREA = 0.01;
 
 /**
+ * The contour of a shape at a distance, as path data; null for one without. Its holes go
+ * as offsetEdit says.
+ */
+function contourData(
+  object: DrawObject,
+  distance: number,
+  geometry: Geometry,
+  holes: boolean | undefined,
+): string | null {
+  const outline = geometry.outline(
+    holes === false ? withoutHoles(object) : object,
+    holes === true,
+  );
+  return outline === null ? null : geometry.offset(outline, distance);
+}
+
+/**
+ * The object of a contour round a shape: an outline without a fill, in the colour of the
+ * shape's stroke. What a laser would only burn a dot of goes: the slivers that the union
+ * leaves where the outline has a notch, and with holes, as the trace of a picture leaves
+ * specks out, what a hole a little wider than twice the distance leaves.
+ */
+function contourObject(
+  object: DrawObject,
+  id: Id,
+  name: string,
+  d: string,
+  holes: boolean | undefined,
+): DrawObject {
+  return withoutSpecks(
+    {
+      id,
+      kind: "path",
+      name,
+      transform: IDENTITY,
+      style: {
+        fill: null,
+        stroke: object.style.stroke ?? "#000000",
+        strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
+      },
+      process: object.process,
+      // A contour round a draft of a variant is of that variant.
+      ...(object.variant ? { variant: object.variant } : {}),
+      d,
+    },
+    holes === true ? MIN_HOLE_AREA : SLIVER_AREA,
+  );
+}
+
+/**
  * The step that adds the contour at a distance around each selected shape, right
  * above it on its layer: an outline without a fill, in the colour of its stroke.
  * Null where no shape has one. Its holes, such as the inside of an "a": with holes
@@ -441,51 +493,30 @@ export function offsetEdit(
   if (distance === 0) {
     return null;
   }
-  let running = document;
-  const operations: Operation[] = [];
+  const steps = running(document);
   for (const id of stacked(document, ids)) {
     const object = document.objects[id] as DrawObject;
-    const outline = geometry.outline(
-      holes === false ? withoutHoles(object) : object,
-      holes === true,
-    );
-    const d = outline === null ? null : geometry.offset(outline, distance);
+    const d = contourData(object, distance, geometry, holes);
     if (d === null) {
       continue;
     }
-    const layer = running.layers.find((each) =>
-      each.objects.includes(id),
-    ) as Document["layers"][number];
-    const contour: DrawObject = {
-      id: newId(running, "path"),
-      kind: "path",
-      name: name(object.name),
-      transform: IDENTITY,
-      style: {
-        fill: null,
-        stroke: object.style.stroke ?? "#000000",
-        strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
-      },
-      process: object.process,
-      // A contour round a draft of a variant is of that variant.
-      ...(object.variant ? { variant: object.variant } : {}),
-      d,
-    };
-    const operation: Operation = {
+    const layer = steps
+      .layers()
+      .find((each) => each.objects.includes(id)) as Document["layers"][number];
+    steps.run({
       type: "add-object",
       layer: layer.id,
       index: layer.objects.indexOf(id) + 1,
-      // What a laser would only burn a dot of goes: the slivers that the union leaves
-      // where the outline has a notch, and with holes, as the trace of a picture
-      // leaves specks out, what a hole a little wider than twice the distance leaves.
-      object: withoutSpecks(
-        contour,
-        holes === true ? MIN_HOLE_AREA : SLIVER_AREA,
+      object: contourObject(
+        object,
+        steps.newId("path"),
+        name(object.name),
+        d,
+        holes,
       ),
-    };
-    running = apply(running, operation).document;
-    operations.push(operation);
+    });
   }
+  const { operations } = steps;
   if (operations.length === 0) {
     return null;
   }
@@ -493,6 +524,134 @@ export function offsetEdit(
     label: `Offset ${operations.length} object(s) by ${distance} mm`,
     operations,
   };
+}
+
+/** A shape of a sticker: its object, its contour as path data and the box of that. */
+interface Contoured {
+  readonly object: DrawObject;
+  readonly d: string;
+  readonly box: Bounds;
+}
+
+/**
+ * The shapes that make one sticker each, from the bottom up: those of a group, and those
+ * whose contours meet, whose cuts would run through each other's print.
+ */
+async function stickersOf(
+  shapes: readonly Contoured[],
+  geometry: Pick<Combining, "combine">,
+): Promise<Contoured[][]> {
+  // The first shape of the sticker of each, itself or one that says it.
+  const firsts = shapes.map((_, at) => at);
+  const firstOf = (at: number): number => {
+    let first = at;
+    while (firsts[first] !== first) {
+      // Each on the way says one nearer to the first, so that the way stays short.
+      firsts[first] = firsts[firsts[first] as number] as number;
+      first = firsts[first] as number;
+    }
+    return first;
+  };
+  const join = (one: number, other: number) => {
+    const [a, b] = [firstOf(one), firstOf(other)];
+    firsts[Math.max(a, b)] = Math.min(a, b);
+  };
+  const groups = new Map<Id, number>();
+  shapes.forEach(({ object }, at) => {
+    if (object.group) {
+      join(at, groups.get(object.group) ?? at);
+      groups.set(object.group, at);
+    }
+  });
+  // From left to right, so that each asks only those that begin before it ends.
+  const across = shapes
+    .map(({ d, box }, at) => ({ at, d, box }))
+    .sort((a, b) => a.box.x - b.box.x);
+  for (const [index, { at, d, box }] of across.entries()) {
+    for (const other of across.slice(index + 1)) {
+      if (other.box.x > box.x + box.width) {
+        break;
+      }
+      if (
+        firstOf(at) !== firstOf(other.at) &&
+        other.box.y <= box.y + box.height &&
+        other.box.y + other.box.height >= box.y &&
+        (await geometry.combine(d, other.d, "intersect")) !== null
+      ) {
+        join(at, other.at);
+      }
+    }
+  }
+  const stickers = new Map<number, Contoured[]>();
+  shapes.forEach((shape, at) => {
+    const first = firstOf(at);
+    stickers.set(first, [...(stickers.get(first) ?? []), shape]);
+  });
+  return [...stickers.values()];
+}
+
+/**
+ * The step that adds the contours to cut stickers along, at a distance outside them, above
+ * the shapes: one round each sticker, which the shapes of a group make together, and so do
+ * shapes that lie so near each other that their contours meet. A shape of its own is a
+ * sticker of its own. Of several shapes, the contour goes around them alone, as round a
+ * picture, unless holes is true; of one, as offsetEdit takes its holes. Null where no
+ * shape has a contour.
+ */
+export async function stickerContours(
+  document: Document,
+  ids: readonly Id[],
+  distance: number,
+  geometry: Geometry,
+  uniting: Pick<Combining, "combine">,
+  name: (original: string) => string,
+  holes?: boolean,
+): Promise<Edit | null> {
+  const shapes = stacked(document, ids).flatMap((id): Contoured[] => {
+    const object = document.objects[id] as DrawObject;
+    const d = contourData(object, distance, geometry, holes);
+    // A contour closes and goes round something.
+    return d === null
+      ? []
+      : [{ object, d, box: boundsOf(outlinesOfData(d).loops) as Bounds }];
+  });
+  const steps = running(document);
+  for (const sticker of await stickersOf(shapes, uniting)) {
+    const [{ object }] = sticker as [Contoured];
+    const top = (sticker.at(-1) as Contoured).object.id;
+    const layer = steps
+      .layers()
+      .find((each) => each.objects.includes(top)) as Document["layers"][number];
+    const group = sticker.every((each) => each.object.group === object.group)
+      ? document.groups?.[object.group ?? ""]
+      : undefined;
+    const contour = contourObject(
+      object,
+      steps.newId("path"),
+      name(sticker.length > 1 && group ? group.name : object.name),
+      // A union of contours leaves something.
+      (await combinedLive(
+        sticker.map(({ d }) => d),
+        "union",
+        uniting,
+      )) as string,
+      holes,
+    );
+    steps.run({
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.indexOf(top) + 1,
+      object:
+        sticker.length > 1 && holes !== true ? withoutHoles(contour) : contour,
+    });
+  }
+  const { operations } = steps;
+  return operations.length === 0
+    ? null
+    : {
+        label: `Offset ${operations.length} object(s) by ${distance} mm`,
+        operations,
+      };
 }
 
 /**
@@ -505,8 +664,7 @@ export function strokeEdit(
   ids: readonly Id[],
   geometry: Geometry,
 ): Edit | null {
-  let running = document;
-  const operations: Operation[] = [];
+  const steps = running(document);
   for (const id of stacked(document, ids)) {
     const object = document.objects[id] as DrawObject;
     const { stroke, strokeWidth } = object.style;
@@ -521,18 +679,17 @@ export function strokeEdit(
     if (area === null) {
       continue;
     }
-    const layer = running.layers.find((each) =>
-      each.objects.includes(id),
-    ) as Document["layers"][number];
+    const layer = steps
+      .layers()
+      .find((each) => each.objects.includes(id)) as Document["layers"][number];
     const index = layer.objects.indexOf(id);
-    const removal: Operation = { type: "remove-object", id };
-    running = apply(running, removal).document;
-    const addition: Operation = {
+    steps.run({ type: "remove-object", id });
+    steps.run({
       type: "add-object",
       layer: layer.id,
       index,
       object: {
-        id: newId(running, "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: object.name,
         transform: IDENTITY,
@@ -544,10 +701,9 @@ export function strokeEdit(
         tabs: undefined,
         d: area,
       } as DrawObject,
-    };
-    running = apply(running, addition).document;
-    operations.push(removal, addition);
+    });
   }
+  const { operations } = steps;
   if (operations.length === 0) {
     return null;
   }

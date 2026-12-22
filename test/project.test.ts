@@ -781,7 +781,7 @@ describe("the project of the window", () => {
     assert.equal(await exporter.export(), true);
     assert.match(
       answered.asked.at(-1) ?? "",
-      /warned Old\.svg lacks 1 text\(s\)\. These texts have no outline.*: Title\./,
+      /warned Old\.svg lacks 1 text\. These texts have no outline.*: Title\./,
     );
   });
 
@@ -1401,7 +1401,7 @@ describe("a PDF imported into the project", () => {
     assert.equal(await opened.importPdf("Clips.pdf", clippedPdf()), true);
     assert.match(
       asked[0] ?? "",
-      /^warned Clips\.pdf came in with some changes\. 1 path\(s\) reach beyond a clip and came in whole\.$/,
+      /^warned Clips\.pdf came in with some changes\. 1 path reaches beyond a clip and came in whole\.$/,
     );
     const dashed = pdfProject();
     assert.equal(

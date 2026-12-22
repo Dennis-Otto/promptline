@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Assembly, Joint } from "../src/shared/document/assembly.ts";
+import {
+  type Assembly,
+  type BackSide,
+  frameOf,
+  type Joint,
+  type Placement,
+  worldPoint,
+} from "../src/shared/document/assembly.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   DEFAULT_STYLE,
@@ -9,6 +16,8 @@ import {
   MAX_PLATES,
 } from "../src/shared/document/model.ts";
 import type { PartRead } from "../src/shared/solid/back.ts";
+import { backPoint } from "../src/shared/solid/marks.ts";
+import { type SolidPart, solidParts } from "../src/shared/solid/parts.ts";
 import {
   NEW_PART_ROOM,
   type NewPart,
@@ -128,6 +137,84 @@ describe("the changes from SolidCraft taken into the plates", () => {
     assert.equal(now.group, "group-1");
     assert.equal(now.locked, true);
     assert.deepEqual(now.tabs, { count: 2, width: 0.5 });
+  });
+
+  it("keeps a part where it was that grew to its left and its top, its back too", () => {
+    const box = assembledBox(LID_JOINT);
+    for (const [flip, turn] of [
+      ["sideways", 0],
+      ["upside-down", 30],
+    ] as const) {
+      const placed = {
+        ...box,
+        assembly: {
+          ...(box.assembly as Assembly),
+          parts: {
+            ...(box.assembly as Assembly).parts,
+            lid: {
+              at: [5, 6, 7],
+              facing: "front",
+              turn,
+              back: { plate: 1, at: [30, 40], flip },
+            } as Placement,
+          },
+        },
+      };
+      const lid = solidParts(placed).find(
+        (part) => part.id === "lid",
+      ) as SolidPart;
+      const { width, height } = lid.box;
+      // 10 mm longer to the left, 4 mm to the top and 3 mm to the right.
+      const taken = takeOver(
+        placed,
+        [
+          {
+            ...SHORTER,
+            loops: [
+              [
+                [-10, -4],
+                [width + 3, -4],
+                [width + 3, height],
+                [-10, height],
+              ],
+            ],
+          },
+        ],
+        [],
+        3,
+        "SolidCraft",
+      );
+      const document = after(placed, taken.operations);
+      const now = solidParts(document).find(
+        (part) => part.id === "path-1",
+      ) as SolidPart;
+      const [was, is] = [
+        placed.assembly.parts.lid,
+        document.assembly?.parts["path-1"],
+      ] as [Placement, Placement];
+      // A point of the lid lies where it lay, in the world and on the plate of its back.
+      const point: [number, number] = [20, 15];
+      const moved: [number, number] = [point[0] + 10, point[1] + 4];
+      const near = (one: readonly number[], other: readonly number[]) =>
+        one.every(
+          (value, at) => Math.abs(value - (other[at] as number)) < 1e-9,
+        );
+      assert.ok(
+        near(worldPoint(frameOf(was), point), worldPoint(frameOf(is), moved)),
+        flip,
+      );
+      const onBack = (
+        part: SolidPart,
+        { back }: Placement,
+        at: [number, number],
+      ) => {
+        const side = back as BackSide;
+        const [x, y] = backPoint(part, side.flip, at);
+        return [side.at[0] + x, side.at[1] + y];
+      };
+      assert.ok(near(onBack(lid, was, point), onBack(now, is, moved)), flip);
+      assert.equal(now.box.width, width + 13);
+    }
   });
 
   it("lets the placements and the joints follow the new ids of their parts", () => {

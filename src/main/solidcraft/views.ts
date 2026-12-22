@@ -1,5 +1,5 @@
 /**
- * Views of the 3D model for the chat, as decision 0000 says: SolidCraft's window, frame
+ * Views of the 3D model for the chat, as decision 0384 says: SolidCraft's window, frame
  * by frame, as the joints move or the camera goes round, the model cut out of it where
  * a picture of the window without it differs, then a JPEG of one frame or a GIF of all.
  * The agent's pointer, the marks of the joints and the origin stay out of the pictures,

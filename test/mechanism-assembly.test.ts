@@ -437,6 +437,11 @@ describe("a mechanism in 3D", () => {
     const boxed = built(LOCK, true).assembly;
     assert.equal(boxed.parts[side1 as string]?.on, "lid");
     assert.equal(boxed.size.min[2], TOP);
+    // Its discs and its bar move on that side plate, so that they go up with the lid.
+    assert.deepEqual(
+      Object.values(boxed.joints).map((joint) => joint.base),
+      [side1, side1, side1, side1],
+    );
   });
 
   it("refuses a box that the kit doesn't fit on, and ids that aren't those of its parts", () => {

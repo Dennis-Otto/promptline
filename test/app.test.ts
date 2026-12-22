@@ -56,6 +56,7 @@ import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { ChatMessage } from "../src/shared/chat-patch.ts";
 import { type Mesh, writeModel } from "../src/shared/crystal/mesh.ts";
 import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
+import { boxEdit } from "../src/shared/document/box.ts";
 import { crystalArtboard } from "../src/shared/document/crystal.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
@@ -1575,6 +1576,35 @@ describe("the MCP server of the app", () => {
       operations: [{ type: "remove-object", id: "nothing" }],
     });
     assert.match(String(wrong?.refused), /nothing/);
+  });
+
+  it("puts the parts of the drawing together in 3D for the window, as one step of the user", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history as History;
+    const assemble = () =>
+      fake.handlers.get("assemble")?.() as Promise<string> | undefined;
+    const layer = history.document.layers[0]?.id as string;
+    history.commit({
+      label: "Add a box",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: layer, patch: { process: "cut" } },
+        ...boxEdit(
+          history.document,
+          { width: 90, depth: 70, height: 50, thickness: 3, lid: true },
+          { x: 900, y: 900, layer },
+        ).operations,
+      ],
+    });
+    const steps = history.steps.length;
+    fake.sent.length = 0;
+    assert.equal(await assemble(), "assembled");
+    assert.equal(history.steps.length, steps + 1);
+    assert.ok(Object.keys(history.document.assembly?.parts ?? {}).length >= 6);
+    // The window draws the drawing with its assembly.
+    assert.ok(fake.sent.some(([channel]) => channel === "document-changed"));
   });
 
   it("makes a series of names of the window's sheet, its plan first, as one step of the user", async () => {

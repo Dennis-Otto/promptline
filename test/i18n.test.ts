@@ -40,8 +40,9 @@ describe("the languages", () => {
   });
 
   it("have every text in both, with the same values in braces", () => {
+    // Each value once, as one language may say more words by a number than the other.
     const names = (text: string) =>
-      [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+      [...new Set([...text.matchAll(/\{(\w+)[:}]/g)].map((m) => m[1]))].sort();
     assert.deepEqual(
       Object.keys(MESSAGES.de).sort(),
       Object.keys(MESSAGES.en).sort(),
@@ -59,6 +60,64 @@ describe("the languages", () => {
     assert.deepEqual(LANGUAGE_NAMES, { en: "English", de: "Deutsch" });
   });
 
+  it("say one thing and several in their words, never with an ending in brackets", () => {
+    const [en, german] = [textOf("en"), textOf("de")];
+    for (const [count, english, said] of [
+      [1, "1 part · 2 min", "1 Teil · 2 min"],
+      [2, "2 parts · 2 min", "2 Teile · 2 min"],
+      [0, "0 parts · 2 min", "0 Teile · 2 min"],
+    ] as const) {
+      const values = { count, time: "2 min" };
+      assert.equal(en("plates.summary", values), english);
+      assert.equal(german("plates.summary", values), said);
+    }
+    // A thousand as German writes it is many.
+    assert.equal(
+      german("history.more", { count: "1.000" }),
+      "1.000 weitere Schritte zeigen",
+    );
+    assert.equal(
+      german("history.more", { count: 1 }),
+      "1 weiteren Schritt zeigen",
+    );
+    // A number that comes as a text, two in one text, and one that isn't given.
+    assert.equal(
+      en("check.open-cut", { count: "1" }),
+      "1 open path to cut: the laser can't cut it out.",
+    );
+    assert.equal(
+      german("check.open-cut", { count: 3 }),
+      "3 offene Pfade zum Schneiden: Der Laser schneidet sie nicht aus.",
+    );
+    assert.equal(
+      german("laser.o1TraceDone", {
+        lines: 1,
+        arcs: 2,
+        curves: 0,
+        rms: "0,1",
+        max: "0,3",
+      }),
+      "Rohling erfasst: 1 Linie, 2 Bögen und 0 Kurven; seine Kante liegt im Mittel 0,1 mm von der Kontur, höchstens 0,3 mm.",
+    );
+    assert.equal(
+      en("laser.o1PartsDone", { printed: 1, plate: 2 }),
+      "Prints lie on 1 of {parts} {parts:part|parts}, on plate 2.",
+    );
+    // An ending in brackets, as of part(s), and both forms beside each other.
+    const brackets = /\p{L}\((?:s|es|e|en|er|n|r)\)|Bogen\/Bögen/u;
+    for (const [locale, messages] of Object.entries(MESSAGES)) {
+      for (const [key, message] of Object.entries(messages)) {
+        assert.doesNotMatch(message, brackets, `${locale} ${key}`);
+        // Every brace opens a value alone, or its two forms.
+        assert.doesNotMatch(
+          message.replace(/\{\w+(?::[^{}|]+\|[^{}|]+)?\}/g, ""),
+          /[{}|]/,
+          `${locale} ${key}`,
+        );
+      }
+    }
+  });
+
   it("keep to their own words, so that no two texts are swapped", () => {
     // Words that only one of the languages has, the values in braces left out. A die cut
     // is no article.
@@ -67,7 +126,7 @@ describe("the languages", () => {
     const english =
       /\b(?:the|and|with|of|this|your?|from|are|which|its|not|where|into|has|have|makes?|takes?|shows?|distance|width|height|layer|print|cut|size|open|close|select)\b/i;
     const keys = Object.keys(MESSAGES.en) as (keyof typeof MESSAGES.en)[];
-    const words = (text: string) => text.replace(/\{\w+\}/g, "");
+    const words = (text: string) => text.replace(/\{\w+[:}]/g, "");
     assert.deepEqual(
       keys.filter((key) => german.test(words(MESSAGES.en[key]))),
       [],

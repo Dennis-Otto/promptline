@@ -24,10 +24,10 @@ import {
   type Id,
   type Layer,
   type Matrix,
-  newId,
   type Process,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
+import { running } from "./running.ts";
 
 /** What a test grid tries: a process, its powers and its speeds. */
 export interface TestGrid {
@@ -241,31 +241,6 @@ export function measuredWords(
   return d && box ? { d, box } : null;
 }
 
-/**
- * A step made one operation after the other, each new layer, group and object with
- * the next free id of the document as the operations before it leave it.
- */
-export function stepMaker(document: Document): {
-  readonly operations: Operation[];
-  /** The next free id of a kind, such as layer or rect. */
-  id(prefix: string): Id;
-  add(operation: Operation): void;
-  /** How many layers the document has by now. */
-  layers(): number;
-} {
-  const operations: Operation[] = [];
-  let working = document;
-  return {
-    operations,
-    id: (prefix) => newId(working, prefix),
-    add: (operation) => {
-      operations.push(operation);
-      working = apply(working, operation).document;
-    },
-    layers: () => working.layers.length,
-  };
-}
-
 /** A number of a label, with the decimal mark of the user's language. */
 export function labelNumber(value: number, decimal: "." | "," = "."): string {
   return decimal === "," ? String(value).replace(".", ",") : String(value);
@@ -317,11 +292,11 @@ function gridAt(
   }
   const cell = grid.cell ?? 10;
   const gap = grid.gap ?? 4;
-  const step = stepMaker(document);
+  const step = running(document);
   const cells: Id[] = [];
   // The cells and their labels go together, as one group that names its material.
-  const group = step.id("group");
-  step.add({
+  const group = step.newId("group");
+  step.run({
     type: "add-group",
     group: {
       id: group,
@@ -333,8 +308,8 @@ function gridAt(
     },
   });
   // The labels: lightly engraved, under the cells.
-  const labels = step.id("layer");
-  step.add({
+  const labels = step.newId("layer");
+  step.run({
     type: "add-layer",
     layer: {
       id: labels,
@@ -345,7 +320,7 @@ function gridAt(
       laser: grid.labelLaser ?? LABEL_LASER,
       objects: [],
     },
-    index: step.layers(),
+    index: step.layers().length,
   });
   const measured = (words: string, size: number) =>
     measuredWords(outline, words, size);
@@ -359,12 +334,12 @@ function gridAt(
       return;
     }
     written += 1;
-    step.add({
+    step.run({
       type: "add-object",
       layer: labels,
       index: written - 1,
       object: {
-        id: step.id("path"),
+        id: step.newId("path"),
         kind: "path",
         name: words,
         transform: transform(measure.box),
@@ -445,8 +420,8 @@ function gridAt(
   powers.forEach((power, row) => {
     speeds.forEach((speed, column) => {
       const laser: Laser = { power, speed, passes: grid.passes ?? 1 };
-      const layer = step.id("layer");
-      step.add({
+      const layer = step.newId("layer");
+      step.run({
         type: "add-layer",
         layer: {
           id: layer,
@@ -457,7 +432,7 @@ function gridAt(
           laser,
           objects: [],
         },
-        index: step.layers(),
+        index: step.layers().length,
       });
       const [x, y] = [left + column * (cell + gap), top + row * (cell + gap)];
       const common = {
@@ -470,7 +445,7 @@ function gridAt(
         grid.process === "cut"
           ? {
               ...common,
-              id: step.id("ellipse"),
+              id: step.newId("ellipse"),
               kind: "ellipse",
               transform: [1, 0, 0, 1, x + cell / 2, y + cell / 2],
               style: { ...DEFAULT_STYLE, fill: null },
@@ -479,7 +454,7 @@ function gridAt(
             }
           : {
               ...common,
-              id: step.id("rect"),
+              id: step.newId("rect"),
               kind: "rect",
               transform: [1, 0, 0, 1, x, y],
               style: fills
@@ -490,7 +465,7 @@ function gridAt(
               cornerRadius: 0,
             };
       cells.push(object.id);
-      step.add({ type: "add-object", layer, index: 0, object });
+      step.run({ type: "add-object", layer, index: 0, object });
     });
   });
   return {

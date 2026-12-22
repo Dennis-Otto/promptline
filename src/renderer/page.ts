@@ -150,6 +150,12 @@ export interface AppApi {
   ): Promise<{ left: number; plates: number; kept: number } | null>;
   /** Ends the nesting that searches, of the window or of an agent; whether one did. */
   nestCancel(): Promise<boolean>;
+  /**
+   * Puts the parts of the drawing together in 3D by their joints beside the main process,
+   * as one step of the user: whether it did, nothing joins, or the drawing changed
+   * meanwhile, so that it stays as it is.
+   */
+  assemble(): Promise<"assembled" | "none" | "changed">;
   /** Calls the listener with how a depth map comes along, as the main process makes it. */
   onDepthProgress(listener: (look: DepthLook) => void): void;
   /**
@@ -985,11 +991,32 @@ export function pendingFilesHtml(
     .join("");
 }
 
-/** Bold and code within a line that escapeHtml already escaped. */
+/**
+ * Words between single asterisks, which touch the words and stand free outside of them:
+ * so a product, such as 2 * 3 or 20*30*4 mm, the ends of files, such as *.svg and *.dxf,
+ * a folder, such as src/*, and an asterisk after a backslash stay as they are.
+ */
+const ITALIC =
+  /(?<![\p{L}\p{N}*/\\])\*(?![\s*/]|\.\p{L})([^*]*[^\s*\\])\*(?![\p{L}\p{N}*])/gu;
+
+/**
+ * Bold, italic and code within a line that escapeHtml already escaped. Names with
+ * underscores, such as those of tools and files, stay as they are, as the agents write
+ * italic with asterisks.
+ */
 function inlineHtml(escaped: string): string {
-  return escaped
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  return (
+    escaped
+      // The asterisks of code are its own.
+      .replace(
+        /`([^`]+)`/g,
+        (_, code: string) => `<code>${code.replaceAll("*", "&#42;")}</code>`,
+      )
+      // What is italic within bold, then bold, then what is italic with bold in it.
+      .replace(ITALIC, "<em>$1</em>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(ITALIC, "<em>$1</em>")
+  );
 }
 
 /** How an item of a list starts: its indent, its mark, and its number where it has one. */
@@ -1125,7 +1152,7 @@ function listHtml(lines: readonly string[]): string {
 
 /**
  * The text of an agent as HTML, with the little Markdown that the agents write:
- * paragraphs, lists, headings, tables, bold and code, lines of code between ``` where no
+ * paragraphs, lists, headings, tables, bold, italic and code, lines of code between ``` where no
  * blank line parts them. It escapes the text first, so that no markup of the agent
  * reaches the page.
  */
@@ -1614,6 +1641,9 @@ export function nestLookText(
         count: formatNumber(locale, look.count),
       }),
     };
+  }
+  if (look.kind === "assembling") {
+    return { title: text("assemble.look"), detail: "" };
   }
   if (look.kind === "unfolding") {
     return {

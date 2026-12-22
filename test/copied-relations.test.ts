@@ -574,6 +574,46 @@ describe("many copies at once", () => {
     assert.equal(laid.document.layers[0]?.objects.length, 6000);
   });
 
+  it("names and takes away 5,000 groups as quickly, the ids of a prototype among them", () => {
+    const document = stickers(4, true);
+    const ids = [
+      "__proto__",
+      "constructor",
+      "7",
+      ...Array.from({ length: 5000 }, (_, at) => `set-${at + 1}`),
+    ];
+    const made = quickly(() =>
+      applyAll(document, [
+        ...ids.map(
+          (id): Operation => ({ type: "add-group", group: { id, name: id } }),
+        ),
+        ...ids.map(
+          (id): Operation => ({
+            type: "update-group",
+            id,
+            patch: { name: `${id}!` },
+          }),
+        ),
+      ]),
+    );
+    const groups = made.document.groups ?? {};
+    // A key of a number comes first, as in any record.
+    assert.deepEqual(Object.keys(groups).slice(0, 5), [
+      "7",
+      "group-1",
+      "__proto__",
+      "constructor",
+      "set-1",
+    ]);
+    assert.equal(Object.getPrototypeOf(groups), Object.prototype);
+    assert.equal(groups["set-5000"]?.name, "set-5000!");
+    // The document that the step began with keeps its own groups.
+    assert.deepEqual(Object.keys(document.groups ?? {}), ["group-1"]);
+    const back = quickly(() => applyAll(made.document, made.inverses).document);
+    assert.deepEqual(back, document);
+    assert.equal(groups["set-5000"]?.name, "set-5000!");
+  });
+
   it("finds a free name with one look through the names", () => {
     const document = stickers(3000, false);
     let reads = 0;

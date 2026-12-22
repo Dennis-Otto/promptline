@@ -841,13 +841,13 @@ function placeOf(list: readonly Id[], id: Id): number {
 type Drafted = { -readonly [Key in keyof Document]: Document[Key] };
 
 /**
- * Puts an object into a record of objects under its id. A plain assignment of the id
- * "__proto__" would set the prototype of the record rather than add an object, as the
- * object literals of a whole document never do.
+ * Puts an object or a group into a record of them under its id. A plain assignment of
+ * the id "__proto__" would set the prototype of the record rather than add an object, as
+ * the object literals of a whole document never do.
  */
-function put(objects: Record<Id, DrawObject>, id: Id, object: DrawObject) {
-  Object.defineProperty(objects, id, {
-    value: object,
+function put<T>(record: Record<Id, T>, id: Id, value: T) {
+  Object.defineProperty(record, id, {
+    value,
     writable: true,
     enumerable: true,
     configurable: true,
@@ -875,19 +875,22 @@ function copied(
 
 /**
  * A document that a run of operations changes in place, so that a step of thousands of
- * objects takes a time in their number rather than in its square: the record of the
- * objects, the list of the layers and the list of each layer that the run changes are
- * copied once, at their first change, rather than at each operation. The document it
+ * objects takes a time in their number rather than in its square: the records of the
+ * objects and of the groups, the list of the layers and the list of each layer that the
+ * run changes are copied once, at their first change, not at each operation. The document it
  * began with is never changed, nor one that it handed out; every object that the run
- * leaves as it was stays the same object.
+ * leaves as it was stays the same object. A step that grows operation by operation keeps
+ * one of its own (running.ts).
  */
-class Draft {
+export class Draft {
   /** The document so far: while it changes, a shallow copy of the draft's own. */
   #document: Drafted;
   /** The document handed out last, or the one the draft began with, while nothing changed since. */
   #kept: Document | null;
   /** Whether the record of the objects is a copy of the draft's own. */
   #ownObjects = false;
+  /** Whether the record of the groups is a copy of the draft's own. */
+  #ownGroups = false;
   /** Whether the list of the layers is a copy of the draft's own. */
   #ownLayers = false;
   /** The layers that the draft copied, whose lists of objects it changes in place. */
@@ -904,6 +907,11 @@ class Draft {
   constructor(document: Document) {
     this.#document = document;
     this.#kept = document;
+  }
+
+  /** The document so far for a look at it alone, as the next operation may change it in place. */
+  get now(): Document {
+    return this.#document;
   }
 
   /** The document as the operations so far left it, which the draft never changes again. */
@@ -958,16 +966,24 @@ class Draft {
   }
 
   /**
-   * Changes the groups alone, so that the draft keeps its own copies of the objects and
+   * Changes one group alone, so that the draft keeps its own copies of the objects and
    * the layers: a step that adds hundreds of groups, each with its objects, copied the
-   * record of all objects again after each of them.
+   * record of all objects again after each of them, and that of the groups too.
    */
   #regroup(
     operation: Extract<Operation, { type: "add-group" | "update-group" }>,
   ): Operation {
-    this.#thaw();
-    const applied = applyWhole(this.#document, operation);
-    this.#document = applied.document;
+    const { id } = operation.type === "add-group" ? operation.group : operation;
+    const all = this.#document.groups ?? {};
+    // The document with the group of the id alone, where it has one.
+    const applied = applyWhole(
+      {
+        ...this.#document,
+        groups: Object.hasOwn(all, id) ? { [id]: all[id] as Group } : {},
+      },
+      operation,
+    );
+    put(this.#groups(), id, applied.document.groups?.[id] as Group);
     return applied.inverse;
   }
 
@@ -981,11 +997,7 @@ class Draft {
         `The group ${group.id} holds ${members} object(s); take them out first.`,
       );
     }
-    this.#thaw();
-    // The document has groups, as it has this one.
-    const { [group.id]: _removed, ...groups } = this.#document
-      .groups as NonNullable<Document["groups"]>;
-    this.#document.groups = groups;
+    delete this.#groups()[group.id];
     return { type: "add-group", group };
   }
 
@@ -1018,6 +1030,7 @@ class Draft {
       this.#document = { ...this.#kept };
       this.#kept = null;
       this.#ownObjects = false;
+      this.#ownGroups = false;
       this.#ownLayers = false;
       this.#copied.clear();
     }
@@ -1034,6 +1047,16 @@ class Draft {
       this.#ownObjects = true;
     }
     return this.#document.objects as Record<Id, DrawObject>;
+  }
+
+  /** The record of the groups, as the draft's own copy, which it changes in place. */
+  #groups(): Record<Id, Group> {
+    this.#thaw();
+    if (!this.#ownGroups) {
+      this.#document.groups = { ...this.#document.groups };
+      this.#ownGroups = true;
+    }
+    return this.#document.groups as Record<Id, Group>;
   }
 
   /** Puts an object into the draft's own record. */

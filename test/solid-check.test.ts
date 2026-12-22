@@ -711,6 +711,37 @@ describe("the parts that the build leaves out, and the hidden layers", () => {
       ),
       [true, true, true, true, false],
     );
+    for (const name of [
+      "Testplatte",
+      "Materialtest 2",
+      "Farbmuster",
+      "Materialproben",
+      "wall_test",
+      "KerfTest",
+      "Spare hook",
+      "Reserve",
+      "Bohrschablone",
+      "Prüfstück",
+      "Drilling jigs",
+      "Ersatz-Haken",
+    ]) {
+      assert.equal(outOfBuild(name), true, name);
+    }
+    // Words that only hold one of them, and the spares that a model has.
+    for (const name of [
+      "Transparent window",
+      "Latest lid",
+      "Fastest car",
+      "Protest sign",
+      "Jigsaw wing",
+      "Contemplation",
+      "Spare wheel",
+      "Reserverad",
+      "Reservetank links",
+      "Ersatzrad",
+    ]) {
+      assert.equal(outOfBuild(name), false, name);
+    }
   });
 
   it("names the hidden layers whose objects lie on the plates of the build", () => {
@@ -1221,7 +1252,18 @@ describe("the faces, the letters and the fit of the assembled parts", () => {
     for (const name of ["Innen", "inside", "Inner", "interior"]) {
       assert.equal(namedSide(name), "in", name);
     }
-    assert.equal(namedSide("Plate 2"), null);
+    assert.equal(namedSide("Deckelinnenseite"), "in");
+    assert.equal(namedSide("Deckelaußenseite"), "out");
+    // Words that only hold one of them.
+    for (const name of [
+      "Plate 2",
+      "Dinner tray",
+      "Winner plate",
+      "Router table",
+      "Spinnennetz",
+    ]) {
+      assert.equal(namedSide(name), null, name);
+    }
   });
 
   it("face out of the middle of the assembly or into it, none while flat or alone", () => {

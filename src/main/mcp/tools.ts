@@ -857,11 +857,7 @@ import {
   narrower,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
-import {
-  assembleParts,
-  groupThickness,
-  withAssembled,
-} from "../../shared/solid/assemble.ts";
+import { groupThickness, withAssembled } from "../../shared/solid/assemble.ts";
 import { buildParts, type ChosenPart } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
@@ -891,7 +887,6 @@ import {
   LETTER_SIZE,
   type LetterMismatch,
   type LetterPlace,
-  letterEdit,
 } from "../../shared/solid/part-letters.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import {
@@ -2536,6 +2531,19 @@ function noLayersHiddenForViews(workspace: Workspace): void {
   if (hidden.length > 0) {
     throw new DocumentError(
       `You hid the layers ${hidden.map((layer) => `${layer.name} (${layer.id})`).join(", ")} yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views. Only where the user asked in so many words for views without the engravings, give show_3d their words in bare: the view leaves them out, and the design stays as it is.`,
+    );
+  }
+}
+
+/** Refuses a step that a thread worked out from a design that the user changed meanwhile. */
+function sameDesign(
+  workspace: Workspace,
+  document: Document,
+  meanwhile: string,
+): void {
+  if (workspace.history.document !== document) {
+    throw new DocumentError(
+      `The design changed while ${meanwhile}, so nothing changed: call it again.`,
     );
   }
 }
@@ -5338,7 +5346,7 @@ interface KeepSlotsWanted {
   readonly each?: boolean | undefined;
 }
 
-/** The top layer that isn't locked, where a new object goes unless a call names one. */
+/** The top layer that is neither locked nor hidden, where a new object goes unless a call names one. */
 function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
     // A layer by its id, or by its name, as a later call of run_tools names a layer
@@ -5866,7 +5874,7 @@ export const TOOLS: readonly Tool[] = [
     name: "outline_pieces",
     title: "Outline the pieces as paths",
     description:
-      "Draws the outlines of pieces of material that the photo of the bed found as paths, as one step: the edge of each piece with its holes, curved where it goes on smoothly and with corners where it turns, on a layer, the top one that isn't locked unless given, named Outline of piece and its number. To cut the shape of a piece again, to engrave along its edge, or to lay a design within it. The pieces by their numbers from 1 as read_bed lists them, else every one. Returns the ids.",
+      "Draws the outlines of pieces of material that the photo of the bed found as paths, as one step: the edge of each piece with its holes, curved where it goes on smoothly and with corners where it turns, on a layer, the top one that is neither locked nor hidden unless given, named Outline of piece and its number. To cut the shape of a piece again, to engrave along its edge, or to lay a design within it. The pieces by their numbers from 1 as read_bed lists them, else every one. Returns the ids.",
     input: {
       pieces: z
         .array(z.number().int().min(1))
@@ -6131,7 +6139,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_shape",
     title: "Add a shape",
     description:
-      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id, its layer and the box of what it draws: x, y, width and height in mm; and its name where another object or group had the one given, which then takes a number, as names are aliases, one each.",
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that is neither locked nor hidden. Returns its id, its layer and the box of what it draws: x, y, width and height in mm; and its name where another object or group had the one given, which then takes a number, as names are aliases, one each.",
     input: {
       kind: z.enum(["rect", "ellipse", "path", "polygon", "star", "hinge"]),
       slit: mm("How long a slit of a hinge is").positive().optional(),
@@ -7670,7 +7678,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "make_sticker",
     title: "Make stickers",
-    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background (remove_background frees a photo here on the computer): they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
+    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background (remove_background frees a photo here on the computer): they are printed (print-and-cut), and a contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one: one round each object, but one round all shapes of a group, and of those so near each other that their contours would meet, where a sticker of several shapes has no holes unless holes is true. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
@@ -7691,6 +7699,7 @@ export const TOOLS: readonly Tool[] = [
       const answer = await workspace.geometry(
         {
           kind: "contour",
+          stickers: true,
           ids: own,
           distance: distance ?? 2,
           ...(holes === undefined ? {} : { holes }),
@@ -10012,7 +10021,7 @@ export const TOOLS: readonly Tool[] = [
         .max(GUIDE_LIMITS.parts)
         .optional()
         .describe(
-          "The parts in the order of their letters A, B, C…; those of the letters that label_parts scored on the parts, else each group of the design, else each object cut, unless given",
+          "The parts in the order of their letters A, B, C…, copies as one part, but parts that look alike and go to places of their own each as one, as the discs of a number lock for different digits; those of the letters that label_parts scored on the parts, else each group of the design, else each object cut, unless given",
         ),
       steps: z
         .array(
@@ -11046,7 +11055,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "label_parts",
     title: "Score the letters of the parts",
-    description: `Scores the letter of each part onto it where the assembled piece hides it, so that a kit of many parts goes together by its assembly guide: each part that place_parts placed takes A to Z, then AA, AB and so on, in the order that place_parts placed them, copies of one outline, however turned, the same letter, as make_assembly_guide then counts them; with guide, the letters of the parts of a guide, given as make_assembly_guide takes them. Each letter is a text in the single-line font ${LETTER_FONT}, its capitals ${LETTER_SIZE.least} to ${LETTER_SIZE.most} mm high by the size of its part unless size gives them, on the layer ${LETTER_LAYER}, a new one that scores, at low power, unless layer names another. It goes on a face that the 3D model shows hidden once assembled, as it looks into the piece or lies under another part, at a place with room for it, clear of holes, slots, fingers and other marks by margin (the thickness of the material, 1.5 to 3 mm, unless given): the laser side first, else the back where place_parts gave one, which the job of the back engraves anyway; upright on a wall, read from the front on a lying face; smaller where its part has no room, down to ${LETTER_SIZE.smallest} mm and a margin of ${LEAST_MARGIN} mm. A part with no hidden place takes its letter ${LETTER_SIZE.shown} mm high at the edge where it shows least, and shows names it with why, and what engraving it on the back takes where that looks into the piece: a back that place_parts gives it, on a plate of two sides of set_plate_back, whose second job engraves it. The check of the marks leaves the letters alone, and make_assembly_guide then takes the parts by them and says so in its list. parts letters only those, the others keeping theirs; a part lettered again loses its old letter; remove takes the letters of the parts away, all of them without parts. One step. Returns the layer, each part with its letter, its face, its plate counted from 1, the height of the letter, its box on the canvas and how it hides; the parts that show their letter, with why; those without room; and those that the parts of guide don't name.`,
+    description: `Scores the letter of each part onto it where the assembled piece hides it, so that a kit of many parts goes together by its assembly guide: each part that place_parts placed takes A to Z, then AA, AB and so on, in the order that place_parts placed them, copies with the same marks, however turned, the same letter, as make_assembly_guide counts them; with guide, the letters of the parts of a guide, given as make_assembly_guide takes them. Each letter is a text in the single-line font ${LETTER_FONT}, its capitals ${LETTER_SIZE.least} to ${LETTER_SIZE.most} mm high by the size of its part unless size gives them, on the layer ${LETTER_LAYER}, a new one that scores, at low power, unless layer names another. It goes on a face that the 3D model shows hidden once assembled, as it looks into the piece or lies under another part, at a place with room for it, clear of holes, slots, fingers and other marks by margin (the thickness of the material, 1.5 to 3 mm, unless given): the laser side first, else the back where place_parts gave one, which the job of the back engraves anyway; upright on a wall, read from the front on a lying face; smaller where its part has no room, down to ${LETTER_SIZE.smallest} mm and a margin of ${LEAST_MARGIN} mm. A part with no hidden place takes its letter ${LETTER_SIZE.shown} mm high at the edge where it shows least, and shows names it with why, and what engraving it on the back takes where that looks into the piece: a back that place_parts gives it, on a plate of two sides of set_plate_back, whose second job engraves it. The check of the marks leaves the letters alone, and make_assembly_guide then takes the parts by them and says so in its list. parts letters only those, the others keeping theirs; a part lettered again loses its old letter; remove takes the letters of the parts away, all of them without parts. One step. Returns the layer, each part with its letter, its face, its plate counted from 1, the height of the letter, its box on the canvas and how it hides; the parts that show their letter, with why; those without room; and those that the parts of guide don't name.`,
     input: {
       guide: z
         .array(
@@ -11094,12 +11103,17 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, args) => {
+    run: async (workspace, args) => {
       const document = workspace.history.document;
       const thickness =
         buildThickness(document, libraryOf(workspace)) ??
         checkThickness(document);
-      const edit = letterEdit(document, thickness, args);
+      const edit = await (workspace.work ?? inlineWork).run("letters", {
+        document: withoutPixels(document),
+        thickness,
+        request: args,
+      });
+      sameDesign(workspace, document, "the places of the letters were found");
       const named = (part: SolidPart) => `${part.name} (${part.id})`;
       const roomless = edit.places.filter((place) => !place.spot);
       if (edit.operations.length === 0) {
@@ -11392,7 +11406,12 @@ export const TOOLS: readonly Tool[] = [
       }
       const said = buildThickness(document, libraryOf(workspace));
       const thickness = said ?? groupThickness(document) ?? SHOWN_THICKNESS;
-      const done = assembleParts(document, parts, thickness, { on: mounts });
+      const done = await (workspace.work ?? inlineWork).run("assemble", {
+        document: withoutPixels(document),
+        thickness,
+        on: mounts,
+      });
+      sameDesign(workspace, document, "its parts were put together");
       const after = step(workspace, "Assemble the parts in 3D", [
         {
           type: "set-assembly",
@@ -12581,7 +12600,7 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe(
-          "The id of the layer that takes the outlines; the top one that isn't locked unless given",
+          "The id of the layer that takes the outlines; the top one that is neither locked nor hidden unless given",
         ),
     },
     readOnly: false,
@@ -16809,7 +16828,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), on a plate, the one that the window shows unless plate names another by its number or name: its top left corner at x, y from the top left corner of that plate, as list_parts gives the boxes of parts, else in the middle of the plate; on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon, its plate and its box in mm on the canvas, as get_document gives boxes.",
+      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), on a plate, the one that the window shows unless plate names another by its number or name: its top left corner at x, y from the top left corner of that plate, as list_parts gives the boxes of parts, else in the middle of the plate; on the layer given or the top one that is neither locked nor hidden, named name, else as the icon. Returns its id, the name of the icon, its plate and its box in mm on the canvas, as get_document gives boxes.",
     input: {
       icon: z
         .string()

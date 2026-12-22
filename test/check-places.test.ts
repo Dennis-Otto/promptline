@@ -1153,7 +1153,7 @@ describe("the check of an agent's work", () => {
     assert.equal(many[9], "- and 3 more of the kind outside");
     assert.equal(
       chatEventHtml({ type: "review", count: 2 }, textOf("de")),
-      '<li class="message note">Die Prüfung von Promptline fand 2 neue(s) Problem(e); der Assistent behebt sie oder lässt, was so gewollt ist.</li>',
+      '<li class="message note">Die Prüfung von Promptline fand 2 neue Probleme; der Assistent behebt sie oder lässt, was so gewollt ist.</li>',
     );
   });
 });
@@ -1200,7 +1200,7 @@ describe("the list of the check", () => {
     assert.equal(html.match(/data-accept=/g)?.length, 2);
     assert.match(
       html,
-      /<p class="accepted">3 Befund\(e\) als in Ordnung markiert\. <button type="button" class="restore" data-restore>Wieder zeigen<\/button><\/p>$/,
+      /<p class="accepted">3 Befunde als in Ordnung markiert\. <button type="button" class="restore" data-restore>Wieder zeigen<\/button><\/p>$/,
     );
     // A place alone isn't counted, nor that of another finding.
     assert.doesNotMatch(
@@ -1236,7 +1236,7 @@ describe("the list of the check", () => {
         text,
         "de",
       ),
-      /1 Objekt\(e\) liegen auf einer freigehaltenen Fläche oder näher als 1 mm daran\./,
+      /1 Objekt liegt auf einer freigehaltenen Fläche oder näher als 1 mm daran\./,
     );
   });
 });

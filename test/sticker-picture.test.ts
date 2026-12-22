@@ -167,7 +167,7 @@ describe("a sticker of a picture in one step", () => {
     assert.match(prompts[0] ?? "", /cartoon/);
     // Its print bleeds 1 mm beyond the cut, 3 mm from the picture.
     assert.deepEqual(asked, [
-      { kind: "contour", ids: ["photo"], distance: 3 },
+      { kind: "contour", stickers: true, ids: ["photo"], distance: 3 },
       { kind: "bleed", ids: ["photo"], reach: 4 },
     ]);
     const document = space.history.document;
@@ -186,6 +186,7 @@ describe("a sticker of a picture in one step", () => {
     } as never);
     assert.deepEqual(asked.at(-1), {
       kind: "contour",
+      stickers: true,
       ids: ["photo"],
       distance: 2,
       holes: true,

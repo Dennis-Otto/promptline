@@ -5,8 +5,9 @@
  * keeps its spacing when the side changes. A plain function, for the window and the
  * chat alike.
  */
-import { type Document, type Id, type Layer, newId } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Document, Id, Layer } from "./model.ts";
+import type { Operation } from "./operations.ts";
+import { running } from "./running.ts";
 
 /** How many objects a side takes at most, the object and its copies. */
 export const MAX_ALONG = 100;
@@ -33,13 +34,8 @@ export function spreadEdit(
   // To a millionth of the side: to a thousandth, holes along 600 mm lay up to half a mm off.
   const share = (place: number) =>
     Math.round(((place + 0.5) / count) * 1e6) / 1e6;
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
-  run({
+  const steps = running(document);
+  steps.run({
     type: "update-object",
     id,
     patch: { follows: { ...follows, at: share(0) } },
@@ -52,12 +48,11 @@ export function spreadEdit(
   const { x: _x, y: _y, ...sized } = formulas ?? {};
   const copies: Id[] = [];
   for (let place = 1; place < count; place += 1) {
-    const copy = newId(running, object.kind);
-    run({
+    const copy = steps.newId(object.kind);
+    steps.run({
       type: "add-object",
       layer: layer.id,
-      index: (running.layers.find((each) => each.id === layer.id) as Layer)
-        .objects.length,
+      index: steps.end(layer.id),
       object: {
         ...plain,
         ...(Object.keys(sized).length > 0 ? { formulas: sized } : {}),
@@ -70,7 +65,7 @@ export function spreadEdit(
   }
   return {
     label: `Spread ${count} objects along a side`,
-    operations,
+    operations: steps.operations,
     ids: [id, ...copies],
   };
 }

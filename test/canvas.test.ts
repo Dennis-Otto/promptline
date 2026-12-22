@@ -2405,6 +2405,7 @@ describe("mount", () => {
     onNestProgress: () => {},
     nest: async () => null,
     nestCancel: async () => false,
+    assemble: async () => "none" as const,
     onDepthProgress: () => {},
     depthMap: async () => null,
     depthModel: async () => null,
@@ -3273,6 +3274,48 @@ describe("the chat", () => {
     );
   });
 
+  it("shows italic words, also within bold ones, and leaves every other asterisk", () => {
+    const shown = (words: string) =>
+      markdownHtml(words).replace(/^<p>(.*)<\/p>$/, "$1");
+    for (const [words, html] of [
+      ["Press *Open in xTool Studio*.", "Press <em>Open in xTool Studio</em>."],
+      [
+        "*Fertig* (*ganz*), „*so*“",
+        "<em>Fertig</em> (<em>ganz</em>), „<em>so</em>“",
+      ],
+      ["***Both***", "<em><strong>Both</strong></em>"],
+      ["**bold *and* so on**", "<strong>bold <em>and</em> so on</strong>"],
+      ["*so **bold** it is*", "<em>so <strong>bold</strong> it is</em>"],
+      ["*<b>*", "<em>&lt;b&gt;</em>"],
+    ] as const) {
+      assert.equal(shown(words), html);
+    }
+    for (const words of [
+      "2 * 3 * 4 = 24",
+      "20*30*4 mm and 5*3 of 7*2",
+      "All *.svg and *.dxf of it",
+      "(*.svg|*.png)",
+      "src/* and test/*",
+      "5 mm* and 3 mm*, * as cut",
+      "Größe*Zahl*mm",
+      "\\*as it is\\*",
+      "lid_top_left.svg, place_parts and _this_",
+      "Open *to the end",
+    ]) {
+      assert.equal(shown(words), words);
+    }
+    // Code keeps its own, which the page shows as asterisks.
+    assert.equal(
+      shown("`a*b*c` and `**x**` *too*"),
+      "<code>a&#42;b&#42;c</code> and <code>&#42;&#42;x&#42;&#42;</code> <em>too</em>",
+    );
+    // An asterisk with a space after it still starts an item of a list.
+    assert.equal(
+      markdownHtml("* *Oak*, 3 mm\n* 2 * 3"),
+      "<ul><li><em>Oak</em>, 3 mm</li><li>2 * 3</li></ul>",
+    );
+  });
+
   it("goes on with the number of the agent where a blank line parts a list", () => {
     // Each block is a list of its own, whose number says which answer it is.
     assert.equal(
@@ -3417,6 +3460,30 @@ describe("the material preview", () => {
     assert.equal(
       clear.calls.some((call) => call.includes("@0.55")),
       false,
+    );
+    // Each sheet beside the artboard has it too, such as those of two more drafts.
+    const drafts = fakeKit();
+    drawDocument(
+      drafts.kit,
+      drafts.canvas,
+      applyAll(
+        withPhoto(),
+        (
+          startVariantsEdit(withPhoto(), [], 3) as {
+            operations: readonly Operation[];
+          }
+        ).operations,
+      ).document,
+      view,
+      LIGHT,
+      null,
+      false,
+      wood,
+    );
+    assert.equal(
+      drafts.calls.filter((call) => call.includes(`stroke:${wood.grain}@0.55`))
+        .length,
+      3,
     );
     // Without a path of the grain, the sheet alone.
     const plain = fakeKit(false);

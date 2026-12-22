@@ -17,12 +17,12 @@ import {
   type DrawObject,
   type Id,
   type Layer,
-  newId,
   processOf,
   stacked,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
+import { type Running, running } from "./running.ts";
 import { inside, objectLines } from "./weeding.ts";
 
 /** How a die-cut sticker peels: as it is, by a tab, or by a border around it. */
@@ -242,11 +242,14 @@ function sides({ points, closed }: Outline): [Point, Point][] {
   ]);
 }
 
-/** The left, top, right and bottom edge of each outline, by the outline, which never changes. */
-const edges = new WeakMap<Outline, readonly [number, number, number, number]>();
+/** A box by its left, top, right and bottom edge. */
+type Edges = readonly [number, number, number, number];
 
-/** The left, top, right and bottom edge of an outline. */
-function edgesOf(outline: Outline) {
+/** The edges of each outline, by the outline, which never changes. */
+const edges = new WeakMap<Outline, Edges>();
+
+/** The edges of an outline. */
+function edgesOf(outline: Outline): Edges {
   let known = edges.get(outline);
   if (!known) {
     let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
@@ -263,24 +266,38 @@ function edgesOf(outline: Outline) {
   return known;
 }
 
+/** The edges of the box around outlines. */
+function edgesAround(lines: readonly Outline[]): Edges {
+  return edgesOf({
+    points: lines.flatMap(({ points }) => points),
+    closed: false,
+  });
+}
+
 /** More than the rounding of a distance, so that the boxes rule out nothing that counts. */
 const HAIR = 1e-6;
+
+/** Whether two boxes lie farther from each other than a distance, across or down. */
+function apart(one: Edges, two: Edges, distance: number): boolean {
+  const reach = distance + HAIR;
+  return (
+    two[0] > one[2] + reach ||
+    two[2] < one[0] - reach ||
+    two[1] > one[3] + reach ||
+    two[3] < one[1] - reach
+  );
+}
 
 /** Whether two outlines come closer than a distance anywhere, or cross. */
 export function near(one: Outline, two: Outline, distance: number): boolean {
   // Most outlines of a sheet of stickers lie far from each other, as their boxes say at
   // once: line by line, the tabs of 200 stickers took 40 seconds.
-  const [left, top, right, bottom] = edgesOf(one);
-  const [from, over, to, under] = edgesOf(two);
-  const reach = distance + HAIR;
-  if (
-    from > right + reach ||
-    to < left - reach ||
-    over > bottom + reach ||
-    under < top - reach
-  ) {
+  const box = edgesOf(one);
+  if (apart(box, edgesOf(two), distance)) {
     return false;
   }
+  const [left, top, right, bottom] = box;
+  const reach = distance + HAIR;
   const close = sides(two).filter(
     ([c, d]) =>
       Math.min(c[0], d[0]) <= right + reach &&
@@ -415,12 +432,9 @@ export function tabbed(
 ): Tabbed | null {
   for (const spot of tabSpots(loop)) {
     const made = tabAt(loop, spot, tab);
-    if (
-      made &&
-      !others.some((other) =>
-        near({ points: made.tab, closed: false }, other, TAB_CLEARANCE),
-      )
-    ) {
+    // One outline for all the others, so that near measures its box once.
+    const cap = made && { points: made.tab, closed: false };
+    if (cap && !others.some((other) => near(cap, other, TAB_CLEARANCE))) {
       return made;
     }
   }
@@ -507,27 +521,6 @@ export const PEEL_NAMES: PeelNames = {
   border: "peel border",
 };
 
-/** A document that grows by steps, and the steps that it took. */
-export interface Running {
-  readonly document: () => Document;
-  readonly run: (operation: Operation) => void;
-  readonly operations: Operation[];
-}
-
-/** A document to grow by steps. */
-export function running(start: Document): Running {
-  let document = start;
-  const operations: Operation[] = [];
-  return {
-    document: () => document,
-    run: (operation) => {
-      document = apply(document, operation).document;
-      operations.push(operation);
-    },
-    operations,
-  };
-}
-
 /**
  * The layer that cuts through, found or added: the first of that cut mode; else the
  * layer that cuts the shapes already, or the first that cuts, set to cut through.
@@ -537,7 +530,7 @@ export function throughLayerOf(
   names: PeelNames,
   own: Id | null = null,
 ): Id {
-  const now = steps.document().layers;
+  const now = steps.layers();
   const plain = (layer: Layer) =>
     layer.process === "cut" && layer.cutMode === undefined;
   const found =
@@ -556,7 +549,7 @@ export function throughLayerOf(
     }
     return found.id;
   }
-  const id = newId(steps.document(), "layer");
+  const id = steps.newId("layer");
   steps.run({
     type: "add-layer",
     layer: {
@@ -582,13 +575,13 @@ export function kissLayerBelow(
   names: PeelNames,
   through: Id,
 ): Id {
-  const now = () => steps.document().layers;
+  const now = steps.layers;
   const at = () => now().findIndex((layer) => layer.id === through);
   const found = now().find(
     (layer) => layer.process === "cut" && layer.cutMode === "kiss",
   );
   if (!found) {
-    const id = newId(steps.document(), "layer");
+    const id = steps.newId("layer");
     steps.run({
       type: "add-layer",
       layer: {
@@ -679,23 +672,33 @@ export function peelEdit(
   const lines = new Map(
     chosen.map((id) => [id, objectLines(document.objects[id] as DrawObject)]),
   );
+  const own = new Set(chosen);
   const others = Object.values(document.objects)
     .filter(
       (object) =>
-        !chosen.includes(object.id) &&
+        !own.has(object.id) &&
         object.helper !== true &&
         processOf(document, object.id) === "cut",
     )
     .flatMap(objectLines);
   const made = new Map<Id, Peeled>();
   const without: string[] = [];
-  for (const id of chosen) {
+  // The box around each shape so far, with its tab once it has one. A tab reaches no
+  // farther out of its shape than its own size, so that of a sheet of stickers only
+  // those around a shape are looked through line by line.
+  const boxes = help.kind === "tab" ? [...lines.values()].map(edgesAround) : [];
+  for (const [index, id] of chosen.entries()) {
     const object = document.objects[id] as DrawObject;
     if (help.kind === "tab") {
+      const box = boxes[index] as Edges;
+      const reach =
+        Math.hypot(help.tab.width / 2, help.tab.depth) + TAB_CLEARANCE;
       const peeled = peelLines(lines.get(id) as Outline[], help.tab, [
-        ...others,
+        ...others.filter((other) => !apart(box, edgesOf(other), reach)),
         ...chosen
-          .filter((other) => other !== id)
+          .filter(
+            (_, at) => at !== index && !apart(box, boxes[at] as Edges, reach),
+          )
           .flatMap(
             (other) =>
               made.get(other)?.through ?? (lines.get(other) as Outline[]),
@@ -703,6 +706,7 @@ export function peelEdit(
       ]);
       if (peeled.tabs > 0) {
         made.set(id, peeled);
+        boxes[index] = edgesAround(peeled.through);
       } else {
         without.push(object.name);
       }
@@ -722,17 +726,14 @@ export function peelEdit(
     );
   }
   const steps = running(document);
-  const own = document.layers.find(
+  const cutting = document.layers.find(
     (layer) => layer.process === "cut" && layer.objects.includes(done[0] as Id),
   );
-  const through = throughLayerOf(steps, names, own?.id ?? null);
+  const through = throughLayerOf(steps, names, cutting?.id ?? null);
   const layers = { through, kiss: kissLayerBelow(steps, names, through) };
-  const end = (layer: Id) =>
-    (steps.document().layers.find((each) => each.id === layer) as Layer).objects
-      .length;
   const added: Id[] = [];
   const add = (layer: Id, object: DrawObject) => {
-    steps.run({ type: "add-object", layer, index: end(layer), object });
+    steps.run({ type: "add-object", layer, index: steps.end(layer), object });
     added.push(object.id);
   };
   for (const id of done) {
@@ -742,7 +743,7 @@ export function peelEdit(
       const peeled = made.get(id) as Peeled;
       steps.run({ type: "remove-object", id });
       add(layers.through, {
-        id: newId(steps.document(), "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: object.name,
         transform: [1, 0, 0, 1, 0, 0],
@@ -752,7 +753,7 @@ export function peelEdit(
         d: linesData(peeled.through),
       });
       add(layers.kiss, {
-        id: newId(steps.document(), "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: `${object.name} ${names.kiss}`,
         transform: [1, 0, 0, 1, 0, 0],
@@ -766,7 +767,7 @@ export function peelEdit(
         type: "move-object",
         id,
         layer: layers.kiss,
-        index: end(layers.kiss),
+        index: steps.end(layers.kiss),
       });
       steps.run({
         type: "update-object",
@@ -775,7 +776,7 @@ export function peelEdit(
       });
       added.push(id);
       add(layers.through, {
-        id: newId(steps.document(), "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: `${object.name} ${names.border}`,
         transform: [1, 0, 0, 1, 0, 0],

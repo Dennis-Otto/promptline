@@ -10,10 +10,11 @@ import { checkDocument } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
+  DEFAULT_STYLE,
   type Document,
   withoutHelpers,
 } from "../src/shared/document/model.ts";
-import { applyAll } from "../src/shared/document/operations.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
   pickVariantEdit,
   putInVariantEdit,
@@ -21,6 +22,7 @@ import {
   VARIANT_GAP,
   variantShift,
   variantsOf,
+  variantsWidth,
 } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -90,6 +92,27 @@ describe("variants side by side", () => {
       [0, 320, 640],
     );
     assert.deepEqual(variantsOf(document), []);
+  });
+
+  it("are as wide together as the last that has objects, which the view fits", () => {
+    const document = design();
+    const { width } = document.artboard;
+    const drafts = (count: 2 | 3) =>
+      applyAll(document, started(document, [], count).operations).document;
+    assert.equal(variantsWidth(document), width);
+    assert.equal(variantsWidth(drafts(2)), 2 * width + VARIANT_GAP);
+    const three = drafts(3);
+    assert.equal(variantsWidth(three), 3 * width + 2 * VARIANT_GAP);
+    // C alone, once A and B are removed, is still in its place.
+    const last = applyAll(
+      three,
+      variantsOf(three)
+        .slice(0, 2)
+        .flatMap(({ ids }) =>
+          ids.map((id): Operation => ({ type: "remove-object", id })),
+        ),
+    ).document;
+    assert.equal(variantsWidth(last), 3 * width + 2 * VARIANT_GAP);
   });
 
   it("start as the design, which is A, and a copy of it each, with their groups and relations among them their own", () => {
@@ -221,6 +244,60 @@ describe("variants side by side", () => {
     assert.deepEqual(Object.keys(after.groups ?? {}), ["group-1"]);
     assert.equal(after.groups?.["group-1"]?.name, "Paar");
     assert.deepEqual(variantsOf(after), []);
+  });
+
+  it("keep the one picked with one look through the objects for all their groups", () => {
+    const ids = Array.from({ length: 300 }, (_, at) => `rect-${at + 1}`);
+    const grouped = applyAll(createDocument(), [
+      ...ids.map(
+        (id): Operation => ({
+          type: "add-group",
+          group: { id: `set-${id}`, name: id },
+        }),
+      ),
+      ...ids.map(
+        (id, index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object: {
+            id,
+            kind: "rect",
+            name: id,
+            transform: [1, 0, 0, 1, index, 0],
+            style: DEFAULT_STYLE,
+            process: null,
+            group: `set-${id}`,
+            width: 1,
+            height: 1,
+            cornerRadius: 0,
+          },
+        }),
+      ),
+    ]).document;
+    const document = applyAll(
+      grouped,
+      started(grouped, [], 2).operations,
+    ).document;
+    let reads = 0;
+    const objects = Object.fromEntries(
+      Object.entries(document.objects).map(([id, object]) => [
+        id,
+        Object.defineProperty({ ...object }, "group", {
+          get: () => {
+            reads += 1;
+            return object.group;
+          },
+        }),
+      ]),
+    ) as Document["objects"];
+    const made = pickVariantEdit({ ...document, objects }, "B");
+    assert.ok(typeof made !== "string");
+    assert.equal(
+      made.operations.filter((each) => each.type === "remove-group").length,
+      300,
+    );
+    assert.ok(reads <= 5 * 600, `${reads} reads of 600 objects`);
   });
 
   it("keep A with the names it had, and let go of a relation to an object that goes", () => {

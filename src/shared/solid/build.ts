@@ -115,10 +115,17 @@ export function buildParts(
           part,
           placement: laidFlat(part.box, thickness),
         }));
+  const names = chosen.map(({ part }) => part.name.trim() || part.id);
+  // A number that no other part has in its own name: beside two parts Wall and one
+  // Wall (2), the second Wall is Wall (3).
+  const own = new Set(names);
   const taken = new Map<string, number>();
-  return chosen.map(({ part, placement }) => {
-    const base = part.name.trim() || part.id;
-    const count = (taken.get(base) ?? 0) + 1;
+  return chosen.map(({ part, placement }, at) => {
+    const base = names[at] as string;
+    let count = (taken.get(base) ?? 0) + 1;
+    while (count > 1 && own.has(`${base} (${count})`)) {
+      count += 1;
+    }
     taken.set(base, count);
     return { part, placement, name: count > 1 ? `${base} (${count})` : base };
   });

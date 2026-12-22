@@ -30,7 +30,7 @@ const REFUSALS: readonly [RegExp, MessageKey][] = [
   [/^The document has no parameter (?<name>.+)\.$/, "formula.noParameter"],
   [/^The formula divides by 0\.$/, "formula.dividesByZero"],
   [/^The formula has no function (?<name>.+)\.$/, "formula.noFunction"],
-  [/^(?<name>\S+) takes (?<count>\d+) value\(s\)\.$/, "formula.takes"],
+  [/^(?<name>\S+) takes (?<count>\d+) values?\.$/, "formula.takes"],
   [
     /^(?<name>\S+) takes two values or more, parted with a semicolon: /,
     "formula.takesMore",

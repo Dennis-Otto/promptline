@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld("app", {
         sheet = false,
     ): Promise<unknown> => ipcRenderer.invoke("nest", { ids, turn, sheet }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
+    // Puts the parts of the drawing together in 3D by their joints, beside the main process.
+    assemble: (): Promise<unknown> => ipcRenderer.invoke("assemble"),
     // How a depth map comes along, which the page shows above the canvas.
     onDepthProgress: (listener: (look: unknown) => void): void => {
         ipcRenderer.on("depth-progress", (_event, look) => listener(look));

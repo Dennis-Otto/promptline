@@ -989,7 +989,7 @@ describe("the button Open in xTool Studio", () => {
     assert.ok(unpack(readFileSync(opened[0] as string))["project.json"]);
     assert.deepEqual(asked, [
       "save Untitled.promptline Save the project first: the file for xTool Studio goes beside it",
-      "warned xTool Studio got all but 2 object(s).",
+      "warned xTool Studio got all but 2 objects.",
     ]);
     // Saved, it asks no more; the same design opens its file again, of which it said
     // what it lacks already.
@@ -1300,7 +1300,7 @@ describe("the button Open in xTool Studio", () => {
     const project = new Project(new History(onX1()), fake, "0.1.0", () => {});
     const files = await project.savePlates([onX1()]);
     assert.equal(files?.length, 1);
-    assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
+    assert.deepEqual(asked, ["warned xTool Studio got all but 2 objects."]);
   });
 
   it("says why where xTool Studio is missing, the file can't be written, or the kerf fails", async () => {

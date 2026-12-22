@@ -215,7 +215,7 @@ export function stickerEdit(
     });
   }
   return {
-    label: `Make ${ids.length === 1 ? "a sticker" : `${ids.length} stickers`}`,
+    label: `Make ${added.length === 1 ? "a sticker" : `${added.length} stickers`}`,
     operations,
   };
 }

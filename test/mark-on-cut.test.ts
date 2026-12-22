@@ -344,11 +344,11 @@ describe("a mark that a cut runs through", () => {
     );
     assert.match(
       checkListHtml(findings, document, textOf("en")),
-      /1 text\(s\) or mark\(s\) run over the edge of their part or over a hole/,
+      /1 text or mark runs over the edge of its part or over a hole/,
     );
     assert.match(
       checkListHtml(findings, document, textOf("de"), "de"),
-      /1 Text\(e\) oder Markierung\(en\) laufen über den Rand ihres Teils oder über ein Loch/,
+      /1 Text oder Markierung läuft über den Rand des Teils oder über ein Loch/,
     );
     const problems = newProblems(drawing(SIGN, []), document);
     assert.match(

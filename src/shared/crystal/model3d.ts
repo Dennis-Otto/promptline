@@ -103,7 +103,7 @@ export function model3dOf(model: ModelOf): Model3d {
     const meshes = model.meshes ?? [];
     return {
       field: fieldOf(node, (mesh) => meshFieldOfUrl(meshes[mesh] as string)),
-      box: boxOf(node),
+      box: model.box ?? boxOf(node),
     };
   }
   const mesh = meshOfUrl(model.src as string);
@@ -194,10 +194,13 @@ export function placeModel(
   };
 }
 
-/** The columns of a mesh: where a ray along the depth through each cell meets its triangles, paired into spans. */
+/**
+ * The columns of a mesh: where a ray along the depth through each cell meets its
+ * triangles, paired into spans; the one hit of an open mesh as a span of no depth.
+ */
 export function meshColumns(
   mesh: Mesh,
-  place: ModelPlace,
+  place: Pick<ModelPlace, "front" | "depth">,
   grid: Grid,
   tone: number,
 ): Columns {
@@ -272,6 +275,11 @@ export function meshColumns(
     const list = Array.from(
       hits.subarray(counts[cell] as number, counts[cell + 1] as number),
     ).sort((one, other) => one - other);
+    // One hit alone is the surface of an open mesh, as of a relief or a scan without a
+    // back: a span of no depth, so that the crystal shows it as it is.
+    if (list.length === 1) {
+      spans.push(list[0] as number, list[0] as number);
+    }
     for (let at = 0; at + 1 < list.length; at += 2) {
       spans.push(list[at] as number, list[at + 1] as number);
     }
@@ -283,6 +291,44 @@ export function meshColumns(
     spans: Float32Array.from(spans),
     tone: new Float32Array(cells).fill(tone),
   };
+}
+
+/** Through how many cells along the longer side of a model openShare looks. */
+const OPEN_CELLS = 120;
+
+/**
+ * Which share of a mesh, seen from its front, has one surface alone, as a relief or the
+ * scan of a face without a back, 0 to 1: the crystal shows a layer there, not a body.
+ */
+export function openShare(mesh: Mesh): number {
+  const { min, max } = meshBox(mesh);
+  const [width, height] = modelSize({ mesh, box: { min, max } });
+  const pitch = Math.max(width, height) / OPEN_CELLS;
+  const { start, spans } = meshColumns(
+    mesh,
+    {
+      front: (x, y) => [x - (min[0] as number), (max[1] as number) - y],
+      depth: (z) => -z,
+    },
+    {
+      x: 0,
+      y: 0,
+      columns: Math.ceil(width / pitch),
+      rows: Math.ceil(height / pitch),
+      pitch,
+    },
+    1,
+  );
+  let filled = 0;
+  let open = 0;
+  for (let cell = 0; cell + 1 < start.length; cell += 1) {
+    const from = start[cell] as number;
+    if (start[cell + 1] !== from) {
+      filled += 1;
+      open += spans[2 * from] === spans[2 * from + 1] ? 1 : 0;
+    }
+  }
+  return open / Math.max(1, filled);
 }
 
 /** The columns of a field: where a ray along the depth through each cell enters and leaves it. */

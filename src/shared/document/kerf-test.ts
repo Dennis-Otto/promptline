@@ -24,12 +24,12 @@ import {
   MAX_KERF,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
+import { running } from "./running.ts";
 import {
   LABEL_LASER,
   labelNumber,
   measuredWords,
   type Outline,
-  stepMaker,
 } from "./test-grid.ts";
 
 /** What a kerf test tries: the kerf of each slot, the tab, how deep the slots go, and where it lies. */
@@ -202,21 +202,21 @@ function combAt(
   if (!(depth >= 3 && depth <= 50)) {
     throw new DocumentError("The slots go 3 to 50 mm deep.");
   }
-  const step = stepMaker(document);
+  const step = running(document);
   const material = test.material;
   const kept: MaterialTest = {
     kind: "kerf",
     ...(material ? { material } : {}),
     kerfs,
   };
-  const group = step.id("group");
-  step.add({
+  const group = step.newId("group");
+  step.run({
     type: "add-group",
     group: { id: group, name: test.title?.trim() || "Kerf test", test: kept },
   });
   // The cut without a kerf, so that the export cuts the slots as drawn.
-  const cuts = step.id("layer");
-  step.add({
+  const cuts = step.newId("layer");
+  step.run({
     type: "add-layer",
     layer: {
       id: cuts,
@@ -227,10 +227,10 @@ function combAt(
       ...(test.laser ? { laser: test.laser } : {}),
       objects: [],
     },
-    index: step.layers(),
+    index: step.layers().length,
   });
-  const labels = step.id("layer");
-  step.add({
+  const labels = step.newId("layer");
+  step.run({
     type: "add-layer",
     layer: {
       id: labels,
@@ -241,7 +241,7 @@ function combAt(
       laser: test.labelLaser ?? LABEL_LASER,
       objects: [],
     },
-    index: step.layers(),
+    index: step.layers().length,
   });
   // The numbers decide how far apart the slots are, so that each fits under its slot.
   const SIZE = 3;
@@ -265,12 +265,12 @@ function combAt(
     transform: readonly [number, number, number, number, number, number],
   ) => {
     written += 1;
-    step.add({
+    step.run({
       type: "add-object",
       layer: labels,
       index: written - 1,
       object: {
-        id: step.id("path"),
+        id: step.newId("path"),
         kind: "path",
         name: words,
         transform,
@@ -326,8 +326,8 @@ function combAt(
     );
   });
   points.push([width, 0], [width, height], [0, height]);
-  const comb = step.id("path");
-  step.add({
+  const comb = step.newId("path");
+  step.run({
     type: "add-object",
     layer: cuts,
     index: 0,
@@ -343,8 +343,8 @@ function combAt(
     },
   });
   // The tab, as wide as drawn, beside the comb.
-  const piece = step.id("rect");
-  step.add({
+  const piece = step.newId("rect");
+  step.run({
     type: "add-object",
     layer: cuts,
     index: 1,

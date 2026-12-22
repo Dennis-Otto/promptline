@@ -303,6 +303,49 @@ describe("models of the drawing joined in a solid", () => {
     );
   });
 
+  it("takes a mesh of a turned solid as large as the solid is drawn, and a solid by the box that it fills", () => {
+    // 9 × 2 × 2 mm on its side: 2 × 9 × 2 mm in its frame, drawn twice as large.
+    const base: SolidNode = {
+      shape: "union",
+      of: [
+        { shape: "box", size: [2, 2, 2], at: [3.5, 0, 0] },
+        { shape: "model", size: [7, 2, 2], at: [-1, 0, 0], mesh: 0 },
+      ],
+    };
+    const turn = [0, 0, 90] as const;
+    const box = { min: [-1, -4.5, -1], max: [1, 4.5, 1] } as const;
+    const document = documentOf(
+      modelOf(
+        "image-1",
+        "Base",
+        { solid: base, meshes: [A], turn, box },
+        4,
+        18,
+        4,
+      ),
+    );
+    const alone = join(document, { shape: "model", model: "Base", mesh: 0 });
+    const { size } = alone.solid as { size: readonly number[] };
+    assert.deepEqual(
+      size.map((side) => Math.round(side * 1e6) / 1e6),
+      [14, 4, 4],
+    );
+    // The whole keeps the box that its frame shows; one that the chat gives counts for nothing.
+    assert.deepEqual(
+      join(document, {
+        shape: "model",
+        model: "Base",
+        box: { min: [0, 0, 0], max: [1, 1, 1] },
+      }).solid,
+      {
+        shape: "model",
+        size: [4, 18, 4],
+        solid: { shape: "union", of: [base], turn },
+        box,
+      },
+    );
+  });
+
   it("refuses a shape model of no model of 3D, a cloud of points, or a mesh that its model hasn't", () => {
     const base: SolidNode = { shape: "model", size: [1, 1, 1], mesh: 0 };
     const document = documentOf(

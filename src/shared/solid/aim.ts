@@ -1,5 +1,5 @@
 /**
- * Where the camera of a step of an assembly guide looks, as decision 0000 says: at the
+ * Where the camera of a step of an assembly guide looks, as decision 0384 says: at the
  * parts that the step adds, from where they show best, as a guide to assembling
  * furniture shows each step. The parts are their boxes in the world, as SolidCraft
  * measures them in the pose of the view; a ray from each piece of a face of the new
@@ -370,9 +370,11 @@ export function aimAt(
   closer: Closer | null = null,
   among: readonly (readonly [yaw: number, pitch: number])[] | null = null,
 ): Aim {
-  const all = (closer?.pieces ?? focus.flatMap(pieces)).filter(
-    (piece) => !covered(piece, others, closer),
-  );
+  const whole = closer?.pieces ?? focus.flatMap(pieces);
+  const bare = whole.filter((piece) => !covered(piece, others, closer));
+  // A part that others cover on every side, as a filler in a frame between two plates,
+  // shows through them.
+  const all = bare.length > 0 ? bare : whole;
   const directions: readonly (readonly [number, number])[] = given
     ? [given]
     : (among ?? [
@@ -406,18 +408,24 @@ export function aimAt(
           .sort((a, b) => a - b)
       : [];
   // What the view frames: the new parts with what lies round them, within all that shows.
-  const whole = unionOf([...focus, ...others]);
+  const everything = unionOf([...focus, ...others]);
   const own = unionOf(focus);
   const room = Math.max(
     ROUND_SHARE * radiusOf(own) * 2,
-    WHOLE_SHARE * radiusOf(whole) * 2,
+    WHOLE_SHARE * radiusOf(everything) * 2,
   );
   const framed: WorldBox = {
     min: [0, 1, 2].map((axis) =>
-      Math.max(whole.min[axis] as number, (own.min[axis] as number) - room),
+      Math.max(
+        everything.min[axis] as number,
+        (own.min[axis] as number) - room,
+      ),
     ) as unknown as Vector,
     max: [0, 1, 2].map((axis) =>
-      Math.min(whole.max[axis] as number, (own.max[axis] as number) + room),
+      Math.min(
+        everything.max[axis] as number,
+        (own.max[axis] as number) + room,
+      ),
     ) as unknown as Vector,
   };
   return {

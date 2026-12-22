@@ -187,7 +187,7 @@ describe("the list of the xTool devices", () => {
   });
 
   it("says, for a drawing of several plates, which one the laser runs, paired or not", () => {
-    const plate = { at: 1, of: 2, what: "3 part(s) · 1 min 0 s" };
+    const plate = { at: 1, of: 2, what: "3 parts · 1 min 0 s" };
     const step =
       /<div class="laser-step laser-plates"><p class="hint"><b>Plate 2 of 2<\/b>/;
     // The X1, paired; the C1, paired; a device not paired yet.
@@ -562,7 +562,7 @@ describe("the O1 in the list of the xTool devices", () => {
     const scanned = { width: 330, height: 122, pieces: [{}], area: 3550 };
     assert.equal(
       boardScannedText({ ...scanned, board: "o1-small" }, "de"),
-      "Der Scan der kleinen Platte liegt unter der Zeichnung, 330 × 122 mm. 1 Materialstück(e) gefunden: 35,5 cm² zum Bedrucken.",
+      "Der Scan der kleinen Platte liegt unter der Zeichnung, 330 × 122 mm. 1 Materialstück gefunden: 35,5 cm² zum Bedrucken.",
     );
     assert.equal(
       boardScannedText(
@@ -1013,7 +1013,7 @@ describe("the sheet of the X1", () => {
     };
     assert.equal(
       mosaicText(taken, "de"),
-      "1 Materialstück(e) gefunden: 40 cm² zum Platzieren. Aus 4 Fotos der Nahkamera zusammengesetzt.",
+      "1 Materialstück gefunden: 40 cm² zum Platzieren. Aus 4 Fotos der Nahkamera zusammengesetzt.",
     );
     assert.equal(
       mosaicText({ result: "declined" }),
@@ -1221,7 +1221,7 @@ describe("the sheet of the X1", () => {
     };
     assert.equal(
       measuredShotText(measured, "de"),
-      "1 Materialstück(e) gefunden: 80 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe.",
+      "1 Materialstück gefunden: 80 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe.",
     );
     // The thickness in the field stays: the height is the document's.
     assert.deepEqual(measuredShotChanges(measured), {
@@ -1311,7 +1311,7 @@ describe("the sheet of the X1", () => {
     };
     assert.equal(
       shotText({ pieces: [piece, piece], loops: 1, area: 12_345 }, "de"),
-      "2 Materialstück(e) gefunden: 123,5 cm² zum Platzieren.",
+      "2 Materialstücke gefunden: 123,5 cm² zum Platzieren.",
     );
     assert.equal(
       alignedText({ found: 4, of: 5, alignment: [0, 0], bedZ: 0 }),
@@ -1485,7 +1485,7 @@ describe("the sheet of the C1", () => {
         { width: 304.8, height: 304.8, pieces: [{}], area: 28_708 },
         "de",
       ),
-      "Der Scan der Matte liegt unter der Zeichnung, 304,8 × 304,8 mm. 1 Materialstück(e) gefunden: 287,1 cm² zum Platzieren.",
+      "Der Scan der Matte liegt unter der Zeichnung, 304,8 × 304,8 mm. 1 Materialstück gefunden: 287,1 cm² zum Platzieren.",
     );
   });
 });

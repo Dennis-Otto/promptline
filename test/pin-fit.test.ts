@@ -386,15 +386,15 @@ describe("the check of the pins in their holes", () => {
     const english = checkListHtml(findings, assembled, textOf("en"));
     assert.match(
       english,
-      /1 hole\(s\) are smaller than the part through them, which reaches 0\.6 mm into the material/,
+      /1 hole is smaller than the part through it, which reaches 0\.6 mm into the material/,
     );
     assert.match(
       english,
-      /1 hole\(s\) are only 62 % filled by the part through them: it turns loose or doesn&#39;t grip\./,
+      /1 hole is only 62 % filled by the part through it: it turns loose or doesn&#39;t grip\./,
     );
     assert.match(
       checkListHtml(findings, assembled, textOf("de"), "de"),
-      /1 Bohrung\(en\) füllt das Teil darin nur zu 62 %/,
+      /1 Bohrung füllt das Teil darin nur zu 62 %/,
     );
     const problems = newProblems(drawn, assembled);
     const prompt = reviewPrompt(problems, assembled);

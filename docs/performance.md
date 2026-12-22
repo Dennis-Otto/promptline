@@ -45,9 +45,23 @@ A project of size L, with 10,000 paths, 45 pictures on 10 plates and a chat of 2
 
 Size XL, twice as large as L, hasn't been measured since 1.34, when it took 137 s to open. The full tables of 1.34, with the sizes S and XL, the memory and the bytes sent to the page, stand in [this page as version 1.46 had it](https://github.com/Dennis-Otto/promptline/blob/v1.46.0/docs/performance.md).
 
-Three operations hold what grew with the square of the drawing before: `many` duplicates, groups and deletes 500 parts by the commands of the window, `count_fits` counts how many more of a part fit, and `import` brings in an SVG with half as many paths as the project has. Each takes its step back.
+### What the review of December 2026 brought
 
-`--profile` records a profile of the CPU of the page and of the main process for the operations named, and lists the functions that took the most time, with and without what they called.
+In December 2026 every line of Promptline was read, with an eye to what is slow. These times are of a desktop computer with an AMD Ryzen 9 5950X and 64 GB, the version before and the one after measured one after the other, so compare them with each other alone, not with those of the laptop above.
+
+| Operation | Size | Before | After |
+| --- | --- | ---: | ---: |
+| Open the project, until it is drawn | L | 2.5 s | 1.9 s |
+| Move a part, until it shows | L | 131 ms | 90 ms |
+| Import an SVG of half as many paths, until it shows | L | 1.4 s | 0.6 s |
+| The same: no window answers for | L | 1.1 s | 0.2 s |
+| Count how many more of a part fit | L | 29.5 s | 0.9 s |
+| The same: no window answers for | L | 29.5 s | 23 ms |
+| Duplicate 500 parts | M | 848 ms | 96 ms |
+| Group them | M | 148 ms | 65 ms |
+| Delete them | M | 65 ms | 32 ms |
+
+Duplicating 500 parts at size L froze the window for more than a minute before, and takes 0.2 s now. The rest of [the guard](#the-guard)'s operations stayed as fast as they were.
 
 ## What made it slow
 
@@ -100,6 +114,7 @@ The project L of the audit of the 3D view: 10,190 objects on 10 plates, 45 pictu
 - **A picture is known by a hash** worked out once for each picture, in the key of each part of a build (`partSignature`, `src/main/solidcraft/build.ts`), where the key read all the bytes of its pictures each time: 100 ms of each build with 45 pictures. A changed picture changes the key as before.
 - **The 3D view gets the parts that changed** (`src/shared/solid/model-delta.ts`): the main process keeps the last model that it sent each window, and sends each part that the window has by its place in that model.
 - **The parts come apart only when the slider moves:** while the view shows the model assembled, it doesn't work out the ways of the parts, which took the page more than a second when it opened the flat design and a tenth of a second after each edit.
+- **The parts are put together off the page:** *Assemble in 3D* asks the main process (`src/main/assemble.ts`), whose thread does it with the job of the chat's `assemble_parts`. On the page, 150 parts held the window for half a second to a second, and 500 for up to 4 seconds.
 - **The 3D pictures of a guide are written in a worker** (`src/renderer/canvas-file.ts`): on the thread of the page, Chromium writes a canvas as a file only while the page rests, and starts after a second where it never does. So the 37 pictures of a car of 156 parts took 2 s in a page at rest and 45 s in one with 20 ms of work in each frame, such as an answer that streams or a live video; now they take 2.2 and 2.8 s. Nothing on the window's thread writes a canvas by `toBlob` or `convertToBlob` any more but where the worker fails.
 - **What is left** of a move with the view open is the paint of the canvas (`showInspector`, `cutOrder`), not the 3D view, whose own work after a move is about 10 ms.
 
@@ -173,6 +188,8 @@ Each operation runs in the build of the app in Electron, through Playwright, as 
 - **Frames:** the gaps between frames of the page while a drag, a zoom, a pan or a stream goes on.
 - **Memory:** the working set of the page and of the GPU process, the resident memory and heap of the main process, the heap of the page.
 - **IPC:** the bytes that the main process sends the page and gets from it, by channel, as V8 serializes them.
+
+Three operations hold what grew with the square of the drawing before: `many` duplicates, groups and deletes 500 parts by the commands of the window, `count_fits` counts how many more of a part fit, and `import` brings in an SVG with half as many paths as the project has. Each takes its step back.
 
 `--profile` records a profile of the CPU of the page and of the main process for the operations named, and lists the functions that took the most time, with and without what they called.
 

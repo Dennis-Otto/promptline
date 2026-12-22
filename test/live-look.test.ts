@@ -34,6 +34,15 @@ describe("what a nesting tries, in words", () => {
     );
   });
 
+  it("says that the parts are put together in 3D", () => {
+    const look = { kind: "assembling", document: board } as const;
+    assert.deepEqual(nestLookText(look, "en"), {
+      title: "Assembling in 3D",
+      detail: "",
+    });
+    assert.equal(nestLookText(look, "de").title, "Setzt in 3D zusammen");
+  });
+
   it("says how far aligning to marks came, and rings the marks found", () => {
     const look = marksLook(board, [[10, 20]], "close", 1, 3, true);
     assert.deepEqual(nestLookText(look, "de"), {

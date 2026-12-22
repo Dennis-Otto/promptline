@@ -36,8 +36,9 @@ import {
   textOutline,
 } from "../document/text.ts";
 import { buildParts, type ChosenPart } from "./build.ts";
+import { areCopies } from "./copies.ts";
 import { HIDDEN_FACE, type PartFace, pieceSight } from "./mark-check.ts";
-import { backArea, type FaceArea, frontArea } from "./marks.ts";
+import { backArea, type FaceArea, frontArea, isLetter } from "./marks.ts";
 import { type SolidPart, solidParts } from "./parts.ts";
 import { WALL_LEAN } from "./upright.ts";
 
@@ -62,13 +63,7 @@ export const LETTER_SIZE = {
 /** The least margin from the edge, from holes and from other marks, in mm, where a part has no room for more. */
 export const LEAST_MARGIN = 0.8;
 
-/** The name of a letter's object, by which a letter is known, on any layer. */
-const LETTER_NAME = /^part letter\b/i;
-
-/** The name of a layer of letters. */
-const LETTERS_LAYER = /^part letters$/i;
-
-/** How alike two outlines are to be copies of one, as a share of their area, length and spread. */
+/** How alike two outlines are to be copies of one, as a share of their area, length, spread and size. */
 const COPY_TOLERANCE = 0.003;
 
 /** Into how many cells at most the longer side of a face is cut to find its free room. */
@@ -110,87 +105,46 @@ export function placedParts(document: Document): SolidPart[] {
   });
 }
 
-/** What tells copies of an outline apart from other parts: the same in each, however a copy is turned or turned over. */
-interface Shape {
-  readonly holes: number;
-  readonly area: number;
-  readonly length: number;
-  /** How far its material spreads from its middle: its polar moment by its area. */
-  readonly spread: number;
-  readonly holeAreas: readonly number[];
-}
-
-/** The area and the polar moment of a loop about a point, whichever way it turns. */
-function moments(
-  loop: readonly Point[],
-  [cx, cy]: Point,
-): { area: number; polar: number; length: number } {
-  let twice = 0;
-  let polar = 0;
-  let length = 0;
-  loop.forEach(([x0, y0], at) => {
-    const [x1, y1] = loop[(at + 1) % loop.length] as Point;
-    const [a, b, c, d] = [x0 - cx, y0 - cy, x1 - cx, y1 - cy];
-    const cross = a * d - c * b;
-    twice += cross;
-    polar += cross * (a * a + a * c + c * c + b * b + b * d + d * d);
-    length += Math.hypot(c - a, d - b);
-  });
-  return {
-    area: Math.abs(twice) / 2,
-    polar: Math.abs(polar) / 12,
-    length,
-  };
-}
-
-/** The shape of a part, as copies of its outline share it. */
-function shapeOf(part: SolidPart): Shape {
-  const outline = moments(part.outline, part.centroid);
-  const holes = part.holeLines.map((line) => moments(line, part.centroid));
-  const polar = holes.reduce((sum, hole) => sum - hole.polar, outline.polar);
-  return {
-    holes: holes.length,
-    area: part.area,
-    length: holes.reduce((sum, hole) => sum + hole.length, outline.length),
-    spread: polar / Math.max(part.area, 1e-9),
-    holeAreas: holes.map((hole) => hole.area).sort((a, b) => a - b),
-  };
-}
-
-/** Whether two numbers are the same within the tolerance of copies. */
-function near(a: number, b: number): boolean {
-  return Math.abs(a - b) <= COPY_TOLERANCE * Math.max(a, b) + 0.01;
-}
-
-/** Whether two shapes are those of copies of one outline. */
-function sameShape(a: Shape, b: Shape): boolean {
-  return (
-    a.holes === b.holes &&
-    near(a.area, b.area) &&
-    near(a.length, b.length) &&
-    near(a.spread, b.spread) &&
-    a.holeAreas.every((area, at) => near(area, b.holeAreas[at] as number))
-  );
+/** Whether two parts are copies of one, with the same marks, which take the same letter. */
+function alike(document: Document, one: SolidPart, other: SolidPart): boolean {
+  return areCopies(document, one, other, COPY_TOLERANCE);
 }
 
 /** The most characters of the name of a part of a guide. */
 const NAME_LENGTH = 80;
 
-/** The name of copies in a guide: theirs without the numbers that tell them apart, where that is all that differs. */
+/**
+ * The name of copies in a guide: theirs without the numbers that tell them apart, where
+ * that is all that differs, whether at the end, as of Wall 1 and Wall 2, or before it, as
+ * of the discs 3 and 4 of a lock for the digit 1.
+ */
 function setName(parts: readonly SolidPart[]): string {
+  const [first] = parts as [SolidPart];
   const bases = parts.map((part) => part.name.replace(/\s+\d+$/, ""));
-  const name =
-    parts.length > 1 && bases.every((base) => base === bases[0])
-      ? (bases[0] as string)
-      : (parts[0] as SolidPart).name;
-  return (name.trim() || (parts[0] as SolidPart).id).slice(0, NAME_LENGTH);
+  const words = parts.map((part) => part.name.split(/\s+/));
+  const own = words[0] as string[];
+  const same = own.map((word, at) => words.every((each) => each[at] === word));
+  const numbered = words.every(
+    (each) =>
+      each.length === own.length &&
+      each.every((word, at) => same[at] || /^\d+$/.test(word)),
+  );
+  const shared =
+    parts.length === 1
+      ? ""
+      : bases.every((base) => base === bases[0])
+        ? (bases[0] as string)
+        : numbered
+          ? own.filter((_, at) => same[at]).join(" ")
+          : "";
+  return (shared.trim() || first.name.trim() || first.id).slice(0, NAME_LENGTH);
 }
 
 /**
  * The letters of the placed parts: as the parts of a guide give them, each letter for
  * the placed parts of its objects and for as many copies of them as it counts; else in
- * the order that place_parts placed them, copies of one outline, however turned, under
- * the letter of the first.
+ * the order that place_parts placed them, copies of one with the same marks, however
+ * turned, under the letter of the first.
  */
 export function letterSets(
   document: Document,
@@ -218,41 +172,32 @@ export function letterSets(
       });
     // A part that the guide counts but doesn't name, as a copy of one that it names.
     for (const part of placed.filter((each) => !taken.has(each))) {
-      const shape = shapeOf(part);
       const copies = sets.find(
         ({ set, count }) =>
           set.parts.length > 0 &&
           set.parts.length < count &&
-          sameShape(shapeOf(set.parts[0] as SolidPart), shape),
+          alike(document, set.parts[0] as SolidPart, part),
       );
       copies?.set.parts.push(part);
     }
     return sets.map(({ set }) => set);
   }
-  const sets: { parts: SolidPart[]; shape: Shape }[] = [];
+  const sets: SolidPart[][] = [];
   for (const part of placed) {
-    const shape = shapeOf(part);
-    const same = sets.find((set) => sameShape(set.shape, shape));
+    const same = sets.find((parts) =>
+      alike(document, parts[0] as SolidPart, part),
+    );
     if (same) {
-      same.parts.push(part);
+      same.push(part);
     } else {
-      sets.push({ parts: [part], shape });
+      sets.push([part]);
     }
   }
-  return sets.map(({ parts }, at) => ({
+  return sets.map((parts, at) => ({
     letter: partLetter(at),
     name: setName(parts),
     parts,
   }));
-}
-
-/** Whether an object is a letter of label_parts: a text of capitals named so, or on a layer of letters. */
-function isLetter(object: DrawObject, layer: Layer): boolean {
-  return (
-    object.kind === "text" &&
-    /^[A-Z]{1,3}$/.test(object.text) &&
-    (LETTER_NAME.test(object.name) || LETTERS_LAYER.test(layer.name))
-  );
 }
 
 /** The letters of label_parts on the plates, each with its layer and the middle of its box. */
@@ -953,20 +898,19 @@ function engravedSets(
 }
 
 /**
- * The part of a guide for a letter: copies by one outline, as the guide shows each part
- * once and counts it, and one outline of each other shape that shares the letter.
+ * The part of a guide for a letter: copies by one of them, as the guide shows each part
+ * once and counts it, and one of each other shape that shares the letter.
  */
-function guidePart(set: LetterSet): PartAsked {
-  const shown: { part: SolidPart; shape: Shape }[] = [];
+function guidePart(document: Document, set: LetterSet): PartAsked {
+  const shown: SolidPart[] = [];
   for (const part of set.parts) {
-    const shape = shapeOf(part);
-    if (!shown.some((each) => sameShape(each.shape, shape))) {
-      shown.push({ part, shape });
+    if (!shown.some((each) => alike(document, each, part))) {
+      shown.push(part);
     }
   }
   return {
     name: set.name,
-    ids: shown.map(({ part }) => outlineObject(part)),
+    ids: shown.map(outlineObject),
     count: set.parts.length,
   };
 }
@@ -1012,7 +956,7 @@ export function guideLettering(
     letterSets(document, asked);
   return {
     lettered: true,
-    parts: asked ?? sets.map(guidePart),
+    parts: asked ?? sets.map((set) => guidePart(document, set)),
     mismatches: letterMismatches(engraved, sets, placed),
   };
 }

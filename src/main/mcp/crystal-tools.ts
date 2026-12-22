@@ -26,7 +26,7 @@ import {
   type CrystalViewName,
 } from "../../shared/crystal/render.ts";
 import {
-  boxOf,
+  type Box3,
   MOST_MESHES,
   MOST_SHAPES,
   SOLID_SHAPES,
@@ -509,7 +509,8 @@ function joinedLay(
     ? { shape: "union", of: [solid], turn: model.turn }
     : solid;
   const middle = firstModelMiddle(root) as readonly [number, number, number];
-  const { min, max } = boxOf(root);
+  // By the middle of what its frame shows.
+  const { min, max } = model.box as Box3;
   const offset = [0, 1, 2].map(
     (axis) =>
       (middle[axis] as number) -
@@ -579,6 +580,9 @@ export interface ModelArgs {
   readonly method?: Image3dMethod | undefined;
   readonly keep?: boolean | undefined;
 }
+
+/** From which share of its front on a model without a back is said to be open: a hole of a scan is no more. */
+const OPEN_SHARE = 0.05;
 
 /**
  * Puts a model into the crystal, as add_3d_model does, and as the button of the
@@ -706,6 +710,7 @@ export async function putModel(
       ...(turn ? { turn } : {}),
     };
     made = await work.run("modelPicture", { model, longest: MODEL_PIXELS });
+    model = { ...model, box: made.box as Box3 };
     used = joined.used;
     name =
       args.name ??
@@ -764,6 +769,11 @@ export async function putModel(
       ? made.triangles > 0
         ? { triangles: made.triangles }
         : { points: made.vertices }
+      : {}),
+    ...((made.open ?? 0) > OPEN_SHARE
+      ? {
+          open: `The model has no back in ${Math.round((made.open as number) * 100)} % of its front, as a relief or a scan: the crystal shows its surface there as one layer of points, not a body. Tell the user.`,
+        }
       : {}),
     block: blockEntry(blockOf(document)),
   };
@@ -1215,8 +1225,10 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
         throw new DocumentError("Give a side, a turn or by how much.");
       }
       const before = modelSize(model3dOf(picture.model));
-      const model: ModelOf = {
-        ...picture.model,
+      // Its box as it lay no longer holds: the new one comes with its picture.
+      const { box: _box, ...lay } = picture.model;
+      const turned: ModelOf = {
+        ...lay,
         turn: turn.map((degrees) => ((degrees % 360) + 360) % 360) as [
           number,
           number,
@@ -1225,9 +1237,13 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       };
       const made: ModelMade = await (workspace.work ?? inlineWork).run(
         "modelPicture",
-        { model, longest: MODEL_PIXELS },
+        { model: turned, longest: MODEL_PIXELS },
       );
       stillAsRead(workspace, document, [picture.id]);
+      const model: ModelOf = {
+        ...turned,
+        ...(made.box ? { box: made.box } : {}),
+      };
       const k = picture.width / before[0];
       const width = round((made.size[0] as number) * k);
       const height = round((made.size[1] as number) * k);

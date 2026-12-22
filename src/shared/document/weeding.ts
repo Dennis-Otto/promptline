@@ -131,6 +131,48 @@ function keptReach(line: Line): Reach {
   return kept;
 }
 
+/** How many rows rowsOf makes at most. */
+const MOST_ROWS = 256;
+
+/**
+ * The outlines that may reach the height of a point of one of them, found by rows as
+ * high as the middle outline: each letter of a page of thousands asks only those of its
+ * line of text.
+ */
+function rowsOf<Outlined extends { readonly reach: Reach }>(
+  outlines: readonly Outlined[],
+): (y: number) => readonly Outlined[] {
+  const heights = outlines
+    .map(({ reach }) => reach.bottom - reach.top)
+    .sort((one, two) => one - two);
+  let [first, last] = [Infinity, -Infinity];
+  for (const { reach } of outlines) {
+    first = Math.min(first, reach.top);
+    last = Math.max(last, reach.bottom);
+  }
+  const height = Math.max(
+    // Of no outline there is none, and nobody asks.
+    heights[heights.length >> 1] as number,
+    (last - first) / MOST_ROWS,
+    SURELY,
+  );
+  const rowAt = (y: number) => Math.floor((y - first) / height);
+  const rows = new Map<number, Outlined[]>();
+  for (const outline of outlines) {
+    const { top, bottom } = outline.reach;
+    for (let row = rowAt(top); row <= rowAt(bottom); row += 1) {
+      const there = rows.get(row);
+      if (there) {
+        there.push(outline);
+      } else {
+        rows.set(row, [outline]);
+      }
+    }
+  }
+  // The outline whose point asks lies in its row itself.
+  return (y) => rows.get(rowAt(y)) as Outlined[];
+}
+
 /**
  * The parts of the design and all their lines: each closed outline that no other
  * closed outline of its object holds is a part, as each letter of a text is; a hole
@@ -142,12 +184,13 @@ function partsOf(lines: readonly Line[]): Part[] {
   const closed = lines.flatMap((line, index) =>
     line.closed ? [{ index, points: line.points, reach: keptReach(line) }] : [],
   );
+  const reaching = rowsOf(closed);
   return lines.flatMap((line, index): Part[] => {
     if (!line.closed) {
       return [{ outline: null, box: boxOfReach(keptReach(line)) }];
     }
     const [x, y] = line.points[0] as Point;
-    const hole = closed.some(
+    const hole = reaching(y).some(
       (other) =>
         y >= other.reach.top &&
         y <= other.reach.bottom &&

@@ -24,9 +24,7 @@ import {
   type DrawObject,
   type Group,
   type Id,
-  type Layer,
   type Matrix,
-  newId,
   plateArtboard,
   plateLeft,
   platesOf,
@@ -34,11 +32,12 @@ import {
   processLayer,
   topOpenLayer,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { designOf, laidOn, PIECE_MARGIN, pieceOf } from "./pieces.ts";
 import { plateObjects, plateOf } from "./plate-objects.ts";
 import { CUT_LAYERS } from "./print-cut.ts";
 import { leastBox, type Point } from "./region.ts";
+import { running } from "./running.ts";
 import { sharedSheet } from "./shared-sheet.ts";
 import { loopsOf, simplified } from "./trace.ts";
 
@@ -317,19 +316,14 @@ export function makeJigEdit(
       plateObjects(document, at).length === 0,
   );
   const made = plateMadeOn(document, "x1", shown, empty);
-  let working = made.document;
-  const operations = [...made.operations];
-  const add = (operation: Operation) => {
-    working = apply(working, operation).document;
-    operations.push(operation);
-  };
-  const { layer, added } = processLayer(working, "cut", layerName);
+  const steps = running(made.document);
+  const { layer, added } = processLayer(made.document, "cut", layerName);
   if (added) {
-    add({ type: "add-layer", layer, index: working.layers.length });
+    steps.run({ type: "add-layer", layer, index: steps.layers().length });
   }
-  const group = newId(working, "group");
+  const group = steps.newId("group");
   const count = jig.pockets.length;
-  add({
+  steps.run({
     type: "add-group",
     group: {
       id: group,
@@ -338,8 +332,8 @@ export function makeJigEdit(
     },
   });
   const [left, top] = [
-    plateLeft(working, made.plate) + JIG_PLACE,
-    plateTop(working, made.plate) + JIG_PLACE,
+    plateLeft(made.document, made.plate) + JIG_PLACE,
+    plateTop(made.document, made.plate) + JIG_PLACE,
   ];
   const at: Matrix = [1, 0, 0, 1, left, top];
   const shapes: { name: string; loop: Point[] }[] = [
@@ -365,13 +359,12 @@ export function makeJigEdit(
       : []),
   ];
   for (const { name, loop } of shapes) {
-    const into = working.layers.find((each) => each.id === layer.id);
-    add({
+    steps.run({
       type: "add-object",
       layer: layer.id,
-      index: (into as Layer).objects.length,
+      index: steps.end(layer.id),
       object: {
-        id: newId(working, "path"),
+        id: steps.newId("path"),
         kind: "path",
         name,
         transform: [1, 0, 0, 1, 0, 0],
@@ -385,7 +378,7 @@ export function makeJigEdit(
   return {
     label:
       count === 1 ? "Make a jig for 1 blank" : `Make a jig for ${count} blanks`,
-    operations,
+    operations: [...made.operations, ...steps.operations],
     group,
     plate: made.plate,
     jig,
@@ -521,16 +514,15 @@ export function fillJigEdit(
   });
   const layer = topOpenLayer(working);
   if (!onBoard && layer) {
-    const helpers = newId(working, "group");
-    const add = (operation: Operation) => {
-      working = apply(working, operation).document;
-      operations.push(operation);
-    };
-    add({ type: "add-group", group: { id: helpers, name: ON_BOARD } });
+    const steps = running(working);
+    const helpers = steps.newId("group");
+    steps.run({
+      type: "add-group",
+      group: { id: helpers, name: ON_BOARD },
+    });
     [outline, ...blanks].forEach((loop, at) => {
-      const into = working.layers.find((each) => each.id === layer.id);
       const object: DrawObject = {
-        id: newId(working, "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: at === 0 ? ON_BOARD : `Blank ${at}`,
         transform: [1, 0, 0, 1, 0, 0],
@@ -540,13 +532,15 @@ export function fillJigEdit(
         group: helpers,
         d: loopsData([loop]),
       };
-      add({
+      steps.run({
         type: "add-object",
         layer: layer.id,
-        index: (into as Layer).objects.length,
+        index: steps.end(layer.id),
         object,
       });
     });
+    working = steps.document();
+    operations.push(...steps.operations);
   }
   // Every pocket holds the same blank, turned the same way: the design is laid on the
   // first and moved to each other, so that all of its prints are as large.

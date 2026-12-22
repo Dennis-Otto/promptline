@@ -806,7 +806,7 @@ describe("the texts and looks of the series", () => {
   it("says what came of each series in a line", () => {
     assert.equal(
       blanksText({ plate: 1, blanks: 3, smaller: 0 }),
-      "The design lies on 3 blank(s), on plate 2.",
+      "The design lies on 3 blanks, on plate 2.",
     );
     assert.match(
       blanksText({ plate: 1, blanks: 3, smaller: 2 }, "de"),
@@ -821,7 +821,7 @@ describe("the texts and looks of the series", () => {
         turned: [],
         strangers: 0,
       }),
-      "Prints lie on 3 of 3 part(s), on plate 2.",
+      "Prints lie on 3 of 3 parts, on plate 2.",
     );
     const told = partsText({
       plate: 1,
@@ -833,10 +833,10 @@ describe("the texts and looks of the series", () => {
     });
     assert.match(told, /Not on the board: part 2, 3\./);
     assert.match(told, /Turned over: part 4\./);
-    assert.match(told, /1 outline\(s\) on the board are no part\./);
+    assert.match(told, /1 outline on the board is no part\./);
     assert.equal(
       jigText({ plate: 0, pockets: 8, width: 120.5, height: 60 }, "de"),
-      "Eine Schablone von 120,5 × 60 mm mit 8 Aussparung(en), auf Platte 1: Schneide sie am X1.",
+      "Eine Schablone von 120,5 × 60 mm mit 8 Aussparungen, auf Platte 1: Schneide sie am X1.",
     );
     assert.match(
       jigFillText({ plate: 1, pockets: 8, by: "scan" }),
@@ -859,7 +859,7 @@ describe("the texts and looks of the series", () => {
     };
     assert.deepEqual(nestLookText(look, "en"), {
       title: "Printing into the jig",
-      detail: "4 pocket(s)",
+      detail: "4 pockets",
     });
     assert.equal(
       nestLookText({ ...look, what: "blanks" }, "de").title,

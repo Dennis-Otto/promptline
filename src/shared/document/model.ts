@@ -5,7 +5,7 @@
  * operations.ts makes a new one.
  */
 
-import type { SolidNode } from "../crystal/solid.ts";
+import type { Box3, SolidNode } from "../crystal/solid.ts";
 import type { Refusal } from "../refusal.ts";
 import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
@@ -410,6 +410,12 @@ export interface ModelOf {
   readonly file?: string;
   /** How it is turned round its middle, in degrees round x, then y, then z. */
   readonly turn?: readonly [number, number, number];
+  /**
+   * The box of what the solid fills as it lies, in its mm, which the frame of its
+   * picture shows; a solid of an older drawing has none, and lies in its frame by the
+   * looser box of its shapes, as it was made and engraved.
+   */
+  readonly box?: Box3;
 }
 
 /** The longest name of what a picture is cut to. */
@@ -1378,9 +1384,14 @@ export function newId(document: Document, prefix: string): Id {
   return `${prefix}-${n}`;
 }
 
-/** The top layer that isn't locked, where a new object goes; null when all are locked. */
+/**
+ * The top layer that is neither locked nor hidden, where a new object goes, as on a hidden
+ * one nobody would see it; the top one that isn't locked where all of them are hidden, and
+ * null when all are locked.
+ */
 export function topOpenLayer(document: Document): Layer | null {
-  return [...document.layers].reverse().find((layer) => !layer.locked) ?? null;
+  const open = document.layers.filter((layer) => !layer.locked).reverse();
+  return open.find((layer) => layer.visible) ?? open[0] ?? null;
 }
 
 /**

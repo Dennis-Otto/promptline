@@ -55,7 +55,7 @@ describe("the bar of the plates", () => {
     assert.equal(html.match(/class="plate"/g)?.length, 3);
     assert.match(
       html,
-      /data-plate="0" aria-pressed="false" title="Shows plate 1, which xTool Studio opens: 4 part\(s\) · 3 min 20 s. A double click names it."><b>Plate 1<\/b><span>4 part\(s\) · 3 min 20 s<\/span>/,
+      /data-plate="0" aria-pressed="false" title="Shows plate 1, which xTool Studio opens: 4 parts · 3 min 20 s. A double click names it."><b>Plate 1<\/b><span>4 parts · 3 min 20 s<\/span>/,
     );
     assert.match(html, /data-plate="2" aria-pressed="true"/);
     // Only the empty plate has the button that takes it away.
@@ -77,7 +77,7 @@ describe("the bar of the plates", () => {
     );
     const german = plateBarHtml(PLATES, 0, "de");
     assert.match(german, /<b>Platte 2<\/b><span>leer<\/span>/);
-    assert.match(german, /1 Teil\(e\) · 30 s/);
+    assert.match(german, /1 Teil · 30 s/);
     assert.match(
       german,
       /aria-label="Frühere Platten"[\s\S]*aria-label="Spätere Platten"/,
@@ -144,7 +144,7 @@ describe("the bar of the plates", () => {
     );
     assert.equal(
       plateWhat(PLATES[2] as (typeof PLATES)[number], "de"),
-      "1 Teil(e) · 30 s",
+      "1 Teil · 30 s",
     );
   });
 
@@ -187,8 +187,8 @@ describe("the plates in the sheet of the laser", () => {
   it("say which plate the laser runs, open it and the next, but past the last", () => {
     assert.equal(laserPlatesHtml(undefined, "en"), "");
     assert.equal(laserPlatesHtml({ at: 0, of: 1, what: "x" }, "en"), "");
-    const first = laserPlatesHtml({ at: 0, of: 3, what: "4 part(s)" }, "en");
-    assert.match(first, /<b>Plate 1 of 3<\/b> · 4 part\(s\)/);
+    const first = laserPlatesHtml({ at: 0, of: 3, what: "4 parts" }, "en");
+    assert.match(first, /<b>Plate 1 of 3<\/b> · 4 parts/);
     assert.match(
       first,
       /data-laser="plate-open"[^>]*>Open Plate 1 in xTool Studio/,

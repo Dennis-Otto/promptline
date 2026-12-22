@@ -271,13 +271,13 @@ describe("the sheet of a series of names", () => {
     );
     assert.match(
       html,
-      /^<p class="series-summary warn">11 Namen · 10 stark verkleinert · 2 mit fehlenden Zeichen · 1 passen nicht in die Form<\/p><ul class="series-looks"><li><span class="series-name">&lt;Ben&gt;<\/span><span class="series-what">fehlt: Ł<\/span><\/li><li><span class="series-name">Probe 1<\/span><span class="series-what">50 % · fehlt: Ł ő<\/span><\/li><li><span class="series-name">Probe 2<\/span><span class="series-what">50 % · nicht in der Form<\/span><\/li>/,
+      /^<p class="series-summary warn">11 Namen · 10 stark verkleinert · 2 mit fehlenden Zeichen · 1 passt nicht in die Form<\/p><ul class="series-looks"><li><span class="series-name">&lt;Ben&gt;<\/span><span class="series-what">fehlt: Ł<\/span><\/li><li><span class="series-name">Probe 1<\/span><span class="series-what">50 % · fehlt: Ł ő<\/span><\/li><li><span class="series-name">Probe 2<\/span><span class="series-what">50 % · nicht in der Form<\/span><\/li>/,
     );
     assert.equal(html.match(/<li>/g)?.length, PLAN_LINES);
     assert.match(html, /<li class="series-more">und 3 weitere<\/li><\/ul>$/);
     assert.match(
       planHtml([{ name: "Jo", scale: 0.5, missing: [], fits: true }]),
-      /1 names · 1 shrink a lot<\/p>.*50%/,
+      /1 name · 1 shrinks a lot<\/p>.*50%/,
     );
   });
 });

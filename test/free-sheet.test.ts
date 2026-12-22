@@ -330,7 +330,7 @@ describe("the free sheet on the scan under the drawing", () => {
     assert.doesNotMatch(laserSheetHtml(state, undefined), /data-laser="free"/);
     assert.equal(
       freedText({ areas: 2, area: 12_345 }, "de"),
-      "123,5 cm² des Bogens sind frei, in 2 Fläche(n): „Auf der Arbeitsfläche verschachteln“ füllt sie.",
+      "123,5 cm² des Bogens sind frei, in 2 Flächen: „Auf der Arbeitsfläche verschachteln“ füllt sie.",
     );
     assert.match(freedText({ areas: 0, area: 0 }), /No free area is left/);
   });

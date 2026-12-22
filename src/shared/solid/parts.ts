@@ -1,6 +1,6 @@
 /**
  * The parts of a design as the laser cuts them out, for SolidCraft to build them in 3D
- * as decision 0000 hands them over. A part is each closed outline that a shown layer
+ * as decision 0384 hands them over. A part is each closed outline that a shown layer
  * cuts on a plate, with the closed outlines right inside it as its holes, by the rule
  * of even and odd. It doesn't matter whether they are parts of one path or objects of
  * their own, as the walls of a box and the holes for its axles are.
@@ -12,6 +12,13 @@
  * on the face that the laser worked on. These are plain functions, so that the window,
  * the chat and the tests take the same parts.
  */
+import {
+  frameOf,
+  type Placement,
+  pointsBox,
+  type Vector,
+  worldBox,
+} from "../document/assembly.ts";
 import { inZone } from "../document/bed.ts";
 import { closedOutlines } from "../document/clip-part.ts";
 import { linesBytes } from "../document/dxf.ts";
@@ -67,6 +74,7 @@ export interface SolidPart {
   /**
    * Its outline and its holes as SVG elements in mm on the artboard, as SolidCraft builds
    * them: each run of short straight lines within MODEL_TOLERANCE of fewer as those.
+   * Made where they are first asked for, as only a build in SolidCraft takes them.
    */
   readonly elements: readonly string[];
   /** Its outline on the artboard, as short lines. */
@@ -103,10 +111,25 @@ interface CutLoop {
   /** Its place among the closed outlines of its path; null for a rectangle or an ellipse. */
   readonly index: number | null;
   readonly points: readonly Point[];
+  /** Its elements, made once where a build in SolidCraft asks for them. */
+  readonly elements: () => LoopElements;
+}
+
+/** The elements of a closed outline. */
+interface LoopElements {
   readonly element: string;
   /** Its element with fewer straight lines, as SolidCraft builds it, and how much larger that is, in mm². */
   readonly model: string;
   readonly grown: number;
+}
+
+/** What a function gives, worked out where it is first asked for. */
+function once<T>(make: () => T): () => T {
+  let made: { readonly value: T } | null = null;
+  return () => {
+    made ??= { value: make() };
+    return made.value;
+  };
 }
 
 /** The area and the middle of a closed line. */
@@ -179,21 +202,27 @@ function loopsOf(object: DrawObject): readonly CutLoop[] {
 function readLoops(object: DrawObject): CutLoop[] {
   if (object.kind === "rect" || object.kind === "ellipse") {
     const points = outlinesOf(object).loops[0] as readonly Point[];
-    const element = elementOf(object, "cut") as string;
-    return [{ object, index: null, points, element, model: element, grown: 0 }];
+    const elements = once(() => {
+      const element = elementOf(object, "cut") as string;
+      return { element, model: element, grown: 0 };
+    });
+    return [{ object, index: null, points, elements }];
   }
-  return closedOutlines(object).map(({ index, d, points }) => {
-    const [drawn] = parsePath(d) as [Draft];
-    const fewer = fewerLines(drawn, MODEL_TOLERANCE);
-    return {
-      object,
-      index,
-      points,
-      element: `<path d="${d}"/>`,
-      model: `<path d="${toPathData([fewer])}"/>`,
-      grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
-    };
-  });
+  return closedOutlines(object).map(({ index, data, points }) => ({
+    object,
+    index,
+    points,
+    elements: once(() => {
+      const d = data();
+      const [drawn] = parsePath(d) as [Draft];
+      const fewer = fewerLines(drawn, MODEL_TOLERANCE);
+      return {
+        element: `<path d="${d}"/>`,
+        model: `<path d="${toPathData([fewer])}"/>`,
+        grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
+      };
+    }),
+  }));
 }
 
 /** The objects of a plate on shown layers, each with the process of its layer. */
@@ -320,10 +349,18 @@ function readParts(plate: number, loops: readonly CutLoop[]): SolidPart[] {
     const area =
       middleOf(outline.points).area -
       holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0);
-    // The fewer lines, unless they change the area of its material by more than a little.
-    const grown =
-      outline.grown - holes.reduce((sum, hole) => sum + hole.grown, 0);
-    const exact = Math.abs(grown) > area * MODEL_AREA;
+    const elements = once(() => {
+      const [own, ...others] = [outline, ...holes].map((loop) =>
+        loop.elements(),
+      ) as [LoopElements, ...LoopElements[]];
+      // The fewer lines, unless they change the area of its material by more than a little.
+      const grown =
+        own.grown - others.reduce((sum, hole) => sum + hole.grown, 0);
+      const exact = Math.abs(grown) > area * MODEL_AREA;
+      return [own, ...others].map((each) =>
+        exact ? each.element : each.model,
+      );
+    });
     const part: SolidPart = {
       id,
       name,
@@ -332,9 +369,9 @@ function readParts(plate: number, loops: readonly CutLoop[]): SolidPart[] {
       area,
       holes: holes.length,
       inside: insideOf(lines, box),
-      elements: [outline, ...holes].map((loop) =>
-        exact ? loop.element : loop.model,
-      ),
+      get elements() {
+        return elements();
+      },
       outline: outline.points,
       holeLines: holes.map((hole) => hole.points),
       centroid: centroidOf(
@@ -362,10 +399,65 @@ const partsByOutline = new WeakMap<
   { readonly holes: readonly CutLoop[]; readonly part: SolidPart }
 >();
 
+/** Whether a direction runs along an axis of the world. */
+function alongAxis(way: Vector): boolean {
+  return way.every((value) => value === 0 || Math.abs(value) === 1);
+}
+
+/**
+ * The box in the world of a part where it lies, as thick as the material: that of its
+ * outline, not of its box on the plate, whose corners a wheel doesn't fill, so that one
+ * that is turned reaches no lower and no farther than it does.
+ */
+export function placedBox(
+  part: SolidPart,
+  placement: Placement,
+  thickness: number,
+): { readonly min: Vector; readonly max: Vector } {
+  const { x, down } = frameOf(placement);
+  // Unturned or turned by right angles, the two boxes are the same.
+  return alongAxis(x) && alongAxis(down)
+    ? worldBox(placement, part.box, thickness)
+    : pointsBox(
+        placement,
+        part.outline.map(([u, v]): Point => [u - part.box.x, v - part.box.y]),
+        thickness,
+      );
+}
+
 /** The outline and the holes of a part as SVG in mm, its top left corner that of its box. */
 export function partSvg(part: SolidPart): string {
   const { x, y, width, height } = part.box;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNumber(width)}mm" height="${svgNumber(height)}mm" viewBox="0 0 ${svgNumber(width)} ${svgNumber(height)}"><g transform="translate(${svgNumber(-x)} ${svgNumber(-y)})"><g fill="#000000" fill-rule="evenodd" stroke="none">${part.elements.join("")}</g></g></svg>`;
+}
+
+/** The size of a sheet in the name of a material, such as 600 x 400 mm or 600 × 400 × 3 mm. */
+const SHEET_SIZE =
+  /\d+(?:[.,]\d+)?(?:\s*mm)?(?:\s*[x×*]\s*\d+(?:[.,]\d+)?(?:\s*mm\b)?)+/gi;
+
+/** A number as people write it, with a point or a comma. */
+const numberOf = (text: string) => Number(text.replace(",", "."));
+
+/** The shortest side of a sheet, in mm: a number below is none, as in 2 x 3 mm glued. */
+const LEAST_SIDE = 50;
+
+/**
+ * The thickness that the name of a material says, in mm, or null: the first number of
+ * mm that isn't of the size of its sheet; of a sheet of three numbers the least.
+ */
+function namedThickness(name: string): number | null {
+  const said = name
+    .replace(SHEET_SIZE, (size) => {
+      const sides = (size.match(/\d+(?:[.,]\d+)?/g) as string[]).map(numberOf);
+      const least = Math.min(...sides);
+      return sides.length > 2
+        ? ` ${least} mm `
+        : least >= LEAST_SIDE
+          ? " "
+          : size;
+    })
+    .match(/(\d+(?:[.,]\d+)?)\s*mm\b/i);
+  return said ? numberOf(said[1] as string) : null;
 }
 
 /**
@@ -381,9 +473,5 @@ export function materialThickness(
     return null;
   }
   const own = library.find((each) => each.id === material.id);
-  if (own) {
-    return own.thickness;
-  }
-  const said = /(\d+(?:[.,]\d+)?)\s*mm\b/i.exec(material.name);
-  return said ? Number((said[1] as string).replace(",", ".")) : null;
+  return own ? own.thickness : namedThickness(material.name);
 }

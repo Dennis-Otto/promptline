@@ -1,5 +1,5 @@
 /**
- * The design as SolidCraft has it now, read back against the plates, as decision 0000
+ * The design as SolidCraft has it now, read back against the plates, as decision 0384
  * says: each part that the build made, from the face of its laser side, and each body
  * that the user made there, from its largest flat face. Each read is a dry run, so that
  * the design in SolidCraft stays as it is.

@@ -32,7 +32,7 @@ type Node =
 
 const FUNCTIONS: Record<
   string,
-  { arity: number | "many"; run: (...args: number[]) => number }
+  { arity: 1 | "many"; run: (...args: number[]) => number }
 > = {
   sqrt: { arity: 1, run: Math.sqrt },
   abs: { arity: 1, run: Math.abs },
@@ -254,7 +254,7 @@ export function evaluate(
           throw new FormulaError(`The formula has no function ${node.name}.`);
         }
         if (fn.arity !== "many" && node.args.length !== fn.arity) {
-          throw new FormulaError(`${node.name} takes ${fn.arity} value(s).`);
+          throw new FormulaError(`${node.name} takes ${fn.arity} value.`);
         }
         return fn.run(...node.args.map(run));
       }

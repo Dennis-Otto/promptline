@@ -45,6 +45,7 @@ import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
+import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
@@ -499,7 +500,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -1047,7 +1048,7 @@ async function steps(page, app) {
       scannedBoard.artboard.height === 122 &&
       scannedBoard.camera === "board" &&
       scannedBoard.pieces === 1 &&
-      scannedBoard.said.includes("Found 1 piece(s)"),
+      scannedBoard.said.includes("Found 1 piece of material"),
     `The scan of the O1's board gave ${JSON.stringify(scannedBoard)}.`,
   );
   await bedLayerSteps(app, page);
@@ -1530,13 +1531,13 @@ async function steps(page, app) {
   await page.click(
     '#laser-sheet [data-laser="capture-measured"]:not([disabled])',
   );
-  await statusOf("1 Materialstück(e) gefunden");
+  await statusOf("1 Materialstück gefunden");
   const withHeight = await page.textContent('#laser-sheet [role="status"]');
   const givenThickness = await app.evaluate(() => globalThis.measuredGiven);
   const thicknessAfter = await page.inputValue(thicknessField);
   expect(
     withHeight ===
-      "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe." &&
+      "1 Materialstück gefunden: 280 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe." &&
       givenThickness.length === 1 &&
       thicknessAfter === thicknessBefore,
     `The photo with its height says ${withHeight} for ${JSON.stringify(givenThickness)}, the thickness ${thicknessAfter}`,
@@ -2022,7 +2023,7 @@ async function steps(page, app) {
     () =>
       document
         .querySelector('#laser-sheet [role="status"]')
-        ?.textContent.includes("2 cut line(s) around the print"),
+        ?.textContent.includes("2 cut lines around the print"),
     null,
     { timeout: 15_000 },
   );
@@ -3677,7 +3678,7 @@ async function steps(page, app) {
   await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const finding = await page.textContent("#check-list .finding");
   expect(
-    finding.includes("1 object(s) reach beyond the artboard"),
+    finding.includes("1 object reaches beyond the artboard"),
     `The check lists "${finding}".`,
   );
   // The list stays open while the canvas shows the place of the finding.
@@ -6476,6 +6477,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await personalizeSteps(page, app);
   await commandSteps(page);
   await keysSteps(page, app, { expect, recordMenus });
+  await crowdedTabsSteps(page, app, { expect });
   await pointerSteps(page, app);
   await bedSteps(page, app);
   await phoneLiveSteps(page, app);
@@ -8027,6 +8029,13 @@ async function textToolSteps(page, mod) {
   await page.keyboard.press(`${mod}+Shift+z`);
   await hasWords(["Anna"]);
   // A double click on Anna gives her words to type over.
+  // The canvas has her again a frame after the drawing has.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
   const anna = await page.evaluate(async () =>
     Object.values((await window.app.document()).objects).find(
       (object) => object.kind === "text",
@@ -8478,14 +8487,14 @@ async function reviewSteps(page) {
     .waitForFunction(
       () =>
         document.querySelector("#check-list .finding")?.textContent ===
-        "2 part(s) lie on each other.",
+        "2 parts lie on each other.",
       null,
       { timeout: 5_000 },
     )
     .catch(() => {});
   const listed = await page.textContent("#check-list .finding");
   const lying =
-    listed === "2 part(s) lie on each other."
+    listed === "2 parts lie on each other."
       ? []
       : await page.evaluate(async () => {
           const shown = await window.app.document();
@@ -8497,7 +8506,7 @@ async function reviewSteps(page) {
           );
         });
   expect(
-    listed === "2 part(s) lie on each other.",
+    listed === "2 parts lie on each other.",
     `The check lists "${listed}"; the drawing holds ${JSON.stringify(lying)}.`,
   );
   await page.click("#check-list .finding");
@@ -8529,7 +8538,7 @@ async function reviewSteps(page) {
   }));
   expect(
     standing.check === "ok" &&
-      standing.line.startsWith("1 finding(s) left as they are.") &&
+      standing.line.startsWith("1 finding left as it is.") &&
       standing.accepted?.join() === "overlap:probe-a+probe-sign",
     `After Leave as it is: ${JSON.stringify(standing)}.`,
   );
@@ -8626,7 +8635,7 @@ async function reviewSteps(page) {
   await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const kept = await page.textContent("#check-list .finding.error");
   expect(
-    kept === "1 object(s) lie on an area kept free, or nearer to it than 1 mm.",
+    kept === "1 object lies on an area kept free, or nearer to it than 1 mm.",
     `The check of the clamp lists "${kept}".`,
   );
   await page.keyboard.press("Escape");
@@ -9100,8 +9109,8 @@ async function printCutSteps(page, app) {
     );
     const drawnLines = (count) =>
       german
-        ? `${count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett`
-        : `${count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed`;
+        ? `${count} ${count === 1 ? "Schnittlinie" : "Schnittlinien"} um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett`
+        : `${count} cut ${count === 1 ? "line" : "lines"} around the print, on the layer that cuts. Leave the material on the bed`;
     const cutPrint = async (count) => {
       await page.click('#laser-sheet [data-laser="cut-print"]');
       await page
@@ -9182,8 +9191,8 @@ async function printCutSteps(page, app) {
     );
     await page.click('#laser-sheet [data-laser="board-cut"]');
     const onBoard = german
-      ? "2 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan"
-      : "2 cut line(s) around the print, on the layer that cuts, where the scan shows it on the board";
+      ? "2 Schnittlinien um den Druck, auf der Ebene, die schneidet, dort, wo der Scan"
+      : "2 cut lines around the print, on the layer that cuts, where the scan shows it on the board";
     await page
       .waitForFunction(
         (onBoard) =>
@@ -9528,8 +9537,8 @@ async function o1SeriesSteps(page, app) {
     await call("select_objects", { none: true });
     await openO1Sheet();
     const blanksSaid = german
-      ? /Das Design liegt auf 4 Rohling\(en\), auf Platte 2\./
-      : /The design lies on 4 blank\(s\), on plate 2\./;
+      ? /Das Design liegt auf 4 Rohlingen, auf Platte 2\./
+      : /The design lies on 4 blanks, on plate 2\./;
     await series("board-blanks", blanksSaid);
     const blanksLooks = await glides();
     const onBlanks = await page.evaluate(async () => {
@@ -9617,8 +9626,8 @@ async function o1SeriesSteps(page, app) {
     );
     await openO1Sheet();
     const partsSaid = german
-      ? /Drucke liegen auf 1 von 3 Teil\(en\), auf Platte 2\. Nicht auf der Platte: Teil 3\. Umgedreht: Teil 2\./
-      : /Prints lie on 1 of 3 part\(s\), on plate 2\. Not on the board: part 3\. Turned over: part 2\./;
+      ? /Drucke liegen auf 1 von 3 Teilen, auf Platte 2\. Nicht auf der Platte: Teil 3\. Umgedreht: Teil 2\./
+      : /Prints lie on 1 of 3 parts, on plate 2\. Not on the board: part 3\. Turned over: part 2\./;
     await series("board-parts", partsSaid);
     const partsLooks = (await glides()).filter((look) => look);
     expect(
@@ -9682,8 +9691,8 @@ async function o1SeriesSteps(page, app) {
     await call("select_objects", { ids: ["series-tag"] });
     await openO1Sheet();
     const jigSaid = german
-      ? /Eine Schablone von [\d,]+ × [\d,]+ mm mit \d+ Aussparung\(en\), auf Platte 2/
-      : /A jig of [\d.]+ × [\d.]+ mm with \d+ pocket\(s\), on plate 2/;
+      ? /Eine Schablone von [\d,]+ × [\d,]+ mm mit \d+ Aussparung(?:en)?, auf Platte 2/
+      : /A jig of [\d.]+ × [\d.]+ mm with \d+ pockets?, on plate 2/;
     await series("board-jig", jigSaid);
     const jigged = await page.evaluate(async () => {
       const shown = await window.app.document();
@@ -9702,8 +9711,8 @@ async function o1SeriesSteps(page, app) {
     );
     await call("select_objects", { ids: ["series-logo"] });
     const fillSaid = german
-      ? /Das Design liegt in \d+ Aussparung\(en\), auf Platte 3, die Schablone am Eckanschlag\./
-      : /The design lies in \d+ pocket\(s\), on plate 3, the jig against its corner stop\./;
+      ? /Das Design liegt in \d+ Aussparung(?:en)?, auf Platte 3, die Schablone am Eckanschlag\./
+      : /The design lies in \d+ pockets?, on plate 3, the jig against its corner stop\./;
     await series("board-jig-fill", fillSaid);
     const jigLooks = (await glides()).filter((look) => look);
     expect(
@@ -10514,14 +10523,14 @@ async function thinWebSteps(page) {
     // The window: the list of the check names the web, a click rings it.
     await page.click("#check");
     await page.waitForSelector("#check-list:not([hidden])");
-    await listed("web(s) of material");
+    await listed("web of material");
     const line = page.locator("#check-list .finding", {
-      hasText: "web(s) of material",
+      hasText: "web of material",
     });
     const text = await line.textContent();
     expect(
       text ===
-        "1 web(s) of material between the cuts of a part are narrower than 2.55 mm, as between a hole and the edge: they break or burn through.",
+        "1 web of material between the cuts of a part is narrower than 2.55 mm, as between a hole and the edge: it breaks or burns through.",
       `The check list names the web as "${text}".`,
     );
     await line.click();
@@ -10546,7 +10555,7 @@ async function thinWebSteps(page) {
       (await named("thin-web")).length === 0,
       "check_document still names a thin web with the hole in the middle.",
     );
-    await listed("web(s) of material", false);
+    await listed("web of material", false);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });
 
@@ -10629,8 +10638,8 @@ async function thinWebSteps(page) {
     );
     await page.click("#check");
     await page.waitForSelector("#check-list:not([hidden])");
-    await listed("hole(s) are smaller than the part through them");
-    await listed(`hole(s) are only ${loose.size} % filled`);
+    await listed("hole is smaller than the part through it");
+    await listed(`hole is only ${loose.size} % filled`);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });
   } finally {
@@ -11279,7 +11288,8 @@ async function o1PrintSteps(page) {
   const onO1 = await printed();
   const parts = await callTool(client, "list_parts");
   const printParts = parts.parts.filter((part) => part.id.startsWith("print-"));
-  // On the C1, which cuts round what it prints, the open line and the crossing count.
+  // On the C1, whose ink prints them too, they are none either; its blade follows the
+  // layer that cuts.
   await page.evaluate(
     (artboard) =>
       window.app.edit("Prints on the C1", [
@@ -11298,8 +11308,8 @@ async function o1PrintSteps(page) {
     !onO1.includes("open-cut") &&
       !onO1.includes("crossing") &&
       printParts.length === 0 &&
-      onC1.includes("open-cut") &&
-      onC1.includes("crossing"),
+      !onC1.includes("open-cut") &&
+      !onC1.includes("crossing"),
     `The prints found ${JSON.stringify({ onO1, onC1, printParts })}.`,
   );
 }
@@ -13080,7 +13090,7 @@ async function multiDeviceSteps(page, app) {
     await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
     const early = await page.textContent("#check-list .finding");
     expect(
-      /1 step\(s\) were opened or done before the step that their material goes through first/.test(
+      /1 step was opened or done before the step that its material goes through first/.test(
         early,
       ),
       `The check lists "${early}".`,
@@ -13125,7 +13135,7 @@ async function multiDeviceSteps(page, app) {
     await page.waitForSelector("#check-list:not([hidden]) .finding.error");
     const thick = await page.textContent("#check-list .finding.error");
     expect(
-      /1 step\(s\) of the C1 take material thicker than the 2 mm it takes/.test(
+      /1 step of the C1 takes material thicker than the 2 mm it takes/.test(
         thick,
       ),
       `The check lists "${thick}".`,
@@ -27241,7 +27251,7 @@ async function personalizeSteps(page, app) {
   const plan = await planned();
   expect(
     plan.startsWith(
-      "4 names · 1 shrink a lot · 1 with characters the font lacks",
+      "4 names · 1 shrinks a lot · 1 with characters the font lacks",
     ) &&
       plan.includes("Maximiliane-Sophie") &&
       plan.includes("lacks Ł"),

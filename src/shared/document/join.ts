@@ -11,10 +11,10 @@ import {
   type DrawObject,
   type Id,
   type Matrix,
-  newId,
   stacked,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
+import { running } from "./running.ts";
 
 /** A step of the history, as the window and the chat commit it. */
 interface Edit {
@@ -320,18 +320,13 @@ export function joinEdit(
     each.objects.includes(lowest.id),
   ) as Document["layers"][number];
   const index = layer.objects.indexOf(lowest.id);
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   // The others lie above the lowest, or in other layers, so its place stays free.
   for (const path of paths) {
-    run({ type: "remove-object", id: path.id });
+    steps.run({ type: "remove-object", id: path.id });
   }
-  const id = newId(running, "path");
-  run({
+  const id = steps.newId("path");
+  steps.run({
     type: "add-object",
     layer: layer.id,
     index,
@@ -354,7 +349,10 @@ export function joinEdit(
     },
   });
   return {
-    edit: { label: `Join ${paths.length} path(s)`, operations },
+    edit: {
+      label: `Join ${paths.length} path(s)`,
+      operations: steps.operations,
+    },
     id,
   };
 }

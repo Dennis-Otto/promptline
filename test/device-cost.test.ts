@@ -359,9 +359,10 @@ describe("the time and the cost of each device", () => {
       { tool: "pen-fill", spacing: 0.5 },
       1200 / 0.5 / 50,
     );
-    // The ink alone takes no time that is known; what it prints is cut out by a knife.
+    // The ink takes no time that is known, also where what it prints is cut out: the cut
+    // is a line of its own, as the contour of a sticker.
     takes("engrave-vector", undefined, 0);
-    takes("print-and-cut", undefined, 140 / 50);
+    takes("print-and-cut", undefined, 0);
     // A picture has no line to cut, only the move to it.
     const picture = {
       ...rect("p", 0, 0, 40, 30),

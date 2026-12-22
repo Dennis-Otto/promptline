@@ -42,7 +42,6 @@ import {
   type PeelNames,
   peelable,
   peelLines,
-  running,
   TAB_CLEARANCE,
   throughLayerOf,
 } from "./peel.ts";
@@ -51,6 +50,7 @@ import {
   REGISTRATION_LAYERS,
   registrationEdit,
 } from "./print-cut.ts";
+import { running } from "./running.ts";
 import { objectLines } from "./weeding.ts";
 
 /** The sizes of a sheet: A4, A5, the mat of the C1, or one of its own. */
@@ -577,9 +577,7 @@ export function stickerSheetEdit(
     steps.run({
       type: "add-object",
       layer,
-      index: (
-        steps.document().layers.find((each) => each.id === layer) as Layer
-      ).objects.length,
+      index: steps.end(layer),
       object,
     });
     added.push(object.id);

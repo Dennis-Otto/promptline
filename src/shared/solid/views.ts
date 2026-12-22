@@ -1,5 +1,5 @@
 /**
- * The views of the 3D model that the chat shows, as decision 0000 says: from where the
+ * The views of the 3D model that the chat shows, as decision 0384 says: from where the
  * camera looks, the poses of the joints frame by frame, and where the model lies in
  * SolidCraft's window, which a picture keeps cut out of it. SolidCraft's own renderer
  * leaves the pictures on the faces out, so the views are pictures of its window.

@@ -11,16 +11,15 @@ import {
   type Document,
   DocumentError,
   type Id,
-  type Layer,
-  newId,
   plateArtboard,
   plateLeft,
   platesOf,
   plateTop,
   topOpenLayer,
 } from "./model.ts";
-import { apply, applyAll, type Operation } from "./operations.ts";
+import { applyAll, type Operation } from "./operations.ts";
 import { plateObjects } from "./plate-objects.ts";
+import { running } from "./running.ts";
 
 /** The machines that a shared sheet is of: the O1 on either board, and the cutters. */
 export const SHEET_MACHINES = ["o1", "o1-small", "x1", "c1"] as const;
@@ -112,22 +111,16 @@ export function sheetMarksEdit(
     `M${right} ${bottom - m} L${right} ${bottom} L${right - m} ${bottom}`,
     `M${left + m} ${bottom} L${left} ${bottom} L${left} ${bottom - m}`,
   ];
-  let working = document;
-  const operations: Operation[] = [];
-  const add = (operation: Operation) => {
-    working = apply(working, operation).document;
-    operations.push(operation);
-  };
-  const group = newId(working, "group");
-  add({ type: "add-group", group: { id: group, name } });
+  const steps = running(document);
+  const group = steps.newId("group");
+  steps.run({ type: "add-group", group: { id: group, name } });
   corners.forEach((d, at) => {
-    const target = working.layers.find((each) => each.id === layer.id);
-    add({
+    steps.run({
       type: "add-object",
       layer: layer.id,
-      index: (target as Layer).objects.length,
+      index: steps.end(layer.id),
       object: {
-        id: newId(working, "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: `${name} ${at + 1}`,
         transform: [1, 0, 0, 1, 0, 0],
@@ -139,7 +132,7 @@ export function sheetMarksEdit(
       },
     });
   });
-  return { label: "Mark the sheet", operations, group };
+  return { label: "Mark the sheet", operations: steps.operations, group };
 }
 
 /**

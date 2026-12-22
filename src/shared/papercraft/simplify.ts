@@ -207,10 +207,10 @@ export function simplifyMesh(mesh: Mesh, target: number): Mesh {
       (around[corner] as Set<number>).add(at);
     }
   });
-  const scale = Math.max(
-    1e-9,
-    ...positions.flatMap((point) => point.map((value) => Math.abs(value))),
-  );
+  let scale = 1e-9;
+  for (const [x, y, z] of positions) {
+    scale = Math.max(scale, Math.abs(x), Math.abs(y), Math.abs(z));
+  }
   const quadrics = positions.map(() => new Array<number>(10).fill(0));
   const normalOf = (triangle: readonly number[]): Vec3 => {
     const [a, b, c] = triangle.map((corner) => positions[corner] as Vec3) as [

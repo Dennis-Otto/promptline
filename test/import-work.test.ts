@@ -175,7 +175,7 @@ describe("an import whose work the thread does", () => {
     const { document } = drawn.history;
     assert.deepEqual(document, applyAll(drawing(), plain).document);
     assert.ok((document.check?.source ?? []).includes("open-cut:path-3"));
-    assert.deepEqual(drawn.jobs, ["sourceKeys"]);
+    assert.deepEqual(drawn.jobs, ["readShapes", "sourceKeys"]);
 
     const paged = projectOf();
     assert.equal(await paged.project.import(pdf), true);
@@ -206,13 +206,18 @@ describe("an import whose work the thread does", () => {
   });
 
   it("makes the step anew where the drawing changed while the thread checked it", async () => {
+    let changes = 0;
     const changed = projectOf({
-      sourceKeys: () =>
-        changed.history.commit({
-          label: "Draw",
-          author: { kind: "user" },
-          operations: [square("path-2", 40)],
-        }),
+      sourceKeys: () => {
+        if (changes === 0) {
+          changed.history.commit({
+            label: "Draw",
+            author: { kind: "user" },
+            operations: [square("path-2", 40)],
+          });
+        }
+        changes += 1;
+      },
     });
     assert.equal(await changed.project.import(svg), true);
     const { document } = changed.history;
@@ -225,6 +230,32 @@ describe("an import whose work the thread does", () => {
       "path-5",
     ]);
     assert.ok((document.check?.source ?? []).includes("open-cut:path-4"));
+    // The thread checked it again too, while the window went on answering.
+    assert.deepEqual(changed.jobs, ["readShapes", "sourceKeys", "sourceKeys"]);
+  });
+
+  it("comes in at last where the drawing never stops changing, as while an agent draws", async () => {
+    let at = 1;
+    const busy = projectOf({
+      sourceKeys: () => {
+        at += 1;
+        busy.history.commit({
+          label: "Draw",
+          author: { kind: "agent", client: "claude-code" },
+          operations: [square(`path-${at}`, at)],
+        });
+      },
+    });
+    assert.equal(await busy.project.import(svg), true);
+    const { document } = busy.history;
+    // Checked four times by the thread, then once where nothing can change meanwhile.
+    assert.equal(at, 5);
+    assert.deepEqual(busy.jobs, ["readShapes", ...Array(4).fill("sourceKeys")]);
+    assert.deepEqual(
+      Object.keys(document.objects),
+      Array.from({ length: 8 }, (_, index) => `path-${index + 1}`),
+    );
+    assert.ok((document.check?.source ?? []).includes("open-cut:path-7"));
   });
 
   it("puts nothing into another tab that shows by then, and says so", async () => {
@@ -244,6 +275,7 @@ describe("an import whose work the thread does", () => {
         `${path.basename(name)} couldn't be imported. ${OTHER_TAB}`,
       ]);
     };
+    await said(svg, "readShapes");
     await said(svg, "sourceKeys");
     await said(pdf, "png");
     await said(xs, "readXtool");

@@ -315,8 +315,9 @@ describe("the check for the machine", () => {
       machine: "o1",
     });
     assert.deepEqual(checkDocument(printed), []);
-    // On the O1 a layer of print and cut only prints: an open line, two shapes printed
-    // over each other and a thin stroke are no cut gone wrong, as they are on the C1.
+    // On the O1 and the C1 a layer of print and cut only prints: an open line, two shapes
+    // printed over each other and a thin stroke are no cut gone wrong, as they are on a
+    // machine that nothing is known of, which cuts them out.
     const prints = [
       rect("lower", 40, 40),
       { ...rect("upper", 40, 40), transform: [1, 0, 0, 1, 30, 30] },
@@ -329,14 +330,22 @@ describe("the check for the machine", () => {
       { ...rect("thin", 30, 0.05), transform: [1, 0, 0, 1, 10, 200] },
     ] as DrawObject[];
     const board = { width: 330, height: 420 };
+    for (const machine of ["o1", "c1"]) {
+      assert.deepEqual(
+        kinds(on(plate("print-and-cut", prints), { ...board, machine })).filter(
+          ([kind]) => kind !== "beyond-machine" && kind !== "outside",
+        ),
+        [],
+        machine,
+      );
+    }
+    // The line round the print, on the layer of the C1 that cuts, is a cut all the same.
     assert.deepEqual(
-      checkDocument(
-        on(plate("print-and-cut", prints), { ...board, machine: "o1" }),
-      ),
-      [],
+      kinds(on(plate("cut", prints.slice(2, 3)), { ...board, machine: "c1" })),
+      [["open-cut", ["line"]]],
     );
     assert.deepEqual(
-      kinds(on(plate("print-and-cut", prints), { ...board, machine: "c1" })),
+      kinds(on(plate("print-and-cut", prints), { width: 500, height: 500 })),
       [
         ["open-cut", ["line"]],
         ["crossing", ["lower", "upper"]],
@@ -453,11 +462,11 @@ describe("the check for the machine", () => {
     const html = checkListHtml(findings, document, text);
     assert.match(
       html,
-      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt\(e\) ragen über die Arbeitsfläche hinaus\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
+      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt ragt über die Arbeitsfläche hinaus\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
     );
     assert.match(
       html,
-      /Die Ebene „&lt;Notes&gt;“ hat für 1 Objekt\(e\) keinen Prozess\./,
+      /Die Ebene „&lt;Notes&gt;“ hat für 1 Objekt keinen Prozess\./,
     );
   });
 });

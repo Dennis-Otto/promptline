@@ -445,6 +445,17 @@ svg.lucide {
   app-region: no-drag;
 }
 
+/* More tabs than fit scroll in their row, rather than run on under the buttons beside it,
+   and the + stays at its end; 2 px above and below are for the shadow of the tab shown. */
+#doc-tabs .doc-row {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 #doc-tabs .doc-tab {
   display: flex;
   flex: 0 1 auto;
@@ -3044,6 +3055,16 @@ dialog.previews {
   border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
+}
+
+/* The width keeps its chain close to its value and its unit, so that both fit beside
+   each other at the usual width of the sidebar: the last digit of 136.1 lay under it. */
+#panel-inspector .field:has(> .ratio) {
+  gap: 3px;
+}
+
+#panel-inspector .field > .ratio {
+  margin-inline: -2px;
 }
 
 #panel-inspector button.ratio:hover {

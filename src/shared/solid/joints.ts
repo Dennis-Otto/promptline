@@ -1,5 +1,5 @@
 /**
- * The joints of an assembly in SolidCraft, as decision 0000 says: the parts that stay
+ * The joints of an assembly in SolidCraft, as decision 0384 says: the parts that stay
  * are grounded, and each joint holds its part where it is placed, as built, so that it
  * turns or slides from there; then the check of the mechanism, from how far each joint
  * moves before its part runs into another.

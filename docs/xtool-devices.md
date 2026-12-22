@@ -436,6 +436,8 @@ The export writes it into the settings of the layer in the project of xTool Stud
 
 ### Sticker sheets
 
+*Sticker* in the inspector, or `make_sticker` in the chat, prints the selection and cuts a contour at the distance outside it. A group is one sticker, with one contour round all of its shapes, and so are shapes so near each other that their contours would meet. Each other shape is a sticker of its own.
+
 Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *More… → Make*. The sheet asks for:
 
 - the size: A4, A5, the mat of the C1, or a custom size;

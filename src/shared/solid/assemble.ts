@@ -16,6 +16,7 @@
 import {
   type Assembly,
   FACINGS,
+  type Frame,
   frameOf,
   type Joint,
   type Placement,
@@ -52,7 +53,7 @@ import {
   squareShare,
 } from "./fit.ts";
 import { holeShape } from "./moves.ts";
-import type { SolidPart } from "./parts.ts";
+import { placedBox, type SolidPart } from "./parts.ts";
 
 /** How far apart the things that are assembled each on their own lie along x, in mm. */
 export const ASSEMBLY_GAP = 20;
@@ -166,13 +167,13 @@ const near = (a: Vector, b: Vector) => dot(a, b) >= ALIGNED;
 const along = (x: Vector, down: Vector, [u, v]: Point): Vector =>
   plus(times(x, u), times(down, v));
 
-/** The normal of the laser side of a part facing each way of the six, unturned. */
-const STRAIGHT = Object.fromEntries(
+/** The frame of a part facing each way of the six at the origin, unturned. */
+const UNTURNED = Object.fromEntries(
   FACINGS.map((facing) => [
     facing,
-    frameOf({ at: [0, 0, 0], facing, turn: 0 }).normal,
+    frameOf({ at: [0, 0, 0], facing, turn: 0 }),
   ]),
-) as Record<(typeof FACINGS)[number], Vector>;
+) as Record<(typeof FACINGS)[number], Frame>;
 
 /**
  * The placement whose plate's x and down run along two directions of the world, with a
@@ -189,9 +190,11 @@ export function placementFrom(
 ): Placement {
   const normal = cross(x, neg(down));
   const facing = FACINGS.reduce((best, each) =>
-    dot(STRAIGHT[each], normal) > dot(STRAIGHT[best], normal) ? each : best,
+    dot(UNTURNED[each].normal, normal) > dot(UNTURNED[best].normal, normal)
+      ? each
+      : best,
   );
-  const straight = STRAIGHT[facing];
+  const straight = UNTURNED[facing].normal;
   const axis = cross(straight, normal);
   const tilt = near(straight, normal)
     ? undefined
@@ -202,12 +205,9 @@ export function placementFrom(
             Math.PI,
         ),
       };
-  const base = frameOf({
-    at: [0, 0, 0],
-    facing,
-    turn: 0,
-    ...(tilt ? { tilt } : {}),
-  });
+  const base = tilt
+    ? frameOf({ at: [0, 0, 0], facing, turn: 0, tilt })
+    : UNTURNED[facing];
   const angle =
     (Math.atan2(dot(cross(base.x, x), base.normal), dot(base.x, x)) * 180) /
     Math.PI;
@@ -260,13 +260,13 @@ export function asCut(
   return placementFrom(x, down, [0, 0], world);
 }
 
-/** The world box of placed parts together. */
+/** The world box of placed parts together, by their outlines. */
 function boundsOf(
   placed: readonly ChosenPart[],
   thickness: number,
 ): { min: Vector; max: Vector } {
   const boxes = placed.map((each) =>
-    worldBox(each.placement, each.part.box, thickness),
+    placedBox(each.part, each.placement, thickness),
   );
   const pick = (end: "min" | "max", choose: (...values: number[]) => number) =>
     [0, 1, 2].map((axis) =>
@@ -987,62 +987,73 @@ interface Port {
   readonly length: number;
 }
 
-/** The ports of the features of a placed part. */
-function portsOf(
-  chosen: ChosenPart,
-  owner: number,
+/** A place of a feature where another part meets it: from the top left corner of its part's box, and how deep in the part. */
+interface Spot {
+  /** The feature, by its place in the features of its part. */
+  readonly feature: number;
+  readonly point: Point;
+  readonly depth: number;
+}
+
+/** The places where other parts meet the features of a part: those of a hole on each face of the part. */
+function spotsOf(
+  part: SolidPart,
   features: readonly Feature[],
   thickness: number,
-): Port[] {
-  const frame = frameOf(chosen.placement);
-  const { x, y } = chosen.part.box;
-  const world = (point: Point, depth: number) =>
-    worldPoint(frame, [point[0] - x, point[1] - y], depth);
+): Spot[] {
+  return features.flatMap((feature, at): Spot[] => {
+    const spot = (point: Point, depth: number): Spot => ({
+      feature: at,
+      point: fromCorner(part, point),
+      depth,
+    });
+    return feature.kind === "tab"
+      ? [spot(feature.base, thickness / 2)]
+      : feature.kind === "notch"
+        ? [
+            spot(
+              step2(feature.mouth, feature.into, feature.depth),
+              thickness / 2,
+            ),
+          ]
+        : [spot(feature.centre, 0), spot(feature.centre, thickness)];
+  });
+}
+
+/** The port of a feature of a placed part at one of its places, which lies at a point of the world. */
+function portOf(
+  owner: number,
+  frame: Frame,
+  features: readonly Feature[],
+  spot: Spot,
+  at: Vector,
+): Port {
+  const feature = features[spot.feature] as Feature;
   const way = (direction: Point) => along(frame.x, frame.down, direction);
-  return features.flatMap((feature, at): Port[] => {
-    const port = { owner, feature: at };
-    if (feature.kind === "tab") {
-      return [
-        {
-          ...port,
-          kind: "tab",
-          at: world(feature.base, thickness / 2),
-          way: way(feature.along),
-          out: way(feature.out),
-          length: feature.length,
-        },
-      ];
-    }
-    if (feature.kind === "notch") {
-      return [
-        {
+  const port = { owner, feature: spot.feature, at };
+  return feature.kind === "tab"
+    ? {
+        ...port,
+        kind: "tab",
+        way: way(feature.along),
+        out: way(feature.out),
+        length: feature.length,
+      }
+    : feature.kind === "notch"
+      ? {
           ...port,
           kind: "notch",
-          at: world(
-            step2(feature.mouth, feature.into, feature.depth),
-            thickness / 2,
-          ),
           way: way(feature.into),
           out: frame.normal,
           length: feature.depth,
-        },
-      ];
-    }
-    const length = way(feature.along);
-    return (
-      [
-        [0, neg(frame.normal)],
-        [thickness, frame.normal],
-      ] as const
-    ).map(([depth, out]) => ({
-      ...port,
-      kind: "hole",
-      at: world(feature.centre, depth),
-      way: length,
-      out,
-      length: feature.length,
-    }));
-  });
+        }
+      : {
+          ...port,
+          kind: "hole",
+          way: way(feature.along),
+          out: spot.depth === 0 ? neg(frame.normal) : frame.normal,
+          length: feature.length,
+        };
 }
 
 /** Whether two ports meet: a tab in a hole, or two slots crossed into each other. */
@@ -1105,13 +1116,19 @@ type PortGrid = ReturnType<typeof portGrid>;
 /** A feature of a placed part by the place of the part and its own, as the sets of those taken keep it. */
 const portKey = (owner: number, feature: number) => `${owner}:${feature}`;
 
+/** The features of a part, and the places where other parts meet them. */
+interface Joints {
+  readonly features: readonly Feature[];
+  readonly spots: readonly Spot[];
+}
+
 /**
  * The features of a part placed somewhere that meet free ones of the parts placed: its
  * own by their places, each with the part and the feature that it meets, each once.
  */
 function engaged(
-  chosen: ChosenPart,
-  features: readonly Feature[],
+  placement: Placement,
+  { features, spots }: Joints,
   grid: PortGrid,
   taken: ReadonlySet<string>,
   thickness: number,
@@ -1119,18 +1136,25 @@ function engaged(
   const pairs: [number, number, number][] = [];
   const met = new Set<string>();
   const mine = new Set<number>();
-  for (const port of portsOf(chosen, -1, features, thickness)) {
-    if (mine.has(port.feature)) {
+  const frame = frameOf(placement);
+  for (const spot of spots) {
+    if (mine.has(spot.feature)) {
       continue;
     }
-    const other = grid
-      .near(port.at)
-      .find(
-        (each) =>
-          !taken.has(portKey(each.owner, each.feature)) &&
-          !met.has(portKey(each.owner, each.feature)) &&
-          meets(port, each, thickness),
-      );
+    // Most places of a way that is tried lie near no port: only those near one ask which
+    // way they run.
+    const at = worldPoint(frame, spot.point, spot.depth);
+    const nearby = grid.near(at);
+    if (nearby.length === 0) {
+      continue;
+    }
+    const port = portOf(-1, frame, features, spot, at);
+    const other = nearby.find(
+      (each) =>
+        !taken.has(portKey(each.owner, each.feature)) &&
+        !met.has(portKey(each.owner, each.feature)) &&
+        meets(port, each, thickness),
+    );
     if (other) {
       pairs.push([port.feature, other.owner, other.feature]);
       met.add(portKey(other.owner, other.feature));
@@ -1146,7 +1170,9 @@ interface Shape {
   readonly order: number;
   readonly parts: readonly SolidPart[];
   /** The features of its first part. */
-  readonly features: readonly Feature[];
+  readonly joints: Joints;
+  /** How far each of them lies from the middle of its box, in mm. */
+  readonly off: readonly number[];
   /** The points of its material, from the top left corner of its box, that tell whether it runs into another part. */
   readonly samples: Samples;
   /** Whether its outline is mostly square, a panel whose fit tells whether its slots are filled. */
@@ -1173,6 +1199,19 @@ function shapeKey(part: SolidPart): string {
         .join(","),
     )
     .join("|");
+}
+
+/**
+ * What copies of a part share and most other parts don't: the size of its box and how
+ * many points each of its lines has, so that only parts alike in it are held against
+ * each other point by point.
+ */
+function shapeSize({ box, outline, holeLines }: SolidPart): string {
+  return [
+    box.width.toFixed(1),
+    box.height.toFixed(1),
+    ...[outline, ...holeLines].map((points) => points.length),
+  ].join(" ");
 }
 
 /** The points of a part's material a step apart, each further than the overlap of a press fit from its edges. */
@@ -1248,10 +1287,13 @@ function overlap(
   a: { readonly min: Vector; readonly max: Vector },
   b: { readonly min: Vector; readonly max: Vector },
 ): boolean {
-  return [0, 1, 2].every(
-    (axis) =>
-      (a.min[axis] as number) <= (b.max[axis] as number) &&
-      (b.min[axis] as number) <= (a.max[axis] as number),
+  return (
+    a.min[0] <= b.max[0] &&
+    b.min[0] <= a.max[0] &&
+    a.min[1] <= b.max[1] &&
+    b.min[1] <= a.max[1] &&
+    a.min[2] <= b.max[2] &&
+    b.min[2] <= a.max[2]
   );
 }
 
@@ -1277,26 +1319,14 @@ function runsInto(
     }
     // Only the points of its plate under the box that both share: a part that stands
     // on another meets it in a strip as wide as the material.
-    const lo = [0, 1, 2].map((axis) =>
-      Math.max(box.min[axis] as number, each.box.min[axis] as number),
-    );
-    const hi = [0, 1, 2].map((axis) =>
-      Math.min(box.max[axis] as number, each.box.max[axis] as number),
-    );
-    let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (let corner = 0; corner < 8; corner += 1) {
-      const offset = [0, 1, 2].map(
-        (axis) =>
-          (((corner >> axis) & 1 ? hi : lo)[axis] as number) -
-          (origin[axis] as number),
-      ) as unknown as Vector;
-      const [u, v] = [dot(offset, x), dot(offset, down)];
-      [u0, u1, v0, v1] = [
-        Math.min(u0, u),
-        Math.max(u1, u),
-        Math.min(v0, v),
-        Math.max(v1, v),
-      ];
+    let [u0, u1, v0, v1] = [0, 0, 0, 0];
+    for (const axis of [0, 1, 2] as const) {
+      const lo = Math.max(box.min[axis], each.box.min[axis]) - origin[axis];
+      const hi = Math.min(box.max[axis], each.box.max[axis]) - origin[axis];
+      u0 += Math.min(lo * x[axis], hi * x[axis]);
+      u1 += Math.max(lo * x[axis], hi * x[axis]);
+      v0 += Math.min(lo * down[axis], hi * down[axis]);
+      v1 += Math.max(lo * down[axis], hi * down[axis]);
     }
     const { box: other, frame, material } = each;
     const [bx, by] = [each.chosen.part.box.x, each.chosen.part.box.y];
@@ -1441,16 +1471,25 @@ function joinBySlots(
   loose: readonly SolidPart[],
   thickness: number,
 ): { placed: ChosenPart[] }[] {
-  const features = new Map(
-    loose.map((part) => [part.id, featuresOf(part, thickness)]),
+  const jointsOf = new Map(
+    loose.map((part): [string, Joints] => {
+      const features = featuresOf(part, thickness);
+      return [part.id, { features, spots: spotsOf(part, features, thickness) }];
+    }),
   );
+  const featuresBy = (id: string) => (jointsOf.get(id) as Joints).features;
   const shapes: Shape[] = [];
   const byKey = new Map<string, SolidPart[]>();
+  const alike = new Map<string, number>();
+  for (const part of loose) {
+    const size = shapeSize(part);
+    alike.set(size, (alike.get(size) ?? 0) + 1);
+  }
   /** How many parts of each kin are left, and the kin of each part. */
   const kins = new Map<string, number>();
   const kinOf = new Map<string, string>();
   for (const part of loose) {
-    const own = features.get(part.id) as Feature[];
+    const own = featuresBy(part.id);
     const kin = [
       Math.round(part.area),
       ...own
@@ -1459,7 +1498,8 @@ function joinBySlots(
     ].join(",");
     kinOf.set(part.id, kin);
     kins.set(kin, (kins.get(kin) ?? 0) + 1);
-    const key = shapeKey(part);
+    const size = shapeSize(part);
+    const key = alike.get(size) === 1 ? size : shapeKey(part);
     const parts = byKey.get(key);
     if (parts) {
       parts.push(part);
@@ -1470,7 +1510,15 @@ function joinBySlots(
     shapes.push({
       order: shapes.length,
       parts: copies,
-      features: own,
+      joints: jointsOf.get(part.id) as Joints,
+      off: own.map((feature) =>
+        length2(
+          minus2(pointOf(feature), [
+            part.box.x + part.box.width / 2,
+            part.box.y + part.box.height / 2,
+          ]),
+        ),
+      ),
       samples: samplesOf(part),
       jointed: squareShare(part.outline) >= SQUARE_SHARE,
       kin,
@@ -1487,20 +1535,21 @@ function joinBySlots(
     const kin = kinOf.get(id) as string;
     kins.set(kin, (kins.get(kin) as number) + 1);
   };
-  const copiesLeft = (shape: Shape) =>
-    shape.parts.filter((part) => left.has(part.id));
+  /** The first of the copies of a part that no group has yet. */
+  const copyLeft = (shape: Shape) =>
+    shape.parts.find((part) => left.has(part.id));
   const groups: { placed: ChosenPart[] }[] = [];
   // The part with the most slots and mortises first, the largest of them.
   const order = [...loose].sort(
     (a, b) =>
-      receiving(features.get(b.id) as Feature[]) -
-        receiving(features.get(a.id) as Feature[]) || b.area - a.area,
+      receiving(featuresBy(b.id)) - receiving(featuresBy(a.id)) ||
+      b.area - a.area,
   );
   for (const root of order) {
     if (!left.has(root.id)) {
       continue;
     }
-    const mine = features.get(root.id) as Feature[];
+    const mine = featuresBy(root.id);
     if (receiving(mine) === 0) {
       continue;
     }
@@ -1512,7 +1561,7 @@ function joinBySlots(
         mine.some(
           (feature) =>
             feature.kind === "mortise" &&
-            (features.get(other.id) as Feature[]).some(
+            featuresBy(other.id).some(
               (theirs) =>
                 theirs.kind === "tab" &&
                 fitsThrough(theirs.length, feature.length),
@@ -1527,36 +1576,35 @@ function joinBySlots(
     const tried = new Set<string>();
     const grid = portGrid(playOf(thickness));
     const queue = new KeyQueue<Candidate>();
+    /** How many free slots of a part placed are alike with one of its features, a slot, that one among them. */
+    const twinsOf = (owner: number, feature: number): number => {
+      const base = featuresBy((placed[owner] as ChosenPart).part.id);
+      const own = base[feature] as Feature;
+      return own.kind === "notch"
+        ? base.filter(
+            (each, at) =>
+              each.kind === "notch" &&
+              !taken.has(portKey(owner, at)) &&
+              Math.abs(each.depth - own.depth) <= TWIN_DEPTH,
+          ).length
+        : 0;
+    };
     const judged = (
       owner: number,
       feature: number,
+      twins: number,
       shape: Shape,
       placement: Placement,
       mine: number,
       way: number,
     ): Candidate => {
-      const base = features.get(
-        (placed[owner] as ChosenPart).part.id,
-      ) as Feature[];
-      const baseFeature = base[feature] as Feature;
-      const twins = base.filter(
-        (each, at) =>
-          each.kind === "notch" &&
-          baseFeature.kind === "notch" &&
-          !taken.has(portKey(owner, at)) &&
-          Math.abs(each.depth - baseFeature.depth) <= TWIN_DEPTH,
-      ).length;
+      const base = featuresBy((placed[owner] as ChosenPart).part.id);
       const count =
-        engaged(
-          { part: shape.parts[0] as SolidPart, placement, name: "" },
-          shape.features,
-          grid,
-          taken,
-          thickness,
-        ).length + (mine === -1 ? 1 : 0);
+        engaged(placement, shape.joints, grid, taken, thickness).length +
+        (mine === -1 ? 1 : 0);
       const quality = qualityOf(
-        baseFeature,
-        shape.features[mine],
+        base[feature] as Feature,
+        shape.joints.features[mine],
         twins,
         kins.get(shape.kin) as number,
         thickness,
@@ -1588,14 +1636,14 @@ function joinBySlots(
     ) => {
       const owner = placed.length;
       const chosen: ChosenPart = { part, placement, name: part.name };
-      const own = features.get(part.id) as Feature[];
+      const joints = jointsOf.get(part.id) as Joints;
       if (on) {
         taken.add(portKey(on.owner, on.feature));
       }
       parents.push(on ? on.owner : -1);
       for (const [at, other, feature] of engaged(
-        chosen,
-        own,
+        placement,
+        joints,
         grid,
         taken,
         thickness,
@@ -1606,37 +1654,29 @@ function joinBySlots(
       take(part.id);
       placed.push(chosen);
       laid.push(laidOf(chosen, thickness));
-      own.forEach((feature, at) => {
+      const frame = frameOf(placement);
+      const open = shapes.filter(copyLeft);
+      joints.features.forEach((feature, at) => {
         if (taken.has(portKey(owner, at))) {
           return;
         }
-        for (const port of portsOf(chosen, owner, [feature], thickness)) {
-          grid.add({ ...port, feature: at });
-        }
-        for (const shape of shapes) {
-          if (copiesLeft(shape).length === 0) {
-            continue;
+        for (const spot of joints.spots) {
+          if (spot.feature === at) {
+            const point = worldPoint(frame, spot.point, spot.depth);
+            grid.add(portOf(owner, frame, joints.features, spot, point));
           }
+        }
+        const twins = twinsOf(owner, at);
+        for (const shape of open) {
           const first = shape.parts[0] as SolidPart;
           // The feature of a part nearest its middle first, so that copies of a part
           // go on alike, as the treads of a wheel by their middle slots.
-          const middle: Point = [
-            first.box.x + first.box.width / 2,
-            first.box.y + first.box.height / 2,
-          ];
-          const off = (index: number) => {
-            const theirs = shape.features[index];
-            return theirs === undefined
-              ? 0
-              : length2(minus2(pointOf(theirs), middle));
-          };
-          waysOn(chosen, feature, first, shape.features, thickness)
+          const off = (index: number) => shape.off[index] ?? 0;
+          waysOn(chosen, feature, first, shape.joints.features, thickness)
             .map((way, index) => ({ ...way, index }))
             .sort((a, b) => off(a.mine) - off(b.mine) || a.index - b.index)
-            .forEach((way, index) => {
-              queue.push(
-                judged(owner, at, shape, way.placement, way.mine, index),
-              );
+            .forEach(({ placement: tried, mine }, index) => {
+              queue.push(judged(owner, at, twins, shape, tried, mine, index));
             });
         }
       });
@@ -1650,16 +1690,14 @@ function joinBySlots(
     );
     while (queue.size > 0) {
       const candidate = queue.pop();
-      const copies = copiesLeft(candidate.shape);
-      if (
-        copies.length === 0 ||
-        taken.has(portKey(candidate.owner, candidate.feature))
-      ) {
+      const copy = copyLeft(candidate.shape);
+      if (!copy || taken.has(portKey(candidate.owner, candidate.feature))) {
         continue;
       }
       const now = judged(
         candidate.owner,
         candidate.feature,
+        twinsOf(candidate.owner, candidate.feature),
         candidate.shape,
         candidate.placement,
         candidate.mine,
@@ -1672,10 +1710,12 @@ function joinBySlots(
         queue.push(now);
         continue;
       }
-      // The same way again, by another pair of the features that it meets.
+      // The same way again, by another pair of the features that it meets; not where a
+      // part placed since gives it one more to hold on to, which one alone didn't.
       const frame = frameOf(now.placement);
       const pose = [
         now.shape.order,
+        now.engaged,
         ...[frame.origin, frame.x, frame.down].flatMap((vector) =>
           vector.map((value) => Math.round(value * 100)),
         ),
@@ -1687,31 +1727,27 @@ function joinBySlots(
       const met = () =>
         new Set(
           engaged(
-            {
-              part: candidate.shape.parts[0] as SolidPart,
-              placement: candidate.placement,
-              name: "",
-            },
-            candidate.shape.features,
+            candidate.placement,
+            candidate.shape.joints,
             grid,
             taken,
             thickness,
           ).map(([at]) => at),
         );
       if (fits(now, met, laid, thickness)) {
-        lay(copies[0] as SolidPart, now.placement, now);
+        lay(copy, now.placement, now);
       }
     }
     const kept = withoutEmpty(placed, parents, thickness);
+    // The first alone is no group: it waits for another as the parts that it lost.
+    const group = kept.length > 1 ? kept : [];
     for (const each of placed) {
-      if (!kept.includes(each)) {
+      if (!group.includes(each)) {
         give(each.part.id);
       }
     }
-    if (kept.length > 1) {
-      groups.push({ placed: kept });
-    } else {
-      give(root.id);
+    if (group.length > 0) {
+      groups.push({ placed: group });
     }
   }
   return groups;
@@ -1801,7 +1837,10 @@ function fits(
   const empty =
     candidate.mine === -1
       ? fit.empty
-      : Math.max(0, fit.empty - waiting(shape.features, met(), thickness));
+      : Math.max(
+          0,
+          fit.empty - waiting(shape.joints.features, met(), thickness),
+        );
   // The floor comes after: the parts go onto it together.
   return !fitsWrong({ ...fit, empty, below: 0 });
 }
@@ -1824,24 +1863,50 @@ function besides(
     .map((each) => each.chosen);
 }
 
-/** Things assembled each on their own, side by side along x from 0, on the floor. */
+/** How long a row of the things that are assembled each on their own is at least, in mm. */
+const ROW_LENGTH = 2000;
+
+/**
+ * Things assembled each on their own, side by side along x from 0, on the floor: a few
+ * in one row, many in several, one behind the other, about as deep as they are long, so
+ * that the hundreds of single parts of a design stay in view and within MAX_REACH.
+ */
 function sideBySide(
   things: readonly { placed: ChosenPart[]; joints: Record<string, Joint> }[],
   thickness: number,
 ): { parts: Record<string, Placement>; joints: Record<string, Joint> } {
   const parts: Record<string, Placement> = {};
   const joints: Record<string, Joint> = {};
-  let x = 0;
-  for (const thing of things) {
+  const boxes = things.map((thing) => {
     const { min, max } = boundsOf(thing.placed, thickness);
-    const by: Vector = [x - min[0], -min[1], -min[2]];
+    return { min, wide: max[0] - min[0], deep: max[1] - min[1] };
+  });
+  const row = Math.max(
+    ROW_LENGTH,
+    Math.sqrt(
+      boxes.reduce(
+        (sum, { wide, deep }) =>
+          sum + (wide + ASSEMBLY_GAP) * (deep + ASSEMBLY_GAP),
+        0,
+      ),
+    ),
+  );
+  let [x, y, depth] = [0, 0, 0];
+  for (const [index, thing] of things.entries()) {
+    const { min, wide, deep } = boxes[index] as (typeof boxes)[number];
+    if (x > 0 && x + wide > row) {
+      y += depth + ASSEMBLY_GAP;
+      [x, depth] = [0, 0];
+    }
+    const by: Vector = [x - min[0], y - min[1], -min[2]];
     for (const each of thing.placed) {
       parts[each.part.id] = moved(each.placement, by);
     }
     for (const [name, joint] of Object.entries(thing.joints)) {
       joints[name] = movedJoint(joint, by);
     }
-    x += max[0] - min[0] + ASSEMBLY_GAP;
+    x += wide + ASSEMBLY_GAP;
+    depth = Math.max(depth, deep);
   }
   return { parts, joints };
 }
@@ -1850,7 +1915,8 @@ function sideBySide(
  * The parts of a document put together in 3D: the boxes of the generator by their
  * numbers, the kits on their boxes, the other parts by their slots and tabs, and those
  * that nothing joins flat beside them; the parts of a test stay out. Each box, kit on
- * its own and set of joined parts lies beside the others along x, on the floor.
+ * its own and set of joined parts lies beside the others along x, on the floor, and in
+ * rows behind each other where they are many.
  */
 export function assembleParts(
   document: Document,

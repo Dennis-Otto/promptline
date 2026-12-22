@@ -376,8 +376,8 @@ import { colorTracedEdit, tracedEdit } from "../shared/document/trace.ts";
 import {
   pickVariantEdit,
   type VariantName,
-  variantShift,
   variantsOf,
+  variantsWidth,
 } from "../shared/document/variants.ts";
 import {
   type Smoothness,
@@ -972,6 +972,7 @@ import {
   type Geometry,
   offsetEdit,
   rebasedCombine,
+  stickerContours,
   strokeEdit,
 } from "./tools/boolean.ts";
 import {
@@ -2063,19 +2064,7 @@ function seeVariants(shown: Document) {
   if (gone) {
     fitArtboard();
   } else if (more && last && last.name !== "A") {
-    glide(
-      fitBox(
-        {
-          x: 0,
-          y: 0,
-          width: variantShift(shown, last.name) + shown.artboard.width,
-          height: shown.artboard.height,
-        },
-        canvas.width,
-        canvas.height,
-        insets(),
-      ),
-    );
+    glide(fitBox(wholeArea(shown), canvas.width, canvas.height, insets()));
   }
 }
 variantPicks.addEventListener("click", (event) => {
@@ -2097,11 +2086,18 @@ const plateTags = document.querySelector("#plate-tags") as HTMLElement;
 let plateShown = 0;
 /** How many plates the drawing of the tab had; null for a tab chosen again, which keeps its view. */
 let platesSeen: number | null = 1;
-/** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
+/**
+ * The area of the whole drawing: every plate, the variants beside the artboard, and the
+ * photo of the bed where it shows.
+ */
 function wholeArea(shown: Document) {
   const area = shownArea(shown.artboard, canvasBed(shown), bedView.photo);
   const plates = platesSize(plateSlot(shown), platesOf(shown));
-  const right = Math.max(area.x + area.width, plates.width);
+  const right = Math.max(
+    area.x + area.width,
+    plates.width,
+    variantsWidth(shown),
+  );
   const bottom = Math.max(area.y + area.height, plates.height);
   return { ...area, width: right - area.x, height: bottom - area.y };
 }
@@ -3593,8 +3589,12 @@ function showTabs(list: TabList) {
     document.activeElement !== null &&
     docTabs.contains(document.activeElement) &&
     heldFocus.has(document.activeElement);
+  const scrolled = docTabs.firstElementChild?.scrollLeft ?? 0;
   docTabs.innerHTML = tabsHtml(list, locale);
+  (docTabs.firstElementChild as HTMLElement).scrollLeft = scrolled;
   const chosen = docTabs.querySelector<HTMLElement>('[aria-selected="true"]');
+  // Of more tabs than fit, the one chosen comes into view.
+  chosen?.scrollIntoView({ block: "nearest", inline: "nearest" });
   if (held && chosen) {
     heldFocus.hold(chosen);
     chosen.focus({ preventScroll: true });
@@ -3823,6 +3823,17 @@ function endTabDrag(event: PointerEvent) {
 }
 docTabs.addEventListener("pointerup", endTabDrag);
 docTabs.addEventListener("pointercancel", endTabDrag);
+// The wheel goes along the tabs where more are open than fit.
+docTabs.addEventListener(
+  "wheel",
+  (event) => {
+    const row = docTabs.firstElementChild;
+    if (row) {
+      row.scrollLeft += event.deltaX || event.deltaY;
+    }
+  },
+  { passive: true },
+);
 // The middle button closes a tab, as in a browser.
 docTabs.addEventListener("auxclick", (event) => {
   const tab = (event.target as Element).closest<HTMLElement>("[data-tab]");
@@ -4512,8 +4523,8 @@ function zoomedTo(from: View, percent: number): View {
 }
 
 /**
- * Fits the artboard into the view, with the plates beside it, and the photo of the bed
- * where the canvas shows it.
+ * Fits the artboard into the view, with the plates or the variants beside it, and the
+ * photo of the bed where the canvas shows it.
  */
 function fitArtboard() {
   if (current && view) {
@@ -12140,14 +12151,7 @@ inspector.addEventListener("click", (event) => {
         const made = stickerEdit(
           shown,
           ids,
-          offsetEdit(
-            shown,
-            ids,
-            typed,
-            tracing,
-            (name) => text("inspector.contourOf", { name }),
-            holes,
-          ),
+          await contoursOf(shown, ids, typed, tracing, holes),
           text("sticker.layer"),
         );
         // Its pictures bleed beyond the cut, in the same step.
@@ -15099,6 +15103,24 @@ async function tracingOf(
         : geometry.outline(object),
   };
 }
+/** The contours that stickers of objects are cut along, those of many shapes united off the page. */
+function contoursOf(
+  document: Document,
+  ids: readonly Id[],
+  distance: number,
+  tracing: Geometry,
+  holes: boolean | undefined,
+): Promise<Edit | null> {
+  return stickerContours(
+    document,
+    ids,
+    distance,
+    tracing,
+    combineWeight(document, ids) < COMBINE_OFF_PAGE ? geometry : combining,
+    (name) => text("inspector.contourOf", { name }),
+    holes,
+  );
+}
 // The shapes of a large combination, outlined and combined by workers off the page,
 // each with CanvasKit of its own, so that the window stays to be used meanwhile.
 const combining = combiners(
@@ -16370,14 +16392,23 @@ async function answerOf(
   } else if (request.kind === "bleed") {
     edit = await bleedStep(asked, request.ids, request.reach);
   } else if (request.kind === "contour") {
-    edit = offsetEdit(
-      asked,
-      request.ids,
-      request.distance,
-      await tracingOf(asked, request.ids, request.holes),
-      (name) => text("inspector.contourOf", { name }),
-      request.holes,
-    );
+    const tracing = await tracingOf(asked, request.ids, request.holes);
+    edit = request.stickers
+      ? await contoursOf(
+          asked,
+          request.ids,
+          request.distance,
+          tracing,
+          request.holes,
+        )
+      : offsetEdit(
+          asked,
+          request.ids,
+          request.distance,
+          tracing,
+          (name) => text("inspector.contourOf", { name }),
+          request.holes,
+        );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
@@ -21381,48 +21412,45 @@ slotsForm.addEventListener("submit", (event) => {
   sheetDone(slotsSheet, slotsForm, slotsMade(), () => objects);
 });
 
+/** Whether the parts are put together now, which a second click then leaves be. */
+let assembling = false;
 /**
- * The parts assembled in 3D by their joints, as one step: the panels of each box, each
- * hinge, latch or lock on its box, and plates by their slots and tabs; then the 3D view
- * shows them coming together. Where nothing joins, the window says what joins.
+ * The parts assembled in 3D by their joints, as one step, beside the main process: the
+ * panels of each box, each hinge, latch or lock on its box, and plates by their slots and
+ * tabs; then the 3D view shows them coming together. Where nothing joins, the window says
+ * what joins, and where the drawing changed meanwhile, that it stayed as it is.
  */
 async function assembleIn3d() {
-  await generatorsLoaded();
   const document = current;
-  if (!document) {
+  if (assembling || !document) {
     return;
   }
-  const model = await modelRead.read();
-  if (current !== document) {
-    return;
+  assembling = true;
+  // The bar above the canvas says that it works, and in the 3D view its button.
+  showNestLook({ kind: "assembling", document }, false);
+  const button =
+    modelControls.querySelector<HTMLButtonElement>("[data-assemble]");
+  const label = button?.textContent ?? "";
+  if (button) {
+    button.disabled = true;
+    button.textContent = text("assemble.look");
   }
-  const thickness = model.thicknessKnown
-    ? model.thickness
-    : (generators.groupThickness(document) ?? model.thickness);
-  const done = generators.assembleParts(
-    document,
-    generators.solidParts(document),
-    thickness,
-    {},
-  );
-  if (done.groups.length === 0) {
-    tell(text("assemble.none"), text("assemble.noneDetail"));
-    return;
+  let outcome: Awaited<ReturnType<typeof window.app.assemble>>;
+  try {
+    outcome = await window.app.assemble();
+  } finally {
+    assembling = false;
+    showNestLook(null, false);
+    if (button) {
+      button.disabled = false;
+      button.textContent = label;
+    }
   }
-  await commit({
-    label: "Assemble the parts in 3D",
-    operations: [
-      {
-        type: "set-assembly",
-        assembly: generators.withAssembled(
-          document.assembly,
-          done,
-          model.thicknessKnown ? undefined : thickness,
-        ),
-      },
-    ],
-  });
-  await openModelSheet("", true);
+  if (outcome === "assembled") {
+    await openModelSheet("", true);
+  } else {
+    tell(text(`assemble.${outcome}`), text(`assemble.${outcome}Detail`));
+  }
 }
 /**
  * The cake topper of a group drawn anew with its new numbers, once the page has read

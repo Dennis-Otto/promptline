@@ -189,7 +189,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `make_stamp` | Makes a rubber stamp of a design: mirrored, raised in a frame and cut out |
 | `make_inlay` | Makes shapes into pockets of a base plate and the inserts that fill them, the kerf of both made up for |
-| `make_sticker` | Makes stickers of objects: printed, with a cut contour at a distance and a bleed |
+| `make_sticker` | Makes stickers of objects, a group as one: printed, with a cut contour at a distance and a bleed |
 | `sticker_from_picture` | Makes a sticker of a photo in one step, its subject cut out |
 | `add_sticker_sheet` | Fills a sheet with copies of a sticker, cut out one by one or kiss cut |
 | `add_peel_tabs` | Gives stickers a tab or a border to peel them by |
@@ -275,7 +275,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | --- | --- |
 | `set_crystal` | Makes the artboard the front of a block of crystal ([inside a crystal](xtool-devices.md#inside-a-crystal)) |
 | `place_in_crystal` | Says how objects become points in the glass, how deep they lie and how large they are |
-| `add_3d_model` | Puts a closed 3D model into the crystal: from a file, built of shapes, or made of a picture |
+| `add_3d_model` | Puts a 3D model into the crystal: from a file, built of shapes, or made of a picture; one without a back shows its surface alone |
 | `turn_3d_model` | Turns a model of the crystal |
 | `render_crystal` | Draws pictures of the crystal as it will look engraved |
 | `show_crystal` | Opens the view of the crystal in 3D |
@@ -359,7 +359,7 @@ The agent can do what the user does in the window, and the user watches it there
 `check_document` holds the design to the artboard and to the machine that the artboard names, an xTool X1, O1 or C1 or one of the user's own, as `list_machines` lists them.
 
 - **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1; vinyl on a plate that a laser cuts, as it is PVC, which gives off chlorine.
-- **Warnings of the lines:** open paths to cut; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; parts under 0.5 mm; text that stays out of the export.
+- **Warnings of the lines:** open paths to cut, but for straight slits in a part, as between the tabs of a paper model; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; parts under 0.5 mm; text that stays out of the export.
 - **Warnings of the material:** details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; and webs between the cuts of a part too narrow to hold (`thin-web`), with the least web that holds as `size`: 80 % of the thickness of the material, at least 1.5 mm, and the kerf besides.
 - **Warnings of the marks:** a text or a small closed shape that the laser burns mostly onto one part and that reaches more than 0.3 mm over its edge, into a slot of a finger joint or over a hole (`mark-on-cut`, with the mark and the part or the hole as its ids). What crosses a cut on purpose stays out:
   - patterns, pictures, what is printed, and areas that run over the edge as a bleed does;
@@ -495,7 +495,7 @@ A kit of many parts goes together faster when each part carries the letter of th
 
 - **Where it hides.** On a face that Promptline's own model of the piece shows hidden once it is put together: one that looks into the piece, or a place that another part lies on, such as under a knob glued onto a lid. The laser side comes first, then the back that `place_parts` gave a part, which the job of the back engraves anyway. The letter keeps clear of holes, slots, fingers and other marks, and of the edge, by the thickness of the material, 1.5 to 3 mm; it stands upright on a wall and reads from the front on a lying face.
 - **Where nothing hides it.** A part without a hidden place takes its letter 2 mm high at the corner where it shows least, and the answer says so. Where the back of such a part looks into the piece but no plate draws it, the answer says what it takes: `set_plate_back` for a plate of two sides, and the back of the part with `place_parts`. A part too small for a letter 1.5 mm high goes without one.
-- **The same letters as the guide.** Copies of one outline, however turned, share a letter, as the guide counts them. `make_assembly_guide` takes the parts by the letters that they carry and refuses parts given in another order, naming each part with its letter and the guide's. Lettered again, a part loses its letter of before, and `remove` takes the letters away. The check of the marks leaves them alone.
+- **The same letters as the guide.** Copies of one part, however turned, share a letter, as the guide counts them; parts of one outline with other marks on them have letters of their own, as the discs of a number lock for different digits, which would open it at another code if they were swapped. `make_assembly_guide` takes the parts by the letters that they carry and refuses parts given in another order, naming each part with its letter and the guide's. Lettered again, a part loses its letter of before, and `remove` takes the letters away. The check of the marks leaves them alone.
 
 Beside the PDF Promptline keeps what the guide is made of: its texts, its parts and steps, and its pictures, each named by what it shows. The phone shows the guide from it step by step ([Promptline on the phone](phone.md)), and a guide changes without being made anew:
 

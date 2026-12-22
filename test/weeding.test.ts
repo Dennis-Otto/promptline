@@ -186,6 +186,21 @@ describe("the frame and the lines that weed vinyl", () => {
     assert.equal(weedingCuts(shapes)?.lines.length, 38);
     // Each asked for each other one took 160,000 readings for the holes alone.
     assert.ok(read < 20_000, `${read} readings`);
+    // Within a frame around all of them, over all the rows, each is a hole of it.
+    const { points: around } = square(-20, -20, 640);
+    assert.deepEqual(
+      weedingCuts([...shapes, { points: around, closed: true }])?.lines,
+      [],
+    );
+    // A design of open lines alone, each a part of its own.
+    const [left, right] = [0, 30].map((x) => ({
+      points: [
+        [x, 0],
+        [x, 20],
+      ] as Point[],
+      closed: false,
+    }));
+    assert.equal(weedingCuts([left as never, right as never])?.lines.length, 1);
     // Points beyond what a call takes as its arguments, as those of traced pictures.
     const round = Array.from(
       { length: 200_000 },

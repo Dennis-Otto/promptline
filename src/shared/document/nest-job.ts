@@ -41,6 +41,8 @@ export interface NestRequest {
   readonly parts: readonly (readonly Id[])[];
   readonly gap?: number | undefined;
   readonly margin?: number | undefined;
+  /** Whether a single group nests its parts apart, as the panels of a box, unless false. */
+  readonly apart?: boolean | undefined;
   /** Whether a part may turn by the degree rather than only half round. */
   readonly turn?: boolean | undefined;
   /** How many plates it may lay onto; all of them unless given. */
@@ -221,6 +223,7 @@ export function* nestJob(
         around,
         stop,
         onward,
+        request.apart,
       ),
     request.limit,
     request.from,

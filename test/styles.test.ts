@@ -327,3 +327,31 @@ describe("the styles of the window and of the phone", () => {
     }
   });
 });
+
+describe("the width in the inspector", () => {
+  it("has room for a value of a metre and its hundredths beside its chain, at the usual width of the sidebar", () => {
+    const css = STYLES.window;
+    const px = (selector: string, property: string) => {
+      const value = new RegExp(`(?:^|;)\\s*${property}:\\s*(-?[\\d.]+)px`).exec(
+        bodyOf(css, selector),
+      )?.[1];
+      assert.ok(value !== undefined, `${selector} has no ${property} in px.`);
+      return Number(value);
+    };
+    const chained = "#panel-inspector .field:has(> .ratio)";
+    // A column of the inspector at 320 px, half of a thin scroll bar less, and the "mm"
+    // of the unit, as Chromium measures them with Segoe UI.
+    const [column, unit] = [139 - 5, 16];
+    const room =
+      column -
+      8 -
+      px(".field:has(> .stepper)", "padding-right") -
+      px(".field .label", "min-width") -
+      px("#panel-inspector button.ratio", "width") -
+      2 * px("#panel-inspector .field > .ratio", "margin-inline") -
+      unit -
+      3 * px(chained, "gap");
+    // As wide as 1136.15 in the same font; 39 px, and 34 beside a scroll bar, before.
+    assert.ok(room >= 45, `The value has ${room} px.`);
+  });
+});

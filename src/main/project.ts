@@ -17,7 +17,6 @@ import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
 import { leanDocument, seedBoxes } from "../shared/document/check.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
-import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
@@ -60,7 +59,7 @@ import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { stepDocument } from "../shared/document/step-job.ts";
 import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
-import { importSvg } from "../shared/document/svg-import.ts";
+import type { SvgImport } from "../shared/document/svg-import.ts";
 import { XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
 import {
@@ -114,6 +113,13 @@ export interface Dialogs {
 
 /** The largest file that an import reads, in bytes; a project of xTool Studio may have more, MAX_XS. */
 export const MAX_IMPORT = 20 * 1024 * 1024;
+
+/**
+ * How often the thread of the work checks an import again where the drawing changes
+ * while it does, before the main process does it: changes that never stop, such as those
+ * of an agent at work, keep no file out.
+ */
+const CHECKS_AGAIN = 3;
 
 /** A project of xTool Studio, or one of xTool Creative Space, by the ending of its file. */
 const XS_FILE = XTOOL_PROJECT;
@@ -491,7 +497,7 @@ export class Project {
       const read = await this.#readXs(file, fail);
       return read !== null && this.#importXs(name, read, fail, taken);
     }
-    let imported: ReturnType<typeof importSvg>;
+    let imported: SvgImport;
     let data: Buffer;
     try {
       data = await readFile(file);
@@ -519,9 +525,11 @@ export class Project {
           ? this.#importPicture(name, bytes, picture)
           : fail(this.#text("file.otherTab"));
       }
-      imported = /\.dxf$/i.test(name)
-        ? importDxf(data.toString("utf8"))
-        : importSvg(data.toString("utf8"));
+      // Read in the thread of the work, as a traced picture of 20 MB takes a second.
+      imported = await this.#work.run("readShapes", {
+        bytes: data,
+        dxf: /\.dxf$/i.test(name),
+      });
     } catch (error) {
       return fail((error as Error).message);
     }
@@ -572,8 +580,9 @@ export class Project {
    * drawing as it is, with the findings that the file's own shapes bring marked as in
    * the template: the thread of the work finds them, as the check of 10,000 shapes
    * takes a second. Where the drawing changed meanwhile, the step is made anew, for
-   * what it is then. What `edit` made; null after saying why nothing came in, such as
-   * where another tab shows by then, which the file doesn't go into.
+   * what it is then, and its findings looked for again, there too for the first
+   * CHECKS_AGAIN times. What `edit` made; null after saying why nothing came in, such
+   * as where another tab shows by then, which the file doesn't go into.
    */
   async #putIn<
     Edit extends {
@@ -586,17 +595,22 @@ export class Project {
     taken: number,
   ): Promise<Edit | null> {
     try {
-      const document = this.#history.document;
+      let document = this.#history.document;
       let made = edit(document);
       let operations = await this.#sourced(document, made.operations);
+      let again = 0;
+      while (taken === this.#taken && this.#history.document !== document) {
+        document = this.#history.document;
+        made = edit(document);
+        operations =
+          again < CHECKS_AGAIN
+            ? await this.#sourced(document, made.operations)
+            : withSource(document, made.operations);
+        again += 1;
+      }
       if (taken !== this.#taken) {
         await fail(this.#text("file.otherTab"));
         return null;
-      }
-      const now = this.#history.document;
-      if (now !== document) {
-        made = edit(now);
-        operations = withSource(now, made.operations);
       }
       this.#history.commit({
         label: made.label,

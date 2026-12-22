@@ -1156,16 +1156,23 @@ function drawBackdrop(
     canvas.drawRect(place, boardFill);
   }
   boardFill.delete();
-  const grain = look?.grain
-    ? keptPath(
-        kit,
-        grainPath(document.artboard.width, document.artboard.height),
-      )
-    : null;
-  if (look?.grain && grain) {
+  // The grain on each sheet, the artboard and those beside it.
+  if (look?.grain) {
     const lines = paint(kit, look.grain, "stroke", 0.35);
     lines.setAlphaf(0.55);
-    canvas.drawPath(grain, lines);
+    for (const [at, [left, top]] of [[0, 0] as const, ...corners].entries()) {
+      const { width, height } =
+        at === 0
+          ? document.artboard
+          : (sizes[at - 1] as { width: number; height: number });
+      const grain = keptPath(kit, grainPath(width, height));
+      if (grain) {
+        canvas.save();
+        canvas.concat(rows([1, 0, 0, 1, left, top]));
+        canvas.drawPath(grain, lines);
+        canvas.restore();
+      }
+    }
     lines.delete();
   }
   // The window shows the bed of the laser under the drawing, as the toggles show it;

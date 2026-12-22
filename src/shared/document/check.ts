@@ -67,6 +67,7 @@ import { parsePath } from "./path-data.ts";
 import { argumentsOf, EXPONENT, NUMBER, pathTokens } from "./path-tokens.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
+import { leftOpen } from "./slits.ts";
 import { deviceName, projectSteps } from "./steps.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
 
@@ -244,7 +245,11 @@ export function checkThickness(document: Document): number {
 /** The smallest size of a part that a laser cuts out cleanly, in mm. */
 export const TINY = 0.5;
 
-/** The processes that follow the lines of a shape, where a shape that isn't closed matters. */
+/**
+ * The processes that follow the lines of a shape, where a shape that isn't closed
+ * matters; print and cut on a machine that doesn't print, whose job cuts out what another
+ * printed (step-job.ts).
+ */
 const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
 
 /** The processes whose machine follows the lines once each, so that a shared line runs twice. */
@@ -258,19 +263,22 @@ const BURNING: readonly Process[] = [
 ];
 
 /**
- * The processes of a machine that cut, and those that follow the lines: on the O1,
- * which prints and cuts nothing, a layer of print and cut only prints, so an open line
- * or two shapes printed over each other are no cut gone wrong.
+ * The processes of a machine that cut, and those that follow the lines. A layer of print
+ * and cut only prints where the machine prints: on the O1, which cuts nothing, and on the
+ * C1, whose ink takes it (INK_PRINT) while its blade follows the layer of its own that
+ * cuts round it, such as the contour of a sticker or the outline of a paper model. So an
+ * open line, faces printed side by side or shapes printed over each other are no cut gone
+ * wrong.
  */
 function lineProcesses(machine: Machine | undefined): {
   readonly cutting: readonly Process[];
   readonly following: readonly Process[];
 } {
-  const printing = (process: Process) =>
-    !(isO1(machine?.id) && process === "print-and-cut");
+  const prints = isO1(machine?.id) || machine?.id === "c1";
+  const lined = (process: Process) => !(prints && process === "print-and-cut");
   return {
-    cutting: CUTTING.filter(printing),
-    following: FOLLOWING.filter(printing),
+    cutting: CUTTING.filter(lined),
+    following: FOLLOWING.filter(lined),
   };
 }
 
@@ -1028,6 +1036,8 @@ export function checkReport(
   // The closed outlines that cut parts and holes out, and the marks that a laser burns.
   const cutOut: Line[] = [];
   const burnt: BurntMark[] = [];
+  // The lines to cut of each part, a group or an object alone, that close and that don't.
+  const closing = new Map<Id, { open: Line[]; closed: Line[] }>();
   for (const layer of document.layers) {
     const objects = layer.objects.map(
       (id) => document.objects[id] as DrawObject,
@@ -1221,10 +1231,10 @@ export function checkReport(
           !(object.group && document.groups?.[object.group]?.weeding) &&
           layer.cutMode !== "kiss"
         ) {
-          // Where the first open line ends, which is where it stays open.
-          const open = placed.find((line) => !line.closed);
-          if (open) {
-            add("open-cut", [object.id], open.points.at(-1) as Point);
+          const own = closing.get(part as Id) ?? { open: [], closed: [] };
+          closing.set(part as Id, own);
+          for (const line of placed) {
+            (line.closed ? own.closed : own.open).push(line);
           }
         }
         // A part is what a closed outline cuts out: a straight cut is as thin as a line.
@@ -1251,6 +1261,18 @@ export function checkReport(
         }
       }
     }
+  }
+  // Where the first line of an object that stays open ends; a slit in a part is meant so.
+  const unclosed = new Map<Id, Line>();
+  for (const { open, closed } of closing.values()) {
+    for (const line of leftOpen(open, closed)) {
+      if (!unclosed.has(line.id)) {
+        unclosed.set(line.id, line);
+      }
+    }
+  }
+  for (const [id, line] of unclosed) {
+    add("open-cut", [id], line.points.at(-1) as Point);
   }
   items.push(...duplicates);
   const duplicated = new Set(duplicates.flatMap((item) => item.ids));

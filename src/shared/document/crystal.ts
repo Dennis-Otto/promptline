@@ -8,7 +8,7 @@
  * open, and lie `pitch` apart side by side and `layer` apart in depth.
  */
 import { CLOUD_URL, MESH_URL } from "../crystal/model3d.ts";
-import { MOST_MESHES, solidProblem } from "../crystal/solid.ts";
+import { isBox, MOST_MESHES, solidProblem } from "../crystal/solid.ts";
 import type { Artboard, Crystal, CrystalLook } from "./model.ts";
 
 /**
@@ -231,6 +231,12 @@ export function modelProblem(raw: unknown): string | null {
     if (problem) {
       return problem;
     }
+  }
+  if (
+    model.box !== undefined &&
+    !(model.solid !== undefined && isBox(model.box))
+  ) {
+    return "the box of its solid is its least and its most x, y and z, in mm";
   }
   if (
     model.file !== undefined &&

@@ -580,6 +580,18 @@ describe("reading a PLY", () => {
     assert.deepEqual([...mesh.triangles], [0, 1, 2, 0, 2, 3, 0, 2, 3]);
   });
 
+  it("finds the data after a header with a comment in any language", () => {
+    const plain = writeModel(TRIANGLE, "ply");
+    const line = strToU8("comment Büste von Jörg, 日本\n");
+    const at = strFromU8(plain, true).indexOf("comment");
+    const named = Uint8Array.from([
+      ...plain.subarray(0, at),
+      ...line,
+      ...plain.subarray(at),
+    ]);
+    assert.deepEqual(readModel(named, "ply"), readModel(plain, "ply"));
+  });
+
   it("reads a cloud of points in text, a PLY without faces", () => {
     const mesh = readModel(
       text([
@@ -813,6 +825,27 @@ describe("reading a PLY", () => {
 });
 
 describe("reading a 3MF", () => {
+  it("reads one of 50,000 triangles, more numbers than a call takes", () => {
+    const side = 160;
+    const positions = Array.from({ length: (side + 1) ** 2 }, (_, at) => [
+      at % (side + 1),
+      Math.floor(at / (side + 1)),
+      0,
+    ]).flat();
+    const triangles = Array.from({ length: side ** 2 }, (_, at) => {
+      const corner = Math.floor(at / side) * (side + 1) + (at % side);
+      const [right, up] = [corner + 1, corner + side + 1];
+      return [corner, right, up, right, up + 1, up];
+    }).flat();
+    const large = {
+      positions: Float32Array.from(positions),
+      triangles: Uint32Array.from(triangles),
+    };
+    const read = readModel(writeModel(large, "3mf"), "3mf");
+    assert.equal(read.triangles.length, 153_600);
+    assert.deepEqual(read, large);
+  });
+
   it("places each object of its build, its components inside it first, in the unit of the model", () => {
     const mesh = readModel(
       threeMf({

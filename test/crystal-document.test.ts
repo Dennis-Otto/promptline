@@ -262,6 +262,24 @@ describe("the model of 3D that a picture is the front of", () => {
       }),
       null,
     );
+    const solid = { shape: "sphere", r: 5 };
+    const box = { min: [-5, -5, -5], max: [5, 5, 5] };
+    assert.equal(modelProblem({ solid, box }), null);
+    for (const wrong of [
+      { src: mesh, box },
+      { solid, box: null },
+      { solid, box: { min: box.min } },
+      { solid, box: { min: [-5, -5], max: [5, 5] } },
+      { solid, box: { min: [-5, -5, "a"], max: box.max } },
+      { solid, box: { min: box.min, max: [5, 5, Number.NaN] } },
+      { solid, box: { min: box.max, max: box.min } },
+    ]) {
+      assert.equal(
+        modelProblem(wrong),
+        "the box of its solid is its least and its most x, y and z, in mm",
+        JSON.stringify(wrong),
+      );
+    }
     const joins =
       "the meshes that its solid joins are 1 to 8 meshes in data URLs";
     for (const wrong of [

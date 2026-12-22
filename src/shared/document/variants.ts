@@ -67,6 +67,17 @@ export function variantsOf(document: Document): Variants {
   return variants;
 }
 
+/**
+ * How wide the places of the variants are together, in mm: from the left of the artboard
+ * to the right of the last one that has objects; as wide as the artboard without any.
+ */
+export function variantsWidth(document: Document): number {
+  const last = variantsOf(document).at(-1);
+  return (
+    document.artboard.width + (last ? variantShift(document, last.name) : 0)
+  );
+}
+
 /** The formulas of an object moved across by dx, without that of x, which would put it back. */
 function shiftedFormulas(object: DrawObject, dx: number): ObjectPatch {
   const { x, ...formulas } = object.formulas ?? {};
@@ -256,17 +267,23 @@ export function pickVariantEdit(
       };
     }),
   ];
+  // The groups of the objects that go, and those that keep any, each found in one look
+  // through the objects: a look for each group took a drawing of a thousand groups 18 s.
+  const left = new Set<Id>();
+  const staying = new Set<Id>();
+  for (const { id, group } of Object.values(document.objects)) {
+    if (group) {
+      (gone.has(id) ? left : staying).add(group);
+    }
+  }
+  const named = new Set(
+    kept.ids.map((id) => (document.objects[id] as DrawObject).group),
+  );
   // A group goes with its last object, and one of the variant kept loses its letter.
   for (const group of Object.values(document.groups ?? {})) {
-    const members = Object.values(document.objects).filter(
-      (object) => object.group === group.id,
-    );
-    if (members.length > 0 && members.every((object) => gone.has(object.id))) {
+    if (left.has(group.id) && !staying.has(group.id)) {
       operations.push({ type: "remove-group", id: group.id });
-    } else if (
-      plain(group.name) !== group.name &&
-      members.some((object) => kept.ids.includes(object.id))
-    ) {
+    } else if (plain(group.name) !== group.name && named.has(group.id)) {
       operations.push({
         type: "update-group",
         id: group.id,

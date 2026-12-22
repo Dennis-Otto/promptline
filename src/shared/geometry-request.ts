@@ -46,6 +46,8 @@ export type GeometryRequest =
        * picture's contour goes around it alone and a shape's keeps its holes.
        */
       readonly holes?: boolean | undefined;
+      /** The contours to cut stickers along: one round the shapes of each, as of a group. */
+      readonly stickers?: true;
     }
   | {
       readonly kind: "engrave";

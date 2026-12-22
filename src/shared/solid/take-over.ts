@@ -1,22 +1,28 @@
 /**
- * The changes that the user made in SolidCraft, taken into the plates, as decision 0000
+ * The changes that the user made in SolidCraft, taken into the plates, as decision 0384
  * says: the outline and holes of each changed part in place of its old ones, where they lie
  * on its plate, its engravings as they are; each new part, as thick as the material, on a
  * new plate; the placements and joints of the 3D assembly following the new outlines.
  */
-import type { Assembly } from "../document/assembly.ts";
+import {
+  type Assembly,
+  frameOf,
+  type Placement,
+  worldPoint,
+} from "../document/assembly.ts";
 import type { Point } from "../document/bed.ts";
 import {
   type Document,
   type DrawObject,
   type Id,
   type Layer,
-  newId,
   plateLeft,
   plateTop,
 } from "../document/model.ts";
-import { apply, type Operation } from "../document/operations.ts";
+import type { Operation } from "../document/operations.ts";
 import { addPlateEdit, namePlateEdit, platesOf } from "../document/plates.ts";
+import { type Bounds, boundsOf } from "../document/region.ts";
+import { running } from "../document/running.ts";
 import { loopsData, type PartRead, type ShapeSize } from "./back.ts";
 import { solidParts } from "./parts.ts";
 
@@ -52,21 +58,68 @@ export interface TakeOver {
 /** The style of a new part's outline: a hairline, as the laser cuts it. */
 const HAIRLINE = { fill: null, stroke: "#000000", strokeWidth: 0.1 } as const;
 
-/** The placements, the parts that they are glued on, joints and parts left out of an assembly under the new ids of their parts. */
+/** A part with a new outline: its new id, its box before, and its box now from the corner of that. */
+interface Renewed {
+  readonly id: Id;
+  readonly before: Bounds;
+  readonly now: Bounds;
+}
+
+/**
+ * The placement of a part whose outline changed, which stays where it was: its corner
+ * where the box of the new outline starts, as one made longer to its left starts before
+ * the old one, and so the corner of its back, turned over.
+ */
+function renewedPlacement(
+  placement: Placement,
+  { before, now }: Renewed,
+): Placement {
+  const { back } = placement;
+  const from = (
+    at: number,
+    start: number,
+    turnedOver: boolean,
+    side: "width" | "height",
+  ) => at + (turnedOver ? before[side] - now[side] - start : start);
+  return {
+    ...placement,
+    at: worldPoint(frameOf(placement), [now.x, now.y]),
+    ...(back
+      ? {
+          back: {
+            ...back,
+            at: [
+              from(back.at[0], now.x, back.flip === "sideways", "width"),
+              from(back.at[1], now.y, back.flip === "upside-down", "height"),
+            ],
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * The placements, the parts that they are glued on, joints and parts left out of an
+ * assembly under the new ids of their parts, each part where it was.
+ */
 function renamedAssembly(
   assembly: Assembly,
-  renamed: ReadonlyMap<string, string>,
+  renewed: ReadonlyMap<string, Renewed>,
 ): Assembly {
-  const named = (id: string) => renamed.get(id) ?? id;
+  const named = (id: string) => renewed.get(id)?.id ?? id;
   return {
     ...assembly,
     parts: Object.fromEntries(
-      Object.entries(assembly.parts).map(([id, placement]) => [
-        named(id),
-        placement.on === undefined
-          ? placement
-          : { ...placement, on: named(placement.on) },
-      ]),
+      Object.entries(assembly.parts).map(([id, before]) => {
+        const change = renewed.get(id);
+        const placement = change ? renewedPlacement(before, change) : before;
+        return [
+          named(id),
+          placement.on === undefined
+            ? placement
+            : { ...placement, on: named(placement.on) },
+        ];
+      }),
     ),
     ...(assembly.joints
       ? {
@@ -104,12 +157,7 @@ export function takeOver(
   thickness: number,
   plateName: string,
 ): TakeOver {
-  let draft = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    operations.push(operation);
-    draft = apply(draft, operation).document;
-  };
+  const steps = running(document);
   const parts = solidParts(document);
   // Which parts each object gives, so that a shared one stays.
   const users = new Map<Id, Set<string>>();
@@ -123,7 +171,7 @@ export function takeOver(
   }
   const replaced: { id: string; name: string; now: Id }[] = [];
   const kept: TakeOver["kept"][number][] = [];
-  const renamed = new Map<string, string>();
+  const renewed = new Map<string, Renewed>();
   for (const read of reads) {
     const part = parts.find((each) => each.id === read.id);
     if (read.change !== "changed" || !read.loops || !part) {
@@ -136,15 +184,15 @@ export function takeOver(
     }
     // The new outline takes the place of the old in its layer, as every object lies in one.
     const outline = document.objects[objects[0] as Id] as DrawObject;
-    const layer = draft.layers.find((each) =>
-      each.objects.includes(outline.id),
-    ) as Layer;
+    const layer = steps
+      .layers()
+      .find((each) => each.objects.includes(outline.id)) as Layer;
     const index = layer.objects.indexOf(outline.id);
     for (const object of objects) {
-      run({ type: "remove-object", id: object });
+      steps.run({ type: "remove-object", id: object });
     }
-    const id = newId(draft, "path");
-    run({
+    const id = steps.newId("path");
+    steps.run({
       type: "add-object",
       layer: layer.id,
       index,
@@ -162,7 +210,11 @@ export function takeOver(
       },
     });
     replaced.push({ id: read.id, name: read.name, now: id });
-    renamed.set(read.id, id);
+    renewed.set(read.id, {
+      id,
+      before: part.box,
+      now: boundsOf(read.loops) as Bounds,
+    });
   }
   const fitting = added.filter((part) => {
     const fits = Math.abs(part.thickness - thickness) <= THICKNESS_TOLERANCE;
@@ -176,31 +228,31 @@ export function takeOver(
   // The layer that cuts the parts already there, else the first that cuts.
   const first = parts[0]?.sources[0]?.object;
   const cutting =
-    draft.layers.find((layer) => first && layer.objects.includes(first)) ??
-    draft.layers.find((layer) => layer.process === "cut");
-  const plates = fitting.length > 0 ? addPlateEdit(draft) : null;
+    steps.layers().find((layer) => first && layer.objects.includes(first)) ??
+    steps.layers().find((layer) => layer.process === "cut");
+  const plates = fitting.length > 0 ? addPlateEdit(steps.document()) : null;
   if (fitting.length > 0 && (!plates || !cutting)) {
     for (const part of fitting) {
       kept.push({ name: part.name, why: plates ? "layer" : "plates" });
     }
   } else if (plates && cutting) {
     for (const operation of plates.operations) {
-      run(operation);
+      steps.run(operation);
     }
-    plate = platesOf(draft) - 1;
-    for (const operation of namePlateEdit(draft, plate, plateName)
-      ?.operations ?? []) {
-      run(operation);
+    const laid = steps.document();
+    plate = platesOf(laid) - 1;
+    for (const operation of namePlateEdit(laid, plate, plateName)?.operations ??
+      []) {
+      steps.run(operation);
     }
-    let left = plateLeft(draft, plate) + NEW_PART_ROOM;
-    const top = plateTop(draft, plate) + NEW_PART_ROOM;
+    let left = plateLeft(laid, plate) + NEW_PART_ROOM;
+    const top = plateTop(laid, plate) + NEW_PART_ROOM;
     for (const part of fitting) {
-      const id = newId(draft, "path");
-      run({
+      const id = steps.newId("path");
+      steps.run({
         type: "add-object",
         layer: cutting.id,
-        index: (draft.layers.find((layer) => layer.id === cutting.id) as Layer)
-          .objects.length,
+        index: steps.end(cutting.id),
         object: {
           id,
           name: part.name,
@@ -215,11 +267,17 @@ export function takeOver(
       left += part.size.box.width + NEW_PART_ROOM;
     }
   }
-  if (renamed.size > 0 && draft.assembly) {
-    run({
+  if (renewed.size > 0 && document.assembly) {
+    steps.run({
       type: "set-assembly",
-      assembly: renamedAssembly(draft.assembly, renamed),
+      assembly: renamedAssembly(document.assembly, renewed),
     });
   }
-  return { operations, replaced, added: madeIds, kept, plate };
+  return {
+    operations: steps.operations,
+    replaced,
+    added: madeIds,
+    kept,
+    plate,
+  };
 }

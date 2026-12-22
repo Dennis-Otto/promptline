@@ -869,18 +869,14 @@ export interface C1Pace {
 
 /**
  * How the tool of the C1 runs over an object of a process on a layer, by the values that
- * its job gets: those of the layer, else xTool Studio's. What it prints and cuts out goes
- * by the first of its knives; null for what the ink only prints, whose time only xTool
- * Studio reckons.
+ * its job gets: those of the layer, else xTool Studio's; null for what the ink prints,
+ * whose time only xTool Studio reckons, print and cut too: its cut is a line of its own.
  */
 export function c1Pace(
   layer: { readonly process: Process; readonly c1?: C1Settings | undefined },
   process: Process,
 ): C1Pace | null {
-  const { tool, settings } = toolFor(
-    process === "print-and-cut" ? { process: "cut" } : layer,
-    process === "print-and-cut" ? "cut" : process,
-  );
+  const { tool, settings } = toolFor(layer, process);
   if (!tool || tool === "print") {
     return null;
   }

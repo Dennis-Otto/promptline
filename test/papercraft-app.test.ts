@@ -329,6 +329,17 @@ describe("the models of papercraft", () => {
   it("makes the 3D view a hull, or one part a plate", () => {
     const hull = designModel(viewOf(true));
     assert.equal(hull.positions.length, 16);
+    // A wheel of 2,000 short lines counts by the few that its hull needs.
+    const round = viewOf(true);
+    const wheel = Array.from({ length: 2000 }, (_, at): [number, number] => {
+      const angle = (at * Math.PI) / 1000;
+      return [20 + 20 * Math.cos(angle), 20 + 20 * Math.sin(angle)];
+    });
+    const wheels = designModel({
+      ...round,
+      parts: round.parts.map((part) => ({ ...part, outline: wheel })),
+    });
+    assert.ok(wheels.positions.length < 800, `${wheels.positions.length}`);
     assert.equal(designModel(viewOf(false), "Lid").triangles.length, 12);
     assert.equal(designModel(viewOf(false), "path-2").triangles.length, 12);
     assert.throws(
@@ -400,6 +411,14 @@ describe("the paper made as one step", () => {
       document.layers.map((layer) => layer.process),
       ["none", "cut", "score", "engrave-vector"],
     );
+    // The only piece stays whole: its outline, its folds and its numbers lie together.
+    const places = new Set(
+      Object.values(document.objects).map((object) =>
+        JSON.stringify(object.transform),
+      ),
+    );
+    assert.equal(Object.keys(document.objects).length, 3);
+    assert.deepEqual([...places], ["[1,0,0,1,4,4]"]);
     assert.ok(host.shown.some((look) => look?.kind === "unfolding"));
     assert.equal(host.shown.at(-1), null);
     // Once more: the same sheet, the next name, and printed in colours.

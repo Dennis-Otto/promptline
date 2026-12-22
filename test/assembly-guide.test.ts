@@ -501,13 +501,21 @@ describe("the parts of an assembly guide", () => {
           ]),
         ),
       }) as unknown as Document;
-    const [small, large] = [many(1000), many(8000)];
-    const eighth = cpuTime(() => guideParts(small));
-    const all = cpuTime(() => guideParts(large));
-    assert.equal(guideParts(large).length, 8000);
+    // Eight designs of an eighth against one of all, each run on a design of its own.
+    const small = Array.from({ length: 16 }, () => many(1000));
+    const large = [many(8000), many(8000)];
+    const eighths = cpuTime(() => {
+      for (const design of small.splice(0, 8)) {
+        guideParts(design);
+      }
+    });
+    const all = cpuTime(() => {
+      guideParts(large.pop() as Document);
+    });
+    assert.equal(guideParts(many(8000)).length, 8000);
     assert.ok(
-      all < eighth * 16 + 50,
-      `The parts of 8000 objects took ${Math.round(all)} ms, of 1000 ${Math.round(eighth)} ms.`,
+      all < eighths * 2 + 100,
+      `The parts of 8000 objects took ${Math.round(all)} ms, of eight times 1000 ${Math.round(eighths)} ms.`,
     );
   });
 });

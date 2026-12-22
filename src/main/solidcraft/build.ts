@@ -3,7 +3,7 @@
  * own in a tab of SolidCraft's window, each part that the assembly places where it lies
  * (or, while it places none, every part flat as on its plates), each with what is marked
  * on its faces. Then it saves the design, reads back what SolidCraft made and checks it
- * against the plates, as decision 0000 says, and gives the view of the whole from the
+ * against the plates, as decision 0384 says, and gives the view of the whole from the
  * front corner as a picture for the chat. A part that SolidCraft refuses stays out and is
  * named, and the others are still built.
  *

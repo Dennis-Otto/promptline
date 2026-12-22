@@ -600,7 +600,7 @@ describe("the window", () => {
     assert.match(open, /2 Halter auf dem Foto/);
     assert.match(open, /data-laser="keep-holders"[^>]*>Halter freihalten</);
     const kept = laserSheetHtml({ ...state, openHolders: 0 }, BED, "en");
-    assert.match(kept, /The 2 holder\(s\) on the photo are kept free\./);
+    assert.match(kept, /The 2 holders on the photo are kept free\./);
     assert.doesNotMatch(kept, /keep-holders/);
     assert.doesNotMatch(
       laserSheetHtml(state, { shown: true, kept: false }),

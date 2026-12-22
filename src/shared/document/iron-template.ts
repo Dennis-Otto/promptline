@@ -20,16 +20,16 @@ import {
   type Id,
   type Layer,
   MAX_PLATES,
-  newId,
   plateAt,
   plateLeft,
   platesOf,
   plateTop,
   withoutHelpers,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import { type PlatesEdit, plateMachineEdit } from "./plates.ts";
+import { running } from "./running.ts";
 import { stencilOutlines, stencilWidth } from "./stencil-font.ts";
 import { markPath, vinylColor } from "./vinyl.ts";
 import { objectLines } from "./weeding.ts";
@@ -1456,24 +1456,19 @@ export function ironTemplateEdit(
       },
     );
   }
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   const titles = plan.sheets.map((sheet) =>
     fill(names.template, {
       number: sheet.order,
       color: names.colors[sheet.name],
     }),
   );
-  run({
+  steps.run({
     type: "set-plates",
     plates: plates + plan.sheets.length,
     names: Array.from({ length: plates + plan.sheets.length }, (_, at) =>
       at < plates
-        ? (running.plateNames?.[at] ?? "")
+        ? (document.plateNames?.[at] ?? "")
         : (titles[at - plates] as string).slice(0, 40),
     ),
   });
@@ -1481,14 +1476,19 @@ export function ironTemplateEdit(
   if ((document.artboard.machine ?? "") !== machine) {
     for (let at = plates; at < plates + plan.sheets.length; at += 1) {
       // A new plate has no machine of its own yet, so the step always changes it.
-      const made = plateMachineEdit(running, at, machine) as PlatesEdit;
+      const made = plateMachineEdit(
+        steps.document(),
+        at,
+        machine,
+      ) as PlatesEdit;
       for (const operation of made.operations) {
-        run(operation);
+        steps.run(operation);
       }
     }
   }
-  const layer = newId(running, "layer");
-  run({
+  const laid = steps.document();
+  const layer = steps.newId("layer");
+  steps.run({
     type: "add-layer",
     layer: {
       id: layer,
@@ -1499,17 +1499,15 @@ export function ironTemplateEdit(
       ...(machine === "c1" ? { cutMode: "through" as const } : {}),
       objects: [],
     },
-    index: running.layers.length,
+    index: steps.layers().length,
   });
-  const count = () =>
-    (running.layers.find((each) => each.id === layer) as Layer).objects.length;
   const style = { fill: null, stroke: "#1971c2", strokeWidth: 0.1 };
   const made: MadeTemplate[] = [];
   // The printed pieces that took a notch, cut anew with it, on their plates.
   const notchedLines = new Map<Id, Map<number, Point[]>>();
   plan.sheets.forEach((sheet, at) => {
     const plate = plates + at;
-    const corner: Point = [plateLeft(running, plate), plateTop(running, plate)];
+    const corner: Point = [plateLeft(laid, plate), plateTop(laid, plate)];
     const onPlate = (points: readonly Point[]): Point[] =>
       points.map(
         ([x, y]): Point =>
@@ -1528,14 +1526,14 @@ export function ironTemplateEdit(
       sheet,
       `${sheet.order} ${names.colors[sheet.name]}`.toUpperCase(),
     );
-    const group = newId(running, "group");
-    run({ type: "add-group", group: { id: group, name: title } });
+    const group = steps.newId("group");
+    steps.run({ type: "add-group", group: { id: group, name: title } });
     const add = (name: string, outlines: readonly (readonly Point[])[]) => {
-      const id = newId(running, "path");
-      run({
+      const id = steps.newId("path");
+      steps.run({
         type: "add-object",
         layer,
-        index: count(),
+        index: steps.end(layer),
         object: {
           id,
           kind: "path",
@@ -1588,12 +1586,12 @@ export function ironTemplateEdit(
     (points: readonly Point[]): Point[] =>
       points.map(
         ([x, y]): Point => [
-          x - plan.garment.design.x + design.x + plateLeft(running, plate),
-          y - plan.garment.design.y + design.y + plateTop(running, plate),
+          x - plan.garment.design.x + design.x + plateLeft(laid, plate),
+          y - plan.garment.design.y + design.y + plateTop(laid, plate),
         ],
       );
   for (const [id, lines] of notchedLines) {
-    const object = running.objects[id] as DrawObject;
+    const object = document.objects[id] as DrawObject;
     const piece = plan.sheets
       .flatMap((sheet) => sheet.windows)
       .find((each) => each.piece.object === id) as TemplateWindow;
@@ -1602,16 +1600,14 @@ export function ironTemplateEdit(
         ? toPlate(piece.piece.plate)(lines.get(at) as Point[])
         : line.points,
     );
-    const index = (
-      running.layers.find((each) => each.objects.includes(id)) as Layer
-    ).objects.indexOf(id);
-    const layerOf = (
-      running.layers.find((each) => each.objects.includes(id)) as Layer
-    ).id;
-    run({ type: "remove-object", id });
-    run({
+    const layerOf = steps
+      .layers()
+      .find((each) => each.objects.includes(id)) as Layer;
+    const index = layerOf.objects.indexOf(id);
+    steps.run({ type: "remove-object", id });
+    steps.run({
       type: "add-object",
-      layer: layerOf,
+      layer: layerOf.id,
       index,
       object: {
         id,
@@ -1627,7 +1623,7 @@ export function ironTemplateEdit(
   }
   return {
     label: `Add ${plan.sheets.length} iron-on template(s)`,
-    operations,
+    operations: steps.operations,
     plan,
     templates: made,
   };

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import type { BuildResult } from "../src/main/solidcraft/build.ts";
+import { inlineWork } from "../src/main/work/jobs.ts";
 import { History } from "../src/shared/document/history.ts";
 import { TOPPER_DEFAULTS } from "../src/shared/document/letters.ts";
 import {
@@ -390,6 +391,27 @@ describe("assembling for the chat", () => {
       undefined,
     );
     assert.deepEqual(offered, ["Rätselbox", "The parts assembled"]);
+  });
+
+  it("assembles in the thread of the work, and leaves a design alone that changed meanwhile", async () => {
+    const { space } = kitBox();
+    const asked: string[] = [];
+    const busy = workspace(space.history.document, {
+      history: space.history,
+      work: {
+        run: async (job, input) => {
+          asked.push(job);
+          space.history.undo();
+          return inlineWork.run(job, input);
+        },
+      },
+    });
+    await assert.rejects(
+      async () => busy.call("assemble_parts", {}),
+      /The design changed while its parts were put together, so nothing changed/,
+    );
+    assert.deepEqual(asked, ["assemble"]);
+    assert.equal(space.history.document.assembly, undefined);
   });
 
   it("builds it in SolidCraft where asked, and refuses without SolidCraft, a kit or box unknown, or no parts", async () => {

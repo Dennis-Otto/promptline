@@ -18,9 +18,7 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
-  type Layer,
   MAX_PLATES,
-  newId,
   ownPlateMachine,
   plateArtboard,
   plateAt,
@@ -29,8 +27,9 @@ import {
   platesOf,
   plateTop,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
+import { running } from "./running.ts";
 import { variantsOf } from "./variants.ts";
 import {
   objectLines,
@@ -257,19 +256,14 @@ export function vinylEdit(
       { key: "refused.plates", values: { count: more, most: MAX_PLATES } },
     );
   }
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   // The plates of the colours, each other colour on a new one, named after its colour.
   const plateOf = (at: number) => (at === 0 ? first : plates + at - 1);
   if (more > 0) {
     // On the machine of the design's plate: a new plate follows the artboard, whose
     // laser would cut the vinyl of the other colours.
     const own = ownPlateMachine(document, first);
-    run({
+    steps.run({
       type: "set-plates",
       plates: plates + more,
       ...(own
@@ -293,6 +287,7 @@ export function vinylEdit(
       }),
     });
   }
+  const laid = steps.document();
   // The marks and the frame lie around the design and its marks alike on each colour.
   const marks = vinyl.align === "marks" ? markPlaces(design, vinyl.margin) : [];
   const whole =
@@ -310,10 +305,10 @@ export function vinylEdit(
   const made: { color: string; layer: Id; plate: number; ids: Id[] }[] = [];
   colors.forEach((color, at) => {
     const plate = plateOf(at);
-    const by = plateLeft(running, plate) - plateLeft(running, first);
-    const down = plateTop(running, plate) - plateTop(running, first);
-    const layer = newId(running, "layer");
-    run({
+    const by = plateLeft(laid, plate) - plateLeft(laid, first);
+    const down = plateTop(laid, plate) - plateTop(laid, first);
+    const layer = steps.newId("layer");
+    steps.run({
       type: "add-layer",
       layer: {
         id: layer,
@@ -327,28 +322,25 @@ export function vinylEdit(
           : { vinyl: true as const }),
         objects: [],
       },
-      index: running.layers.length,
+      index: steps.layers().length,
     });
-    const count = () =>
-      (running.layers.find((each) => each.id === layer) as Layer).objects
-        .length;
     const own = objects
       .filter((object) => vinylColor(object) === color)
       .map((object) => object.id);
     for (const id of own) {
-      run({ type: "move-object", id, layer, index: count() });
+      steps.run({ type: "move-object", id, layer, index: steps.end(layer) });
     }
-    for (const operation of movedBy(running, own, by, down)) {
-      run(operation);
+    for (const operation of movedBy(laid, own, by, down)) {
+      steps.run(operation);
     }
     const added: Id[] = [];
     const style = { fill: color, stroke: null, strokeWidth: 0 };
     for (const [x, y] of marks) {
-      const id = newId(running, "path");
-      run({
+      const id = steps.newId("path");
+      steps.run({
         type: "add-object",
         layer,
-        index: count(),
+        index: steps.end(layer),
         object: {
           id,
           kind: "path",
@@ -363,11 +355,11 @@ export function vinylEdit(
     }
     // A frame of its own where no weeding frames the colour.
     if (vinyl.align === "frame" && vinyl.weeding === "none") {
-      const id = newId(running, "rect");
-      run({
+      const id = steps.newId("rect");
+      steps.run({
         type: "add-object",
         layer,
-        index: count(),
+        index: steps.end(layer),
         object: {
           id,
           kind: "rect",
@@ -391,7 +383,7 @@ export function vinylEdit(
     }
     if (vinyl.weeding !== "none") {
       const weeded = weedingEdit(
-        running,
+        steps.document(),
         [...own, ...added],
         { margin: vinyl.margin, lines: vinyl.weeding as WeedingLines },
         names.weeding,
@@ -403,7 +395,7 @@ export function vinylEdit(
         },
       );
       for (const operation of weeded.operations) {
-        run(operation);
+        steps.run(operation);
       }
       added.push(...weeded.ids);
     }
@@ -411,14 +403,13 @@ export function vinylEdit(
   });
   // The layers that the design leaves empty go, unless they were empty before.
   for (const layer of document.layers) {
-    const now = running.layers.find((each) => each.id === layer.id) as Layer;
-    if (layer.objects.length > 0 && now.objects.length === 0) {
-      run({ type: "remove-layer", id: layer.id });
+    if (layer.objects.length > 0 && steps.end(layer.id) === 0) {
+      steps.run({ type: "remove-layer", id: layer.id });
     }
   }
   return {
     label: `Cut ${objects.length} object(s) in vinyl of ${colors.length} colour(s)`,
-    operations,
+    operations: steps.operations,
     colors: made,
   };
 }

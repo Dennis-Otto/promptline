@@ -35,6 +35,9 @@ export class ModelError extends Error {}
 
 const decoder = new TextDecoder();
 
+/** The decoder of a header, which gives a character for each byte, whatever its text is written in. */
+const byteDecoder = new TextDecoder("latin1");
+
 /** A ModelError where a model would have more vertices than MOST_VERTICES. */
 function roomFor(vertices: number): void {
   if (vertices > MOST_VERTICES) {
@@ -237,7 +240,9 @@ interface PlyProperty {
 
 /** A PLY, in text or binary: its vertices, and its faces where it has any. */
 function readPly(bytes: Uint8Array): Mesh {
-  const head = decoder.decode(bytes.subarray(0, Math.min(bytes.length, 4096)));
+  // A character for each byte, so that the data starts where the header says: a comment
+  // with an umlaut, which takes two bytes, would shift it.
+  const head = byteDecoder.decode(bytes.subarray(0, 4096));
   const end = head.indexOf("end_header");
   if (!head.startsWith("ply") || end < 0) {
     throw new ModelError("The PLY has no header.");
@@ -295,7 +300,6 @@ function readPly(bytes: Uint8Array): Mesh {
   const positions: number[] = [];
   const triangles: number[] = [];
   let start = head.indexOf("\n", end) + 1;
-  // The header is text, so its bytes are as many as its characters.
   if (format === "ascii") {
     const words = decoder
       .decode(bytes.subarray(start))
@@ -507,7 +511,10 @@ function read3mf(bytes: Uint8Array): Mesh {
         ).map((value) => value * unit),
       );
     }
-    triangles.push(...object.triangles.map((index) => index + base));
+    // One by one, as the call of a function takes no more than some 100,000 numbers.
+    for (const index of object.triangles) {
+      triangles.push(index + base);
+    }
     for (const part of object.parts) {
       place(part.id, after(matrix, part.matrix), depth + 1);
     }

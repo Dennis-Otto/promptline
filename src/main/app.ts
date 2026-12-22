@@ -206,6 +206,7 @@ import {
 } from "./agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { alignMarksHandlers, marksNoteText } from "./align-to-marks.ts";
+import { assembleHere } from "./assemble.ts";
 import { atommAccount } from "./atomm-account.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
@@ -4414,6 +4415,10 @@ export function startApp(
       return result;
     });
     ipcMain.handle("nest-cancel", () => nesting.cancel());
+    // The parts put together in 3D by their joints, in the thread of the work.
+    ipcMain.handle("assemble", () =>
+      assembleHere(history, materials.list(), work, changed),
+    );
     // The window's papercraft: a model unfolded into paper, its pieces shown as they
     // come and nested beside the main process, one step of the user.
     paperIpc({

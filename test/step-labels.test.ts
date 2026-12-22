@@ -67,7 +67,7 @@ const EXAMPLES: Readonly<Record<string, string>> = {
   "Keep a side ${constraint.kind}": "Keep a side vertical",
   "Keep a side ${constraint.kind} to another":
     "Keep a side perpendicular to another",
-  'Make ${ids.length === 1 ? "a sticker" : `${ids.length} stickers`}':
+  'Make ${added.length === 1 ? "a sticker" : `${added.length} stickers`}':
     "Make 3 stickers",
   'Prepare an order of ${copies} on ${plates.length === 1 ? "1 plate" : `${plates.length} plates`}':
     "Prepare an order of 9 on 2 plates",

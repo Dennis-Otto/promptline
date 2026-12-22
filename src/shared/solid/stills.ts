@@ -47,6 +47,12 @@ export interface StillAsk {
   readonly lift: boolean;
   /** Whether a new part that is small in the picture shows large as well, beside it. */
   readonly detail?: boolean;
+  /**
+   * Whether only the ways of the parts count, each of many alike ones its own, as in an
+   * animation, which has a camera of its own and no arrows: the camera then looks at all
+   * that shows, as looking for what hides the new parts took most of the time of a plan.
+   */
+  readonly each?: boolean;
 }
 
 /** A close look at a small new part, which shows in a circle beside the picture. */
@@ -636,7 +642,7 @@ export function stillPlan(
           eyeOf(...given),
         ) < LEAST_FACING,
     );
-  if (focus.length === 0) {
+  if (focus.length === 0 || ask.each) {
     const whole = unionOf([...drawn.values()]);
     const [yaw, pitch] = given ?? LOOK_ANGLES["front-right"];
     return {

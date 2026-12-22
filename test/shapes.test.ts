@@ -138,6 +138,17 @@ describe("a shape by hand", () => {
       ),
     };
     assert.equal(topOpenLayer(lockTop)?.id, welcome.layers[0]?.id);
+    // Nor onto a hidden one, on which nobody would see it, as on the guides of the sample,
+    // unless all that are open are hidden.
+    const hidden = (...at: number[]) => ({
+      ...welcome,
+      layers: welcome.layers.map((layer, index) => ({
+        ...layer,
+        visible: !at.includes(index),
+      })),
+    });
+    assert.equal(topOpenLayer(hidden(1))?.id, welcome.layers[0]?.id);
+    assert.equal(topOpenLayer(hidden(0, 1))?.id, welcome.layers[1]?.id);
     const edit = shapeEdit(lockTop, "rect", box);
     assert.deepEqual(
       edit?.operations.map((operation) =>

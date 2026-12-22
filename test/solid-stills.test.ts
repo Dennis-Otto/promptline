@@ -108,6 +108,21 @@ describe("the pictures of the model that Promptline renders", () => {
     assert.deepEqual(plan.arrows, []);
   });
 
+  it("gives an animation the ways of the new parts alone, without aiming a camera at them", () => {
+    const ask = { ...ASK, parts: 3, focus: [2, 3] };
+    const aimed = stillPlan(BOX, ORDER, ask);
+    const plan = stillPlan(BOX, ORDER, { ...ask, each: true });
+    assert.deepEqual(Object.keys(plan.moves).sort(), ["front", "lid"]);
+    assert.deepEqual(plan.moves, aimed.moves);
+    assert.deepEqual(plan.shown, aimed.shown);
+    assert.deepEqual(plan.focus, ["front", "lid"]);
+    // From where a camera that nobody aims looks, at all that shows as it comes in.
+    assert.deepEqual([plan.yaw, plan.pitch], LOOK_ANGLES["front-right"]);
+    assert.ok(plan.radius > Math.hypot(50, 30, 23));
+    assert.deepEqual(plan.arrows, []);
+    assert.deepEqual(plan.through, []);
+  });
+
   it("lifts the new part out of its place the way it goes in, with arrows beside it to where it goes", () => {
     const plan = stillPlan(BOX, ORDER, { ...ASK, focus: [3] });
     assert.deepEqual(plan.focus, ["lid"]);

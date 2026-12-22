@@ -18,9 +18,10 @@
 import type { BedPhoto, Point } from "../document/bed.ts";
 import { CUT_STYLE } from "../document/folding.ts";
 import { MACHINES, type Machine } from "../document/machines.ts";
-import { type Document, type Id, newId } from "../document/model.ts";
-import { apply, type Operation } from "../document/operations.ts";
+import type { Document, Id } from "../document/model.ts";
+import type { Operation } from "../document/operations.ts";
 import { CUT_LAYERS } from "../document/print-cut.ts";
+import { running } from "../document/running.ts";
 import { loopsOf, simplified, smoothLoop, turning } from "../document/trace.ts";
 import { boardColour } from "./board.ts";
 import { coloursOf, DUST, freeSheet, type SheetLook } from "./free.ts";
@@ -306,27 +307,22 @@ export function scanCutEdit(
   // The label of the step where it only puts a scan under the drawing.
   fetched = "Fetch the scan of the C1",
 ): { label: string; operations: Operation[]; group: Id | null; ids: Id[] } {
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   for (const operation of before) {
-    run(operation);
+    steps.run(operation);
   }
   if (loops.length === 0) {
     return {
       label: fetched,
-      operations,
+      operations: steps.operations,
       group: null,
       ids: [],
     };
   }
-  let layer = running.layers.find((each) => each.process === "cut")?.id;
+  let layer = steps.layers().find((each) => each.process === "cut")?.id;
   if (!layer) {
-    layer = newId(running, "layer");
-    run({
+    layer = steps.newId("layer");
+    steps.run({
       type: "add-layer",
       layer: {
         id: layer,
@@ -336,31 +332,28 @@ export function scanCutEdit(
         process: "cut",
         objects: [],
       },
-      index: running.layers.length,
+      index: steps.layers().length,
     });
   }
+  const { groups } = steps.document();
   let number = 1;
   while (
-    Object.values(running.groups ?? {}).some(
+    Object.values(groups ?? {}).some(
       (each) => each.name === `${names.title} ${number}`,
     )
   ) {
     number += 1;
   }
   const title = `${names.title} ${number}`;
-  const group = newId(running, "group");
-  run({ type: "add-group", group: { id: group, name: title } });
+  const group = steps.newId("group");
+  steps.run({ type: "add-group", group: { id: group, name: title } });
   const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
   const ids = loops.map((loop, index) => {
-    const id = newId(running, "path");
-    run({
+    const id = steps.newId("path");
+    steps.run({
       type: "add-object",
       layer: layer as Id,
-      index: (
-        running.layers.find((each) => each.id === layer) as {
-          objects: readonly Id[];
-        }
-      ).objects.length,
+      index: steps.end(layer as Id),
       object: {
         id,
         kind: "path",
@@ -374,5 +367,10 @@ export function scanCutEdit(
     });
     return id;
   });
-  return { label: "Cut around the print", operations, group, ids };
+  return {
+    label: "Cut around the print",
+    operations: steps.operations,
+    group,
+    ids,
+  };
 }
