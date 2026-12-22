@@ -18843,7 +18843,9 @@ function starsProject(count) {
     };
     layers[0].objects.push(id);
   }
-  return packProject({ ...start, objects, layers }, "0.0.0", {
+  // As large as the X1's working area, on which all of the stars lie and show.
+  const artboard = { width: 615, height: 320 };
+  return packProject({ ...start, artboard, objects, layers }, "0.0.0", {
     session: null,
     entries: [],
   });
