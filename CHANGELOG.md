@@ -7,6 +7,31 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.49.0](https://github.com/Dennis-Otto/promptline/compare/v1.48.0...v1.49.0) (2026-12-22)
+
+
+### Features
+
+* **3d:** fit the joints of a model to the sheet, as large as it was ([#710](https://github.com/Dennis-Otto/promptline/issues/710)) ([621ff29](https://github.com/Dennis-Otto/promptline/commit/621ff298905c64401934468884b6d1c970b14db3))
+* **3d:** let a part be as thick as its own sheet ([#717](https://github.com/Dennis-Otto/promptline/issues/717)) ([125bceb](https://github.com/Dennis-Otto/promptline/commit/125bceb00bb84bb52ed52c8cf6fe596ca644b05b))
+* **3d:** take a model of 3D apart into flat parts for the laser ([#706](https://github.com/Dennis-Otto/promptline/issues/706)) ([3faf3a3](https://github.com/Dennis-Otto/promptline/commit/3faf3a3234fd90a2ca6f580df90d7fd1a4ed345c))
+* **chat:** build a piece of boards from a sentence, with its joints ([#716](https://github.com/Dennis-Otto/promptline/issues/716)) ([f7f82d9](https://github.com/Dennis-Otto/promptline/commit/f7f82d958fb48b88fcbab235ea35f80b3b8b1269))
+* **chat:** read the history and go back several steps at once ([#723](https://github.com/Dennis-Otto/promptline/issues/723)) ([d3c4996](https://github.com/Dennis-Otto/promptline/commit/d3c4996f280e0649c5bda0223cdfd0a544777f3b))
+* **chat:** search the web and read its pages, plans and pictures ([#713](https://github.com/Dennis-Otto/promptline/issues/713)) ([39e99bd](https://github.com/Dennis-Otto/promptline/commit/39e99bd60d32c58057719ce4a8cf66da8dd388a0))
+* **devices:** test each device step by step, and drop the mark of what works ([#711](https://github.com/Dennis-Otto/promptline/issues/711)) ([8337aff](https://github.com/Dennis-Otto/promptline/commit/8337afffbca032e6f4fdaad41be3a7aa39156c60))
+* **x1:** design round cups for the X1 on its rotary attachment ([#709](https://github.com/Dennis-Otto/promptline/issues/709)) ([aea3bae](https://github.com/Dennis-Otto/promptline/commit/aea3baee850f1fbe867897b1b6292492e62ed513))
+
+
+### Bug fixes
+
+* say which pictures didn't come and why, and keep the phones in use paired ([#720](https://github.com/Dennis-Otto/promptline/issues/720)) ([a234658](https://github.com/Dennis-Otto/promptline/commit/a234658832ef5fc42d0665d8addded82585cdc01))
+
+
+### Performance
+
+* **chat:** give the agents the common tools at once and let them look up the rest ([#707](https://github.com/Dennis-Otto/promptline/issues/707)) ([d1e065e](https://github.com/Dennis-Otto/promptline/commit/d1e065eb0e5d632277444ab90ffc481455af6856))
+* **open:** show a large project in parts and answer while it loads ([#712](https://github.com/Dennis-Otto/promptline/issues/712)) ([1cb80eb](https://github.com/Dennis-Otto/promptline/commit/1cb80eba211fccb75f2d168c7961871b0d771ec4))
+
 ## [1.48.0](https://github.com/Dennis-Otto/promptline/compare/v1.47.0...v1.48.0) (2026-12-22)
 
 ### Features
