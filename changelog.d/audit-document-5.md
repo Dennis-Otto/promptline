@@ -8,6 +8,8 @@
 - **Very long outlines are smoothed, set onto a sticker sheet and sent to xTool Studio**, where one of some metres with fine detail, or of more than a hundred thousand points, failed with an error of the computer.
 - **Pictures reach xTool Studio at their exact size.** A large picture of many pixels, such as a print of 330 mm for the O1, was up to 0.3 mm smaller or larger there than the line that cuts it out.
 - **Middle lines keep the dots.** Handwriting vectorized as middle lines lost the dots of ä, ö, ü and i and every full stop. Each is now a small circle.
+- **An SVG comes in at its true size.** Shapes measured in mm or %, such as a rectangle 80mm wide, came in as pixels, a quarter as large; drawings whose transform makes them very small or very large came in up to a tenth too large, or as nothing; a drawing inside another, and one of other proportions than its page, now lie where a browser shows them.
+- **Every colour of an SVG is read**, by all names of CSS, with a transparency or by its hue. A line in *tomato* or *brown* came in invisible.
 
 ### Performance
 
