@@ -185,6 +185,39 @@ describe("a press fit and a hole that turns", () => {
     );
   });
 
+  it("lets an axle turn in both walls that hold it by its one hinge on either", () => {
+    const lower = disc("Lower", circle(20, 20, 2.15), 3);
+    const upper = disc("Upper", circle(20, 20, 2.15), 13);
+    const design = [lower, upper, AXLE];
+    const turning = (joints: Readonly<Record<string, Joint>>) =>
+      verdicts(design, drawing({}, joints));
+    assert.deepEqual(turning({ turn: hinge("Axle", "Lower") }), {
+      Lower: [false, false],
+      Upper: [false, false],
+    });
+    // Not where the hinge runs beside the hole of the other wall, or across it.
+    for (const line of [
+      { from: [40, 10, 0], to: [40, 10, 20] },
+      { from: [10, 10, 10], to: [20, 10, 10] },
+    ] as const) {
+      assert.deepEqual(
+        turning({ turn: { ...hinge("Axle", "Lower"), ...line } }),
+        { Lower: [false, false], Upper: [false, true] },
+        JSON.stringify(line),
+      );
+    }
+    // Nor where the other wall moves on its own, or the axle turns on what isn't placed.
+    const slide: Joint = { ...hinge("Upper", null), kind: "slide", max: 5 };
+    assert.deepEqual(turning({ turn: hinge("Axle", "Lower"), slide }), {
+      Lower: [false, false],
+      Upper: [false, true],
+    });
+    assert.deepEqual(turning({ turn: hinge("Axle", "Elsewhere") }), {
+      Lower: [false, true],
+      Upper: [false, true],
+    });
+  });
+
   it("finds no thin web and no pin that doesn't fit in a box with its hinge, latch and lock, whatever their kerf", () => {
     for (const kerf of [0, 0.1, 0.2, 0.3]) {
       let document = createDocument({ width: 1200, height: 1200 });

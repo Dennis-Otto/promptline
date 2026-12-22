@@ -306,30 +306,88 @@ function dot(a: Vector, b: Vector): number {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+/** Whether the line of a joint runs along a way of the world, within a few degrees. */
+function runsAlong(joint: Joint, way: Vector): boolean {
+  return Math.abs(dot(wayOf(joint), way)) >= PARALLEL;
+}
+
+/** The way of the line of a joint, a unit vector. */
+function wayOf(joint: Joint): Vector {
+  const line = minus(joint.to, joint.from);
+  const size = Math.hypot(...line);
+  return [line[0] / size, line[1] / size, line[2] / size];
+}
+
+/**
+ * Whether the line of a joint is that of a hole: along its axis, a unit vector of the
+ * world, and past its middle by no more than a slack, in mm.
+ */
+export function throughHole(
+  joint: Joint,
+  middle: Vector,
+  axis: Vector,
+  slack: number,
+): boolean {
+  const off = minus(middle, joint.from);
+  const across = Math.sqrt(
+    Math.max(0, dot(off, off) - dot(off, wayOf(joint)) ** 2),
+  );
+  return runsAlong(joint, axis) && across <= slack + 0.5;
+}
+
+/** The groups of placed parts that no joint moves, which stand still to each other. */
+export function stillGroups(
+  placed: readonly ChosenPart[],
+  joints: readonly Joint[],
+  group: (id: string) => string,
+): ReadonlySet<string> {
+  const still = new Set(placed.map((each) => group(each.part.id)));
+  for (const joint of joints) {
+    still.delete(group(joint.part));
+  }
+  return still;
+}
+
+/**
+ * Whether a joint moves one group of parts to another: on a part of the other, on the
+ * world, or on a part that stands still to the other, as an axle through two walls turns
+ * in both by its one hinge on either.
+ */
+export function movesTo(
+  joint: Joint,
+  one: string,
+  other: string,
+  group: (id: string) => string,
+  still: ReadonlySet<string>,
+): boolean {
+  if (group(joint.part) !== one) {
+    return false;
+  }
+  if (joint.base === null) {
+    return true;
+  }
+  const base = group(joint.base);
+  return base === other || (still.has(base) && still.has(other));
+}
+
 /** The joint that moves a free part in its hole, by its name: of its kind, along the hole. */
 function jointOf(
   move: FreeMove,
   joints: Readonly<Record<string, Joint>>,
   group: (id: string) => string,
+  still: ReadonlySet<string>,
 ): readonly [string, Joint] | undefined {
   const mine = group(move.part.part.id);
   const theirs = group(move.base.part.id);
-  return Object.entries(joints).find(([, joint]) => {
-    const moving = group(joint.part);
-    const base = joint.base === null ? null : group(joint.base);
-    const line = minus(joint.to, joint.from);
-    const size = Math.hypot(...line);
-    const unit: Vector = [line[0] / size, line[1] / size, line[2] / size];
-    const off = minus(move.at, joint.from);
-    const across = Math.sqrt(Math.max(0, dot(off, off) - dot(off, unit) ** 2));
-    return (
+  return Object.entries(joints).find(
+    ([, joint]) =>
       joint.kind === (move.motion === "turn" ? "hinge" : "slide") &&
-      ((moving === mine && (base === null || base === theirs)) ||
-        (moving === theirs && (base === null || base === mine))) &&
-      Math.abs(dot(unit, move.along)) >= PARALLEL &&
-      (move.motion === "slide" || across <= move.slack + 0.5)
-    );
-  });
+      (movesTo(joint, mine, theirs, group, still) ||
+        movesTo(joint, theirs, mine, group, still)) &&
+      (move.motion === "turn"
+        ? throughHole(joint, move.at, move.along, move.slack)
+        : runsAlong(joint, move.along)),
+  );
 }
 
 /** What the problems of the parts that move were last worked out from, and the problems. */
@@ -379,10 +437,11 @@ function findProblems(
   joints: Readonly<Record<string, Joint>>,
 ): BuildProblem[] {
   const group = glueGroups(placed);
+  const still = stillGroups(placed, Object.values(joints), group);
   const problems = freeMoves(placed, thickness).flatMap(
     (move): BuildProblem[] => {
       const names = { part: move.part.name, base: move.base.name };
-      const joint = jointOf(move, joints, group);
+      const joint = jointOf(move, joints, group, still);
       if (!joint) {
         return [
           move.motion === "turn"

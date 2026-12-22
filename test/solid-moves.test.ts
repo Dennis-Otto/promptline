@@ -327,6 +327,37 @@ describe("the parts that move", () => {
     }
   });
 
+  it("takes one joint of an axle for both walls that hold it, unless one of them moves", () => {
+    const back: ChosenPart = {
+      ...placed(
+        part("Back", rectangle(0, 0, 100, 60), [circle(30, 30, 7)]),
+        [0, 60, 26],
+      ),
+    };
+    // An axle upright through both holes, 12 mm wide and 40 mm long.
+    const axle: ChosenPart = {
+      part: part("Axle", rectangle(600, 0, 12, 40)),
+      name: "Axle",
+      placement: { at: [24, 27, 35], facing: "front", turn: 0 },
+    };
+    const design = [front, back, axle];
+    const turn = { ...TURN, part: "Axle", base: "Front" };
+    assert.deepEqual(moveProblems(design, 6, {}), [
+      { kind: "turns-free", part: "Axle", base: "Front" },
+      { kind: "turns-free", part: "Axle", base: "Back" },
+    ]);
+    assert.deepEqual(moveProblems(design, 6, { Turn: turn }), []);
+    assert.deepEqual(
+      moveProblems(design, 6, { Turn: { ...turn, base: "Back" } }),
+      [],
+    );
+    // A back that comes off takes the axle along or leaves it: that needs its own word.
+    const off = joint("slide", "Back", [0, 0, 0], [0, 0, 10], [0, 50]);
+    assert.deepEqual(moveProblems(design, 6, { Turn: turn, Off: off }), [
+      { kind: "turns-free", part: "Axle", base: "Back" },
+    ]);
+  });
+
   it("names the round part of a group in a hole, and once each", () => {
     // An axle glued in the hub, both in the hole: the hub turns all round.
     const axle = placed(
