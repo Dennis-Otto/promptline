@@ -481,12 +481,20 @@ export function withoutResume(log: ChatLog, at: number): ChatLog {
   };
 }
 
-/** The chat that a file holds, its wrong entries left out; an empty chat for none. */
+/**
+ * The chat that a file holds, its wrong entries left out; an empty chat for none. A
+ * slideshow no longer names its job, which ended with that run of the app: the jobs count
+ * from one again, and the first pictures of the next run joined the old slideshow.
+ */
 export function chatLogFrom(raw: unknown): ChatLog {
   const log = (raw ?? {}) as Record<string, unknown>;
   const entries = Array.isArray(log.entries)
-    ? log.entries.flatMap((each) => {
+    ? log.entries.flatMap((each): ChatEntry[] => {
         const entry = entryFrom(each);
+        if (entry?.type === "pictures") {
+          const { job: _job, ...slideshow } = entry;
+          return [slideshow];
+        }
         return entry ? [entry] : [];
       })
     : [];
