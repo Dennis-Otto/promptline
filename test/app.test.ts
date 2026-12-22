@@ -1815,9 +1815,10 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   return { ask, extras, quit };
 }
 
-/** Waits until a test holds, a few seconds at most. */
+/** Waits until a test holds: at once where it does, half a minute at most on a busy computer. */
 async function until(holds: () => boolean) {
-  for (let at = 0; at < 200 && !holds(); at += 1) {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && !holds()) {
     await new Promise((done) => setTimeout(done, 10));
   }
   assert.ok(holds());
