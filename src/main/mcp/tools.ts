@@ -780,6 +780,7 @@ import {
   MAX_RESULT,
   REFUSED,
   REFUSED_WITH,
+  recording,
   runTools,
 } from "./run-tools.ts";
 
@@ -15150,8 +15151,12 @@ export const TOOLS: readonly Tool[] = [
       bleed: bleedInput,
     },
     readOnly: false,
-    run: async (workspace, { id, style, distance, marks, holes, bleed }) => {
-      const document = workspace.history.document;
+    run: async (outer, { id, style, distance, marks, holes, bleed }) => {
+      // The picture cut out, the sticker and its marks, each a step of its tool, are one.
+      const made: Transaction[] = [];
+      const { history } = outer;
+      const workspace = { ...outer, history: recording(history, made) };
+      const document = history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
         throw new DocumentError(
@@ -15166,18 +15171,18 @@ export const TOOLS: readonly Tool[] = [
         style === "cartoon" ? false : await cutHere(workspace, picture, false);
       const by = freed === true ? "ISNet" : "picture model";
       if (freed !== true && workspace.generate) {
-        const made = await workspace.generate(
+        const drawn = await workspace.generate(
           style === "cartoon"
             ? "Turn the main subject of this picture into a clean cartoon with clear dark outlines and flat colours, on a plain pure white background, nothing else around it, no shadow."
             : "Cut out the main subject of this picture and put it on a plain pure white background, nothing else around it, no shadow, its look unchanged.",
           1,
           [asItCame(picture)],
         );
-        if ("files" in made && made.files[0]) {
-          await replacePicture(workspace, picture.id, made.files[0]);
+        if ("files" in drawn && drawn.files[0]) {
+          await replacePicture(workspace, picture.id, drawn.files[0]);
           freed = true;
-        } else if ("why" in made) {
-          freed = made.why;
+        } else if ("why" in drawn) {
+          freed = drawn.why;
         }
       }
       const cut = (await toolOf("make_sticker").run(workspace, {
@@ -15194,6 +15199,8 @@ export const TOOLS: readonly Tool[] = [
       if (marks !== false && !marked) {
         toolOf("add_registration_marks").run(workspace, {} as never);
       }
+      history.merge(made, `Make a sticker of ${picture.name}`);
+      workspace.changed(history.document);
       return {
         background: freed === true ? "removed" : "kept",
         ...(freed === true ? { by } : {}),

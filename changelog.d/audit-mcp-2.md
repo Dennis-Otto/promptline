@@ -6,6 +6,8 @@
 - `count_fits` finds no room where its margin takes all of the artboard; it laid copies up to the edge.
 - `assemble_parts` with SolidCraft assembles nothing where SolidCraft is busy, as its refusal says, instead of a step that the agent didn't know of.
 - A model of 3D in a crystal that you turned on the canvas keeps that turn when the agent shows another side of it.
+- A sticker that the agent makes of a picture is one step, which one undo takes back, with its cut line and its marks.
+- An MCP client can't take the name of an agent of the chat, such as Claude Code: its steps were taken back with an answer of the chat.
 
 ### Performance
 

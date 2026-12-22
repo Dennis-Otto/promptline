@@ -273,11 +273,11 @@ function readText(text: string): unknown {
 }
 
 /**
- * The history as the calls of run_tools see it: the history itself, which notes each
- * step that they commit, so that run_tools makes those one step, or takes them back,
- * and never a step that the user or another call made meanwhile.
+ * The history as the calls of run_tools see it, and a tool that runs others: the history
+ * itself, which notes each step that they commit, so that run_tools makes those one step,
+ * or takes them back, and never a step that the user or another call made meanwhile.
  */
-function recording(history: History, made: Transaction[]): History {
+export function recording(history: History, made: Transaction[]): History {
   return new Proxy(history, {
     get(target, key) {
       if (key === "commit") {
