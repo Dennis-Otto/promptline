@@ -26,3 +26,4 @@
 - Each step of a drawing with many objects that follow a side or keep a centre leaves them alone where their side stays, instead of moving each four times to where it is.
 - Undoing a long move with the arrow keys of a thousand objects is immediate, where it took seconds.
 - A page of text breaks into two or three lines that fit a shape at once, where it took seconds.
+- The first check of small, fine paths, such as traced ornaments of a few mm with thousands of points, takes well under a second for fifty of them, where it took up to 40 seconds.
