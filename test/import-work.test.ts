@@ -182,6 +182,7 @@ describe("an import whose work the thread does", () => {
     const { pages } = await readPdf(picturePdf());
     const placed = pdfImportEdit(drawing(), pages, "Photo", 0, {
       pictures: text("file.pdfPictures"),
+      dashed: text("file.pdfDashed"),
     });
     assert.deepEqual(
       paged.history.document,

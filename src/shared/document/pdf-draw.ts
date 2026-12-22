@@ -7,7 +7,8 @@
  * PDF names but doesn't hold, which it gives with its place and size so that the user or
  * the agent can set it again. A clip cuts what it hides: a convex one exactly, any other
  * by the points of what it clips; a picture by its pixels. Content that the PDF hides,
- * such as a layer turned off, stays out. As plain functions over the operators, so that
+ * such as a layer turned off, stays out, and so do the shapes that a soft mask is made
+ * of, such as the shades of a drop shadow, which the page never shows itself. As plain functions over the operators, so that
  * the tests run them without pdf.js; the codes of the operators are pdf.js's, which a
  * test holds to them.
  */
@@ -165,6 +166,8 @@ export interface DrawnShape {
   /** The width of its line in mm, 0 for the thinnest that the device draws. */
   readonly strokeWidth: number;
   readonly evenOdd: boolean;
+  /** Whether the PDF draws its line in dashes, as the folds of a plan; its outline is the whole line. */
+  readonly dashed?: true;
 }
 
 /** A picture of the page: its pixels in RGBA, and the matrix from its pixels, rows down, to mm on the page. */
@@ -191,6 +194,7 @@ export type PdfLeftOut =
   | "gradient"
   | "pattern"
   | "dash"
+  | "mask"
   | "vertical-text"
   | "large-picture"
   | "unreadable-picture";
@@ -225,6 +229,8 @@ interface State {
   fillAlpha: number;
   strokeAlpha: number;
   dashed: boolean;
+  /** Whether a soft mask lets only a part of what is painted show. */
+  masked: boolean;
   clips: readonly Clip[];
   font: string | null;
   fontSize: number;
@@ -434,6 +440,7 @@ export function drawPage(
     fillAlpha: 1,
     strokeAlpha: 1,
     dashed: false,
+    masked: false,
     clips: [],
     font: null,
     fontSize: 0,
@@ -451,8 +458,10 @@ export function drawPage(
   };
   const stack: State[] = [];
   const marked: boolean[] = [];
+  // The transparency groups that the operators stand in, and whether each makes a mask.
+  const groups: boolean[] = [];
   let pendingClip: "nonzero" | "evenodd" | null = null;
-  const shows = () => marked.every(Boolean);
+  const shows = () => marked.every(Boolean) && !groups.includes(true);
   const save = () => stack.push({ ...state });
   const restore = () => {
     state = stack.pop() ?? state;
@@ -472,10 +481,10 @@ export function drawPage(
       },
     ];
   };
-  const clipBox = (box: readonly number[]) => {
+  const clipBox = (box: readonly number[], m: Matrix = state.ctm) => {
     const [x0, y0, x1, y1] = box as [number, number, number, number];
     addClip(
-      subpathsOf([0, x0, y0, 1, x1, y0, 1, x1, y1, 1, x0, y1, 4], state.ctm),
+      subpathsOf([0, x0, y0, 1, x1, y0, 1, x1, y1, 1, x0, y1, 4], m),
       false,
     );
   };
@@ -513,6 +522,9 @@ export function drawPage(
     if (!whole) {
       partly += 1;
     }
+    if (state.masked) {
+      leftOut.add("mask");
+    }
     drawn.push({ ...shape, subpaths });
   };
 
@@ -534,7 +546,8 @@ export function drawPage(
     if ((fill === null && stroke === null) || subpaths.length === 0) {
       return;
     }
-    if (stroke !== null && state.dashed) {
+    const dashed = stroke !== null && state.dashed;
+    if (dashed) {
       leftOut.add("dash");
     }
     add({
@@ -545,6 +558,7 @@ export function drawPage(
       stroke,
       strokeWidth: stroke === null ? 0 : state.lineWidth * lineScale,
       evenOdd,
+      ...(dashed ? { dashed } : {}),
     });
   };
 
@@ -610,6 +624,9 @@ export function drawPage(
         hidden += 1;
         return;
       }
+    }
+    if (state.masked) {
+      leftOut.add("mask");
     }
     drawn.push({ kind: "picture", pixels, columns, rows, matrix });
   };
@@ -792,6 +809,8 @@ export function drawPage(
               state.fillAlpha = value as number;
             } else if (key === "D") {
               state.dashed = (value as [number[]])[0].some((each) => each > 0);
+            } else if (key === "SMask") {
+              state.masked = value === true;
             } else if (key === "Font") {
               [state.font, state.fontSize] = value as [string, number];
             }
@@ -867,20 +886,34 @@ export function drawPage(
           }
           break;
         case PDF_OPS.paintFormXObjectEnd:
+          restore();
+          break;
         case PDF_OPS.endGroup:
+          groups.pop();
           restore();
           break;
         case PDF_OPS.beginGroup: {
           const group = args[0] as {
             matrix?: Matrix | null;
             bbox?: number[] | null;
+            smask?: unknown;
           };
           save();
-          if (group.matrix) {
-            transform(group.matrix);
-          }
+          groups.push(Boolean(group.smask));
+          // Its box lies in the space of its matrix, which the form that it holds then
+          // moves by itself: moved here too, what it draws would lie twice as far off,
+          // mostly out of its own box, and be gone. Rounded as pdf.js rounds the matrix
+          // of the form, so that an outline along the box keeps its sides.
           if (group.bbox) {
-            clipBox(group.bbox);
+            clipBox(
+              group.bbox,
+              group.matrix
+                ? multiply(
+                    state.ctm,
+                    group.matrix.map(Math.fround) as unknown as Matrix,
+                  )
+                : state.ctm,
+            );
           }
           break;
         }

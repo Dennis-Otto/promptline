@@ -186,7 +186,9 @@ describe("the tool import_pdf", () => {
     assert.equal(many.pages, 52);
     assert.equal(many.placed.length, 50);
     assert.deepEqual(many.pagesLeft, [51, 52]);
-    assert.deepEqual(many.changed, ["dashed lines, drawn solid"]);
+    assert.deepEqual(many.changed, [
+      "dashed lines, drawn solid, on a layer of their own where the call names none: mostly folds to score, not cuts",
+    ]);
   });
 
   it("leaves the text of a page that no plate takes out of its report", async () => {

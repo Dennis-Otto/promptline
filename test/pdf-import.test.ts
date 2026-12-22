@@ -278,7 +278,10 @@ describe("what an import notes", () => {
       hidden: 4,
       partly: 2,
     });
-    assert.equal(PDF_LEFT_OUT.dash, "dashed lines, drawn solid");
+    assert.equal(
+      PDF_LEFT_OUT.dash,
+      "dashed lines, drawn solid, on a layer of their own where the call names none: mostly folds to score, not cuts",
+    );
   });
 
   it("lists pages short, runs of three or more as ranges", () => {
@@ -301,7 +304,7 @@ describe("the import of the pages of a PDF", () => {
       [page(1, [shape(), picture([20, 0, 0, -10, 5, 15])])],
       "Sign",
       7,
-      { pictures: "Bilder" },
+      { pictures: "Bilder", dashed: "gestrichelt" },
     );
     assert.equal(edit.label, "Import Sign");
     assert.deepEqual(
@@ -354,6 +357,48 @@ describe("the import of the pages of a PDF", () => {
     assert.deepEqual(second?.transform.slice(4), [
       ...plateCorner(after.artboard, 1),
     ]);
+  });
+
+  it("puts the lines that the PDF draws in dashes onto a layer of their own, for each colour", () => {
+    const dashed = true as const;
+    const names = { pictures: "Bilder", dashed: "gestrichelt" };
+    const one = pdfImportEdit(
+      document(),
+      [page(1, [shape(), shape({ dashed }), shape()])],
+      "Plan",
+      0,
+      names,
+    );
+    assert.deepEqual(one.layers, [
+      { id: "layer-2", name: "Plan", color: "#ff0000", objects: 2 },
+      { id: "layer-3", name: "Plan gestrichelt", color: "#ff0000", objects: 1 },
+    ]);
+    const after = applyAll(document(), one.operations).document;
+    const [fold] = on(after, "layer-3");
+    assert.equal(fold && "dashed" in fold, false);
+    const two = pdfImportEdit(
+      document(),
+      [page(1, [shape({ dashed })]), page(2, [shape({ stroke: "#0000FF" })])],
+      "Plan",
+      0,
+    );
+    assert.deepEqual(
+      two.layers.map((layer) => layer.name),
+      ["Plan #ff0000 dashed", "Plan #0000ff"],
+    );
+    // All onto one layer where the agent names it.
+    const given = pdfImportEdit(
+      document(),
+      [page(1, [shape(), shape({ dashed })])],
+      "Plan",
+      0,
+      undefined,
+      { layer: "layer-1" },
+    );
+    assert.deepEqual(
+      given.layers.map((layer) => layer.objects),
+      [2],
+    );
   });
 
   it("leaves out the pages that no plate takes: past the most plates, or beside variants", () => {

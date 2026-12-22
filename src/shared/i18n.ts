@@ -3179,6 +3179,7 @@ const EN = {
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   "file.pastedPdf": "Pasted PDF",
   "file.pdfPictures": "pictures",
+  "file.pdfDashed": "dashed",
   "file.pdfChanged": "{file} came in with some changes.",
   "file.pdfLocked":
     "The PDF is locked by a password: open it in a PDF viewer and save it without one.",
@@ -3193,7 +3194,10 @@ const EN = {
     "Pages {pages} stayed out: a drawing has {max} plates at most, and no further ones beside variants.",
   "file.pdf.gradient": "Gradients stayed out.",
   "file.pdf.pattern": "Patterns came in as black.",
-  "file.pdf.dash": "Dashed lines came in solid.",
+  "file.pdf.dash":
+    "Dashed lines came in solid, on a layer of their own: score them where they are folds.",
+  "file.pdf.mask":
+    "Shadows and fades came in whole, without their transparency.",
   "file.pdf.vertical-text": "Vertical text stayed out.",
   "file.pdf.large-picture": "Pictures over 40 megapixels stayed out.",
   "file.pdf.unreadable-picture": "Pictures that couldn't be read stayed out.",
@@ -7747,6 +7751,7 @@ const DE: Record<MessageKey, string> = {
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "file.pastedPdf": "Eingefügtes PDF",
   "file.pdfPictures": "Bilder",
+  "file.pdfDashed": "gestrichelt",
   "file.pdfChanged": "„{file}“ kam mit einigen Änderungen.",
   "file.pdfLocked":
     "Das PDF ist mit einem Passwort geschützt: Öffne es in einem PDF-Programm und speichere es ohne Passwort.",
@@ -7761,7 +7766,9 @@ const DE: Record<MessageKey, string> = {
     "Die Seiten {pages} blieben draußen: Eine Zeichnung hat höchstens {max} Platten, und neben Varianten keine weiteren.",
   "file.pdf.gradient": "Verläufe blieben draußen.",
   "file.pdf.pattern": "Muster kamen schwarz.",
-  "file.pdf.dash": "Gestrichelte Linien kamen durchgezogen.",
+  "file.pdf.dash":
+    "Gestrichelte Linien kamen durchgezogen, auf eine eigene Ebene: Falze werden geritzt.",
+  "file.pdf.mask": "Schatten und Verblassendes kamen ganz, ohne Transparenz.",
   "file.pdf.vertical-text": "Senkrechter Text blieb draußen.",
   "file.pdf.large-picture": "Bilder über 40 Megapixel blieben draußen.",
   "file.pdf.unreadable-picture":
