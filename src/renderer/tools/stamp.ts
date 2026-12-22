@@ -30,6 +30,7 @@ import {
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
 import { transformedPath } from "../../shared/document/path-data.ts";
+import { emptiedGroups } from "../../shared/document/refs.ts";
 import {
   notchDepth,
   STAMP_NAMES,
@@ -157,8 +158,13 @@ export function stampEdit(
     running = apply(running, operation).document;
     operations.push(operation);
   };
-  for (const { id } of raised) {
+  const gone = raised.map((each) => each.id);
+  for (const id of gone) {
     run({ type: "remove-object", id });
+  }
+  // The groups that only the design was in go with it.
+  for (const id of emptiedGroups(document, gone)) {
+    run({ type: "remove-group", id });
   }
   const layerFor = (process: "engrave-vector" | "cut", name: string): Id => {
     const { layer, added } = processLayer(running, process, name);
