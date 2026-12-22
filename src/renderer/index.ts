@@ -285,6 +285,7 @@ import { normalizeEdit } from "../shared/document/normalize.ts";
 import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
+import { documentLook } from "../shared/document/own-look.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
   greyBoard,
@@ -2833,7 +2834,7 @@ function draw(shown: Document, frame: Frame = "whole") {
           }
         : null,
       outlineView,
-      materialView ? lookOf(documentMaterial(document)) : null,
+      materialView ? documentLook(document) : null,
       bedView,
       plates,
       part,
@@ -2890,7 +2891,7 @@ function draw(shown: Document, frame: Frame = "whole") {
       canvas.height,
       pictureFailed,
       before.drawn,
-      materialView ? lookOf(documentMaterial(shown)) : null,
+      materialView ? documentLook(shown) : null,
     );
     anew = step && { drawings: [], step };
   }
@@ -3059,9 +3060,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   // the step changed it; or none, drawn anew.
   const picture = scene ? "kept" : moved ? "under" : stepped ? "stepped" : "";
   canvas.dataset.picture = blurred ? "scaled" : picture;
-  canvas.dataset.look = materialView
-    ? lookOf(documentMaterial(shown)).material
-    : "";
+  canvas.dataset.look = materialView ? documentLook(shown).material : "";
   canvas.dataset.outline = String(outlineView);
   // How many pictures are still on their way from the worker that decodes them, and
   // the MB that the decoded ones and all of CanvasKit's memory take.
@@ -6682,7 +6681,7 @@ async function savePreview() {
     return;
   }
   const shown = current;
-  const look = lookOf(documentMaterial(shown));
+  const look = documentLook(shown);
   const bytes =
     (await drawOffPage(shown, 200, {}, look)) ??
     rasterize(kit, shown, 200, look);
@@ -16864,13 +16863,7 @@ const exportPicture = async (
   view: Parameters<typeof drawOffPage>[2],
 ) =>
   (drawsOffPage(look, view) ? await drawOffPage(asked, dpi, view) : null) ??
-  rasterizeReady(
-    kit,
-    asked,
-    dpi,
-    look ? lookOf(documentMaterial(asked)) : null,
-    view,
-  );
+  rasterizeReady(kit, asked, dpi, look ? documentLook(asked) : null, view);
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
 // pictures whole for an export, and at the size that it shows them, decoded off the
@@ -17764,7 +17757,7 @@ async function openCompare(
   }
   compareRuns += 1;
   const run = compareRuns;
-  const tint: Tint = lookOf(documentMaterial(asked));
+  const tint: Tint = documentLook(asked);
   const raster = compareBase(picture.raster, tint);
   const machine = machineLines(asked);
   const lines = linesOf(raster, { linesPerMm: machine ?? DOTS_PER_MM });
@@ -18075,7 +18068,7 @@ async function showLayeredPreview() {
           outlines,
           picture.width + 2 * choice.frame,
           picture.height + 2 * choice.frame,
-          lookOf(current ? documentMaterial(current) : null),
+          current ? documentLook(current) : lookOf(null),
         )
       : "";
 }

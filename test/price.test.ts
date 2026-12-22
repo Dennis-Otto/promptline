@@ -236,7 +236,7 @@ describe("the price of a job", () => {
     assert.match(html, /<h3>Preise<\/h3>/);
     assert.match(
       html,
-      /name="materialPrice" id="setting-materialPrice" inputmode="decimal" value="25"><span class="unit">€\/m²<\/span>/,
+      /name="materialPrice" id="setting-materialPrice" aria-describedby="setting-materialPrice-hint setting-materialPrice-refusal" inputmode="decimal" value="25"><span class="unit">€\/m²<\/span>/,
     );
   });
 

@@ -11924,7 +11924,16 @@ async function plateNamesSteps(page, app) {
       steps: 5,
     },
   );
+  await strayPointer(page, "#sketch-sheet .sketch-ink");
   await page.mouse.up();
+  // Neither another pointer nor the keys that redo elsewhere touch the stroke.
+  await page.keyboard.press("ControlOrMeta+Shift+KeyZ");
+  expect(
+    (await inkIn(page, "#sketch-sheet .sketch-ink", [0.8, 0.8, 0.2, 0.2])) ===
+      0 &&
+      (await inkIn(page, "#sketch-sheet .sketch-ink", [0, 0, 0.7, 0.7])) > 20,
+    "A second pointer drew into the stroke of the first, or Shift undid it.",
+  );
   await page.selectOption("#sketch-sheet [data-sketch-place]", "1");
   // The paper takes the shape of the plate, and the stroke stays on it.
   await page.waitForFunction(
@@ -21702,6 +21711,11 @@ async function pictureWorkSteps(page, app, client, home) {
     [0.1, 0.55],
     [0.22, 0.7],
   ]);
+  expect(
+    (await inkIn(page, "#region-sheet .region-ink", [0.8, 0.8, 0.2, 0.2])) ===
+      0,
+    "A second pointer drew into the mark of the first.",
+  );
   await page.fill("#region-sheet .region-prompt", "Make this spot red");
   delay([0]);
   const shows = await page.locator("#messages .slideshow").count();
@@ -23507,10 +23521,27 @@ async function sketchStroke(target, paper, points) {
   const [first, ...rest] = points.map(at);
   await target.mouse.move(...first);
   await target.mouse.down();
+  await strayPointer(target, paper);
   for (const point of rest) {
     await target.mouse.move(...point, { steps: 5 });
   }
   await target.mouse.up();
+}
+
+/** Another pointer that moves over the bottom right corner of a paper, such as the palm beside a pen. */
+async function strayPointer(target, paper) {
+  await target.locator(paper).evaluate((ink) => {
+    const { right, bottom } = ink.getBoundingClientRect();
+    ink.dispatchEvent(
+      new PointerEvent("pointermove", {
+        pointerId: 77,
+        pointerType: "touch",
+        clientX: right - 3,
+        clientY: bottom - 3,
+        bubbles: true,
+      }),
+    );
+  });
 }
 
 /** What the agent heard last in the chat of the window, as it was written. */

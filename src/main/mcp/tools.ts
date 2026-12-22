@@ -685,7 +685,7 @@ import { VIEWS } from "../../shared/flat/boards.ts";
 import { KIT_NAMES, kitObjects } from "../../shared/flat/edit.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
 import { noteText } from "../../shared/flat/notes.ts";
-import { textOf } from "../../shared/i18n.ts";
+import { type Locale, textOf } from "../../shared/i18n.ts";
 import {
   MAX_PROGRESS_ITEM,
   MAX_PROGRESS_ITEMS,
@@ -2618,6 +2618,27 @@ function sameDesign(
   }
 }
 
+/** What a model lacks of the whole piece: the parts that lie nowhere yet, and those that should move and don't. */
+function modelGaps(workspace: Workspace): {
+  readonly missing: readonly BuildProblem[];
+  readonly moving: readonly BuildProblem[];
+} {
+  const document = workspace.history.document;
+  const parts = solidParts(document);
+  const thickness = buildThickness(document, libraryOf(workspace));
+  return {
+    missing: unplacedParts(document, parts),
+    moving:
+      document.assembly && thickness !== null
+        ? moveProblems(
+            buildParts(parts, document.assembly, thickness),
+            thickness,
+            document.assembly.joints ?? {},
+          )
+        : [],
+  };
+}
+
 /**
  * Refuses a view of the model or a guide of it while parts that the laser cuts are
  * neither placed nor left out with why, once any part is placed, or while parts that
@@ -2627,18 +2648,7 @@ function sameDesign(
  * while the wheels of the lock and its slide stood still.
  */
 function noModelGaps(workspace: Workspace, what: string): void {
-  const document = workspace.history.document;
-  const parts = solidParts(document);
-  const missing = unplacedParts(document, parts);
-  const thickness = buildThickness(document, libraryOf(workspace));
-  const moving =
-    document.assembly && thickness !== null
-      ? moveProblems(
-          buildParts(parts, document.assembly, thickness),
-          thickness,
-          document.assembly.joints ?? {},
-        )
-      : [];
+  const { missing, moving } = modelGaps(workspace);
   if (missing.length + moving.length > 0) {
     throw new DocumentError(
       [
@@ -4259,11 +4269,13 @@ async function madeProduct(
 /**
  * A product picture that the command of the 3D view asks for, with its options, which
  * render_product checks as it checks the agent's: its file and its name for the window,
- * or why not.
+ * or why not, a model that isn't whole yet in the words of the window rather than with
+ * the tools of an agent.
  */
 export async function productFromWindow(
   workspace: Workspace,
   asked: unknown,
+  locale: Locale = "en",
 ): Promise<
   { readonly file: string; readonly name: string } | { readonly error: string }
 > {
@@ -4281,10 +4293,22 @@ export async function productFromWindow(
     };
     return { file, name };
   } catch (error) {
-    if (error instanceof DocumentError) {
-      return { error: error.message };
+    if (!(error instanceof DocumentError)) {
+      throw error;
     }
-    throw error;
+    const text = textOf(locale);
+    const { missing, moving } = modelGaps(workspace);
+    const gaps = [...missing, ...moving];
+    return {
+      error:
+        solidParts(workspace.history.document).length === 0
+          ? text("model3d.empty")
+          : gaps.length > 0
+            ? text("model3d.productGaps", {
+                gaps: gaps.map((gap) => problemText(gap, text)).join(" "),
+              })
+            : error.message,
+    };
   }
 }
 
@@ -12030,7 +12054,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "render_product",
     title: "Render product pictures and animations",
-    description: `Renders product pictures and animations of the model in Promptline itself, without SolidCraft, for the user's shop and Instagram before the first cut, as a maker photographs what they sell: the piece in the colour and the fine grain of its material as Promptline knows it (birch plywood where it knows none), its engravings and scores burnt in, its prints in their colours, its cut edges dark, in the soft light of a studio with a soft shadow and a gentle contact shadow where it stands; on white, on light grey with a soft gradient, or clear (a PNG); no arrows, no edges drawn, no colours of a guide. Use it when the user asks for product photos, pictures for a shop, a post or a story, a picture on white, a turntable, a spinning or rotating view, or an animation of the piece coming together; render_3d and the views of a guide make the sober pictures of steps instead. A picture (jpeg or png) takes a moment, up to ${MOST_PIXELS.picture} pixels; a turntable or an assembly as a GIF (or a webm or mp4 video, as Instagram takes it) takes a few seconds to a minute, its frames drawn one after another while the chat shows how far it is. An assembly brings the parts in, one after another, in the order of place_parts, each the way that it goes in; place the parts in the order that one assembles them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. It waits, as render_3d does, until the parts that the laser cuts are placed and those that move have their joints. The window of Promptline draws it, so it takes it open. The chat shows the file on a card with Download, as a guide: tell the user that it is there. Returns a small picture of it to look at (of an assembly its end), its file of the chat, its name, format, size in pixels, the frames and seconds of an animation, its bytes and how long it took.`,
+    description: `Renders product pictures and animations of the model in Promptline itself, without SolidCraft, for the user's shop and Instagram before the first cut, as a maker photographs what they sell: the piece in the colour and grain of its material (one of the user's own by its name, else birch plywood), its engravings and scores burnt in, light on slate, its prints in their colours, its cut edges dark, in the soft light of a studio with a soft shadow and a gentle contact shadow where it stands; on white, on light grey with a soft gradient, or clear (a PNG); no arrows, no edges drawn, no colours of a guide. Use it when the user asks for product photos, pictures for a shop, a post or a story, a picture on white, a turntable, a spinning or rotating view, or an animation of the piece coming together; render_3d and the views of a guide make the sober pictures of steps instead. A picture (jpeg or png) takes a moment, up to ${MOST_PIXELS.picture} pixels; a turntable or an assembly as a GIF (or a webm or mp4 video, as Instagram takes it) takes a few seconds to a minute, its frames drawn one after another while the chat shows how far it is. An assembly brings the parts in, one after another, in the order of place_parts, each the way that it goes in; place the parts in the order that one assembles them. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a picture, and it refuses while layers that you hid yourself stay hidden; only where the user asks in so many words for pictures without them, give their words in bare. It waits, as render_3d does, until the parts that the laser cuts are placed and those that move have their joints. The window of Promptline draws it, so it takes it open. The chat shows the file on a card with Download, as a guide: tell the user that it is there. Returns a small picture of it to look at (of an assembly its end), its file of the chat, its name, format, size in pixels, the frames and seconds of an animation, its bytes and how long it took.`,
     input: PRODUCT_INPUT,
     readOnly: true,
     run: (workspace, args) => madeProduct(workspace, args),

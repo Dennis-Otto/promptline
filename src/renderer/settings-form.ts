@@ -276,7 +276,9 @@ function controlHtml(
   locale: Locale,
   settings: Settings,
 ): string {
-  const name = `name="${row.key}" id="setting-${row.key}"`;
+  // A screen reader says the hint with the field, and why a value was refused.
+  const said = `${row.hint ? `setting-${row.key}-hint ` : ""}setting-${row.key}-refusal`;
+  const name = `name="${row.key}" id="setting-${row.key}" aria-describedby="${said}"`;
   switch (row.control.kind) {
     case "choice":
       return (
@@ -322,9 +324,9 @@ export function settingsHtml(
             `<label for="setting-${row.key}">${escapeHtml(text(`settings.${row.key}`))}</label>` +
             controlHtml(row, settings[row.key], text, locale, settings) +
             (row.hint
-              ? `<p class="hint">${escapeHtml(text(row.hint))}</p>`
+              ? `<p class="hint" id="setting-${row.key}-hint">${escapeHtml(text(row.hint))}</p>`
               : "") +
-            '<p class="refusal" hidden></p></div>',
+            `<p class="refusal" id="setting-${row.key}-refusal" role="alert" hidden></p></div>`,
         )
         .join("") +
       "</section>",

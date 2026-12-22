@@ -2563,6 +2563,8 @@ const EN = {
   "model3d.productMake": "Make",
   "model3d.productMaking": "Drawing…",
   "model3d.productMade": "{name} is in the chat, ready to download.",
+  "model3d.productGaps":
+    "The piece isn't whole yet: {gaps} Assemble it by its joints above, or ask the chat to put the parts together.",
   "solidcraft.menu": "Build in SolidCraft (3D)",
   "solidcraft.missing": "SolidCraft isn't installed",
   "solidcraft.missingDetail":
@@ -7117,6 +7119,8 @@ const DE: Record<MessageKey, string> = {
   "model3d.productMake": "Erstellen",
   "model3d.productMaking": "Wird gezeichnet …",
   "model3d.productMade": "{name} liegt im Chat zum Herunterladen bereit.",
+  "model3d.productGaps":
+    "Das Teil ist noch nicht vollständig: {gaps} Setze es oben an seinen Verbindungen zusammen oder bitte den Chat darum.",
   "solidcraft.menu": "In SolidCraft bauen (3D)",
   "solidcraft.missing": "SolidCraft ist nicht installiert",
   "solidcraft.missingDetail":

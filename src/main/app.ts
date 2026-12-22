@@ -3278,6 +3278,7 @@ export function startApp(
           offerFile: (bytes, name) => offerFile(bytes, name, drawing),
         },
         asked,
+        locale,
       );
     });
     // A picture of the chat whole, for the sheet of its pictures, which has it small;

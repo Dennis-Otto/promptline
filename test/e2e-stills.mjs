@@ -236,6 +236,8 @@ async function productSteps(page, { client, expect }, out) {
     `Product pictures: 1200 × 1200 on grey in ${pictureMs} ms, a GIF of 8 frames of 480 × 480 in ${gifMs} ms, an assembly of ${coming.json.frames} frames in ${coming.json.ms} ms, ${webm ? `a WebM of 1 s in ${video.json.ms} ms` : "no WebM in this window"}.`,
   );
 
+  await burntOnSlate(page, { client, expect }, keep);
+
   // The command of the 3D view: from where it looks, on a card of the chat.
   const cards = await page.locator("#messages .message.download").count();
   await page.click("#model-sheet .model3d-product-open");
@@ -258,6 +260,66 @@ async function productSteps(page, { client, expect }, out) {
   );
   // Closed again, so that the view has its room as before.
   await page.click("#model-sheet .model3d-product-open");
+}
+
+/**
+ * The picture on the second lid, black on its left and white on its right, engraved into
+ * slate: the laser lightens the black half alone, and the white one stays slate. The
+ * whole picture was one light rectangle before. The drawing is then as it was.
+ */
+async function burntOnSlate(page, { client, expect }, keep) {
+  const refused = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, 64, 64);
+    context.fillStyle = "#000000";
+    context.fillRect(0, 0, 32, 64);
+    return window.app.edit("A picture half black", [
+      {
+        type: "update-object",
+        id: "lid-picture",
+        patch: { src: canvas.toDataURL("image/png") },
+      },
+    ]);
+  });
+  expect(!refused, `The picture half black was refused: ${refused}.`);
+  await called(client, "set_material", { material: "slate" });
+  const shown = await called(client, "render_product", {
+    title: "Slate",
+    look: "top",
+    parts: 12,
+    pixels: 800,
+  });
+  expect(!shown.failed, `render_product on slate failed: ${shown.text}`);
+  keep(shown.json.file, "product-slate.jpg");
+  // The second of the two boxes from above: its lid from 0.62 to 0.85 of the picture.
+  const [black, white] = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return [0.69, 0.78].map((x) => [
+      ...context
+        .getImageData(x * image.width, image.height / 2, 1, 1)
+        .data.slice(0, 3),
+    ]);
+  }, readFileSync(shown.json.file).toString("base64"));
+  const light = ([r, g, b]) => r + g + b;
+  expect(
+    light(black) > 480 && light(white) < 300,
+    `Engraved into slate, black shows as ${black} and white as ${white}.`,
+  );
+  await page.evaluate(async () => {
+    await window.app.undo();
+    await window.app.undo();
+  });
 }
 
 /**

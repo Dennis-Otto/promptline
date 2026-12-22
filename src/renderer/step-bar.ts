@@ -73,7 +73,7 @@ function stepHtml(
   const device = deviceName(step.device) || text("steps.noDevice");
   const title = stepTitle(text, step, document);
   const done = step.state === "done";
-  const box = `<input type="checkbox" class="device-step-done" data-step-done="${escapeHtml(step.key)}"${done ? " checked" : ""} title="${escapeHtml(text("steps.doneHint", { device }))}" aria-label="${escapeHtml(text("steps.done"))}">`;
+  const box = `<input type="checkbox" class="device-step-done" data-step-done="${escapeHtml(step.key)}"${done ? " checked" : ""} title="${escapeHtml(text("steps.doneHint", { device }))}" aria-label="${escapeHtml(`${text("steps.done")}: ${title}`)}">`;
   const open = `<button type="button" class="device-step-open" data-step-open="${escapeHtml(step.key)}" title="${escapeHtml(text("steps.open", { device }))}">${escapeHtml(title)}${iconOfSize(ExternalLink, 13)}</button>`;
   const state = `<span class="device-step-state">${escapeHtml(text(`steps.state.${step.state}`))}</span>`;
   // The device that cuts what the O1 printed on its plate, where the plate is the O1's.
