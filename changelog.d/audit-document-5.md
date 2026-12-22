@@ -11,3 +11,4 @@
 ### Performance
 
 - **A traced SVG comes in at once.** A drawing of 2,000 shapes in one path, filled by the rule of even and odd as Inkscape and Illustrator write it, held the window up for 9 seconds, one of 5,000 for 40. It now takes less than one.
+- **Middle lines of a dark picture take a moment.** *Vectorize* with middle lines took over a minute for a picture with a large dark area; it now takes about a second.

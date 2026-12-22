@@ -516,73 +516,119 @@ function pathOf(
 
 /**
  * The thin lines of a mask, one pixel wide, by thinning it in two passes until
- * nothing changes, keeping each line connected and its ends (Zhang and Suen).
+ * nothing changes, keeping each line connected and its ends (Zhang and Suen). Only a
+ * pixel at the edge of its shape can go, and one asked before only once a pixel beside
+ * it went, so that each pass asks those alone: asking every pixel of a photo again for
+ * each of the hundreds of layers of a dark area took it a minute.
  */
 export function thinned(
   mask: Uint8Array,
   width: number,
   height: number,
 ): Uint8Array {
-  const lines = Uint8Array.from(mask);
-  const on = (x: number, y: number) =>
-    x >= 0 && y >= 0 && x < width && y < height
-      ? (lines[y * width + x] as number)
-      : 0;
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const pass of [0, 1]) {
+  // The mask with a border of a pixel all round, so that each has eight neighbours.
+  const across = width + 2;
+  const on = new Uint8Array(across * (height + 2));
+  for (let y = 0; y < height; y += 1) {
+    on.set(mask.subarray(y * width, (y + 1) * width), (y + 1) * across + 1);
+  }
+  // The neighbours clockwise from above.
+  const around = [
+    -across,
+    1 - across,
+    1,
+    across + 1,
+    across,
+    across - 1,
+    -1,
+    -across - 1,
+  ];
+  // The pixels that each of the two passes asks next, each once, by a bit for each pass.
+  const waiting: [number[], number[]] = [[], []];
+  const asked = new Uint8Array(on.length);
+  const ask = (at: number) => {
+    for (const pass of [0, 1] as const) {
+      if (((asked[at] as number) & (1 << pass)) === 0) {
+        asked[at] = (asked[at] as number) | (1 << pass);
+        waiting[pass].push(at);
+      }
+    }
+  };
+  for (let at = 0; at < on.length; at += 1) {
+    if (on[at] && around.some((step) => !on[at + step])) {
+      ask(at);
+    }
+  }
+  while (waiting[0].length + waiting[1].length > 0) {
+    for (const pass of [0, 1] as const) {
       const gone: number[] = [];
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          if (!on(x, y)) {
-            continue;
-          }
-          // The neighbours clockwise from above.
-          const n = [
-            on(x, y - 1),
-            on(x + 1, y - 1),
-            on(x + 1, y),
-            on(x + 1, y + 1),
-            on(x, y + 1),
-            on(x - 1, y + 1),
-            on(x - 1, y),
-            on(x - 1, y - 1),
-          ];
-          const count = n.reduce((sum, each) => sum + each, 0);
-          let changes = 0;
-          for (let at = 0; at < 8; at += 1) {
-            if (n[at] === 0 && n[(at + 1) % 8] === 1) {
-              changes += 1;
-            }
-          }
-          const [p2, , p4, , p6, , p8] = n as number[];
-          const first =
-            pass === 0
-              ? (p2 as number) * (p4 as number) * (p6 as number)
-              : (p2 as number) * (p4 as number) * (p8 as number);
-          const second =
-            pass === 0
-              ? (p4 as number) * (p6 as number) * (p8 as number)
-              : (p2 as number) * (p6 as number) * (p8 as number);
-          if (
-            count >= 2 &&
-            count <= 6 &&
-            changes === 1 &&
-            first === 0 &&
-            second === 0
-          ) {
-            gone.push(y * width + x);
+      const asking = waiting[pass];
+      waiting[pass] = [];
+      for (const at of asking) {
+        asked[at] = (asked[at] as number) & ~(1 << pass);
+        if (on[at] && goesFrom(on, at, across, pass)) {
+          gone.push(at);
+        }
+      }
+      // All at once, as each was asked with the others still there.
+      for (const at of gone) {
+        on[at] = 0;
+      }
+      for (const at of gone) {
+        for (const step of around) {
+          if (on[at + step]) {
+            ask(at + step);
           }
         }
       }
-      for (const at of gone) {
-        lines[at] = 0;
-      }
-      changed ||= gone.length > 0;
     }
   }
+  const lines = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const from = (y + 1) * across + 1;
+    lines.set(on.subarray(from, from + width), y * width);
+  }
   return lines;
+}
+
+/**
+ * Whether a pixel goes in a pass of the thinning: it has two to six neighbours, in one
+ * run round it, and stands at the edge that the pass takes away, the lower right in the
+ * first and the upper left in the second.
+ */
+function goesFrom(
+  on: Uint8Array,
+  at: number,
+  across: number,
+  pass: 0 | 1,
+): boolean {
+  const p2 = on[at - across] as number;
+  const p3 = on[at - across + 1] as number;
+  const p4 = on[at + 1] as number;
+  const p5 = on[at + across + 1] as number;
+  const p6 = on[at + across] as number;
+  const p7 = on[at + across - 1] as number;
+  const p8 = on[at - 1] as number;
+  const p9 = on[at - across - 1] as number;
+  const count = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+  // How often a neighbour that is there follows one that isn't, clockwise.
+  const runs =
+    (1 - p2) * p3 +
+    (1 - p3) * p4 +
+    (1 - p4) * p5 +
+    (1 - p5) * p6 +
+    (1 - p6) * p7 +
+    (1 - p7) * p8 +
+    (1 - p8) * p9 +
+    (1 - p9) * p2;
+  return (
+    count >= 2 &&
+    count <= 6 &&
+    runs === 1 &&
+    (pass === 0
+      ? p2 * p4 * p6 === 0 && p4 * p6 * p8 === 0
+      : p2 * p4 * p8 === 0 && p2 * p6 * p8 === 0)
+  );
 }
 
 /**
