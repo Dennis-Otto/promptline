@@ -409,6 +409,16 @@ const EN = {
   "guide.hard": "demanding",
   "guide.tip": "Tip",
   "guide.warning": "Caution",
+  "guide.hold": "Hold",
+  "guide.holdOne":
+    "Part {part} holds only once part {by} is on: hold it until then.",
+  "guide.holdMany":
+    "The {count} parts {parts} hold only once part {by} is on: hold them until then.",
+  "guide.plates": "Where the parts lie",
+  "guide.platesHint":
+    "Find each part by its letter on the plates, as the laser cuts them.",
+  "guide.plate": "Plate {n}",
+  "guide.onPlates": "Plates {plates}",
   "guide.turnJig":
     "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
   "guide.turnFrame":
@@ -433,7 +443,8 @@ const EN = {
     "Save makes a new version of the PDF with today's date; the older one stays under it.",
   "guide.title": "Title",
   "guide.cover": "Cover picture",
-  "guide.coverDesign": "The whole design",
+  "guide.coverDesign": "The parts on their plates",
+  "guide.coverPiece": "The finished piece in 3D",
   "guide.changeCover": "Change the cover picture",
   "guide.stepText": "What to do in step {n}",
   "guide.tipHint": "Tip (optional)",
@@ -4456,6 +4467,16 @@ const DE: Record<MessageKey, string> = {
   "guide.hard": "anspruchsvoll",
   "guide.tip": "Tipp",
   "guide.warning": "Achtung",
+  "guide.hold": "Festhalten",
+  "guide.holdOne":
+    "Teil {part} hält erst, wenn Teil {by} sitzt: halte es bis dahin fest.",
+  "guide.holdMany":
+    "Die {count} Teile {parts} halten erst, wenn Teil {by} sitzt: halte sie bis dahin fest.",
+  "guide.plates": "Wo die Teile liegen",
+  "guide.platesHint":
+    "Finde jedes Teil an seinem Buchstaben auf den Platten, so wie der Laser sie schneidet.",
+  "guide.plate": "Platte {n}",
+  "guide.onPlates": "Platten {plates}",
   "guide.turnJig":
     "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
   "guide.turnFrame":
@@ -4480,7 +4501,8 @@ const DE: Record<MessageKey, string> = {
     "Speichern macht eine neue Version der PDF mit dem heutigen Datum; die ältere bleibt darunter.",
   "guide.title": "Titel",
   "guide.cover": "Titelbild",
-  "guide.coverDesign": "Das ganze Design",
+  "guide.coverDesign": "Die Teile auf den Platten",
+  "guide.coverPiece": "Das fertige Stück in 3D",
   "guide.changeCover": "Titelbild ändern",
   "guide.stepText": "Was in Schritt {n} zu tun ist",
   "guide.tipHint": "Tipp (optional)",
