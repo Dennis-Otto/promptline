@@ -70,6 +70,7 @@ import {
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
   boxesOf,
+  boxOf,
   type Finding,
   checkReport as findingsOf,
   MIN_GAP,
@@ -77,6 +78,11 @@ import {
 import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
+import {
+  type FitOptions,
+  type FitsLaid,
+  layFits,
+} from "../../shared/document/fits.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
@@ -87,6 +93,7 @@ import type {
 import type {
   Document,
   DrawObject,
+  Id,
   ModelOf,
 } from "../../shared/document/model.ts";
 import {
@@ -337,6 +344,9 @@ export interface BlankSearch {
  */
 let opened: { readonly opening: number; readonly document: Document } | null =
   null;
+/** How often a count of what fits says where its copies lie, in ms: the window draws each. */
+const FIT_LOOKS_MS = 40;
+
 /** How many projects the thread opened. */
 let openings = 0;
 
@@ -423,6 +433,20 @@ export const JOBS = {
     library: readonly Material[];
     inks: InkPrices;
   }) => quoteJob(document, library, inks),
+  /**
+   * Where the copies of a part fit onto the free material, as layFits, which says on the
+   * way where those laid so far lie, so that the window shows them come; null for a part
+   * without a size.
+   */
+  fits: (
+    {
+      document,
+      ids,
+      options,
+    }: { document: Document; ids: readonly Id[]; options: FitOptions },
+    progress?: (laid: FitsLaid["matrices"]) => void,
+  ): FitsLaid | null =>
+    layFits(document, ids, boxOf, options, progress, undefined, FIT_LOOKS_MS),
   /**
    * What becomes of each name of a series before anything is made, as personalPlan
    * says it, in the fonts that the main process read for it.

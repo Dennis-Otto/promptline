@@ -161,15 +161,18 @@ export function fitsAt(
 }
 
 /**
- * A step of laying the copies: one of the setting up, a copy laid by its transform, or
- * the copies laid anew from none, as rows lay more than one by one did.
+ * A step of laying the copies: one of the setting up, a copy laid by its transform, the
+ * search for rows that lay more, which takes longest, or the copies laid anew from none,
+ * as rows lay more than one by one did.
  */
 export type Laying =
   | { readonly kind: "preparing" }
   | { readonly kind: "laid"; readonly matrix: Matrix }
+  | { readonly kind: "searching" }
   | { readonly kind: "again" };
 
 const PREPARING: Laying = { kind: "preparing" };
+const SEARCHING: Laying = { kind: "searching" };
 const AGAIN: Laying = { kind: "again" };
 
 /**
@@ -275,6 +278,9 @@ export function* fitMatrices(
     yield laid(way, x, y);
   }
   // Where rows lay more copies, the rows: laid again from the first copy.
+  if (count < limit) {
+    yield SEARCHING;
+  }
   const rows =
     count < limit ? latticeSpots(sheet, free, ways.slice(0, 8), limit) : [];
   if (rows.length > count) {
@@ -286,6 +292,51 @@ export function* fitMatrices(
     }
   }
   return { capped: count === limit };
+}
+
+/** How often a count off the thread that shows it says where its copies lie so far, in ms. */
+export const FIT_PROGRESS_MS = 100;
+
+/** Where the copies of a part lie at the end of a count, and whether it stopped at its most. */
+export interface FitsLaid {
+  readonly matrices: readonly Matrix[];
+  readonly capped: boolean;
+}
+
+/**
+ * Where the copies of a part fit, as fitMatrices lays them, in one go, for a thread
+ * beside the one that shows them: `say` hears every so often where those laid so far
+ * lie, and before the search for rows, which takes longest; they start from none again
+ * where rows lay more. The step that places them is
+ * made with fitsAt where the document is written. Null for a part without a size.
+ */
+export function layFits(
+  document: Document,
+  ids: readonly Id[],
+  boxOf: BoxOf,
+  options: FitOptions,
+  say?: (matrices: readonly Matrix[]) => void,
+  now: () => number = () => performance.now(),
+  every = FIT_PROGRESS_MS,
+): FitsLaid | null {
+  const laying = fitMatrices(document, ids, boxOf, options);
+  const matrices: Matrix[] = [];
+  let said = now();
+  for (;;) {
+    const next = laying.next();
+    if (next.done) {
+      return next.value && { matrices, capped: next.value.capped };
+    }
+    if (next.value.kind === "again") {
+      matrices.length = 0;
+    } else if (next.value.kind === "laid") {
+      matrices.push(next.value.matrix);
+    }
+    if (next.value.kind === "searching" || now() - said >= every) {
+      said = now();
+      say?.([...matrices]);
+    }
+  }
 }
 
 /**
@@ -333,6 +384,9 @@ export function* fitSteps(
       return next.value && counted(next.value.capped);
     }
     const step = next.value;
+    if (step.kind === "searching") {
+      continue;
+    }
     if (step.kind === "preparing") {
       yield preparing;
     } else if (step.kind === "again") {

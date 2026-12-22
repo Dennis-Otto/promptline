@@ -206,7 +206,7 @@ import {
   fitTextEdit,
   MAX_FIT_LINES,
 } from "../../shared/document/fit-text.ts";
-import { type Fits, fitSteps } from "../../shared/document/fits.ts";
+import { type Fits, fitsAt } from "../../shared/document/fits.ts";
 import {
   CARD_FOLDS,
   FOLDING_DEFAULTS,
@@ -3293,6 +3293,9 @@ function stillShape(parts: string) {
 
 /** A 3D picture of the model, as render_3d and the view of a step of a guide ask for it. */
 type StillInput = z.infer<ReturnType<typeof stillShape>>;
+
+/** How often count_fits counts again where the drawing changes while it counts. */
+const FIT_TRIES = 3;
 
 /** The input of the words of the user that ask for 3D pictures without the marks on the parts. */
 const bareWords = z
@@ -11443,7 +11446,7 @@ export const TOOLS: readonly Tool[] = [
     name: "count_fits",
     title: "Count how many more fit",
     description:
-      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: the material zone of the bed where capture_bed or set_material_zone found one, else the artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows each copy as it is laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
+      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: the material zone of the bed where capture_bed or set_material_zone found one, else the artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows the copies as they are laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
     input: {
       ids: z
         .array(z.string())
@@ -11469,30 +11472,53 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, { ids, gap, margin, turn, place }) => {
-      const document = workspace.history.document;
-      const found = idsOf(document, ids);
+    run: async (workspace, { ids, gap, margin, turn, place }) => {
       const show = workspace.progress;
-      let made: Fits | null;
+      let made: Fits;
       try {
-        const steps = fitSteps(document, found, boxOf, { gap, margin, turn });
-        for (;;) {
-          const next = steps.next();
-          if (next.done) {
-            made = next.value;
+        // In a thread, as a count takes seconds in a large drawing, while the window
+        // answers: again where the user changed the drawing meanwhile.
+        for (let tried = 1; ; tried += 1) {
+          const { document } = workspace.history;
+          const found = idsOf(document, ids);
+          const laid = await (workspace.work ?? inlineWork).run(
+            "fits",
+            {
+              document: leanDocument(document),
+              ids: found,
+              options: { gap, margin, turn },
+            },
+            (matrices) => {
+              if (
+                matrices.length > 0 &&
+                workspace.history.document === document
+              ) {
+                const { operations, count } = fitsAt(
+                  document,
+                  found,
+                  matrices,
+                  false,
+                );
+                show?.({
+                  kind: "fitting",
+                  document: applyAll(document, operations).document,
+                  count,
+                });
+              }
+            },
+          );
+          if (!laid) {
+            throw new DocumentError("None of the objects has a size to count.");
+          }
+          if (workspace.history.document === document) {
+            made = fitsAt(document, found, laid.matrices, laid.capped);
             break;
           }
-          // The setting up comes as a count of 0, which shows nothing new.
-          if (next.value.count > 0) {
-            show?.({
-              kind: "fitting",
-              document: applyAll(document, next.value.operations).document,
-              count: next.value.count,
-            });
+          if (tried === FIT_TRIES) {
+            throw new DocumentError(
+              "The drawing changed each time while this was counted, so nothing was done: call it again.",
+            );
           }
-        }
-        if (!made) {
-          throw new DocumentError("None of the objects has a size to count.");
         }
         if (place && made.count > 0) {
           step(workspace, made.label, made.operations);

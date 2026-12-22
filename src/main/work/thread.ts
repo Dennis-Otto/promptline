@@ -243,6 +243,8 @@ export class WorkThread implements Work {
  * first, one after the other, as on one thread.
  */
 export const SIDE_BY_SIDE: ReadonlySet<JobName> = new Set<JobName>([
+  // Seconds in a large drawing, which the save of a project wouldn't wait for.
+  "fits",
   "deflate",
   "passPicture",
 ]);
