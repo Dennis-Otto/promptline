@@ -222,16 +222,18 @@ interface Box {
   readonly bottom: number;
 }
 
+/** The box round the points of loops, one after the other: some hundred thousand at once overflow the stack. */
 function boxOfLoops(loops: readonly (readonly Point[])[]): Box {
-  const points = loops.flat();
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  return {
-    left: Math.min(...xs),
-    right: Math.max(...xs),
-    top: Math.min(...ys),
-    bottom: Math.max(...ys),
-  };
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const loop of loops) {
+    for (const [x, y] of loop) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  return { left, right, top, bottom };
 }
 
 /** The rows of copies of a shape: how far apart across, how far a row shifts, and how far down. */

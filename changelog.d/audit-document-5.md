@@ -5,6 +5,7 @@
 - **A template and a variant keep their alignment marks.** The marks of the copy still framed the objects of the original, so laying the cut onto the print by its marks moved other lines than the cut of the design. The depth map of a relief stays with its picture as well.
 - **Scaled curves are cut round.** A text made larger by its handles, or a drawing whose file scales it, went to xTool Studio and into a DXF as a polygon with visible corners, a circle of 40 mm as few as six. Its curves are now within 0.02 mm at any size.
 - **Stickers of a sheet stay in their places.** A print kept in the middle of the contour of its sticker jumped onto the next shape drawn, and one kept in the middle of a shape beside the sticker went there with every copy.
+- **Very long outlines are smoothed, set onto a sticker sheet and sent to xTool Studio**, where one of some metres with fine detail, or of more than a hundred thousand points, failed with an error of the computer.
 
 ### Performance
 

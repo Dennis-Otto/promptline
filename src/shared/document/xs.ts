@@ -34,6 +34,7 @@ import type {
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
 import type { PrintPass } from "./print-passes.ts";
+import { boundsOf } from "./region.ts";
 import { tabbedPolylines } from "./tabs.ts";
 import { inkKey, inkProcessing, inkValues, RELIEF_PRINT } from "./xs-inks.ts";
 
@@ -512,14 +513,11 @@ function display(
       closed: outline.closed,
     }))
     .filter((line) => line.points.length > 1);
-  const all = lines.flatMap((line) => line.points);
-  if (all.length === 0) {
+  const box = boundsOf(lines.map((line) => line.points));
+  if (!box) {
     return null;
   }
-  const xs = all.map(([x]) => x);
-  const ys = all.map(([, y]) => y);
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  const [width, height] = [Math.max(...xs) - left, Math.max(...ys) - top];
+  const { x: left, y: top, width, height } = box;
   const dPath = lines
     .map(
       (line) =>

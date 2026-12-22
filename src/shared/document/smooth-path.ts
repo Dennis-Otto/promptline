@@ -17,7 +17,7 @@ import {
   parsePath,
   toPathData,
 } from "./path-data.ts";
-import { SegmentGrid } from "./region.ts";
+import { type Bounds, boundsOf, SegmentGrid } from "./region.ts";
 import { fitLine, fitLoop, type Segment } from "./vectorize.ts";
 
 /** The tolerance in mm where none is given and the path shows no steps: a tenth of a mm. */
@@ -362,13 +362,8 @@ function near(
  */
 export function smoothPart(part: Draft, tolerance: number): Draft | null {
   const flat = pointsAlong(part, tolerance / 4);
-  const xs = flat.map(([x]) => x);
-  const ys = flat.map(([, y]) => y);
-  const size = Math.hypot(
-    Math.max(...xs) - Math.min(...xs),
-    Math.max(...ys) - Math.min(...ys),
-  );
-  if (size < 4 * tolerance) {
+  const { width, height } = boundsOf([flat]) as Bounds;
+  if (Math.hypot(width, height) < 4 * tolerance) {
     return null;
   }
   // In steps of the spacing, as the fit takes the edges of pixels, two to a tolerance.
