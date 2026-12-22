@@ -206,6 +206,13 @@ describe("the parts of a design", () => {
     assert.deepEqual(word.sources, [{ object: "word", index: 0 }]);
   });
 
+  it("write their elements for SolidCraft where they are asked for, once", () => {
+    const wall = byId.tri as SolidPart;
+    assert.equal(wall.elements, wall.elements);
+    // A copy, as a thread gets one, has them as well.
+    assert.deepEqual(structuredClone(wall).elements, wall.elements);
+  });
+
   it("take an object that cuts on a layer of another process, and none of a hidden layer", () => {
     assert.deepEqual(byId["cut-here"]?.box, {
       x: 260,

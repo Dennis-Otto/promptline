@@ -11,3 +11,4 @@
 - Promptline no longer stands still for seconds before it shows a large kit in 3D or draws its assembly guide. It looked at the shape of the same wheel again for every point of every hole: at 150 parts it took over 4 seconds, now a tenth of a second.
 - An animation of the assembly of a large kit no longer holds the window for ten seconds and more: a kit of 150 parts takes one second, and the pictures of the steps of an assembly guide take a quarter of their time.
 - The paper round a design in 3D comes at once: the window stood still for 7 seconds with 20 round parts, and for 15 seconds with 100.
+- The 3D view and the list of parts of a large kit come sooner after a project opens: the outlines of 500 parts are read three times as fast, and moving parts keeps less of their former places in memory.

@@ -12,17 +12,24 @@ import {
   partShape,
   placeOnPart,
 } from "../src/shared/document/clip.ts";
-import { clipPartReads, cutPart } from "../src/shared/document/clip-part.ts";
+import {
+  clipPartReads,
+  closedOutlines,
+  cutPart,
+} from "../src/shared/document/clip-part.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   type Document,
   type DrawObject,
+  IDENTITY,
   type Id,
+  type Matrix,
   type Picture,
   plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plate-objects.ts";
+import { outlinesOfData } from "../src/shared/document/region.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
@@ -438,5 +445,47 @@ describe("a picture put on a part of a large drawing", () => {
         }
       }
     }
+  });
+});
+
+describe("the closed outlines of a path", () => {
+  it("are those of its path data on the artboard, rounded as it has them, wherever the path lies", () => {
+    const random = randomOf(77);
+    const near = (value: number, by: number) => value + (random() - 0.5) * by;
+    let found = 0;
+    for (let round = 0; round < 200; round += 1) {
+      const points = Array.from({ length: 2 + (round % 7) }, () => [
+        near(20, 60),
+        near(20, 60),
+      ]);
+      const [first] = points as [[number, number]];
+      if (round % 3 === 0) {
+        // It ends on its start, or a hair off, which the data joins.
+        points.push([near(first[0], 0.002), near(first[1], 0.002)]);
+      }
+      const digits = round % 6;
+      const lines = points
+        .map((at) => at.map((value) => value.toFixed(digits)).join(" "))
+        .join("L");
+      const bend = round % 5 === 0 ? "C10 0 20 10 5 20" : "";
+      const turn = random() * 7;
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      const transform: Matrix =
+        round % 2 === 0
+          ? [1, 0, 0, 1, random() * 300, random() * 300]
+          : [1.7 * cos, 1.7 * sin, 0.6 * sin, -0.6 * cos, 80, 90];
+      const object = path("odd", `M${lines}${bend}ZM1 1l3 0l0 3z`, {
+        transform,
+      });
+      for (const outline of closedOutlines(object)) {
+        found += 1;
+        assert.deepEqual(
+          outline.points,
+          outlinesOfData(outline.data(), IDENTITY, true).loops[0],
+          `round ${round}`,
+        );
+      }
+    }
+    assert.ok(found > 350, `${found}`);
   });
 });

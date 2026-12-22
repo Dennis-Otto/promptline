@@ -66,6 +66,7 @@ export interface SolidPart {
   /**
    * Its outline and its holes as SVG elements in mm on the artboard, as SolidCraft builds
    * them: each run of short straight lines within MODEL_TOLERANCE of fewer as those.
+   * Made where they are first asked for, as only a build in SolidCraft takes them.
    */
   readonly elements: readonly string[];
   /** Its outline on the artboard, as short lines. */
@@ -102,10 +103,25 @@ interface CutLoop {
   /** Its place among the closed outlines of its path; null for a rectangle or an ellipse. */
   readonly index: number | null;
   readonly points: readonly Point[];
+  /** Its elements, made once where a build in SolidCraft asks for them. */
+  readonly elements: () => LoopElements;
+}
+
+/** The elements of a closed outline. */
+interface LoopElements {
   readonly element: string;
   /** Its element with fewer straight lines, as SolidCraft builds it, and how much larger that is, in mm². */
   readonly model: string;
   readonly grown: number;
+}
+
+/** What a function gives, worked out where it is first asked for. */
+function once<T>(make: () => T): () => T {
+  let made: { readonly value: T } | null = null;
+  return () => {
+    made ??= { value: make() };
+    return made.value;
+  };
 }
 
 /** The area and the middle of a closed line. */
@@ -178,21 +194,27 @@ function loopsOf(object: DrawObject): readonly CutLoop[] {
 function readLoops(object: DrawObject): CutLoop[] {
   if (object.kind === "rect" || object.kind === "ellipse") {
     const points = outlinesOf(object).loops[0] as readonly Point[];
-    const element = elementOf(object, "cut") as string;
-    return [{ object, index: null, points, element, model: element, grown: 0 }];
+    const elements = once(() => {
+      const element = elementOf(object, "cut") as string;
+      return { element, model: element, grown: 0 };
+    });
+    return [{ object, index: null, points, elements }];
   }
-  return closedOutlines(object).map(({ index, d, points }) => {
-    const [drawn] = parsePath(d) as [Draft];
-    const fewer = fewerLines(drawn, MODEL_TOLERANCE);
-    return {
-      object,
-      index,
-      points,
-      element: `<path d="${d}"/>`,
-      model: `<path d="${toPathData([fewer])}"/>`,
-      grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
-    };
-  });
+  return closedOutlines(object).map(({ index, data, points }) => ({
+    object,
+    index,
+    points,
+    elements: once(() => {
+      const d = data();
+      const [drawn] = parsePath(d) as [Draft];
+      const fewer = fewerLines(drawn, MODEL_TOLERANCE);
+      return {
+        element: `<path d="${d}"/>`,
+        model: `<path d="${toPathData([fewer])}"/>`,
+        grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
+      };
+    }),
+  }));
 }
 
 /** The objects of a plate on shown layers, each with the process of its layer. */
@@ -319,10 +341,18 @@ function readParts(plate: number, loops: readonly CutLoop[]): SolidPart[] {
     const area =
       middleOf(outline.points).area -
       holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0);
-    // The fewer lines, unless they change the area of its material by more than a little.
-    const grown =
-      outline.grown - holes.reduce((sum, hole) => sum + hole.grown, 0);
-    const exact = Math.abs(grown) > area * MODEL_AREA;
+    const elements = once(() => {
+      const [own, ...others] = [outline, ...holes].map((loop) =>
+        loop.elements(),
+      ) as [LoopElements, ...LoopElements[]];
+      // The fewer lines, unless they change the area of its material by more than a little.
+      const grown =
+        own.grown - others.reduce((sum, hole) => sum + hole.grown, 0);
+      const exact = Math.abs(grown) > area * MODEL_AREA;
+      return [own, ...others].map((each) =>
+        exact ? each.element : each.model,
+      );
+    });
     const part: SolidPart = {
       id,
       name,
@@ -331,9 +361,9 @@ function readParts(plate: number, loops: readonly CutLoop[]): SolidPart[] {
       area,
       holes: holes.length,
       inside: insideOf(lines, box),
-      elements: [outline, ...holes].map((loop) =>
-        exact ? loop.element : loop.model,
-      ),
+      get elements() {
+        return elements();
+      },
       outline: outline.points,
       holeLines: holes.map((hole) => hole.points),
       centroid: centroidOf(
