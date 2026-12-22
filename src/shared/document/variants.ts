@@ -5,8 +5,14 @@
  * it onto the artboard and removes the others, in one step. Plain functions, for the
  * window, the main process and the tests.
  */
-import { linkedDepth, linkedGroup } from "./copied-links.ts";
+import {
+  type Copying,
+  copiedGroup,
+  relatedCopy,
+  relatedPatch,
+} from "./copied-relations.ts";
 import type { Document, DrawObject, Id } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
 
 /** The variants, in their order from the artboard to the right. */
@@ -61,28 +67,10 @@ export function variantsOf(document: Document): Variants {
   return variants;
 }
 
-/** The relations of an object to others, by their keys. */
-const RELATIONS = ["follows", "centres", "along", "arcFrom"] as const;
-
-/** The other object that an object relates to by a key, if any. */
-function relation(
-  object: DrawObject,
-  key: (typeof RELATIONS)[number],
-): { readonly id: Id } | undefined {
-  return (object as unknown as Record<string, { id: Id } | undefined>)[key];
-}
-
-/** An object moved across by dx, without its formula of x, which would put it back. */
-function shifted(object: DrawObject, dx: number): ObjectPatch {
-  if (dx === 0) {
-    return {};
-  }
-  const [a, b, c, d, e, f] = object.transform;
+/** The formulas of an object moved across by dx, without that of x, which would put it back. */
+function shiftedFormulas(object: DrawObject, dx: number): ObjectPatch {
   const { x, ...formulas } = object.formulas ?? {};
-  return {
-    transform: [a, b, c, d, e + dx, f],
-    ...(x === undefined ? {} : { formulas }),
-  };
+  return dx === 0 || x === undefined ? {} : { formulas };
 }
 
 /**
@@ -116,19 +104,7 @@ export function startVariantsEdit(
       .filter((id) => chosen.has(id))
       .map((id) => ({ object: document.objects[id] as DrawObject, layer })),
   );
-  const taken = new Set([
-    ...Object.keys(document.objects),
-    ...Object.keys(document.groups ?? {}),
-    ...document.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (prefix: string) => {
-    let number = 1;
-    while (taken.has(`${prefix}-${number}`)) {
-      number += 1;
-    }
-    taken.add(`${prefix}-${number}`);
-    return `${prefix}-${number}`;
-  };
+  const fresh = newIds(document);
   const counts = new Map(
     document.layers.map((layer) => [layer.id, layer.objects.length]),
   );
@@ -148,32 +124,27 @@ export function startVariantsEdit(
     const dx = variantShift(document, name);
     // The ids of the copies first, so that a relation finds the copy of its object.
     const copies = new Map(
-      originals.map(({ object }) => [object.id, fresh(object.kind)]),
+      originals.map(({ object }) => [object.id, fresh.next(object.kind)]),
     );
+    const copying: Copying = {
+      copyOf: (id) => copies.get(id),
+      matrix: [1, 0, 0, 1, dx, 0],
+      stays: false,
+    };
     const groups = new Map<Id, Id>();
     for (const { object, layer } of originals) {
       const kept = object.group ? document.groups?.[object.group] : undefined;
       if (kept && !groups.has(kept.id)) {
-        groups.set(kept.id, fresh("group"));
+        groups.set(kept.id, fresh.next("group"));
         operations.push({
           type: "add-group",
           group: {
-            ...linkedGroup(kept, (id) => copies.get(id)),
+            ...copiedGroup(kept, copying.copyOf),
             id: groups.get(kept.id) as Id,
             name: `${kept.name} ${name}`,
           },
         });
       }
-      // A relation to an object of the copy goes to its copy; one to another lets go.
-      const relations = Object.fromEntries(
-        RELATIONS.flatMap((key) => {
-          const other = relation(object, key);
-          const copy = other && copies.get(other.id);
-          return other
-            ? [[key, copy ? { ...other, id: copy } : undefined]]
-            : [];
-        }),
-      );
       const index = counts.get(layer.id) as number;
       counts.set(layer.id, index + 1);
       operations.push({
@@ -181,11 +152,8 @@ export function startVariantsEdit(
         layer: layer.id,
         index,
         object: {
-          ...object,
-          ...relations,
-          // A picture that isn't copied stays where it is, and its depth map names it still.
-          ...linkedDepth(object, (from) => copies.get(from) ?? from),
-          ...shifted(object, dx),
+          ...relatedCopy(document.objects, object, copying),
+          ...shiftedFormulas(object, dx),
           id: copies.get(object.id) as Id,
           name: `${object.name} ${name}`,
           variant: name,
@@ -200,13 +168,16 @@ export function startVariantsEdit(
 
 /**
  * The step that puts objects into a variant: each moved across by as far as the place
- * of the variant lies from the place it is in, from the artboard or another variant.
+ * of the variant lies from the place it is in, from the artboard or another variant. A
+ * relation to an object that isn't in the variant lets go, as it would take the object
+ * back there.
  */
 export function putInVariantEdit(
   document: Document,
   ids: readonly Id[],
   variant: VariantName,
 ): { label: string; operations: Operation[] } {
+  const inside = new Set(ids);
   return {
     label: `Put into variant ${variant}`,
     operations: ids.map((id) => {
@@ -214,10 +185,22 @@ export function putInVariantEdit(
       const dx =
         variantShift(document, variant) -
         (object.variant ? variantShift(document, object.variant) : 0);
+      const copying: Copying = {
+        copyOf: (other) =>
+          inside.has(other) || document.objects[other]?.variant === variant
+            ? other
+            : undefined,
+        matrix: [1, 0, 0, 1, dx, 0],
+        stays: false,
+      };
       return {
         type: "update-object",
         id,
-        patch: { ...shifted(object, dx), variant },
+        patch: {
+          ...(dx === 0 ? {} : relatedPatch(document.objects, object, copying)),
+          ...shiftedFormulas(object, dx),
+          variant,
+        },
       };
     }),
   };
@@ -250,21 +233,23 @@ export function pickVariantEdit(
       ? name.slice(0, -suffix.length)
       : name;
   const dx = -variantShift(document, variant);
+  // A relation to an object that goes lets go.
+  const copying: Copying = {
+    copyOf: (id) => (gone.has(id) ? undefined : id),
+    matrix: [1, 0, 0, 1, dx, 0],
+    stays: false,
+    there: () => false,
+  };
   const operations: Operation[] = [
     ...[...gone].map((id): Operation => ({ type: "remove-object", id })),
     ...kept.ids.map((id): Operation => {
       const object = document.objects[id] as DrawObject;
-      // A relation to an object that goes lets go.
-      const loose = RELATIONS.filter((key) => {
-        const other = relation(object, key);
-        return other && gone.has(other.id);
-      });
       return {
         type: "update-object",
         id,
         patch: {
-          ...shifted(object, dx),
-          ...Object.fromEntries(loose.map((key) => [key, undefined])),
+          ...relatedPatch(document.objects, object, copying),
+          ...shiftedFormulas(object, dx),
           name: plain(object.name),
           variant: undefined,
         },

@@ -469,7 +469,7 @@ describe("the relations of copies", () => {
     assert.equal(new Set(places).size, 3);
   });
 
-  it("measure the copies with copied dimension lines, and frame nothing with copied marks", () => {
+  it("measure the copies with copied dimension lines, and frame them with copied marks", () => {
     const measured = dimensionEdit(
       plaque(),
       ["plaque"],
@@ -486,18 +486,24 @@ describe("the relations of copies", () => {
     assert.ok(copied && copied !== measured.group);
     assert.deepEqual(dimensionsOf(after, ["plaque"]), [measured.group]);
     const copies = new Map([["a", "b"]]);
-    assert.deepEqual(
+    const copy = (frames: Id[]) =>
       copiedGroup(
         {
           id: "g",
           name: "Size",
           measures: ["a", "c"],
-          marks: { frames: ["a"] },
+          marks: { frames },
         },
         (id) => copies.get(id),
-      ),
-      { id: "g", name: "Size", measures: ["b"] },
-    );
+      );
+    assert.deepEqual(copy(["a", "c"]), {
+      id: "g",
+      name: "Size",
+      measures: ["b"],
+      marks: { frames: ["b"] },
+    });
+    // Marks whose design has no copy are plain shapes.
+    assert.deepEqual(copy(["c"]), { id: "g", name: "Size", measures: ["b"] });
   });
 });
 

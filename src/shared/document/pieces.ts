@@ -9,7 +9,7 @@
  */
 import { inZone, readingOrder, zoneArea } from "./bed.ts";
 import { boxOf } from "./check.ts";
-import { type Copying, relatedCopy } from "./copied-relations.ts";
+import { type Copying, relatedPatch } from "./copied-relations.ts";
 import { followOperations } from "./follow.ts";
 import {
   canvasZone,
@@ -327,9 +327,6 @@ export function designOf(objects: readonly DrawObject[]): {
   };
 }
 
-/** What of an object says where the history puts it, beside its transform. */
-const RELATIONS = ["follows", "centres", "along", "constraints", "d"] as const;
-
 /**
  * The operations that put the objects of a design where a matrix lays them, with their
  * relations to each other as they lie there. A relation to an object that stays where it
@@ -347,28 +344,15 @@ export function laidOperations(
     matrix,
     stays: false,
   };
-  return objects.map((object) => {
-    const laid = relatedCopy(design, object, laying);
-    const [before, after] = [object, laid] as unknown as [
-      Record<string, unknown>,
-      Record<string, unknown>,
-    ];
-    return {
-      type: "update-object",
-      id: object.id,
-      patch: {
-        transform: laid.transform,
-        ...Object.fromEntries(
-          RELATIONS.filter((key) => before[key] !== after[key]).map((key) => [
-            key,
-            after[key],
-          ]),
-        ),
-        // No formula of a place puts it back at the next change of a parameter.
-        ...laidFormulas(object),
-      },
-    };
-  });
+  return objects.map((object) => ({
+    type: "update-object",
+    id: object.id,
+    patch: {
+      ...relatedPatch(design, object, laying),
+      // No formula of a place puts it back at the next change of a parameter.
+      ...laidFormulas(object),
+    },
+  }));
 }
 
 /** A design laid onto the material of the bed: the step, and whether it lies wholly on it. */
