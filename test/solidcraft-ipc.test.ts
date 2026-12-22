@@ -23,6 +23,7 @@ const BUILT: BuildResult = {
   thickness: 3,
   assembled: true,
   file: "/projects/Box.sc",
+  spared: null,
   refused: [{ part: "Lid", why: "The sketch doesn't close." }],
   problems: [
     { kind: "body-missing", part: "Lid" },
@@ -99,6 +100,15 @@ describe("the build in SolidCraft from the menu File", () => {
       ok: false,
       problem: "missing",
       detail: "SolidCraft isn't installed.",
+    });
+    const closed = handled(async () => {
+      throw new SolidcraftError("closed", "Connection closed");
+    });
+    assert.deepEqual(await closed.run(), {
+      ok: false,
+      problem: "closed",
+      detail:
+        "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
     });
     const empty = handled(async () => {
       throw new DocumentError("Nothing is cut out.");

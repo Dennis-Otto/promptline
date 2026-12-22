@@ -1,6 +1,7 @@
 /**
  * The watch over a turn of an agent that hangs: where its stream says nothing for a
- * while, other than while a tool of Promptline runs, the chat hears that it stalled,
+ * while, a longer one while it writes the call of a tool, and other than while a tool
+ * of Promptline runs, the chat hears that it stalled,
  * again after each further while, so that the user may try once more or stop it.
  * Plain functions over the events of a turn, with a clock to give, for the tests.
  */
@@ -8,6 +9,13 @@ import type { ChatEvent } from "./claude.ts";
 
 /** How long a turn may say nothing before the chat shows that it waits, in ms. */
 export const STALL_AFTER = 60_000;
+
+/**
+ * How many times as long it may say nothing while it writes the call of a tool: the
+ * stream says which tool it calls, then nothing until all that goes with it is written,
+ * which for a whole drawing in one batch takes minutes.
+ */
+export const CALL_PATIENCE = 5;
 
 /** A turn that has said nothing for a while: for how long, in whole seconds. */
 export interface Stalled {
@@ -28,8 +36,9 @@ const TIMERS: Clock = {
 
 /**
  * The events of a turn as they come, and between them that it stalled, after each
- * `after` ms in which it said nothing; never while a tool of Promptline that it
- * called runs, as a nesting or a wait for pictures may take minutes.
+ * `after` ms in which it said nothing, the first time only after CALL_PATIENCE as many
+ * while it writes the call of a tool; never while a tool of Promptline that it called
+ * runs, as a nesting or a wait for pictures may take minutes.
  */
 export async function* watchdog(
   events: AsyncIterable<ChatEvent>,
@@ -40,22 +49,25 @@ export async function* watchdog(
   // The tools of Promptline that run, by the ids of their calls.
   const running = new Set<string>();
   let pending: Promise<IteratorResult<ChatEvent>> | null = null;
+  // Whether it writes a call, and for how many ms it said nothing.
+  let writing = false;
   let quiet = 0;
   for (;;) {
     pending ??= iterator.next();
     let timer: unknown = null;
+    const patience = writing && quiet === 0 ? after * CALL_PATIENCE : after;
     const next = await (running.size > 0
       ? pending
       : Promise.race([
           pending,
           new Promise<null>((resolve) => {
-            timer = clock.set(() => resolve(null), after);
+            timer = clock.set(() => resolve(null), patience);
           }),
         ]));
     clock.clear(timer);
     if (next === null) {
-      quiet += 1;
-      yield { type: "stalled", seconds: Math.round((quiet * after) / 1000) };
+      quiet += patience;
+      yield { type: "stalled", seconds: Math.round(quiet / 1000) };
       continue;
     }
     if (next.done) {
@@ -64,6 +76,7 @@ export async function* watchdog(
     pending = null;
     quiet = 0;
     const event = next.value;
+    writing = event.type === "calling";
     if (event.type === "tool") {
       running.add(event.id);
     } else if (event.type === "tool-result") {

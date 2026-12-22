@@ -66,7 +66,7 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 
 ## A turn that hangs
 
-Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **Keine Antwort seit 60 s** ("No answer for 60 s"), counting on, with **Erneut versuchen** ("Try again") and **Abbrechen** ("Stop"). Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does.
+Where the agent says nothing for 60 seconds, other than while a tool of Promptline runs, such as a nesting, the chat shows **Keine Antwort seit 60 s** ("No answer for 60 s"), counting on, with **Erneut versuchen** ("Try again") and **Abbrechen** ("Stop"). Try again ends the process and sends the message again; where the agent had already changed the drawing, it asks the agent to read the drawing again and go on with what is left, without doing again what is done. Stop ends the turn as the stop button does. While Claude Code writes the call of a tool, such as a whole drawing in one step, it says nothing until all of it is written: there the chat waits 5 minutes before it asks.
 
 ## A click answered fast
 

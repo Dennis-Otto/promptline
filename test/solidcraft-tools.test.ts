@@ -45,6 +45,7 @@ function built(
     thickness: 3,
     assembled: true,
     file: "/projects/Box.sc",
+    spared: null,
     refused: [{ part: "Lid", why: "The sketch doesn't close." }],
     problems,
     picture,
@@ -1071,6 +1072,7 @@ describe("the model in SolidCraft, from the chat", () => {
       file: "/tmp/view/view.gif",
       still: "/tmp/view/still.jpg",
       built: {
+        summary: "Rebuilt 1 part, kept 1 as built.",
         parts: 2,
         rebuilt: 1,
         kept: 1,

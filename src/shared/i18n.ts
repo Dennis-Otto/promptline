@@ -417,6 +417,7 @@ const EN = {
     "Find each part by its letter on the plates, as the laser cuts them.",
   "guide.plate": "Plate {n}",
   "guide.onPlates": "Plates {plates}",
+  "guide.stepsFromTo": "Steps {from} to {to}",
   "guide.turnJig":
     "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
   "guide.turnFrame":
@@ -1157,6 +1158,8 @@ const EN = {
     "Turn it on, then scan the QR code with the camera of your phone. Your phone sees the chat and the canvas in its browser, and writes to the agent from the sofa.",
   "phone.noNetwork":
     "This computer is in no home network. Connect it to your Wi-Fi.",
+  "phone.paused":
+    "A wrong code was typed five times, so the last code no longer pairs a phone. A new one comes in a moment.",
   "phone.others": "Other addresses of this computer: {list}",
   "phone.scan":
     "Scan the code with the camera of your phone, in the same Wi-Fi as this computer. It pairs one phone and works for {minutes} min.",
@@ -2322,6 +2325,8 @@ const EN = {
   "solidcraft.missingDetail":
     "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
   "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.closed":
+    "SolidCraft was closed or stopped answering while it built. Choose Build in SolidCraft again.",
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
@@ -2332,6 +2337,8 @@ const EN = {
   "solidcraft.rebuiltOne": "Rebuilt 1 part",
   "solidcraft.kept": "kept {count} as built",
   "solidcraft.keptOne": "kept 1 as built",
+  "solidcraft.spared":
+    "{spared} stays as it is, as you may have changed it: this model is in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -4474,6 +4481,7 @@ const DE: Record<MessageKey, string> = {
     "Finde jedes Teil an seinem Buchstaben auf den Platten, so wie der Laser sie schneidet.",
   "guide.plate": "Platte {n}",
   "guide.onPlates": "Platten {plates}",
+  "guide.stepsFromTo": "Schritte {from} bis {to}",
   "guide.turnJig":
     "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
   "guide.turnFrame":
@@ -5220,6 +5228,8 @@ const DE: Record<MessageKey, string> = {
     "Schalte es ein und scanne den QR-Code mit der Kamera deines Handys. Dein Handy zeigt dann Chat und Arbeitsfläche im Browser, und du schreibst dem Agenten vom Sofa aus.",
   "phone.noNetwork":
     "Dieser Computer ist in keinem Heimnetz. Verbinde ihn mit deinem WLAN.",
+  "phone.paused":
+    "Fünfmal wurde ein falscher Code eingegeben, deshalb koppelt der letzte Code kein Handy mehr. Gleich kommt ein neuer.",
   "phone.others": "Weitere Adressen dieses Computers: {list}",
   "phone.scan":
     "Scanne den Code mit der Kamera deines Handys, im selben WLAN wie dieser Computer. Er koppelt ein Handy und gilt {minutes} Min.",
@@ -6406,6 +6416,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.missingDetail":
     "Promptline baut die Zeichnung in SolidCraft in 3D, dem offenen CAD-Programm. Installiere SolidCraft und wähle dann noch einmal In SolidCraft bauen.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.closed":
+    "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
@@ -6416,6 +6428,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.rebuiltOne": "1 Teil neu gebaut",
   "solidcraft.kept": "{count} unverändert übernommen",
   "solidcraft.keptOne": "1 unverändert übernommen",
+  "solidcraft.spared":
+    "{spared} bleibt, wie es ist, da du es geändert haben könntest: Dieses Modell liegt in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":

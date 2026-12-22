@@ -2365,6 +2365,99 @@ describe("the chat of the app", () => {
     assert.equal(quitting.prevented, 1);
   });
 
+  it("ends Codex at its message and the pictures that are made before the app quits", async () => {
+    const fake = fakeElectron(false);
+    const state = { started: 0, kills: 0 };
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      // Codex at work, which reads its message once and hears of nothing after it.
+      spawn: () => {
+        state.started += 1;
+        const closing: ((code: number) => void)[] = [];
+        let end = () => {};
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+          })(),
+          stderr: chunks(""),
+          kill: () => {
+            state.kills += 1;
+            end();
+            setImmediate(() => {
+              for (const close of closing) {
+                close(1);
+              }
+            });
+          },
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") {
+              closing.push(listener);
+            }
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const asking = fake.handlers.get("chat")?.(
+      ...([event, "Draw a box"] as never[]),
+    );
+    await until(() => state.started === 1);
+    const jobs = fake.served[0]?.pictureJobs as NonNullable<
+      McpOptions["pictureJobs"]
+    >;
+    let cancelled = 0;
+    jobs.start(
+      1,
+      (run) =>
+        new Promise((resolve) => {
+          run.signal.addEventListener("abort", () => {
+            cancelled += 1;
+            resolve({ files: [] });
+          });
+        }),
+    );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const before = quits();
+    let prevented = 0;
+    const quit = () =>
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => (prevented += 1) }] as never[]),
+      );
+    quit();
+    assert.equal(prevented, 1);
+    assert.ok(state.kills > 0);
+    assert.equal(cancelled, 1);
+    await until(() => quits() === before + 1);
+    await asking;
+    // Stopped, not failed, and nothing starts again meanwhile.
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: false, text: "" },
+    ]);
+    assert.equal(state.started, 1);
+    // The app goes at once now.
+    quit();
+    assert.equal(prevented, 1);
+  });
+
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
     // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
