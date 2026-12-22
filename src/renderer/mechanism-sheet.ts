@@ -9,12 +9,12 @@ import { boxOfIds } from "../shared/document/measure.ts";
 import {
   KIT_THICKNESS,
   keptMechanism,
+  kitRefusal,
   MECHANISM_KINDS,
   type Mechanism,
   type MechanismKind,
   mechanismDefaults,
   mechanismEdit,
-  mechanismRefusal,
 } from "../shared/document/mechanism.ts";
 import {
   type Document,
@@ -172,8 +172,8 @@ export function mechanismSheetHtml(
 }
 
 /**
- * The mechanism from the values of the form, or why it isn't one: a field without a
- * number, in the language, or what the numbers leave too thin, as the kit says it.
+ * The mechanism from the values of the form, or why it isn't one, in the language: a
+ * field without a number, or what the numbers leave too thin, as the kit says it.
  */
 export function readMechanismSheet(
   values: Readonly<Record<string, string | boolean>>,
@@ -206,7 +206,19 @@ export function readMechanismSheet(
   }
   const mechanism = numbers as unknown as Mechanism;
   // What the chat refuses, the sheet refuses too: a web too thin, a fit too tight.
-  return mechanismRefusal(mechanism) ?? keptMechanism(mechanism);
+  const refusal = kitRefusal(mechanism);
+  if (!refusal) {
+    return keptMechanism(mechanism);
+  }
+  return text(
+    refusal.key,
+    Object.fromEntries(
+      Object.entries(refusal.values ?? {}).map(([name, value]) => [
+        name,
+        formatNumber(locale, formatMm(value)),
+      ]),
+    ),
+  );
 }
 
 /** The form of the sheet of a living hinge as HTML, in the language: which way its line runs, the radius and the angle of its bend. */

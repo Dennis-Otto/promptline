@@ -66,7 +66,7 @@ import {
   type Process,
 } from "../shared/document/model.ts";
 import type { LayerPatch } from "../shared/document/operations.ts";
-import { type Text, textOf } from "../shared/i18n.ts";
+import { numberText, type Text, textOf } from "../shared/i18n.ts";
 import { c1RowHtml } from "./c1-row.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
@@ -501,7 +501,7 @@ export function layerRows(
               .join("") +
             "</select>"
           : layer.process === "cut" && !c1
-            ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
+            ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf === undefined ? "" : numberText(text, layer.kerf)}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
             : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         // The presets of the material for the process, which set what the laser does.
@@ -579,7 +579,7 @@ function laserFieldHtml(layer: Layer, key: LaserField, text: Text): string {
     );
   }
   const value = layer.laser?.[key];
-  return `<label><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : escapeHtml(String(value))}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
+  return `<label><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : numberText(text, value)}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
 }
 
 /**

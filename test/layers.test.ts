@@ -41,6 +41,25 @@ describe("the panel of the layers", () => {
     assert.match(layerRows(createDocument(), de), /Layer 1 ausblenden/);
   });
 
+  it("shows the kerf and the values of the laser with the decimal sign of the language", () => {
+    const document = applyAll(welcomeDocument(), [
+      {
+        type: "update-layer",
+        id: "layer-1",
+        patch: { kerf: 0.15, laser: { power: 60, speed: 12.5, passes: 1 } },
+      },
+    ]).document;
+    const shown = (text: typeof en) =>
+      ["kerf", "laser-power", "laser-speed"].map(
+        (name) =>
+          new RegExp(`name="${name}" value="([^"]+)"`).exec(
+            layerRows(document, text),
+          )?.[1],
+      );
+    assert.deepEqual(shown(en), ["0.15", "60", "12.5"]);
+    assert.deepEqual(shown(de), ["0,15", "60", "12,5"]);
+  });
+
   it("changes a layer in one step, with a label, and nothing where it stays", () => {
     const document = welcomeDocument();
     const cases = [

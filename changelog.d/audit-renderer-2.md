@@ -34,6 +34,8 @@
 - The menu of a layer also renames it and moves it up or down, so that both work without a mouse: open it
   with the menu key on a button of the layer, or find *Rename Layer*, *Move Layer Up* and *Move Layer
   Down* in the search (Ctrl+K).
+- A German window shows the kerf, the power and the speed of a layer with a comma, and says in German
+  why the numbers of a hinge or a lock make no kit.
 
 ### Performance
 
