@@ -1,7 +1,8 @@
 /**
  * The price of the job in the inspector, with nothing selected: a field of the
- * quantity, and what the material, the time of the laser and the setup cost, with the
- * markup, per piece and in all. A plain function, so that the tests run it.
+ * quantity, and what the material, the time of the laser and the setup cost, the
+ * markup on them, and the price per piece and in all. A plain function, so that the
+ * tests run it.
  */
 import { spokenTime } from "../shared/document/job.ts";
 import type { Price } from "../shared/document/price.ts";
@@ -18,9 +19,9 @@ export function euros(value: number, locale: Locale = "en"): string {
 export function priceHtml(price: Price, locale: Locale = "en"): string {
   const text = textOf(locale);
   // The time of each device where the O1 or the C1 makes any of it, and the ink.
-  const time: [string, string][] = price.devices
+  const time: [string, number][] = price.devices
     ? [
-        ...price.devices.map((device): [string, string] => {
+        ...price.devices.map((device): [string, number] => {
           const time = spokenTime(device.seconds);
           const name = deviceName(device.device);
           return [
@@ -28,23 +29,41 @@ export function priceHtml(price: Price, locale: Locale = "en"): string {
             name
               ? text("price.device", { device: name, time })
               : `${text("price.laser")} (${time})`,
-            euros((device.cost - device.ink) * price.quantity, locale),
+            (device.cost - device.ink) * price.quantity,
           ];
         }),
         ...(price.ink > 0
           ? [
-              [
-                text("price.ink"),
-                euros(price.ink * price.quantity, locale),
-              ] as [string, string],
+              [text("price.ink"), price.ink * price.quantity] as [
+                string,
+                number,
+              ],
             ]
           : []),
       ]
-    : [[text("price.laser"), euros(price.laser * price.quantity, locale)]];
-  const rows: [string, string][] = [
-    [text("price.material"), euros(price.material * price.quantity, locale)],
+    : [[text("price.laser"), price.laser * price.quantity]];
+  const costs: [string, number][] = [
+    [text("price.material"), price.material * price.quantity],
     ...time,
-    [text("price.setup"), euros(price.setup, locale)],
+    [text("price.setup"), price.setup],
+  ];
+  // The markup is what the total has over the amounts above it as they show, so that
+  // they add up to the cent.
+  const cents = (value: number) => Number(value.toFixed(2));
+  const shown = costs.reduce((sum, [, cost]) => sum + cents(cost), 0);
+  const rows: [string, string][] = [
+    ...costs.map(([label, cost]): [string, string] => [
+      label,
+      euros(cost, locale),
+    ]),
+    ...(price.margin > 0
+      ? [
+          [
+            text("quote.margin", { rate: formatNumber(locale, price.margin) }),
+            euros(cents(price.total) - shown, locale),
+          ] as [string, string],
+        ]
+      : []),
     [text("price.each"), euros(price.each, locale)],
     [text("price.total"), euros(price.total, locale)],
   ];
