@@ -42,3 +42,5 @@
 
 - The canvas of the phone zooms smoothly under two fingers in a large drawing, four times as fast as
   before with 5,000 objects, and shows again at once after another tab.
+- The page of the phone is a third as large, and so opens sooner: it brings only the texts that
+  it shows. The worker that makes the parts of the 3D view is a sixteenth of its size.

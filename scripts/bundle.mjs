@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { build } from "esbuild";
+import { phoneTexts } from "./phone-texts.ts";
 
 // What the page imports only once it needs it, such as the sheets that the user opens
 // rarely (src/renderer/later.ts), comes in chunks of its own beside it, which the page
@@ -41,8 +42,10 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
-// The page of the phone, which the app serves in the home network: docs/phone.md.
+// The page of the phone, which the app serves in the home network, with the texts that it
+// names alone, of all texts of Promptline: docs/phone.md.
 await build({
+  plugins: [await phoneTexts()],
   entryPoints: ["src/renderer/phone/index.ts"],
   outfile: "dist/renderer/phone/phone.js",
   bundle: true,
@@ -66,10 +69,12 @@ await build({
   logLevel: "warning",
 });
 // The worker that makes the meshes of the parts of the 3D view off the page, a script of
-// its own for the window, and for the phone beside model3d.js.
+// its own for the window, and for the phone beside model3d.js: with the core of three.js
+// alone, as it draws nothing.
 await build({
   entryPoints: ["src/renderer/mesher/index.ts"],
   outfile: "dist/renderer/mesher.js",
+  alias: { three: "three/src/Three.Core.js" },
   bundle: true,
   format: "iife",
   platform: "browser",
@@ -79,6 +84,7 @@ await build({
 await build({
   entryPoints: ["src/renderer/mesher/index.ts"],
   outfile: "dist/renderer/phone/mesher.js",
+  alias: { three: "three/src/Three.Core.js" },
   bundle: true,
   format: "iife",
   platform: "browser",
