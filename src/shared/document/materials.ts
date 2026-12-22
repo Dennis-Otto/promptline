@@ -563,7 +563,10 @@ export function chooseMaterialEdit(
           id: layer.id,
           patch: {
             laser: valuesOf(layer) as Laser,
-            ...(layer.process === "cut" && material.kerf
+            // None as well where the material has none: that of the material before
+            // would make up for a cut that this one doesn't have.
+            ...(layer.process === "cut" &&
+            (material.kerf !== undefined || layer.kerf !== undefined)
               ? { kerf: material.kerf }
               : {}),
           },

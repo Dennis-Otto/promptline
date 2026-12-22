@@ -6,6 +6,9 @@
 - A PDF with a path of thousands of curves, such as a traced picture or a map, comes in, where the import stopped with "Maximum call stack size exceeded".
 - *Align to print* finds photos that fill their frame, also on a light board, where it said that the scan shows nothing like them, and no longer tells a residual where they lie exactly. It takes about half the time.
 - The check no longer says of every PNG on transfer paper for light fabric that it can't be mirrored: the window and the chat checked without its pixels.
+- A shape whose gradient was taken away no longer looks burnt all over in the preview on the material.
+- Choosing a material without a kerf takes the kerf of the material before away from the layers that cut, which the export made up for.
+- A preset named like the id of another, such as *Preset-2*, no longer makes that one vanish from the library.
 
 ### Performance
 

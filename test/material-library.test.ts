@@ -190,6 +190,23 @@ describe("the library of materials", () => {
     });
   });
 
+  it("keeps presets of which one has the name that is the id of another", () => {
+    const laser = { power: 10, speed: 20, passes: 1 };
+    const presets = [
+      { id: "preset-1", name: "Preset-2", laser },
+      { id: "preset-2", name: "Dark", laser },
+    ];
+    const read = materialFrom({
+      id: "own-cork",
+      name: "Cork",
+      thickness: 3,
+      laser: {},
+      // The third has the name of the second, in another case.
+      presets: { cut: [...presets, { ...presets[1], id: "x", name: "DARK" }] },
+    });
+    assert.deepEqual(read?.presets?.cut, presets);
+  });
+
   it("keeps a material without presets, samples or kerf as small as it is", () => {
     assert.deepEqual(
       materialFrom({
