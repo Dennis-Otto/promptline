@@ -27,18 +27,26 @@ function idsOf(key: string): Id[] {
 }
 
 /**
- * The keys that still name objects or groups of the document, or a step of one of its
- * plates, as a finding across the devices does, or the cup that its artboard is round, the
- * newest last, at most MAX_CHECK_MARKS: those of objects that went are of no use any more.
+ * Whether a key names what is there: objects or groups of the document, a step of one of
+ * its plates, as a finding across the devices does, or the cup that its artboard is round.
+ */
+export function namesWhatIsThere(document: Document, key: string): boolean {
+  return idsOf(key).every(
+    (id) =>
+      document.objects[id] !== undefined ||
+      document.groups?.[id] !== undefined ||
+      namesCup(document, id) ||
+      (STEP_KEY.test(id) && Number.parseInt(id, 10) < platesOf(document)),
+  );
+}
+
+/**
+ * The keys that still name something of the document, the newest last, at most
+ * MAX_CHECK_MARKS: those of objects that went are of no use any more.
  */
 function kept(document: Document, keys: readonly string[]): string[] {
-  const there = (id: Id) =>
-    document.objects[id] !== undefined ||
-    document.groups?.[id] !== undefined ||
-    (STEP_KEY.test(id) && Number.parseInt(id, 10) < platesOf(document)) ||
-    namesCup(document, id);
   return [...new Set(keys)]
-    .filter((key) => idsOf(key).every(there))
+    .filter((key) => namesWhatIsThere(document, key))
     .slice(-MAX_CHECK_MARKS);
 }
 

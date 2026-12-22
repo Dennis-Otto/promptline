@@ -42,6 +42,7 @@ import { SAM_PARTS } from "../../shared/crystal/segment.ts";
 import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
 import {
   acknowledgeEdit,
+  namesWhatIsThere,
   restoreEdit,
 } from "../../shared/document/acknowledge.ts";
 import {
@@ -677,7 +678,7 @@ import {
   weedingEdit,
 } from "../../shared/document/weeding.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
-import { modulesOn, namesCup } from "../../shared/document/x1-rotary.ts";
+import { modulesOn } from "../../shared/document/x1-rotary.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
@@ -4640,22 +4641,13 @@ function markAnswer(
   return marks.length > 0 ? { marks } : {};
 }
 
-/** Whether a key names a kind of finding and objects or groups of the document. */
+/** Whether a key names a kind of finding, and what of the document it is about. */
 function knownKey(document: Document, key: string): boolean {
   const colon = key.indexOf(":");
-  const kind = key.slice(0, colon);
   return (
     colon > 0 &&
-    (FINDINGS as readonly string[]).includes(kind) &&
-    key
-      .slice(colon + 1)
-      .split("+")
-      .every(
-        (id) =>
-          namesCup(document, id) ||
-          document.objects[id] !== undefined ||
-          document.groups?.[id] !== undefined,
-      )
+    (FINDINGS as readonly string[]).includes(key.slice(0, colon)) &&
+    namesWhatIsThere(document, key)
   );
 }
 
