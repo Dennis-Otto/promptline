@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { PANEL_IDS } from "../src/renderer/commands.ts";
@@ -216,6 +217,27 @@ describe("the feature tree", () => {
     });
     assert.match(deep, /--depth: 6/);
     assert.equal(deep.includes("Parameters"), false);
+  });
+
+  it("stands at the left like the history, though a button centres what it holds", () => {
+    const style = readFileSync(
+      new URL("../src/renderer/style.css", import.meta.url),
+      "utf8",
+    );
+    assert.match(
+      style,
+      /\nbutton \{\n {2}display: inline-grid;\n {2}place-items: center;/,
+    );
+    for (const row of [
+      "#features.list .feature button,\n#features.list .feature.parameter",
+      "#history .step button,\n#history .checkpoint button",
+    ]) {
+      const rule = style.slice(style.indexOf(`\n${row} {`));
+      assert.match(
+        rule.slice(0, rule.indexOf("}")),
+        /\n {2}justify-items: start;/,
+      );
+    }
   });
 
   it("comes from the chat", () => {

@@ -127,7 +127,7 @@ describe("the material picker", () => {
     });
     assert.match(
       html,
-      /^<option value="own-cork" selected disabled>Kork &lt;vom Markt&gt; \(nicht in der Sammlung\)<\/option><optgroup/,
+      /^<option value="own-cork" selected disabled>Kork &lt;vom Markt&gt; \(nicht in der Materialbibliothek\)<\/option><optgroup/,
     );
     assert.doesNotMatch(html, /Anderes/);
     // Where the library has it, the name of the library counts.

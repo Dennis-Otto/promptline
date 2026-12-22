@@ -93,11 +93,12 @@ const ENTITIES: Record<string, string> = {
 export function decode(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity) => {
     const name = String(entity);
-    if (name.startsWith("#x") || name.startsWith("#X")) {
-      return String.fromCodePoint(Number.parseInt(name.slice(2), 16));
-    }
     if (name.startsWith("#")) {
-      return String.fromCodePoint(Number(name.slice(1)));
+      const code = /^#x/i.test(name)
+        ? Number.parseInt(name.slice(2), 16)
+        : Number(name.slice(1));
+      // A number that no character has stays as it is written, rather than fail the file.
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
     return ENTITIES[name.toLowerCase()] ?? whole;
   });
@@ -196,30 +197,67 @@ export function parseTransform(text: string | undefined): Matrix {
   return matrix;
 }
 
-const NAMED: Record<string, string> = {
-  black: "#000000",
-  white: "#ffffff",
-  red: "#ff0000",
-  lime: "#00ff00",
-  green: "#008000",
-  blue: "#0000ff",
-  yellow: "#ffff00",
-  orange: "#ffa500",
-  purple: "#800080",
-  magenta: "#ff00ff",
-  fuchsia: "#ff00ff",
-  cyan: "#00ffff",
-  aqua: "#00ffff",
-  gray: "#808080",
-  grey: "#808080",
-  silver: "#c0c0c0",
-  maroon: "#800000",
-  navy: "#000080",
-  teal: "#008080",
-  olive: "#808000",
-};
+/** The colours that CSS has a name for, each name with its red, green and blue. */
+const NAMED: ReadonlyMap<string, string> = new Map(
+  Array.from(
+    `
+      aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige
+      f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2
+      brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e
+      coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue
+      00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey
+      a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00
+      darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue
+      483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet
+      9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue
+      1e90ff firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro
+      dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000
+      greenyellow adff2f grey 808080 honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo
+      4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00
+      lemonchiffon fffacd lightblue add8e6 lightcoral f08080 lightcyan e0ffff
+      lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3
+      lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa
+      lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0
+      lime 00ff00 limegreen 32cd32 linen faf0e6 magenta ff00ff maroon 800000
+      mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db
+      mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise
+      48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1
+      moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab
+      6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen
+      98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9
+      peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple
+      663399 red ff0000 rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072
+      sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue
+      87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen
+      00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise
+      40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00
+      yellowgreen 9acd32
+    `.matchAll(/([a-z]+)\s+([0-9a-f]{6})/g),
+    ([, name, hex]) => [name as string, `#${hex}`],
+  ),
+);
 
-/** A paint of SVG as #rrggbb; null for none; undefined for one it can't read, such as a gradient. */
+/** A number of red, green or blue as CSS writes it, to 255 or in %. */
+const channelOf = (part: string) =>
+  Math.round(
+    part.endsWith("%") ? (Number.parseFloat(part) / 100) * 255 : Number(part),
+  );
+
+/** Red, green and blue of a hue in degrees, a saturation and a lightness from 0 to 1. */
+function ofHue(hue: number, saturation: number, lightness: number): number[] {
+  const reach = saturation * Math.min(lightness, 1 - lightness);
+  return [0, 8, 4].map((from) => {
+    const at = (((from + hue / 30) % 12) + 12) % 12;
+    return Math.round(
+      255 * (lightness - reach * Math.max(-1, Math.min(at - 3, 9 - at, 1))),
+    );
+  });
+}
+
+/**
+ * A paint of SVG as #rrggbb; null for none, a colour that is wholly clear among them;
+ * undefined for one it can't read, such as a gradient.
+ */
 export function parseColor(value: string): string | null | undefined {
   const text = value.trim().toLowerCase();
   if (text === "none" || text === "transparent") {
@@ -228,33 +266,92 @@ export function parseColor(value: string): string | null | undefined {
   if (text === "currentcolor") {
     return "#000000";
   }
-  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(text);
-  if (short) {
-    return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  // Of one digit or two for each of red, green, blue and how solid it is.
+  const digits = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(text)?.[1];
+  if (digits) {
+    const long = digits.length < 6 ? digits.replace(/./g, "$&$&") : digits;
+    return long.slice(6) === "00" ? null : `#${long.slice(0, 6)}`;
   }
-  if (/^#[0-9a-f]{6}$/.test(text)) {
-    return text;
-  }
-  const rgb = /^rgba?\(([^)]*)\)$/.exec(text);
-  if (rgb) {
-    const parts = (rgb[1] as string)
+  const [, model, args] = /^(rgb|hsl)a?\(([^)]*)\)$/.exec(text) ?? [];
+  if (args !== undefined) {
+    const [one = "", two = "", three = "", alpha = "1"] = args
       .split(/[\s,/]+/)
-      .filter(Boolean)
-      .slice(0, 3);
-    const channels = parts.map((part) =>
-      part.endsWith("%")
-        ? Math.round((Number.parseFloat(part) / 100) * 255)
-        : Math.round(Number(part)),
-    );
+      .filter(Boolean);
+    const channels =
+      model === "rgb"
+        ? [one, two, three].map(channelOf)
+        : ofHue(
+            Number.parseFloat(one),
+            Number.parseFloat(two) / 100,
+            Number.parseFloat(three) / 100,
+          );
     if (
-      channels.length === 3 &&
-      channels.every((channel) => channel >= 0 && channel <= 255)
+      three === "" ||
+      !channels.every((channel) => channel >= 0 && channel <= 255)
     ) {
-      return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+      return undefined;
     }
-    return undefined;
+    return Number.parseFloat(alpha) === 0
+      ? null
+      : `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
   }
-  return NAMED[text];
+  return NAMED.get(text);
+}
+
+/** The width and the height that a share in % of a length is of, in units of the file. */
+interface Room {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** What a length is a share of where it is given in %: across, down, or of both as a radius is. */
+type Along = "width" | "height" | "both";
+
+/**
+ * A length of a shape in units of the file: a number as it is, a share of the room it
+ * lies in, and one with a unit, such as 80mm, as so many pixels of CSS, as SVG has them.
+ */
+function lengthIn(value: string | undefined, room: Room, along: Along): number {
+  const [number = 0] = numbers(value ?? "");
+  if (/^[^a-z]*%\s*$/i.test(value ?? "")) {
+    const whole =
+      along === "both"
+        ? Math.hypot(room.width, room.height) / Math.SQRT2
+        : room[along];
+    return (number * whole) / 100;
+  }
+  const measured = /[a-z]\s*$/i.test(value ?? "") ? lengthMm(value) : null;
+  return measured === null ? number : measured / MM_PER_PX;
+}
+
+/**
+ * The matrix that fits a viewBox into a width and a height, as preserveAspectRatio says:
+ * as large as fits, in the middle, unless it names another place or stretches it.
+ */
+function fitted(
+  [left, top, across, down]: readonly number[],
+  width: number,
+  height: number,
+  preserve: string | undefined,
+): Matrix {
+  const [sx, sy] = [width / (across as number), height / (down as number)];
+  const way = preserve?.trim() ?? "";
+  if (way.startsWith("none")) {
+    return [sx, 0, 0, sy, -(left as number) * sx, -(top as number) * sy];
+  }
+  const s = way.endsWith("slice") ? Math.max(sx, sy) : Math.min(sx, sy);
+  const share = (axis: "x" | "Y") => {
+    const at = new RegExp(`${axis}(Min|Mid|Max)`).exec(way)?.[1] ?? "Mid";
+    return at === "Min" ? 0 : at === "Mid" ? 0.5 : 1;
+  };
+  return [
+    s,
+    0,
+    0,
+    s,
+    share("x") * (width - (across as number) * s) - (left as number) * s,
+    share("Y") * (height - (down as number) * s) - (top as number) * s,
+  ];
 }
 
 /** What a tag paints with, from its attributes and its style, over what it inherits. */
@@ -323,6 +420,7 @@ function paintOf(
   attributes: Record<string, string>,
   parent: Paint,
   classes: Classes,
+  room: Room,
 ): Paint {
   const declared: Record<string, string> = { ...attributes };
   for (const name of (attributes.class ?? "").split(/\s+/)) {
@@ -335,14 +433,17 @@ function paintOf(
       return parent[key];
     }
     const parsed = parseColor(value);
-    return parsed === undefined ? parent[key] : parsed;
+    // A line in a paint that it can't read is still a line, which the laser follows.
+    return parsed !== undefined
+      ? parsed
+      : (parent[key] ?? (key === "stroke" ? "#000000" : null));
   };
   const rule = declared["fill-rule"]?.trim().toLowerCase();
   const width = declared["stroke-width"];
   const strokeWidth =
-    width === undefined
+    width === undefined || numbers(width).length === 0
       ? parent.strokeWidth
-      : (numbers(width)[0] ?? parent.strokeWidth);
+      : lengthIn(width, room, "both");
   return {
     fill: colour("fill"),
     stroke: colour("stroke"),
@@ -499,9 +600,23 @@ export function importSvg(markup: string, scale = 1): SvgImport {
   const viewBox = numbers(root.attributes.viewBox ?? "");
   const width = lengthMm(root.attributes.width);
   const height = lengthMm(root.attributes.height);
-  const [, , boxWidth = 0, boxHeight = 0] = viewBox;
-  const unit =
-    viewBox.length === 4 && boxWidth > 0
+  const [left = 0, top = 0, boxWidth = 0, boxHeight = 0] = viewBox;
+  const boxed = viewBox.length === 4 && boxWidth > 0;
+  // Where the two sides don't give the same, by more than the rounding of a file, the
+  // drawing fits into them as in a browser.
+  const uneven =
+    boxed &&
+    width !== null &&
+    height !== null &&
+    width > 0 &&
+    height > 0 &&
+    boxHeight > 0 &&
+    Math.abs((width * boxHeight) / (height * boxWidth) - 1) > 1e-3
+      ? fitted(viewBox, width, height, root.attributes.preserveAspectRatio)
+      : null;
+  const unit = uneven
+    ? uneven[0]
+    : boxed
       ? width !== null
         ? width / boxWidth
         : height !== null && boxHeight > 0
@@ -510,10 +625,12 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       : MM_PER_PX;
   // The size of a unit of the file in mm as the shapes are drawn.
   const drawn = unit * scale;
-  const origin: Matrix =
-    viewBox.length === 4
-      ? [1, 0, 0, 1, -(viewBox[0] as number), -(viewBox[1] as number)]
-      : IDENTITY;
+  const origin: Matrix = uneven
+    ? [1, 0, 0, uneven[3] / unit, uneven[4] / unit, uneven[5] / unit]
+    : [1, 0, 0, 1, -left, -top];
+  const whole: Room = boxed
+    ? { width: boxWidth, height: boxHeight }
+    : { width: (width ?? 0) / unit, height: (height ?? 0) / unit };
   const size =
     width !== null && height !== null
       ? { width: tidy(width), height: tidy(height) }
@@ -525,10 +642,11 @@ export function importSvg(markup: string, scale = 1): SvgImport {
   const skipped = new Set<string>();
   const classes = classRules(markup);
   // The paint that the svg element itself sets, such as fill="none", goes to all inside it.
-  const stack: { matrix: Matrix; paint: Paint; skip: boolean }[] = [
+  const stack: { matrix: Matrix; paint: Paint; room: Room; skip: boolean }[] = [
     {
       matrix: origin,
-      paint: paintOf(root.attributes, INHERITED, classes),
+      paint: paintOf(root.attributes, INHERITED, classes, whole),
+      room: whole,
       skip: false,
     },
   ];
@@ -563,16 +681,17 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       }
       continue;
     }
-    const matrix = multiply(
-      top.matrix,
-      parseTransform(tag.attributes.transform),
-    );
-    const paint = paintOf(tag.attributes, top.paint, classes);
+    const inner = tag.name === "svg" ? innerSvg(tag, top.room) : null;
+    const room = inner?.room ?? top.room;
+    const own = multiply(top.matrix, parseTransform(tag.attributes.transform));
+    const matrix = inner ? multiply(own, inner.matrix) : own;
+    const paint = paintOf(tag.attributes, top.paint, classes, top.room);
     // Every open tag holds what is inside it until it closes, a shape too.
     if (!tag.selfClosing) {
       stack.push({
         matrix,
         paint,
+        room,
         skip:
           top.skip || SKIPPED_CONTAINERS.has(tag.name) || NOT_YET.has(tag.name),
       });
@@ -584,48 +703,90 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       skipped.add(tag.name);
       continue;
     }
-    const shape = shapeOf(tag, matrix, paint, drawn, nameOf);
-    if (shape) {
+    const shape = shapeOf(tag, matrix, paint, room, drawn, nameOf);
+    if (shape === "broken") {
+      skipped.add(tag.name);
+    } else if (shape) {
       shapes.push(shape);
     }
   }
   return { shapes, skipped: [...skipped], size };
 }
 
-/** A shape of a tag in mm: its lengths times the unit, and its transform with its place in mm. */
+/** The room of an svg inside another, and the matrix that fits what it holds into its place there. */
+function innerSvg(tag: Tag, around: Room): { room: Room; matrix: Matrix } {
+  const a = tag.attributes;
+  const [x, y] = [
+    lengthIn(a.x, around, "width"),
+    lengthIn(a.y, around, "height"),
+  ];
+  const width = lengthIn(a.width ?? "100%", around, "width");
+  const height = lengthIn(a.height ?? "100%", around, "height");
+  const place: Matrix = [1, 0, 0, 1, x, y];
+  const viewBox = numbers(a.viewBox ?? "");
+  const [, , across = 0, down = 0] = viewBox;
+  return across > 0 && down > 0 && width > 0 && height > 0
+    ? {
+        room: { width: across, height: down },
+        matrix: multiply(
+          place,
+          fitted(viewBox, width, height, a.preserveAspectRatio),
+        ),
+      }
+    : { room: { width, height }, matrix: place };
+}
+
+/** A number of a matrix, to ten decimals: it stands for the hundreds of mm of a shape. */
+const exact = (value: number) => Math.round(value * 1e10) / 1e10 + 0;
+
+/**
+ * A shape of a tag in mm: its lengths times the unit and the scale of its transform, so
+ * that a drawing in thousandths of a mm, or one within 0 and 1, keeps its size to the
+ * last decimal; its transform keeps the turn, the flip, the skew and the place. Null for
+ * a tag that draws nothing, "broken" for a path whose data can't be read.
+ */
 function shapeOf(
   tag: Tag,
   matrix: Matrix,
   paint: Paint,
-  unit: number,
+  room: Room,
+  scale: number,
   nameOf: (tag: Tag, kind: string) => string,
-): ImportedShape | null {
+): ImportedShape | "broken" | null {
   const a = tag.attributes;
-  const n = (key: string) => numbers(a[key] ?? "")[0] ?? 0;
+  const n = (key: string, along: Along) => lengthIn(a[key], room, along);
+  const [ma, mb, mc, md] = matrix;
+  // As much larger as the transform makes the shape, by its area; a flattened one stays.
+  const larger = Math.sqrt(Math.abs(ma * md - mb * mc)) || 1;
+  const unit = scale * larger;
   const style: Style = {
     fill: paint.fill,
     stroke: paint.stroke,
     strokeWidth: tidy(paint.strokeWidth * unit),
   };
-  // The transform in mm: the matrix of the file, its place scaled by the unit.
   const placed = (x: number, y: number): Matrix => {
-    const [ma, mb, mc, md, me, mf] = multiply(matrix, [1, 0, 0, 1, x, y]);
-    return [ma, mb, mc, md, me * unit, mf * unit].map(
-      tidy,
-    ) as unknown as Matrix;
+    const [, , , , e, f] = multiply(matrix, [1, 0, 0, 1, x, y]);
+    return [
+      exact(ma / larger),
+      exact(mb / larger),
+      exact(mc / larger),
+      exact(md / larger),
+      tidy(e * scale),
+      tidy(f * scale),
+    ];
   };
   switch (tag.name) {
     case "rect": {
-      const width = n("width") * unit;
-      const height = n("height") * unit;
+      const width = n("width", "width") * unit;
+      const height = n("height", "height") * unit;
       if (!(width > 0 && height > 0)) {
         return null;
       }
-      const radius = Math.max(n("rx"), n("ry")) * unit;
+      const radius = Math.max(n("rx", "width"), n("ry", "height")) * unit;
       return {
         kind: "rect",
         name: nameOf(tag, "Rectangle"),
-        transform: placed(n("x"), n("y")),
+        transform: placed(n("x", "width"), n("y", "height")),
         style,
         width: tidy(width),
         height: tidy(height),
@@ -634,15 +795,16 @@ function shapeOf(
     }
     case "circle":
     case "ellipse": {
-      const radiusX = (tag.name === "circle" ? n("r") : n("rx")) * unit;
-      const radiusY = (tag.name === "circle" ? n("r") : n("ry")) * unit;
+      const round = tag.name === "circle";
+      const radiusX = (round ? n("r", "both") : n("rx", "width")) * unit;
+      const radiusY = (round ? n("r", "both") : n("ry", "height")) * unit;
       if (!(radiusX > 0 && radiusY > 0)) {
         return null;
       }
       return {
         kind: "ellipse",
-        name: nameOf(tag, tag.name === "circle" ? "Circle" : "Ellipse"),
-        transform: placed(n("cx"), n("cy")),
+        name: nameOf(tag, round ? "Circle" : "Ellipse"),
+        transform: placed(n("cx", "width"), n("cy", "height")),
         style,
         radiusX: tidy(radiusX),
         radiusY: tidy(radiusY),
@@ -656,12 +818,15 @@ function shapeOf(
         tag.name === "path"
           ? (a.d ?? null)
           : tag.name === "line"
-            ? `M${n("x1")} ${n("y1")} L${n("x2")} ${n("y2")}`
+            ? `M${n("x1", "width")} ${n("y1", "height")} L${n("x2", "width")} ${n("y2", "height")}`
             : points(a.points);
       const closed = tag.name === "polygon" && raw ? `${raw} Z` : raw;
-      const scaled = closed === null ? null : scalePathData(closed, unit);
-      if (!scaled) {
+      if (!closed?.trim()) {
         return null;
+      }
+      const scaled = scalePathData(closed, unit);
+      if (!scaled) {
+        return "broken";
       }
       const d = paint.evenOdd ? evenOdd(scaled) : scaled;
       return {

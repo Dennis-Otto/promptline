@@ -145,7 +145,7 @@ function growing(
  * that only its box joins to the others, as one with more play than parts that touch
  * have, is left out: nobody knows what holds it.
  */
-export function looseParts(
+export function unheldParts(
   order: readonly string[],
   view: StepView,
   first: number,

@@ -17,11 +17,12 @@ import {
   type DrawObject,
   type Id,
   type Matrix,
-  newId,
+  type Path,
   stacked,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
+import { running } from "./running.ts";
 import { inside } from "./weeding.ts";
 
 /** A part of a path, read for picking it. */
@@ -333,6 +334,38 @@ export function partsToRemove(
   return withInside(parts, picked);
 }
 
+/** What an object says of how it is made and shown, which holds for each part of it. */
+const KEPT = [
+  "group",
+  "locked",
+  "helper",
+  "reserved",
+  "traced",
+  "tabs",
+  "crystal",
+  "variant",
+] as const;
+
+/**
+ * A path of some parts of an object, in its place: with its name, its look and its
+ * process, and whether it only helps, so that a part of a helper isn't cut. The formulas
+ * and the relations of the whole hold for no part of it.
+ */
+export function partOf(object: DrawObject, d: string): Path {
+  return {
+    ...Object.fromEntries(
+      KEPT.flatMap((key) => (object[key] ? [[key, object[key]]] : [])),
+    ),
+    id: object.id,
+    kind: "path",
+    name: object.name,
+    transform: object.transform,
+    style: object.style,
+    process: object.process,
+    d,
+  };
+}
+
 /** A step of the history, as the window and the chat commit it. */
 interface Edit {
   readonly label: string;
@@ -351,14 +384,9 @@ function partsEdit(
   gone: (object: DrawObject, parts: readonly Subpath[]) => Set<number>,
   label: (count: number) => string,
 ): { edit: Edit; ids: Id[]; parts: number } | null {
-  let running = document;
-  const operations: Operation[] = [];
+  const steps = running(document);
   const changed: Id[] = [];
   let count = 0;
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
   for (const id of stacked(document, ids)) {
     const object = document.objects[id] as DrawObject;
     const parts = subpathsOf(object);
@@ -372,14 +400,14 @@ function partsEdit(
       (_, index) => !going.has(index),
     );
     if (kept.length === 0) {
-      run({ type: "remove-object", id });
+      steps.run({ type: "remove-object", id });
       continue;
     }
     const d = toPathData(kept);
     if (object.kind === "path") {
       // Its points are others now: a parametric shape and the constraints of its
       // points no longer hold.
-      run({
+      steps.run({
         type: "update-object",
         id,
         patch: { d, generator: undefined, constraints: undefined },
@@ -387,32 +415,27 @@ function partsEdit(
       changed.push(id);
       continue;
     }
-    const layer = running.layers.find((each) =>
-      each.objects.includes(id),
-    ) as Document["layers"][number];
+    const layer = steps
+      .layers()
+      .find((each) => each.objects.includes(id)) as Document["layers"][number];
     const index = layer.objects.indexOf(id);
-    run({ type: "remove-object", id });
-    const path = newId(running, "path");
-    run({
+    steps.run({ type: "remove-object", id });
+    const path = steps.newId("path");
+    steps.run({
       type: "add-object",
       layer: layer.id,
       index,
-      object: {
-        id: path,
-        kind: "path",
-        name: object.name,
-        transform: object.transform,
-        style: object.style,
-        process: object.process,
-        ...(object.group ? { group: object.group } : {}),
-        d,
-      },
+      object: { ...partOf(object, d), id: path },
     });
     changed.push(path);
   }
-  return operations.length === 0
+  return steps.operations.length === 0
     ? null
-    : { edit: { label: label(count), operations }, ids: changed, parts: count };
+    : {
+        edit: { label: label(count), operations: steps.operations },
+        ids: changed,
+        parts: count,
+      };
 }
 
 /**

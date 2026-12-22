@@ -7,8 +7,11 @@ import {
   doubleLines,
   finerThan,
   type Line,
+  meetings,
+  narrowSpots,
   SAME,
   sharedLength,
+  webSpots,
 } from "../src/shared/document/fabrication.ts";
 
 const square = (id: string, x: number, y: number, size: number): Line => ({
@@ -354,5 +357,201 @@ describe("details finer than the kerf", () => {
       ),
       ["spike"],
     );
+  });
+});
+
+describe("lines aslant across a large design", () => {
+  /** Lines turned by an angle about 0, 0, then moved. */
+  const turned = (lines: readonly Line[], degrees: number): Line[] => {
+    const angle = (degrees * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    return lines.map((line) => ({
+      ...line,
+      points: line.points.map(
+        ([x, y]): Point => [300 + cos * x - sin * y, 20 + sin * x + cos * y],
+      ),
+    }));
+  };
+  // Slats of 700 mm: two that share a side, two with a gap finer than the kerf, one
+  // with a slot near its edge, one that a short bar crosses, and one far from all others
+  // with a slot of another object.
+  const slats: Line[] = [
+    box("a", 0, 0, 700, 4),
+    box("b", 0, 4, 700, 4),
+    box("c", 0, 30, 700, 4),
+    box("d", 0, 34.06, 700, 4),
+    box("e", 0, 60, 700, 20),
+    box("e", 100, 60.8, 500, 5),
+    box("f", 0, 100, 700, 4),
+    box("g", 340, 95, 3, 14),
+    box("h", 0, 200, 700, 20),
+    box("i", 100, 200.6, 500, 5),
+  ];
+  const found = (lines: readonly Line[]) => ({
+    double: doubleLines(lines),
+    narrow: narrowSpots(lines, 0.1).map(({ id, other }) => [id, other]),
+    webs: webSpots(lines, 1.5).map(({ ids, width }) => [
+      ...ids,
+      Math.round(width * 1000) / 1000,
+    ]),
+    crossing: crossings(lines),
+    near: meetings(
+      lines.map((line) => ({ ...line, part: line.id, crossable: false })),
+      1,
+    ).approaches.map(({ ids, distance }) => [
+      ...ids,
+      Math.round(distance * 1000) / 1000,
+    ]),
+  });
+
+  it("are found as those along the axes are", () => {
+    const straight = found(slats);
+    assert.deepEqual(straight.double, [["a", "b"]]);
+    assert.deepEqual(straight.narrow, [
+      ["c", "d"],
+      ["d", "c"],
+    ]);
+    assert.deepEqual(straight.webs, [
+      ["e", "e", 0.8],
+      ["h", "i", 0.6],
+    ]);
+    assert.deepEqual(straight.crossing, [["f", "g"]]);
+    assert.deepEqual(straight.near, [
+      ["a", "b", 0],
+      ["c", "d", 0.06],
+      ["f", "g", 0],
+      ["h", "i", 0.6],
+    ]);
+    for (const degrees of [28.6, 45, 118]) {
+      const aslant = found(turned(slats, degrees));
+      const sorted = { ...aslant, near: aslant.near.sort() };
+      assert.deepEqual(sorted, straight, `turned by ${degrees}°`);
+    }
+  });
+
+  it("take no more cells than they pass, so that a plan of a house is searched too", () => {
+    // Its box covers 100 million cells of a mm, more than a map holds.
+    const plan: Line[] = ["one", "two"].map((id, at) => ({
+      id,
+      points: [
+        [0, 1000 * at],
+        [12_000, 5000 + 1000 * at],
+        [100, 9000 + 1000 * at],
+      ],
+      closed: true,
+    }));
+    assert.deepEqual(narrowSpots(plan, 0.1), []);
+    assert.deepEqual(webSpots(plan, 1.5), []);
+    assert.deepEqual(crossings(plan), [["one", "two"]]);
+    assert.deepEqual(doubleLines(plan), []);
+    // Two that cross, whose boxes meet first in a corner that neither passes.
+    const falling: Line[] = [
+      {
+        id: "a",
+        points: [
+          [0, 100],
+          [100, 0],
+          [101, 0],
+        ],
+        closed: true,
+      },
+      {
+        id: "b",
+        points: [
+          [0, 90],
+          [100, 8],
+          [101, 8],
+        ],
+        closed: true,
+      },
+    ];
+    assert.deepEqual(crossings(falling), [["a", "b"]]);
+  });
+});
+
+describe("fine paths, whose lines are less than a thousandth of a mm long", () => {
+  /** A ring of 1.4 mm of so many points, its middle at x, y. */
+  const ring = (id: string, x: number, y: number, count = 8000): Line => ({
+    id,
+    closed: true,
+    points: Array.from({ length: count }, (_, at): Point => {
+      const angle = (at / count) * 2 * Math.PI;
+      return [x + 0.7 * Math.cos(angle), y + 0.7 * Math.sin(angle)];
+    }),
+  });
+  const met = (lines: readonly Line[]) =>
+    meetings(
+      lines.map((line) => ({ ...line, part: line.id, crossable: true })),
+      1,
+    );
+
+  it("are searched by the runs of their lines, not each line against all in its cell", () => {
+    // Beside each other 0.6 mm apart, two that cross, and one on another.
+    const lines = [
+      ...Array.from({ length: 7 }, (_, at) => ring(`r${at}`, 2 * at, 0)),
+      ring("r7", 14, 0, 1000),
+      ring("over", 0.5, 0),
+      ring("twice", 14, 0, 1000),
+    ];
+    const started = performance.now();
+    const { crossings: crossed, approaches } = met(lines);
+    assert.deepEqual(
+      crossed.map(({ ids }) => ids),
+      [["over", "r0"]],
+    );
+    assert.deepEqual(
+      approaches
+        .map(({ ids, distance }) => [...ids, Math.round(distance * 100) / 100])
+        .sort(),
+      [
+        ["over", "r1", 0.1],
+        ["r0", "r1", 0.6],
+        ["r1", "r2", 0.6],
+        ["r2", "r3", 0.6],
+        ["r3", "r4", 0.6],
+        ["r4", "r5", 0.6],
+        ["r5", "r6", 0.6],
+        ["r6", "r7", 0.6],
+        ["r6", "twice", 0.6],
+        ["r7", "twice", 0],
+      ],
+    );
+    assert.deepEqual(doubleLines(lines), [["r7", "twice"]]);
+    assert.deepEqual(finerThan(lines, 0.3), ["r0", "r1", "over"]);
+    // It took a quarter of a minute while every two lines in a cell of 5 mm were held together.
+    assert.ok(performance.now() - started < 10_000);
+  });
+
+  it("name the first of several places as near, as coarse ones do", () => {
+    // Two combs whose teeth end 0.5 mm apart at each of ten places.
+    const comb = (id: string, y: number, way: number, parts: number): Line => ({
+      id,
+      closed: true,
+      points: [
+        ...Array.from({ length: 10 }, (_, at): Point[] => [
+          [at * 4, y],
+          [at * 4 + 1, y],
+          // The end of a tooth in as many lines as the parts say.
+          ...Array.from(
+            { length: parts + 1 },
+            (_, part): Point => [at * 4 + 1 + part / parts, y + 2 * way],
+          ),
+          [at * 4 + 2, y],
+        ]).flat(),
+        [40, y],
+        [40, y - 4 * way],
+        [0, y - 4 * way],
+      ],
+    });
+    for (const parts of [1, 200]) {
+      const [nearest, ...others] = met([
+        comb("a", 0, 1, parts),
+        comb("b", 4.5, -1, parts),
+      ]).approaches;
+      assert.deepEqual(others, []);
+      assert.equal(nearest?.distance, 0.5);
+      assert.ok((nearest?.at[0] ?? 9) <= 2, `${nearest?.at}`);
+      assert.equal(nearest?.at[1], 2.25);
+    }
   });
 });

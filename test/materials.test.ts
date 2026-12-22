@@ -5,8 +5,10 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  chooseMaterialEdit,
   laserProblem,
   MATERIALS,
+  type Material,
   materialEdit,
   materialOf,
 } from "../src/shared/document/materials.ts";
@@ -86,6 +88,21 @@ describe("the materials of the laser", () => {
       set.layers.map((layer) => layer.kerf),
       [0.15, undefined],
     );
+    // A material whose kerf nobody gave takes the kerf of the one before away, and
+    // leaves a layer without one alone.
+    const { kerf: _kerf, ...felt } = {
+      ...(materialOf("plywood-3") as Material),
+      id: "own-felt",
+      name: { en: "Felt", de: "Filz" },
+    };
+    const without = applyAll(set, chooseMaterialEdit(set, felt).operations);
+    assert.equal(without.document.layers[0]?.kerf, undefined);
+    const never = chooseMaterialEdit(document, felt).operations[0];
+    assert.deepEqual(never, {
+      type: "update-layer",
+      id: document.layers[0]?.id,
+      patch: { laser: felt.laser.cut },
+    });
     // Slate has nothing to cut; it sets the engraving alone.
     const slate = applyAll(
       document,

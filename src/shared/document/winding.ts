@@ -7,7 +7,6 @@
  * by even and odd: the holes stay open, and every inner outline stays a line of its
  * own. Plain functions on path data, for the window and the main process alike.
  */
-import { inZone } from "./bed.ts";
 import { IDENTITY } from "./model.ts";
 import {
   type Anchor,
@@ -17,7 +16,7 @@ import {
   pathData,
   toPathData,
 } from "./path-data.ts";
-import { outlinesOfData } from "./region.ts";
+import { aroundOf, outlinesOfData } from "./region.ts";
 
 /** Twice the area of a loop, more than 0 where it turns clockwise on the screen. */
 export function turningOf(loop: readonly Point[]): number {
@@ -68,16 +67,18 @@ export function evenOddParts(parts: readonly Draft[]): {
   turned: number;
 } {
   const loops = parts.map(loopOf);
-  let turned = 0;
+  // Around each loop, found by a grid: a traced drawing is one path of thousands of
+  // parts, and asking each of them for every other held up the import for half a minute.
+  const closed = loops.filter((loop) => loop !== null);
+  const around = aroundOf(closed);
+  let [turned, next] = [0, 0];
   const made = parts.map((part, index) => {
     const loop = loops[index];
     if (!loop) {
       return part;
     }
-    const depth = loops.filter(
-      (other, at) =>
-        at !== index && other !== null && inZone([other], loop[0] as Point),
-    ).length;
+    const depth = (around[next] as readonly number[]).length;
+    next += 1;
     if (turningOf(loop) > 0 === (depth % 2 === 0)) {
       return part;
     }

@@ -34,25 +34,30 @@ export type LoadedLink =
   | { readonly url: string; readonly failure: string }
   | { readonly url: string; readonly atomm: AtommLink };
 
-/** The addresses of the web in a text, each once, without the marks of the sentence after them. */
+/** The marks of a sentence, or of bold text, after an address. */
+const AFTER_LINK = /[.,;:!?*…’‘]+$/;
+
+/** The addresses of the web in a text, each once, without the quotes round them and the marks of the sentence after them. */
 export function linksOf(text: string): string[] {
-  const found = (text.match(/https?:\/\/[^\s<>"'`]+/gi) ?? []).map((url) => {
-    let trimmed = url.replace(/[.,;:!?]+$/, "");
-    // A bracket that closes what the address didn't open belongs to the sentence.
-    for (const [open, close] of [
-      ["(", ")"],
-      ["[", "]"],
-      ["{", "}"],
-    ] as const) {
-      while (
-        trimmed.endsWith(close) &&
-        trimmed.split(open).length < trimmed.split(close).length
-      ) {
-        trimmed = trimmed.slice(0, -1).replace(/[.,;:!?]+$/, "");
+  const found = (text.match(/https?:\/\/[^\s<>"'`„“”«»]+/gi) ?? []).map(
+    (url) => {
+      let trimmed = url.replace(AFTER_LINK, "");
+      // A bracket that closes what the address didn't open belongs to the sentence.
+      for (const [open, close] of [
+        ["(", ")"],
+        ["[", "]"],
+        ["{", "}"],
+      ] as const) {
+        while (
+          trimmed.endsWith(close) &&
+          trimmed.split(open).length < trimmed.split(close).length
+        ) {
+          trimmed = trimmed.slice(0, -1).replace(AFTER_LINK, "");
+        }
       }
-    }
-    return trimmed;
-  });
+      return trimmed;
+    },
+  );
   return [...new Set(found)].slice(0, MAX_LINKS);
 }
 
@@ -189,31 +194,42 @@ const BLOCKS = new Set([
   "blockquote",
 ]);
 
+/** How a tag starts: a "<" before anything but a name, a "/" or a "!" is text, as in "a < b". */
+const TAG_START = /<[a-z/!?]/gi;
+const TAG_END = />/g;
+/** A comment ends at "--!>" as well, as a browser reads it. */
+const COMMENT_END = /--!?>/g;
+
+/** Where a pattern, with the flag g, comes next in a text, from a place on; the end of the text where it doesn't. */
+function nextOf(text: string, pattern: RegExp, from: number): number {
+  pattern.lastIndex = from;
+  return pattern.exec(text)?.index ?? text.length;
+}
+
 /**
  * The title and the text of a page, as a reader sees it: tag by tag, without what
- * scripts, styles and the head hold, a line for each block, and its entities read.
+ * scripts, styles, comments and the head hold, a line for each block, and its entities
+ * read. A script is skipped to its end whatever it holds, as a "<" in it is no tag.
  */
 export function pageText(html: string): { title: string; text: string } {
   let title = "";
   let text = "";
-  let hidden: string | null = null;
   let inTitle = false;
   let at = 0;
   while (at < html.length) {
-    const open = html.indexOf("<", at);
-    const between = html.slice(at, open === -1 ? html.length : open);
+    const open = nextOf(html, TAG_START, at);
+    const between = html.slice(at, open);
     if (inTitle) {
       title += between;
-    } else if (!hidden) {
+    } else {
       text += between;
     }
-    if (open === -1) {
-      break;
+    if (html.startsWith("<!--", open)) {
+      COMMENT_END.lastIndex = open + 2;
+      at = COMMENT_END.exec(html) ? COMMENT_END.lastIndex : html.length;
+      continue;
     }
-    const close = html.indexOf(">", open);
-    if (close === -1) {
-      break;
-    }
+    const close = nextOf(html, TAG_END, open);
     const tag = html.slice(open + 1, close);
     at = close + 1;
     const closing = tag.startsWith("/");
@@ -221,10 +237,8 @@ export function pageText(html: string): { title: string; text: string } {
     if (name === "title") {
       inTitle = !closing;
     }
-    if (hidden) {
-      hidden = closing && name === hidden ? null : hidden;
-    } else if (HIDDEN.has(name) && !closing && !tag.endsWith("/")) {
-      hidden = name;
+    if (HIDDEN.has(name) && !closing && !tag.endsWith("/")) {
+      at = nextOf(html, new RegExp(`</${name}\\b`, "gi"), at);
     } else if (BLOCKS.has(name)) {
       text += "\n";
     }

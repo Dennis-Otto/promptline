@@ -967,7 +967,8 @@ export function cover(sheet: Sheet, taken: Taken, raster: Raster): void {
 
 /**
  * The transform of an object of a part laid at x, y in a way: turned about the
- * origin, then moved so that its halo lies where it landed.
+ * origin, then moved so that its halo lies where it landed, on a sheet whose corner
+ * lies at left, top.
  */
 export function laidTransform(
   sheet: Sheet,
@@ -975,13 +976,15 @@ export function laidTransform(
   x: number,
   y: number,
   [a, b, c, d, e, f]: Matrix,
+  left = 0,
+  top = 0,
 ): Matrix {
   const { by, cell } = sheet;
   const angle = (way.degrees * Math.PI) / 180;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   // The part begins a cell inside its raster, which the sheet gives back.
-  const moveX = (x - by - 1) * cell - way.halo.x;
-  const moveY = (y - by - 1) * cell - way.halo.y;
+  const moveX = left + (x - by - 1) * cell - way.halo.x;
+  const moveY = top + (y - by - 1) * cell - way.halo.y;
   return [
     tidy(cos * a - sin * b),
     tidy(sin * a + cos * b),
@@ -1059,7 +1062,7 @@ export function shapeNestEdit(
  * soon as it is laid, so that the window can show it, and the best is what it returns.
  * Where what doesn't fit goes on onto a plate after this one (`onward`), the way that
  * lays the most of the parts by their area beats one that leaves fewer of them out
- * (better).
+ * (better). A single group nests its parts apart, unless `apart` is false.
  */
 export function* shapeNestSteps(
   document: Document,
@@ -1073,6 +1076,7 @@ export function* shapeNestSteps(
   around: readonly Id[] = [],
   stop: () => boolean = () => false,
   onward = false,
+  apart = true,
 ): Generator<NestTry, NestEdit | null> {
   const side = Math.max(document.artboard.width, document.artboard.height);
   // Without material found, the artboard less its margin is where the parts go.
@@ -1101,6 +1105,7 @@ export function* shapeNestSteps(
     around,
     stop,
     onward,
+    apart,
   );
 }
 
@@ -1138,9 +1143,13 @@ interface Laid {
 
 /**
  * The parts of a nesting: the ids that move together, as a group does, unless it is
- * the only one or holds the panels of a box.
+ * the only one, where `apart` says so, or holds the panels of a box.
  */
-function partsOf(document: Document, ids: readonly Id[]): Id[][] {
+function partsOf(
+  document: Document,
+  ids: readonly Id[],
+  apart: boolean,
+): Id[][] {
   const groups = new Map<Id, Id[]>();
   for (const id of ids) {
     const object = document.objects[id];
@@ -1150,12 +1159,17 @@ function partsOf(document: Document, ids: readonly Id[]): Id[][] {
         object.group && !document.groups?.[object.group]?.box
           ? object.group
           : id;
-      groups.set(key, [...(groups.get(key) ?? []), id]);
+      const members = groups.get(key);
+      if (members) {
+        members.push(id);
+      } else {
+        groups.set(key, [id]);
+      }
     }
   }
   // A single group nests its parts, as the panels of a box onto the material.
   const only = [...groups.values()];
-  return only.length === 1 && (only[0] as Id[]).length > 1
+  return apart && only.length === 1 && (only[0] as Id[]).length > 1
     ? (only[0] as Id[]).map((id) => [id])
     : only;
 }
@@ -1176,11 +1190,12 @@ function* nested(
   around: readonly Id[],
   stop: () => boolean,
   onward: boolean,
+  apart: boolean,
 ): Generator<NestTry, NestEdit | null> {
   // How far the cells that keep the gap reach beyond those of the part.
   const by = Math.ceil(gap / cell + 1);
   // Each part as it lies, and its kind: parts of one silhouette are of one kind.
-  const parts = partsOf(document, ids).flatMap((members) => {
+  const parts = partsOf(document, ids, apart).flatMap((members) => {
     const shape = shapeOf(document, members, boxOf);
     if (shape.lines.length === 0) {
       return [];
@@ -1640,7 +1655,12 @@ function rowsOf(
 ): { unit: Unit; spot: Spot }[] {
   const kinds = new Map<string, Unit[]>();
   for (const unit of units) {
-    kinds.set(unit.kind, [...(kinds.get(unit.kind) ?? []), unit]);
+    const alike = kinds.get(unit.kind);
+    if (alike) {
+      alike.push(unit);
+    } else {
+      kinds.set(unit.kind, [unit]);
+    }
   }
   const taken = copyTaken(lying);
   const rowed: { unit: Unit; spot: Spot }[] = [];

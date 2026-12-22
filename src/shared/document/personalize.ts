@@ -31,7 +31,9 @@ import {
   type SeriesMade,
   type SeriesRow,
   seriesSteps,
+  tableLines,
 } from "./series.ts";
+import { cellsOf } from "./table.ts";
 import {
   capShare,
   LINE_HEIGHT,
@@ -109,40 +111,6 @@ export interface PersonalLine {
 export type FontOf = (family: string) => OutlineFont | null;
 
 /**
- * The cells of a line of a table, split where the separator stands outside of double
- * quotes, as a spreadsheet writes a cell that holds the separator, such as
- * "Müller, Anna"; each trimmed, its quotes taken away.
- */
-export function cellsOf(line: string, separator: string): string[] {
-  const cells: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let at = 0; at < line.length; at += 1) {
-    const character = line[at] as string;
-    if (quoted) {
-      if (character !== '"') {
-        cell += character;
-      } else if (line[at + 1] === '"') {
-        cell += '"';
-        at += 1;
-      } else {
-        quoted = false;
-      }
-    } else if (character === '"' && cell.trim() === "") {
-      quoted = true;
-      cell = "";
-    } else if (character === separator) {
-      cells.push(cell.trim());
-      cell = "";
-    } else {
-      cell += character;
-    }
-  }
-  cells.push(cell.trim());
-  return cells;
-}
-
-/**
  * The names of a list, one per line, or the rows of a table whose first line names
  * its columns, as a CSV or a range copied from a spreadsheet: split by tabs or
  * semicolons, and by commas where the first line names a column that the design
@@ -157,10 +125,7 @@ export function nameTable(
   hints: readonly string[] = [],
   lone: readonly string[] = [NAME_COLUMN],
 ): NameTable {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = tableLines(input);
   const first = lines[0] ?? "";
   const separator = first.includes("\t")
     ? "\t"
@@ -192,7 +157,7 @@ export function nameTable(
   const column = hints[0] ?? NAME_COLUMN;
   return {
     columns: [column],
-    rows: lines.map((line) => ({ [column]: line })),
+    rows: lines.map((line) => ({ [column]: line.trim() })),
   };
 }
 

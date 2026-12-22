@@ -63,11 +63,13 @@ import {
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { plateOf } from "../../shared/document/plate-objects.ts";
+import { asItCame } from "../../shared/document/ppi.ts";
 import { memberIds, objectRef } from "../../shared/document/refs.ts";
 import { placeEdit, reshapeEdit } from "../../shared/document/scale.ts";
 import { type CrystalWanted, crystalRun } from "../crystal-window.ts";
 import { IMAGE3D_METHODS, type Image3dMethod } from "../image3d.ts";
 import { type CrystalMade, inlineWork, type ModelMade } from "../work/jobs.ts";
+import { stillAsked, stillAsRead } from "./asked.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
 /** The pixels on the longer side of the picture of a model's front, as the canvas shows it. */
@@ -94,6 +96,7 @@ function commit(
   operations: Operation[],
   author: Author = { kind: "agent", client: workspace.client },
 ): Document {
+  stillAsked(workspace);
   const document = workspace.history.commit({
     label,
     author,
@@ -621,7 +624,7 @@ export async function putModel(
         `${object.name} is no picture: only a picture's subject becomes a model of 3D.`,
       );
     }
-    from = { id: object.id, src: object.src, name: object.name };
+    from = { id: object.id, src: asItCame(object), name: object.name };
   } else if (args.file !== undefined) {
     const own = args.file.split(/[\\/]/).pop() as string;
     const type = PICTURE_TYPES[own.split(".").pop()?.toLowerCase() as string];
@@ -1236,6 +1239,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
         "modelPicture",
         { model: turned, longest: MODEL_PIXELS },
       );
+      stillAsRead(workspace, document, [picture.id]);
       const model: ModelOf = {
         ...turned,
         ...(made.box ? { box: made.box } : {}),
@@ -1244,17 +1248,18 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       const width = round((made.size[0] as number) * k);
       const height = round((made.size[1] as number) * k);
       const [a, b, c, d, e, f] = picture.transform;
-      const middle = [
-        a * (picture.width / 2) + c * (picture.height / 2) + e,
-        b * (picture.width / 2) + d * (picture.height / 2) + f,
-      ] as const;
+      // Its middle stays, and so does how the user turned its front on the canvas.
+      const [across, down] = [
+        (picture.width - width) / 2,
+        (picture.height - height) / 2,
+      ];
       const transform: Picture["transform"] = [
-        1,
-        0,
-        0,
-        1,
-        round(middle[0] - width / 2),
-        round(middle[1] - height / 2),
+        a,
+        b,
+        c,
+        d,
+        round(e + a * across + c * down),
+        round(f + b * across + d * down),
       ];
       // A depth that the look gives keeps its mm for each mm of the model's depth, as
       // the width and the height keep theirs; without one, the model is as deep as it

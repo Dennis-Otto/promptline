@@ -20,16 +20,16 @@ import {
   type Id,
   type Layer,
   MAX_PLATES,
-  newId,
   plateAt,
   plateLeft,
   platesOf,
   plateTop,
   withoutHelpers,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import { type PlatesEdit, plateMachineEdit } from "./plates.ts";
+import { running } from "./running.ts";
 import { stencilOutlines, stencilWidth } from "./stencil-font.ts";
 import { markPath, vinylColor } from "./vinyl.ts";
 import { objectLines } from "./weeding.ts";
@@ -84,6 +84,13 @@ export const MAX_CLEARANCE = 0.5;
 
 /** The nearest that a design comes to the collar, the brim or the edge, in mm. */
 export const MIN_DISTANCE = 10;
+
+/** What the numbers of a template take, from the least to the most, in mm. */
+export const TEMPLATE_RANGES = {
+  distance: [MIN_DISTANCE, 400],
+  width: [100, 1000],
+  clearance: [MIN_CLEARANCE, MAX_CLEARANCE],
+} as const;
 
 /** The numbers of a size of a garment, in mm. */
 interface GarmentSize {
@@ -246,21 +253,28 @@ export function ironTemplateProblem(template: IronTemplate): string | null {
   if (
     template.distance !== undefined &&
     (!Number.isFinite(template.distance) ||
-      template.distance < MIN_DISTANCE ||
-      template.distance > 400)
+      template.distance < TEMPLATE_RANGES.distance[0] ||
+      template.distance > TEMPLATE_RANGES.distance[1])
   ) {
     return `the distance is ${MIN_DISTANCE} to 400 mm`;
   }
   if (
     template.width !== undefined &&
     (!Number.isFinite(template.width) ||
-      template.width < 100 ||
-      template.width > 1000)
+      template.width < TEMPLATE_RANGES.width[0] ||
+      template.width > TEMPLATE_RANGES.width[1])
   ) {
     return "the width of the garment is 100 to 1000 mm";
   }
   return null;
 }
+
+/** The edges of garments, as the window names them within a sentence. */
+const EDGE_NAMES = {
+  neck: { key: "ironTemplate.edge.neck" },
+  brim: { key: "ironTemplate.edge.brim" },
+  straight: { key: "ironTemplate.edge.straight" },
+} as const;
 
 /** The edge of the garment that the template lies against. */
 type Edge =
@@ -341,11 +355,24 @@ interface Box {
 }
 
 function boxOfPoints(points: readonly Point[]): Box {
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  // By a loop, as a large design has more points than a function takes arguments.
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** How far a point lies from a box, 0 in it. */
+function boxDistance({ x, y, width, height }: Box, [px, py]: Point): number {
+  return Math.hypot(
+    Math.max(x - px, 0, px - x - width),
+    Math.max(y - py, 0, py - y - height),
+  );
 }
 
 /** Whether a point lies inside a closed outline, by the rule of even and odd crossings. */
@@ -674,11 +701,23 @@ function printAreas(
   });
 }
 
+/** An area of print with its box, which tells without its points how near it can lie. */
+interface PrintArea {
+  readonly outline: readonly Point[];
+  readonly box: Box;
+}
+
 /** How far a point lies from the nearest side of the areas, 0 inside one. */
-function clearOf(areas: readonly Point[][], point: Point): number {
+function clearOf(areas: readonly PrintArea[], point: Point): number {
   let nearest = Number.POSITIVE_INFINITY;
-  for (const outline of areas) {
-    if (outline.length > 2 && inside(outline, point)) {
+  for (const { outline, box } of areas) {
+    const away = boxDistance(box, point);
+    // Nothing of it lies nearer than its box: the print of the other pieces, of which
+    // a design has many, is told by its box alone, but for a hair of rounding.
+    if (away > nearest + 1e-9) {
+      continue;
+    }
+    if (away === 0 && outline.length > 2 && inside(outline, point)) {
       return 0;
     }
     for (let at = 0; at < outline.length; at += 1) {
@@ -732,6 +771,11 @@ export function notched(
   if (total < NOTCH.width * 4) {
     return null;
   }
+  // The nearest print first, so that the boxes of the others soon lie further.
+  const middle = centroid(ring);
+  const prints = areas
+    .map((outline) => ({ outline, box: boxOfPoints(outline) }))
+    .sort((a, b) => boxDistance(a.box, middle) - boxDistance(b.box, middle));
   /** The point at a length along the outline, and the side it lies on. */
   const pointAt = (length: number): { point: Point; side: number } => {
     const s = ((length % total) + total) % total;
@@ -767,19 +811,18 @@ export function notched(
         a[0] + (width - NOTCH.slant) * dx + NOTCH.depth * n[0],
         a[1] + (width - NOTCH.slant) * dy + NOTCH.depth * n[1],
       ];
-      const margin = Math.min(
-        ...[c, d, [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2] as Point].map(
-          (point) => clearOf(areas, point),
-        ),
-      );
-      return { start, from, to, c, d, margin };
+      return { start, from, to, c, d };
     })
-    .filter(
-      (place) =>
-        place.margin >= MIN_MARGIN &&
-        inside(ring, place.c) &&
-        inside(ring, place.d),
-    )
+    .filter((place) => inside(ring, place.c) && inside(ring, place.d))
+    .map((place) => {
+      const { c, d } = place;
+      const between: Point = [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2];
+      const margin = Math.min(
+        ...[c, d, between].map((point) => clearOf(prints, point)),
+      );
+      return { ...place, margin };
+    })
+    .filter((place) => place.margin >= MIN_MARGIN)
     .sort((a, b) => b.margin - a.margin || a.start - b.start);
   for (const place of places.slice(0, 8)) {
     // The notch first, then the outline on from its far end round to its near end.
@@ -1070,7 +1113,7 @@ function sheetOutline(edge: Edge, design: Box, bottomRoom: number): Point[] {
       ...edgeLine(0, right, under)
         .reverse()
         .filter(([x]) => x > CREASE.half),
-      ...notchUp(0).reverse(),
+      ...notchUp(0),
       ...edgeLine(left, 0, under)
         .reverse()
         .filter(([x]) => x < -CREASE.half),
@@ -1125,6 +1168,7 @@ export function templatePlan(
   if (layers.length === 0) {
     throw new DocumentError(
       "No layer cuts a material ironed onto fabric: cut the design in heat transfer vinyl first (make_vinyl with iron), or make a layer that cuts heat transfer vinyl or transfer paper (update_layer ironOn).",
+      { key: "refused.ironNone" },
     );
   }
   const garment = garmentOf(template);
@@ -1137,6 +1181,14 @@ export function templatePlan(
   if (design.width > tooWide * garment.width) {
     throw new DocumentError(
       `The design is ${tidy(design.width)} mm wide, more than ${Math.round(tooWide * 100)} % of the ${garment.width} mm of the garment that it is placed on: make it smaller, or place it on the chest or the back.`,
+      {
+        key: "refused.ironWide",
+        values: {
+          width: tidy(design.width),
+          share: Math.round(tooWide * 100),
+          garment: garment.width,
+        },
+      },
     );
   }
   // Where the design starts: below the collar's lowest point, the edge, or above the brim.
@@ -1167,13 +1219,14 @@ export function templatePlan(
   const outline = sheetOutline(garment.edge, placedDesign, bottomRoom);
   let number = 0;
   const sheets = layers.map((layer, order): TemplateSheet => {
+    const prints = printAreas(document, layer.print);
     const windows = layer.pieces.map((piece): TemplateWindow => {
       number += 1;
       let own = onGarment(piece.outline);
       let window = grown(own, template.clearance);
       let isNotched = false;
       if (layer.material !== "vinyl" && otherWays(own, window).length > 0) {
-        const areas = printAreas(document, layer.print).map((area) =>
+        const areas = prints.map((area) =>
           onGarment(
             area.map(
               ([x, y]): Point => [
@@ -1187,6 +1240,14 @@ export function templatePlan(
         if (!cut) {
           throw new DocumentError(
             `Piece ${number} of ${layer.layer.name} carries print and fits its window more than one way round, and its cut has no margin of ${tidy(NOTCH.depth + MIN_MARGIN)} mm around the print for a notch that turns it only the right way: cut it at least 2 mm outside the print (make_sticker distance 2).`,
+            {
+              key: "refused.ironNotch",
+              values: {
+                number,
+                name: layer.layer.name,
+                margin: tidy(NOTCH.depth + MIN_MARGIN),
+              },
+            },
           );
         }
         own = cut;
@@ -1196,6 +1257,14 @@ export function templatePlan(
       if (!window.every((point) => inside(outline, point))) {
         throw new DocumentError(
           `Piece ${number} of ${layer.layer.name} doesn't fit on its template: it comes over the ${garment.edge.kind === "neck" ? "collar" : garment.edge.kind === "brim" ? "brim" : "edge"} or the notch of the crease. Place the design further from it (distance).`,
+          {
+            key: "refused.ironOver",
+            values: {
+              number,
+              name: layer.layer.name,
+              edge: EDGE_NAMES[garment.edge.kind],
+            },
+          },
         );
       }
       return { number, piece, outline: own, window, notched: isNotched };
@@ -1365,32 +1434,41 @@ export function ironTemplateEdit(
   if (!(upright || turned)) {
     throw new DocumentError(
       `The template is ${tidy(box.width)} × ${tidy(box.height)} mm, larger than the ${area.width} × ${area.height} mm that the ${machine.toUpperCase()} cuts: make the design smaller, bring it nearer the ${plan.garment.edge.kind === "neck" ? "collar" : plan.garment.edge.kind === "brim" ? "brim" : "edge"}${machine === "c1" ? ", or make the template of plywood on the X1" : ""}.`,
+      {
+        key: machine === "c1" ? "refused.ironLargeC1" : "refused.ironLarge",
+        values: {
+          width: tidy(box.width),
+          height: tidy(box.height),
+          areaWidth: area.width,
+          areaHeight: area.height,
+          edge: EDGE_NAMES[plan.garment.edge.kind],
+        },
+      },
     );
   }
   const plates = platesOf(document);
   if (plates + plan.sheets.length > MAX_PLATES) {
     throw new DocumentError(
       `Each template goes on a plate of its own, and ${plan.sheets.length} take more plates than the ${MAX_PLATES} that a drawing has.`,
+      {
+        key: "refused.plates",
+        values: { count: plan.sheets.length, most: MAX_PLATES },
+      },
     );
   }
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   const titles = plan.sheets.map((sheet) =>
     fill(names.template, {
       number: sheet.order,
       color: names.colors[sheet.name],
     }),
   );
-  run({
+  steps.run({
     type: "set-plates",
     plates: plates + plan.sheets.length,
     names: Array.from({ length: plates + plan.sheets.length }, (_, at) =>
       at < plates
-        ? (running.plateNames?.[at] ?? "")
+        ? (document.plateNames?.[at] ?? "")
         : (titles[at - plates] as string).slice(0, 40),
     ),
   });
@@ -1398,14 +1476,19 @@ export function ironTemplateEdit(
   if ((document.artboard.machine ?? "") !== machine) {
     for (let at = plates; at < plates + plan.sheets.length; at += 1) {
       // A new plate has no machine of its own yet, so the step always changes it.
-      const made = plateMachineEdit(running, at, machine) as PlatesEdit;
+      const made = plateMachineEdit(
+        steps.document(),
+        at,
+        machine,
+      ) as PlatesEdit;
       for (const operation of made.operations) {
-        run(operation);
+        steps.run(operation);
       }
     }
   }
-  const layer = newId(running, "layer");
-  run({
+  const laid = steps.document();
+  const layer = steps.newId("layer");
+  steps.run({
     type: "add-layer",
     layer: {
       id: layer,
@@ -1416,17 +1499,15 @@ export function ironTemplateEdit(
       ...(machine === "c1" ? { cutMode: "through" as const } : {}),
       objects: [],
     },
-    index: running.layers.length,
+    index: steps.layers().length,
   });
-  const count = () =>
-    (running.layers.find((each) => each.id === layer) as Layer).objects.length;
   const style = { fill: null, stroke: "#1971c2", strokeWidth: 0.1 };
   const made: MadeTemplate[] = [];
   // The printed pieces that took a notch, cut anew with it, on their plates.
   const notchedLines = new Map<Id, Map<number, Point[]>>();
   plan.sheets.forEach((sheet, at) => {
     const plate = plates + at;
-    const corner: Point = [plateLeft(running, plate), plateTop(running, plate)];
+    const corner: Point = [plateLeft(laid, plate), plateTop(laid, plate)];
     const onPlate = (points: readonly Point[]): Point[] =>
       points.map(
         ([x, y]): Point =>
@@ -1445,14 +1526,14 @@ export function ironTemplateEdit(
       sheet,
       `${sheet.order} ${names.colors[sheet.name]}`.toUpperCase(),
     );
-    const group = newId(running, "group");
-    run({ type: "add-group", group: { id: group, name: title } });
+    const group = steps.newId("group");
+    steps.run({ type: "add-group", group: { id: group, name: title } });
     const add = (name: string, outlines: readonly (readonly Point[])[]) => {
-      const id = newId(running, "path");
-      run({
+      const id = steps.newId("path");
+      steps.run({
         type: "add-object",
         layer,
-        index: count(),
+        index: steps.end(layer),
         object: {
           id,
           kind: "path",
@@ -1505,12 +1586,12 @@ export function ironTemplateEdit(
     (points: readonly Point[]): Point[] =>
       points.map(
         ([x, y]): Point => [
-          x - plan.garment.design.x + design.x + plateLeft(running, plate),
-          y - plan.garment.design.y + design.y + plateTop(running, plate),
+          x - plan.garment.design.x + design.x + plateLeft(laid, plate),
+          y - plan.garment.design.y + design.y + plateTop(laid, plate),
         ],
       );
   for (const [id, lines] of notchedLines) {
-    const object = running.objects[id] as DrawObject;
+    const object = document.objects[id] as DrawObject;
     const piece = plan.sheets
       .flatMap((sheet) => sheet.windows)
       .find((each) => each.piece.object === id) as TemplateWindow;
@@ -1519,16 +1600,14 @@ export function ironTemplateEdit(
         ? toPlate(piece.piece.plate)(lines.get(at) as Point[])
         : line.points,
     );
-    const index = (
-      running.layers.find((each) => each.objects.includes(id)) as Layer
-    ).objects.indexOf(id);
-    const layerOf = (
-      running.layers.find((each) => each.objects.includes(id)) as Layer
-    ).id;
-    run({ type: "remove-object", id });
-    run({
+    const layerOf = steps
+      .layers()
+      .find((each) => each.objects.includes(id)) as Layer;
+    const index = layerOf.objects.indexOf(id);
+    steps.run({ type: "remove-object", id });
+    steps.run({
       type: "add-object",
-      layer: layerOf,
+      layer: layerOf.id,
       index,
       object: {
         id,
@@ -1544,7 +1623,7 @@ export function ironTemplateEdit(
   }
   return {
     label: `Add ${plan.sheets.length} iron-on template(s)`,
-    operations,
+    operations: steps.operations,
     plan,
     templates: made,
   };

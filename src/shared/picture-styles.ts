@@ -72,8 +72,9 @@ export function styleMaterialOf(
   name: string | undefined,
 ): StyleMaterial | null {
   const words = (name ?? "").toLowerCase();
+  // An oak is an Eiche, but soft leather is weiches Leder.
   if (
-    /wood|holz|plywood|sperrholz|birch|birke|walnut|nuss|maple|ahorn|mdf|bamboo|bambus|oak|eiche|cherry|kirsch|pine|kiefer|basswood|linde/.test(
+    /wood|holz|plywood|sperrholz|birch|birke|walnut|nuss|maple|ahorn|mdf|bamboo|bambus|oak|(?<!w)eiche|cherry|kirsch|pine|kiefer|basswood|linde/.test(
       words,
     )
   ) {

@@ -9,6 +9,7 @@ import {
   sizeOnly,
 } from "../src/shared/document/check.ts";
 import { pictureSize } from "../src/shared/document/image.ts";
+import { outlineBox } from "../src/shared/document/measure.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -130,9 +131,71 @@ describe("the outline of path data", () => {
     assert.equal(boxOf(bare as DrawObject), null);
     assert.ok(boxOf(welcome.objects.title as DrawObject));
   });
+
+  it("measures arcs and curves as far as they reach, however they are written and turned", () => {
+    const [cos, sin] = [Math.cos(0.7), Math.sin(0.7)];
+    const turned = [cos, sin, -sin, cos, 5, 6] as const;
+    const data = [
+      // A circle, and a plate with round corners, of arcs.
+      "M100 60 A40 40 0 1 1 20 60 A40 40 0 1 1 100 60 Z",
+      "M12 2 H92 A10 10 0 0 1 102 12 V52 A10 10 0 0 1 92 62 H12 A10 10 0 0 1 2 52 V12 A10 10 0 0 1 12 2 Z",
+      // Flags without spaces, as Lucide writes them, and numbers with an exponent.
+      "M600 10a5 5 0 00-10 0 5 5 0 0010 0z",
+      "M0 0 L10 1e1 1e-3 2 Z",
+      // Curves whose handles lie beyond them, on one side, on both, and of a loop.
+      "M10 40 C60 -60 110 -60 160 40 L160 60 Z",
+      "M0 0 C40 -40 -20 60 20 20",
+      "M0 0 C60 20 -40 20 20 0 S 40 40 9 9",
+      "M0 0 Q30 50 60 0 T 120 0",
+      // Handles beyond the ends of a curve that never turns back.
+      "M0 0 C10 11 0 -1 10 10",
+    ];
+    for (const d of data) {
+      for (const transform of [[1, 0, 0, 1, 0, 0] as const, turned]) {
+        const object = { ...path("p", d), transform } as DrawObject;
+        const box = boxOf(object);
+        const outline = outlineBox(object);
+        assert.ok(box && outline, d);
+        for (const [one, two] of [
+          [box.x, outline.x],
+          [box.y, outline.y],
+          [box.x + box.width, outline.x + outline.width],
+          [box.y + box.height, outline.y + outline.height],
+        ] as const) {
+          assert.ok(Math.abs(one - two) < 0.02, `${d}: ${one}, not ${two}`);
+        }
+      }
+    }
+    // A turned circle is as wide as it was, not as the square around it.
+    const circle = {
+      ...(welcomeDocument().objects.circle as DrawObject),
+      transform: turned,
+    } as DrawObject;
+    assert.ok(Math.abs((boxOf(circle)?.width ?? 0) - 80) < 1e-9);
+  });
 });
 
 describe("the check for the machine", () => {
+  it("finds what lies off the artboard by its arcs, not by their radii", () => {
+    const outline = (d: string) =>
+      ({ ...path("p", d), transform: [1, 0, 0, 1, 0, 0] }) as DrawObject;
+    // A plate with round corners flush with the artboard of 100 × 100 mm.
+    const plateOf = (x: number) =>
+      outline(
+        `M${x + 10} 0 H${x + 90} A10 10 0 0 1 ${x + 100} 10 V100 H${x} V10 A10 10 0 0 1 ${x + 10} 0 Z`,
+      );
+    assert.deepEqual(kinds(plate("cut", [plateOf(0)])), []);
+    assert.deepEqual(kinds(plate("cut", [plateOf(1)])), [["outside", ["p"]]]);
+    // Flags without spaces between them are read as well.
+    assert.deepEqual(
+      kinds(plate("cut", [outline("M600 10a5 5 0 00-10 0 5 5 0 0010 0z")])),
+      [["outside", ["p"]]],
+    );
+    assert.deepEqual(kinds(plate("cut", [outline("M60 10a5 5 0 00-10 0")])), [
+      ["open-cut", ["p"]],
+    ]);
+  });
+
   it("finds what reaches beyond the artboard, the errors first", () => {
     const document = plate("cut", [
       path("open", "M0 0 L5 5"),
@@ -252,8 +315,9 @@ describe("the check for the machine", () => {
       machine: "o1",
     });
     assert.deepEqual(checkDocument(printed), []);
-    // On the O1 a layer of print and cut only prints: an open line, two shapes printed
-    // over each other and a thin stroke are no cut gone wrong, as they are on the C1.
+    // On the O1 and the C1 a layer of print and cut only prints: an open line, two shapes
+    // printed over each other and a thin stroke are no cut gone wrong, as they are on a
+    // machine that nothing is known of, which cuts them out.
     const prints = [
       rect("lower", 40, 40),
       { ...rect("upper", 40, 40), transform: [1, 0, 0, 1, 30, 30] },
@@ -266,14 +330,22 @@ describe("the check for the machine", () => {
       { ...rect("thin", 30, 0.05), transform: [1, 0, 0, 1, 10, 200] },
     ] as DrawObject[];
     const board = { width: 330, height: 420 };
+    for (const machine of ["o1", "c1"]) {
+      assert.deepEqual(
+        kinds(on(plate("print-and-cut", prints), { ...board, machine })).filter(
+          ([kind]) => kind !== "beyond-machine" && kind !== "outside",
+        ),
+        [],
+        machine,
+      );
+    }
+    // The line round the print, on the layer of the C1 that cuts, is a cut all the same.
     assert.deepEqual(
-      checkDocument(
-        on(plate("print-and-cut", prints), { ...board, machine: "o1" }),
-      ),
-      [],
+      kinds(on(plate("cut", prints.slice(2, 3)), { ...board, machine: "c1" })),
+      [["open-cut", ["line"]]],
     );
     assert.deepEqual(
-      kinds(on(plate("print-and-cut", prints), { ...board, machine: "c1" })),
+      kinds(on(plate("print-and-cut", prints), { width: 500, height: 500 })),
       [
         ["open-cut", ["line"]],
         ["crossing", ["lower", "upper"]],
@@ -390,11 +462,11 @@ describe("the check for the machine", () => {
     const html = checkListHtml(findings, document, text);
     assert.match(
       html,
-      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt\(e\) ragen über die Arbeitsfläche hinaus\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
+      /<button type="button" class="finding error" data-finding="0"><span class="mark" aria-hidden="true"><\/span><span class="what">1 Objekt ragt über die Arbeitsfläche hinaus\.<\/span><\/button><button type="button" class="accept" data-accept="0" title="Passt so" aria-label="Passt so"><svg class="lucide"/,
     );
     assert.match(
       html,
-      /Die Ebene „&lt;Notes&gt;“ hat für 1 Objekt\(e\) keinen Prozess\./,
+      /Die Ebene „&lt;Notes&gt;“ hat für 1 Objekt keinen Prozess\./,
     );
   });
 });
@@ -461,6 +533,44 @@ describe("the check of a large design", () => {
     );
     // And never seconds, as the sets of pairs took.
     assert.ok(all < 20_000, `The check took ${Math.round(all)} ms.`);
+  });
+
+  it("keeps its time to the number of findings of a kind", () => {
+    // Each object of a hidden layer is a finding of the same kind.
+    const hidden = (count: number) => {
+      const ids = Array.from({ length: count }, (_, at) => `part-${at}`);
+      const start = plate("cut", []);
+      return {
+        ...start,
+        layers: start.layers.map((layer) => ({
+          ...layer,
+          visible: false,
+          objects: ids,
+        })),
+        objects: Object.fromEntries(ids.map((id) => [id, path(id, "M0 0 H9")])),
+      };
+    };
+    const [few, many] = [hidden(10_000), hidden(40_000)];
+    // The quickest of three runs, as a busy computer slows one now and then.
+    const timeOf = (document: ReturnType<typeof hidden>) =>
+      Math.min(
+        ...[0, 1, 2].map(() => {
+          const started = performance.now();
+          const [finding] = checkDocument(document);
+          assert.equal(
+            finding?.places.length,
+            document.layers[0]?.objects.length,
+          );
+          return performance.now() - started;
+        }),
+      );
+    const quarter = timeOf(few);
+    const all = timeOf(many);
+    // Four times the findings take four times as long, not sixteen.
+    assert.ok(
+      all < quarter * 8 + 50,
+      `The check took ${Math.round(all)} ms for 40,000 findings and ${Math.round(quarter)} ms for 10,000.`,
+    );
   });
 });
 

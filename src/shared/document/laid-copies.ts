@@ -2,21 +2,24 @@
  * Copies of a design, each laid where a matrix lays it, such as onto each blank or each
  * part that a scan of the O1's board found: turned, turned over or made smaller with
  * it, the references of its objects to each other kept among each copy's own, and
- * each copy of more than one object a group of its own. The design itself may take
- * the first matrix. Plain functions, which the window and the chat share.
+ * each copy of more than one object a group of its own, with its alignment marks as
+ * another beside it. The design itself may take the first matrix. Plain functions, which
+ * the window and the chat share.
  */
+import { type Copying, copiedGroup, copiedObject } from "./copied-relations.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
+  type Group,
   type Id,
-  type Layer,
+  layerHolding,
   type Matrix,
-  newId,
   topOpenLayer,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
-import { laidOperations, times, turnedCentre } from "./pieces.ts";
+import { newIds } from "./new-ids.ts";
+import { applyAll, type Operation } from "./operations.ts";
+import { laidOperations } from "./pieces.ts";
 
 /** The most copies laid at once. */
 export const MAX_LAID = 200;
@@ -28,9 +31,6 @@ export interface LaidCopies {
   /** The objects of each copy, in the order of the matrices; the design's own where it took the first. */
   readonly copies: Id[][];
 }
-
-/** The references of an object to others that copies keep among their own. */
-const REFERENCES = ["follows", "centres", "along", "arcFrom"] as const;
 
 /**
  * The copies of a design laid by matrices, each on the layer of its original where
@@ -55,86 +55,95 @@ export function laidCopies(
   if (matrices.length > MAX_LAID) {
     throw new DocumentError(`At most ${MAX_LAID} copies are laid at once.`);
   }
-  let working = document;
   const operations: Operation[] = [];
-  const add = (operation: Operation) => {
-    working = apply(working, operation).document;
-    operations.push(operation);
-  };
+  const fresh = newIds(document);
+  // How many objects each layer holds as the step goes on, where the next goes on top.
+  const heights = new Map<Id, number>();
+  const top = topOpenLayer(document);
+  // The groups of alignment marks among the objects. The marks of a copy stay a group of
+  // their own, which knows the copy that they frame: in one group with its print and its
+  // cut, a cutter wouldn't find them, nor leave out what is printed.
+  const design = new Set(objects.map((object) => object.id));
+  const marked = new Map<Id, Group>();
+  for (const object of objects) {
+    const kept = document.groups?.[object.group ?? ""];
+    if (kept?.marks?.frames.some((id) => design.has(id))) {
+      marked.set(kept.id, kept);
+    }
+  }
+  const inMarks = (object: DrawObject) => marked.has(object.group ?? "");
+  const whole = objects.filter((object) => !inMarks(object)).length > 1;
   const copies: Id[][] = [];
   matrices.forEach((matrix, at) => {
     if (at === 0 && move) {
-      for (const operation of laidOperations(objects, matrix)) {
-        add(operation);
-      }
+      operations.push(...laidOperations(objects, matrix));
       copies.push(objects.map((object) => object.id));
       return;
     }
-    const group = objects.length > 1 ? newId(working, "group") : null;
+    const group = whole ? fresh.next("group") : null;
     if (group) {
-      add({ type: "add-group", group: { id: group, name: name(at) } });
+      operations.push({
+        type: "add-group",
+        group: { id: group, name: name(at) },
+      });
     }
     // The ids of the copy, taken before its objects are added, so that each reference
     // to another object of the design goes to that one's copy.
-    const fresh = new Map<Id, Id>();
-    let taken = working;
+    const ids = new Map<Id, Id>();
     for (const object of objects) {
-      const id = newId(taken, object.kind);
-      fresh.set(object.id, id);
-      taken = {
-        ...taken,
-        objects: { ...taken.objects, [id]: object },
-      };
+      ids.set(object.id, fresh.next(object.kind));
+    }
+    const copying: Copying = {
+      copyOf: (id) => ids.get(id),
+      matrix,
+      stays: false,
+    };
+    const marks = new Map<Id, Id>();
+    for (const kept of marked.values()) {
+      const id = fresh.next("group");
+      marks.set(kept.id, id);
+      operations.push({
+        type: "add-group",
+        group: {
+          ...copiedGroup(kept, copying.copyOf),
+          id,
+          name: `${kept.name} ${at + 1}`,
+        },
+      });
     }
     for (const object of objects) {
-      const references = Object.fromEntries(
-        REFERENCES.flatMap((key) => {
-          const reference = (
-            object as unknown as Record<string, { readonly id: Id } | undefined>
-          )[key];
-          return reference
-            ? [
-                [
-                  key,
-                  { ...reference, id: fresh.get(reference.id) ?? reference.id },
-                ],
-              ]
-            : [];
-        }),
-      ) as Partial<DrawObject>;
-      // The formulas of x and y would put the copy back where the design lies.
-      const { group: _group, formulas, ...loose } = object;
-      const { x: _x, y: _y, ...kept } = formulas ?? {};
-      const own = working.layers.find((layer) =>
-        layer.objects.includes(object.id),
+      const { group: old, ...copy } = copiedObject(
+        document.objects,
+        object,
+        copying,
       );
-      const layer =
-        own && !own.locked ? own : (topOpenLayer(working) as Layer | null);
+      const own = layerHolding(document, object.id);
+      const layer = own.locked ? top : own;
       if (!layer) {
         throw new DocumentError(
           "Every layer is locked: unlock one for the copies.",
         );
       }
-      const id = fresh.get(object.id) as Id;
-      add({
+      const index = heights.get(layer.id) ?? layer.objects.length;
+      heights.set(layer.id, index + 1);
+      const into = marks.get(old ?? "") ?? group;
+      operations.push({
         type: "add-object",
         layer: layer.id,
-        index: layer.objects.length,
+        index,
         object: {
-          ...loose,
-          ...references,
-          ...(Object.keys(kept).length > 0 ? { formulas: kept } : {}),
-          ...(references.centres
-            ? { centres: turnedCentre(references.centres, matrix) }
-            : {}),
-          ...(group ? { group } : {}),
-          id,
+          ...copy,
+          ...(into ? { group: into } : {}),
+          id: ids.get(object.id) as Id,
           name: `${object.name} ${at + 1}`,
-          transform: times(matrix, object.transform),
         } as DrawObject,
       });
     }
-    copies.push(objects.map((object) => fresh.get(object.id) as Id));
+    copies.push([...ids.values()]);
   });
-  return { operations, document: working, copies };
+  return {
+    operations,
+    document: applyAll(document, operations).document,
+    copies,
+  };
 }

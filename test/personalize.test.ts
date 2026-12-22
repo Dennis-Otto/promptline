@@ -12,7 +12,6 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
-  cellsOf,
   columnHints,
   designTexts,
   type FontOf,
@@ -36,6 +35,7 @@ import {
 } from "../src/shared/document/personalize.ts";
 import { MAX_SERIES } from "../src/shared/document/series.ts";
 import { singleLineFont } from "../src/shared/document/single-line.ts";
+import { cellsOf } from "../src/shared/document/table.ts";
 import {
   capShare,
   FONT_FAMILY,
@@ -172,6 +172,23 @@ describe("a series of names", () => {
         { Name: "Ben", "Column 2": "", Ort: "" },
       ],
     });
+    // An empty first cell copied from a spreadsheet stays empty: the date is no name.
+    assert.deepEqual(
+      nameTable("Name\tDatum\n\t24.12.2026\nAnna\t1.1.2027\t").rows,
+      [
+        { Name: "", Datum: "24.12.2026" },
+        { Name: "Anna", Datum: "1.1.2027" },
+      ],
+    );
+    assert.deepEqual(nameTable("\uFEFF\tName\n1\tAnna"), {
+      columns: ["Column 1", "Name"],
+      rows: [{ "Column 1": "1", Name: "Anna" }],
+    });
+    // A list set in by a tab is a list.
+    assert.deepEqual(nameTable("\tAnna\n\tBen").rows, [
+      { Name: "Anna" },
+      { Name: "Ben" },
+    ]);
     assert.deepEqual(nameTable("Name;Ort\nAnna;Köln").rows, [
       { Name: "Anna", Ort: "Köln" },
     ]);

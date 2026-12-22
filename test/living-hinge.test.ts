@@ -9,6 +9,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { germanRefusal } from "./refused.ts";
 
 /** A part of 120 × 60 mm to cut, at 10, 20, in a group where wanted. */
 function withPart(extra: Partial<DrawObject> = {}): Document {
@@ -95,6 +96,28 @@ describe("a living hinge cut into a part", () => {
     assert.throws(
       () => livingHingeEdit(withPart(), "part", { ...bend, radius: 1 }),
       /tighter than 3 mm material bends/,
+    );
+    assert.equal(
+      germanRefusal(() => livingHingeEdit(withPart(), "none", bend)),
+      "Das Objekt ist nicht mehr da.",
+    );
+    assert.equal(
+      germanRefusal(() =>
+        livingHingeEdit(withPart({ locked: true }), "part", bend),
+      ),
+      "Lid ist gesperrt oder liegt auf einer gesperrten Ebene: Entsperre das zuerst.",
+    );
+    assert.match(
+      germanRefusal(() =>
+        livingHingeEdit(withPart(), "part", { ...bend, radius: 200 }),
+      ),
+      /^Die Biegung braucht 316,\d+ mm, Lid ist dort aber nur \d+ mm lang: Biege weniger/,
+    );
+    assert.match(
+      germanRefusal(() =>
+        livingHingeEdit(withPart(), "part", { ...bend, radius: 1 }),
+      ),
+      /^Diese Zahlen ergeben kein Scharnier/,
     );
   });
 });

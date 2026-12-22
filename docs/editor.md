@@ -1,0 +1,224 @@
+---
+description: "Working by hand in Promptline: the window, selecting, drawing and arranging, layers and materials, templates and recipes, tabs, the history with its checkpoints, what happens after a crash, and every keyboard shortcut."
+---
+
+# Working by hand
+
+The chat draws, and you can do all of it by hand as well, before, after or while the agent works. Every step of either lands in the same history, so undo takes back what the agent did as it does what you did.
+
+New here? [Your first project](first-project.md) goes through it once, from an empty tab to xTool Studio.
+
+## The window
+
+- **The title bar** holds the menu, undo and redo, *Open in xTool Studio* (the paper plane), the device that the drawing is set up for, and the phone at the left. The tabs of your projects are in the middle. At the right are the search of the commands, the zoom, the settings and the button that hides the sidebar.
+- **The tools** float at the left: select, pen, rectangle, ellipse, text, measure, hand, and the **+**.
+- **The sidebar** at the right has five panels: *Chat*, *Layers*, *Inspector*, *History* and *Features*. Drag its edge to make it wider.
+- **The status bar** at the bottom shows where the pointer is in mm, the zoom, the grid, the views, [the check for the machine](check-and-chat.md) and the plates of the drawing.
+- **The artboard** in the middle is the working area of your machine, in millimetres. The rulers count from its top left corner.
+
+## Find any command
+
+Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over every command: those of the menus, the +, the inspector and the context menu, by their names in English or German or by another word, such as *QR*, *Stamp* or *depth map*. It lists what runs on the selection, the commands used last first. Enter runs the first one. What names no command goes to the chat.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/palette.dark.png">
+  <img src="images/screenshots/palette.png" alt="The search of commands over the sample project, with the command Nest on the artboard and the question to the chat." width="1280">
+</picture>
+
+*Quote…*, *Turn the Model in 3D* and *Assemble in 3D* have no button in the window: they are in this search and in the chat.
+
+## Select, move and size
+
+- **Select** with a click; Shift adds or takes away. A drag on the empty canvas selects all that its rectangle touches. A group is selected as a whole. With the canvas in focus, Tab goes from object to object.
+- **Move** with a drag. Lines show what an object lines up with, and the distance shows beside it. Type a number while you drag, and Enter moves it exactly that far.
+- **Scale and turn** by the handles of the selection. Shift keeps the proportions or turns by 15°, Alt scales from the middle.
+- **Exact values** go into the inspector: X, Y, W, H and the angle, in mm and degrees. The chain between W and H keeps the proportions. Every number takes a [formula](parametric.md) that starts with `=`.
+- **Nudge** with the arrow keys, 1 mm a press and 10 mm with Shift, unless you change it in the settings.
+- **Alike.** *Select Same Colors* and *Select Same Process* in the context menu select everything like the selection. *Copy Style* and *Paste Style* carry the look over.
+
+## Draw
+
+- **Rectangle and ellipse:** drag. Shift makes a square or a circle, Alt starts from the middle.
+- **Pen:** a click sets a corner, a drag a smooth point with its handles. A click on the first point closes the path; Enter, Escape or a double click ends an open one. Shift keeps a line at 0, 45 or 90°, and Backspace takes the last point away.
+- **Text:** click where it should stand and type. Escape, Enter or a click elsewhere keeps the words. A double click on a text gives them to type over. The inspector has the font, the size or the height of the capitals, the spacing, and under *More… → Shape* the bend of a text.
+- **Fonts.** Inter, the fonts of your computer, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter.
+- **Points:** a double click on a shape, or *Edit Points* in its context menu, shows its points. Drag a point or a handle; Alt moves one handle alone. A double click makes a corner a curve or a curve a corner, or adds a point on a line. Delete takes a point away, Escape ends it.
+- **Measure:** drag from one point to another, and the status bar says the distance and the angle. *Add Dimensions* in the inspector draws the width and the height of the selection as lines that no export takes.
+
+## Add parts
+
+The **+** of the tools opens a menu with a search field. A click puts the part onto the canvas, or opens a small sheet of its numbers first.
+
+| Group | What it adds |
+| --- | --- |
+| Shapes | polygon, star, tag, coaster |
+| Codes & text | QR code, barcode or DataMatrix, cake topper |
+| Construction | box with finger joints; hinge, latch or lock; living hinge, jigsaw puzzle, gear, dovetail joint, T-slot, slot |
+| Cards & paper | greeting card, envelope, folding box, [papercraft](xtool-devices.md#papercraft-from-3d) |
+| Tests | [material test and kerf test](xtool-devices.md#material-tests), registration marks, alignment marks |
+| Insert | icon, my templates, import a picture |
+
+Most of them keep the numbers they are drawn from: the inspector changes them, and the outline follows ([Parametric design](parametric.md#parametric-shapes-and-parts)).
+
+- **Icons** are those of Lucide, free under the ISC licence. A word in English or German, such as *Herz*, finds them.
+- **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
+- **Files.** *Import…* in the menu, a drop onto the window or a paste brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). [The concept](concept.md#fabrication) says what comes in how.
+
+## Arrange
+
+The inspector shows the few buttons that a selection needs most. *More…* holds the rest by task: *Make*, *Arrange*, *Shape*, *Picture* and *Laser*. It stays open or closed as you left it.
+
+- **Align and distribute** two or more objects, or one on the artboard.
+- **Nest on the artboard** packs the selection by the real shapes of its parts, onto as many [plates](xtool-devices.md#several-plates) as they need. *Turn parts* lets them turn by the degree; without it they only turn half round, which keeps the grain of the wood.
+- **Repeat** as a grid or in a circle, and place as many more copies as fit the free material.
+- **Order.** *Bring to Front*, *Bring Forward*, *Send Backward* and *Send to Back* move an object within its layer.
+- **Follow.** *Follow a side* keeps an object on a side of a path, *Centre on an object* on the middle of another ([Parametric design](parametric.md#objects-that-follow-a-side)).
+- **A series.** *Series of Names…* makes the design once for each name of a list; *Prepare an Order…* in the menu takes a table with quantities and saves a file for each plate.
+
+## Change shapes
+
+- **Combine** two or more: *Unite*, *Subtract*, *Intersect*, *Exclude*.
+- **Offset** draws a line at a distance outside or inside, *Round corners* rounds by a radius, and *Outline stroke* turns a line into the area that it covers.
+- **Letters.** *Join* welds a name into one piece to cut, *Bridges* holds the middle of an O as a stencil needs it. *Fit text* makes a text as large as it fits into a closed shape.
+- **Paths.** The context menu has *Join Paths*, *Break Apart*, *Fill Holes*, *Clean Up Paths*, which takes away lines that lie on others, and *Smooth Paths*.
+- **Make something of it:** *As Stamp…*, *Inlay…*, *Sticker*, *Weeding…*, *Vinyl…* and more under *More… → Make* ([Cutting on the C1](xtool-devices.md#cutting-on-the-c1)).
+- **Pictures** have a page of their own: [Pictures](pictures.md).
+
+## Layers and materials
+
+A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, engrave in raster, *Print & cut*, or nothing (*—*), such as for helpers. The panel *Layers* shows them from the top.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/look.dark.png">
+  <img src="images/screenshots/look.png" alt="The panel Layers beside the material preview: the material at the top, and each layer with its process, its preset and its power, speed and passes." width="1280">
+</picture>
+
+- **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own.
+- **Presets.** A layer has a menu of presets, such as *Standard* and your own *Dark*. *Save as Preset…* keeps the values that work.
+- **Handle a layer.** The eye hides it, the lock keeps it from changes, a double click on its name renames it, and a drag moves it. A hidden layer stays out of the export. A right click has *Select Its Objects*, *Duplicate Layer* and *Merge Down*.
+- **Objects in the panel.** A click selects one, a drag moves it above another, into a group or onto another layer.
+- **Order the cuts.** With nothing selected, the inspector has *Order the Cuts*: the holes of a part before the part, and from each to the nearest next.
+- **Helpers.** *Helper* under *More… → Laser* makes an object a line to draw by, which nothing exports, cuts or checks. *Keep area free* makes it a place where nesting lays no part ([areas kept free](check-and-chat.md#areas-kept-free)).
+
+## See it right
+
+The buttons of the status bar switch the views; the same are in the context menu of the empty canvas.
+
+- **Zoom.** Ctrl with the wheel zooms about the pointer, the wheel alone moves the view, and so does a drag with the middle button or with Space held. The percent in the status bar is a field: type a number, or open its list to fit the artboard, with the plates or the drafts beside it, or the selection.
+- **Grid and snapping.** The grid follows the zoom unless you set its spacing. With snapping on, the pointer catches corners, points and middles of other objects first, then the grid.
+- **Guides.** Drag one out of a ruler; objects snap to it. Drag it back into the ruler to remove it.
+- **Outline View** shows every shape as a thin line, as the laser follows it.
+- **Material Preview** shows the design as it comes off the bed, in the colour and the grain of its material. *Save the Material Preview…* in the context menu keeps it as a picture.
+
+## Templates and recipes
+
+- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template, the bin deletes it.
+- **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
+
+## Projects, tabs and files
+
+- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
+- **One file.** *Save* writes a `.promptline`, which holds the drawing, its pictures and its chats. A double click opens it.
+- **After a crash.** Promptline keeps a copy of changes that aren't saved every two minutes. If it closed without saving, as after a crash or a power cut, the next start asks *Restore the changes that weren't saved?* and opens the copy without a file, for you to save where you want.
+- **Hand over.** *Open in xTool Studio* opens the plate that you see. *Save xTool Files…* writes a file for each plate, and *Export…* an SVG, a DXF or a PNG.
+
+## The history
+
+The panel *History* lists every step, the newest at the top, with who made it: you, or the agent.
+
+- **Go back or forward** with a click on a step. The steps after it stay, paler, until you make a new one.
+- **Checkpoints.** *Keep a checkpoint* keeps the drawing as it is now under a name, such as before you try something. A click on it brings that drawing back as one step, which undo takes back again. A project keeps the last 30 until you close Promptline; they aren't in the file.
+- **An answer of the agent** has its own way back: *Undo This Answer's Changes* under it takes all its steps back at once.
+
+A project opened again starts a new history.
+
+## Keyboard shortcuts
+
+F1, or ? outside a field, shows them in the app.
+
+### File
+
+| What it does | Windows, Linux | macOS |
+| --- | --- | --- |
+| New | Ctrl+N | ⌘N |
+| Open… | Ctrl+O | ⌘O |
+| Save | Ctrl+S | ⌘S |
+| Save As… | Ctrl+Shift+S | ⇧⌘S |
+| Import… | Ctrl+I | ⌘I |
+| Export… | Ctrl+E | ⌘E |
+
+### Edit
+
+| What it does | Windows, Linux | macOS |
+| --- | --- | --- |
+| Undo | Ctrl+Z | ⌘Z |
+| Redo | Ctrl+Shift+Z | ⇧⌘Z |
+| Cut | Ctrl+X | ⌘X |
+| Copy | Ctrl+C | ⌘C |
+| Paste | Ctrl+V | ⌘V |
+| Duplicate | Ctrl+D | ⌘D |
+| Delete | Delete | ⌫ |
+| Select All | Ctrl+A | ⌘A |
+| Group | Ctrl+G | ⌘G |
+| Ungroup | Ctrl+Shift+G | ⇧⌘G |
+| Bring to Front | Ctrl+Shift+] | ⇧⌘] |
+| Bring Forward | Ctrl+] | ⌘] |
+| Send Backward | Ctrl+[ | ⌘[ |
+| Send to Back | Ctrl+Shift+[ | ⇧⌘[ |
+| Nudge the selection | ← ↑ → ↓ | ← ↑ → ↓ |
+| Nudge it further | Shift+← ↑ → ↓ | ⇧← ↑ → ↓ |
+| Cancel, or clear the selection | Esc | esc |
+
+A keyboard without a key for `[` and `]`, such as a German one, has Ctrl+Page Up and Ctrl+Page Down in their place, with Shift all the way to the front and to the back.
+
+### Fields
+
+| What it does | Windows, Linux | macOS |
+| --- | --- | --- |
+| Step a number by 1 | ↑ ↓ | ↑ ↓ |
+| Step a number by 10 | Shift+↑ ↓ | ⇧↑ ↓ |
+| Step a number by 0.1 | Alt+↑ ↓ | ⌥↑ ↓ |
+| Begin a formula, which lists the parameters | = | = |
+| Take the value, so that the next undo takes it back | Enter | Enter |
+| Give up choosing a side, a curve or an object | Esc | esc |
+
+### Tools
+
+| What it does | Windows, Linux | macOS |
+| --- | --- | --- |
+| Select | V | V |
+| Pen | P | P |
+| Rectangle | R | R |
+| Ellipse | E | E |
+| Text | T | T |
+| Measure | M | M |
+| Hand | H | H |
+
+### View
+
+| What it does | Windows, Linux | macOS |
+| --- | --- | --- |
+| Fit the Artboard | Shift+1 | ⇧1 |
+| Zoom to Selection | Shift+2 | ⇧2 |
+| Zoom in | Ctrl+= | ⌘= |
+| Zoom out | Ctrl+- | ⌘- |
+| Zoom | Ctrl+Wheel | ⌘Wheel |
+| Pan | Middle button | Middle button |
+| Pan | Space + drag | Space + drag |
+| Find a command | Ctrl+K | ⌘K |
+| Keyboard Shortcuts | F1 | F1 |
+
+### Tabs and more
+
+| What it does | Windows, Linux | macOS |
+| --- | --- | --- |
+| Join Paths | Ctrl+J | ⌘J |
+| Paste in Place | Ctrl+Shift+V | ⇧⌘V |
+| Actual Size | Shift+0 | ⇧0 |
+| New Tab | Ctrl+T | ⌘T |
+| Close Tab | Ctrl+W | ⌘W |
+| Reopen Closed Tab | Ctrl+Shift+T | ⇧⌘T |
+| Next Tab | Ctrl+Tab | ⌃Tab |
+| Previous Tab | Ctrl+Shift+Tab | ⌃⇧Tab |
+| Search the Chat | Ctrl+F | ⌘F |
+| Settings… | Ctrl+, | ⌘, |

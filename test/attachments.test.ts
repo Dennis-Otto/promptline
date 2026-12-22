@@ -23,7 +23,7 @@ const file = (name: string, size = 3) => ({
 });
 
 describe("files that go with a message of the chat", () => {
-  it("are pictures, PDFs, text and projects of xTool Studio, by their ending in any case", () => {
+  it("are pictures, PDFs, text, models and projects of xTool Studio, by their ending in any case", () => {
     for (const name of [
       "a.PNG",
       "b.jpeg",
@@ -33,6 +33,9 @@ describe("files that go with a message of the chat", () => {
       "x.dxf",
       "Probe.xs",
       "Alt.XCS",
+      // A model for papercraft, whose colours are in the file beside it.
+      "Lampshade.obj",
+      "Lampshade.mtl",
     ]) {
       assert.ok(attachable(name), name);
     }

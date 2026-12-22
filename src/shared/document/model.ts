@@ -6,6 +6,7 @@
  */
 
 import type { Box3, SolidNode } from "../crystal/solid.ts";
+import type { Refusal } from "../refusal.ts";
 import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
@@ -240,8 +241,8 @@ export interface AlignMarks {
   readonly frames: readonly Id[];
 }
 
-/** The most objects that alignment marks frame. */
-export const MAX_FRAMED = 10_000;
+/** The most objects that alignment marks frame: more than a large drawing has on a plate. */
+export const MAX_FRAMED = 100_000;
 
 /** Why what alignment marks frame is wrong, or null for one that is right. */
 export function alignMarksProblem(marks: unknown): string | null {
@@ -589,6 +590,12 @@ export interface Layer {
    * laid face down; transfer paper for dark fabric as drawn. None unless given.
    */
   readonly ironOn?: IronOnMaterial | undefined;
+  /**
+   * Whether the layer is cut in vinyl, as make_vinyl makes it: it is PVC, which gives off
+   * chlorine under a laser, so that the check never lets the X1 cut it unseen. Heat
+   * transfer vinyl says so by ironOn.
+   */
+  readonly vinyl?: true | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
@@ -1321,9 +1328,18 @@ export function fontProblem(family: string, font: unknown): string | null {
   return null;
 }
 
-/** A change that the document refuses, with what an agent needs to correct it. */
+/**
+ * A change that the document refuses, with what an agent needs to correct it, and where
+ * the window can come to it, what it says instead.
+ */
 export class DocumentError extends Error {
   override name = "DocumentError";
+  readonly refusal: Refusal | undefined;
+
+  constructor(message: string, refusal?: Refusal) {
+    super(message);
+    this.refusal = refusal;
+  }
 }
 
 export const DEFAULT_STYLE: Style = {
@@ -1368,9 +1384,14 @@ export function newId(document: Document, prefix: string): Id {
   return `${prefix}-${n}`;
 }
 
-/** The top layer that isn't locked, where a new object goes; null when all are locked. */
+/**
+ * The top layer that is neither locked nor hidden, where a new object goes, as on a hidden
+ * one nobody would see it; the top one that isn't locked where all of them are hidden, and
+ * null when all are locked.
+ */
 export function topOpenLayer(document: Document): Layer | null {
-  return [...document.layers].reverse().find((layer) => !layer.locked) ?? null;
+  const open = document.layers.filter((layer) => !layer.locked).reverse();
+  return open.find((layer) => layer.visible) ?? open[0] ?? null;
 }
 
 /**
@@ -1900,6 +1921,11 @@ export function checkLayer(layer: Layer): void {
   ) {
     throw new DocumentError(
       `The material of the layer ${layer.id} ironed onto fabric is ${IRON_ON_MATERIALS.join(", ")}.`,
+    );
+  }
+  if (layer.vinyl !== undefined && layer.vinyl !== true) {
+    throw new DocumentError(
+      `Whether the layer ${layer.id} is cut in vinyl is true, or not said.`,
     );
   }
 }

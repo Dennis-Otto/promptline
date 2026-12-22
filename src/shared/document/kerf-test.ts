@@ -10,6 +10,8 @@
  * it while it is measured. Plain functions, so that the window and the chat make the
  * same test.
  */
+
+import { type Laid, layOut } from "./free-corner.ts";
 import type { MaterialTest } from "./material-test.ts";
 import { MAX_KERF_SLOTS } from "./material-test.ts";
 import type { Laser, Material } from "./materials.ts";
@@ -22,12 +24,12 @@ import {
   MAX_KERF,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
+import { running } from "./running.ts";
 import {
   LABEL_LASER,
   labelNumber,
   measuredWords,
   type Outline,
-  stepMaker,
 } from "./test-grid.ts";
 
 /** What a kerf test tries: the kerf of each slot, the tab, how deep the slots go, and where it lies. */
@@ -38,7 +40,7 @@ export interface KerfTest {
   readonly tab?: number;
   /** How deep the slots go into the comb, in mm. */
   readonly depth?: number;
-  /** Where its top left corner lies, in mm. */
+  /** Where its top left corner lies, in mm; where there is room for it unless said. */
   readonly x?: number;
   readonly y?: number;
   /** The words on the comb under the numbers, such as the material and the unit. */
@@ -146,22 +148,40 @@ export function materialKerfTest(request: KerfRequest): KerfTest | string {
 /** A number of path data, to a ten-thousandth of a mm. */
 const n = (value: number) => String(Math.round(value * 10_000) / 10_000 + 0);
 
+/** The step that adds a kerf test, its group, its comb and its tab. */
+interface KerfTestEdit {
+  readonly label: string;
+  readonly operations: Operation[];
+  readonly group: Id;
+  readonly comb: Id;
+  readonly tab: Id;
+}
+
 /**
- * The step that adds a kerf test at the top left of the artboard, or where it says:
- * the comb and the tab on a new layer to cut without a kerf, the numbers and the
- * title on a layer to engrave, as one group that keeps the kerf of each slot.
+ * The step that adds a kerf test where it says, else where the plate shown, counted from
+ * 0, has room for it (free-corner.ts): the comb and the tab on a new layer to cut without
+ * a kerf, the numbers and the title on a layer to engrave, as one group that keeps the
+ * kerf of each slot.
  */
 export function kerfTestEdit(
   document: Document,
   test: KerfTest,
   outline: Outline,
-): {
-  label: string;
-  operations: Operation[];
-  group: Id;
-  comb: Id;
-  tab: Id;
-} {
+  shown = 0,
+): KerfTestEdit & Laid {
+  return layOut(document, test, shown, (x, y) =>
+    combAt(document, test, outline, x, y),
+  );
+}
+
+/** The step that adds a kerf test whose top left corner lies at a place, in mm. */
+function combAt(
+  document: Document,
+  test: KerfTest,
+  outline: Outline,
+  x0: number,
+  y0: number,
+): KerfTestEdit {
   const { kerfs } = test;
   const tab = test.tab ?? KERF_TAB;
   const depth = test.depth ?? KERF_DEPTH;
@@ -182,23 +202,21 @@ export function kerfTestEdit(
   if (!(depth >= 3 && depth <= 50)) {
     throw new DocumentError("The slots go 3 to 50 mm deep.");
   }
-  const x0 = test.x ?? 10;
-  const y0 = test.y ?? 10;
-  const step = stepMaker(document);
+  const step = running(document);
   const material = test.material;
   const kept: MaterialTest = {
     kind: "kerf",
     ...(material ? { material } : {}),
     kerfs,
   };
-  const group = step.id("group");
-  step.add({
+  const group = step.newId("group");
+  step.run({
     type: "add-group",
     group: { id: group, name: test.title?.trim() || "Kerf test", test: kept },
   });
   // The cut without a kerf, so that the export cuts the slots as drawn.
-  const cuts = step.id("layer");
-  step.add({
+  const cuts = step.newId("layer");
+  step.run({
     type: "add-layer",
     layer: {
       id: cuts,
@@ -209,10 +227,10 @@ export function kerfTestEdit(
       ...(test.laser ? { laser: test.laser } : {}),
       objects: [],
     },
-    index: step.layers(),
+    index: step.layers().length,
   });
-  const labels = step.id("layer");
-  step.add({
+  const labels = step.newId("layer");
+  step.run({
     type: "add-layer",
     layer: {
       id: labels,
@@ -223,7 +241,7 @@ export function kerfTestEdit(
       laser: test.labelLaser ?? LABEL_LASER,
       objects: [],
     },
-    index: step.layers(),
+    index: step.layers().length,
   });
   // The numbers decide how far apart the slots are, so that each fits under its slot.
   const SIZE = 3;
@@ -247,12 +265,12 @@ export function kerfTestEdit(
     transform: readonly [number, number, number, number, number, number],
   ) => {
     written += 1;
-    step.add({
+    step.run({
       type: "add-object",
       layer: labels,
       index: written - 1,
       object: {
-        id: step.id("path"),
+        id: step.newId("path"),
         kind: "path",
         name: words,
         transform,
@@ -308,8 +326,8 @@ export function kerfTestEdit(
     );
   });
   points.push([width, 0], [width, height], [0, height]);
-  const comb = step.id("path");
-  step.add({
+  const comb = step.newId("path");
+  step.run({
     type: "add-object",
     layer: cuts,
     index: 0,
@@ -325,8 +343,8 @@ export function kerfTestEdit(
     },
   });
   // The tab, as wide as drawn, beside the comb.
-  const piece = step.id("rect");
-  step.add({
+  const piece = step.newId("rect");
+  step.run({
     type: "add-object",
     layer: cuts,
     index: 1,

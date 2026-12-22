@@ -292,6 +292,26 @@ describe("the slideshow of a job of pictures", () => {
     }
   });
 
+  it("forgets the job of a slideshow in a file, as the next run counts its jobs from one again", () => {
+    const saved = {
+      session: null,
+      entries: [
+        { type: "pictures", pictures: [picture("owl")], job: "pictures-1" },
+        { type: "user", prompt: "Now foxes", chips: [] },
+      ],
+    };
+    const opened = chatLogFrom(JSON.parse(JSON.stringify(saved)));
+    const log = withJobPictures(opened, "pictures-1", [picture("fox")]);
+    assert.deepEqual(
+      log.entries.map((entry) =>
+        entry.type === "pictures"
+          ? entry.pictures.map(({ key }) => key)
+          : entry.type,
+      ),
+      [["owl"], "user", ["fox"]],
+    );
+  });
+
   it("shows the first pictures of a job as a slideshow of their own at the end", () => {
     const log: ChatLog = {
       session: "s",

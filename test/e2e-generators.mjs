@@ -172,7 +172,7 @@ export async function generatorSteps(
   await page.click('#mechanism-form button[type="submit"]');
   const tight = await refused("#mechanism-form");
   expect(
-    /more play/.test(await tight.jsonValue()),
+    /needs 0\.1 mm of play/.test(await tight.jsonValue()),
     `The sheet refused too little play with ${await tight.jsonValue()}.`,
   );
   await page.fill('#mechanism-form input[name="clearance"]', "0.2");
@@ -184,7 +184,7 @@ export async function generatorSteps(
   );
   const lock = groupNamed(shown, "Lock 1");
   const discs = membersOf(shown, lock.id).filter((each) =>
-    /disc \d$/.test(each.name),
+    /disc \d for digit \d$/.test(each.name),
   ).length;
   expect(discs === 3, `The lock 042 has ${discs} discs.`);
   // The inspector says what it is, and its button changes its numbers in its sheet.
@@ -208,7 +208,7 @@ export async function generatorSteps(
     "the lock with its new code",
   );
   const more = membersOf(shown, lock.id).filter((each) =>
-    /disc \d$/.test(each.name),
+    /disc \d for digit \d$/.test(each.name),
   ).length;
   expect(more === 4, `The lock 1234 has ${more} discs.`);
 

@@ -19,6 +19,7 @@ import {
   type Task,
 } from "./commands.ts";
 import { escapeHtml } from "./html.ts";
+import { shortcutHere } from "./shortcuts.ts";
 
 export { folded };
 
@@ -131,12 +132,16 @@ export function shortcutText(accelerator: string, mac: boolean): string {
     .replace(/\+/g, mac ? "" : "+");
 }
 
-/** The list of the search as HTML, the active entry marked, each with its task and shortcut. */
+/**
+ * The list of the search as HTML, the active entry marked, each with its task and its
+ * shortcut, as a keyboard with a key for the brackets or without one types it.
+ */
 export function paletteHtml(
   shown: readonly PaletteEntry[],
   active: number,
   locale: Locale = "en",
   mac = false,
+  brackets = true,
 ): string {
   const text = textOf(locale);
   if (shown.length === 0) {
@@ -151,7 +156,7 @@ export function paletteHtml(
       );
       const keys =
         entry.kind === "command" && entry.accelerator
-          ? `<kbd>${escapeHtml(shortcutText(entry.accelerator, mac))}</kbd>`
+          ? `<kbd>${escapeHtml(shortcutText(shortcutHere(entry.accelerator, brackets), mac))}</kbd>`
           : "";
       return (
         `<div role="option" id="palette-${at}" data-at="${at}" class="entry ${entry.kind}${entry.kind === "command" && entry.recent ? " recent" : ""}"${at === active ? ' aria-selected="true"' : ""}>` +

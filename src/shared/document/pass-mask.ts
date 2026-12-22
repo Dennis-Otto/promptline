@@ -176,56 +176,58 @@ export function pickedPixels(
 }
 
 /**
- * The areas of the pixels of one value that touch side by side, each with its pixels
- * and whether it reaches the edge of the picture.
+ * The areas of the pixels of one value that touch side by side, each with its pixels,
+ * which the next takes the place of, and whether it reaches the edge of the picture.
  */
 function areas(
   mask: Uint8Array,
   width: number,
-  height: number,
   value: number,
-  each: (pixels: readonly number[], edge: boolean) => void,
+  each: (pixels: Int32Array, edge: boolean) => void,
 ): void {
   const seen = new Uint8Array(mask.length);
-  const stack = new Int32Array(mask.length);
-  for (let start = 0; start < mask.length; start += 1) {
-    if (seen[start] || mask[start] !== value) {
-      continue;
+  // The pixels of the area, those whose neighbours weren't looked at yet at its end.
+  const found = new Int32Array(mask.length);
+  let end = 0;
+  const take = (at: number) => {
+    if (seen[at] === 0 && mask[at] === value) {
+      seen[at] = 1;
+      found[end] = at;
+      end += 1;
     }
-    const found: number[] = [];
+  };
+  const lastRow = mask.length - width;
+  for (let start = 0; start < mask.length; start += 1) {
+    end = 0;
+    take(start);
     let edge = false;
-    let top = 0;
-    stack[top++] = start;
-    seen[start] = 1;
-    while (top > 0) {
-      const at = stack[--top] as number;
-      found.push(at);
+    for (let next = 0; next < end; next += 1) {
+      const at = found[next] as number;
       const x = at % width;
-      const y = (at - x) / width;
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+      if (x === 0 || x === width - 1 || at < width || at >= lastRow) {
         edge = true;
       }
-      const next = [
-        x > 0 ? at - 1 : -1,
-        x < width - 1 ? at + 1 : -1,
-        at - width,
-        at + width,
-      ];
-      for (const other of next) {
-        if (
-          other >= 0 &&
-          other < mask.length &&
-          !seen[other] &&
-          mask[other] === value
-        ) {
-          seen[other] = 1;
-          stack[top++] = other;
-        }
+      if (x > 0) {
+        take(at - 1);
+      }
+      if (x < width - 1) {
+        take(at + 1);
+      }
+      if (at >= width) {
+        take(at - width);
+      }
+      if (at < lastRow) {
+        take(at + width);
       }
     }
-    each(found, edge);
+    if (end > 0) {
+      each(found.subarray(0, end), edge);
+    }
   }
 }
+
+/** Farther than any pixel of a picture from another, in mm². */
+const FAR = 1e20;
 
 /**
  * The squared distance of each pixel to the nearest pixel where `from` is 1, in mm², by
@@ -239,24 +241,28 @@ export function distances(
   mmX: number,
   mmY: number,
 ): Float64Array {
-  const far = 1e20;
   const out = new Float64Array(width * height);
   for (let at = 0; at < out.length; at += 1) {
-    out[at] = from[at] ? 0 : far;
+    out[at] = from[at] ? 0 : FAR;
   }
-  const line = (
-    count: number,
-    get: (i: number) => number,
-    set: (i: number, value: number) => void,
-    step: number,
-  ) => {
-    const f = new Float64Array(count);
+  // The same few arrays for each row and column.
+  const longest = Math.max(width, height);
+  const f = new Float64Array(longest);
+  const v = new Int32Array(longest);
+  const z = new Float64Array(longest + 1);
+  /** The pixels from `start` on, `stride` apart, whose neighbours lie `mm` apart. */
+  const line = (start: number, stride: number, count: number, mm: number) => {
+    let near = false;
     for (let i = 0; i < count; i += 1) {
-      f[i] = get(i);
+      const value = out[start + i * stride] as number;
+      f[i] = value;
+      near ||= value < FAR;
     }
-    const v = new Int32Array(count);
-    const z = new Float64Array(count + 1);
-    const w = step * step;
+    // Far from all, as it is.
+    if (!near) {
+      return;
+    }
+    const w = mm * mm;
     // Where the parabola of p and that of q cross.
     const cross = (p: number, q: number) =>
       ((f[q] as number) + w * q * q - ((f[p] as number) + w * p * p)) /
@@ -283,29 +289,14 @@ export function distances(
         k += 1;
       }
       const p = v[k] as number;
-      set(q, w * (q - p) * (q - p) + (f[p] as number));
+      out[start + q * stride] = w * (q - p) * (q - p) + (f[p] as number);
     }
   };
   for (let y = 0; y < height; y += 1) {
-    const row = y * width;
-    line(
-      width,
-      (i) => out[row + i] as number,
-      (i, value) => {
-        out[row + i] = value;
-      },
-      mmX,
-    );
+    line(y * width, 1, width, mmX);
   }
   for (let x = 0; x < width; x += 1) {
-    line(
-      height,
-      (i) => out[i * width + x] as number,
-      (i, value) => {
-        out[i * width + x] = value;
-      },
-      mmY,
-    );
+    line(x, width, height, mmY);
   }
   return out;
 }
@@ -322,7 +313,11 @@ function grown(
   const reach = by * by;
   if (by > 0) {
     const far = distances(mask, width, height, mmX, mmY);
-    return Uint8Array.from(far, (value) => (value <= reach ? 1 : 0));
+    const out = new Uint8Array(far.length);
+    for (let at = 0; at < out.length; at += 1) {
+      out[at] = (far[at] as number) <= reach ? 1 : 0;
+    }
+    return out;
   }
   // Shrunk: what lies within the distance of the outside goes, the edge of the
   // picture counting as outside, a ring of a pixel round it.
@@ -358,20 +353,21 @@ function smoothed(
     along: "row" | "column",
   ): Float32Array => {
     const out = new Float32Array(input.length);
-    const [lines, length] = along === "row" ? [height, width] : [width, height];
-    const index = (line: number, i: number) =>
-      along === "row" ? line * width + i : i * width + line;
+    const [lines, length, down, stride] =
+      along === "row" ? [height, width, width, 1] : [width, height, 1, width];
     const span = 2 * radius + 1;
     for (let line = 0; line < lines; line += 1) {
-      let sum = 0;
+      const first = line * down;
+      const last = first + (length - 1) * stride;
       // The edge repeats beyond the picture.
       const at = (i: number) =>
-        input[index(line, Math.min(length - 1, Math.max(0, i)))] as number;
+        input[Math.min(last, Math.max(first, first + i * stride))] as number;
+      let sum = 0;
       for (let i = -radius; i <= radius; i += 1) {
         sum += at(i);
       }
       for (let i = 0; i < length; i += 1) {
-        out[index(line, i)] = sum / span;
+        out[first + i * stride] = sum / span;
         sum += at(i + radius + 1) - at(i - radius);
       }
     }
@@ -381,7 +377,11 @@ function smoothed(
     values = blur(values, rx, "row");
     values = blur(values, ry, "column");
   }
-  return Uint8Array.from(values, (value) => (value >= 0.5 ? 1 : 0));
+  const out = new Uint8Array(values.length);
+  for (let at = 0; at < out.length; at += 1) {
+    out[at] = (values[at] as number) >= 0.5 ? 1 : 0;
+  }
+  return out;
 }
 
 /** The squared distance in mm² of a point to a segment, all in mm. */
@@ -491,7 +491,7 @@ export function passMask(
   }
   const fillHoles = mask.fillHoles ?? 0;
   if (fillHoles > 0) {
-    areas(out, width, height, 0, (found, edge) => {
+    areas(out, width, 0, (found, edge) => {
       if (!edge && found.length * pixelArea < fillHoles) {
         for (const at of found) {
           out[at] = 1;
@@ -501,7 +501,7 @@ export function passMask(
   }
   const specks = mask.specks ?? 0;
   if (specks > 0) {
-    areas(out, width, height, 1, (found) => {
+    areas(out, width, 1, (found) => {
       if (found.length * pixelArea < specks) {
         for (const at of found) {
           out[at] = 0;
@@ -527,6 +527,46 @@ export function passMask(
     stroked(out, width, height, size, stroke);
   }
   return out;
+}
+
+/** How many masks are kept: those of the passes of a picture or two. */
+const KEPT_MASKS = 16;
+
+/** The masks made last, by the recipe, with what they were made for. */
+const keptMasks = new Map<
+  PassMask,
+  {
+    readonly pixels: Pixels;
+    readonly size: PictureMm;
+    readonly made: Uint8Array;
+  }
+>();
+
+/**
+ * The mask of a pass as passMask makes it, kept for the same recipe, pixels and size: the
+ * window shows it again while its picture is dragged, and those of the passes that a
+ * change leaves alone, each of which took up to half a second of the page.
+ */
+export function keptPassMask(
+  pixels: Pixels,
+  size: PictureMm,
+  mask: PassMask,
+): Uint8Array {
+  const known = keptMasks.get(mask);
+  if (
+    known?.pixels === pixels &&
+    known.size.width === size.width &&
+    known.size.height === size.height
+  ) {
+    return known.made;
+  }
+  const made = passMask(pixels, size, mask);
+  keptMasks.delete(mask);
+  keptMasks.set(mask, { pixels, size, made });
+  if (keptMasks.size > KEPT_MASKS) {
+    keptMasks.delete(keptMasks.keys().next().value as PassMask);
+  }
+  return made;
 }
 
 /** Pixels turned over left to right, as a mirrored pass prints them. */

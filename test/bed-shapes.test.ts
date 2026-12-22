@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inlineWork, type JobName } from "../src/main/work/jobs.ts";
 import type { Capture } from "../src/main/x1/laser.ts";
 import { HOLDER_COLOR } from "../src/renderer/canvas/draw.ts";
 import {
@@ -599,7 +600,7 @@ describe("the window", () => {
     assert.match(open, /2 Halter auf dem Foto/);
     assert.match(open, /data-laser="keep-holders"[^>]*>Halter freihalten</);
     const kept = laserSheetHtml({ ...state, openHolders: 0 }, BED, "en");
-    assert.match(kept, /The 2 holder\(s\) on the photo are kept free\./);
+    assert.match(kept, /The 2 holders on the photo are kept free\./);
     assert.doesNotMatch(kept, /keep-holders/);
     assert.doesNotMatch(
       laserSheetHtml(state, { shown: true, kept: false }),
@@ -842,11 +843,65 @@ describe("the tools of the chat", () => {
       stepLabel("Find the material on the photo", "de"),
       "Material auf dem Foto finden",
     );
+    // Another photo of the bed that comes meanwhile stays, with what was found on it.
+    const later = workspace(photographed, CLAMPED);
+    const finding = call(later, "set_material_zone", { find: true });
+    later.history.commit({
+      label: "By hand",
+      author: { kind: "user" },
+      operations: [{ type: "set-bed", bed: BED }],
+    });
+    await assert.rejects(
+      async () => finding,
+      /The photo under the drawing changed while its material was looked for/,
+    );
+    assert.equal(later.history.document.bed, BED);
     // A bare bed: nothing found, and nothing of the older photo kept.
     const bare = workspace(photographed, bedPhoto(400, 250, []));
     const none = (await call(bare, "set_material_zone", {
       find: true,
     })) as unknown as { zone: unknown; pieces: unknown[]; holders: unknown[] };
     assert.deepEqual([none.zone, none.pieces, none.holders], [null, [], []]);
+  });
+
+  it("look for the material in the thread of the work, on the bed as it is by then", async () => {
+    const history = new History(
+      documentOn({ ...BED, photo: clampedPhoto(0, 0) }),
+    );
+    const jobs: string[] = [];
+    let meanwhile = () => {};
+    const space = {
+      history,
+      client: "Test agent",
+      changed: () => {},
+      cutter: { status: () => ({ paired: false }), picture: () => CLAMPED },
+      work: {
+        run: async (name: JobName, input: never) => {
+          jobs.push(name);
+          const found = await inlineWork.run(name, input);
+          meanwhile();
+          return found;
+        },
+      },
+    } as unknown as Workspace;
+    const putBed = (bed: Bed) =>
+      history.commit({
+        label: "Bed",
+        author: { kind: "user" },
+        operations: [{ type: "set-bed", bed }],
+      });
+    // The user hides the photo while the thread looks at it: it stays hidden.
+    meanwhile = () =>
+      putBed({ ...(history.document.bed as Bed), shown: false });
+    await call(space, "set_material_zone", { find: true });
+    assert.deepEqual(jobs, ["foundAgain"]);
+    assert.equal(history.document.bed?.shown, false);
+    assert.equal(history.document.bed?.pieces?.length, 1);
+    // Another photo came meanwhile: what the first showed isn't laid onto it.
+    meanwhile = () => putBed({ ...BED, photo: clampedPhoto(5, 5) });
+    await assert.rejects(
+      async () => call(space, "set_material_zone", { find: true }),
+      /photo under the drawing changed while its material was looked for/,
+    );
   });
 });

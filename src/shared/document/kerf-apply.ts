@@ -14,17 +14,14 @@
  * (kerfTestHint). Plain functions, so that the window and the chat do it alike.
  */
 import { boxPanels, keptBox } from "./box.ts";
+import { type Drawn, drawnMembers } from "./drawn-order.ts";
 import { chosenMaterial } from "./material-library.ts";
 import type { Material } from "./materials.ts";
-import {
-  keptMechanism,
-  type Mechanism,
-  mechanismParts,
-  mechanismRefusal,
-} from "./mechanism.ts";
-import type { Document, DrawObject, Group, Id } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import { keptMechanism, kitPaths, mechanismRefusal } from "./mechanism.ts";
+import type { Document, Group, Id } from "./model.ts";
+import type { Operation } from "./operations.ts";
 import { parameterEdit } from "./parametric.ts";
+import { running } from "./running.ts";
 
 /** What takes the kerf: a box, a kit of add_mechanism, a layer to cut or a parameter. */
 export type KerfKind = "box" | "mechanism" | "layer" | "parameter";
@@ -66,25 +63,6 @@ const KERF_NAME = /^(kerf|fuge)$/i;
 /** A plain number of mm, as a parameter's own kerf is. */
 const NUMBER = /^\d+(?:\.\d+)?$/;
 
-/** The paths of a group in the order of the layers, which is the order its numbers drew them in. */
-function groupPaths(document: Document, group: Id): { id: Id; d: string }[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.flatMap((id) => {
-      const object = document.objects[id] as DrawObject;
-      return object.group === group && object.kind === "path"
-        ? [{ id, d: object.d }]
-        : [];
-    }),
-  );
-}
-
-/** The path data that the numbers of a kit draw, each part's outline and then its marks. */
-function kitPaths(m: Mechanism): string[] {
-  return mechanismParts(m).flatMap((part) =>
-    part.marks ? [part.d, part.marks] : [part.d],
-  );
-}
-
 /** The numbers of a group with another kerf, without one for none. */
 function withKerf<T extends { readonly kerf?: number | undefined }>(
   numbers: T,
@@ -104,12 +82,7 @@ const keepsItsOwn = (group: Group | undefined) =>
  * The caller makes sure that the kerf is that of the design's material.
  */
 export function kerfPlan(document: Document, kerf: number): KerfPlan {
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   const changes: KerfChange[] = [];
   const left: KerfLeft[] = [];
   // The paths of a group as its numbers drew them, then as the new kerf draws them.
@@ -117,17 +90,17 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     group: Group,
     kind: "box" | "mechanism",
     from: number,
-    drawn: readonly string[],
-    next: () => { patch: Partial<Group>; paths: readonly string[] } | string,
+    drawn: readonly Drawn[],
+    next: () => { patch: Partial<Group>; paths: readonly Drawn[] } | string,
   ) => {
-    const members = groupPaths(document, group.id);
+    const members = drawnMembers(document, group.id, drawn);
     // A group whose parts were all deleted has nothing to draw.
     if (members.length === 0) {
       return;
     }
     if (
       members.length !== drawn.length ||
-      members.some((member, at) => member.d !== drawn[at])
+      members.some((member, at) => member.d !== drawn[at]?.d)
     ) {
       left.push({
         kind,
@@ -149,13 +122,13 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
       });
       return;
     }
-    run({ type: "update-group", id: group.id, patch: made.patch });
+    steps.run({ type: "update-group", id: group.id, patch: made.patch });
     // Each where it lies, as nesting may have turned it: only its outline grows.
     members.forEach((member, at) => {
-      run({
+      steps.run({
         type: "update-object",
         id: member.id,
-        patch: { d: made.paths[at] as string },
+        patch: { d: (made.paths[at] as Drawn).d },
       });
     });
     changes.push({ kind, id: group.id, name: group.name, from, to: kerf });
@@ -165,16 +138,10 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     const kit = group.mechanism;
     if (box && (box.kerf ?? 0) > 0 && box.kerf !== kerf) {
       const size = keptBox(withKerf(box, kerf));
-      redraw(
-        group,
-        "box",
-        box.kerf as number,
-        boxPanels(box).map((panel) => panel.d),
-        () => ({
-          patch: { box: size },
-          paths: boxPanels(size).map((panel) => panel.d),
-        }),
-      );
+      redraw(group, "box", box.kerf as number, boxPanels(box), () => ({
+        patch: { box: size },
+        paths: boxPanels(size),
+      }));
     } else if (kit && (kit.kerf ?? 0) > 0 && kit.kerf !== kerf) {
       const m = keptMechanism(withKerf(kit, kerf));
       redraw(group, "mechanism", kit.kerf as number, kitPaths(kit), () => {
@@ -202,7 +169,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
       before !== kerf &&
       !own.has(layer.id)
     ) {
-      run({
+      steps.run({
         type: "update-layer",
         id: layer.id,
         patch: { kerf: kerf > 0 ? kerf : undefined },
@@ -226,7 +193,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     ) {
       continue;
     }
-    const made = parameterEdit(running, parameter.name, String(kerf));
+    const made = parameterEdit(steps.document(), parameter.name, String(kerf));
     if (typeof made === "string") {
       left.push({
         kind: "parameter",
@@ -239,7 +206,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     }
     // Never null: the kerf differs from the number that the parameter is.
     for (const operation of (made as { operations: Operation[] }).operations) {
-      run(operation);
+      steps.run(operation);
     }
     changes.push({
       kind: "parameter",
@@ -252,7 +219,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
   return {
     kerf,
     label: `Apply the kerf of ${kerf} mm to the design`,
-    operations,
+    operations: steps.operations,
     changes,
     left,
   };

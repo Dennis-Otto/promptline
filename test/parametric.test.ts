@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { formulaRefusal } from "../src/renderer/formula-refusals.ts";
 import {
   fieldEdit,
   inspect,
@@ -9,6 +10,7 @@ import {
 } from "../src/renderer/inspector.ts";
 import { documentFrom } from "../src/shared/document/file.ts";
 import {
+  checkWritten,
   evaluate,
   FormulaError,
   isFormula,
@@ -101,6 +103,95 @@ describe("formulas", () => {
       );
     }
     assert.ok(parseFormula("a"));
+  });
+
+  it("are refused as written where a comma parts the values, but computed as a file has them", () => {
+    // The comma between two digits is a decimal comma, which makes one value of two.
+    assert.equal(evaluate("max(10,5)", values), 10.5);
+    for (const [text, why] of [
+      ["max(10,5)", /max takes two values or more, parted with a semicolon/],
+      ["1 + Min(3)", /Min takes two values or more/],
+      ["-(2 * sqrt(max(4)))", /max takes two values/],
+      ["max(Breite,5)", /part values with a semicolon, such as max\(10; 5\)/],
+      ["max(10, 5)", /part values with a semicolon/],
+    ] as const) {
+      assert.throws(() => checkWritten(text), why, text);
+    }
+    for (const text of [
+      "max(10; 5)",
+      "min(1; 2; 3)",
+      "sqrt(4)",
+      "12,5",
+      "no(1)",
+    ]) {
+      checkWritten(text);
+    }
+    const document = welcomeDocument();
+    assert.match(
+      String(parameterEdit(document, "w", "max(10,5)")),
+      /semicolon: max\(10; 5\)/,
+    );
+    assert.match(
+      String(formulaEdit(document, ["frame"], "width", "=min(3,4)")),
+      /semicolon: min\(10; 5\)/,
+    );
+    // One that a file brings from before stays, and other parameters change beside it.
+    const kept = applyAll(document, [
+      {
+        type: "set-parameter",
+        name: "old",
+        parameter: { name: "old", expression: "max(10,5)" },
+      },
+    ]).document;
+    assert.equal(typeof parameterEdit(kept, "w", "old * 2"), "object");
+  });
+
+  it("say why they are refused in the language of the window too", () => {
+    const messages = [
+      ...[
+        "",
+        "max(1, 2)",
+        "1 $ 2",
+        "1 +",
+        "(1",
+        ")",
+        "(1 2",
+        "1 2",
+        "nope",
+        "1/0",
+        "foo(1)",
+        "sqrt(1; 2)",
+        "sqrt(-1)",
+      ].map((text) => {
+        try {
+          return String(evaluate(text, values));
+        } catch (error) {
+          return (error as Error).message;
+        }
+      }),
+      String(parameterEdit(welcomeDocument(), "a b", "1")),
+      String(parameterEdit(welcomeDocument(), "a", "a")),
+      String(parameterEdit(welcomeDocument(), "a", "max(1)")),
+      "The shape takes no sides of 1.",
+    ];
+    for (const message of messages) {
+      assert.equal(formulaRefusal(message, "en"), message);
+      const german = formulaRefusal(message, "de");
+      assert.notEqual(german, message);
+      assert.doesNotMatch(german, /\{|\bThe\b/);
+    }
+    assert.equal(formulaRefusal("Something else.", "de"), "Something else.");
+    assert.equal(
+      fieldEdit(
+        welcomeDocument(),
+        ["frame"],
+        "width",
+        "=max(10,5)",
+        bounds,
+        "de",
+      ),
+      "max nimmt zwei Werte oder mehr, getrennt mit einem Semikolon: max(10; 5).",
+    );
   });
 
   it("give parameters their values in the order they refer to each other, and refuse a loop", () => {

@@ -4,9 +4,9 @@
  * has a lid, glued on by its fingers or lying on top for a hinge. As plain functions, so that the tests run them without a page.
  */
 import type { BoxSize } from "../shared/document/box.ts";
-import { type Locale, textOf } from "../shared/i18n.ts";
+import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
-import { parseMm } from "./inspector.ts";
+import { formatMm, parseMm } from "./inspector.ts";
 
 const FIELDS = [
   "width",
@@ -72,11 +72,17 @@ export function readBoxSheet(
     }
     numbers[key] = value;
   }
+  const thickness = numbers.thickness as number;
+  if (numbers.finger !== undefined && numbers.finger < thickness) {
+    return text("box.narrow", {
+      least: formatNumber(locale, formatMm(thickness)),
+    });
+  }
   return {
     width: numbers.width as number,
     depth: numbers.depth as number,
     height: numbers.height as number,
-    thickness: numbers.thickness as number,
+    thickness,
     finger: numbers.finger,
     kerf: numbers.kerf,
     lid: values.lid === true || values.hinged === true,

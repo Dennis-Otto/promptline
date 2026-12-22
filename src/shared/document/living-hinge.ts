@@ -58,12 +58,15 @@ export function livingHingeEdit(
   const object = document.objects[id] as DrawObject | undefined;
   const box = object ? boxOfIds(document, [id]) : null;
   if (!(object && box)) {
-    throw new DocumentError(`The document has no part ${id} to bend.`);
+    throw new DocumentError(`The document has no part ${id} to bend.`, {
+      key: "refused.gone",
+    });
   }
   const layer = layerHolding(document, id);
   if (object.locked === true || layer.locked) {
     throw new DocumentError(
       `${object.name} is locked or lies on a locked layer: unlock it first.`,
+      { key: "refused.locked", values: { name: object.name } },
     );
   }
   const line = bend.line ?? "down";
@@ -83,12 +86,22 @@ export function livingHingeEdit(
       bridge: bend.bridge,
     });
   } catch (error) {
-    throw new DocumentError((error as Error).message);
+    throw new DocumentError((error as Error).message, {
+      key: "refused.living",
+    });
   }
   const from = middle - hinge.flex / 2;
   if (from < start - 1e-6 || from + hinge.flex > start + length + 1e-6) {
     throw new DocumentError(
       `The bend of ${round(hinge.flex)} mm about ${round(middle)} mm runs over the edge of ${object.name}, which reaches from ${round(start)} to ${round(start + length)} mm: bend it less, round a smaller radius, or nearer its middle.`,
+      {
+        key: "refused.livingEdge",
+        values: {
+          flex: round(hinge.flex),
+          name: object.name,
+          length: round(length),
+        },
+      },
     );
   }
   const transform = placeOf(box, down, from, hinge.margin);

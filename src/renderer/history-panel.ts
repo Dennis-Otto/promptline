@@ -6,18 +6,30 @@
  * A step that measured the height with the red dot shows, once clicked, where it
  * measured and what (data-heights). A checkpoint stands right above the step after
  * which it was kept, marked with a flag, and a click on it brings its drawing back as
- * a new step; one whose place the history no longer has stands at the top.
+ * a new step; one whose place the history no longer has stands at the top. Of a long
+ * history, the steps far from the current one come behind a button, as the list is made
+ * anew with each step.
  */
 import { Flag, FolderOpen, Sparkles, User } from "lucide";
 import { HEIGHT_LABELS } from "../shared/document/bed.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import { type Locale, textOf } from "../shared/i18n.ts";
+import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
 import { stepLabel } from "./step-labels.ts";
 
-/** The rows of the list, each going to its position: how many steps are done after it. */
-export function historyHtml(list: HistoryList, locale: Locale = "en"): string {
+/** How many steps before and after the current one the list shows at first. */
+export const STEPS_SHOWN = 200;
+
+/**
+ * The rows of the list, each going to its position: how many steps are done after it;
+ * at most so many either side of the current one, and the checkpoints among the others.
+ */
+export function historyHtml(
+  list: HistoryList,
+  locale: Locale = "en",
+  most = STEPS_SHOWN,
+): string {
   const text = textOf(locale);
   const current = list.done.length;
   const row = (
@@ -61,19 +73,32 @@ export function historyHtml(list: HistoryList, locale: Locale = "en"): string {
   }
   const marked = (position: number, html: string) =>
     (marks.get(position) ?? "") + html;
+  /** The button that shows the steps left out, where some are. */
+  const more = (left: number) =>
+    left > 0
+      ? `<li class="more-steps"><button type="button" data-more-steps>${escapeHtml(text("history.more", { count: formatNumber(locale, left) }))}</button></li>`
+      : "";
   // The undone steps from the farthest down to the next, then the done ones from the newest.
   const undone = list.undone
     .map((entry, at) =>
-      marked(current + at + 1, step(entry, current + at + 1, true)),
+      marked(
+        current + at + 1,
+        at < most ? step(entry, current + at + 1, true) : "",
+      ),
     )
     .reverse();
+  const older = current - most;
   const done = list.done
-    .map((entry, at) => marked(at + 1, step(entry, at + 1, false)))
+    .map((entry, at) =>
+      marked(at + 1, at >= older ? step(entry, at + 1, false) : ""),
+    )
     .reverse();
   return [
     marks.get(null) ?? "",
+    more(list.undone.length - most),
     ...undone,
     ...done,
+    more(older),
     marked(0, row(0, text("history.start"), iconSvg(FolderOpen), "", false)),
   ].join("");
 }

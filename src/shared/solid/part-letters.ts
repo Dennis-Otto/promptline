@@ -38,7 +38,7 @@ import {
 import { buildParts, type ChosenPart } from "./build.ts";
 import { areCopies } from "./copies.ts";
 import { HIDDEN_FACE, type PartFace, pieceSight } from "./mark-check.ts";
-import { backArea, type FaceArea, frontArea } from "./marks.ts";
+import { backArea, type FaceArea, frontArea, isLetter } from "./marks.ts";
 import { type SolidPart, solidParts } from "./parts.ts";
 import { WALL_LEAN } from "./upright.ts";
 
@@ -62,12 +62,6 @@ export const LETTER_SIZE = {
 
 /** The least margin from the edge, from holes and from other marks, in mm, where a part has no room for more. */
 export const LEAST_MARGIN = 0.8;
-
-/** The name of a letter's object, by which a letter is known, on any layer. */
-const LETTER_NAME = /^part letter\b/i;
-
-/** The name of a layer of letters. */
-const LETTERS_LAYER = /^part letters$/i;
 
 /** How alike two outlines are to be copies of one, as a share of their area, length, spread and size. */
 const COPY_TOLERANCE = 0.003;
@@ -111,29 +105,46 @@ export function placedParts(document: Document): SolidPart[] {
   });
 }
 
-/** Whether two parts are copies of one outline, which take the same letter. */
-function alike(one: SolidPart, other: SolidPart): boolean {
-  return areCopies(one, other, COPY_TOLERANCE);
+/** Whether two parts are copies of one, with the same marks, which take the same letter. */
+function alike(document: Document, one: SolidPart, other: SolidPart): boolean {
+  return areCopies(document, one, other, COPY_TOLERANCE);
 }
 
 /** The most characters of the name of a part of a guide. */
 const NAME_LENGTH = 80;
 
-/** The name of copies in a guide: theirs without the numbers that tell them apart, where that is all that differs. */
+/**
+ * The name of copies in a guide: theirs without the numbers that tell them apart, where
+ * that is all that differs, whether at the end, as of Wall 1 and Wall 2, or before it, as
+ * of the discs 3 and 4 of a lock for the digit 1.
+ */
 function setName(parts: readonly SolidPart[]): string {
+  const [first] = parts as [SolidPart];
   const bases = parts.map((part) => part.name.replace(/\s+\d+$/, ""));
-  const name =
-    parts.length > 1 && bases.every((base) => base === bases[0])
-      ? (bases[0] as string)
-      : (parts[0] as SolidPart).name;
-  return (name.trim() || (parts[0] as SolidPart).id).slice(0, NAME_LENGTH);
+  const words = parts.map((part) => part.name.split(/\s+/));
+  const own = words[0] as string[];
+  const same = own.map((word, at) => words.every((each) => each[at] === word));
+  const numbered = words.every(
+    (each) =>
+      each.length === own.length &&
+      each.every((word, at) => same[at] || /^\d+$/.test(word)),
+  );
+  const shared =
+    parts.length === 1
+      ? ""
+      : bases.every((base) => base === bases[0])
+        ? (bases[0] as string)
+        : numbered
+          ? own.filter((_, at) => same[at]).join(" ")
+          : "";
+  return (shared.trim() || first.name.trim() || first.id).slice(0, NAME_LENGTH);
 }
 
 /**
  * The letters of the placed parts: as the parts of a guide give them, each letter for
  * the placed parts of its objects and for as many copies of them as it counts; else in
- * the order that place_parts placed them, copies of one outline, however turned, under
- * the letter of the first.
+ * the order that place_parts placed them, copies of one with the same marks, however
+ * turned, under the letter of the first.
  */
 export function letterSets(
   document: Document,
@@ -165,7 +176,7 @@ export function letterSets(
         ({ set, count }) =>
           set.parts.length > 0 &&
           set.parts.length < count &&
-          alike(set.parts[0] as SolidPart, part),
+          alike(document, set.parts[0] as SolidPart, part),
       );
       copies?.set.parts.push(part);
     }
@@ -173,7 +184,9 @@ export function letterSets(
   }
   const sets: SolidPart[][] = [];
   for (const part of placed) {
-    const same = sets.find((parts) => alike(parts[0] as SolidPart, part));
+    const same = sets.find((parts) =>
+      alike(document, parts[0] as SolidPart, part),
+    );
     if (same) {
       same.push(part);
     } else {
@@ -185,15 +198,6 @@ export function letterSets(
     name: setName(parts),
     parts,
   }));
-}
-
-/** Whether an object is a letter of label_parts: a text of capitals named so, or on a layer of letters. */
-function isLetter(object: DrawObject, layer: Layer): boolean {
-  return (
-    object.kind === "text" &&
-    /^[A-Z]{1,3}$/.test(object.text) &&
-    (LETTER_NAME.test(object.name) || LETTERS_LAYER.test(layer.name))
-  );
 }
 
 /** The letters of label_parts on the plates, each with its layer and the middle of its box. */
@@ -894,13 +898,13 @@ function engravedSets(
 }
 
 /**
- * The part of a guide for a letter: copies by one outline, as the guide shows each part
- * once and counts it, and one outline of each other shape that shares the letter.
+ * The part of a guide for a letter: copies by one of them, as the guide shows each part
+ * once and counts it, and one of each other shape that shares the letter.
  */
-function guidePart(set: LetterSet): PartAsked {
+function guidePart(document: Document, set: LetterSet): PartAsked {
   const shown: SolidPart[] = [];
   for (const part of set.parts) {
-    if (!shown.some((each) => alike(each, part))) {
+    if (!shown.some((each) => alike(document, each, part))) {
       shown.push(part);
     }
   }
@@ -952,7 +956,7 @@ export function guideLettering(
     letterSets(document, asked);
   return {
     lettered: true,
-    parts: asked ?? sets.map(guidePart),
+    parts: asked ?? sets.map((set) => guidePart(document, set)),
     mismatches: letterMismatches(engraved, sets, placed),
   };
 }

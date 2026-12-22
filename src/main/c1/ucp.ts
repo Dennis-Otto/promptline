@@ -160,6 +160,28 @@ export async function* envelopes(
   }
 }
 
+/**
+ * The chunks of an answer of the C1 as they come. Where the connection breaks before
+ * the last of them, Node says only "aborted": the error then says that it closed, or
+ * that the time was over where `late` tells so.
+ */
+export async function* received(
+  chunks: AsyncIterable<Uint8Array>,
+  late: () => LaserError | null,
+): AsyncGenerator<Uint8Array> {
+  try {
+    yield* chunks;
+  } catch (error) {
+    throw (
+      late() ??
+      new LaserError(
+        "closed",
+        `The connection to the C1 closed before its answer was whole: ${(error as Error).message}.`,
+      )
+    );
+  }
+}
+
 /** The first value that `pick` finds in the answer or in what it nests, as xTool Studio looks. */
 export function nested<T>(
   root: unknown,

@@ -61,6 +61,38 @@ describe("parametric shapes", () => {
     assert.equal(star.split("L").length, 10);
   });
 
+  it("draw the hole of a tag in the middle of its end, also of one that stands upright", () => {
+    const holeOf = (tagLength: number, tagBreadth: number, hole = 5) => {
+      const [, ring] = generatorPath({
+        type: "tag",
+        tagLength,
+        tagBreadth,
+        tagCorner: 4,
+        hole,
+      }).split("Z ");
+      const points = (ring?.match(/-?[\d.]+/g) ?? []).map(Number);
+      const xs = points.filter((_, at) => at % 2 === 0);
+      const ys = points.filter((_, at) => at % 2 === 1);
+      return [
+        [Math.min(...xs), Math.max(...xs)],
+        [Math.min(...ys), Math.max(...ys)],
+      ];
+    };
+    assert.deepEqual(holeOf(60, 25), [
+      [10, 15],
+      [10, 15],
+    ]);
+    assert.deepEqual(holeOf(20, 50), [
+      [7.5, 12.5],
+      [7.5, 12.5],
+    ]);
+    // One of an older drawing, wider than such a tag takes, leaves 1 mm around.
+    assert.deepEqual(holeOf(20, 50, 30), [
+      [1, 19],
+      [1, 19],
+    ]);
+  });
+
   it("refuse a shape without corners or radii", () => {
     assert.equal(
       generatorProblem({ type: "polygon", sides: 3, radius: 1 }),

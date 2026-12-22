@@ -3,15 +3,19 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { boxSheetHtml, readBoxSheet } from "../src/renderer/box-sheet.ts";
 import {
+  boxEdit,
   boxPanels,
   boxProblem,
+  boxRebuild,
+  boxRefusal,
   panelOutline,
   segmentsOf,
   widened,
 } from "../src/shared/document/box.ts";
 import { outlineOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
-import { DocumentError } from "../src/shared/document/model.ts";
+import { createDocument, DocumentError } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** The area of a closed outline, by the shoelace formula. */
@@ -26,10 +30,72 @@ function area(points: readonly (readonly [number, number])[]): number {
 
 describe("a box with finger joints", () => {
   it("splits each edge into an odd number of segments of about a finger", () => {
-    assert.equal(segmentsOf(100, 9), 11);
-    assert.equal(segmentsOf(100, 10), 11);
-    assert.equal(segmentsOf(10, 9), 3);
-    assert.equal(segmentsOf(60, 9), 7);
+    assert.equal(segmentsOf(100, 9, 3), 11);
+    assert.equal(segmentsOf(100, 10, 3), 11);
+    assert.equal(segmentsOf(10, 9, 3), 3);
+    assert.equal(segmentsOf(60, 9, 3), 7);
+    // Never narrower than the material, which the corner of the joint takes of the last.
+    assert.equal(segmentsOf(100, 4, 6), 15);
+    assert.equal(segmentsOf(9, 9, 3), 3);
+    assert.equal(segmentsOf(0.3, 0.3, 0.1), 3);
+    assert.equal(segmentsOf(8, 9, 3), 1);
+    assert.equal(segmentsOf(2, 9, 3), 1);
+  });
+
+  it("draws no outline that crosses itself, down to walls as low as the material is thick", () => {
+    /** Whether two sides of an outline at right angles cross or run along each other. */
+    const cross = (d: string): boolean => {
+      const points = outlineOf(d)?.points ?? [];
+      const sides = points.map((point, at) => {
+        const next = points[(at + 1) % points.length] as readonly number[];
+        const [x0, x1] = [point[0], next[0] as number].sort((a, b) => a - b);
+        const [y0, y1] = [point[1], next[1] as number].sort((a, b) => a - b);
+        return [x0, x1, y0, y1] as [number, number, number, number];
+      });
+      return sides.some((one, at) =>
+        sides.some(
+          (two, other) =>
+            other > at + 1 &&
+            !(at === 0 && other === sides.length - 1) &&
+            one[0] <= two[1] &&
+            two[0] <= one[1] &&
+            one[2] <= two[3] &&
+            two[2] <= one[3],
+        ),
+      );
+    };
+    for (const thickness of [0.5, 3, 5, 6.35]) {
+      for (const share of [1.05, 1.5, 1.9, 2, 2.4, 3, 4, 7.3, 11]) {
+        for (const finger of [0.5, 1, 1.4, 2, 3]) {
+          for (const lid of [{}, { lid: true }, { lid: true, hinged: true }]) {
+            const size = {
+              width: 14.6 * thickness,
+              depth: 9 * thickness,
+              height: share * thickness,
+              thickness,
+              finger: finger * thickness,
+              ...lid,
+            };
+            for (const panel of boxPanels(size)) {
+              assert.ok(
+                !cross(panel.d),
+                `${panel.name} of ${JSON.stringify(size)}`,
+              );
+            }
+          }
+        }
+      }
+    }
+    // A tray of 5 mm in 3 mm plywood: its walls meet edge to edge, the front between
+    // the left and the right one, and stand on the bottom by their fingers.
+    const [, front, , left] = boxPanels({
+      width: 100,
+      depth: 60,
+      height: 5,
+      thickness: 3,
+    });
+    assert.match(front?.d ?? "", /^M0 0 L106 0 L106 5 L97\.8462 5 /);
+    assert.match(left?.d ?? "", /^M3 0 L63 0 L63 5 /);
   });
 
   it("makes fingers and slots that fill a joint exactly once", () => {
@@ -47,7 +113,7 @@ describe("a box with finger joints", () => {
     assert.ok(frontCut > 0 && leftCut > 0);
     // Two walls and the bottom share each corner column: front + left cut together
     // exactly one band of t per vertical edge plus their bottom slots.
-    const vertical = segmentsOf(53, 9);
+    const vertical = segmentsOf(53, 9, t);
     assert.equal(vertical % 2, 1);
     // A closed lid-less panel outline closes and has right angles only.
     for (const outline of [front, left]) {
@@ -193,7 +259,42 @@ describe("a box with finger joints", () => {
     assert.throws(
       () =>
         boxPanels({ width: 8, depth: 8, height: 8, thickness: 3, outer: true }),
-      /too small/,
+      /too small for the thickness .* more than 3 mm each way/,
+    );
+  });
+
+  it("makes no box with fingers narrower than its material, though a drawing may hold one", () => {
+    const narrow = {
+      width: 60,
+      depth: 50,
+      height: 40,
+      thickness: 6,
+      finger: 4,
+    };
+    assert.match(String(boxRefusal(narrow)), /at least as wide .* 6 mm/);
+    assert.equal(boxRefusal({ ...narrow, finger: 6 }), null);
+    assert.match(String(boxRefusal({ ...narrow, thickness: 60 })), /too small/);
+    const place = { x: 0, y: 0, layer: "layer-1" };
+    assert.throws(() => boxEdit(createDocument(), narrow, place), RangeError);
+    assert.throws(
+      () =>
+        boxEdit(
+          createDocument(),
+          { ...narrow, finger: 6 },
+          { ...place, layer: "gone" },
+        ),
+      /no layer gone/,
+    );
+    // One of an older Promptline opens, and takes no change that leaves it as it is.
+    assert.equal(boxProblem(narrow), null);
+    const made = boxEdit(createDocument(), { ...narrow, finger: 9 }, place);
+    const kept = applyAll(createDocument(), made.operations).document;
+    const old = applyAll(kept, [
+      { type: "update-group", id: made.group, patch: { box: narrow } },
+    ]).document;
+    assert.throws(
+      () => boxRebuild(old, made.group, { ...narrow, width: 70 }),
+      /at least as wide/,
     );
   });
 });
@@ -330,6 +431,19 @@ describe("the sheet of a box", () => {
         outer: false,
         hinged: true,
       },
+    );
+    assert.equal(
+      readBoxSheet(
+        {
+          width: "100",
+          depth: "80",
+          height: "50",
+          thickness: "6,5",
+          finger: "4",
+        },
+        "de",
+      ),
+      "Ein Zinken ist mindestens so breit, wie das Material dick ist: 6,5 mm.",
     );
     assert.match(String(readBoxSheet({ width: "x" })), /Width takes a number/);
     assert.match(String(readBoxSheet({ width: "" })), /Width takes a number/);

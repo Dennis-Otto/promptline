@@ -46,6 +46,8 @@ export type GeometryRequest =
        * picture's contour goes around it alone and a shape's keeps its holes.
        */
       readonly holes?: boolean | undefined;
+      /** The contours to cut stickers along: one round the shapes of each, as of a group. */
+      readonly stickers?: true;
     }
   | {
       readonly kind: "engrave";
@@ -176,7 +178,7 @@ export type GeometryRequest =
       readonly ids: readonly string[];
     }
   | {
-      /** The cuts of the layers with a kerf, made up for in a copy for the export. */
+      /** The cuts of the layers with a kerf, made up for in a copy for the export: those of the objects named, or all where none is. */
       readonly kind: "kerf";
       readonly ids: readonly string[];
     }

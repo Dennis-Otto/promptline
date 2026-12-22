@@ -215,6 +215,28 @@ export function saidInChat(log: ChatLog, words: string): boolean {
 /** The chat of a new project. */
 export const EMPTY_CHAT: ChatLog = { session: null, entries: [] };
 
+/** What each chat holds more than the one kept, as it was found last. */
+const compared = new WeakMap<ChatLog, { kept: ChatLog; more: boolean }>();
+
+/**
+ * Whether a chat holds a message of the user or pictures made for them that the chat
+ * kept, such as that of the project's file, lacks: what the user would miss. Notes of
+ * the app and the words of the agent alone are none, as each answer has its message.
+ */
+export function saidMore(chat: ChatLog, kept: ChatLog): boolean {
+  const before = compared.get(chat);
+  if (before?.kept === kept) {
+    return before.more;
+  }
+  const had = new Set(kept.entries);
+  const more = chat.entries.some(
+    (entry) =>
+      (entry.type === "user" || entry.type === "pictures") && !had.has(entry),
+  );
+  compared.set(chat, { kept, more });
+  return more;
+}
+
 /** The session of an agent in a chat, or null for none yet. */
 export function sessionOf(log: ChatLog, agent: ChatAgent): string | null {
   return agent === "claude" ? log.session : (log.codexSession ?? null);
@@ -459,12 +481,20 @@ export function withoutResume(log: ChatLog, at: number): ChatLog {
   };
 }
 
-/** The chat that a file holds, its wrong entries left out; an empty chat for none. */
+/**
+ * The chat that a file holds, its wrong entries left out; an empty chat for none. A
+ * slideshow no longer names its job, which ended with that run of the app: the jobs count
+ * from one again, and the first pictures of the next run joined the old slideshow.
+ */
 export function chatLogFrom(raw: unknown): ChatLog {
   const log = (raw ?? {}) as Record<string, unknown>;
   const entries = Array.isArray(log.entries)
-    ? log.entries.flatMap((each) => {
+    ? log.entries.flatMap((each): ChatEntry[] => {
         const entry = entryFrom(each);
+        if (entry?.type === "pictures") {
+          const { job: _job, ...slideshow } = entry;
+          return [slideshow];
+        }
         return entry ? [entry] : [];
       })
     : [];
@@ -524,11 +554,6 @@ export function logged(log: ChatLog, raw: unknown): ChatLog {
 }
 
 /**
- * The chat with the time when each of its files was made, where it lacks one and the
- * file is there: its own time, as `madeOf` reads it, else none. A chat of before kept no
- * time, and the sheet of its files then tells the newest of a name from the others.
- */
-/**
  * The files of a chat that its tools and its cards take again once it comes back, as
  * after a start of the app: the pictures of its slideshows, sent or made, and the files
  * that it offered to download, such as a guide. The views of the 3D model stay out, as a
@@ -544,6 +569,11 @@ export function chatFiles(log: ChatLog): string[] {
   );
 }
 
+/**
+ * The chat with the time when each of its files was made, where it lacks one and the
+ * file is there: its own time, as `madeOf` reads it, else none. A chat of before kept no
+ * time, and the sheet of its files then tells the newest of a name from the others.
+ */
 export function datedDownloads(
   log: ChatLog,
   madeOf: (file: string) => number | null,

@@ -14,6 +14,7 @@
  *
  * Plain functions, so that the window, the chat and the tests take the same kits.
  */
+import type { MessageKey } from "../i18n.ts";
 import {
   type Facing,
   frameOf,
@@ -23,6 +24,7 @@ import {
   worldBox,
 } from "./assembly.ts";
 import { widened } from "./box.ts";
+import { type Drawn, drawnMembers, type Member } from "./drawn-order.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import {
   type Document,
@@ -42,6 +44,9 @@ import { KERF_WIDEST, webWidth } from "./web.ts";
 
 export const MECHANISM_KINDS = ["pin-hinge", "latch", "number-lock"] as const;
 export type MechanismKind = (typeof MECHANISM_KINDS)[number];
+
+/** The least and the most thickness of the material that a kit works in, in mm. */
+export const KIT_THICKNESS = [0.5, 20] as const;
 
 /** What each kit takes: the thickness of its material, the kerf of the laser and the play of what moves, in mm. */
 interface Common {
@@ -251,52 +256,99 @@ const above = (value: unknown, high: number) =>
 const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 
+/**
+ * Why numbers make no kit: in a sentence for the chat, and as a text of the window with
+ * the numbers in it, for the user's language.
+ */
+export interface KitRefusal {
+  readonly says: string;
+  readonly key: MessageKey;
+  readonly values?: Readonly<Record<string, number>>;
+}
+
 /** Why the numbers of a pin hinge make no kit, or null. */
-function hingeProblem(m: PinHinge): string | null {
+function hingeProblem(m: PinHinge): KitRefusal | null {
   if (!(Number.isInteger(m.knuckles) && m.knuckles >= 2 && m.knuckles <= 15)) {
-    return "A pin hinge has 2 to 15 knuckles.";
+    return {
+      says: "A pin hinge has 2 to 15 knuckles.",
+      key: "mechanism.refused.knuckles",
+    };
   }
   if (!optional(m.radius, (value) => above(value, 100))) {
-    return "The knuckles of a pin hinge are round with a radius of more than 0 and up to 100 mm.";
+    return {
+      says: "The knuckles of a pin hinge are round with a radius of more than 0 and up to 100 mm.",
+      key: "mechanism.refused.radius",
+    };
   }
   if (!optional(m.pin, (value) => above(value, 50))) {
-    return "A bought pin is more than 0 and up to 50 mm thick.";
+    return {
+      says: "A bought pin is more than 0 and up to 50 mm thick.",
+      key: "mechanism.refused.pin",
+    };
   }
   if (!optional(m.opening, (value) => above(value, 180))) {
-    return "A lid opens by more than 0 and up to 180 degrees.";
+    return {
+      says: "A lid opens by more than 0 and up to 180 degrees.",
+      key: "mechanism.refused.opening",
+    };
   }
   const { hole, least, radius, web, t } = hingeNumbers(m);
   if (radius < least) {
-    return `The knuckles leave ${mm(Math.max(0, radius - hole / 2))} mm round the pin hole, less than the ${mm(web)} mm that ${mm(t)} mm material keeps whole: a radius of ${mm(least)} mm at least.`;
+    return {
+      says: `The knuckles leave ${mm(Math.max(0, radius - hole / 2))} mm round the pin hole, less than the ${mm(web)} mm that ${mm(t)} mm material keeps whole: a radius of ${mm(least)} mm at least.`,
+      key: "mechanism.refused.thinKnuckles",
+      values: { thickness: t, least },
+    };
   }
   return null;
 }
 
 /** Why the numbers of a latch make no kit, or null. */
-function latchProblem(m: Latch): string | null {
+function latchProblem(m: Latch): KitRefusal | null {
   if (!(above(m.width, 100) && above(m.length, 500) && above(m.travel, 200))) {
-    return "A latch takes the width and the length of its bolt, up to 100 and 500 mm, and how far it slides, up to 200 mm.";
+    return {
+      says: "A latch takes the width and the length of its bolt, up to 100 and 500 mm, and how far it slides, up to 200 mm.",
+      key: "mechanism.refused.latch",
+    };
   }
   const { leastWidth, leastLength, web, t } = latchNumbers(m);
   if (m.width < leastWidth) {
-    return `The bolt of ${mm(m.width)} mm is narrower than the ${mm(leastWidth)} mm that ${mm(t)} mm material keeps whole: a width of ${mm(leastWidth)} mm at least.`;
+    return {
+      says: `The bolt of ${mm(m.width)} mm is narrower than the ${mm(leastWidth)} mm that ${mm(t)} mm material keeps whole: a width of ${mm(leastWidth)} mm at least.`,
+      key: "mechanism.refused.narrowBolt",
+      values: { thickness: t, least: leastWidth },
+    };
   }
   if (m.travel < t) {
-    return `The bolt slides ${mm(m.travel)} mm into the keeper, less than the material is thick: a travel of ${mm(t)} mm at least.`;
+    return {
+      says: `The bolt slides ${mm(m.travel)} mm into the keeper, less than the material is thick: a travel of ${mm(t)} mm at least.`,
+      key: "mechanism.refused.shortTravel",
+      values: { least: t },
+    };
   }
   if (m.length < leastLength) {
-    return `The bolt of ${mm(m.length)} mm leaves less than the ${mm(web)} mm that ${mm(t)} mm material keeps whole at the ends of the slot of its knob: a length of ${mm(leastLength)} mm at least.`;
+    return {
+      says: `The bolt of ${mm(m.length)} mm leaves less than the ${mm(web)} mm that ${mm(t)} mm material keeps whole at the ends of the slot of its knob: a length of ${mm(leastLength)} mm at least.`,
+      key: "mechanism.refused.shortBolt",
+      values: { thickness: t, least: leastLength },
+    };
   }
   return null;
 }
 
 /** Why the numbers of a number lock make no kit, or null. */
-function lockProblem(m: NumberLock): string | null {
+function lockProblem(m: NumberLock): KitRefusal | null {
   if (!(typeof m.code === "string" && /^\d{1,6}$/.test(m.code))) {
-    return "The code of a number lock is 1 to 6 digits.";
+    return {
+      says: "The code of a number lock is 1 to 6 digits.",
+      key: "mechanism.refusedCode",
+    };
   }
   if (!above(m.diameter, 300)) {
-    return "The discs of a number lock are more than 0 and up to 300 mm across.";
+    return {
+      says: "The discs of a number lock are more than 0 and up to 300 mm across.",
+      key: "mechanism.refused.diameter",
+    };
   }
   const height = digitHeight(m, m.diameter);
   if (height < LEAST_DIGIT) {
@@ -304,7 +356,11 @@ function lockProblem(m: NumberLock): string | null {
     while (digitHeight(m, least) < LEAST_DIGIT) {
       least += 1;
     }
-    return `The discs of ${mm(m.diameter)} mm leave ${mm(Math.max(0, height))} mm for their digits, less than the ${LEAST_DIGIT} mm that the laser scores readably: a diameter of ${least} mm at least.`;
+    return {
+      says: `The discs of ${mm(m.diameter)} mm leave ${mm(Math.max(0, height))} mm for their digits, less than the ${LEAST_DIGIT} mm that the laser scores readably: a diameter of ${least} mm at least.`,
+      key: "mechanism.refused.smallDiscs",
+      values: { least },
+    };
   }
   return null;
 }
@@ -321,14 +377,27 @@ export function mechanismProblem(raw: unknown): string | null {
   if (!MECHANISM_KINDS.includes(m.kind)) {
     return "A mechanism is a pin-hinge, a latch or a number-lock.";
   }
-  if (!finite(m.thickness, 0.5, 20)) {
-    return "The material of a mechanism is 0.5 to 20 mm thick.";
+  return numbersProblem(m)?.says ?? null;
+}
+
+/** Why the numbers of a mechanism of a kind make no kit, or null. */
+function numbersProblem(m: Mechanism): KitRefusal | null {
+  if (!finite(m.thickness, ...KIT_THICKNESS)) {
+    return {
+      says: "The material of a mechanism is 0.5 to 20 mm thick.",
+      key: "mechanism.refused.thickness",
+      values: { least: KIT_THICKNESS[0], most: KIT_THICKNESS[1] },
+    };
   }
   if (!optional(m.kerf, (value) => finite(value, 0, 1))) {
-    return "The kerf is 0 to 1 mm.";
+    return { says: "The kerf is 0 to 1 mm.", key: "mechanism.refused.kerf" };
   }
   if (!optional(m.clearance, (value) => finite(value, 0, 0.5))) {
-    return "The clearance of what turns or slides is 0 to 0.5 mm.";
+    return {
+      says: "The clearance of what turns or slides is 0 to 0.5 mm.",
+      key: "mechanism.refused.clearance",
+      values: { most: 0.5 },
+    };
   }
   return m.kind === "pin-hinge"
     ? hingeProblem(m)
@@ -338,19 +407,28 @@ export function mechanismProblem(raw: unknown): string | null {
 }
 
 /**
- * Why numbers make no mechanism that moves, in sentences, as the window and the chat
- * refuse them alike: a web thinner than the material keeps, or a part that turns or
- * slides with too little play to move; null for a kit that works.
+ * Why numbers make no mechanism that moves, as the window and the chat refuse them
+ * alike: a web thinner than the material keeps, or a part that turns or slides with too
+ * little play to move; null for a kit that works.
  */
-export function mechanismRefusal(m: Mechanism): string | null {
-  const problem = mechanismProblem(m);
+export function kitRefusal(m: Mechanism): KitRefusal | null {
+  const problem = numbersProblem(m);
   if (problem) {
     return problem;
   }
   const tight = mechanismFits(m).filter((fit) => fit.verdict === "tight");
   return tight.length > 0
-    ? `${tight.map((fit) => `${fit.between}: ${fit.says}`).join(" ")} Give it more play.`
+    ? {
+        says: `${tight.map((fit) => `${fit.between}: ${fit.says}`).join(" ")} Give it more play.`,
+        key: "mechanism.refused.tight",
+        values: { least: LEAST_PLAY },
+      }
     : null;
+}
+
+/** The refusal of a mechanism in sentences for the chat; null for a kit that works. */
+export function mechanismRefusal(m: Mechanism): string | null {
+  return kitRefusal(m)?.says ?? null;
 }
 
 /** The numbers of a mechanism as its group keeps them: those of its kind, without those not given. */
@@ -407,7 +485,7 @@ export function mechanismDefaults(
 export interface KitPart {
   /** What it is in the kit, as "lid-knuckle", "pin", "bolt" or "disc". */
   readonly role: string;
-  /** Its name, as "knuckle 1" or "disc 2". */
+  /** Its name, as "knuckle 1" or "disc 2 for digit 7". */
   readonly name: string;
   readonly d: string;
   /** The size of its box in mm, the outline widened by half the kerf. */
@@ -769,7 +847,10 @@ function lockParts(m: NumberLock): KitPart[] {
       hub,
     );
   return [
-    ...[...m.code].map((digit, at) => disc(m, Number(digit), `disc ${at + 1}`)),
+    // Each named by its place and its digit, as only so the user tells the discs apart.
+    ...[...m.code].map((digit, at) =>
+      disc(m, Number(digit), `disc ${at + 1} for digit ${digit}`),
+    ),
     ...Array.from({ length: count + 1 }, (_, at) =>
       kitPart(
         "washer",
@@ -1061,16 +1142,22 @@ export function mechanismEdit(
   return { label: `Add ${title}`, operations, group, parts };
 }
 
-/** The paths of a group in the order of the layers, which is the order they were added in. */
-function membersOf(document: Document, group: Id): { layer: Id; id: Id }[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects
-      .filter((id) => {
-        const object = document.objects[id] as DrawObject;
-        return object.group === group && object.kind === "path";
-      })
-      .map((id) => ({ layer: layer.id, id })),
+/** The paths that the numbers of a kit draw, each part's outline and then its marks. */
+export function kitPaths(m: Mechanism): Drawn[] {
+  return mechanismParts(m).flatMap(({ name, d, marks }) =>
+    marks
+      ? [
+          { name, d },
+          { name: `${name} marks`, d: marks },
+        ]
+      : [{ name, d }],
   );
+}
+
+/** The paths of the kit of a group, in the order in which its numbers draw them. */
+export function kitMembers(document: Document, group: Id): Member[] {
+  const kit = document.groups?.[group]?.mechanism;
+  return drawnMembers(document, group, kit ? kitPaths(kit) : []);
 }
 
 /**
@@ -1085,7 +1172,7 @@ export function mechanismRebuild(
   m: Mechanism,
 ): { label: string; operations: Operation[] } {
   const kept = document.groups?.[group];
-  const members = membersOf(document, group);
+  const members = kitMembers(document, group);
   const first = members[0];
   if (!(kept?.mechanism && first)) {
     throw new RangeError("The group holds no mechanism with its parts.");
@@ -1379,12 +1466,15 @@ function lockLaid(
           oz + rim + bar / 2,
         ]);
   });
+  // The discs and the bar move on the side plate that stands on the lid, so that they go
+  // up with the lid.
+  const base = ids[side1] as string;
   const joints: Record<string, Joint> = {};
   ids.slice(0, count).forEach((id, at) => {
     joints[`Disc ${at + 1}`] = {
       kind: "hinge",
       part: id,
-      base: null,
+      base,
       from: [tidy6(ox), tidy6(y), tidy6(z)],
       to: [tidy6(ox + stack), tidy6(y), tidy6(z)],
       min: -180,
@@ -1395,7 +1485,7 @@ function lockLaid(
   joints.Bar = {
     kind: "slide",
     part: ids[side1 + 3] as string,
-    base: null,
+    base,
     from: [tidy6(ox + stack / 2), tidy6(y), tidy6(top)],
     to: [tidy6(ox + stack / 2), tidy6(y), tidy6(top - 10)],
     min: 0,
@@ -1523,7 +1613,7 @@ export function livingHingeProblem(raw: unknown): string | null {
   const numbers = (raw ?? {}) as LivingNumbers;
   if (
     !(
-      finite(numbers.thickness, 0.5, 20) &&
+      finite(numbers.thickness, ...KIT_THICKNESS) &&
       above(numbers.radius, 1000) &&
       above(numbers.angle, 360) &&
       above(numbers.across, 2000) &&

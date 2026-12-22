@@ -51,6 +51,7 @@ import {
 import {
   fit,
   fitBox,
+  fitsAnew,
   LEAST_FIT,
   MARGIN,
   MAX_SCALE,
@@ -65,7 +66,6 @@ import {
   accentOf,
   canvasColors,
   chatEventHtml,
-  chatLogHtml,
   escapeHtml,
   fileForKey,
   historyForKey,
@@ -100,6 +100,7 @@ import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
 import { packedModel } from "../src/shared/solid/packed.ts";
+import { wholeChat } from "./whole-chat.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -122,6 +123,18 @@ describe("the view", () => {
     assert.equal(free.offsetX, 72 + (1000 - 416 - 300 * free.scale) / 2);
     assert.equal(free.offsetY, 64 + (600 - 64 - 200 * free.scale) / 2);
     assert.equal(fit({ width: 1e6, height: 1e6 }, 10, 10).scale, MIN_SCALE);
+  });
+
+  it("fits a drawing in place of another anew while the user never moved the view", () => {
+    const x1 = { width: 615, height: 320 };
+    const c1 = { width: 304.8, height: 304.8 };
+    assert.equal(fitsAnew(x1, c1, true), true);
+    assert.equal(fitsAnew(x1, { ...x1, height: 300 }, true), true);
+    // A view that the user moved stays, as does that of an artboard of the same size.
+    assert.equal(fitsAnew(x1, c1, false), false);
+    assert.equal(fitsAnew(x1, { ...x1 }, true), false);
+    // The first drawing fits by itself.
+    assert.equal(fitsAnew(undefined, x1, true), false);
   });
 
   it("fits a box of the artboard, such as the selection, a line keeping some room", () => {
@@ -1261,6 +1274,43 @@ describe("drawDocument", () => {
     );
   });
 
+  it("draws the grid as far as each plate reaches, that of another machine too", () => {
+    const ends = (scale: number, spacing: { minor: number; major: number }) => {
+      const fake = fakeKit(true, [0, 0, 100_000, 100_000]);
+      drawDocument(
+        fake.kit,
+        fake.canvas,
+        {
+          ...createDocument({ width: 615, height: 320, machine: "x1" }),
+          plates: 2,
+          plateMachines: ["", "c1"],
+        },
+        { scale, offsetX: 0, offsetY: 0 },
+        LIGHT,
+        { spacing, strength: 0 },
+        false,
+        null,
+        false,
+        2,
+      );
+      const lines = fake.calls
+        .filter((call) => call.startsWith("line "))
+        .map((call) => call.split(" ").slice(1, 5).map(Number));
+      // The second plate begins 60 mm after the first, 304.8 mm wide and high.
+      const [first, second] = [true, false].map((left) =>
+        lines.filter(([x = 0]) => x < 675 * scale - 2 === left),
+      ) as [number[][], number[][]];
+      const reach = (of: number[][], axis: number) =>
+        Math.max(...of.map((line) => line[axis] ?? 0)) / scale;
+      return [reach(first, 2), reach(second, 2), reach(second, 3)].map(
+        (mm) => Math.round(mm * 10) / 10,
+      );
+    };
+    // The thick lines of a grid of 0.1 mm go on past 400 mm, and stop at each edge.
+    assert.deepEqual(ends(10, { minor: 0.1, major: 1 }), [615.1, 979.8, 304.8]);
+    assert.deepEqual(ends(1, { minor: 10, major: 100 }), [615, 979.8, 304.8]);
+  });
+
   it("draws only the outlines as hairlines in the outline view, a picture as its frame", () => {
     const stops = [
       { offset: 0, color: "#ff0000" },
@@ -2355,6 +2405,7 @@ describe("mount", () => {
     onNestProgress: () => {},
     nest: async () => null,
     nestCancel: async () => false,
+    assemble: async () => "none" as const,
     onDepthProgress: () => {},
     depthMap: async () => null,
     depthModel: async () => null,
@@ -2738,7 +2789,7 @@ describe("mount", () => {
     undoTurn: async () => ({ undone: 0, later: 0 }),
     redoTurn: async () => false,
     onTurnsChanged: () => {},
-    turnBefore: async () => document,
+    turnBefore: async () => ({ document }),
     onChatReplaced: () => {},
   });
 
@@ -2968,7 +3019,7 @@ describe("the chat", () => {
     );
     assert.equal(
       chatEventHtml({ type: "tool", id: "t1", name: "add_shape", input: {} }),
-      '<li class="tool" data-call="t1"><span class="state" aria-label="Working"></span>Add a shape</li>',
+      '<li class="tool" data-call="t1"><span class="state" role="img" aria-label="Working"></span>Add a shape</li>',
     );
     assert.match(
       chatEventHtml({
@@ -3021,7 +3072,7 @@ describe("the chat", () => {
     } as const;
     assert.equal(
       chatEventHtml(row, textOf("de")),
-      '<li class="tool picture-job solidcraft-job" data-job="solidcraft-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+      '<li class="tool picture-job solidcraft-job" data-job="solidcraft-1" data-started="42"><span class="state" role="img" aria-label="Läuft"></span>' +
         'SolidCraft beginnt den Bau<span class="job-time">0:00</span></li>',
     );
     const said = (
@@ -3069,7 +3120,7 @@ describe("the chat", () => {
         },
         textOf("de"),
       ),
-      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" role="img" aria-label="Läuft"></span>' +
         'Bilder in Arbeit: 3 von 4 da<span class="job-time">0:00</span>' +
         '<button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
     );
@@ -3080,7 +3131,7 @@ describe("the chat", () => {
         state: "running",
         ready: 0,
       }),
-      '<li class="tool picture-job" data-job="pictures-2" data-started="0"><span class="state" aria-label="Working"></span>' +
+      '<li class="tool picture-job" data-job="pictures-2" data-started="0"><span class="state" role="img" aria-label="Working"></span>' +
         'Pictures in the making: 1<span class="job-time">0:00</span>' +
         '<button type="button" class="job-cancel" data-cancel-job="pictures-2">Cancel</button></li>',
     );
@@ -3169,18 +3220,18 @@ describe("the chat", () => {
       { type: "done", ok: true, text: "" },
       { type: "user", prompt: "Faster", chips: [], steered: true },
     ];
-    const html = chatLogHtml(entries);
+    const html = wholeChat(entries);
     assert.equal(
       html,
       userMessageHtml("Draw a <frame>", [], textOf("en")) +
-        '<li class="tool" data-call="t1" data-ok="true"><span class="state" aria-label="Working"></span>Add a shape</li>' +
-        '<li class="tool" data-call="t2" data-ok="false"><span class="state" aria-label="Working"></span>Add a shape</li>' +
-        '<li class="tool" data-call="t3"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t1" data-ok="true"><span class="state" role="img" aria-label="Done"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t2" data-ok="false"><span class="state" role="img" aria-label="Failed"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t3"><span class="state" role="img" aria-label="Working"></span>Add a shape</li>' +
         chatEventHtml({ type: "text", text: "Done" }) +
         userMessageHtml("Faster", [], textOf("en"), true),
     );
-    assert.match(chatLogHtml(entries, textOf("de")), /Form hinzufügen/);
-    assert.equal(chatLogHtml([]), "");
+    assert.match(wholeChat(entries, textOf("de")), /Form hinzufügen/);
+    assert.equal(wholeChat([]), "");
   });
 
   it("offers the answers of the agent's last message until the user writes or the turn fails", () => {
@@ -3221,7 +3272,91 @@ describe("the chat", () => {
         "<ol><li>one</li><li>two</li></ol>" +
         "<p>Line<br>&lt;b&gt;x&lt;/b&gt;</p>",
     );
-    assert.equal(markdownHtml("- a\nb"), "<p>- a<br>b</p>");
+  });
+
+  it("shows italic words, also within bold ones, and leaves every other asterisk", () => {
+    const shown = (words: string) =>
+      markdownHtml(words).replace(/^<p>(.*)<\/p>$/, "$1");
+    for (const [words, html] of [
+      ["Press *Open in xTool Studio*.", "Press <em>Open in xTool Studio</em>."],
+      [
+        "*Fertig* (*ganz*), „*so*“",
+        "<em>Fertig</em> (<em>ganz</em>), „<em>so</em>“",
+      ],
+      ["***Both***", "<em><strong>Both</strong></em>"],
+      ["**bold *and* so on**", "<strong>bold <em>and</em> so on</strong>"],
+      ["*so **bold** it is*", "<em>so <strong>bold</strong> it is</em>"],
+      ["*<b>*", "<em>&lt;b&gt;</em>"],
+    ] as const) {
+      assert.equal(shown(words), html);
+    }
+    for (const words of [
+      "2 * 3 * 4 = 24",
+      "20*30*4 mm and 5*3 of 7*2",
+      "All *.svg and *.dxf of it",
+      "(*.svg|*.png)",
+      "src/* and test/*",
+      "5 mm* and 3 mm*, * as cut",
+      "Größe*Zahl*mm",
+      "\\*as it is\\*",
+      "lid_top_left.svg, place_parts and _this_",
+      "Open *to the end",
+    ]) {
+      assert.equal(shown(words), words);
+    }
+    // Code keeps its own, which the page shows as asterisks.
+    assert.equal(
+      shown("`a*b*c` and `**x**` *too*"),
+      "<code>a&#42;b&#42;c</code> and <code>&#42;&#42;x&#42;&#42;</code> <em>too</em>",
+    );
+    // An asterisk with a space after it still starts an item of a list.
+    assert.equal(
+      markdownHtml("* *Oak*, 3 mm\n* 2 * 3"),
+      "<ul><li><em>Oak</em>, 3 mm</li><li>2 * 3</li></ul>",
+    );
+  });
+
+  it("goes on with the number of the agent where a blank line parts a list", () => {
+    // Each block is a list of its own, whose number says which answer it is.
+    assert.equal(
+      markdownHtml("1. Plywood\n\n2. Acrylic\n\n3) Card\n4) Cork"),
+      "<ol><li>Plywood</li></ol>" +
+        '<ol start="2"><li>Acrylic</li></ol>' +
+        '<ol start="3"><li>Card</li><li>Cork</li></ol>',
+    );
+  });
+
+  it("shows a list right below its line, with more lines and lists in its items", () => {
+    assert.equal(
+      markdownHtml("Done:\n- the box\n- its lid\nDoes it fit?"),
+      "<p>Done:</p><ul><li>the box</li><li>its lid</li></ul><p>Does it fit?</p>",
+    );
+    assert.equal(
+      markdownHtml(
+        "1. **Slim**\n   80 mm wide\n   - oak\n   - ash\n2. **Wide**\n- red\n3. None",
+      ),
+      "<ol><li><strong>Slim</strong><br>   80 mm wide<ul><li>oak</li><li>ash</li></ul></li>" +
+        "<li><strong>Wide</strong></li></ol><ul><li>red</li></ul>" +
+        '<ol start="3"><li>None</li></ol>',
+    );
+    // A line of a paragraph that begins with a date is no list, a 1 below it is.
+    assert.equal(
+      markdownHtml("Ready by\n24. December.\n1. cut\n2. glue"),
+      "<p>Ready by<br>24. December.</p><ol><li>cut</li><li>glue</li></ol>",
+    );
+    // The words of an item are no list, whatever they begin with.
+    assert.equal(
+      markdownHtml("- 24. December\n- - 5 mm"),
+      "<ul><li>24. December</li><li>- 5 mm</li></ul>",
+    );
+  });
+
+  it("shows lines of code as they are, and a fence left open as a line", () => {
+    assert.equal(
+      markdownHtml("Paste:\n```svg\n<g>\n  **a**\n```\nThen save."),
+      "<p>Paste:</p><pre>&lt;g&gt;\n  **a**</pre><p>Then save.</p>",
+    );
+    assert.equal(markdownHtml("```\nab"), "<p>```<br>ab</p>");
   });
 
   it("shows tables and headings of the agent", () => {
@@ -3325,6 +3460,30 @@ describe("the material preview", () => {
     assert.equal(
       clear.calls.some((call) => call.includes("@0.55")),
       false,
+    );
+    // Each sheet beside the artboard has it too, such as those of two more drafts.
+    const drafts = fakeKit();
+    drawDocument(
+      drafts.kit,
+      drafts.canvas,
+      applyAll(
+        withPhoto(),
+        (
+          startVariantsEdit(withPhoto(), [], 3) as {
+            operations: readonly Operation[];
+          }
+        ).operations,
+      ).document,
+      view,
+      LIGHT,
+      null,
+      false,
+      wood,
+    );
+    assert.equal(
+      drafts.calls.filter((call) => call.includes(`stroke:${wood.grain}@0.55`))
+        .length,
+      3,
     );
     // Without a path of the grain, the sheet alone.
     const plain = fakeKit(false);

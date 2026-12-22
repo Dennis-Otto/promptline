@@ -21,9 +21,10 @@ import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   type Document,
+  type Layer,
   type Text as TextObject,
 } from "../src/shared/document/model.ts";
-import { applyAll } from "../src/shared/document/operations.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
   insertTemplateEdit,
   MAX_TEMPLATE_NAME,
@@ -304,6 +305,77 @@ describe("putting a template in", () => {
     assert.deepEqual(
       after.layers.map((layer) => layer.objects),
       [["frame"], ["star", "circle", "title"], ["rect-1"], ["text-1"]],
+    );
+  });
+
+  it("goes onto no layer that would cut it deeper, unmirrored or with another tool", () => {
+    const jobs: readonly Partial<Layer>[] = [
+      {},
+      { cutMode: "kiss" },
+      { cutMode: "through" },
+      { cutMode: "kiss", ironOn: "vinyl" },
+      { c1: { tool: "deep-cut", passes: 2 } },
+      { module: "20@blue" },
+    ];
+    /** A drawing with a layer that cuts for each job, and a rectangle on each. */
+    const drawing = (made: readonly Partial<Layer>[]) =>
+      applyAll(
+        createDocument({ width: 304.8, height: 304.8, machine: "c1" }),
+        made.flatMap((job, index): Operation[] => [
+          {
+            type: "add-layer",
+            index,
+            layer: {
+              id: `cut-${index}`,
+              name: `Cut ${index}`,
+              visible: true,
+              locked: false,
+              process: "cut",
+              objects: [],
+              ...job,
+            },
+          },
+          {
+            type: "add-object",
+            layer: `cut-${index}`,
+            index: 0,
+            object: {
+              id: `rect-${index + 1}`,
+              name: "Sticker",
+              kind: "rect",
+              transform: [1, 0, 0, 1, 10, 10],
+              style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+              process: null,
+              width: 20,
+              height: 20,
+              cornerRadius: 0,
+            },
+          },
+        ]),
+      ).document;
+    /** How each object is cut, in the order of the layers. */
+    const cuts = (document: Document) =>
+      document.layers.flatMap(({ cutMode, ironOn, c1, module, objects }) =>
+        objects.map((id) => [id, cutMode, ironOn, c1?.tool, module]),
+      );
+    // Into a drawing whose one layer cuts without a word of how, as a new one on the C1.
+    const target = drawing(jobs.slice(0, 1));
+    const made = inserted(target, templateOf(drawing(jobs), []));
+    const after = applyAll(target, made.operations).document;
+    assert.deepEqual(cuts(after), [
+      ["rect-1", undefined, undefined, undefined, undefined],
+      ["rect-2", undefined, undefined, undefined, undefined],
+      ["rect-3", "kiss", undefined, undefined, undefined],
+      ["rect-4", "through", undefined, undefined, undefined],
+      ["rect-5", "kiss", "vinyl", undefined, undefined],
+      ["rect-6", undefined, undefined, "deep-cut", undefined],
+      ["rect-7", undefined, undefined, undefined, "20@blue"],
+    ]);
+    // A second time, each goes onto the layer that cuts as it does.
+    const twice = inserted(after, templateOf(drawing(jobs), []));
+    assert.equal(
+      twice.operations.some((operation) => operation.type === "add-layer"),
+      false,
     );
   });
 
@@ -597,6 +669,31 @@ describe("the library of templates", () => {
       new TemplateLibrary(path.join(folder, "notes.txt")).list(),
       [],
     );
+  });
+
+  it("says that it changed without reading its files, also where one changed outside", () => {
+    const folder = path.join(tempFolder("promptline-templates-"), "templates");
+    const library = new TemplateLibrary(folder);
+    // No folder yet.
+    assert.equal(library.state(), "");
+    const memory = new TemplateLibrary(null);
+    for (const kept of [library, memory]) {
+      const states = [kept.state()];
+      const { id } = kept.save("Sign", sign());
+      states.push(kept.state());
+      assert.equal(kept.state(), states.at(-1));
+      kept.list();
+      assert.equal(kept.state(), states.at(-1));
+      kept.save("Lid", sign());
+      states.push(kept.state());
+      kept.remove(id);
+      states.push(kept.state());
+      assert.equal(new Set(states).size, 4);
+    }
+    const before = library.state();
+    const [file] = readdirSync(folder);
+    writeFileSync(path.join(folder, file as string), "{}");
+    assert.notEqual(library.state(), before);
   });
 
   it("keeps the templates in memory without a folder", () => {

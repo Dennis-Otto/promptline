@@ -268,6 +268,61 @@ describe("a plate of two sides", () => {
     assert.equal(Math.min(...(left ?? []).map(([x]) => x)), X1 + 200);
   });
 
+  it("keeps the front turned over and the jobs of both sides until the front changes", () => {
+    const made = twoSided();
+    const [turned, front, back] = [
+      turnedFront(made, 1),
+      plateDocument(made, 0),
+      plateDocument(made, 1),
+    ];
+    // Something drawn on another plate, as a frame of a drag there.
+    const layer = made.layers[1]?.id as Id;
+    const elsewhere = applyAll(made, [
+      { type: "set-plates", plates: 3, backs: made.plateBacks ?? [] },
+      {
+        type: "add-object",
+        layer,
+        index: 1,
+        object: square("other", 2 * X1 + 10, 10, 20),
+      },
+    ]).document;
+    assert.equal(turnedFront(elsewhere, 1), turned);
+    const more = applyAll(elsewhere, [
+      { type: "remove-object", id: "other" },
+    ]).document;
+    // The number of plates is of every job, so those of three plates are their own.
+    assert.equal(plateDocument(more, 0), plateDocument(elsewhere, 0));
+    assert.equal(plateDocument(more, 1), plateDocument(elsewhere, 1));
+    assert.deepEqual(
+      [plateDocument(more, 0), plateDocument(more, 1)],
+      [front, back],
+    );
+    // The front's part moved: the back cuts it where it lies now.
+    const moved = applyAll(elsewhere, [
+      {
+        type: "update-object",
+        id: "part",
+        patch: { transform: [1, 0, 0, 1, 120, 50] },
+      },
+    ]).document;
+    assert.notEqual(turnedFront(moved, 1), turned);
+    assert.deepEqual(
+      plateDocument(moved, 1).objects["part-turned"]?.transform,
+      [-1, 0, 0, 1, 170, 50],
+    );
+    // Turned the other way, or its layer hidden, it is worked out anew too.
+    const upside = after(made, backEdit(made, 0, { flip: "upside-down" }));
+    assert.notDeepEqual(turnedFront(upside, 1), turned);
+    const hidden = applyAll(made, [
+      {
+        type: "update-layer",
+        id: made.layers[0]?.id as Id,
+        patch: { visible: false },
+      },
+    ]).document;
+    assert.deepEqual(turnedFront(hidden, 1)?.outlines, []);
+  });
+
   it("makes the front's job without its cuts, the blank cut out last, and the back's with them turned over", () => {
     const made = twoSided();
     const front = plateDocument(made, 0);
@@ -298,6 +353,58 @@ describe("a plate of two sides", () => {
     };
     assert.equal(corners.d.split("M").length - 1, 4);
     assert.match(corners.d, /^M94 54V44H104M156 44H166V54/);
+  });
+
+  it("cuts the front's parts on the back, layer by layer, under names of their own", () => {
+    const front = drawing({
+      cut: [square("a", 100, 50, 10), square("b", 120, 50, 10)],
+      engrave: [square("c", 140, 50, 10, { process: "cut" })],
+    });
+    const made = applyAll(after(front, backEdit(front, 0)), [
+      {
+        type: "add-object",
+        layer: front.layers[1]?.id as Id,
+        index: 1,
+        object: square("b-turned", X1 + 110, 60, 5),
+      },
+    ]).document;
+    const job = plateDocument(made, 1);
+    assert.deepEqual(
+      job.layers.map((layer) => layer.objects),
+      [["a-turned", "b-turned-2"], ["b-turned", "c-turned"], []],
+    );
+    assert.deepEqual(
+      job.objects["c-turned"]?.transform,
+      [-1, 0, 0, 1, 110, 50],
+    );
+  });
+
+  it("keeps the frame of a blank at the edge of the plate on the plate", () => {
+    const frameOf = (part: DrawObject, wish = {}) => {
+      const front = drawing({ cut: [part] });
+      const job = plateDocument(
+        after(front, backEdit(front, 0, { align: "frame", ...wish })),
+        0,
+      );
+      const id = job.layers[job.layers.length - 1]?.objects[0] as Id;
+      return boxOf(job.objects[id] as DrawObject);
+    };
+    // Its blank begins at the corner of the plate: the frame no longer lies at -1 mm.
+    assert.deepEqual(frameOf(square("corner", 3, 3, 60)), {
+      x: 0,
+      y: 0,
+      width: 69,
+      height: 69,
+    });
+    assert.deepEqual(frameOf(square("far", 552, 257, 60)), {
+      x: 546,
+      y: 251,
+      width: 69,
+      height: 69,
+    });
+    // A blank said to reach beyond the plate has its frame round it all the same.
+    const blank = { x: -5, y: -5, width: 700, height: 400 };
+    assert.deepEqual(frameOf(square("a", 10, 10, 60), { blank }), blank);
   });
 
   it("gives the job's own objects and layers names that the plate doesn't take", () => {

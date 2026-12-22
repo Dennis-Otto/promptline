@@ -1,9 +1,10 @@
 /**
- * Writes the sample project, dist/examples/Promptline.promptline, from its source in
- * src/main/sample.ts, as the last step of npm run build: an archive, which Git keeps
- * out, so that the app and its installers bring it built from what is reviewed. Its
- * entries carry the time of SOURCE_DATE_EPOCH, else of the commit, never of the build,
- * so that building the same commit again writes the same bytes.
+ * Writes the sample project from its source in src/main/sample.ts, with English names as
+ * dist/examples/Promptline.promptline and with German ones as Promptline.de.promptline
+ * beside it, as the last step of npm run build: archives, which Git keeps out, so that
+ * the app and its installers bring them built from what is reviewed. Their entries carry
+ * the time of SOURCE_DATE_EPOCH, else of the commit, never of the build, so that building
+ * the same commit again writes the same bytes.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -21,7 +22,10 @@ function commitTime(): string | undefined {
 }
 
 mkdirSync("dist/examples", { recursive: true });
-writeFileSync(
-  "dist/examples/Promptline.promptline",
-  await sampleProject(process.env.SOURCE_DATE_EPOCH ?? commitTime()),
-);
+const epoch = process.env.SOURCE_DATE_EPOCH ?? commitTime();
+for (const [language, file] of [
+  ["en", "Promptline.promptline"],
+  ["de", "Promptline.de.promptline"],
+] as const) {
+  writeFileSync(`dist/examples/${file}`, await sampleProject(language, epoch));
+}

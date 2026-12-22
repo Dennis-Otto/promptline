@@ -47,7 +47,11 @@ export interface StillAsk {
   readonly lift: boolean;
   /** Whether a new part that is small in the picture shows large as well, beside it. */
   readonly detail?: boolean;
-  /** Whether each of many alike parts comes in, as in an animation, which has no arrows. */
+  /**
+   * Whether only the ways of the parts count, each of many alike ones its own, as in an
+   * animation, which has a camera of its own and no arrows: the camera then looks at all
+   * that shows, as looking for what hides the new parts took most of the time of a plan.
+   */
   readonly each?: boolean;
 }
 
@@ -638,7 +642,7 @@ export function stillPlan(
           eyeOf(...given),
         ) < LEAST_FACING,
     );
-  if (focus.length === 0) {
+  if (focus.length === 0 || ask.each) {
     const whole = unionOf([...drawn.values()]);
     const [yaw, pitch] = given ?? LOOK_ANGLES["front-right"];
     return {
@@ -703,9 +707,7 @@ export function stillPlan(
   // may show better, as the tyre of a wheel from the side of that wheel: from a corner
   // all the same, as most of the profiles of a tyre face the front, which shows no wheel.
   let aim = aimed(null);
-  let rests = ask.each
-    ? new Set<string>()
-    : resting(lifted, partOfId, eyeOf(aim.yaw, aim.pitch));
+  let rests = resting(lifted, partOfId, eyeOf(aim.yaw, aim.pitch));
   if (rests.size > 0) {
     const lifts = { ...moves };
     const rested = () => {

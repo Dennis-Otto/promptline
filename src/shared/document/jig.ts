@@ -24,9 +24,7 @@ import {
   type DrawObject,
   type Group,
   type Id,
-  type Layer,
   type Matrix,
-  newId,
   plateArtboard,
   plateLeft,
   platesOf,
@@ -34,11 +32,12 @@ import {
   processLayer,
   topOpenLayer,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { designOf, laidOn, PIECE_MARGIN, pieceOf } from "./pieces.ts";
 import { plateObjects, plateOf } from "./plate-objects.ts";
 import { CUT_LAYERS } from "./print-cut.ts";
 import { leastBox, type Point } from "./region.ts";
+import { running } from "./running.ts";
 import { sharedSheet } from "./shared-sheet.ts";
 import { loopsOf, simplified } from "./trace.ts";
 
@@ -80,10 +79,21 @@ function boundsOf(points: readonly Point[]) {
   };
 }
 
+/** Where an outline begins from the top, at a place across that lies between its sides. */
+function topAt(outline: readonly Point[], x: number): number {
+  const crossings = outline.flatMap(([x0, y0], at) => {
+    const [x1, y1] = outline[(at + 1) % outline.length] as Point;
+    return x0 <= x !== x1 <= x ? [y0 + ((x - x0) * (y1 - y0)) / (x1 - x0)] : [];
+  });
+  return Math.min(...crossings);
+}
+
 /**
  * The outline of a pocket about the middle of its blank: the blank's outline grown by
- * the clearance, a notch of NOTCH at the middle of its top, drawn in pixels and traced
- * again, made straight within a twentieth of a mm.
+ * the clearance, a notch of NOTCH at the top of its middle, drawn in pixels and traced
+ * again, made straight within a twentieth of a mm. The notch lies where the blank begins
+ * there, not at the top of its box: between the lobes of a heart or the ears of a cat's
+ * head the blank begins lower, and a notch above it would be a hole of its own.
  */
 export function pocketOf(blank: readonly Point[], clearance: number): Point[] {
   const box = boundsOf(blank);
@@ -104,7 +114,8 @@ export function pocketOf(blank: readonly Point[], clearance: number): Point[] {
   }
   const away = insideDistance({ cells: outside, width, height });
   const reach = clearance * scale + 1;
-  const [nx, ny] = [(box.left + box.right) / 2, box.top - clearance];
+  const nx = (box.left + box.right) / 2;
+  const ny = topAt(blank, nx) - clearance;
   const grown = new Uint8Array(cells.length);
   // How far each column lies across from the notch's middle.
   const sideways = new Float64Array(width);
@@ -131,7 +142,8 @@ export function pocketOf(blank: readonly Point[], clearance: number): Point[] {
       .slice(0, -1)
       .map(([x, y]): Point => [left + x * cell, top + y * cell]),
   );
-  // The outer loop comes first, the holes that the growing closed after it.
+  // All of it hangs together, as the notch touches the blank: the outer loop comes
+  // first, the holes that the growing closed after it.
   return loops[0] as Point[];
 }
 
@@ -304,19 +316,14 @@ export function makeJigEdit(
       plateObjects(document, at).length === 0,
   );
   const made = plateMadeOn(document, "x1", shown, empty);
-  let working = made.document;
-  const operations = [...made.operations];
-  const add = (operation: Operation) => {
-    working = apply(working, operation).document;
-    operations.push(operation);
-  };
-  const { layer, added } = processLayer(working, "cut", layerName);
+  const steps = running(made.document);
+  const { layer, added } = processLayer(made.document, "cut", layerName);
   if (added) {
-    add({ type: "add-layer", layer, index: working.layers.length });
+    steps.run({ type: "add-layer", layer, index: steps.layers().length });
   }
-  const group = newId(working, "group");
+  const group = steps.newId("group");
   const count = jig.pockets.length;
-  add({
+  steps.run({
     type: "add-group",
     group: {
       id: group,
@@ -325,8 +332,8 @@ export function makeJigEdit(
     },
   });
   const [left, top] = [
-    plateLeft(working, made.plate) + JIG_PLACE,
-    plateTop(working, made.plate) + JIG_PLACE,
+    plateLeft(made.document, made.plate) + JIG_PLACE,
+    plateTop(made.document, made.plate) + JIG_PLACE,
   ];
   const at: Matrix = [1, 0, 0, 1, left, top];
   const shapes: { name: string; loop: Point[] }[] = [
@@ -352,13 +359,12 @@ export function makeJigEdit(
       : []),
   ];
   for (const { name, loop } of shapes) {
-    const into = working.layers.find((each) => each.id === layer.id);
-    add({
+    steps.run({
       type: "add-object",
       layer: layer.id,
-      index: (into as Layer).objects.length,
+      index: steps.end(layer.id),
       object: {
-        id: newId(working, "path"),
+        id: steps.newId("path"),
         kind: "path",
         name,
         transform: [1, 0, 0, 1, 0, 0],
@@ -372,7 +378,7 @@ export function makeJigEdit(
   return {
     label:
       count === 1 ? "Make a jig for 1 blank" : `Make a jig for ${count} blanks`,
-    operations,
+    operations: [...made.operations, ...steps.operations],
     group,
     plate: made.plate,
     jig,
@@ -508,16 +514,15 @@ export function fillJigEdit(
   });
   const layer = topOpenLayer(working);
   if (!onBoard && layer) {
-    const helpers = newId(working, "group");
-    const add = (operation: Operation) => {
-      working = apply(working, operation).document;
-      operations.push(operation);
-    };
-    add({ type: "add-group", group: { id: helpers, name: ON_BOARD } });
+    const steps = running(working);
+    const helpers = steps.newId("group");
+    steps.run({
+      type: "add-group",
+      group: { id: helpers, name: ON_BOARD },
+    });
     [outline, ...blanks].forEach((loop, at) => {
-      const into = working.layers.find((each) => each.id === layer.id);
       const object: DrawObject = {
-        id: newId(working, "path"),
+        id: steps.newId("path"),
         kind: "path",
         name: at === 0 ? ON_BOARD : `Blank ${at}`,
         transform: [1, 0, 0, 1, 0, 0],
@@ -527,27 +532,31 @@ export function fillJigEdit(
         group: helpers,
         d: loopsData([loop]),
       };
-      add({
+      steps.run({
         type: "add-object",
         layer: layer.id,
-        index: (into as Layer).objects.length,
+        index: steps.end(layer.id),
         object,
       });
     });
+    working = steps.document();
+    operations.push(...steps.operations);
   }
-  let smaller = 0;
-  const matrices = blanks.map((loop) => {
-    const laid = laidOn(
-      pieceOf([loop]),
-      design,
-      box,
-      options.margin ?? PIECE_MARGIN,
-    );
-    if (laid.scale < 1 - 1e-9) {
-      smaller += 1;
-    }
-    return laid.matrix;
-  });
+  // Every pocket holds the same blank, turned the same way: the design is laid on the
+  // first and moved to each other, so that all of its prints are as large.
+  const first = laidOn(
+    pieceOf([blanks[0] as Point[]]),
+    design,
+    box,
+    options.margin ?? PIECE_MARGIN,
+  );
+  const spots = placed(jig.pockets, matrix);
+  const [startX, startY] = spots[0] as Point;
+  const [a, b, c, d, e, f] = first.matrix;
+  const matrices = spots.map(
+    ([x, y]): Matrix => [a, b, c, d, e + x - startX, f + y - startY],
+  );
+  const smaller = first.scale < 1 - 1e-9 ? matrices.length : 0;
   const move = objects.every(
     (object) => plateOf(document, object.id) === made.plate,
   );

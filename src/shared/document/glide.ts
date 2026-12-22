@@ -6,13 +6,7 @@
  * window shows and never keeps: the step that follows them is the drawing's own.
  */
 import type { BedShape } from "./bed.ts";
-import {
-  type Document,
-  type DrawObject,
-  type Id,
-  type Matrix,
-  newId,
-} from "./model.ts";
+import { type Document, type Id, type Matrix, newId } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { times } from "./pieces.ts";
 import type { Point } from "./region.ts";
@@ -119,10 +113,14 @@ export function withOutlines(
       index: document.layers.length,
     },
   ];
-  let working = applyAll(document, operations).document;
-  shapes.forEach((shape, at) => {
-    const object: DrawObject = {
-      id: newId(working, "found"),
+  const working = applyAll(document, operations).document;
+  // One copy of the record of the objects for all of the outlines, of which a scan of
+  // many blanks finds hundreds.
+  const outlined = { ...working, objects: { ...working.objects } };
+  const ids = shapes.map((shape, at): Id => {
+    const id = newId(outlined, "found");
+    outlined.objects[id] = {
+      id,
       kind: "path",
       name: `Found ${at + 1}`,
       transform: [1, 0, 0, 1, 0, 0],
@@ -135,17 +133,14 @@ export function withOutlines(
       helper: true,
       d: loopsData(shape),
     };
-    working = {
-      ...working,
-      objects: { ...working.objects, [object.id]: object },
-      layers: working.layers.map((each) =>
-        each.id === layer
-          ? { ...each, objects: [...each.objects, object.id] }
-          : each,
-      ),
-    };
+    return id;
   });
-  return working;
+  return {
+    ...outlined,
+    layers: working.layers.map((each) =>
+      each.id === layer ? { ...each, objects: ids } : each,
+    ),
+  };
 }
 
 /**

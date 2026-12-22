@@ -69,6 +69,19 @@ export function movedStop(
   return { gradient: { ...gradient, stops: next }, index: next.indexOf(moved) };
 }
 
+/**
+ * How far a key moves the stop that has the focus: by a hundredth of the bar with the
+ * arrows, by a tenth with Shift; null for another key.
+ */
+export function stopStep(key: string, shift: boolean): number | null {
+  const step = shift ? 0.1 : 0.01;
+  return key === "ArrowLeft" || key === "ArrowDown"
+    ? -step
+    : key === "ArrowRight" || key === "ArrowUp"
+      ? step
+      : null;
+}
+
 /** The gradient without a stop; null where it would keep fewer than two. */
 export function withoutStop(
   gradient: Gradient,

@@ -430,7 +430,7 @@ describe("cutting around the print from the window and the chat", () => {
     );
     assert.equal(
       cutText({ shapes: 3 }, "de"),
-      "3 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",
+      "3 Schnittlinien um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",
     );
     assert.match(cutText({ shapes: 0 }), /nothing on it is printed/);
   });

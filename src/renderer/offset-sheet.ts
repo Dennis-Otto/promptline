@@ -76,7 +76,7 @@ export function offsetSheetHtml(
     `<li><p class="offset-step-text">${escapeHtml(text(state.pair === "o1>x1" ? "offset.step2.x1" : "offset.step2.c1"))}</p><button type="button" data-offset-open="cut">${escapeHtml(text("offset.openCut", { device: second }))}</button></li>` +
     `<li><p class="offset-step-text">${escapeHtml(text("offset.step3"))}</p><div class="offset-fields">${field("x")}${field("y")}</div></li>` +
     `</ol>${message}` +
-    `<div class="offset-buttons">${kept ? `<button type="button" data-offset-forget>${escapeHtml(text("offset.forget"))}</button>` : ""}<button type="button" data-offset-close>${escapeHtml(text("offset.close"))}</button><button type="button" class="primary" data-offset-keep>${escapeHtml(text("offset.keep"))}</button></div>`
+    `<div class="sheet-buttons">${kept ? `<button type="button" data-offset-forget>${escapeHtml(text("offset.forget"))}</button>` : ""}<button type="button" data-offset-close>${escapeHtml(text("offset.close"))}</button><button type="button" class="primary" data-offset-keep>${escapeHtml(text("offset.keep"))}</button></div>`
   );
 }
 

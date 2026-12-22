@@ -11,10 +11,10 @@ import {
   type DrawObject,
   type Id,
   type Matrix,
-  newId,
   stacked,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
+import { running } from "./running.ts";
 
 /** A step of the history, as the window and the chat commit it. */
 interface Edit {
@@ -58,6 +58,78 @@ function merged(end: Anchor, start: Anchor, at = end.at): Anchor {
   };
 }
 
+/** How many cells across the numbers of the cells of Ends tell apart. */
+const CELLS_ACROSS = 2 ** 26;
+
+/**
+ * The ends of open parts by the cell where they lie, each cell as wide as the tolerance,
+ * so that the parts that end near a point are found without a look at all of them: a
+ * living hinge has some 10,000 slits, of which no two meet, and the inspector asks at
+ * each redraw.
+ */
+class Ends {
+  /** The numbers of the parts that end in each cell, and where. */
+  readonly #cells = new Map<number, { part: number; at: Point }[]>();
+  readonly #tolerance: number;
+  readonly #size: number;
+
+  constructor(tolerance: number) {
+    this.#tolerance = tolerance;
+    // Without a tolerance the ends lie on one point, and so in one cell of any size.
+    this.#size = tolerance || 1;
+  }
+
+  /** Puts both ends of a part under its number. */
+  add(part: number, anchors: readonly Anchor[]): void {
+    for (const { at } of [anchors[0] as Anchor, anchors.at(-1) as Anchor]) {
+      const key = this.#key(...this.#cell(at));
+      const cell = this.#cells.get(key);
+      if (cell) {
+        cell.push({ part, at });
+      } else {
+        this.#cells.set(key, [{ part, at }]);
+      }
+    }
+  }
+
+  /** The lowest number of a part that ends within the tolerance of a point, of those that `among` lets be; -1 for none. */
+  first(point: Point, among: (part: number) => boolean = () => true): number {
+    const [column, row] = this.#cell(point);
+    let found = -1;
+    for (let cx = column - 1; cx <= column + 1; cx += 1) {
+      for (let cy = row - 1; cy <= row + 1; cy += 1) {
+        for (const { part, at } of this.#cells.get(this.#key(cx, cy)) ?? []) {
+          if (
+            (found < 0 || part < found) &&
+            near(point, at, this.#tolerance) &&
+            among(part)
+          ) {
+            found = part;
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  #cell([x, y]: Point): [number, number] {
+    return [Math.floor(x / this.#size), Math.floor(y / this.#size)];
+  }
+
+  /** The number of a cell; two cells of one number, kilometres apart, are told by their points. */
+  #key(column: number, row: number): number {
+    return column * CELLS_ACROSS + row;
+  }
+}
+
+/** Whether a part of more than a line ends where it starts, so that it closes. */
+function closes(anchors: readonly Anchor[], tolerance: number): boolean {
+  return (
+    anchors.length > 2 &&
+    near((anchors.at(-1) as Anchor).at, (anchors[0] as Anchor).at, tolerance)
+  );
+}
+
 /**
  * The parts with each chain of open parts whose ends meet joined into one, and closed
  * where its end meets its start; how many joins and closings that took.
@@ -68,58 +140,69 @@ export function joinParts(
 ): { parts: Draft[]; joins: number } {
   const open = parts
     .filter((part) => !part.closed && part.anchors.length > 1)
-    .map((part) => [...part.anchors]);
+    .map((part) => part.anchors);
   const result: Draft[] = parts.filter(
     (part) => part.closed || part.anchors.length < 2,
   );
+  const ends = new Ends(tolerance);
+  open.forEach((part, number) => {
+    ends.add(number, part);
+  });
+  // The parts that a chain took already.
+  const taken = new Set<number>();
+  const free = (part: number) => !taken.has(part);
   let joins = 0;
-  while (open.length > 0) {
-    let chain = open.shift() as Anchor[];
-    let grown = true;
-    while (grown) {
-      grown = false;
-      const last = (chain.at(-1) as Anchor).at;
-      const first = (chain[0] as Anchor).at;
-      for (const [index, part] of open.entries()) {
-        const start = (part[0] as Anchor).at;
-        const end = (part.at(-1) as Anchor).at;
-        // The part follows the chain, either way round, or comes before it.
-        const after = near(last, start, tolerance)
-          ? part
-          : near(last, end, tolerance)
-            ? reversed(part)
-            : null;
-        const before = near(first, end, tolerance)
-          ? part
-          : near(first, start, tolerance)
-            ? reversed(part)
-            : null;
-        if (after) {
-          chain = [
-            ...chain.slice(0, -1),
-            merged(chain.at(-1) as Anchor, after[0] as Anchor),
-            ...after.slice(1),
-          ];
-        } else if (before) {
-          chain = [
-            ...before.slice(0, -1),
-            merged(before.at(-1) as Anchor, chain[0] as Anchor),
-            ...chain.slice(1),
-          ];
-        } else {
-          continue;
-        }
-        open.splice(index, 1);
-        joins += 1;
-        grown = true;
+  for (const [number, begun] of open.entries()) {
+    if (taken.has(number)) {
+      continue;
+    }
+    taken.add(number);
+    // The chain in two lists, each of which grows at its end: what comes before the part
+    // that it began with, the other way round, and the rest from that part on.
+    const front: Anchor[] = [];
+    const back = [...begun];
+    for (;;) {
+      const last = (back.at(-1) as Anchor).at;
+      const start = front.at(-1) ?? (back[0] as Anchor);
+      const first = start.at;
+      // The first of the parts left that meets an end of the chain.
+      const [behind, ahead] = [ends.first(last, free), ends.first(first, free)];
+      const next =
+        behind < 0 || (ahead >= 0 && ahead < behind) ? ahead : behind;
+      if (next < 0) {
         break;
       }
+      taken.add(next);
+      joins += 1;
+      const part = open[next] as readonly Anchor[];
+      // The part follows the chain, either way round, or else comes before it.
+      if (next === behind) {
+        const after = near(last, (part[0] as Anchor).at, tolerance)
+          ? part
+          : reversed(part);
+        back.push(merged(back.pop() as Anchor, after[0] as Anchor));
+        for (const anchor of after.slice(1)) {
+          back.push(anchor);
+        }
+      } else {
+        const before = near(first, (part.at(-1) as Anchor).at, tolerance)
+          ? part
+          : reversed(part);
+        const joint = merged(before.at(-1) as Anchor, start);
+        if (front.length > 0) {
+          front[front.length - 1] = joint;
+        } else {
+          back[0] = joint;
+        }
+        for (let at = before.length - 2; at >= 0; at -= 1) {
+          front.push(before[at] as Anchor);
+        }
+      }
     }
+    let chain = front.reverse().concat(back);
     // A chain whose end meets its start goes round, from its start as it was.
-    const closes =
-      chain.length > 2 &&
-      near((chain.at(-1) as Anchor).at, (chain[0] as Anchor).at, tolerance);
-    if (closes) {
+    const closed = closes(chain, tolerance);
+    if (closed) {
       chain = [
         merged(
           chain.at(-1) as Anchor,
@@ -130,7 +213,7 @@ export function joinParts(
       ];
       joins += 1;
     }
-    result.push({ anchors: chain, closed: closes });
+    result.push({ anchors: chain, closed });
   }
   return { parts: result, joins };
 }
@@ -197,11 +280,24 @@ const openPartsOf = kept(
 
 /** Whether joining the selected paths changes something: two ends meet, or the end of one its start. */
 export function joinable(document: Document, ids: readonly Id[]): boolean {
-  const open = pathsOf(document, ids).flatMap((path) => {
+  const ends = new Ends(JOIN_TOLERANCE);
+  let number = 0;
+  // The first two ends that meet answer: each part against those before it.
+  return pathsOf(document, ids).some((path) => {
     const parts = openPartsOf(path.d);
-    return parts.length > 0 ? placedParts(path.transform, parts) : [];
+    return (
+      parts.length > 0 &&
+      placedParts(path.transform, parts).some(({ anchors }) => {
+        const meets =
+          closes(anchors, JOIN_TOLERANCE) ||
+          ends.first((anchors[0] as Anchor).at) >= 0 ||
+          ends.first((anchors.at(-1) as Anchor).at) >= 0;
+        ends.add(number, anchors);
+        number += 1;
+        return meets;
+      })
+    );
   });
-  return open.length > 0 && joinParts(open).joins > 0;
 }
 
 /**
@@ -224,18 +320,13 @@ export function joinEdit(
     each.objects.includes(lowest.id),
   ) as Document["layers"][number];
   const index = layer.objects.indexOf(lowest.id);
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   // The others lie above the lowest, or in other layers, so its place stays free.
   for (const path of paths) {
-    run({ type: "remove-object", id: path.id });
+    steps.run({ type: "remove-object", id: path.id });
   }
-  const id = newId(running, "path");
-  run({
+  const id = steps.newId("path");
+  steps.run({
     type: "add-object",
     layer: layer.id,
     index,
@@ -247,11 +338,21 @@ export function joinEdit(
       style: lowest.style,
       process: lowest.process,
       ...(lowest.group ? { group: lowest.group } : {}),
+      // Lines that only help to draw stay helpers, which no laser follows, and those of
+      // a variant stay in it.
+      ...(paths.every((path) => path.helper) ? { helper: true } : {}),
+      ...(lowest.variant &&
+      paths.every((path) => path.variant === lowest.variant)
+        ? { variant: lowest.variant }
+        : {}),
       d: toPathData(parts),
     },
   });
   return {
-    edit: { label: `Join ${paths.length} path(s)`, operations },
+    edit: {
+      label: `Join ${paths.length} path(s)`,
+      operations: steps.operations,
+    },
     id,
   };
 }

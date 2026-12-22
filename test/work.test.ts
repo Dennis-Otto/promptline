@@ -625,7 +625,18 @@ describe("a job that says how far it is", () => {
 describe("a pool of threads", () => {
   it("runs a job side by side on the least busy thread after the first, the others on the first in turn", async () => {
     assert.ok(SIDE_THREADS >= 1 && SIDE_THREADS <= 4);
-    assert.deepEqual([...SIDE_BY_SIDE], ["deflate", "passPicture"]);
+    assert.deepEqual(
+      [...SIDE_BY_SIDE],
+      [
+        "fits",
+        "deflate",
+        "passPicture",
+        "smooth",
+        "png",
+        "finishedDraft",
+        "tracedShare",
+      ],
+    );
     mock.timers.enable({ apis: ["setTimeout"] });
     try {
       const threads: FakeThread[] = [];

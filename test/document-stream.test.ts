@@ -162,6 +162,25 @@ describe("DocumentStream.flush", () => {
   });
 });
 
+describe("DocumentStream.follow", () => {
+  it("calls the parts of the page once the document shows, not as its message comes", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const { stream, seen, frame } = slowStream();
+    // What each part sees shown, as the sheet of the devices reads the drawing of now.
+    const saw: number[] = [];
+    stream.follow(() => saw.push(seen().length));
+    stream.follow(() => saw.push(-seen().length));
+    stream.take(feed.message(window, withObjects("a")));
+    assert.deepEqual(saw, [1, -1]);
+    // The next step of a run waits for its frame, and so do they.
+    stream.take(feed.message(window, withObjects("a", "b")));
+    assert.deepEqual(saw, [1, -1]);
+    frame();
+    assert.deepEqual(saw, [1, -1, 2, -2]);
+  });
+});
+
 describe("typesInField", () => {
   it("leaves the newest document to its frame for a key that types into a field", () => {
     for (const key of ["a", "@", " ", "Backspace", "Delete", "ArrowLeft"]) {

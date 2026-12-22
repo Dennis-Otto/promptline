@@ -244,7 +244,21 @@ describe("making a depth map", () => {
       makeDepthMap(space, { id: "photo" }, commit),
       /disk full/,
     );
-    assert.deepEqual(looks, []);
+    // The bar says so too, where it stayed at the download before.
+    const broke = { kind: "failed", reason: "broke", why: "disk full" };
+    assert.deepEqual(looks, [broke]);
+    // So does a step that the drawing refuses.
+    const refused = host();
+    await assert.rejects(
+      makeDepthMap(refused.space, { id: "photo" }, () => {
+        throw new Error("The layer is locked.");
+      }),
+      /The layer is locked/,
+    );
+    assert.deepEqual(refused.looks.at(-1), {
+      ...broke,
+      why: "The layer is locked.",
+    });
   });
 
   it("works without a window to tell, and by the clock of the app", async () => {

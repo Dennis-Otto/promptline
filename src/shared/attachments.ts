@@ -34,6 +34,7 @@ export const ATTACHMENT_TYPES = [
   "xcs",
   "stl",
   "obj",
+  "mtl",
   "ply",
   "3mf",
   "amf",

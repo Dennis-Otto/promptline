@@ -13,9 +13,64 @@ import {
   nudgeRun,
 } from "../src/renderer/tools/select.ts";
 import { History } from "../src/shared/document/history.ts";
+import type { DrawObject } from "../src/shared/document/model.ts";
+import type { Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 describe("the nudges in a row", () => {
+  it("keep one update for each object, however long the key is held", () => {
+    const start = welcomeDocument();
+    const ids = Object.keys(start.objects).slice(0, 3);
+    const first = start.objects[ids[0] as string] as DrawObject;
+    const history = new History(start);
+    for (let at = 1; at <= 200; at += 1) {
+      const edit = moveEdit(history.document, ids, 1, 0);
+      assert.ok(edit);
+      // One of them takes another name on the way, and its own again.
+      const named: Operation[] =
+        at === 50 || at === 150
+          ? [
+              {
+                type: "update-object",
+                id: ids[0] as string,
+                patch: { name: at === 50 ? "Other" : first.name },
+              },
+            ]
+          : [];
+      history.commit({
+        label: edit.label,
+        author: { kind: "user" },
+        joins: "run",
+        operations: [...edit.operations, ...named],
+      });
+    }
+    const [step] = history.steps;
+    assert.equal(history.steps.length, 1);
+    assert.equal(step?.operations.length, ids.length);
+    const moved = history.document;
+    assert.equal(moved.objects[first.id]?.name, first.name);
+    history.undo();
+    assert.deepEqual(history.document, start);
+    history.redo();
+    assert.deepEqual(history.document, moved);
+    // A step that does more than update keeps all that it did.
+    history.undo();
+    for (const operations of [
+      moveEdit(start, ids, 1, 0)?.operations ?? [],
+      [{ type: "remove-object", id: ids[1] as string }] as Operation[],
+    ]) {
+      history.commit({
+        label: "Move and remove",
+        author: { kind: "user" },
+        joins: "other",
+        operations,
+      });
+    }
+    assert.equal(history.steps[0]?.operations.length, ids.length + 1);
+    history.undo();
+    assert.deepEqual(history.document, start);
+  });
+
   it("are one step to undo, as long as nothing else comes between", () => {
     const start = welcomeDocument();
     const history = new History(start);

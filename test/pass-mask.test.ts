@@ -4,6 +4,7 @@ import {
   colorAt,
   colorDistance,
   distances,
+  keptPassMask,
   maskShare,
   maskTint,
   mirroredPixels,
@@ -249,6 +250,34 @@ describe("the mask of a pass", () => {
     );
     assert.equal(mask[0], 1);
     assert.equal(mask[11 * 12 + 11], 0);
+  });
+
+  it("is kept for the same recipe, picture and size, those of the last sixteen", () => {
+    const picture = drawn(10, 10, (x) => (x < 3 ? CLEAR : SEA));
+    const recipe = { start: "all" } as const;
+    const made = keptPassMask(picture, size, recipe);
+    assert.deepEqual(made, passMask(picture, size, recipe));
+    assert.equal(keptPassMask(picture, { ...size }, recipe), made);
+    // Another size, another picture and another recipe make their own.
+    const wide = { width: 20, height: 10 };
+    const tall = { width: 10, height: 20 };
+    const other = drawn(10, 10, () => SEA);
+    let last = made;
+    for (const [pixels, mm] of [
+      [picture, wide],
+      [picture, tall],
+      [other, size],
+    ] as const) {
+      const next = keptPassMask(pixels, mm, recipe);
+      assert.notEqual(next, last);
+      last = next;
+    }
+    for (let at = 0; at < 15; at += 1) {
+      keptPassMask(other, size, { start: "all" });
+    }
+    assert.equal(keptPassMask(other, size, recipe), last);
+    keptPassMask(other, size, { start: "all" });
+    assert.notEqual(keptPassMask(other, size, recipe), last);
   });
 
   it("lays the strokes of the brush last, kept or taken away", () => {

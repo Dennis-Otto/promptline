@@ -74,7 +74,15 @@ describe("the paths from the chat", () => {
     const { ids } = call("break_apart", { ids: ["Two"] }) as { ids: string[] };
     assert.equal(ids.length, 2);
     assert.equal(space.history.document.objects.two, undefined);
-    assert.throws(() => call("break_apart", { ids: ["a"] }), /several parts/);
+    // Why not, with the way to take the holes apart where they weren't asked for.
+    assert.throws(
+      () => call("break_apart", { ids: ["a"] }),
+      /several parts beside each other; with holes true/,
+    );
+    assert.throws(
+      () => call("break_apart", { ids: ["a"], holes: true }),
+      /several parts\./,
+    );
   });
 
   it("break apart every hole too, where asked", () => {

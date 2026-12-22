@@ -8,8 +8,13 @@ import { moveEdit, objectAt } from "../src/renderer/tools/select.ts";
 import { transformEdit } from "../src/renderer/tools/transform.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
-import { DocumentError } from "../src/shared/document/model.ts";
-import { apply } from "../src/shared/document/operations.ts";
+import {
+  createDocument,
+  type Document,
+  DocumentError,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -109,5 +114,119 @@ describe("a locked object", () => {
       locked: true,
     } as never);
     assert.equal(space.history.document.objects.frame?.locked, true);
+  });
+});
+
+describe("the tools of the chat with a locked object", () => {
+  /** A sheet of 150 × 100 mm locked as the outline of the material, and a part beside it. */
+  function drawing(): Document {
+    const rect = (id: string, x: number, width: number, more = {}) => ({
+      type: "add-object" as const,
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id,
+        kind: "rect" as const,
+        name: id,
+        transform: [1, 0, 0, 1, x, 100] as const,
+        style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: null,
+        width,
+        height: 20,
+        cornerRadius: 0,
+        ...more,
+      },
+    });
+    return applyAll(createDocument(), [
+      {
+        type: "add-layer",
+        layer: {
+          id: "other",
+          name: "Other",
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+        index: 0,
+      },
+      rect("sheet", 40, 100, { locked: true }),
+      rect("part", 10, 20),
+    ]).document;
+  }
+  function tools(document: Document = drawing()) {
+    const space: Workspace = {
+      history: new History(document),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const call = (name: string, args: object) =>
+      (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number]).run(
+        space,
+        args as never,
+      );
+    return { space, call };
+  }
+
+  it("change, move and remove none, and say what to do", () => {
+    const { space, call } = tools();
+    for (const [name, args] of [
+      ["update_object", { id: "sheet", left: 0 }],
+      ["update_object", { id: "sheet", locked: true, stroke: "#e03131" }],
+      ["remove_objects", { ids: ["sheet"] }],
+      ["remove_objects", { ids: ["layer-1"] }],
+      ["remove_layer", { id: "layer-1", objects: "delete" }],
+    ] as const) {
+      assert.throws(
+        () => call(name, args),
+        /sheet is locked, so nothing changed: .*update_object and locked false/,
+        name,
+      );
+    }
+    assert.equal(space.history.steps.length, 0);
+    // Its lock alone changes, and with it whatever the call asks besides.
+    call("update_object", { id: "sheet", locked: true });
+    call("update_object", { id: "sheet", locked: false, left: 5 });
+    const sheet = space.history.document.objects.sheet as DrawObject;
+    assert.deepEqual([sheet.locked, sheet.transform[4]], [false, 5]);
+  });
+
+  it("change no part or puzzle that is locked", () => {
+    const { call } = tools();
+    const names: string[] = [];
+    for (const [name, args] of [
+      ["add_part", { type: "gear" }],
+      ["add_puzzle", { width: 60, height: 40 }],
+    ] as const) {
+      const { id } = call(name, args) as { id: string };
+      names.push(id);
+      call("update_object", { id, locked: true });
+      assert.throws(
+        () => call(name, { ...args, id }),
+        /is locked, so nothing changed/,
+      );
+    }
+    assert.throws(
+      () => call("remove_objects", { ids: names }),
+      /are locked, so nothing changed/,
+    );
+  });
+
+  it("nest around one, which stays where it is", async () => {
+    const { space, call } = tools();
+    const nested = (await call("nest_objects", { ids: ["layer-1"] })) as {
+      moved: string[];
+      locked: string[];
+    };
+    assert.deepEqual(nested.moved, ["part"]);
+    assert.deepEqual(nested.locked, ["sheet"]);
+    assert.deepEqual(
+      space.history.document.objects.sheet?.transform,
+      [1, 0, 0, 1, 40, 100],
+    );
+    await assert.rejects(
+      async () => call("nest_objects", { ids: ["sheet"] }),
+      /sheet is locked, so nothing changed/,
+    );
   });
 });

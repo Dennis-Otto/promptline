@@ -118,6 +118,67 @@ export function placeTile(
   }
 }
 
+/** Whether every pixel is opaque, which a JPEG holds as well as a PNG and in fewer bytes. */
+export function opaque(pixels: Pixels): boolean {
+  for (let at = 3; at < pixels.rgba.length; at += 4) {
+    if (pixels.rgba[at] !== 255) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Pixels whose clear ones have the colour of a shown one near them, for the model, which
+ * sees no alpha: a canvas gives a clear pixel as black, and the model would draw that
+ * black into the edge of a picture cut out, as a dark line round it. The alpha stays, so
+ * nothing more shows; the pixels themselves where all of them are opaque.
+ */
+export function filledOut(pixels: Pixels): Pixels {
+  if (opaque(pixels)) {
+    return pixels;
+  }
+  const { width, height } = pixels;
+  const rgba = pixels.rgba.slice();
+  // How far each pixel lies from the shown one whose colour it has, along the rows and
+  // the columns: once from the top left on and once back from the bottom right.
+  const far = width + height;
+  const distance = new Int32Array(width * height);
+  for (let at = 0; at < distance.length; at += 1) {
+    distance[at] = rgba[at * 4 + 3] === 0 ? far : 0;
+  }
+  const take = (at: number, from: number) => {
+    const next = (distance[from] as number) + 1;
+    if (next < (distance[at] as number)) {
+      distance[at] = next;
+      rgba.copyWithin(at * 4, from * 4, from * 4 + 3);
+    }
+  };
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      if (x > 0) {
+        take(at, at - 1);
+      }
+      if (y > 0) {
+        take(at, at - width);
+      }
+    }
+  }
+  for (let y = height - 1; y >= 0; y -= 1) {
+    for (let x = width - 1; x >= 0; x -= 1) {
+      const at = y * width + x;
+      if (x < width - 1) {
+        take(at, at + 1);
+      }
+      if (y < height - 1) {
+        take(at, at + width);
+      }
+    }
+  }
+  return { width, height, rgba };
+}
+
 /** The weight of Lanczos with three lobes at a distance. */
 function lanczos(distance: number): number {
   if (distance === 0) {
@@ -130,12 +191,17 @@ function lanczos(distance: number): number {
   return (3 * Math.sin(pi) * Math.sin(pi / 3)) / (pi * pi);
 }
 
-/** One pass of Lanczos along rows, from `from` pixels across to `to`, the rows as they are. */
+/**
+ * One pass of Lanczos along rows, from `from` pixels across to `to`, the rows as they are.
+ * Where the picture is clear in places (`clear`), each colour counts by its alpha, so
+ * that the black that a canvas gives a clear pixel makes no dark line round what shows.
+ */
 function across(
   rgba: Uint8Array,
   from: number,
   to: number,
   rows: number,
+  clear: boolean,
 ): Uint8Array {
   const out = new Uint8Array(to * rows * 4);
   const scale = to / from;
@@ -154,15 +220,35 @@ function across(
       sum += weight;
     }
     for (let row = 0; row < rows; row += 1) {
-      for (let channel = 0; channel < 4; channel += 1) {
-        let value = 0;
+      // How much of the pixel shows; where nothing does, its colour is the plain mean.
+      let shown = 0;
+      if (clear) {
         for (let at = first; at <= last; at += 1) {
-          value +=
-            (rgba[(row * from + at) * 4 + channel] as number) *
+          shown +=
+            (rgba[(row * from + at) * 4 + 3] as number) *
             (weights[at - first] as number);
         }
+      }
+      for (let channel = 0; channel < 4; channel += 1) {
+        const byAlpha = shown > 0 && channel < 3;
+        let value = 0;
+        if (byAlpha) {
+          for (let at = first; at <= last; at += 1) {
+            const pixel = (row * from + at) * 4;
+            value +=
+              (rgba[pixel + channel] as number) *
+              (weights[at - first] as number) *
+              (rgba[pixel + 3] as number);
+          }
+        } else {
+          for (let at = first; at <= last; at += 1) {
+            value +=
+              (rgba[(row * from + at) * 4 + channel] as number) *
+              (weights[at - first] as number);
+          }
+        }
         out[(row * to + x) * 4 + channel] = Math.round(
-          Math.min(255, Math.max(0, value / sum)),
+          Math.min(255, Math.max(0, value / (byAlpha ? shown : sum))),
         );
       }
     }
@@ -186,25 +272,28 @@ function turned(rgba: Uint8Array, width: number, height: number): Uint8Array {
   return out;
 }
 
-/** Pixels made another size by Lanczos with three lobes, larger or smaller. */
+/** Pixels made another size by Lanczos with three lobes, larger or smaller, what is clear without a line round what shows. */
 export function lanczosResized(
   pixels: Pixels,
   width: number,
   height: number,
 ): Pixels {
-  const wide = across(pixels.rgba, pixels.width, width, pixels.height);
+  const clear = !opaque(pixels);
+  const wide = across(pixels.rgba, pixels.width, width, pixels.height, clear);
   const tall = across(
     turned(wide, width, pixels.height),
     pixels.height,
     height,
     width,
+    clear,
   );
   return { width, height, rgba: turned(tall, height, width) };
 }
 
 /**
  * Pixels a little sharper: each moves away from the mean of itself and its eight
- * neighbours by `amount`, its alpha as it is.
+ * neighbours by `amount`, its alpha as it is. A clear neighbour counts as the pixel
+ * itself, as the black that it holds is no edge of the picture.
  */
 export function unsharp(pixels: Pixels, amount = 0.5): Pixels {
   const { width, height, rgba } = pixels;
@@ -212,16 +301,18 @@ export function unsharp(pixels: Pixels, amount = 0.5): Pixels {
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       for (let channel = 0; channel < 3; channel += 1) {
+        const at = (y * width + x) * 4 + channel;
+        const own = rgba[at] as number;
         let sum = 0;
         for (let dy = -1; dy <= 1; dy += 1) {
           for (let dx = -1; dx <= 1; dx += 1) {
             const nx = Math.min(width - 1, Math.max(0, x + dx));
             const ny = Math.min(height - 1, Math.max(0, y + dy));
-            sum += rgba[(ny * width + nx) * 4 + channel] as number;
+            const near = (ny * width + nx) * 4;
+            sum +=
+              rgba[near + 3] === 0 ? own : (rgba[near + channel] as number);
           }
         }
-        const at = (y * width + x) * 4 + channel;
-        const own = rgba[at] as number;
         out[at] = Math.round(
           Math.min(255, Math.max(0, own + amount * (own - sum / 9))),
         );
@@ -280,6 +371,7 @@ export async function placeModelTiles(
   lanes: number,
 ): Promise<boolean> {
   const tiles = tilesOf(pixels.width, pixels.height);
+  const seen = filledOut(pixels);
   progress(0, tiles.length);
   let next = 0;
   let done = 0;
@@ -288,11 +380,7 @@ export async function placeModelTiles(
     while (!failed && next < tiles.length) {
       const tile = tiles[next] as Tile;
       next += 1;
-      const values = await run(
-        tileTensor(pixels, tile),
-        tile.width,
-        tile.height,
-      );
+      const values = await run(tileTensor(seen, tile), tile.width, tile.height);
       if (!values || failed) {
         failed = true;
         return;

@@ -12,8 +12,7 @@ import {
   type Picture,
   withoutHelpers,
 } from "../shared/document/model.ts";
-import { placedSize, shrunkPixels } from "../shared/document/pass-look.ts";
-import { smallerSize } from "../shared/document/pass-mask.ts";
+import { placedSize } from "../shared/document/pass-look.ts";
 import type { Registered } from "../shared/document/pass-register.ts";
 import {
   depthMapOf,
@@ -292,20 +291,19 @@ export async function alignedToScan(
   if (photo?.camera !== "board") {
     return { problem: "scan" };
   }
-  const source = decode(picture.src);
-  const scan = decode(photo.src);
+  // A PNG unread, which the thread reads and makes small: a picture at 500 PPI held the
+  // main process for a second or more.
+  const read = decode.source ?? decode;
+  const source = read(picture.src);
+  const scan = read(photo.src);
   if (!source || !scan) {
     return { problem: "unreadable" };
   }
   const size = placedSize(picture);
-  // At most 8 pixels for each mm of the picture, which the search needs no more of.
-  const most = smallerSize(
-    source.width,
-    source.height,
-    Math.max(64, Math.ceil(Math.max(size.width, size.height) * 8)),
-  );
   const found = await work.run("registerPrint", {
-    source: shrunkPixels(source, most.width, most.height),
+    source,
+    // At most 8 pixels for each mm of the picture, which the search needs no more of.
+    side: Math.max(64, Math.ceil(Math.max(size.width, size.height) * 8)),
     picture: {
       transform: picture.transform,
       width: picture.width,
@@ -315,5 +313,7 @@ export async function alignedToScan(
     scan,
     box: { x: photo.x, y: photo.y, width: photo.width, height: photo.height },
   });
-  return found ?? { problem: "none" };
+  return found === "unreadable"
+    ? { problem: found }
+    : (found ?? { problem: "none" });
 }

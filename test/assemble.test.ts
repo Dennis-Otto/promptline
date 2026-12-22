@@ -30,6 +30,7 @@ import {
 } from "../src/shared/solid/assemble.ts";
 import { buildParts } from "../src/shared/solid/build.ts";
 import { fitsWrong, partFits } from "../src/shared/solid/fit.ts";
+import { modelReport, solidModel } from "../src/shared/solid/model.ts";
 import { moveProblems } from "../src/shared/solid/moves.ts";
 import {
   placedBox,
@@ -332,6 +333,37 @@ describe("assembling the parts", () => {
     const lid = parts.find((part) => part.name === "Box 1 lid") as SolidPart;
     assert.equal(done.parts[lid.id]?.facing, "up");
     assert.equal(done.parts[lid.id]?.at[2], 70);
+  });
+
+  it("tells the agent all that goes up with the lid, the discs and the bar of the lock on it too", () => {
+    const sheet = drawing();
+    sheet.box({ hinged: true });
+    sheet.kit(MECHANISM_DEFAULTS["pin-hinge"], 200);
+    sheet.kit(MECHANISM_DEFAULTS["number-lock"], 400);
+    const done = assembleParts(sheet.document, solidParts(sheet.document), T);
+    const assembly = withAssembled(undefined, done);
+    const { joints } = modelReport(
+      solidModel({ ...sheet.document, assembly }, []),
+    );
+    const moves = (name: string) =>
+      joints.find((joint) => joint.name === name)?.moves.toSorted();
+    assert.deepEqual(moves("Hinge 1 lid"), [
+      "Box 1 lid",
+      "Hinge 1 knuckle 1",
+      "Hinge 1 knuckle 3",
+      "Lock 1 axle",
+      "Lock 1 bar",
+      "Lock 1 disc 1 for digit 1",
+      "Lock 1 disc 2 for digit 2",
+      "Lock 1 disc 3 for digit 3",
+      "Lock 1 side 1",
+      "Lock 1 side 2",
+      "Lock 1 washer 1",
+      "Lock 1 washer 2",
+      "Lock 1 washer 3",
+      "Lock 1 washer 4",
+    ]);
+    assert.deepEqual(moves("Lock 1 disc 2"), ["Lock 1 disc 2 for digit 2"]);
   });
 
   it("puts a latch on a box with a glued lid, keeps a hinge apart, and lays a kit beside where asked", () => {

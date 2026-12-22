@@ -8,6 +8,7 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  type Layer,
 } from "../src/shared/document/model.ts";
 import {
   normalizeEdit,
@@ -288,6 +289,235 @@ describe("cleaning up paths", () => {
   });
 });
 
+/** A document of paths on a layer of a process each, from the bottom up. */
+function worked(
+  ...layers: (readonly [Partial<Layer>, ...DrawObject[]])[]
+): Document {
+  return applyAll(
+    createDocument({ width: 300, height: 300 }),
+    layers.flatMap(([layer, ...objects], at): Operation[] => [
+      {
+        type: "add-layer",
+        index: at + 1,
+        layer: {
+          id: `work-${at}`,
+          name: `Work ${at}`,
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: [],
+          ...layer,
+        },
+      },
+      ...objects.map(
+        (object, index): Operation => ({
+          type: "add-object",
+          layer: `work-${at}`,
+          index,
+          object,
+        }),
+      ),
+    ]),
+  ).document;
+}
+
+describe("cleaning up paths of other work", () => {
+  const SQUARE = "M0 0 L50 0 L50 50 L0 50 Z";
+  const BLACK = { fill: "#000000", stroke: null, strokeWidth: 0 };
+  /** Three rows of three squares side by side, each a part of its own. */
+  const squares = Array.from(
+    { length: 9 },
+    (_, at) => `M${(at % 3) * 5} ${Math.floor(at / 3) * 5} h5 v5 h-5 z`,
+  );
+
+  it("keeps the outline that cuts a part and the engraving of the same shape", () => {
+    const engraved = path("engraved", SQUARE, { style: BLACK });
+    const lined = path("lined", SQUARE);
+    for (const document of [
+      worked([{ process: "engrave-vector" }, engraved], [{}, lined]),
+      worked([{}, lined], [{ process: "engrave-vector" }, engraved]),
+      // An outline engraved as a line round the area that is engraved.
+      worked([{ process: "engrave-vector" }, lined, engraved]),
+    ]) {
+      assert.equal(normalizeEdit(document), null);
+    }
+    // Lines to cut and lines to score, and a sticker cut through its paper alone and
+    // then through the backing.
+    const scored = path("scored", SQUARE, { process: "score" });
+    assert.equal(normalizeEdit(worked([{}, lined, scored])), null);
+    const through = path("through", SQUARE);
+    assert.equal(
+      normalizeEdit(
+        worked([{ cutMode: "kiss" }, lined], [{ cutMode: "through" }, through]),
+      ),
+      null,
+    );
+    // The same outline cut twice still goes once, on whatever layers and in whatever colour.
+    const red = path("red", SQUARE, { style: { ...STYLE, stroke: "#ff0000" } });
+    assert.deepEqual(
+      normalizeEdit(worked([{}, lined], [{ process: "cut" }, red]))?.removed,
+      ["red"],
+    );
+    assert.deepEqual(
+      normalizeEdit(worked([{ process: "engrave-vector" }, lined, red]))
+        ?.removed,
+      ["red"],
+    );
+  });
+
+  it("keeps an area whose sides others share, as a module inside a code", () => {
+    const code = path("code", squares.join(" "), { style: BLACK });
+    const apart = squares.map((d, at) => path(`m${at}`, d, { style: BLACK }));
+    for (const process of [
+      "engrave-vector",
+      "print-and-cut",
+      "none",
+    ] as const) {
+      assert.equal(normalizeEdit(worked([{ process }, code])), null);
+      assert.equal(normalizeEdit(worked([{ process }, ...apart])), null);
+    }
+    // Cut, the lines of the one in the middle are there already.
+    assert.equal(normalizeEdit(worked([{}, code]))?.done.duplicates, 1);
+    assert.deepEqual(normalizeEdit(worked([{}, ...apart]))?.removed, ["m4"]);
+  });
+
+  it("takes an area away only for one above it that is the same in all its parts", () => {
+    const process = "engrave-vector";
+    const hole = "M10 10 L10 40 L40 40 L40 10 Z";
+    const area = (id: string, d: string, fill = "#000000") =>
+      path(id, d, { style: { ...BLACK, fill } });
+    const frame = `${SQUARE} ${hole}`;
+    // The lowest two of three go, as nothing under the uppermost shows.
+    const thrice = normalizeEdit(
+      worked([
+        { process },
+        area("a", frame),
+        area("b", frame),
+        area("c", frame),
+      ]),
+    );
+    assert.deepEqual(thrice?.removed, ["a", "b"]);
+    assert.equal(thrice?.done.duplicates, 4);
+    // Filled whole, or in another colour, it shows something else.
+    for (const other of [area("b", SQUARE), area("b", frame, "#ffffff")]) {
+      assert.equal(
+        normalizeEdit(worked([{ process }, area("a", frame), other])),
+        null,
+      );
+    }
+    // Of two shapes, one lies elsewhere in the path above, or a third lies beside them.
+    const more = "M60 0 L70 0 L70 10 L60 10 Z";
+    const beside = "M80 0 L90 0 L90 10 L80 10 Z";
+    for (const other of [
+      `${SQUARE} ${beside}`,
+      `${SQUARE} ${more} ${beside}`,
+    ]) {
+      assert.equal(
+        normalizeEdit(
+          worked([
+            { process },
+            area("a", `${SQUARE} ${more}`),
+            area("b", other),
+          ]),
+        ),
+        null,
+      );
+    }
+    // The same part twice in one path, the other away from it.
+    const doubled = worked([
+      { process },
+      area("a", `${SQUARE} ${SQUARE} ${more} ${more}`),
+    ]);
+    const twice = normalizeEdit(doubled);
+    assert.equal(twice?.done.duplicates, 2);
+    assert.equal(
+      dOf(applyAll(doubled, twice?.operations ?? []).document, "a"),
+      "M 0 0 L 50 0 L 50 50 L 0 50 Z M 60 0 L 70 0 L 70 10 L 60 10 Z",
+    );
+  });
+
+  it("takes of lines that are drawn the lower one, which nothing shows", () => {
+    const process = "engrave-raster";
+    const thick = { ...STYLE, strokeWidth: 2 };
+    const short = path("short", "M10 0 L40 0");
+    const long = path("long", "M0 0 L50 0");
+    assert.deepEqual(
+      normalizeEdit(worked([{ process }, short, long]))?.removed,
+      ["short"],
+    );
+    // The short one above stays, over what may lie between them, and the long one goes
+    // where it lies under it.
+    const over = worked([{ process }, long, short]);
+    const cut = normalizeEdit(over);
+    assert.deepEqual(cut?.removed, []);
+    const after = applyAll(over, cut?.operations ?? []).document;
+    assert.equal(dOf(after, "long"), "M 0 0 L 10 0 M 40 0 L 50 0");
+    assert.equal(dOf(after, "short"), "M10 0 L40 0");
+    assert.equal(
+      normalizeEdit(
+        worked([
+          { process },
+          short,
+          path("thick", "M0 0 L50 0", { style: thick }),
+        ]),
+      ),
+      null,
+    );
+  });
+
+  it("leaves a locked path as it is, and takes what lies on it away", () => {
+    const locked = path("locked", `${SQUARE} M60 0 L70 0 M70 0 L70 10`, {
+      locked: true,
+    });
+    const above = normalizeEdit(worked([{}, locked, path("free", SQUARE)]));
+    assert.equal(above?.label, "Clean up 1 path(s)");
+    assert.deepEqual(above?.removed, ["free"]);
+    assert.equal(above?.operations.length, 1);
+    const below = worked([{}, path("free", SQUARE), locked]);
+    assert.deepEqual(normalizeEdit(below)?.removed, ["free"]);
+    // Named as well: a hole that turns the wrong way and a line twice stay in it.
+    assert.equal(normalizeEdit(below, ["locked"]), null);
+    const area = path("area", SQUARE, { style: BLACK, locked: true });
+    assert.equal(
+      normalizeEdit(
+        worked([
+          { process: "engrave-vector" },
+          area,
+          path("over", SQUARE, { style: BLACK }),
+        ]),
+      ),
+      null,
+    );
+  });
+
+  it("cuts a line where a circle touches its corner, which leaves no piece between", () => {
+    const document = worked([
+      {},
+      path("bent", "M15 15 L10 30 L20 0"),
+      path("circle", "M10 30 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 z"),
+    ]);
+    const made = normalizeEdit(document, undefined, 0.5);
+    assert.ok(made);
+    const after = applyAll(document, made.operations).document;
+    const parts = parsePath(dOf(after, "bent"));
+    assert.ok(parts?.length);
+    assert.ok(parts.every((part) => part.anchors.length > 1));
+  });
+
+  it("leaves a path whose data doesn't read, beside others that it cleans", () => {
+    const made = normalizeEdit(
+      worked([
+        {},
+        path("broken", "M0 0 L"),
+        path("one", SQUARE),
+        path("two", SQUARE),
+      ]),
+    );
+    assert.deepEqual(made?.removed, ["two"]);
+    assert.equal(made?.operations.length, 1);
+  });
+});
+
 describe("cleaning up paths from the menu and the chat", () => {
   it("offers the command on a selection with paths", () => {
     const items = contextMenu({
@@ -316,7 +546,7 @@ describe("cleaning up paths from the menu and the chat", () => {
     );
   });
 
-  it("cleans the paths in one step, and says that none lie on others after it", () => {
+  it("cleans the paths in one step, and says that none lie on others after it", async () => {
     const space: Workspace = {
       history: new History(
         drawn(
@@ -331,10 +561,10 @@ describe("cleaning up paths from the menu and the chat", () => {
     const call = (input: object) => {
       const tool = TOOLS.find((each) => each.name === "normalize_paths");
       assert.ok(tool);
-      return tool.run(space, input as never) as Record<string, unknown>;
+      return tool.run(space, input as never) as Promise<unknown>;
     };
     // The check changes nothing.
-    assert.deepEqual(call({ check: true }), {
+    assert.deepEqual(await call({ check: true }), {
       changed: false,
       turned: 0,
       joined: 0,
@@ -344,7 +574,7 @@ describe("cleaning up paths from the menu and the chat", () => {
     });
     assert.equal(space.history.steps.length, 0);
     // Of the group alone, the copy goes; the short line stays.
-    assert.deepEqual(call({ ids: ["g1"] }), {
+    assert.deepEqual(await call({ ids: ["g1"] }), {
       changed: true,
       turned: 0,
       joined: 0,
@@ -354,7 +584,7 @@ describe("cleaning up paths from the menu and the chat", () => {
       left: 0,
     });
     assert.equal(space.history.steps.at(-1)?.label, "Clean up 2 path(s)");
-    assert.deepEqual(call({ tolerance: 0.1 }), {
+    assert.deepEqual(await call({ tolerance: 0.1 }), {
       changed: true,
       turned: 0,
       joined: 0,
@@ -363,7 +593,7 @@ describe("cleaning up paths from the menu and the chat", () => {
       removed: ["c"],
       left: 0,
     });
-    assert.deepEqual(call({}), {
+    assert.deepEqual(await call({}), {
       changed: false,
       turned: 0,
       joined: 0,

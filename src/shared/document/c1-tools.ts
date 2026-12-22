@@ -38,6 +38,14 @@ export function ironsMirrored(material: IronOnMaterial | undefined): boolean {
   return material === "vinyl" || material === "light-paper";
 }
 
+/** Whether a layer is cut in vinyl, which is PVC and gives off chlorine under a laser. */
+export function cutsVinyl(layer: {
+  readonly vinyl?: true | undefined;
+  readonly ironOn?: IronOnMaterial | undefined;
+}): boolean {
+  return layer.vinyl === true || layer.ironOn === "vinyl";
+}
+
 /**
  * Why a layer of a process isn't of a material ironed onto fabric: vinyl is only cut,
  * and transfer paper is printed and cut, but nothing scores it; null where it is.
@@ -180,6 +188,19 @@ const BY_PROCESS: Readonly<Partial<Record<Process, readonly C1Tool[]>>> = {
   "engrave-raster": ["print"],
   "print-and-cut": ["print"],
 };
+
+/**
+ * The process of the layer that each processing type of the C1 comes back to from a
+ * project of xTool Studio: a print of its ink to an engraving of shapes.
+ */
+export const C1_PROCESSES: Readonly<Record<string, Process>> =
+  Object.fromEntries(
+    (Object.entries(BY_PROCESS) as [Process, readonly C1Tool[]][])
+      .reverse()
+      .flatMap(([process, tools]) =>
+        tools.map((tool) => [C1_TOOL_INFO[tool].type, process]),
+      ),
+  );
 
 /** The tools that a layer of a process takes on the C1; none for a layer that does nothing. */
 export function c1ToolsFor(process: Process): readonly C1Tool[] {
@@ -837,6 +858,37 @@ function toolFor(
   return { tool: settings.tool ?? c1ToolsFor(process)[0], settings };
 }
 
+/** How the C1 runs over an object: how fast, how often, and how far apart the lines of a fill lie. */
+export interface C1Pace {
+  /** In mm/s. */
+  readonly speed: number;
+  readonly passes: number;
+  /** In mm, for a tool that fills; none for one that follows the lines of the object. */
+  readonly spacing?: number;
+}
+
+/**
+ * How the tool of the C1 runs over an object of a process on a layer, by the values that
+ * its job gets: those of the layer, else xTool Studio's; null for what the ink prints,
+ * whose time only xTool Studio reckons, print and cut too: its cut is a line of its own.
+ */
+export function c1Pace(
+  layer: { readonly process: Process; readonly c1?: C1Settings | undefined },
+  process: Process,
+): C1Pace | null {
+  const { tool, settings } = toolFor(layer, process);
+  if (!tool || tool === "print") {
+    return null;
+  }
+  const value = (key: "speed" | "passes" | "spacing") =>
+    settings[key] ?? (c1Default(tool, key) as number);
+  return {
+    speed: value("speed"),
+    passes: value("passes"),
+    ...(C1_TOOL_INFO[tool].fills ? { spacing: value("spacing") } : {}),
+  };
+}
+
 /**
  * The processing types of xTool Studio by the processes of the C1, with that of an
  * object of a process on a layer by the layer's tool.
@@ -876,4 +928,65 @@ export function c1ExportValues(
     : tool === "print"
       ? c1PrintValues(effect, process === "print-and-cut")
       : c1Values(tool, settings);
+}
+
+/** The name in a list of values that xTool Studio writes; undefined for a value that isn't among them. */
+function named<Name extends string>(
+  values: Readonly<Record<Name, unknown>>,
+  value: unknown,
+): Name | undefined {
+  return (Object.keys(values) as Name[]).find((name) => values[name] === value);
+}
+
+/** The value that a tool runs with where its settings give none: the distance of a fill goes by the tip. */
+function runsWith(tool: C1Tool, settings: C1Settings, key: C1Key): unknown {
+  return key === "spacing" && settings.tip
+    ? TIP_SIZES[settings.tip].spacing
+    : c1Default(tool, key);
+}
+
+/**
+ * The settings of a layer of the C1 that a profile of xTool Studio says, the reverse of
+ * c1ExportType and c1ExportValues: the tool, and those of its values that differ from
+ * what it runs with anyway, each only where the tool takes it. None for the first tool
+ * of its process as xTool Studio starts it, and for a processing type of another machine.
+ */
+export function c1Read(
+  type: string,
+  values: Readonly<Record<string, unknown>>,
+): C1Settings | undefined {
+  const tool = C1_TOOLS.find((each) => C1_TOOL_INFO[each].type === type);
+  if (!tool) {
+    return undefined;
+  }
+  const written: Readonly<Record<C1Key, unknown>> = {
+    pressure: values.cutValue ?? values.brushValue,
+    speed: values.speed,
+    passes:
+      "cut_times" in (STARTS[type] ?? {}) ? values.cut_times : values.repeat,
+    foil: named(FOIL_VALUES, values.foilColor),
+    tip: named(TIP_VALUES, values.press),
+    temperature: values.temperature_c,
+    pen: PENS.find((pen) => values.brush === `Office brush 1 ${pen}`),
+    width: values.strokeWidth,
+    spacing: values.lineOffset,
+    angle: values.lineRangle,
+    pattern: named(PATTERN_VALUES, values.fillMode),
+    power: values.ultraTempPower,
+    effect: named(EFFECT_VALUES, values.printEffect),
+    bleed: values.bleedLine === 1,
+  };
+  let settings: C1Settings = { tool };
+  for (const key of c1Takes(tool)) {
+    const next = { ...settings, [key]: written[key] };
+    if (
+      written[key] !== undefined &&
+      c1Problem(next) === null &&
+      written[key] !== runsWith(tool, settings, key)
+    ) {
+      settings = next;
+    }
+  }
+  const first = Object.values(BY_PROCESS).some(([each]) => each === tool);
+  return first && Object.keys(settings).length === 1 ? undefined : settings;
 }

@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -26,8 +27,9 @@ interface TemplateFile {
 export class TemplateLibrary {
   readonly #folder: string | null;
   readonly #id: () => string;
-  /** The templates of a library in memory, by their ids. */
+  /** The templates of a library in memory, by their ids, and how often they changed. */
   readonly #memory = new Map<string, Template>();
+  #changes = 0;
 
   constructor(folder: string | null, id: () => string = randomUUID) {
     this.#folder = folder;
@@ -40,6 +42,28 @@ export class TemplateLibrary {
       ? this.#read(this.#folder)
       : [...this.#memory.values()];
     return all.sort((one, two) => one.name.localeCompare(two.name));
+  }
+
+  /**
+   * A word for what the library holds, another after each change of it, also one from
+   * outside: the names, the sizes and the times of its files, without reading any.
+   */
+  state(): string {
+    const folder = this.#folder;
+    if (!folder) {
+      return String(this.#changes);
+    }
+    try {
+      return readdirSync(folder)
+        .map((name) => {
+          const { size, mtimeMs } = statSync(path.join(folder, name));
+          return `${name} ${size} ${mtimeMs}`;
+        })
+        .join("\n");
+    } catch {
+      // No folder yet, or a file that went meanwhile.
+      return "";
+    }
   }
 
   /** The templates of the folder; a file that is broken or of another kind, none. */
@@ -79,6 +103,7 @@ export class TemplateLibrary {
 
   #write(template: Template): void {
     if (!this.#folder) {
+      this.#changes += 1;
       this.#memory.set(template.id, template);
       return;
     }
@@ -126,6 +151,7 @@ export class TemplateLibrary {
   /** Takes a template out of the library, for good. */
   remove(id: string): void {
     if (!this.#folder) {
+      this.#changes += 1;
       this.#memory.delete(id);
       return;
     }

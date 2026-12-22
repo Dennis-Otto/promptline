@@ -12,22 +12,24 @@
  * window and the chat make the same.
  */
 import { boxOf } from "./check.ts";
+import { isLaserMachine, isO1, machineOf } from "./machines.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
   type Id,
-  type Layer,
   MAX_PLATES,
-  newId,
+  ownPlateMachine,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateNameOf,
   platesOf,
   plateTop,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
+import { running } from "./running.ts";
 import { variantsOf } from "./variants.ts";
 import {
   objectLines,
@@ -97,6 +99,9 @@ export interface VinylNames {
   readonly mark: string;
   readonly frame: string;
   readonly weeding: typeof WEEDING_NAMES;
+  /** Why a plate that a laser cuts takes no vinyl, and one of the O1 none either, by its number and its machine. */
+  readonly laser: string;
+  readonly printer: string;
 }
 
 export const VINYL_NAMES: VinylNames = {
@@ -105,6 +110,10 @@ export const VINYL_NAMES: VinylNames = {
   mark: "Registration mark",
   frame: "Frame",
   weeding: WEEDING_NAMES,
+  laser:
+    "Vinyl is PVC, which the laser of the {machine} must never cut: it gives off chlorine. Make plate {plate} one of the C1 first (set_plate_machine with machine c1; set_artboard for the first plate and those that follow it).",
+  printer:
+    "The {machine} prints and cuts nothing: make plate {plate} one of the C1 first (set_plate_machine with machine c1; set_artboard for the first plate and those that follow it).",
 };
 
 const fill = (pattern: string, values: Record<string, string | number>) =>
@@ -176,7 +185,8 @@ export function markPlaces(
  * lies and each other on a new plate after the last, as far from its plate's corner as
  * the design is from its own; each colour with the same marks or frame, and its own
  * weeding lines; mirrored where it is heat transfer vinyl. Throws a DocumentError where
- * the objects have no outline, for a picture, and where the plates are too many.
+ * the objects have no outline, for a picture, where the plates are too many, and where
+ * any of the plates is made on a machine that must not or can't cut vinyl.
  */
 export function vinylEdit(
   document: Document,
@@ -200,6 +210,7 @@ export function vinylEdit(
   if (picture) {
     throw new DocumentError(
       `${picture.name} is a picture, which vinyl doesn't cut: turn it into shapes of its colours first (vectorize_picture).`,
+      { key: "refused.vinylPicture", values: { name: picture.name } },
     );
   }
   const boxes = objects.flatMap((object) => {
@@ -207,39 +218,63 @@ export function vinylEdit(
     return box && objectLines(object).length > 0 ? [box] : [];
   });
   if (boxes.length === 0) {
-    throw new DocumentError("None of the objects has an outline to cut.");
+    throw new DocumentError("None of the objects has an outline to cut.", {
+      key: "refused.noOutline",
+    });
   }
   const design = around(boxes);
   const colors = [...new Set(objects.map(vinylColor))];
-  const first = plateAt(
-    document,
-    design.x + design.width / 2,
-    design.y + design.height / 2,
-  );
+  const lyingOn = (box: Rectangle) =>
+    plateAt(document, box.x + box.width / 2, box.y + box.height / 2);
+  const first = lyingOn(design);
+  // By the machine of each plate that the design lies on, not by the artboard's, which a
+  // plate of its own machine doesn't follow.
+  for (const plate of new Set([first, ...boxes.map(lyingOn)])) {
+    const machine = machineOf(plateArtboard(document, plate));
+    const refusal = isLaserMachine(machine?.id)
+      ? names.laser
+      : isO1(machine?.id)
+        ? names.printer
+        : null;
+    if (machine && refusal) {
+      throw new DocumentError(
+        fill(refusal, { machine: machine.name, plate: plate + 1 }),
+      );
+    }
+  }
   const plates = platesOf(document);
   const more = colors.length - 1;
   if (more > 0 && variantsOf(document).length > 0) {
     throw new DocumentError(
       "Pick a variant first: each colour of the vinyl goes on a plate of its own, where the variants lie now.",
+      { key: "refused.vinylVariant" },
     );
   }
   if (plates + more > MAX_PLATES) {
     throw new DocumentError(
       `Each colour goes on a plate of its own, and ${colors.length} colours take more plates than the ${MAX_PLATES} that a drawing has.`,
+      { key: "refused.plates", values: { count: more, most: MAX_PLATES } },
     );
   }
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   // The plates of the colours, each other colour on a new one, named after its colour.
   const plateOf = (at: number) => (at === 0 ? first : plates + at - 1);
   if (more > 0) {
-    run({
+    // On the machine of the design's plate: a new plate follows the artboard, whose
+    // laser would cut the vinyl of the other colours.
+    const own = ownPlateMachine(document, first);
+    steps.run({
       type: "set-plates",
       plates: plates + more,
+      ...(own
+        ? {
+            machines: Array.from({ length: plates + more }, (_, each) =>
+              each < plates
+                ? ((document.plateMachines as readonly string[])[each] ?? "")
+                : own,
+            ),
+          }
+        : {}),
       names: Array.from({ length: plates + more }, (_, each) => {
         const own = plateNameOf(document, each);
         const color = colors.findIndex((_, at) => plateOf(at) === each);
@@ -252,6 +287,7 @@ export function vinylEdit(
       }),
     });
   }
+  const laid = steps.document();
   // The marks and the frame lie around the design and its marks alike on each colour.
   const marks = vinyl.align === "marks" ? markPlaces(design, vinyl.margin) : [];
   const whole =
@@ -269,10 +305,10 @@ export function vinylEdit(
   const made: { color: string; layer: Id; plate: number; ids: Id[] }[] = [];
   colors.forEach((color, at) => {
     const plate = plateOf(at);
-    const by = plateLeft(running, plate) - plateLeft(running, first);
-    const down = plateTop(running, plate) - plateTop(running, first);
-    const layer = newId(running, "layer");
-    run({
+    const by = plateLeft(laid, plate) - plateLeft(laid, first);
+    const down = plateTop(laid, plate) - plateTop(laid, first);
+    const layer = steps.newId("layer");
+    steps.run({
       type: "add-layer",
       layer: {
         id: layer,
@@ -281,31 +317,30 @@ export function vinylEdit(
         locked: false,
         process: "cut",
         cutMode: "kiss",
-        ...(vinyl.iron ? { ironOn: "vinyl" as const } : {}),
+        ...(vinyl.iron
+          ? { ironOn: "vinyl" as const }
+          : { vinyl: true as const }),
         objects: [],
       },
-      index: running.layers.length,
+      index: steps.layers().length,
     });
-    const count = () =>
-      (running.layers.find((each) => each.id === layer) as Layer).objects
-        .length;
     const own = objects
       .filter((object) => vinylColor(object) === color)
       .map((object) => object.id);
     for (const id of own) {
-      run({ type: "move-object", id, layer, index: count() });
+      steps.run({ type: "move-object", id, layer, index: steps.end(layer) });
     }
-    for (const operation of movedBy(running, own, by, down)) {
-      run(operation);
+    for (const operation of movedBy(laid, own, by, down)) {
+      steps.run(operation);
     }
     const added: Id[] = [];
     const style = { fill: color, stroke: null, strokeWidth: 0 };
     for (const [x, y] of marks) {
-      const id = newId(running, "path");
-      run({
+      const id = steps.newId("path");
+      steps.run({
         type: "add-object",
         layer,
-        index: count(),
+        index: steps.end(layer),
         object: {
           id,
           kind: "path",
@@ -320,11 +355,11 @@ export function vinylEdit(
     }
     // A frame of its own where no weeding frames the colour.
     if (vinyl.align === "frame" && vinyl.weeding === "none") {
-      const id = newId(running, "rect");
-      run({
+      const id = steps.newId("rect");
+      steps.run({
         type: "add-object",
         layer,
-        index: count(),
+        index: steps.end(layer),
         object: {
           id,
           kind: "rect",
@@ -348,7 +383,7 @@ export function vinylEdit(
     }
     if (vinyl.weeding !== "none") {
       const weeded = weedingEdit(
-        running,
+        steps.document(),
         [...own, ...added],
         { margin: vinyl.margin, lines: vinyl.weeding as WeedingLines },
         names.weeding,
@@ -360,7 +395,7 @@ export function vinylEdit(
         },
       );
       for (const operation of weeded.operations) {
-        run(operation);
+        steps.run(operation);
       }
       added.push(...weeded.ids);
     }
@@ -368,14 +403,13 @@ export function vinylEdit(
   });
   // The layers that the design leaves empty go, unless they were empty before.
   for (const layer of document.layers) {
-    const now = running.layers.find((each) => each.id === layer.id) as Layer;
-    if (layer.objects.length > 0 && now.objects.length === 0) {
-      run({ type: "remove-layer", id: layer.id });
+    if (layer.objects.length > 0 && steps.end(layer.id) === 0) {
+      steps.run({ type: "remove-layer", id: layer.id });
     }
   }
   return {
     label: `Cut ${objects.length} object(s) in vinyl of ${colors.length} colour(s)`,
-    operations,
+    operations: steps.operations,
     colors: made,
   };
 }

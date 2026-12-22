@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { outlineBox } from "../src/shared/document/measure.ts";
+import type { DrawObject } from "../src/shared/document/model.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import {
   importSvg,
@@ -36,6 +38,23 @@ describe("lengths, colours and transforms of SVG", () => {
     assert.equal(parseColor("transparent"), null);
     assert.equal(parseColor("currentColor"), "#000000");
     assert.equal(parseColor("url(#gradient)"), undefined);
+    // Every name of CSS, a colour with how solid it is, and one by its hue.
+    assert.equal(parseColor("tomato"), "#ff6347");
+    assert.equal(parseColor("RebeccaPurple"), "#663399");
+    assert.equal(parseColor("aliceblue"), "#f0f8ff");
+    assert.equal(parseColor("yellowgreen"), "#9acd32");
+    assert.equal(parseColor("constructor"), undefined);
+    assert.equal(parseColor("#f00c"), "#ff0000");
+    assert.equal(parseColor("#00ff0080"), "#00ff00");
+    assert.equal(parseColor("#12345"), undefined);
+    assert.equal(parseColor("hsl(0, 100%, 50%)"), "#ff0000");
+    assert.equal(parseColor("hsl(210 50% 40% / 0.8)"), "#336699");
+    assert.equal(parseColor("hsla(-120,100%,25%,1)"), "#000080");
+    assert.equal(parseColor("hsl(10 20%)"), undefined);
+    // What is wholly clear paints nothing.
+    assert.equal(parseColor("#ff000000"), null);
+    assert.equal(parseColor("rgba(0,0,0,0)"), null);
+    assert.equal(parseColor("rgb(0 0 0 / 0%)"), null);
   });
 
   it("reads every kind of transform, one after the other", () => {
@@ -212,13 +231,15 @@ describe("importing an SVG file", () => {
   <circle r="0"/>
   <path d="Q1 1"/>
   <path/>
+  <path d=" "/>
   <polygon points="1 2"/>
   <rect width="96" height="96" fill="url(#g)"/>
   <unknown/>
 </svg>
 <rect width="9" height="9"/>`);
     assert.equal(size, null);
-    assert.deepEqual(skipped, ["text", "image", "use"]);
+    // A path whose data can't be read is named, one without data draws nothing anyway.
+    assert.deepEqual(skipped, ["text", "image", "use", "path"]);
     // One unit is a pixel at 96 per inch: 96 of them make an inch.
     assert.deepEqual(
       shapes.map(
@@ -249,6 +270,139 @@ describe("importing an SVG file", () => {
     assert.deepEqual(
       entity.shapes.map((shape) => shape.name),
       ["a&b&c<", "&nope;"],
+    );
+  });
+
+  /** What each shape draws, by its box on the artboard: left, top, width and height in mm. */
+  const boxes = (markup: string) =>
+    importSvg(markup).shapes.map((shape) => {
+      const box = outlineBox({
+        ...shape,
+        id: "a",
+        process: null,
+      } as DrawObject);
+      assert.ok(box);
+      return [box.x, box.y, box.width, box.height].map(
+        (value) => Math.round(value * 1000) / 1000 + 0,
+      );
+    });
+
+  it("takes lengths with a unit and shares in % as a browser does", () => {
+    // Without a viewBox, a unit of the file is a pixel, of which 96 make an inch.
+    assert.deepEqual(
+      boxes(`<svg width="200mm" height="100mm">
+  <rect x="10mm" y="1cm" width="80mm" height="50mm"/>
+  <circle cx="100mm" cy="50mm" r="10mm"/>
+  <ellipse cx="50%" cy="50%" rx="10%" ry="10%"/>
+  <line x1="10mm" y1="0" x2="1in" y2="96"/>
+  <rect width="100%" height="100%"/>
+</svg>`),
+      [
+        [10, 10, 80, 50],
+        [90, 40, 20, 20],
+        [80, 40, 40, 20],
+        [10, 0, 15.4, 25.4],
+        [0, 0, 200, 100],
+      ],
+    );
+    const { shapes } =
+      importSvg(`<svg width="30mm" height="40mm" viewBox="0 0 30 40">
+  <circle cx="15" cy="20" r="10%" fill="none" stroke="#000" stroke-width="1%"/>
+  <rect width="5" height="5" stroke-width="wide" stroke="#000"/>
+</svg>`);
+    const [circle, rect] = shapes;
+    assert.ok(circle?.kind === "ellipse");
+    // A share of both sides, as of the diagonal of 50 over the root of two.
+    assert.equal(circle.radiusX, 3.5355);
+    assert.equal(circle.style.strokeWidth, 0.3536);
+    assert.equal(rect?.style.strokeWidth, 1);
+  });
+
+  it("keeps the size of a drawing in thousandths of a mm, or within 0 and 1, by the scale of its transforms", () => {
+    const wrapped = (inside: string) =>
+      `<svg width="100mm" height="100mm" viewBox="0 0 100 100">${inside}</svg>`;
+    assert.deepEqual(
+      boxes(
+        wrapped(`<g transform="scale(0.012346)"><rect width="8000" height="4000"/></g>
+<g transform="matrix(0.000264583 0 0 0.000264583 0 0)"><rect width="300000" height="100000"/></g>
+<g transform="scale(0.00004)"><path d="M0 0H2000000V1000000H0Z"/></g>
+<g transform="translate(5 6) scale(100 50)"><path d="M0.12345 0.23456L0.98765 0.87654"/></g>
+<g transform="scale(-20 20)"><circle cx="-1" cy="1" r="0.5"/></g>`),
+      ),
+      [
+        [0, 0, 98.768, 49.384],
+        [0, 0, 79.375, 26.458],
+        [0, 0, 80, 40],
+        [17.345, 17.728, 86.42, 32.099],
+        [10, 10, 20, 20],
+      ],
+    );
+    // The size goes into the shape and the width of its line, the rest stays its transform.
+    const [turned, flat] = importSvg(
+      wrapped(
+        '<g transform="rotate(30) scale(4)"><rect width="10" height="5" rx="1" stroke="#000" stroke-width="0.5"/></g><rect transform="scale(3 0)" width="5" height="5"/>',
+      ),
+    ).shapes;
+    assert.ok(turned?.kind === "rect" && flat);
+    assert.deepEqual(
+      [turned.width, turned.height, turned.cornerRadius],
+      [40, 20, 4],
+    );
+    assert.equal(turned.style.strokeWidth, 2);
+    assert.equal(turned.transform[1], 0.5);
+    assert.ok(Math.abs(turned.transform[0] - Math.sqrt(3) / 2) < 1e-9);
+    assert.deepEqual(flat.transform.slice(0, 4), [3, 0, 0, 0]);
+  });
+
+  it("fits a drawing into its sides and an svg into its place, as preserveAspectRatio says", () => {
+    const page = (preserve: string) =>
+      `<svg width="100mm" height="100mm" viewBox="10 10 100 200"${preserve}><rect x="10" y="10" width="100" height="200"/></svg>`;
+    assert.deepEqual(boxes(page("")), [[25, 0, 50, 100]]);
+    assert.deepEqual(boxes(page(' preserveAspectRatio="xMinYMax meet"')), [
+      [0, 0, 50, 100],
+    ]);
+    assert.deepEqual(boxes(page(' preserveAspectRatio="xMidYMax slice"')), [
+      [0, -100, 100, 200],
+    ]);
+    assert.deepEqual(boxes(page(' preserveAspectRatio="none"')), [
+      [0, 0, 100, 100],
+    ]);
+    // Sides rounded by the program that wrote the file stay as they were.
+    assert.deepEqual(
+      boxes(
+        '<svg width="210mm" height="297mm" viewBox="0 0 744 1052"><rect width="744" height="1052"/></svg>',
+      ),
+      [[0, 0, 210, 296.936]],
+    );
+    assert.deepEqual(
+      boxes(`<svg width="100mm" height="100mm" viewBox="0 0 100 100">
+  <svg x="20" y="10%" width="50" height="50" viewBox="0 0 10 10"><rect width="10" height="100%"/></svg>
+  <g transform="scale(2)"><svg x="5"><rect width="50%" height="10"/></svg></g>
+  <svg viewBox="0 0 10 10"><rect width="1" height="1"/></svg>
+  <rect width="3" height="3"/>
+</svg>`),
+      [
+        [20, 10, 50, 50],
+        [10, 0, 100, 20],
+        [0, 0, 10, 10],
+        [0, 0, 3, 3],
+      ],
+    );
+  });
+
+  it("draws a line in a paint that it can't read, and a character number that nothing has as it is written", () => {
+    const { shapes } = importSvg(`<svg viewBox="0 0 10 10" width="10mm">
+  <path id="&#x110000;" d="M0 0L5 5" fill="none" stroke="url(#shade)"/>
+  <g stroke="#00f"><path d="M0 0L5 5" fill="none" stroke="color(display-p3 1 0 0)"/></g>
+  <path d="M0 0L5 5" fill="none" stroke="brown"/>
+</svg>`);
+    assert.deepEqual(
+      shapes.map(({ name, style }) => [name, style.fill, style.stroke]),
+      [
+        ["&#x110000;", null, "#000000"],
+        ["Path 1", null, "#0000ff"],
+        ["Path 2", null, "#a52a2a"],
+      ],
     );
   });
 

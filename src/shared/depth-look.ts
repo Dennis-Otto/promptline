@@ -6,9 +6,18 @@
  */
 import type { DepthMethod } from "./document/model.ts";
 
-/** Why no depth map came: no model to download, a model that isn't the one, no picture model, or nothing from the window. */
+/**
+ * Why no depth map came: no model to download, a model that isn't the one, no picture
+ * model, nothing from the window, or whatever else broke it off, such as a full disk.
+ */
 export type DepthFailure =
-  "offline" | "mismatch" | "picture-off" | "picture" | "gone" | "window";
+  | "offline"
+  | "mismatch"
+  | "picture-off"
+  | "picture"
+  | "gone"
+  | "window"
+  | "broke";
 
 export type DepthLook =
   /** The model downloads: how many bytes came of how many. */
@@ -113,6 +122,8 @@ export type DepthLook =
   | { readonly kind: "model3d-done"; readonly method: "local" | "online" }
   /** No model of the picture came, and why, in the words that the agent reads. */
   | { readonly kind: "model3d-failed"; readonly why: string }
+  /** The tab stays, as a device brings a photo or a scan for its project. */
+  | { readonly kind: "tab-kept" }
   /** No depth map came, and why; `why` in the words of the picture model where it said. */
   | {
       readonly kind: "failed";

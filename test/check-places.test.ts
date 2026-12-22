@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { newProblems, reviewPrompt } from "../src/main/review.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import {
   checkListHtml,
   nextPlace,
@@ -154,6 +155,163 @@ function workspace(document: Document, more: Partial<Workspace> = {}) {
   };
   return { space, call };
 }
+
+describe("the check of many groups and findings", () => {
+  /** So many stickers in rows, each a group of a print and its contour to cut. */
+  function sheet(count: number): Document {
+    const objects = Array.from({ length: count }, (_, at) => {
+      const [x, y] = [(at % 50) * 12, Math.floor(at / 50) * 12];
+      const group = `g${at}`;
+      return [
+        rect(`cut${at}`, x, y, 10, 10, { group, process: "cut" }),
+        rect(`print${at}`, x + 1, y + 1, 8, 8, {
+          group,
+          process: "engrave-vector",
+        }),
+      ];
+    }).flat();
+    return applyAll(createDocument({ width: 600, height: 1200 }), [
+      ...Array.from(
+        { length: count },
+        (_, at): Operation => ({
+          type: "add-group",
+          group: { id: `g${at}`, name: `Sticker ${at}` },
+        }),
+      ),
+      ...objects.map(
+        (object, index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object,
+        }),
+      ),
+    ]).document;
+  }
+
+  it("finds the groups that lie on each other, in their order, among many apart", () => {
+    // Three of them go onto the first, one beside the other from the right, whose own
+    // print keeps to its corner.
+    const onto = (
+      id: string,
+      x: number,
+      y: number,
+      size: number,
+    ): Operation => ({
+      type: "update-object",
+      id,
+      patch: { width: size, height: size, transform: [1, 0, 0, 1, x, y] },
+    });
+    const moved = applyAll(sheet(300), [
+      onto("print0", 0.5, 0.5, 0.6),
+      ...[200, 20, 70].flatMap((at, step) => [
+        onto(`cut${at}`, 7 - 2.5 * step, 4, 1.5),
+        onto(`print${at}`, 7.2 - 2.5 * step, 4.2, 1),
+      ]),
+    ]).document;
+    const overlaps = checkDocument(moved).filter(
+      (finding) => finding.kind === "overlap",
+    );
+    assert.deepEqual(
+      overlaps.flatMap((finding) => finding.places.map((place) => place.key)),
+      ["overlap:g0+g20", "overlap:g0+g70", "overlap:g0+g200"],
+    );
+    assert.deepEqual(
+      checkDocument(sheet(300)).filter((each) => each.kind === "overlap"),
+      [],
+    );
+  });
+
+  it("lets thousands of findings stand, and shows them again, at once", () => {
+    const loose = applyAll(createDocument({ width: 600, height: 400 }), [
+      { type: "update-layer", id: "layer-1", patch: { process: "none" } },
+      ...Array.from(
+        { length: MAX_CHECK_MARKS },
+        (_, at): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index: at,
+          object: rect(
+            `r${at}`,
+            (at % 100) * 5,
+            Math.floor(at / 100) * 5,
+            3,
+            3,
+          ),
+        }),
+      ),
+    ]).document;
+    const { findings } = checkReport(loose);
+    const keys = keysOf(findings);
+    assert.equal(keys.length, MAX_CHECK_MARKS);
+    const stands = applyAll(
+      loose,
+      acknowledgeEdit(loose, keys, findings)?.operations ?? [],
+    ).document;
+    const { findings: open, accepted } = checkReport(stands);
+    assert.deepEqual(open, []);
+    const shown = restoreEdit(stands, keys.slice(1), accepted);
+    const after = applyAll(stands, shown?.operations ?? []).document;
+    assert.deepEqual(after.check?.accepted, keys.slice(0, 1));
+    assert.equal(after.check?.places?.length, 1);
+  });
+
+  it("keeps a finding across the devices standing once the design moves", () => {
+    const design = applyAll(
+      createDocument({ width: 330, height: 420, machine: "o1" }),
+      [
+        rect("print", 20, 20, 50, 50, { process: "print-and-cut" }),
+        rect("cut", 20, 20, 60, 60, { process: "cut" }),
+      ].map(
+        (object, index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object,
+        }),
+      ),
+    ).document;
+    const thick: Document = {
+      ...design,
+      workflow: { cutters: ["c1"] },
+      assembly: { parts: {}, thickness: 5 },
+    };
+    const found = checkDocument(thick);
+    assert.deepEqual(keysOf(found), ["too-thick:0:c1"]);
+    const stands = applyAll(
+      thick,
+      acknowledgeEdit(thick, keysOf(found), found)?.operations ?? [],
+    ).document;
+    const moved = applyAll(
+      stands,
+      ["print", "cut"].map((id) => ({
+        type: "update-object",
+        id,
+        patch: { transform: [1, 0, 0, 1, 80, 90] },
+      })),
+    ).document;
+    assert.deepEqual(checkDocument(moved), []);
+    // The step of a plate that the drawing hasn't is of no use.
+    const none = acknowledgeEdit(thick, ["too-thick:4:c1"]);
+    assert.deepEqual(none?.operations, [{ type: "set-check", check: null }]);
+  });
+
+  it("calls no straight cut a part too small", () => {
+    const cut = (object: DrawObject) =>
+      checkDocument(
+        applyAll(createDocument({ width: 100, height: 100 }), [
+          {
+            type: "update-layer",
+            id: "layer-1",
+            patch: { process: "cut", cutMode: "kiss" },
+          },
+          { type: "add-object", layer: "layer-1", index: 0, object },
+        ]).document,
+      ).map((finding) => finding.kind);
+    assert.deepEqual(cut(path("base", "M20 20 H40")), []);
+    assert.ok(cut(path("speck", "M20 20 h0.2 v0.2 h-0.2 Z")).includes("tiny"));
+  });
+});
 
 describe("the places of the check", () => {
   it("finds parts of different layers that lie on each other, each with its place", () => {
@@ -994,7 +1152,7 @@ describe("the check of an agent's work", () => {
     assert.equal(many[9], "- and 3 more of the kind outside");
     assert.equal(
       chatEventHtml({ type: "review", count: 2 }, textOf("de")),
-      '<li class="message note">Die Prüfung von Promptline fand 2 neue(s) Problem(e); der Assistent behebt sie oder lässt, was so gewollt ist.</li>',
+      '<li class="message note">Die Prüfung von Promptline fand 2 neue Probleme; der Assistent behebt sie oder lässt, was so gewollt ist.</li>',
     );
   });
 });
@@ -1041,7 +1199,7 @@ describe("the list of the check", () => {
     assert.equal(html.match(/data-accept=/g)?.length, 2);
     assert.match(
       html,
-      /<p class="accepted">3 Befund\(e\) als in Ordnung markiert\. <button type="button" class="restore" data-restore>Wieder zeigen<\/button><\/p>$/,
+      /<p class="accepted">3 Befunde als in Ordnung markiert\. <button type="button" class="restore" data-restore>Wieder zeigen<\/button><\/p>$/,
     );
     // A place alone isn't counted, nor that of another finding.
     assert.doesNotMatch(
@@ -1077,7 +1235,7 @@ describe("the list of the check", () => {
         text,
         "de",
       ),
-      /1 Objekt\(e\) liegen auf einer freigehaltenen Fläche oder näher als 1 mm daran\./,
+      /1 Objekt liegt auf einer freigehaltenen Fläche oder näher als 1 mm daran\./,
     );
   });
 });
@@ -1391,6 +1549,48 @@ describe("the tools of the check", () => {
     assert.deepEqual(call("acknowledge_findings", { ids: ["right"] }).keys, [
       "too-close:pair+right",
     ]);
+  });
+
+  it("let findings stand off the main process, where the app has a thread for it", async () => {
+    const { space, call } = workspace(document);
+    const jobs: string[] = [];
+    const work: Work = {
+      run: (job, input, progress) => {
+        jobs.push(job);
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    Object.assign(space, { work });
+    const asked = call("acknowledge_findings", { kind: "too-close", gap: 1 });
+    // What the user changes meanwhile stays.
+    space.history.commit({
+      label: "By hand",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-object", id: "out", patch: { name: "Out" } },
+      ],
+    });
+    assert.deepEqual(await (asked as unknown as Promise<object>), {
+      accepted: 1,
+      keys: ["too-close:pair+right"],
+    });
+    assert.deepEqual(jobs, ["findings"]);
+    assert.equal(space.history.document.objects.out?.name, "Out");
+    assert.deepEqual(space.history.document.check?.accepted, [
+      "too-close:pair+right",
+    ]);
+    // By the gap of the material, where the call names none.
+    const usual = workspace(document);
+    Object.assign(usual.space, { work });
+    const plain = workspace(document).call("acknowledge_findings", {
+      kind: "too-close",
+    });
+    assert.deepEqual(
+      await (usual.call("acknowledge_findings", {
+        kind: "too-close",
+      }) as unknown as Promise<object>),
+      plain,
+    );
   });
 
   it("keep an area free as a rectangle or from objects, and make it plain again", async () => {

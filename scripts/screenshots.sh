@@ -129,6 +129,12 @@ def wait_for(url: str, seconds: int = 600) -> None:
             time.sleep(2)
 
 
+def without_version(page: Page) -> None:
+    """Hides the version of the latest release in the header of the website, which
+    would change the picture with every release."""
+    page.add_style_tag(content=".md-source__facts { display: none; }")
+
+
 def photograph(
     browser: Browser,
     name: str,
@@ -186,7 +192,12 @@ def shoot(browser: Browser) -> None:
     )
     try:
         wait_for("http://127.0.0.1:8000/", seconds=30)
-        photograph(browser, "website", "http://127.0.0.1:8000/")
+        photograph(
+            browser,
+            "website",
+            "http://127.0.0.1:8000/",
+            ready=without_version,
+        )
     finally:
         server.terminate()
 

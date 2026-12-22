@@ -6,7 +6,8 @@
  * draw, such as text, hatches and blocks, it counts, so that the user learns of it. As
  * plain functions, so that the tests run them without a file.
  */
-import type { Matrix } from "./model.ts";
+import { boxOfObjects } from "./measure.ts";
+import type { DrawObject, Matrix } from "./model.ts";
 import {
   type ImportedShape,
   MAX_ELEMENTS,
@@ -36,6 +37,10 @@ const COLORS: Record<number, string> = {
   9: "#c0c0c0",
 };
 
+/** The numbers of a colour that say to take that of the layer, or of the block that holds the entity. */
+const BY_LAYER = 256;
+const BY_BLOCK = 0;
+
 /** The longest line of a spline, as a share of the length of its control points. */
 const STEPS_PER_SPAN = 16;
 
@@ -46,7 +51,7 @@ interface Entity {
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
-/** The pairs of codes and values of a file of DXF. */
+/** The pairs of codes and values of a file of DXF, up to its end: empty lines may follow it. */
 function pairsOf(text: string): [number, string][] {
   const lines = text.split(/\r?\n/);
   const pairs: [number, string][] = [];
@@ -55,7 +60,11 @@ function pairsOf(text: string): [number, string][] {
     if (Number.isNaN(code)) {
       throw new Error("The file is no DXF: a code of a group isn't a number.");
     }
-    pairs.push([code, (lines[at + 1] as string).trim()]);
+    const value = (lines[at + 1] as string).trim();
+    if (code === 0 && value === "EOF") {
+      break;
+    }
+    pairs.push([code, value]);
   }
   return pairs;
 }
@@ -81,21 +90,27 @@ function bulgeArc(from: Point, to: Point, bulge: number): string {
   return `A${tidy(radius)} ${tidy(radius)} 0 ${Math.abs(bulge) > 1 ? 1 : 0} ${bulge > 0 ? 0 : 1} `;
 }
 
+/** A vertex of a polyline, and the bulge of the segment that it starts. */
+interface Vertex {
+  readonly at: Point;
+  bulge: number;
+}
+
 /** The outline through vertices with their bulges, as path data with y turned down. */
 function polylineData(
-  vertices: readonly { at: Point; bulge: number }[],
+  vertices: readonly Vertex[],
   closed: boolean,
   place: (point: Point) => Point,
 ): string | null {
   if (vertices.length < 2) {
     return null;
   }
-  const start = place((vertices[0] as { at: Point }).at);
+  const start = place((vertices[0] as Vertex).at);
   let d = `M${tidy(start[0])} ${tidy(start[1])}`;
   const count = closed ? vertices.length : vertices.length - 1;
   for (let at = 0; at < count; at += 1) {
-    const from = vertices[at] as { at: Point; bulge: number };
-    const to = vertices[(at + 1) % vertices.length] as { at: Point };
+    const from = vertices[at] as Vertex;
+    const to = vertices[(at + 1) % vertices.length] as Vertex;
     const end = place(to.at);
     const arc =
       Math.abs(from.bulge) > 1e-9
@@ -104,6 +119,11 @@ function polylineData(
     d += ` ${arc}${tidy(end[0])} ${tidy(end[1])}`;
   }
   return closed ? `${d} Z` : d;
+}
+
+/** The vertices of a polyline with their bulges as they turn once x counts the other way. */
+function mirrored(vertices: readonly Vertex[]): Vertex[] {
+  return vertices.map(({ at, bulge }) => ({ at, bulge: -bulge }));
 }
 
 /** The points of a B-spline of a degree, its knots and weights, sampled evenly. */
@@ -214,7 +234,7 @@ export function importDxf(text: string): SvgImport {
   }
 
   // The entities in mm, y turned down, before the drawing moves to the corner.
-  const shapes: (ImportedShape & { points: Point[] })[] = [];
+  const shapes: ImportedShape[] = [];
   const skipped = new Set<string>();
   const counts: Record<string, number> = {};
   const nameOf = (kind: string) => {
@@ -222,24 +242,29 @@ export function importDxf(text: string): SvgImport {
     return `${kind} ${counts[kind]}`;
   };
   const place = ([x, y]: Point): Point => [x * units, -y * units];
+  // A circle, an arc or a polyline that was mirrored in the program of CAD says so by a
+  // direction down out of the drawing, and counts x the other way.
+  const facesDown = (entity: Entity) => first(entity, 230, 1) < 0;
+  const placeOf = (entity: Entity): ((point: Point) => Point) => {
+    // Asked once: a look through the values of a long polyline for each of its points
+    // took minutes.
+    const down = facesDown(entity);
+    return ([x, y]) => place([down ? -x : x, y]);
+  };
   const styleOf = (entity: Entity) => {
-    const own = entity.codes.find(([code]) => code === 62);
+    const own = Math.abs(first(entity, 62, BY_LAYER));
     const layerName = entity.codes.find(([code]) => code === 8)?.[1] ?? "0";
-    const number = own
-      ? Math.abs(Number(own[1]))
-      : (layerColors.get(layerName) ?? 7);
+    const number =
+      own === BY_LAYER || own === BY_BLOCK
+        ? (layerColors.get(layerName) ?? 7)
+        : own;
     return {
       fill: null,
       stroke: COLORS[number] ?? "#000000",
       strokeWidth: 0.1,
     };
   };
-  const path = (
-    entity: Entity,
-    kind: string,
-    d: string | null,
-    points: Point[],
-  ) => {
+  const path = (entity: Entity, kind: string, d: string | null) => {
     if (d) {
       shapes.push({
         kind: "path",
@@ -247,7 +272,6 @@ export function importDxf(text: string): SvgImport {
         transform: [1, 0, 0, 1, 0, 0],
         style: styleOf(entity),
         d,
-        points,
       });
     }
   };
@@ -261,13 +285,12 @@ export function importDxf(text: string): SvgImport {
           entity,
           "Line",
           `M${tidy(from[0])} ${tidy(from[1])} L${tidy(to[0])} ${tidy(to[1])}`,
-          [from, to],
         );
         break;
       }
       case "LWPOLYLINE": {
         // Each vertex: its x, its y, and the bulge of the segment that it starts.
-        const vertices: { at: Point; bulge: number }[] = [];
+        const vertices: Vertex[] = [];
         let x = 0;
         for (const [code, value] of entity.codes) {
           if (code === 10) {
@@ -275,7 +298,7 @@ export function importDxf(text: string): SvgImport {
           } else if (code === 20) {
             vertices.push({ at: [x, Number.parseFloat(value)], bulge: 0 });
           } else if (code === 42 && vertices.length > 0) {
-            const last = vertices.at(-1) as { at: Point; bulge: number };
+            const last = vertices.at(-1) as Vertex;
             last.bulge = Number.parseFloat(value);
           }
         }
@@ -283,13 +306,16 @@ export function importDxf(text: string): SvgImport {
         path(
           entity,
           "Polyline",
-          polylineData(vertices, closed, place),
-          vertices.map(({ at: point }) => place(point)),
+          polylineData(
+            facesDown(entity) ? mirrored(vertices) : vertices,
+            closed,
+            placeOf(entity),
+          ),
         );
         break;
       }
       case "POLYLINE": {
-        const vertices: { at: Point; bulge: number }[] = [];
+        const vertices: Vertex[] = [];
         while (entities[at + 1]?.type === "VERTEX") {
           at += 1;
           const vertex = entities[at] as Entity;
@@ -305,13 +331,19 @@ export function importDxf(text: string): SvgImport {
         path(
           entity,
           "Polyline",
-          polylineData(vertices, closed, place),
-          vertices.map(({ at: point }) => place(point)),
+          polylineData(
+            facesDown(entity) ? mirrored(vertices) : vertices,
+            closed,
+            placeOf(entity),
+          ),
         );
         break;
       }
       case "CIRCLE": {
-        const [cx, cy] = place([first(entity, 10), first(entity, 20)]);
+        const [cx, cy] = placeOf(entity)([
+          first(entity, 10),
+          first(entity, 20),
+        ]);
         const r = first(entity, 40) * units;
         if (r > 0) {
           shapes.push({
@@ -321,10 +353,6 @@ export function importDxf(text: string): SvgImport {
             style: styleOf(entity),
             radiusX: tidy(r),
             radiusY: tidy(r),
-            points: [
-              [cx - r, cy - r],
-              [cx + r, cy + r],
-            ],
           });
         }
         break;
@@ -337,29 +365,26 @@ export function importDxf(text: string): SvgImport {
         while (sweep <= 0) {
           sweep += 2 * Math.PI;
         }
-        // The arc as short pieces for its box, and as one arc of SVG, in two halves
-        // where it reaches round, as one arc of SVG can't close.
+        // The arc in two halves, as one arc of SVG can't close where it reaches round.
+        const placed = placeOf(entity);
         const pointAt = (angle: number): Point =>
-          place([
+          placed([
             centre[0] + r * Math.cos(angle),
             centre[1] + r * Math.sin(angle),
           ]);
-        const points = Array.from({ length: 33 }, (_, step) =>
-          pointAt(from + (sweep * step) / 32),
-        );
         const radius = tidy(r * units);
         const start = pointAt(from);
         const middle = pointAt(from + sweep / 2);
         const end = pointAt(from + sweep);
+        const way = facesDown(entity) ? 1 : 0;
         const arc = (to: Point) =>
-          ` A${radius} ${radius} 0 0 0 ${tidy(to[0])} ${tidy(to[1])}`;
+          ` A${radius} ${radius} 0 0 ${way} ${tidy(to[0])} ${tidy(to[1])}`;
         path(
           entity,
           "Arc",
           r > 0
             ? `M${tidy(start[0])} ${tidy(start[1])}${arc(middle)}${arc(end)}`
             : null,
-          points,
         );
         break;
       }
@@ -389,7 +414,6 @@ export function importDxf(text: string): SvgImport {
           tidy(cx),
           tidy(cy),
         ];
-        const reach = Math.max(major, minor);
         shapes.push({
           kind: "ellipse",
           name: nameOf("Ellipse"),
@@ -397,10 +421,6 @@ export function importDxf(text: string): SvgImport {
           style: styleOf(entity),
           radiusX: tidy(major),
           radiusY: tidy(minor),
-          points: [
-            [cx - reach, cy - reach],
-            [cx + reach, cy + reach],
-          ],
         });
         break;
       }
@@ -422,7 +442,7 @@ export function importDxf(text: string): SvgImport {
         if (!d) {
           skipped.add("spline");
         }
-        path(entity, "Spline", d, sampled);
+        path(entity, "Spline", d);
         break;
       }
       case "VERTEX":
@@ -433,25 +453,21 @@ export function importDxf(text: string): SvgImport {
     }
   }
 
-  // The drawing moves to the top left corner of the artboard.
-  const points = shapes.flatMap((shape) => shape.points);
-  const left = points.length > 0 ? Math.min(...points.map(([x]) => x)) : 0;
-  const top = points.length > 0 ? Math.min(...points.map(([, y]) => y)) : 0;
-  const right = points.length > 0 ? Math.max(...points.map(([x]) => x)) : 0;
-  const bottom = points.length > 0 ? Math.max(...points.map(([, y]) => y)) : 0;
-  const moved = shapes.map(({ points: _points, ...shape }): ImportedShape => {
-    const [a, b, c, d, e, f] = shape.transform;
-    return {
-      ...shape,
-      transform: [a, b, c, d, tidy(e - left), tidy(f - top)],
-    };
-  });
+  // The drawing moves to the top left corner of the artboard, by what its shapes draw:
+  // the vertices of a polyline say nothing of how far its arcs bulge.
+  const box = boxOfObjects(
+    shapes.map((shape) => ({ ...shape, id: "", process: null }) as DrawObject),
+  );
+  const [left, top] = box ? [box.x, box.y] : [0, 0];
   return {
-    shapes: moved,
+    shapes: shapes.map((shape): ImportedShape => {
+      const [a, b, c, d, e, f] = shape.transform;
+      return {
+        ...shape,
+        transform: [a, b, c, d, tidy(e - left), tidy(f - top)],
+      };
+    }),
     skipped: [...skipped],
-    size:
-      points.length > 0
-        ? { width: tidy(right - left), height: tidy(bottom - top) }
-        : null,
+    size: box ? { width: tidy(box.width), height: tidy(box.height) } : null,
   };
 }

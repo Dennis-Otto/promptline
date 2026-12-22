@@ -18,9 +18,10 @@
 import type { BedPhoto, Point } from "../document/bed.ts";
 import { CUT_STYLE } from "../document/folding.ts";
 import { MACHINES, type Machine } from "../document/machines.ts";
-import { type Document, type Id, newId } from "../document/model.ts";
-import { apply, type Operation } from "../document/operations.ts";
+import type { Document, Id } from "../document/model.ts";
+import type { Operation } from "../document/operations.ts";
 import { CUT_LAYERS } from "../document/print-cut.ts";
+import { running } from "../document/running.ts";
 import { loopsOf, simplified, smoothLoop, turning } from "../document/trace.ts";
 import { boardColour } from "./board.ts";
 import { coloursOf, DUST, freeSheet, type SheetLook } from "./free.ts";
@@ -127,13 +128,16 @@ export function printLoops(
   const colours = coloursOf(found.seen, scale, width, height, perMm);
   // The pixels that the mat leaves clear for the most part aren't of a sheet.
   const clear = new Int32Array(width * height);
-  for (let y = 0; y < photo.height; y += 1) {
-    const row = Math.min(height - 1, Math.floor(y / step));
-    for (let x = 0; x < photo.width; x += 1) {
-      const to = row * width + Math.min(width - 1, Math.floor(x / step));
-      clear[to] =
-        (clear[to] as number) +
-        (found.seen.data[(y * photo.width + x) * 4 + 3] === 0 ? 1 : -1);
+  // The column that each column of the photo falls in.
+  const columns = Int32Array.from({ length: photo.width }, (_, x) =>
+    Math.min(width - 1, Math.floor(x / step)),
+  );
+  const { data } = found.seen;
+  for (let y = 0, at = 3; y < photo.height; y += 1) {
+    const row = Math.min(height - 1, Math.floor(y / step)) * width;
+    for (let x = 0; x < photo.width; x += 1, at += 4) {
+      const to = row + (columns[x] as number);
+      clear[to] = (clear[to] as number) + (data[at] === 0 ? 1 : -1);
     }
   }
   const band = EDGE_BAND * perMm;
@@ -152,40 +156,33 @@ export function printLoops(
     band,
   );
   const { sheet, owner } = found;
+  /** The sheet that the material found where a pixel lies, by its number; below 0 for none. */
+  const ownerOf = (at: number) => {
+    const x = at % width;
+    const row = Math.floor((((at - x) / width) * MATERIAL_SCALE) / perMm);
+    const column = Math.floor((x * MATERIAL_SCALE) / perMm);
+    return owner[
+      Math.min(sheet.height - 1, row) * sheet.width +
+        Math.min(sheet.width - 1, column)
+    ] as number;
+  };
   const printed = new Uint8Array(width * height);
   for (const piece of piecesOf(sheets)) {
     // The paper of the sheet that the material found here; a stain has none.
-    const paper =
-      found.paper[
-        piece
-          .map(
-            (at) =>
-              owner[
-                Math.min(
-                  sheet.height - 1,
-                  Math.floor((Math.floor(at / width) * MATERIAL_SCALE) / perMm),
-                ) *
-                  sheet.width +
-                  Math.min(
-                    sheet.width - 1,
-                    Math.floor(((at % width) * MATERIAL_SCALE) / perMm),
-                  )
-              ] as number,
-          )
-          .find((each) => each >= 0) ?? -1
-      ];
-    for (const at of paper ? piece : []) {
-      const colour = [0, 1, 2].map(
-        (channel) => colours[at * 3 + channel] as number,
-      );
-      const distance = (paper as readonly number[]).reduce(
-        (sum, value, channel) =>
-          sum + ((colour[channel] as number) - value) ** 2,
-        0,
-      );
+    const on = piece.find((at) => ownerOf(at) >= 0);
+    if (on === undefined) {
+      continue;
+    }
+    const paper = found.paper[ownerOf(on)] as readonly [number, number, number];
+    const [red, green, blue] = paper;
+    for (const at of piece) {
+      const r = colours[at * 3] as number;
+      const g = colours[at * 3 + 1] as number;
+      const b = colours[at * 3 + 2] as number;
+      const distance = (r - red) ** 2 + (g - green) ** 2 + (b - blue) ** 2;
       if (
         distance > PRINT_LIKE * PRINT_LIKE &&
-        !(kinds.burns && isBurn(colour, paper as readonly number[]))
+        !(kinds.burns && isBurn([r, g, b], paper))
       ) {
         printed[at] = 1;
       }
@@ -310,27 +307,22 @@ export function scanCutEdit(
   // The label of the step where it only puts a scan under the drawing.
   fetched = "Fetch the scan of the C1",
 ): { label: string; operations: Operation[]; group: Id | null; ids: Id[] } {
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   for (const operation of before) {
-    run(operation);
+    steps.run(operation);
   }
   if (loops.length === 0) {
     return {
       label: fetched,
-      operations,
+      operations: steps.operations,
       group: null,
       ids: [],
     };
   }
-  let layer = running.layers.find((each) => each.process === "cut")?.id;
+  let layer = steps.layers().find((each) => each.process === "cut")?.id;
   if (!layer) {
-    layer = newId(running, "layer");
-    run({
+    layer = steps.newId("layer");
+    steps.run({
       type: "add-layer",
       layer: {
         id: layer,
@@ -340,31 +332,28 @@ export function scanCutEdit(
         process: "cut",
         objects: [],
       },
-      index: running.layers.length,
+      index: steps.layers().length,
     });
   }
+  const { groups } = steps.document();
   let number = 1;
   while (
-    Object.values(running.groups ?? {}).some(
+    Object.values(groups ?? {}).some(
       (each) => each.name === `${names.title} ${number}`,
     )
   ) {
     number += 1;
   }
   const title = `${names.title} ${number}`;
-  const group = newId(running, "group");
-  run({ type: "add-group", group: { id: group, name: title } });
+  const group = steps.newId("group");
+  steps.run({ type: "add-group", group: { id: group, name: title } });
   const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
   const ids = loops.map((loop, index) => {
-    const id = newId(running, "path");
-    run({
+    const id = steps.newId("path");
+    steps.run({
       type: "add-object",
       layer: layer as Id,
-      index: (
-        running.layers.find((each) => each.id === layer) as {
-          objects: readonly Id[];
-        }
-      ).objects.length,
+      index: steps.end(layer as Id),
       object: {
         id,
         kind: "path",
@@ -378,5 +367,10 @@ export function scanCutEdit(
     });
     return id;
   });
-  return { label: "Cut around the print", operations, group, ids };
+  return {
+    label: "Cut around the print",
+    operations: steps.operations,
+    group,
+    ids,
+  };
 }

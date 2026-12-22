@@ -11,10 +11,9 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
-  type Layer,
   type Matrix,
-  newId,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import type { Outline } from "./test-grid.ts";
 
@@ -60,44 +59,14 @@ export function dimensionEdit(
     throw new DocumentError("Dimensions need objects with a size.");
   }
   const operations: Operation[] = [];
-  let working = document;
-  const add = (operation: Operation) => {
-    operations.push(operation);
-    working = {
-      ...working,
-      ...(operation.type === "add-layer"
-        ? { layers: [...working.layers, operation.layer] }
-        : {}),
-      ...(operation.type === "add-group"
-        ? {
-            groups: {
-              ...working.groups,
-              [operation.group.id]: operation.group,
-            },
-          }
-        : {}),
-      ...(operation.type === "add-object"
-        ? {
-            objects: {
-              ...working.objects,
-              [operation.object.id]: operation.object,
-            },
-            layers: working.layers.map((layer) =>
-              layer.id === operation.layer
-                ? { ...layer, objects: [...layer.objects, operation.object.id] }
-                : layer,
-            ),
-          }
-        : {}),
-    };
-  };
+  const fresh = newIds(document);
   // The layer of the dimensions, which the first of them adds.
   const existing = document.layers.find((layer) =>
     (DIMENSION_LAYERS as readonly string[]).includes(layer.name),
   );
-  const layer = existing?.id ?? newId(working, "layer");
+  const layer = existing?.id ?? fresh.next("layer");
   if (!existing) {
-    add({
+    operations.push({
       type: "add-layer",
       layer: {
         id: layer,
@@ -107,12 +76,12 @@ export function dimensionEdit(
         process: "none",
         objects: [],
       },
-      index: working.layers.length,
+      index: document.layers.length,
     });
   }
   const { x, y, width, height } = box;
-  const group = newId(working, "group");
-  add({
+  const group = fresh.next("group");
+  operations.push({
     type: "add-group",
     group: {
       id: group,
@@ -120,19 +89,20 @@ export function dimensionEdit(
       measures: [...ids],
     },
   });
+  // Where the next line or figure goes, on top of what the layer holds.
+  let next = existing?.objects.length ?? 0;
   const place = (
     name: string,
     d: string,
     transform: Matrix,
     filled: boolean,
   ) => {
-    const target = working.layers.find((each) => each.id === layer) as Layer;
-    add({
+    operations.push({
       type: "add-object",
       layer,
-      index: target.objects.length,
+      index: next,
       object: {
-        id: newId(working, "path"),
+        id: fresh.next("path"),
         kind: "path",
         name,
         transform,
@@ -145,6 +115,7 @@ export function dimensionEdit(
         d,
       } as DrawObject,
     });
+    next += 1;
   };
   // The figure of a dimension, its box first measured where it lies by itself.
   const label = (

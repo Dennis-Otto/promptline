@@ -1295,6 +1295,65 @@ describe("the tool turn_3d_model", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Turn Model");
   });
 
+  it("leaves a model that the user moved while it was drawn anew", async () => {
+    const { space } = workspaceOf(documentOf());
+    await call(space, "add_3d_model", { solid: BAR });
+    const work: Work = {
+      run: (job, input, progress) => {
+        space.history.commit({
+          label: "By hand",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "update-object",
+              id: "image-1",
+              patch: { transform: [1, 0, 0, 1, 1, 1] },
+            },
+          ],
+        });
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    await assert.rejects(
+      call({ ...space, work }, "turn_3d_model", {
+        id: "image-1",
+        side: "back",
+      }),
+      /Model changed while this call was at work/,
+    );
+    assert.equal(space.history.steps.at(-1)?.label, "By hand");
+  });
+
+  it("keeps how the user turned the model on the canvas, and its middle there", async () => {
+    const { space } = workspaceOf(documentOf());
+    await call(space, "add_3d_model", { solid: BAR });
+    const quarter = [0, 1, -1, 0, 30, 10] as const;
+    space.history.commit({
+      label: "Turn on the canvas",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "image-1",
+          patch: { transform: quarter },
+        },
+      ],
+    });
+    const middle = (picture: Picture) => {
+      const [a, b, c, d, e, f] = picture.transform;
+      const [x, y] = [picture.width / 2, picture.height / 2];
+      return [a * x + c * y + e, b * x + d * y + f].map(
+        (value) => Math.round(value * 100) / 100,
+      );
+    };
+    const before = middle(objectOf(space, "image-1") as Picture);
+    await call(space, "turn_3d_model", { id: "image-1", turn: [0, 0, 90] });
+    const after = objectOf(space, "image-1") as Picture;
+    assert.deepEqual(after.transform.slice(0, 4), quarter.slice(0, 4));
+    assert.deepEqual(middle(after), before);
+    assert.notEqual(after.width, after.height);
+  });
+
   it("turns a mesh by the box of its triangles, and an older solid to the size that its body has", async () => {
     const made = workspaceOf(documentOf());
     made.files.set("/chat/Dog.stl", writeModel(cuboid(6, 8, 4), "stl"));

@@ -12,6 +12,7 @@ import type { Operation } from "../shared/document/operations.ts";
 import { objectSharpness } from "../shared/document/sharpness.ts";
 import { DepthModelError } from "./depth-model.ts";
 import type { AskGeometry } from "./geometry.ts";
+import { stillAsRead } from "./mcp/asked.ts";
 
 /** What making a picture sharper needs of the app: the drawing, the window and the model. */
 export interface UpscaleHost {
@@ -89,9 +90,10 @@ export async function upscalePicture(
       why = error.message;
     }
   }
+  const asked = host.history.document;
   const answer = await geometry(
     { kind: "upscale", ids: [ask.id], factor, method },
-    host.history.document,
+    asked,
   );
   if (!answer || "unavailable" in answer) {
     host.showDepth?.({ kind: "failed", reason: "window" });
@@ -99,7 +101,14 @@ export async function upscalePicture(
       `The window made the picture no larger${answer ? `: ${answer.unavailable}` : ", as it couldn't read the picture"}.`,
     );
   }
-  commit(answer.label, [...answer.operations]);
+  try {
+    stillAsRead(host, asked, [ask.id]);
+    commit(answer.label, [...answer.operations]);
+  } catch (error) {
+    // Refused, as where the user cropped it meanwhile or stopped: the bar goes.
+    host.showDepth?.(null);
+    throw error;
+  }
   host.showDepth?.({ kind: "upscaled", id: ask.id, factor, method });
   return { id: ask.id, factor, method, ...(why ? { why } : {}) };
 }

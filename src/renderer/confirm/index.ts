@@ -3,6 +3,7 @@
 // cancels. It answers once, with the number of the button pressed. The E2E test
 // covers it.
 import type { ConfirmRequest } from "../../main/confirm.ts";
+import { accentProperties } from "../accent.ts";
 import { alertHtml } from "../alert.ts";
 
 declare global {
@@ -19,7 +20,11 @@ const box = document.querySelector("#confirm") as HTMLElement;
 const request = await window.confirmation.request();
 if (request) {
   if (request.accent) {
-    document.documentElement.style.setProperty("--accent", request.accent);
+    for (const [name, value] of Object.entries(
+      accentProperties(request.accent),
+    )) {
+      document.documentElement.style.setProperty(name, value);
+    }
   }
   document.title = request.message;
   box.innerHTML = alertHtml(request);

@@ -135,9 +135,12 @@ export function coverageOf(
       }
     }
   }
-  return Uint8Array.from(cover, (value) =>
-    Math.round(Math.min(1, value) * 255),
-  );
+  // In a loop: from() with a function takes a picture of 12 million pixels seconds.
+  const parts = new Uint8Array(cover.length);
+  for (let at = 0; at < parts.length; at += 1) {
+    parts[at] = Math.round(Math.min(1, cover[at] as number) * 255);
+  }
+  return parts;
 }
 
 /**
@@ -160,7 +163,8 @@ export function clipPixels(
       ((made[pixel * 4 + 3] as number) * (cover[pixel] as number)) / 255,
     );
     if (alpha === 0) {
-      made.set([255, 255, 255, 0], pixel * 4);
+      made.fill(255, pixel * 4, pixel * 4 + 3);
+      made[pixel * 4 + 3] = 0;
     } else {
       made[pixel * 4 + 3] = alpha;
       shown += 1;

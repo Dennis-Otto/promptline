@@ -434,6 +434,31 @@ describe("fitting a text into a shape", () => {
     assert.equal(brokenLines(font, all, 3), "Anna\nMaria\nMuster");
     // Of two breaks as even, the first.
     assert.equal(brokenLines(font, ["Ab", "Ab"], 2), "Ab\nAb");
+    // Below a long first line, the first break that no other line is wider with.
+    assert.equal(
+      brokenLines(font, ["Mississippidampfer", "Ab", "Ab", "Ab"], 3),
+      "Mississippidampfer\nAb\nAb Ab",
+    );
+    // A long text without a look at each way to break it, of which it has thousands.
+    const long = Array.from({ length: 90 }, (_, at) => `Wort${at % 13}`);
+    let read = 0;
+    const counting: typeof font = {
+      ...font,
+      unitsPerEm: font.unitsPerEm,
+      charToGlyph: (character) => {
+        read += 1;
+        return font.charToGlyph(character);
+      },
+      getKerningValue: (one, two) => font.getKerningValue(one, two),
+    };
+    assert.deepEqual(
+      brokenLines(counting, long, 3)
+        .split("\n")
+        .map((line) => line.split(" ").length),
+      [30, 30, 30],
+    );
+    // Each way measured on its own read a million and a half letters.
+    assert.ok(read < 60_000, `${read} letters`);
   });
 
   it("makes a text as large as it fits into a circle, in its middle", () => {

@@ -70,7 +70,9 @@ export function studioScan(
       // A step without its output.
     }
   }
-  return newest
-    ? { bytes: readFileSync(newest.file), taken: newest.taken }
-    : null;
+  if (!newest) {
+    return null;
+  }
+  const { file, taken } = newest;
+  return { read: () => readFileSync(file), taken };
 }

@@ -16,8 +16,11 @@ export const SOLIDCRAFT_PORT = 27878;
 /** How long SolidCraft may take to start its window, in ms. */
 export const START_TIME = 60_000;
 
-/** Why SolidCraft can't build. */
-export type SolidcraftProblem = "missing" | "start" | "failed";
+/**
+ * Why SolidCraft can't build: it isn't installed, didn't start, refused, or was closed
+ * or stopped answering in the middle of its work.
+ */
+export type SolidcraftProblem = "missing" | "start" | "failed" | "closed";
 
 /** A problem of SolidCraft, with its kind and the words of SolidCraft where it gave some. */
 export class SolidcraftError extends Error {
@@ -178,28 +181,35 @@ export class Solidcraft {
 
   /**
    * A tool of SolidCraft by its name; a SolidcraftError with SolidCraft's words where it
-   * fails. A talk that broke, as when the user closed the window, starts again once.
+   * fails. A talk that broke, as when the user closed the window, starts again once,
+   * unless `again` is false, as in the middle of a work (oneWork).
    */
   async call(
     tool: string,
     args: Readonly<Record<string, unknown>> = {},
+    again = true,
   ): Promise<SolidcraftReply> {
     for (let attempt = 0; ; attempt += 1) {
       const session = await this.session();
       try {
         return await session.call(tool, args);
       } catch (error) {
-        if (error instanceof SolidcraftError || attempt > 0) {
-          throw error instanceof SolidcraftError
-            ? error
-            : new SolidcraftError(
-                "failed",
-                String((error as Error).message ?? error),
-              );
+        if (error instanceof SolidcraftError) {
+          throw error;
+        }
+        const words = String((error as Error).message ?? error);
+        if (attempt > 0) {
+          throw new SolidcraftError("failed", words);
         }
         // The talk broke: a new one, with the window started again where it closed.
         this.#session = null;
         await session.close().catch(() => undefined);
+        if (!again) {
+          throw new SolidcraftError(
+            "closed",
+            `SolidCraft was closed or stopped answering in the middle of its work (${words}): what it had made so far isn't whole, so ask for it again.`,
+          );
+        }
       }
     }
   }
@@ -208,8 +218,9 @@ export class Solidcraft {
   command(
     id: string,
     params: Readonly<Record<string, unknown>> = {},
+    again = true,
   ): Promise<SolidcraftReply> {
-    return this.call("call_command", { id, params });
+    return this.call("call_command", { id, params }, again);
   }
 
   /** Ends the talk; the window stays open. */
@@ -220,4 +231,38 @@ export class Solidcraft {
       await (await session.catch(() => null))?.close();
     }
   }
+}
+
+/**
+ * The link for one work of several steps, such as a build: SolidCraft starts again only
+ * for the first of them. A window that closes later takes along what the steps before
+ * made in it, and the steps after would go into the empty design of a new window: the
+ * work fails then, and so does each step after it, at once.
+ */
+export function oneWork(
+  link: Pick<Solidcraft, "call" | "command">,
+): Pick<Solidcraft, "call" | "command"> {
+  let begun = false;
+  let closed: SolidcraftError | null = null;
+  const step = async (
+    take: (again: boolean) => Promise<SolidcraftReply>,
+  ): Promise<SolidcraftReply> => {
+    if (closed) {
+      throw closed;
+    }
+    const first = !begun;
+    begun = true;
+    try {
+      return await take(first);
+    } catch (error) {
+      if (error instanceof SolidcraftError && error.problem === "closed") {
+        closed = error;
+      }
+      throw error;
+    }
+  };
+  return {
+    call: (tool, args) => step((again) => link.call(tool, args, again)),
+    command: (id, params) => step((again) => link.command(id, params, again)),
+  };
 }

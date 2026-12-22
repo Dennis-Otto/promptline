@@ -129,6 +129,21 @@ describe("spreading an object along its side", () => {
     assert.equal("formulas" in copied.object, false);
   });
 
+  it("puts them as far apart from each other along a side of any length", () => {
+    for (const count of [7, 30, 100]) {
+      const made = spreadEdit(plate(), "slot", count);
+      assert.ok(typeof made !== "string");
+      const after = applyAll(plate(), made.operations).document;
+      const places = made.ids.map(
+        (id) => (after.objects[id]?.follows?.at as number) * 600,
+      );
+      for (const [at, place] of places.slice(1).entries()) {
+        const apart = place - (places[at] as number);
+        assert.ok(Math.abs(apart - 600 / count) < 1e-3, `${apart} mm`);
+      }
+    }
+  });
+
   it("asks for an object that follows a side, and 2 to the most", () => {
     assert.match(
       spreadEdit(plate(null), "slot", 3) as string,
@@ -163,6 +178,14 @@ describe("spreading an object along its side", () => {
     assert.match(
       html,
       /<div class="follow-spread">.*<input name="spread-count" value="3"[^>]*>.*data-act="follow:spread"[^>]*>Entlang der Seite verteilen<\/button><\/div>/,
+    );
+    // The number typed last, which the button takes, shows for the next object too.
+    assert.match(
+      inspectorHtml({
+        ...inspect(plate(), ["slot"], () => null, "de"),
+        spread: "5",
+      }),
+      /<input name="spread-count" value="5"/,
     );
   });
 });

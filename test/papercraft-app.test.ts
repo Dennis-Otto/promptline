@@ -5,13 +5,18 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inProcessThread, Nesting } from "../src/main/nesting.ts";
 import {
+  besideFiles,
   designModel,
   fileModel,
   freeTitle,
   fromCrystal,
+  librariesOf,
   makePaper,
   PAPER_COLOR,
   type PaperHost,
+  PIECE_PAUSE,
+  PIECES_LONGEST,
+  piecePause,
 } from "../src/main/papercraft.ts";
 import {
   besideFile,
@@ -36,6 +41,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
+import { objLibraries } from "../src/shared/papercraft/formats.ts";
 import { PAPER_NAMES } from "../src/shared/papercraft/paper.ts";
 import { shapeMesh } from "../src/shared/papercraft/shapes.ts";
 import { encodePng } from "../src/shared/png.ts";
@@ -208,29 +214,53 @@ describe("the models of papercraft", () => {
     const obj = new TextEncoder().encode(objOf());
     const png = fileModel("box.obj", obj, beside({ "wood.png": PNG }));
     assert.equal(png.pictures[0]?.width, 1);
-    // A picture other than a PNG, read by the codec, or by none.
+    // A picture other than a PNG is left to the codec of the app.
     const jpeg = new Uint8Array([255, 216, 255]);
-    const read = fileModel(
-      "box.obj",
-      obj,
-      beside({ "wood.png": jpeg }),
-      () => ({
-        width: 2,
-        height: 2,
-        rgba: new Uint8Array(16),
-      }),
-    );
-    assert.equal(read.pictures[0]?.width, 2);
     assert.equal(
       fileModel("box.obj", obj, beside({ "wood.png": jpeg })).pictures[0],
       null,
     );
-    assert.equal(
-      fileModel("box.obj", obj, beside({ "wood.png": jpeg }), () => null)
-        .pictures[0],
-      null,
-    );
     assert.equal(fileModel("box.obj", obj, beside({})).pictures[0], null);
+  });
+
+  it("finds the files beside an OBJ that reading it takes, its pictures only where they are printed", () => {
+    const text = (words: string) => new TextEncoder().encode(words);
+    // The libraries that objLibraries finds, wherever their lines stand.
+    for (const obj of [
+      "mtllib a.mtl",
+      "v 0 0 0\r\n  mtllib  Holz hell.mtl # mtllib no.mtl\r\nv 1 1 1\nmtllib b.mtl\n",
+      "# mtllib no.mtl\nmtllib\nusemtl mtllib\nmtllib Größe.mtl",
+      "v 0 0 0",
+      "",
+    ]) {
+      assert.deepEqual(librariesOf(text(obj)), objLibraries(obj), obj);
+    }
+    // A view of a part of a larger buffer is read as that part alone.
+    const whole = text("mtllib x.mtl\nmtllib y.mtl");
+    assert.deepEqual(librariesOf(whole.subarray(13)), ["y.mtl"]);
+    const files: Record<string, Uint8Array> = {
+      "box.mtl": text(
+        "newmtl wood\nmap_Kd wood.png\nnewmtl red\nKd 1 0 0\nnewmtl gone\nmap_Kd gone.png",
+      ),
+      "wood.png": PNG,
+    };
+    const beside = (name: string) => files[name] ?? null;
+    const obj = text(objOf());
+    assert.deepEqual(
+      [...besideFiles("box.obj", obj, beside, true).keys()],
+      ["box.mtl", "wood.png"],
+    );
+    assert.deepEqual(
+      [...besideFiles("box.obj", obj, beside, false).keys()],
+      ["box.mtl"],
+    );
+    assert.equal(besideFiles("box.stl", obj, beside, true).size, 0);
+  });
+
+  it("shows each piece alone for a moment, and many not for long in all", () => {
+    assert.equal(piecePause(1), PIECE_PAUSE);
+    assert.equal(piecePause(93), PIECES_LONGEST / 93);
+    assert.equal(piecePause(93, 0), 0);
   });
 
   it("reads a PLY, a 3MF, an AMF and a GLB as the crystal reads them", () => {
@@ -381,6 +411,14 @@ describe("the paper made as one step", () => {
       document.layers.map((layer) => layer.process),
       ["none", "cut", "score", "engrave-vector"],
     );
+    // The only piece stays whole: its outline, its folds and its numbers lie together.
+    const places = new Set(
+      Object.values(document.objects).map((object) =>
+        JSON.stringify(object.transform),
+      ),
+    );
+    assert.equal(Object.keys(document.objects).length, 3);
+    assert.deepEqual([...places], ["[1,0,0,1,4,4]"]);
     assert.ok(host.shown.some((look) => look?.kind === "unfolding"));
     assert.equal(host.shown.at(-1), null);
     // Once more: the same sheet, the next name, and printed in colours.
@@ -462,6 +500,64 @@ describe("the paper made as one step", () => {
     });
     assert.equal(lid?.name, "Lid");
     assert.equal(Math.max(...(lid?.report.size ?? [])), 50);
+  });
+
+  it("has the thread read a file with its pictures, a JPEG by the codec of the app", async () => {
+    const mtl = new TextEncoder().encode("newmtl wood\nmap_Kd wood.png\n");
+    const jpeg = new Uint8Array([255, 216, 255]);
+    const printed = async (
+      picture: Uint8Array | null,
+      extra: Partial<PaperHost> = {},
+    ) => {
+      const jobs: string[] = [];
+      const host = hostOf({
+        file: {
+          read: () => new TextEncoder().encode(objOf()),
+          beside: (_file, name) =>
+            name === "box.mtl" ? mtl : name === "wood.png" ? picture : null,
+        },
+        work: {
+          run: (job, input, progress) => {
+            jobs.push(job);
+            return inlineWork.run(job, input, progress);
+          },
+        },
+        ...extra,
+      });
+      const made = await makePaper(host, {
+        source: { kind: "file", file: "box.obj" },
+        machine: "o1",
+        print: "picture",
+      });
+      assert.deepEqual(jobs, ["unfoldFile"]);
+      return {
+        lost: made?.pictureLost,
+        pictures: objectsOf(host.history.document).flatMap((object) =>
+          object.kind === "image" ? [object.src] : [],
+        ),
+      };
+    };
+    const png = await printed(PNG);
+    assert.equal(png.lost, false);
+    assert.ok(png.pictures.length > 0);
+    // The JPEG of the same pixels makes the same paper.
+    const read: Uint8Array[] = [];
+    const same = await printed(jpeg, {
+      pixels: (bytes) => {
+        read.push(bytes);
+        return {
+          width: 1,
+          height: 1,
+          rgba: new Uint8Array([200, 100, 50, 255]),
+        };
+      },
+    });
+    assert.deepEqual(read, [jpeg]);
+    assert.deepEqual(same, png);
+    // One that nothing reads, without a codec or with one, and one that isn't there.
+    assert.equal((await printed(jpeg)).lost, true);
+    assert.equal((await printed(jpeg, { pixels: () => null })).lost, true);
+    assert.equal((await printed(null)).lost, true);
   });
 
   it("unfolds the model that a picture holds, or one that TripoSR makes of its subject first", async () => {

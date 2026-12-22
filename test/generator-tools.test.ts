@@ -344,6 +344,7 @@ describe("assembling for the chat", () => {
     thickness: 3,
     assembled: true,
     file: "/projects/Box.sc",
+    spared: null,
     refused: [],
     problems: [{ kind: "body-missing", part: "Lid" }],
     picture: null,

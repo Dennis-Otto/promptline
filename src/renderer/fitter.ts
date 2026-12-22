@@ -9,7 +9,7 @@
  */
 import type { Box } from "../shared/document/align.ts";
 import { boxOf } from "../shared/document/check.ts";
-import { fitMatrices } from "../shared/document/fits.ts";
+import { FIT_PROGRESS_MS, layFits } from "../shared/document/fits.ts";
 import type { Document, Id, Matrix } from "../shared/document/model.ts";
 
 /**
@@ -39,9 +39,6 @@ export type FitAnswer =
 /** The end of a count, as the page takes it. */
 export type FitDone = Omit<Extract<FitAnswer, { done: true }>, "id" | "done">;
 
-/** How often the worker says how far a count is, in ms. */
-export const FIT_PROGRESS_MS = 100;
-
 /** Runs a count in the worker, saying how far it is every so often, and at its end. */
 export function answerFit(
   job: FitJob,
@@ -51,35 +48,22 @@ export function answerFit(
 ): void {
   // Where the copies lie, without the step that places them: the worker only reads
   // the document that the page sent it, and the page makes the step with fitsAt.
-  const laying = fitMatrices(
+  const laid = layFits(
     job.document,
     job.ids,
     (object) => job.boxes[object.id] ?? boxOf(object),
+    {},
+    ({ length }) => post({ id: job.id, done: false, count: length }),
+    now,
+    every,
   );
-  const matrices: Matrix[] = [];
-  let said = now();
-  for (;;) {
-    const next = laying.next();
-    if (next.done) {
-      post({
-        id: job.id,
-        done: true,
-        count: matrices.length,
-        capped: next.value?.capped ?? false,
-        matrices: next.value ? matrices : null,
-      });
-      return;
-    }
-    if (next.value.kind === "again") {
-      matrices.length = 0;
-    } else if (next.value.kind === "laid") {
-      matrices.push(next.value.matrix);
-    }
-    if (now() - said >= every) {
-      said = now();
-      post({ id: job.id, done: false, count: matrices.length });
-    }
-  }
+  post({
+    id: job.id,
+    done: true,
+    count: laid?.matrices.length ?? 0,
+    capped: laid?.capped ?? false,
+    matrices: laid?.matrices ?? null,
+  });
 }
 
 /** What the page needs of a worker: posting a count, and hearing its answers and its failure. */

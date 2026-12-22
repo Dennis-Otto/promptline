@@ -4,8 +4,8 @@
  */
 import { alongSlides } from "./along.ts";
 import { followOperations, slideOperations } from "./follow.ts";
-import type { Document } from "./model.ts";
-import { applyAll, type Operation } from "./operations.ts";
+import type { Document, Id } from "./model.ts";
+import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
 
 /** Who made a step: the user by hand, or an agent by the name of its client. */
 export type Author =
@@ -88,6 +88,54 @@ export function leavesNothing(operations: readonly Operation[]): boolean {
   return added.size > 0 && removed.size === added.size;
 }
 
+/** An update of an object. */
+type Update = Extract<Operation, { type: "update-object" }>;
+
+/**
+ * Updates of objects made one after the other as one for each object, each field as the
+ * last of them sets it; null where another operation is among them.
+ */
+function oneForEach(operations: readonly Operation[]): Update[] | null {
+  const updates = new Map<Id, Update>();
+  for (const operation of operations) {
+    if (operation.type !== "update-object") {
+      return null;
+    }
+    const { type, id, patch } = operation;
+    updates.set(id, {
+      type,
+      id,
+      patch: { ...updates.get(id)?.patch, ...patch } as ObjectPatch,
+    });
+  }
+  return [...updates.values()];
+}
+
+/**
+ * Two steps that only update objects as one with one update for each of them, as an
+ * arrow key held down with a thousand objects selected makes hundreds of steps, which
+ * undo took seconds for: what undoes them gives each field its value from before the
+ * first, and doing them again the one that it has now. Null where they do more.
+ */
+function joinedUpdates(document: Document, inverses: readonly Operation[]) {
+  const undone = oneForEach(inverses);
+  return (
+    undone && {
+      inverses: undone,
+      operations: undone.map(({ type, id, patch }): Update => {
+        const now = document.objects[id] as unknown as Record<string, unknown>;
+        return {
+          type,
+          id,
+          patch: Object.fromEntries(
+            Object.keys(patch).map((key) => [key, now[key]]),
+          ) as ObjectPatch,
+        };
+      }),
+    }
+  );
+}
+
 /**
  * Where the steps of an answer of the agent stand in the history: done, with how many
  * steps of others came after its first, which go back with it; or taken back, and
@@ -108,6 +156,8 @@ export interface HistoryState {
   readonly revision: number;
   /** Its checkpoints; none where none was kept. */
   readonly checkpoints?: readonly Checkpoint[];
+  /** What tells this drawing from any other, as History.drawing; a new drawing has none yet. */
+  readonly drawing?: object | undefined;
 }
 
 export class History {
@@ -116,6 +166,7 @@ export class History {
   readonly #undone: Step[] = [];
   #checkpoints: Checkpoint[] = [];
   #revision = 0;
+  #drawing: object = {};
   /** The answer of the agent that made each step, by its id, where one did. */
   readonly #turns = new WeakMap<Transaction, string>();
   /**
@@ -153,8 +204,18 @@ export class History {
     return this.#revision;
   }
 
+  /**
+   * What tells the drawing that the history holds from any other that it held or will
+   * hold, by what it is alone: the same while its steps go on and once it is taken up
+   * again from a parked state, another one after a reset.
+   */
+  get drawing(): object {
+    return this.#drawing;
+  }
+
   /** Starts again with another document, such as one opened from a file, without steps. */
   reset(document: Document): void {
+    this.#drawing = {};
     this.#document = document;
     this.#done.length = 0;
     this.#undone.length = 0;
@@ -170,6 +231,7 @@ export class History {
       undone: [...this.#undone],
       revision: this.#revision,
       checkpoints: [...this.#checkpoints],
+      drawing: this.#drawing,
     };
   }
 
@@ -180,6 +242,7 @@ export class History {
     this.#undone.splice(0, this.#undone.length, ...state.undone);
     this.#checkpoints = [...(state.checkpoints ?? [])];
     this.#revision = state.revision;
+    this.#drawing = state.drawing ?? {};
   }
 
   /** The checkpoints, the oldest first. */
@@ -323,10 +386,15 @@ export class History {
         this.#done.pop();
         made = null;
       } else {
-        made = { ...newest.transaction, operations: joined };
+        const back = [...inverses, ...newest.inverses];
+        const both = joinedUpdates(document, back);
+        made = {
+          ...newest.transaction,
+          operations: both?.operations ?? joined,
+        };
         this.#done[this.#done.length - 1] = {
           transaction: made,
-          inverses: [...inverses, ...newest.inverses],
+          inverses: both?.inverses ?? back,
         };
       }
     } else {
@@ -373,8 +441,9 @@ export class History {
    * Makes steps that are done one step under a label, such as the steps of the tools
    * that an agent ran in one call: each run of them in a row becomes one step, which
    * undo takes back and redo applies as one. A step of someone else between them stays
-   * a step of its own, and one of them that is no longer done is left as it is. How
-   * many steps they are now.
+   * a step of its own, and one of them that is no longer done is left as it is. The
+   * one step belongs to the answer that any of them was marked for, so that the chat
+   * still takes the answer back. How many steps they are now.
    */
   merge(steps: readonly Transaction[], label: string): number {
     const ours = new Set(steps);
@@ -384,13 +453,20 @@ export class History {
     const close = () => {
       const [first] = run;
       if (first) {
+        const transaction: Transaction = {
+          label,
+          author: first.transaction.author,
+          operations: run.flatMap(allOf),
+        };
+        for (const step of run) {
+          const turn = this.#turns.get(step.transaction);
+          if (turn !== undefined) {
+            this.#turns.set(transaction, turn);
+          }
+        }
         // Their operations in the order they were made, undone the other way round.
         merged.push({
-          transaction: {
-            label,
-            author: first.transaction.author,
-            operations: run.flatMap(allOf),
-          },
+          transaction,
           inverses: [...run].reverse().flatMap((step) => step.inverses),
         });
         count += 1;
@@ -549,7 +625,8 @@ export class History {
     }
     const { document, inverses } = applyAll(this.#document, allOf(step));
     this.#document = document;
-    this.#done.push({ transaction: step.transaction, inverses });
+    // With what the step led to, which the next undo and redo take with it again.
+    this.#done.push({ ...step, inverses });
     this.#revision += 1;
     return step.transaction.label;
   }
@@ -609,15 +686,4 @@ export function historyList(history: History): HistoryList {
         }
       : {}),
   };
-}
-
-/**
- * The document after a transaction, without committing it: what the proposal mode
- * shows beside the document as it is, before the user takes the step or leaves it.
- */
-export function propose(
-  document: Document,
-  transaction: Transaction,
-): Document {
-  return applyAll(document, transaction.operations).document;
 }

@@ -24,6 +24,7 @@ const REVIEWED: readonly FindingKind[] = [
   "outside",
   "beyond-machine",
   "not-offered",
+  "vinyl-laser",
   "reserved",
   "overlap",
   "too-close",
@@ -33,6 +34,7 @@ const REVIEWED: readonly FindingKind[] = [
   "crossing",
   "too-fine",
   "thin-web",
+  "mark-on-cut",
   "pin-tight",
   "pin-loose",
   "tiny",
@@ -91,6 +93,8 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `reaches beyond the working area of the ${problem.machine}`,
   "not-offered": (problem) =>
     `has the process ${problem.process}, which the ${problem.machine} doesn't offer`,
+  "vinyl-laser": (problem) =>
+    `is vinyl on a plate that the ${problem.machine} cuts: vinyl is PVC, which gives off chlorine under a laser, so move it to a plate of the C1 and never leave it as it is`,
   overlap: () => "lie on each other: the parts overlap",
   "too-close": (problem) =>
     `lie nearer than ${problem.size} mm to each other, too close to cut apart`,
@@ -103,6 +107,8 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `has a detail or a gap narrower than ${problem.size} mm, which the laser burns away`,
   "thin-web": (problem) =>
     `leave a web of material narrower than ${problem.size} mm between their cuts, as between a hole and the edge, which breaks or burns through`,
+  "mark-on-cut": () =>
+    "are a mark and the part or the hole whose cut runs through it and takes a piece of it away: move it onto the part, or make it smaller",
   "pin-tight": (problem) =>
     `are a hole and the part through it, which reaches ${problem.size} mm into the material around the hole: it doesn't go in or splits the part`,
   "pin-loose": (problem) =>

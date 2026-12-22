@@ -438,11 +438,11 @@ describe("the check of thin webs", () => {
     const html = checkListHtml(findings, document, textOf("en"));
     assert.match(
       html,
-      /2 web\(s\) of material between the cuts of a part are narrower than 2\.55 mm/,
+      /2 webs of material between the cuts of a part are narrower than 2\.55 mm/,
     );
     assert.match(
       checkListHtml(findings, document, textOf("de"), "de"),
-      /2 Steg\(e\) zwischen den Schnitten eines Teils sind schmaler als 2,55 mm/,
+      /2 Stege zwischen den Schnitten eines Teils sind schmaler als 2,55 mm/,
     );
     const problems = newProblems(cut([PLATE[0] as DrawObject]), document);
     assert.deepEqual(

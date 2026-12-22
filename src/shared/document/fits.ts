@@ -1,9 +1,9 @@
 /**
  * How many more fit: copies of a part laid onto the free material one after the
  * other, as many as fit beside what lies there already, with the gap of the nesting
- * between them. The free material is the zone where the camera of the laser found
- * material, or else the artboard less its margin; every object on it already, the
- * part itself among them, keeps its room. Each copy lands as high and then as far
+ * between them. The free material is that of the plate that the part lies on: the zone
+ * where the camera of the laser found material, or else its artboard less its margin;
+ * every object on it already, the part itself among them, keeps its room. Each copy lands as high and then as far
  * left as it fits by its shape, as the nesting lays parts, and lies as the part lies
  * or half round, which keeps the grain of wood, or where turning is asked for at any
  * whole degree that lays it flat (turnsOf). Copies laid in rows, every one in the same way, as a hand lays balls
@@ -15,16 +15,22 @@ import type { BoxOf } from "./align.ts";
 import type { Bed } from "./bed.ts";
 import { latticeSpots } from "./lattice.ts";
 import {
+  bedPlate,
   type Document,
   type DrawObject,
   IDENTITY,
   type Id,
   type Matrix,
+  plateArtboard,
+  plateAt,
+  plateLeft,
+  plateTop,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import { blocksNesting } from "./plates.ts";
+import { type Bounds, boundsOf } from "./region.ts";
 import { copiesAt } from "./repeat.ts";
 import {
   copyTaken,
@@ -64,7 +70,7 @@ export interface FitOptions {
   readonly gap?: number | undefined;
   readonly turn?: boolean | undefined;
   readonly margin?: number | undefined;
-  /** The zone of the material, that of the bed unless another or none (null) is given. */
+  /** The zone of the material on the plate of the part, that of the bed where it lies there unless another or none (null) is given. */
   readonly zone?: Bed["zone"] | null | undefined;
   /** The most copies to count, MAX_FITS unless given. */
   readonly limit?: number | undefined;
@@ -161,15 +167,18 @@ export function fitsAt(
 }
 
 /**
- * A step of laying the copies: one of the setting up, a copy laid by its transform, or
- * the copies laid anew from none, as rows lay more than one by one did.
+ * A step of laying the copies: one of the setting up, a copy laid by its transform, the
+ * search for rows that lay more, which takes longest, or the copies laid anew from none,
+ * as rows lay more than one by one did.
  */
 export type Laying =
   | { readonly kind: "preparing" }
   | { readonly kind: "laid"; readonly matrix: Matrix }
+  | { readonly kind: "searching" }
   | { readonly kind: "again" };
 
 const PREPARING: Laying = { kind: "preparing" };
+const SEARCHING: Laying = { kind: "searching" };
 const AGAIN: Laying = { kind: "again" };
 
 /**
@@ -193,15 +202,27 @@ export function* fitMatrices(
   }
   const gap = options.gap ?? NEST_GAP;
   const margin = options.margin ?? NEST_MARGIN;
+  // On the plate that the part lies on, by its middle: the sheet begins at its corner.
+  const { x, y, width: wide, height: tall } = boundsOf(lines) as Bounds;
+  const plate = plateAt(document, x + wide / 2, y + tall / 2);
+  const left = plateLeft(document, plate);
+  const top = plateTop(document, plate);
   const zone =
-    options.zone === undefined ? document.bed?.zone : (options.zone ?? null);
+    options.zone !== undefined
+      ? options.zone
+      : plate === bedPlate(document)
+        ? document.bed?.zone
+        : null;
   const limit = options.limit ?? MAX_FITS;
-  const { width, height } = document.artboard;
+  const artboard = plateArtboard(document, plate);
+  const { width, height } = artboard;
   const side = Math.max(width, height);
   // On the cells of the nesting.
   const cell = Math.max(0.5, side / 1200);
   const by = Math.ceil(gap / cell + 1);
-  // Without material found, the artboard less its margin is where the copies go.
+  // Without material found, the artboard less its margin is where the copies go: all of
+  // an artboard too small for the usual margin, but nowhere where the call gave one that
+  // leaves no room.
   const area =
     zone ??
     (margin > 0 && 2 * margin < Math.min(width, height)
@@ -213,10 +234,12 @@ export function* fitMatrices(
             [margin, height - margin],
           ] as Point[],
         ]
-      : null);
-  const sheet = sheetOf(document.artboard, cell, by, area);
+      : options.margin
+        ? []
+        : null);
+  const sheet = sheetOf(artboard, cell, by, area);
   const taken = takenOf(sheet);
-  // What lies on the artboard already keeps its room, the part among them: what the
+  // What lies on the plate already keeps its room, the part among them: what the
   // machine makes, and the helpers that keep a place free (blocksNesting).
   for (const layer of document.layers) {
     for (const id of layer.objects) {
@@ -224,7 +247,11 @@ export function* fitMatrices(
         ? silhouetteOf(document.objects[id] as DrawObject, boxOf, cell)
         : null;
       if (covered) {
-        cover(sheet, taken, covered);
+        cover(sheet, taken, {
+          ...covered,
+          x: covered.x - left,
+          y: covered.y - top,
+        });
         yield PREPARING;
       }
     }
@@ -248,7 +275,7 @@ export function* fitMatrices(
   /** A copy laid at x, y in a way. */
   const laid = (way: Way, x: number, y: number): Laying => ({
     kind: "laid",
-    matrix: laidTransform(sheet, way, x, y, IDENTITY),
+    matrix: laidTransform(sheet, way, x, y, IDENTITY, left, top),
   });
   let count = 0;
   while (count < limit) {
@@ -275,6 +302,9 @@ export function* fitMatrices(
     yield laid(way, x, y);
   }
   // Where rows lay more copies, the rows: laid again from the first copy.
+  if (count < limit) {
+    yield SEARCHING;
+  }
   const rows =
     count < limit ? latticeSpots(sheet, free, ways.slice(0, 8), limit) : [];
   if (rows.length > count) {
@@ -286,6 +316,51 @@ export function* fitMatrices(
     }
   }
   return { capped: count === limit };
+}
+
+/** How often a count off the thread that shows it says where its copies lie so far, in ms. */
+export const FIT_PROGRESS_MS = 100;
+
+/** Where the copies of a part lie at the end of a count, and whether it stopped at its most. */
+export interface FitsLaid {
+  readonly matrices: readonly Matrix[];
+  readonly capped: boolean;
+}
+
+/**
+ * Where the copies of a part fit, as fitMatrices lays them, in one go, for a thread
+ * beside the one that shows them: `say` hears every so often where those laid so far
+ * lie, and before the search for rows, which takes longest; they start from none again
+ * where rows lay more. The step that places them is
+ * made with fitsAt where the document is written. Null for a part without a size.
+ */
+export function layFits(
+  document: Document,
+  ids: readonly Id[],
+  boxOf: BoxOf,
+  options: FitOptions,
+  say?: (matrices: readonly Matrix[]) => void,
+  now: () => number = () => performance.now(),
+  every = FIT_PROGRESS_MS,
+): FitsLaid | null {
+  const laying = fitMatrices(document, ids, boxOf, options);
+  const matrices: Matrix[] = [];
+  let said = now();
+  for (;;) {
+    const next = laying.next();
+    if (next.done) {
+      return next.value && { matrices, capped: next.value.capped };
+    }
+    if (next.value.kind === "again") {
+      matrices.length = 0;
+    } else if (next.value.kind === "laid") {
+      matrices.push(next.value.matrix);
+    }
+    if (next.value.kind === "searching" || now() - said >= every) {
+      said = now();
+      say?.([...matrices]);
+    }
+  }
 }
 
 /**
@@ -333,6 +408,9 @@ export function* fitSteps(
       return next.value && counted(next.value.capped);
     }
     const step = next.value;
+    if (step.kind === "searching") {
+      continue;
+    }
     if (step.kind === "preparing") {
       yield preparing;
     } else if (step.kind === "again") {

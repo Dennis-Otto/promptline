@@ -22,6 +22,7 @@ import {
   c1PrintValues,
   c1Problem,
   c1Range,
+  c1Read,
   c1SettingsOf,
   c1Takes,
   c1ToolOf,
@@ -38,7 +39,8 @@ import {
   PRINT_EFFECTS,
   TIPS,
 } from "../src/shared/document/c1-tools.ts";
-import { checkDocument } from "../src/shared/document/check.ts";
+import { checkDocument, leanDocument } from "../src/shared/document/check.ts";
+import { dataUrlOf } from "../src/shared/document/image.ts";
 import {
   createDocument,
   type Document,
@@ -50,6 +52,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 
 const text = textOf("en");
 
@@ -321,6 +324,50 @@ describe("the tools of the C1", () => {
     );
   });
 
+  it("come back from the values of xTool Studio as the settings that wrote them", () => {
+    const every: readonly C1Settings[] = [
+      { tool: "fine-cut", pressure: 150, speed: 80, passes: 2 },
+      { tool: "deep-cut" },
+      { tool: "deep-cut", passes: 3 },
+      { tool: "knife", pressure: 900, passes: 12 },
+      { tool: "rotary", speed: 30 },
+      { tool: "ultrasonic", power: 40, passes: 2 },
+      { tool: "ultrasonic-chop" },
+      { tool: "ultrasonic-punch" },
+      { tool: "emboss-line", foil: "silver", tip: "fine" },
+      { tool: "foil-line", foil: "rose-gold", tip: "medium", temperature: 70 },
+      { tool: "pen-line", pen: "blue", width: 2 },
+      { tool: "print", effect: "anti-bleed", bleed: true },
+      { tool: "emboss-fill", tip: "bold", spacing: 0.5, angle: 45 },
+      { tool: "emboss-fill", tip: "bold" },
+      { tool: "foil-fill", pattern: "spiral", temperature: 50 },
+      { tool: "pen-fill", pen: "green", pattern: "zigzag", spacing: 1 },
+    ];
+    for (const c1 of every) {
+      const process = PROCESSES.find((each) =>
+        c1ToolsFor(each).includes(c1.tool as (typeof C1_TOOLS)[number]),
+      ) as Process;
+      const layer = { process, c1 };
+      const type = c1ExportType(layer, process, {})[process] as string;
+      const values = c1ExportValues(layer, process);
+      assert.deepEqual(c1Read(type, values), c1, JSON.stringify(c1));
+    }
+    // The first tool of a process as xTool Studio starts it is what a layer has anyway.
+    for (const process of ["cut", "score", "engrave-vector"] as const) {
+      const type = c1ExportType({ process }, process, {})[process] as string;
+      assert.equal(
+        c1Read(type, c1ExportValues({ process }, process)),
+        undefined,
+      );
+    }
+    // A value that the tool can't have is left out, and another machine has no tool.
+    assert.deepEqual(c1Read("DQ_CUT", { cutValue: 1e9, speed: 25 }), {
+      tool: "knife",
+      speed: 25,
+    });
+    assert.equal(c1Read("VECTOR_CUTTING", { speed: 25 }), undefined);
+  });
+
   it("know the materials ironed onto fabric and which go mirrored", () => {
     assert.deepEqual(
       IRON_ON_MATERIALS.map((material) => ironsMirrored(material)),
@@ -395,6 +442,35 @@ describe("the check of the C1", () => {
       c1Items(paper, () => true).map((item) => item.kind),
       ["iron-on", "iron-on-picture"],
     );
+    // A PNG can, also where the check has its size alone, as in the window and the chat.
+    const png = encodePng({
+      width: 4,
+      height: 4,
+      rgba: new Uint8Array(64).fill(200),
+    });
+    const found = (bytes: Uint8Array) => {
+      const printed = onC1(
+        "print-and-cut",
+        [{ ...jpeg, src: dataUrlOf(bytes, "image/png") } as DrawObject],
+        { ironOn: "light-paper" },
+      );
+      const kinds = checkDocument(printed).map((each) => each.kind);
+      assert.deepEqual(
+        checkDocument(leanDocument(printed)).map((each) => each.kind),
+        kinds,
+      );
+      return kinds.includes("iron-on-picture");
+    };
+    assert.equal(found(png), false);
+    // One of 4 bits, or interlaced, isn't read by its pixels.
+    for (const [at, value] of [
+      [24, 4],
+      [28, 1],
+    ] as const) {
+      const other = Uint8Array.from(png);
+      other[at] = value;
+      assert.equal(found(other), true);
+    }
     for (const kind of [
       "iron-on",
       "iron-on-picture",
@@ -519,6 +595,21 @@ describe("the row of a layer on the C1", () => {
     assert.doesNotMatch(foiled, /data-act="iron-on"/);
     const none = { ...cut, process: "none" as const };
     assert.equal(c1RowHtml(none, text), "");
+    // The numbers as the language writes them, typed and xTool Studio's own.
+    const pen = {
+      ...cut,
+      process: "score" as const,
+      c1: { tool: "pen-line", width: 0.5 } as C1Settings,
+      ironOn: undefined,
+    };
+    assert.match(
+      c1RowHtml(pen, textOf("de")),
+      /name="c1-width" value="0,5" placeholder="0,4"/,
+    );
+    assert.match(
+      c1RowHtml(pen, text),
+      /name="c1-width" value="0.5" placeholder="0.4"/,
+    );
     const ironed = c1RowHtml({ ...cut, ironOn: "vinyl" }, text);
     assert.match(ironed, /value="vinyl" selected/);
     for (const choices of [FOILS, TIPS, PENS, PATTERNS, PRINT_EFFECTS]) {

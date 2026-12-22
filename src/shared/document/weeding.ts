@@ -93,11 +93,84 @@ export function inside(outline: readonly Point[], [x, y]: Point): boolean {
   return within;
 }
 
-function boxOfPoints(points: readonly Point[]): Rectangle {
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  const [x, y] = [Math.min(...xs), Math.min(...ys)];
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+/** The least and the most of x and of y of points. */
+interface Reach {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/**
+ * How far points reach, one after the other: handed to Math.min all at once, more than
+ * some hundred thousand of them overflow the stack.
+ */
+function reachOf(points: readonly Point[]): Reach {
+  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  return { left, right, top, bottom };
+}
+
+function boxOfReach({ left, right, top, bottom }: Reach): Rectangle {
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** Far more than the rounding of a place in mm, so that a box only rules out what is surely outside. */
+const SURELY = 1e-6;
+
+/** How far each line reaches, once for all the heights that ask. */
+const reaches = new WeakMap<Line, Reach>();
+function keptReach(line: Line): Reach {
+  const kept = reaches.get(line) ?? reachOf(line.points);
+  reaches.set(line, kept);
+  return kept;
+}
+
+/** How many rows rowsOf makes at most. */
+const MOST_ROWS = 256;
+
+/**
+ * The outlines that may reach the height of a point of one of them, found by rows as
+ * high as the middle outline: each letter of a page of thousands asks only those of its
+ * line of text.
+ */
+function rowsOf<Outlined extends { readonly reach: Reach }>(
+  outlines: readonly Outlined[],
+): (y: number) => readonly Outlined[] {
+  const heights = outlines
+    .map(({ reach }) => reach.bottom - reach.top)
+    .sort((one, two) => one - two);
+  let [first, last] = [Infinity, -Infinity];
+  for (const { reach } of outlines) {
+    first = Math.min(first, reach.top);
+    last = Math.max(last, reach.bottom);
+  }
+  const height = Math.max(
+    // Of no outline there is none, and nobody asks.
+    heights[heights.length >> 1] as number,
+    (last - first) / MOST_ROWS,
+    SURELY,
+  );
+  const rowAt = (y: number) => Math.floor((y - first) / height);
+  const rows = new Map<number, Outlined[]>();
+  for (const outline of outlines) {
+    const { top, bottom } = outline.reach;
+    for (let row = rowAt(top); row <= rowAt(bottom); row += 1) {
+      const there = rows.get(row);
+      if (there) {
+        there.push(outline);
+      } else {
+        rows.set(row, [outline]);
+      }
+    }
+  }
+  // The outline whose point asks lies in its row itself.
+  return (y) => rows.get(rowAt(y)) as Outlined[];
 }
 
 /**
@@ -106,19 +179,29 @@ function boxOfPoints(points: readonly Point[]): Rectangle {
  * belongs to the part around it. An open line is a part of its own, without an inside.
  */
 function partsOf(lines: readonly Line[]): Part[] {
+  // Few outlines reach a point at all, which saves asking each of a design of
+  // thousands of shapes for each other one.
+  const closed = lines.flatMap((line, index) =>
+    line.closed ? [{ index, points: line.points, reach: keptReach(line) }] : [],
+  );
+  const reaching = rowsOf(closed);
   return lines.flatMap((line, index): Part[] => {
     if (!line.closed) {
-      return [{ outline: null, box: boxOfPoints(line.points) }];
+      return [{ outline: null, box: boxOfReach(keptReach(line)) }];
     }
-    const hole = lines.some(
-      (other, at) =>
-        at !== index &&
-        other.closed &&
-        inside(other.points, line.points[0] as Point),
+    const [x, y] = line.points[0] as Point;
+    const hole = reaching(y).some(
+      (other) =>
+        y >= other.reach.top &&
+        y <= other.reach.bottom &&
+        x >= other.reach.left - SURELY &&
+        x <= other.reach.right + SURELY &&
+        other.index !== index &&
+        inside(other.points, [x, y]),
     );
     return hole
       ? []
-      : [{ outline: line.points, box: boxOfPoints(line.points) }];
+      : [{ outline: line.points, box: boxOfReach(keptReach(line)) }];
   });
 }
 
@@ -190,6 +273,11 @@ export function clearPieces(
 ): (readonly [number, number])[] {
   const blocked: (readonly [number, number])[] = [];
   for (const line of lines) {
+    // A line that lies higher or lower than the distance blocks nothing.
+    const { top, bottom } = keptReach(line);
+    if (c < top - distance - SURELY || c > bottom + distance + SURELY) {
+      continue;
+    }
     const count = line.closed ? line.points.length : line.points.length - 1;
     for (let at = 0; at < count; at += 1) {
       const span = nearSide(
@@ -204,8 +292,8 @@ export function clearPieces(
     }
   }
   // Inside a part, between the places where the line crosses its outline.
-  for (const { outline } of parts) {
-    if (!outline) {
+  for (const { outline, box } of parts) {
+    if (!outline || c < box.y || c > box.y + box.height + SURELY) {
       continue;
     }
     const crossings: number[] = [];
@@ -310,15 +398,17 @@ export function weedingCuts(
   const { margin } = weeding;
   // The frame goes around the box that it is given too, as the same frame of each
   // colour of a design of vinyl.
-  const all = boxOfPoints([
-    ...used.flatMap((line) => line.points),
-    ...(within
-      ? ([
-          [within.x, within.y],
-          [within.x + within.width, within.y + within.height],
-        ] as const)
-      : []),
-  ]);
+  const all = boxOfReach(
+    reachOf([
+      ...used.flatMap((line) => line.points),
+      ...(within
+        ? ([
+            [within.x, within.y],
+            [within.x + within.width, within.y + within.height],
+          ] as const)
+        : []),
+    ]),
+  );
   const frame = {
     x: all.x - margin,
     y: all.y - margin,
@@ -422,7 +512,9 @@ export function weedingEdit(
   const objects = ids.map((id) => document.objects[id] as DrawObject);
   const cuts = weedingCuts(objects.flatMap(objectLines), weeding, within);
   if (!cuts) {
-    throw new DocumentError("None of the objects has an outline to weed.");
+    throw new DocumentError("None of the objects has an outline to weed.", {
+      key: "refused.noOutline",
+    });
   }
   const own = document.layers.find(
     (layer) =>

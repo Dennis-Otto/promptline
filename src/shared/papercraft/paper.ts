@@ -17,8 +17,8 @@ import type {
   Process,
   Style,
 } from "../document/model.ts";
-import { newId } from "../document/model.ts";
-import { apply, type Operation } from "../document/operations.ts";
+import type { Operation } from "../document/operations.ts";
+import { running } from "../document/running.ts";
 import { HERSHEY_FONTS } from "../document/single-line-hershey.ts";
 import { encodePng, type Pixels } from "../png.ts";
 import { dot, type Solid, type Vec3 } from "./mesh.ts";
@@ -438,12 +438,7 @@ export function paperEdit(
 ): PaperEdit {
   const names = options.names ?? PAPER_NAMES;
   const printing = options.machine === "o1";
-  let running = document;
-  const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
+  const steps = running(document);
   // On the C1 a layer takes the tool that the paper needs: the folds one that embosses
   // (DQ_PRESS_LINE), not the pen's or the foil's, and the numbers one of ink.
   const c1 = options.machine === "c1";
@@ -453,16 +448,18 @@ export function paperEdit(
     tool: C1Tool | null,
     bottom = false,
   ): Id => {
-    const found = running.layers.find(
-      (layer) =>
-        layer.process === process &&
-        (tool === null || c1ToolOf(layer) === tool),
-    );
+    const found = steps
+      .layers()
+      .find(
+        (layer) =>
+          layer.process === process &&
+          (tool === null || c1ToolOf(layer) === tool),
+      );
     if (found) {
       return found.id;
     }
-    const id = newId(running, "layer");
-    run({
+    const id = steps.newId("layer");
+    steps.run({
       type: "add-layer",
       layer: {
         id,
@@ -473,7 +470,7 @@ export function paperEdit(
         objects: [],
         ...(tool === null ? {} : { c1: { tool } }),
       },
-      index: bottom ? 0 : running.layers.length,
+      index: bottom ? 0 : steps.layers().length,
     });
     return id;
   };
@@ -508,8 +505,8 @@ export function paperEdit(
       net.pieces.length === 1
         ? options.title
         : `${options.title} ${names.piece} ${index + 1}`;
-    const group = newId(running, "group");
-    run({ type: "add-group", group: { id: group, name: title } });
+    const group = steps.newId("group");
+    steps.run({ type: "add-group", group: { id: group, name: title } });
     const ids: Id[] = [];
     const add = (
       layer: Id,
@@ -518,7 +515,7 @@ export function paperEdit(
         | { kind: "path"; d: string; style: Style }
         | { kind: "image"; width: number; height: number; src: string },
     ) => {
-      const id = newId(running, shape.kind === "path" ? "path" : "image");
+      const id = steps.newId(shape.kind === "path" ? "path" : "image");
       const base = {
         id,
         name: `${title} ${name}`,
@@ -537,14 +534,10 @@ export function paperEdit(
               height: shape.height,
               src: shape.src,
             };
-      run({
+      steps.run({
         type: "add-object",
         layer,
-        index: (
-          running.layers.find((each) => each.id === layer) as {
-            objects: readonly Id[];
-          }
-        ).objects.length,
+        index: steps.end(layer),
         object,
       });
       ids.push(id);
@@ -609,7 +602,7 @@ export function paperEdit(
     groups.push(group);
     parts.push(ids);
     x += laid.width + 5;
-    each(index + 1, running);
+    each(index + 1, steps.document());
   });
-  return { operations, groups, parts };
+  return { operations: steps.operations, groups, parts };
 }

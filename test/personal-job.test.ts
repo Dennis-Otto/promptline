@@ -22,6 +22,7 @@ import {
   type CopyProgress,
   personalRequest,
 } from "../src/shared/document/personalize.ts";
+import { plateObjects } from "../src/shared/document/plates.ts";
 import type { Point } from "../src/shared/document/region.ts";
 import { singleLineFont } from "../src/shared/document/single-line.ts";
 import {
@@ -204,6 +205,24 @@ describe("a series of names in the worker", () => {
       Object.values(after.groups ?? {}).map((group) => group.name),
       ["Anna", "Ben", "Carla", "Dieter"],
     );
+  });
+
+  it("leaves the design on a plate of two sides, onto which its back is drawn, and lays its copies", () => {
+    const document = applyAll(tag(), [
+      {
+        type: "set-plates",
+        plates: 2,
+        backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+      },
+    ]).document;
+    const { result } = run(jobOf(document, ["Ben", "Cleo"], "nest"));
+    const after = applyAll(document, result.operations).document;
+    assert.deepEqual([result.plates, result.left], [3, 0]);
+    assert.deepEqual(plateObjects(after, 0).sort(), ["frame", "name"]);
+    assert.equal(plateObjects(after, 2).length, 2);
+    // A list of one name has no copy to lay.
+    const one = run(jobOf(document, ["Ben"], "nest")).result;
+    assert.deepEqual([one.plates, one.left, one.copies.length], [2, 0, 1]);
   });
 
   it("lays each name onto a piece on the bed, and names those left over", () => {

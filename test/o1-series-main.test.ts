@@ -454,6 +454,66 @@ describe("the window's calls of the series on the O1's board", () => {
     assert.equal(unknown.message, "Odd.");
   });
 
+  it("works on the drawing as it is once the blanks are found, and commits nothing where it changed during the glide", async () => {
+    const scan = lastScan([keychain(20, 20), keychain(100, 20)]);
+    const add = (history: History, id: string) => {
+      history.commit({
+        label: "Draw",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            object: rectOf(id, 60, 60, 5, 5),
+            layer: "engrave",
+            index: 0,
+          },
+        ],
+      });
+    };
+    // A rectangle drawn while the blanks are searched takes the id that the first copy
+    // would have had.
+    const searching = watched(drawing([rectOf("logo", 20, 20, 10, 10)]), {
+      lastScan: async () => {
+        add(searching.history, "rect-1");
+        return scan;
+      },
+    });
+    const placed = await placeOnBlanks(searching.deps, {
+      ids: ["logo"],
+      fetch: true,
+    });
+    assert.equal(placed.blanks, 2);
+    assert.equal(searching.history.steps.length, 2);
+    // One drawn while the prints glide: the step was made without it.
+    let frames = 0;
+    const glide = watched(drawing([rectOf("logo", 20, 20, 10, 10)]), {
+      lastScan: async () => scan,
+      wait: async () => {
+        frames += 1;
+        if (frames === 1) {
+          add(glide.history, "rect-1");
+        }
+      },
+    });
+    await assert.rejects(
+      placeOnBlanks(glide.deps, { fetch: true }),
+      /The drawing changed while the prints glided into place/,
+    );
+    assert.equal(glide.history.steps.length, 1);
+    assert.equal(glide.looks.at(-1), null);
+    assert.equal(
+      (
+        windowProblem(
+          new DocumentError(
+            "The drawing changed while the prints glided into place: run it once more.",
+          ),
+          textOf("de"),
+        ) as Error
+      ).message,
+      textOf("de")("o1.problemChanged"),
+    );
+  });
+
   it("places the selection, or the drawing's design, onto the blanks of the newest scan", async () => {
     const scan = lastScan([keychain(20, 20), keychain(100, 20)]);
     const chosen = window(
@@ -746,7 +806,7 @@ describe("the texts and looks of the series", () => {
   it("says what came of each series in a line", () => {
     assert.equal(
       blanksText({ plate: 1, blanks: 3, smaller: 0 }),
-      "The design lies on 3 blank(s), on plate 2.",
+      "The design lies on 3 blanks, on plate 2.",
     );
     assert.match(
       blanksText({ plate: 1, blanks: 3, smaller: 2 }, "de"),
@@ -761,7 +821,7 @@ describe("the texts and looks of the series", () => {
         turned: [],
         strangers: 0,
       }),
-      "Prints lie on 3 of 3 part(s), on plate 2.",
+      "Prints lie on 3 of 3 parts, on plate 2.",
     );
     const told = partsText({
       plate: 1,
@@ -773,10 +833,10 @@ describe("the texts and looks of the series", () => {
     });
     assert.match(told, /Not on the board: part 2, 3\./);
     assert.match(told, /Turned over: part 4\./);
-    assert.match(told, /1 outline\(s\) on the board are no part\./);
+    assert.match(told, /1 outline on the board is no part\./);
     assert.equal(
       jigText({ plate: 0, pockets: 8, width: 120.5, height: 60 }, "de"),
-      "Eine Schablone von 120,5 × 60 mm mit 8 Aussparung(en), auf Platte 1: Schneide sie am X1.",
+      "Eine Schablone von 120,5 × 60 mm mit 8 Aussparungen, auf Platte 1: Schneide sie am X1.",
     );
     assert.match(
       jigFillText({ plate: 1, pockets: 8, by: "scan" }),
@@ -799,7 +859,7 @@ describe("the texts and looks of the series", () => {
     };
     assert.deepEqual(nestLookText(look, "en"), {
       title: "Printing into the jig",
-      detail: "4 pocket(s)",
+      detail: "4 pockets",
     });
     assert.equal(
       nestLookText({ ...look, what: "blanks" }, "de").title,

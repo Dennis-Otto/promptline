@@ -10,10 +10,13 @@ import {
   type Document,
   type DrawObject,
   type Id,
-  newId,
+  layerHolding,
   stacked,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import { newIds } from "./new-ids.ts";
+import type { Operation } from "./operations.ts";
+import { type Draft, parsePath, toPathData } from "./path-data.ts";
+import { partOf, type Subpath, subpathsOf } from "./subpaths.ts";
 
 /** A step of the history, as the window and the chat commit it. */
 interface Edit {
@@ -21,141 +24,89 @@ interface Edit {
   readonly operations: Operation[];
 }
 
-import { type Draft, parsePath, toPathData } from "./path-data.ts";
+/** Whether a part is a hole of the one right around it, not a shape of its own. */
+const isHole = (part: Subpath) => part.depth % 2 === 1;
 
-interface Bounds {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
-
-/** The box around the points and handles of a part. */
-function boundsOf(part: Draft): Bounds {
-  const points = part.anchors.flatMap((anchor) => [
-    anchor.at,
-    ...(anchor.in ? [anchor.in] : []),
-    ...(anchor.out ? [anchor.out] : []),
-  ]);
-  return {
-    left: Math.min(...points.map(([x]) => x)),
-    top: Math.min(...points.map(([, y]) => y)),
-    right: Math.max(...points.map(([x]) => x)),
-    bottom: Math.max(...points.map(([, y]) => y)),
-  };
-}
-
-function inside(inner: Bounds, outer: Bounds): boolean {
-  return (
-    inner.left >= outer.left &&
-    inner.top >= outer.top &&
-    inner.right <= outer.right &&
-    inner.bottom <= outer.bottom &&
-    (inner.right - inner.left) * (inner.bottom - inner.top) <
-      (outer.right - outer.left) * (outer.bottom - outer.top)
+/**
+ * The parts of a path or a text as shapes of their own, as path data, each with its
+ * holes, or each hole a shape of its own too where `holes` says so; null for an object
+ * that is one shape as it is.
+ */
+export function pieces(object: DrawObject, holes = false): string[] | null {
+  const parts = subpathsOf(object) ?? [];
+  const shapes = holes ? parts : parts.filter((part) => !isHole(part));
+  if (shapes.length < 2) {
+    return null;
+  }
+  // The data reads, as its parts were read from it.
+  const drafts = parsePath((object as { d: string }).d) as Draft[];
+  // The holes of each shape by the place of the part around them.
+  const inside = new Map<number, Draft[]>();
+  for (const part of holes ? [] : parts.filter(isHole)) {
+    const around = inside.get(part.holder);
+    const draft = drafts[part.index] as Draft;
+    if (around) {
+      around.push(draft);
+    } else {
+      inside.set(part.holder, [draft]);
+    }
+  }
+  return shapes.map(({ index }) =>
+    toPathData([drafts[index] as Draft, ...(inside.get(index) ?? [])]),
   );
 }
 
 /**
- * The parts of a path as shapes of their own, each with its holes, or each hole a shape
- * of its own too where `holes` says so; null for one part.
+ * Whether a selection has a path or a text of several shapes to break apart: by the
+ * parts that subpaths.ts keeps of each object, as every right click asks.
  */
-export function pieces(d: string, holes = false): string[] | null {
-  const parts = (parsePath(d) ?? []).filter((part) => part.anchors.length > 0);
-  if (parts.length < 2) {
-    return null;
-  }
-  if (holes) {
-    return parts.map((part) => toPathData([part]));
-  }
-  const bounds = parts.map(boundsOf);
-  // Each part's depth, and the part right around it: the smallest that holds it.
-  const around = bounds.map((box, at) => {
-    const holders = bounds
-      .map((other, index) => ({ other, index }))
-      .filter(({ other, index }) => index !== at && inside(box, other));
-    const nearest = holders.sort(
-      (one, two) =>
-        (one.other.right - one.other.left) *
-          (one.other.bottom - one.other.top) -
-        (two.other.right - two.other.left) * (two.other.bottom - two.other.top),
-    )[0];
-    return { depth: holders.length, holder: nearest?.index ?? -1 };
-  });
-  const depthOf = (index: number) => (around[index] as { depth: number }).depth;
-  return parts.flatMap((part, at) =>
-    depthOf(at) % 2 === 0
-      ? [
-          toPathData([
-            part,
-            ...parts.filter(
-              (_, index) =>
-                (around[index] as { holder: number }).holder === at &&
-                depthOf(index) % 2 === 1,
-            ),
-          ]),
-        ]
-      : [],
-  );
-}
-
-/** Whether a selection has a path or a text of several parts to break apart. */
 export function breakable(document: Document, ids: readonly Id[]): boolean {
   return ids.some((id) => {
     const object = document.objects[id];
-    const d =
-      object?.kind === "path" || object?.kind === "text" ? object.d : undefined;
-    return d !== undefined && pieces(d) !== null;
+    const parts = object ? (subpathsOf(object) ?? []) : [];
+    return parts.filter((part) => !isHole(part)).length > 1;
   });
 }
 
 /**
  * The step that breaks the selected paths and texts apart, each piece in the place of
  * the object, and each hole a piece too where `holes` says so; null where none has
- * several parts. It also gives the ids of the pieces, which become the selection.
+ * several shapes. It also gives the ids of the pieces, which become the selection.
  */
 export function breakApartEdit(
   document: Document,
   ids: readonly Id[],
   holes = false,
 ): { edit: Edit; ids: Id[] } | null {
-  let running = document;
+  const fresh = newIds(document);
   const operations: Operation[] = [];
   const made: Id[] = [];
   let broken = 0;
+  // How many objects more each layer holds than it did, below the next object there.
+  const grown = new Map<Id, number>();
   for (const id of stacked(document, ids)) {
     const object = document.objects[id] as DrawObject;
-    const d =
-      object.kind === "path" || object.kind === "text" ? object.d : undefined;
-    const shapes = d === undefined ? null : pieces(d, holes);
+    const shapes = pieces(object, holes);
     if (!shapes) {
       continue;
     }
     broken += 1;
-    const layer = running.layers.find((each) =>
-      each.objects.includes(id),
-    ) as Document["layers"][number];
-    const index = layer.objects.indexOf(id);
-    const run = (operation: Operation) => {
-      running = apply(running, operation).document;
-      operations.push(operation);
-    };
-    run({ type: "remove-object", id });
+    const layer = layerHolding(document, id);
+    const more = grown.get(layer.id) ?? 0;
+    const index = layer.objects.indexOf(id) + more;
+    grown.set(layer.id, more + shapes.length - 1);
+    operations.push({ type: "remove-object", id });
+    fresh.free(id);
     shapes.forEach((piece, at) => {
-      const pieceId = newId(running, "path");
-      run({
+      const pieceId = fresh.next("path");
+      operations.push({
         type: "add-object",
         layer: layer.id,
         index: index + at,
         object: {
+          ...partOf(object, piece),
           id: pieceId,
-          kind: "path",
           name: `${object.name} ${at + 1}`,
-          transform: object.transform,
-          style: object.style,
-          process: object.process,
-          ...(object.group ? { group: object.group } : {}),
-          d: piece,
         },
       });
       made.push(pieceId);

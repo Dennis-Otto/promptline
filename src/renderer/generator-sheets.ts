@@ -1,7 +1,7 @@
 /**
  * The sheets of the hinges and locks, of a living hinge for a bend, of stretching a path
- * and of scaling that keeps the slots, and the assembly in 3D by the joints, in one
- * module that the page loads the first time one of them opens (later.ts).
+ * and of scaling that keeps the slots, in one module that the page loads the first time
+ * one of them opens (later.ts).
  */
 
 export { keepSlotsEdit } from "../shared/document/keep-slots.ts";
@@ -11,12 +11,8 @@ export {
   mechanismRebuild,
 } from "../shared/document/mechanism.ts";
 export { stretchEdit } from "../shared/document/stretch.ts";
-export {
-  assembleParts,
-  groupThickness,
-  withAssembled,
-} from "../shared/solid/assemble.ts";
-export { materialThickness, solidParts } from "../shared/solid/parts.ts";
+export { groupThickness } from "../shared/solid/assemble.ts";
+export { materialThickness } from "../shared/solid/parts.ts";
 export {
   freeKitAt,
   livingSheetHtml,

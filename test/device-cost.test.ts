@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import { orderSummaryHtml } from "../src/renderer/order-sheet.ts";
 import { priceHtml } from "../src/renderer/price-view.ts";
 import {
-  BLADE_SPEED,
   BOTTLES,
   bladeSeconds,
   bySteps,
@@ -13,6 +12,7 @@ import {
   INK_PER_MM2,
   type InkPrices,
   inkCost,
+  MOVE_SPEED,
   PRINT_SETUP,
   printInk,
   printSeconds,
@@ -41,6 +41,8 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  type Layer,
+  type Process,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { orderPlan } from "../src/shared/document/order.ts";
@@ -51,6 +53,16 @@ import {
 } from "../src/shared/document/price.ts";
 import { type DeviceStep, projectSteps } from "../src/shared/document/steps.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+
+/** Objects that the C1 makes by a process of theirs, on a layer of it with its settings. */
+const onC1 = (
+  objects: readonly DrawObject[],
+  process: Process = "cut",
+  c1?: Layer["c1"],
+) => {
+  const layer = { ...createDocument().layers[0], process, c1 } as Layer;
+  return objects.map((object) => ({ object, layer, process }));
+};
 
 /** A rectangle at a place: filled, it prints; an outline, it cuts. */
 function rect(
@@ -252,6 +264,18 @@ describe("the time and the cost of each device", () => {
       src: "data:image/png;base64,",
     } as unknown as DrawObject;
     assert.equal(coveredArea(picture), 600);
+    // Two squares and a ring in one path, whichever way each of them turns.
+    const shapes = (d: string) =>
+      coveredArea({
+        ...rect("p", 0, 0, 1, 1, true),
+        kind: "path",
+        d,
+      } as unknown as DrawObject);
+    const square = "M0 0 H10 V10 H0 Z";
+    assert.equal(shapes(`${square} M20 0 H30 V10 H20 Z`), 200);
+    assert.equal(shapes(`${square} M20 0 V10 H30 V0 Z`), 200);
+    assert.equal(shapes(`${square} M2 2 H8 V8 H2 Z`), 64);
+    assert.equal(shapes(`${square} M2 2 V8 H8 V2 Z M4 4 H6 V6 H4 Z`), 68);
     // A text whose letters aren't drawn yet covers nothing, filled or not.
     const bare = {
       ...rect("t", 0, 0, 1, 1, true),
@@ -312,11 +336,33 @@ describe("the time and the cost of each device", () => {
     } as unknown as DrawObject;
     assert.equal(printSeconds([text], { colour: 1, white: 1, varnish: 0 }), 0);
     const square = rect("s", 0, 0, 40, 30);
-    assert.ok(
-      Math.abs(
-        bladeSeconds([square, text]) - (140 + Math.hypot(20, 15)) / BLADE_SPEED,
-      ) < 1e-9,
+    // Its line at 50 mm/s, as the job of the fine-point blade says it, and the move to it.
+    const move = Math.hypot(20, 15) / MOVE_SPEED;
+    const takes = (
+      process: Process,
+      c1: Layer["c1"] | undefined,
+      seconds: number,
+    ) => {
+      const made = bladeSeconds(onC1([square, text], process, c1));
+      assert.ok(
+        Math.abs(made - move - seconds) < 1e-9,
+        `${process} ${JSON.stringify(c1)}: ${made - move}`,
+      );
+    };
+    takes("cut", undefined, 140 / 50);
+    takes("cut", { tool: "deep-cut" }, 140 / 20);
+    takes("cut", { tool: "knife", speed: 10, passes: 3 }, (140 / 10) * 3);
+    takes("score", undefined, 140 / 10);
+    // A tool that fills runs along its lines, as far apart as they lie.
+    takes(
+      "engrave-vector",
+      { tool: "pen-fill", spacing: 0.5 },
+      1200 / 0.5 / 50,
     );
+    // The ink takes no time that is known, also where what it prints is cut out: the cut
+    // is a line of its own, as the contour of a sticker.
+    takes("engrave-vector", undefined, 0);
+    takes("print-and-cut", undefined, 0);
     // A picture has no line to cut, only the move to it.
     const picture = {
       ...rect("p", 0, 0, 40, 30),
@@ -324,8 +370,9 @@ describe("the time and the cost of each device", () => {
       src: "data:image/png;base64,",
     } as unknown as DrawObject;
     assert.ok(
-      Math.abs(bladeSeconds([picture]) - Math.hypot(20, 15) / BLADE_SPEED) <
-        1e-9,
+      Math.abs(
+        bladeSeconds(onC1([picture])) - Math.hypot(20, 15) / MOVE_SPEED,
+      ) < 1e-9,
     );
   });
 
@@ -453,8 +500,9 @@ describe("the time and the cost of each device", () => {
       { "o1>c1": { x: 1, y: 1 } },
     );
     assert.ok(
-      Math.abs(blade.seconds - bladeSeconds([rect("o", 16, 16, 110, 90)])) <
-        1e-9,
+      Math.abs(
+        blade.seconds - bladeSeconds(onC1([rect("o", 16, 16, 110, 90)])),
+      ) < 1e-9,
     );
     // A layer that makes nothing makes no time.
     const none = applyAll(document, [
@@ -510,10 +558,20 @@ describe("the time and the cost of each device", () => {
       ],
     ).document;
     assert.ok(bySteps(c1Alone));
+    // Slower and twice, as its layer says, it takes as much longer.
+    const slow = applyAll(c1Alone, [
+      {
+        type: "update-layer",
+        id: "layer-1",
+        patch: { c1: { tool: "fine-cut", speed: 5, passes: 2 } },
+      },
+    ]).document;
+    const [longer] = stepCosts(slow, 60, DEFAULT_INK_PRICES);
+    assert.ok(longer && Math.abs(longer.seconds - (80 / 5) * 2) < 0.2);
     const [alone] = stepCosts(c1Alone, 60, DEFAULT_INK_PRICES);
     assert.ok(
       Math.abs(
-        (alone?.seconds ?? 0) - bladeSeconds([rect("a", 10, 10, 20, 20)]),
+        (alone?.seconds ?? 0) - bladeSeconds(onC1([rect("a", 10, 10, 20, 20)])),
       ) < 1e-9,
     );
     // A drawing of the X1 alone goes by its laser's time.

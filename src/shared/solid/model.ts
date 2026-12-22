@@ -349,26 +349,26 @@ function tenth(value: number): number {
 /**
  * What the user sees of the model, for the agent: how many parts, how large, whether
  * they are assembled, each face with marks and which way it faces, and the joints that
- * the user can move, each with the parts that it moves.
+ * the user can move, each with the parts that it moves, those of the joints on it too.
  */
 export function modelReport(model: SolidModel) {
   const names = new Map(model.parts.map((part) => [part.id, part.name]));
+  // What each part goes along with, as the view moves it: the part that its own joint
+  // moves it on, as the discs of a lock on the side plate that stands on the lid, else
+  // the part that it is glued on.
+  const joined = new Map(model.joints.map(({ part, base }) => [part, base]));
   const moved = (id: string): string[] => {
-    const found = [id];
-    for (let grown = true; grown; ) {
-      grown = false;
+    const found = new Set([id]);
+    for (let size = 0; size < found.size; ) {
+      size = found.size;
       for (const part of model.parts) {
-        if (
-          part.on !== null &&
-          found.includes(part.on) &&
-          !found.includes(part.id)
-        ) {
-          found.push(part.id);
-          grown = true;
+        const base = joined.has(part.id) ? joined.get(part.id) : part.on;
+        if (base && found.has(base)) {
+          found.add(part.id);
         }
       }
     }
-    return found.map((each) => names.get(each) as string);
+    return [...found].map((each) => names.get(each) as string);
   };
   return {
     parts: model.parts.length,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { newProblems, reviewPrompt } from "../src/main/review.ts";
 import {
   readVinylSheet,
   vinylNamesOf,
@@ -26,6 +27,8 @@ import {
   type DrawObject,
   type Layer,
   type Picture,
+  plateArtboard,
+  plateLeft,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import {
@@ -38,6 +41,7 @@ import {
 import { weedingCuts } from "../src/shared/document/weeding.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { decodePng, encodePng } from "../src/shared/png.ts";
+import { germanRefusal } from "./refused.ts";
 
 const C1 = { width: 304.8, height: 304.8, machine: "c1" };
 
@@ -196,6 +200,10 @@ describe("vinyl in colours", () => {
       { type: "add-object", layer: "design", index: 1, object: picture() },
     ]).document;
     assert.throws(() => vinylEdit(pictured, ["photo"]), /vectorize_picture/);
+    assert.match(
+      germanRefusal(() => vinylEdit(pictured, ["photo"])),
+      / ist ein Bild und lässt sich nicht aus Folie schneiden: Zeichne es zuerst in Farben nach\.$/,
+    );
     const empty = applyAll(document, [
       {
         type: "add-object",
@@ -211,6 +219,10 @@ describe("vinyl in colours", () => {
       },
     ]).document;
     assert.throws(() => vinylEdit(empty, ["flat"]), /has an outline/);
+    assert.equal(
+      germanRefusal(() => vinylEdit(empty, ["flat"])),
+      "Keines der Objekte hat einen Umriss zum Schneiden.",
+    );
     const variants = applyAll(
       design([shape("red", 20, "#e03131"), shape("blue", 60, "#1971c2")]),
       [{ type: "update-object", id: "blue", patch: { variant: "A" } }],
@@ -229,6 +241,10 @@ describe("vinyl in colours", () => {
     assert.throws(
       () => vinylEdit(drafted, ["red", "blue"]),
       /Pick a variant first/,
+    );
+    assert.match(
+      germanRefusal(() => vinylEdit(drafted, ["red", "blue"])),
+      /^Nimm zuerst eine Variante/,
     );
     const many = applyAll(
       design([shape("red", 20, "#e03131"), shape("blue", 60, "#1971c2")]),
@@ -337,6 +353,201 @@ describe("vinyl in colours", () => {
           } as never,
         ),
       /prints and cuts nothing/,
+    );
+  });
+
+  it("goes by the machine of the plate that the design lies on, never by the artboard's", async () => {
+    const X1 = { width: 615, height: 320, machine: "x1" };
+    /** A drawing of two plates, the second on a machine of its own with the design on it. */
+    const twoPlates = (artboard: object, second: string) => {
+      const drawing = applyAll(
+        design(
+          [shape("red", 20, "#e03131"), shape("blue", 60, "#1971c2")],
+          artboard,
+        ),
+        [{ type: "set-plates", plates: 2, machines: ["", second] }],
+      ).document;
+      const across = plateLeft(drawing, 1);
+      return applyAll(
+        drawing,
+        ["red", "blue"].map((id) => ({
+          type: "update-object" as const,
+          id,
+          patch: {
+            transform: [
+              1,
+              0,
+              0,
+              1,
+              across + (id === "red" ? 20 : 60),
+              40,
+            ] as const,
+          },
+        })),
+      ).document;
+    };
+    // On the X1's plate of a project of the C1, a laser would cut PVC.
+    assert.throws(
+      () => vinylEdit(twoPlates(C1, "x1"), ["red"]),
+      /laser of the xTool X1 must never cut.*chlorine.*plate 2.*set_plate_machine/,
+    );
+    assert.throws(
+      () =>
+        vinylEdit(
+          twoPlates(C1, "o1"),
+          ["red"],
+          DEFAULT_VINYL,
+          vinylNamesOf("de"),
+        ),
+      /Der xTool O1 druckt und schneidet nichts: Stell Platte 2/,
+    );
+    // Where any part of the design lies on such a plate, too.
+    const across = applyAll(design([shape("red", 20, "#e03131")]), [
+      { type: "set-plates", plates: 2, machines: ["", "x1"] },
+      {
+        type: "add-object",
+        layer: "design",
+        index: 1,
+        object: shape("far", 700, "#e03131"),
+      },
+    ]).document;
+    assert.throws(() => vinylEdit(across, ["red", "far"]), /chlorine/);
+    // On the C1's plate of a project of the X1, the plates of the other colours are the
+    // C1's as well: a new plate of the artboard's machine would be the laser's.
+    const document = applyAll(twoPlates(X1, "c1"), [
+      { type: "set-plates", plates: 3 },
+    ]).document;
+    const made = vinylEdit(document, ["red", "blue"]);
+    assert.deepEqual(
+      made.colors.map((color) => color.plate),
+      [1, 3],
+    );
+    const after = applyAll(document, made.operations).document;
+    assert.deepEqual(
+      [0, 1, 2, 3].map((plate) => plateArtboard(after, plate).machine),
+      ["x1", "c1", "x1", "c1"],
+    );
+    assert.deepEqual(
+      checkDocument(after).filter((finding) => finding.kind === "vinyl-laser"),
+      [],
+    );
+  });
+
+  it("is an error of the check on each plate that a laser cuts", () => {
+    const X1 = { width: 615, height: 320, machine: "x1" };
+    const found = (document: Document) =>
+      checkDocument(document).filter(
+        (finding) => finding.kind === "vinyl-laser",
+      );
+    for (const iron of [false, true]) {
+      const document = design([shape("red", 20, "#e03131")]);
+      const cut = applyAll(
+        document,
+        vinylEdit(document, ["red"], {
+          ...DEFAULT_VINYL,
+          align: "none",
+          weeding: "none",
+          iron,
+        }).operations,
+      ).document;
+      assert.deepEqual(found(cut), []);
+      // The machine changes afterwards: the vinyl stays vinyl.
+      const lasered = applyAll(cut, [
+        { type: "set-artboard", artboard: X1 },
+      ]).document;
+      const [finding] = found(lasered);
+      assert.equal(finding?.severity, "error");
+      assert.deepEqual(finding?.ids, ["red"]);
+      assert.equal(finding?.machine, "xTool X1");
+      // What the O1's plate cuts, the X1 cuts, unless the project names the C1.
+      const printed = applyAll(cut, [
+        {
+          type: "set-artboard",
+          artboard: { width: 330, height: 420, machine: "o1" },
+        },
+      ]).document;
+      assert.equal(found(printed).length, 1);
+      assert.deepEqual(
+        found(
+          applyAll(printed, [
+            { type: "set-workflow", workflow: { cutters: ["c1"] } },
+          ]).document,
+        ),
+        [],
+      );
+      assert.match(
+        reviewPrompt(newProblems(cut, lasered), lasered),
+        /red \(red\) is vinyl on a plate that the xTool X1 cuts.*chlorine/,
+      );
+    }
+  });
+
+  it("is nothing that an agent lets stand under a laser", async () => {
+    const document = design([shape("red", 20, "#e03131")]);
+    const history = new History(
+      applyAll(document, [
+        ...vinylEdit(document, ["red"], {
+          ...DEFAULT_VINYL,
+          align: "none",
+          weeding: "none",
+        }).operations,
+        {
+          type: "set-artboard",
+          artboard: { width: 615, height: 320, machine: "x1" },
+        },
+      ]).document,
+    );
+    const tool = TOOLS.find((each) => each.name === "acknowledge_findings");
+    for (const args of [
+      { kind: "vinyl-laser" },
+      { keys: ["vinyl-laser:red"] },
+      { ids: ["red"] },
+    ]) {
+      await assert.rejects(
+        async () =>
+          tool?.run(
+            { history, client: "Test agent", changed: () => {} },
+            args as never,
+          ),
+        /never stands: it is PVC, which gives off chlorine/,
+      );
+    }
+    assert.equal(history.steps.length, 0);
+  });
+
+  it("stays the mark of its layer, which no change takes away", () => {
+    const document = design([shape("red", 20, "#e03131")]);
+    const made = vinylEdit(document, ["red"]);
+    const [color] = made.colors;
+    const after = applyAll(document, made.operations).document;
+    const layer = after.layers.find((each) => each.id === color?.layer);
+    assert.equal(layer?.vinyl, true);
+    assert.throws(
+      () =>
+        applyAll(after, [
+          {
+            type: "update-layer",
+            id: color?.layer as string,
+            patch: { vinyl: undefined } as never,
+          },
+        ]),
+      /can't change its vinyl/,
+    );
+    assert.throws(
+      () =>
+        applyAll(document, [
+          {
+            type: "add-layer",
+            layer: {
+              ...(layer as Layer),
+              id: "wrong",
+              vinyl: "yes" as never,
+              objects: [],
+            },
+            index: 0,
+          },
+        ]),
+      /is cut in vinyl is true/,
     );
   });
 });

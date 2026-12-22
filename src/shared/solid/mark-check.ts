@@ -519,8 +519,8 @@ function pointsOfMark(object: DrawObject): readonly Point[] {
   return points;
 }
 
-/** Points along the lines of a mark on the artboard, evenly apart; along its box for a picture. */
-export function markPoints(object: DrawObject): Point[] {
+/** The lines of a mark on the artboard, a closed one back to where it starts; the box of a picture. */
+export function markLines(object: DrawObject): Point[][] {
   const [a, b, c, d, e, f] = object.transform;
   const lines =
     object.kind === "image"
@@ -536,13 +536,17 @@ export function markPoints(object: DrawObject): Point[] {
           },
         ]
       : (polylines(object) ?? []);
-  const runs = lines.map(({ points, closed }) => {
+  return lines.map(({ points, closed }) => {
     const placed = points.map(
       ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
     );
     return closed ? [...placed, placed[0] as Point] : placed;
   });
-  const pieces = runs.flatMap((run) =>
+}
+
+/** So many points along the lines of a mark on the artboard, evenly apart. */
+export function markPoints(object: DrawObject, most = MOST_POINTS): Point[] {
+  const pieces = markLines(object).flatMap((run) =>
     run.slice(1).map((to, at) => {
       const from = run[at] as Point;
       return { from, to, length: Math.hypot(to[0] - from[0], to[1] - from[1]) };
@@ -552,7 +556,7 @@ export function markPoints(object: DrawObject): Point[] {
   if (length <= 0) {
     return [];
   }
-  const spacing = length / MOST_POINTS;
+  const spacing = length / most;
   const points: Point[] = [];
   let along = spacing / 2;
   for (const { from, to, length: piece } of pieces) {

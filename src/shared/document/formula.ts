@@ -32,7 +32,7 @@ type Node =
 
 const FUNCTIONS: Record<
   string,
-  { arity: number | "many"; run: (...args: number[]) => number }
+  { arity: 1 | "many"; run: (...args: number[]) => number }
 > = {
   sqrt: { arity: 1, run: Math.sqrt },
   abs: { arity: 1, run: Math.abs },
@@ -57,6 +57,11 @@ function tokens(text: string): string[] {
   const bad = found.find(
     (token) => !/^(\d|\.|[A-Za-zÄÖÜäöüß_]|[-+*/^();])/.test(token),
   );
+  if (bad === ",") {
+    throw new FormulaError(
+      "A comma only writes a decimal number: part values with a semicolon, such as max(10; 5).",
+    );
+  }
   if (bad) {
     throw new FormulaError(`The formula has a sign it doesn't know: ${bad}`);
   }
@@ -161,23 +166,49 @@ export function parseFormula(text: string): Node {
   return tree;
 }
 
+/** The parts of a formula, each before those that it is made of. */
+function* partsOf(node: Node): Generator<Node> {
+  yield node;
+  if (node.kind === "unary") {
+    yield* partsOf(node.operand);
+  } else if (node.kind === "binary") {
+    yield* partsOf(node.left);
+    yield* partsOf(node.right);
+  } else if (node.kind === "call") {
+    for (const arg of node.args) {
+      yield* partsOf(arg);
+    }
+  }
+}
+
 /** The names of the parameters that a formula refers to. */
 export function namesOf(text: string): string[] {
   const names = new Set<string>();
-  const walk = (node: Node) => {
+  for (const node of partsOf(parseFormula(text))) {
     if (node.kind === "name") {
       names.add(node.name);
-    } else if (node.kind === "unary") {
-      walk(node.operand);
-    } else if (node.kind === "binary") {
-      walk(node.left);
-      walk(node.right);
-    } else if (node.kind === "call") {
-      node.args.forEach(walk);
     }
-  };
-  walk(parseFormula(text));
+  }
   return [...names].filter((name) => !(name.toLowerCase() in CONSTANTS));
+}
+
+/**
+ * Refuses a formula, as the user or an agent writes it, that reads but means another
+ * one: max(10,5) takes the one value 10.5, as its comma is a decimal comma. One that a
+ * drawing keeps from before is computed as it was, so that its file still opens.
+ */
+export function checkWritten(text: string): void {
+  for (const node of partsOf(parseFormula(text))) {
+    if (
+      node.kind === "call" &&
+      node.args.length < 2 &&
+      FUNCTIONS[node.name.toLowerCase()]?.arity === "many"
+    ) {
+      throw new FormulaError(
+        `${node.name} takes two values or more, parted with a semicolon: ${node.name}(10; 5).`,
+      );
+    }
+  }
 }
 
 /** The value of a formula with the values of the parameters. */
@@ -223,7 +254,7 @@ export function evaluate(
           throw new FormulaError(`The formula has no function ${node.name}.`);
         }
         if (fn.arity !== "many" && node.args.length !== fn.arity) {
-          throw new FormulaError(`${node.name} takes ${fn.arity} value(s).`);
+          throw new FormulaError(`${node.name} takes ${fn.arity} value.`);
         }
         return fn.run(...node.args.map(run));
       }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { LaserStatus } from "../src/main/x1/laser.ts";
+import { steppedNumber } from "../src/renderer/inspector.ts";
 import {
   alignedText,
   bedToggled,
@@ -39,6 +40,10 @@ import {
   unpaired,
 } from "../src/renderer/laser-sheet.ts";
 import type { Bed, BedPhoto } from "../src/shared/document/bed.ts";
+import {
+  CRYSTAL_DEFAULTS,
+  crystalArtboard,
+} from "../src/shared/document/crystal.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -95,6 +100,45 @@ describe("the list of the xTool devices", () => {
     assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");
   });
 
+  it("knows a crystal as a drawing for the X1, and leaves it as it is", () => {
+    const crystal = {
+      ...createDocument(),
+      artboard: crystalArtboard(60, 40, { depth: 40, ...CRYSTAL_DEFAULTS }),
+    };
+    const { machine } = crystal.artboard;
+    assert.equal(machineDevice(machine), "x1");
+    assert.equal(deviceButtonText(machine), "xTool X1");
+    assert.equal(openingDevice(machine, NONE, "c1"), "x1");
+    assert.equal(deviceEdit(crystal, "x1"), null);
+    assert.equal(
+      deviceEdit(crystal, "c1")?.operations[0]?.type,
+      "set-artboard",
+    );
+    // The list says that it is used, with the area of its bed, not of the crystal.
+    const html = laserSheetHtml(
+      { ...laserSheetState(X1_ONLY, null), adding: false },
+      undefined,
+      "de",
+      machine,
+    );
+    assert.match(
+      html,
+      /data-laser="use:x1"[\s\S]*?615 × 320[\s\S]*?class="device-used"/,
+    );
+  });
+
+  it("shows the thickness of a material as the language writes it", () => {
+    const state = { ...laserSheetState(X1_ONLY, null), thickness: "0.5" };
+    assert.match(
+      laserSheetHtml(state, undefined, "de"),
+      /name="thickness" value="0,5"/,
+    );
+    assert.match(
+      laserSheetHtml(state, undefined, "en"),
+      /name="thickness" value="0.5"/,
+    );
+  });
+
   it("opens on the device of the artboard, and pairs one where none is", () => {
     assert.deepEqual(laserSheetState(X1_ONLY, "plywood-6"), {
       device: "x1",
@@ -129,8 +173,21 @@ describe("the list of the xTool devices", () => {
     assert.equal(openingDevice(undefined, NONE, undefined), "x1");
   });
 
+  it("takes an address as text, which the arrows of a number would spoil", () => {
+    const html = laserSheetHtml(
+      { ...laserSheetState(NONE, null), address: "192.168" },
+      undefined,
+      "en",
+    );
+    const address = /<input name="address"[^>]*>/.exec(html)?.[0] ?? "";
+    assert.match(address, /value="192\.168"/);
+    // The window gives arrows, and the arrow keys, to each field with an inputmode.
+    assert.doesNotMatch(address, /inputmode/);
+    assert.equal(steppedNumber("192.168", "ArrowUp", {}), "193.17");
+  });
+
   it("says, for a drawing of several plates, which one the laser runs, paired or not", () => {
-    const plate = { at: 1, of: 2, what: "3 part(s) · 1 min 0 s" };
+    const plate = { at: 1, of: 2, what: "3 parts · 1 min 0 s" };
     const step =
       /<div class="laser-step laser-plates"><p class="hint"><b>Plate 2 of 2<\/b>/;
     // The X1, paired; the C1, paired; a device not paired yet.
@@ -505,7 +562,7 @@ describe("the O1 in the list of the xTool devices", () => {
     const scanned = { width: 330, height: 122, pieces: [{}], area: 3550 };
     assert.equal(
       boardScannedText({ ...scanned, board: "o1-small" }, "de"),
-      "Der Scan der kleinen Platte liegt unter der Zeichnung, 330 × 122 mm. 1 Materialstück(e) gefunden: 35,5 cm² zum Bedrucken.",
+      "Der Scan der kleinen Platte liegt unter der Zeichnung, 330 × 122 mm. 1 Materialstück gefunden: 35,5 cm² zum Bedrucken.",
     );
     assert.equal(
       boardScannedText(
@@ -520,7 +577,7 @@ describe("the O1 in the list of the xTool devices", () => {
     );
     assert.equal(
       boardText("o1", "de"),
-      "Im O1 liegt die große Platte: Die Zeichenfläche ist jetzt diese Platte.",
+      "Im O1 liegt die große Platte: Die Arbeitsfläche ist jetzt diese Platte.",
     );
     assert.match(boardText(null, "de"), /etwa die für Textilien/);
     const none = {
@@ -772,7 +829,7 @@ describe("the sheet of the X1", () => {
         undefined,
         { id: "own-cork", name: "Kork", material: null },
       ),
-      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Sammlung\)<\/option>/,
+      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Materialbibliothek\)<\/option>/,
     );
     assert.match(
       laserSheetHtml({ ...state, material: "own-cork" }, BED),
@@ -956,7 +1013,7 @@ describe("the sheet of the X1", () => {
     };
     assert.equal(
       mosaicText(taken, "de"),
-      "1 Materialstück(e) gefunden: 40 cm² zum Platzieren. Aus 4 Fotos der Nahkamera zusammengesetzt.",
+      "1 Materialstück gefunden: 40 cm² zum Platzieren. Aus 4 Fotos der Nahkamera zusammengesetzt.",
     );
     assert.equal(
       mosaicText({ result: "declined" }),
@@ -1164,7 +1221,7 @@ describe("the sheet of the X1", () => {
     };
     assert.equal(
       measuredShotText(measured, "de"),
-      "1 Materialstück(e) gefunden: 80 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe.",
+      "1 Materialstück gefunden: 80 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe.",
     );
     // The thickness in the field stays: the height is the document's.
     assert.deepEqual(measuredShotChanges(measured), {
@@ -1254,7 +1311,7 @@ describe("the sheet of the X1", () => {
     };
     assert.equal(
       shotText({ pieces: [piece, piece], loops: 1, area: 12_345 }, "de"),
-      "2 Materialstück(e) gefunden: 123,5 cm² zum Platzieren.",
+      "2 Materialstücke gefunden: 123,5 cm² zum Platzieren.",
     );
     assert.equal(
       alignedText({ found: 4, of: 5, alignment: [0, 0], bedZ: 0 }),
@@ -1428,7 +1485,7 @@ describe("the sheet of the C1", () => {
         { width: 304.8, height: 304.8, pieces: [{}], area: 28_708 },
         "de",
       ),
-      "Der Scan der Matte liegt unter der Zeichnung, 304,8 × 304,8 mm. 1 Materialstück(e) gefunden: 287,1 cm² zum Platzieren.",
+      "Der Scan der Matte liegt unter der Zeichnung, 304,8 × 304,8 mm. 1 Materialstück gefunden: 287,1 cm² zum Platzieren.",
     );
   });
 });
@@ -1524,6 +1581,22 @@ describe("the steps of a scan of the O1 or the C1", () => {
     assert.match(
       problem("lid-open", "o1", "de"),
       /^Der Deckel des O1 ist offen/,
+    );
+  });
+
+  it("say that the bed of the X1 may stand raised after a measurement that broke off", () => {
+    const raised = {
+      ok: false as const,
+      problem: "bed-raised" as const,
+      message: "The link closed.",
+    };
+    assert.match(
+      laserProblemText(raised, "en", "x1"),
+      /^The measurement broke off, and the bed of the X1 may still stand raised\. .*lowers the bed first\.$/,
+    );
+    assert.match(
+      laserProblemText(raised, "de", "x1"),
+      /das Bett des X1 steht vielleicht noch angehoben\. .*senkt das Bett zuerst ab\.$/,
     );
   });
 });

@@ -66,6 +66,27 @@ function gifFrames(bytes) {
   return count;
 }
 
+/**
+ * Counts the canvases that the page writes as files on its own thread from now on, where
+ * Chromium waits with each until the page rests; the function that it gives stops and
+ * says how many.
+ */
+async function countWritten(page) {
+  await page.evaluate(() => {
+    const { toBlob } = HTMLCanvasElement.prototype;
+    let count = 0;
+    HTMLCanvasElement.prototype.toBlob = function (...asked) {
+      count += 1;
+      toBlob.apply(this, asked);
+    };
+    globalThis.stopCounting = () => {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      return count;
+    };
+  });
+  return () => page.evaluate(() => globalThis.stopCounting());
+}
+
 /** Calls a tool and reads its answer: the text as JSON where it is, and whether it failed. */
 async function called(client, name, args) {
   const answer = await client.callTool({ name, arguments: args });
@@ -246,6 +267,7 @@ async function productSteps(page, { client, expect }, out) {
  * as on a server of the CI without a graphics card, the tool says why.
  */
 export async function stillsSteps(page, { client, expect, webgl }) {
+  const written = await countWritten(page);
   const started = Date.now();
   const answer = await client.callTool({
     name: "render_3d",
@@ -270,6 +292,11 @@ export async function stillsSteps(page, { client, expect, webgl }) {
   }
   expect(!answer.isError, `render_3d failed: ${text}`);
   const took = Date.now() - started;
+  const onPage = await written();
+  expect(
+    onPage === 0,
+    `The page wrote ${onPage} pictures itself, each of which waits until it rests.`,
+  );
   const sheet = answer.content.find((each) => each.type === "image");
   expect(
     sheet?.mimeType === "image/jpeg",

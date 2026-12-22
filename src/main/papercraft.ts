@@ -96,6 +96,14 @@ export const PAPER_COLOR = "#74c0fc";
 /** How long each piece shows alone before the next comes, in ms, so that the user sees them come. */
 export const PIECE_PAUSE = 120;
 
+/** How long all the pieces of a paper show so at most, in ms, however many they are. */
+export const PIECES_LONGEST = 3000;
+
+/** How long each of so many pieces shows alone, in ms. */
+export function piecePause(pieces: number, pause = PIECE_PAUSE): number {
+  return Math.min(pause, PIECES_LONGEST / pieces);
+}
+
 /** What papercraft takes from the app. */
 export interface PaperHost {
   readonly history: { readonly document: Document };
@@ -147,12 +155,15 @@ export interface PaperMade {
   readonly notes: string[];
 }
 
-/** A model of a file of STL or OBJ, with the pictures that an OBJ's materials name. */
+/**
+ * A model of a file of STL or OBJ, with the pictures that an OBJ's materials name, where
+ * they are PNGs; null for one of another kind, which the codec of the app may read. The
+ * thread of the work runs it (unfoldFile), as a large file takes it a second and more.
+ */
 export function fileModel(
   file: string,
   bytes: Uint8Array,
   beside: (name: string) => Uint8Array | null,
-  pixels?: (bytes: Uint8Array) => Pixels | null,
 ): { mesh: Mesh; pictures: (Pixels | null)[] } {
   const format = modelFormat(file);
   const other = format === null ? modelFormatOf(file) : null;
@@ -184,12 +195,60 @@ export function fileModel(
     const mesh = readObj(text, materials);
     const pictures = (mesh.textures ?? []).map((name) => {
       const found = beside(name);
-      return found ? (decodePng(found) ?? pixels?.(found) ?? null) : null;
+      return found && decodePng(found);
     });
     return { mesh, pictures };
   } catch (error) {
     throw new DocumentError((error as Error).message);
   }
+}
+
+/**
+ * The libraries of materials that the bytes of an OBJ file name, as objLibraries reads
+ * them: only of the lines that hold the word, as all the others take a large file long.
+ */
+export function librariesOf(bytes: Uint8Array): string[] {
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const lines: string[] = [];
+  let at = text.indexOf("mtllib");
+  while (at !== -1) {
+    const next = text.indexOf("\n", at);
+    const end = next === -1 ? text.length : next;
+    lines.push(text.toString("utf8", text.lastIndexOf("\n", at) + 1, end));
+    at = text.indexOf("mtllib", end);
+  }
+  return objLibraries(lines.join("\n"));
+}
+
+/**
+ * The files beside a model's that reading it takes, by their names: the libraries of
+ * materials of an OBJ and, where its pictures are printed, those that they name.
+ */
+export function besideFiles(
+  file: string,
+  bytes: Uint8Array,
+  beside: (name: string) => Uint8Array | null,
+  printed: boolean,
+): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  const take = (name: string) => {
+    const found = beside(name);
+    if (found) {
+      files.set(name, found);
+    }
+    return found;
+  };
+  for (const library of modelFormat(file) === "obj" ? librariesOf(bytes) : []) {
+    const found = take(library);
+    for (const { texture } of found && printed
+      ? readMtl(new TextDecoder().decode(found)).values()
+      : []) {
+      if (texture !== undefined) {
+        take(texture);
+      }
+    }
+  }
+  return files;
 }
 
 /** A model that the crystal's readers read, or why not, as words for the agent. */
@@ -242,6 +301,15 @@ export function fromCrystal(mesh: CrystalMesh): Mesh {
   return { positions, triangles };
 }
 
+/** A model to unfold: its mesh, or a file with those beside it, which the thread of the work reads. */
+type PaperModel =
+  | { readonly mesh: Mesh }
+  | {
+      readonly file: string;
+      readonly bytes: Uint8Array;
+      readonly beside: ReadonlyMap<string, Uint8Array>;
+    };
+
 /**
  * The model of a picture of the drawing: the one that it holds, as add_3d_model made,
  * else one of its subject made here by TripoSR; and what the user should know of it.
@@ -249,7 +317,7 @@ export function fromCrystal(mesh: CrystalMesh): Mesh {
 async function pictureModel(
   host: PaperHost,
   id: Id,
-): Promise<{ mesh: Mesh; name: string; note: string | null }> {
+): Promise<{ model: PaperModel; name: string; note: string | null }> {
   const picture = host.history.document.objects[id];
   if (picture?.kind !== "image") {
     throw new DocumentError(
@@ -263,7 +331,11 @@ async function pictureModel(
         `The model of ${picture.name} is joined of several, which papercraft doesn't unfold as one: unfold each of its models alone, or the file it came from.`,
       );
     }
-    return { mesh: fromCrystal(held.mesh), name: picture.name, note: null };
+    return {
+      model: { mesh: fromCrystal(held.mesh) },
+      name: picture.name,
+      note: null,
+    };
   }
   if (!host.image3d) {
     throw new DocumentError(
@@ -272,7 +344,7 @@ async function pictureModel(
   }
   const glb = await host.image3d(picture.original ?? picture.src);
   return {
-    mesh: fromCrystal(read(() => readModel(glb, "glb"))),
+    model: { file: "model.glb", bytes: glb, beside: new Map() },
     name: picture.name,
     note: `TripoSR made the model of ${picture.name} here first, from its subject.`,
   };
@@ -363,12 +435,12 @@ export async function makePaper(
   }
   const notes: string[] = [];
   const source = ask.source;
-  let mesh: Mesh;
+  let model: PaperModel;
   let pictures: (Pixels | null)[] = [];
   let name: string;
   if (source.kind === "shape") {
     try {
-      mesh = shapeMesh(source.shape);
+      model = { mesh: shapeMesh(source.shape) };
     } catch (error) {
       throw new DocumentError((error as Error).message);
     }
@@ -378,16 +450,21 @@ export async function makePaper(
     if (!files) {
       throw new DocumentError("This client reads no files.");
     }
-    ({ mesh, pictures } = fileModel(
-      source.file,
-      files.read(source.file),
-      (other) => files.beside(source.file, other),
-      host.pixels,
-    ));
+    const bytes = files.read(source.file);
+    model = {
+      file: source.file,
+      bytes,
+      beside: besideFiles(
+        source.file,
+        bytes,
+        (other) => files.beside(source.file, other),
+        options.print === "picture",
+      ),
+    };
     name = (source.file.split(/[\\/]/).pop() as string).replace(/\.[^.]*$/, "");
   } else if (source.kind === "picture") {
     const held = await pictureModel(host, source.id);
-    mesh = held.mesh;
+    model = held.model;
     name = held.name;
     if (held.note) {
       notes.push(held.note);
@@ -396,13 +473,13 @@ export async function makePaper(
     if (!host.solidcraft) {
       throw new DocumentError("This client has no SolidCraft.");
     }
-    mesh = await host.solidcraft(source.body);
+    model = { mesh: await host.solidcraft(source.body) };
     name = source.body ?? "SolidCraft";
   } else {
     if (!host.model) {
       throw new DocumentError("This client has no 3D view.");
     }
-    mesh = designModel(host.model(), source.part);
+    model = { mesh: designModel(host.model(), source.part) };
     name = source.part ?? "Model";
   }
   const start = host.history.document;
@@ -413,15 +490,26 @@ export async function makePaper(
   };
   let made: Unfolding;
   try {
-    made = await host.work.run("unfold", {
-      mesh,
+    const asked = {
       faces: ask.faces,
       size: ask.size,
       fit: ask.fit,
       room,
       tabs: ask.tabs ?? true,
       numbers: ask.numbers ?? true,
-    });
+    };
+    if ("mesh" in model) {
+      made = await host.work.run("unfold", { mesh: model.mesh, ...asked });
+    } else {
+      const { beside } = model;
+      const read = await host.work.run("unfoldFile", { ...model, ...asked });
+      made = read;
+      // A picture other than a PNG, such as a JPEG, by the codec of the app.
+      pictures = read.pictures.map((picture, at) => {
+        const found = beside.get(read.textures[at] as string);
+        return picture ?? (found ? (host.pixels?.(found) ?? null) : null);
+      });
+    }
   } catch (error) {
     throw new DocumentError((error as Error).message);
   }
@@ -491,7 +579,7 @@ export async function makePaper(
         of: laid.length,
         ...window,
       });
-      await wait(host.pause ?? PIECE_PAUSE);
+      await wait(piecePause(laid.length, host.pause));
     }
     const pieces = laid[laid.length - 1] as Document;
     const nested = await host.nesting.run(
@@ -503,6 +591,8 @@ export async function makePaper(
         // Each piece lies turned as it fits the sheet best already: half turns only,
         // which nest a piece in a second rather than in ten.
         turn: false,
+        // A model of one piece stays one: its lines and its print move together.
+        apart: false,
       },
       (told) => {
         const look = lookOf(pieces, told as NestProgress);

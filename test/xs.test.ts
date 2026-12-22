@@ -16,6 +16,8 @@ import { applyAll } from "../src/shared/document/operations.ts";
 import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 import { stickerDocument } from "./marks-scene.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -290,6 +292,55 @@ describe("a project of xTool Studio", () => {
           `${name}: ${opened.join(", ")} is not ${wanted.join(", ")}`,
         );
       }
+    }
+  });
+
+  it("lays a picture of many pixels out as large as it is drawn, as xTool Studio makes it again from its scale", () => {
+    const sizes: readonly [number, number][] = [
+      [330, 7000],
+      [120, 2835],
+      [300, 5906],
+      [100, 4000],
+    ];
+    for (const [width, pixels] of sizes) {
+      const src = `data:image/png;base64,${Buffer.from(
+        encodePng({
+          width: pixels,
+          height: 1,
+          rgba: new Uint8Array(pixels * 4),
+        }),
+      ).toString("base64")}`;
+      const document = applyAll(createDocument(), [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Photo",
+            transform: [0, 1, -1, 0, 60, 20],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width,
+            height: 10,
+            src,
+          },
+        },
+      ]).document;
+      const files = unpack(documentXs(document, "Photo", 1, ids).bytes);
+      const displays = Object.entries(files).find(([name]) =>
+        name.endsWith("/displays-0.json"),
+      )?.[1] as {
+        displays: { scale: { x: number; y: number }; transform: number[] }[];
+      };
+      const [display] = displays.displays;
+      assert.ok(display);
+      assert.ok(Math.abs(display.scale.x * pixels - width) < 1e-3);
+      assert.ok(
+        Math.abs((display.transform[1] as number) * pixels - width) < 1e-3,
+      );
+      assert.equal(display.scale.y, 10);
     }
   });
 
@@ -786,22 +837,23 @@ describe("xTool Studio", () => {
     );
   });
 
-  it("opens a file, by itself on Windows and through open on macOS", () => {
+  it("opens a file, by itself on Windows and through open on macOS", async () => {
     const launched: [string, readonly string[]][] = [];
-    const launch = (program: string, args: readonly string[]) => {
+    const launch = async (program: string, args: readonly string[]) => {
       launched.push([program, args]);
+      return null;
     };
     const env = { LOCALAPPDATA: "C:\\L" };
     assert.equal(
-      openInXtool("C:\\a.xs", "win32", env, () => true, launch),
+      await openInXtool("C:\\a.xs", "win32", env, () => true, launch),
       null,
     );
     assert.equal(
-      openInXtool("/a.xs", "darwin", {}, () => true, launch),
+      await openInXtool("/a.xs", "darwin", {}, () => true, launch),
       null,
     );
     assert.match(
-      openInXtool("/a.xs", "linux", {}, () => true, launch) as string,
+      String(await openInXtool("/a.xs", "linux", {}, () => true, launch)),
       /isn't installed/,
     );
     assert.deepEqual(launched, [
@@ -809,10 +861,60 @@ describe("xTool Studio", () => {
       ["open", ["-a", "/Applications/xTool Studio.app", "/a.xs"]],
     ]);
     // A program on its own, which goes on without Promptline.
-    launchDetached(process.execPath, ["-e", ""]);
+    assert.equal(await launchDetached(process.execPath, ["-e", ""]), null);
   });
 
-  it("gives the file of a test to its stand-in, a line each, and starts no xTool Studio", () => {
+  it("says why where the system doesn't start it, in the language of the window", async () => {
+    const folder = tempFolder("promptline-xtool-refused-");
+    // By an event for a program that isn't there, as for one that Windows starts only as
+    // an administrator; and by an error at once for a name that no program has.
+    const missing = path.join(folder, "xTool Studio.exe");
+    assert.match(String(await launchDetached(missing, [])), /ENOENT/);
+    assert.match(String(await launchDetached("a\0b", [])), /null bytes/);
+    const refused = async () => "spawn EACCES";
+    const env = { LOCALAPPDATA: "C:\\L" };
+    const said = (locale: "de" | "en") =>
+      openInXtool(
+        "C:\\Box.xs",
+        "win32",
+        env,
+        () => true,
+        refused,
+        textOf(locale),
+      );
+    assert.match(
+      String(await said("en")),
+      /didn't start xTool Studio \(spawn EACCES\).*C:\\Box\.xs/,
+    );
+    assert.match(
+      String(await said("de")),
+      /xTool Studio nicht gestartet \(spawn EACCES\).*C:\\Box\.xs/,
+    );
+    // The project then says so rather than that it opened.
+    const asked: string[] = [];
+    const project = new Project(
+      new History(onX1()),
+      {
+        save: async () => path.join(folder, "Box"),
+        failed: async (message: string, detail: string) => {
+          asked.push(`${message} ${detail}`);
+        },
+        warned: async () => {},
+      } as never,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => said("en"),
+    );
+    assert.equal(await project.openInXtool(), null);
+    assert.equal(asked.length, 1);
+    assert.match(String(asked), /couldn't be opened in xTool Studio.*EACCES/);
+  });
+
+  it("gives the file of a test to its stand-in, a line each, and starts no xTool Studio", async () => {
     const launched: string[] = [];
     const standIn = path.join(
       tempFolder("promptline-xtool-stand-in-"),
@@ -824,13 +926,14 @@ describe("xTool Studio", () => {
     };
     for (const file of ["C:\\a.xs", "C:\\a (2).xs"]) {
       assert.equal(
-        openInXtool(
+        await openInXtool(
           file,
           "win32",
           env,
           () => true,
-          (program) => {
+          async (program) => {
             launched.push(program);
+            return null;
           },
         ),
         null,
@@ -886,7 +989,7 @@ describe("the button Open in xTool Studio", () => {
     assert.ok(unpack(readFileSync(opened[0] as string))["project.json"]);
     assert.deepEqual(asked, [
       "save Untitled.promptline Save the project first: the file for xTool Studio goes beside it",
-      "warned xTool Studio got all but 2 object(s).",
+      "warned xTool Studio got all but 2 objects.",
     ]);
     // Saved, it asks no more; the same design opens its file again, of which it said
     // what it lacks already.
@@ -1197,7 +1300,7 @@ describe("the button Open in xTool Studio", () => {
     const project = new Project(new History(onX1()), fake, "0.1.0", () => {});
     const files = await project.savePlates([onX1()]);
     assert.equal(files?.length, 1);
-    assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
+    assert.deepEqual(asked, ["warned xTool Studio got all but 2 objects."]);
   });
 
   it("says why where xTool Studio is missing, the file can't be written, or the kerf fails", async () => {

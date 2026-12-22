@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  askAgainAfter,
   BoxReader,
   boxType,
   chooseMode,
@@ -139,6 +140,13 @@ describe("how the phone plays the live video", () => {
     // Close enough, and too far behind.
     assert.equal(edgeJump({ start: 500, end: 502 }, 501), null);
     assert.equal(edgeJump({ start: 500, end: 510 }, 501), 510 - EDGE.behind);
+  });
+
+  it("asks a Promptline that refuses or is closed again after a second, then ever later", () => {
+    assert.deepEqual(
+      [1, 2, 3, 4, 5, 50].map(askAgainAfter),
+      [1000, 2000, 4000, 8000, 15_000, 15_000],
+    );
   });
 
   it("says why the view shows no picture, and counts the pictures of the last second", () => {

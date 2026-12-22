@@ -219,9 +219,7 @@ export async function traceBlankSteps(
       { timeout: 15_000 },
     );
     await page.click('#laser-sheet [data-laser="board-scan"]');
-    const scannedSaid = german
-      ? /1 Materialst/
-      : /Found 1 piece\(s\) of material/;
+    const scannedSaid = german ? /1 Materialst/ : /Found 1 piece of material/;
     await page
       .waitForFunction(
         (said) =>
@@ -312,8 +310,8 @@ export async function traceBlankSteps(
     await callTool(client, "select_objects", { ids: ["trace-picture"] });
     await page.click('#laser-sheet [data-laser="board-blanks"]');
     const blanksSaid = german
-      ? /Das Design liegt auf 1 Rohling\(en\)/
-      : /The design lies on 1 blank\(s\)/;
+      ? /Das Design liegt auf 1 Rohling/
+      : /The design lies on 1 blank/;
     await page
       .waitForFunction(
         (said) =>

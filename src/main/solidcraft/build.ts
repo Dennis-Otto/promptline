@@ -60,8 +60,14 @@ import {
   solidParts,
 } from "../../shared/solid/parts.ts";
 import { type Look, type Pose, viewFrames } from "../../shared/solid/views.ts";
+import type { WrittenFiles } from "../written-files.ts";
 import { type ReadBack, readBack } from "./back.ts";
-import type { Solidcraft, SolidcraftReply } from "./link.ts";
+import {
+  oneWork,
+  type Solidcraft,
+  SolidcraftError,
+  type SolidcraftReply,
+} from "./link.ts";
 import { bodyMesh } from "./mesh.ts";
 import {
   type CapturedView,
@@ -74,6 +80,15 @@ import {
   type ViewPart,
   viewMemo,
 } from "./views.ts";
+
+/**
+ * The design files that builds saved, each with the digest of what it held then, kept
+ * from one start to the next, and whether a file lies at a path: a file whose digest is
+ * another is one that the user changed and saved in SolidCraft.
+ */
+export interface DesignFiles extends WrittenFiles {
+  exists(file: string): boolean;
+}
 
 /** What a build takes besides the design. */
 export interface BuildOptions {
@@ -92,6 +107,11 @@ export interface BuildOptions {
   write(file: string, data: string | Uint8Array): void;
   /** Reads a file. */
   read(file: string): Uint8Array;
+  /**
+   * The design files that builds saved, by which a build knows one that the user changed
+   * since and saves beside it instead; without it, a build takes every file for its own.
+   */
+  readonly designs?: DesignFiles | undefined;
   /** Electron's codec of pictures, which cuts the model out of SolidCraft's window; none in the tests. */
   readonly codec?: ViewCodec | undefined;
   /** Told after each part, as the window shows it. */
@@ -166,6 +186,11 @@ export interface BuildResult {
   readonly assembled: boolean;
   /** Where the design was saved: beside the project, or in the folder of the builds. */
   readonly file: string;
+  /**
+   * The design file that the build left as it is, as the user may have changed it since
+   * Promptline saved it, so that this build went into a file of its own; null for none.
+   */
+  readonly spared: string | null;
   /** The parts that SolidCraft refused, each with its words. */
   readonly refused: readonly { readonly part: string; readonly why: string }[];
   /** Where the model differs from the plates; none where all is as they say. */
@@ -188,9 +213,27 @@ export function buildThickness(
 
 /**
  * What a build did, in words for the user: how many parts it built, or, where it
- * changed the last build in place, how many it built anew and how many it kept.
+ * changed the last build in place, how many it built anew and how many it kept; and
+ * where it went where it left a file that the user may have changed as it is.
  */
 export function buildSummary(
+  built: Pick<
+    BuildResult,
+    "parts" | "rebuilt" | "kept" | "incremental" | "file" | "spared"
+  >,
+  text: Text,
+): string {
+  const done = partsSummary(built, text);
+  return built.spared === null
+    ? done
+    : `${done} ${text("solidcraft.spared", {
+        spared: path.basename(built.spared),
+        file: path.basename(built.file),
+      })}`;
+}
+
+/** What a build did with its parts, in words for the user. */
+function partsSummary(
   built: Pick<BuildResult, "parts" | "rebuilt" | "kept" | "incremental">,
   text: Text,
 ): string {
@@ -227,10 +270,80 @@ function bytesOf(src: string): Uint8Array {
   return new Uint8Array(Buffer.from(src.slice(src.indexOf(",") + 1), "base64"));
 }
 
+/** A path as it is compared, whichever way its slashes and letters go. */
+function plainPath(file: string): string {
+  return path.resolve(file).toLowerCase();
+}
+
 /** The same file, whichever way its slashes and letters go. */
 function sameFile(a: unknown, b: string): boolean {
-  const plain = (file: string) => path.resolve(file).toLowerCase();
-  return typeof a === "string" && plain(a) === plain(b);
+  return typeof a === "string" && plainPath(a) === plainPath(b);
+}
+
+/** A design file with a number after its name, as those of xTool Studio have it; the first as it is. */
+function numbered(file: string, count: number): string {
+  return count === 1 ? file : `${file.replace(/\.sc$/i, "")} (${count}).sc`;
+}
+
+/**
+ * Where a build saves its design: in the design's own file, or, where the file there
+ * isn't as a build saved it, beside it with the next number that is free or a build's
+ * own. The user changes the model in SolidCraft and saves it there, which a build must
+ * never write over; nor a file that nobody noted, such as one of an older Promptline.
+ */
+function designPlace(
+  file: string,
+  { designs, read }: Pick<BuildOptions, "designs" | "read">,
+): Pick<BuildPlan, "design" | "spared"> {
+  if (!designs) {
+    return { design: file, spared: null };
+  }
+  const saved = new Map(designs.entries());
+  let design = file;
+  let spared: string | null = null;
+  // One that can't be read has no hash, which is none that a build noted.
+  for (
+    let count = 2;
+    designs.exists(design) &&
+    saved.get(plainPath(design)) !== fileHash(read, design);
+    count += 1
+  ) {
+    spared = design;
+    design = numbered(file, count);
+  }
+  return { design, spared };
+}
+
+/** The design file of the last build of a project, the one with the highest number. */
+function lastDesign(file: string, designs: DesignFiles | undefined): string {
+  let count = 1;
+  while (designs?.exists(numbered(file, count + 1))) {
+    count += 1;
+  }
+  return numbered(file, count);
+}
+
+/** Saves the design that shows into its file, and notes it as a build's own. */
+async function saveDesign(
+  link: Pick<Solidcraft, "command">,
+  design: string,
+  { designs, read }: Pick<BuildOptions, "designs" | "read">,
+): Promise<void> {
+  await link.command("file.save", { path: design });
+  if (designs) {
+    noteDesign(design, fileHash(read, design), designs);
+  }
+}
+
+/** Notes what a design file holds as a build's own; nothing where it couldn't be read. */
+function noteDesign(
+  design: string,
+  hash: string | null,
+  designs: DesignFiles | undefined,
+): void {
+  if (hash) {
+    designs?.set(plainPath(design), hash);
+  }
 }
 
 /**
@@ -287,8 +400,9 @@ interface BuildPlan {
   readonly planned: readonly PlannedPart[];
   /** The hash of all that goes into the steps of each part, in the order of planned. */
   readonly signatures: readonly string[];
-  /** Where the design is saved. */
+  /** Where the design is saved, and the file that the user may have changed, which stays as it is. */
   readonly design: string;
+  readonly spared: string | null;
 }
 
 /**
@@ -383,8 +497,10 @@ function planOf(document: Document, options: BuildOptions): BuildPlan {
     parts,
     planned,
     signatures: planned.map((each) => partSignature(each, pictures)),
-    design:
+    ...designPlace(
       options.file ?? path.join(options.folder, `${fileName(options.name)}.sc`),
+      options,
+    ),
   };
 }
 
@@ -499,9 +615,7 @@ export async function buildInSolidcraft(
       // Not sure of what the tab holds now: saved, so that the build anew closes it as
       // one that the user didn't change, and all of it built again in a new tab.
       if (shown) {
-        await link
-          .command("file.save", { path: plan.design })
-          .catch(() => undefined);
+        await saveDesign(link, plan.design, options).catch(() => undefined);
       }
     }
   }
@@ -522,7 +636,7 @@ async function built(
   options: BuildOptions,
   earlier: BuildRecord | null,
 ): Promise<RecordedBuild> {
-  const { thickness, parts, planned, signatures, design } = plan;
+  const { thickness, parts, planned, signatures, design, spared } = plan;
   // The parts that stay as the last build made them, as nothing that goes into their
   // steps changed; the others go, and those still wanted come again.
   const kept = new Set(
@@ -561,6 +675,10 @@ async function built(
     try {
       await buildPart(link, build, thickness);
     } catch (error) {
+      // SolidCraft closed takes none of the parts after it either.
+      if (error instanceof SolidcraftError && error.problem === "closed") {
+        throw error;
+      }
       refused.push({ part: each.name, why: (error as Error).message });
     }
     options.progress?.(done + 1, building.length, each.name);
@@ -572,7 +690,7 @@ async function built(
   const made = planned.filter((each) => !refusedNames.has(each.name));
   // Read back what SolidCraft made: each picture's middle goes where the plate has it,
   // then the bodies and the pictures are checked against the plates.
-  await link.command("file.save", { path: design });
+  await saveDesign(link, design, options);
   let canvases = designCanvases(options.read(design));
   if (earlier) {
     onlyBuilt(
@@ -584,7 +702,7 @@ async function built(
   const moves = centreMoves(planned, canvases);
   if (moves.length > 0) {
     await link.call("batch", { commands: moves, verbose: false });
-    await link.command("file.save", { path: design });
+    await saveDesign(link, design, options);
     canvases = designCanvases(options.read(design));
   }
   // The joints: the parts that stay grounded, each part glued on another held to it,
@@ -634,7 +752,7 @@ async function built(
         });
       }
     }
-    await link.command("file.save", { path: design });
+    await saveDesign(link, design, options);
   }
   const measured = await link.command("inspect.measure");
   const bodies =
@@ -721,7 +839,7 @@ async function built(
     // The picture moved the camera and hid parts, which marks the design changed though
     // it is as built: saved again, the next build closes its tab as one the user didn't
     // change, or changes it in place.
-    await link.command("file.save", { path: design });
+    await saveDesign(link, design, options);
   }
   const shown = new Set(canvases.map((each) => each.name));
   return {
@@ -732,6 +850,7 @@ async function built(
     thickness,
     assembled,
     file: design,
+    spared,
     refused,
     problems: [...problems, ...jointProblems],
     picture,
@@ -993,7 +1112,8 @@ interface LastBuild {
  * reading back at a time, in the order asked, as each moves the joints and the camera
  * of the one window, shows and hides its parts and takes its pictures. Views that the
  * chat asks for all at once, as the steps of a guide, would else take each other's
- * parts, poses and cameras. A view holds the window only while it takes its pictures:
+ * parts, poses and cameras. Each work keeps to one window of SolidCraft: closed in the
+ * middle of it, the work fails rather than go on in a new one. A view holds the window only while it takes its pictures:
  * it makes them into its JPEG or GIF while the next one takes its own; and the views of
  * one build share what it doesn't change, such as the camera that fits the model,
  * until the user changes the design in SolidCraft. The GIF of an animation comes from
@@ -1002,7 +1122,7 @@ interface LastBuild {
 export function solidcraftHost(
   link: Pick<Solidcraft, "status" | "call" | "command">,
   folder: string,
-  files: Pick<BuildOptions, "write" | "read" | "codec">,
+  files: Pick<BuildOptions, "write" | "read" | "codec" | "designs">,
   gif?: GifMaker,
 ): SolidcraftHost {
   let queue: Promise<unknown> = Promise.resolve();
@@ -1010,7 +1130,7 @@ export function solidcraftHost(
   let current: SolidcraftWork | null = null;
   const inTurn = <T>(
     kind: SolidcraftWork["kind"],
-    work: () => Promise<T>,
+    work: (steps: Pick<Solidcraft, "call" | "command">) => Promise<T>,
   ): Promise<T> => {
     const done = queue.then(async () => {
       current = {
@@ -1022,7 +1142,7 @@ export function solidcraftHost(
         stage: null,
       };
       try {
-        return await work();
+        return await work(oneWork(link));
       } finally {
         current = null;
       }
@@ -1033,9 +1153,12 @@ export function solidcraftHost(
   // The last build of this session: its design, what it made, its tab, and what the
   // next build takes from it to build again only the parts that changed.
   let last: LastBuild | null = null;
-  const build: SolidcraftHost["build"] = async (document, project) => {
+  const build = async (
+    steps: Pick<Solidcraft, "call" | "command">,
+    ...[document, project]: Parameters<SolidcraftHost["build"]>
+  ): Promise<BuildResult> => {
     const kept = last as LastBuild | null;
-    const { record, ...result } = await buildInSolidcraft(link, document, {
+    const { record, ...result } = await buildInSolidcraft(steps, document, {
       ...project,
       folder,
       ...files,
@@ -1052,7 +1175,7 @@ export function solidcraftHost(
     last = {
       document,
       result,
-      id: await builtDesign(link, result.file),
+      id: await builtDesign(steps, result.file),
       record,
       memo: viewMemo(),
     };
@@ -1063,8 +1186,8 @@ export function solidcraftHost(
     busy: () => current,
     idle: () => queue.then(() => undefined),
     build: (document, project) =>
-      inTurn("build", () => build(document, project)),
-    mesh: (body) => inTurn("mesh", () => bodyMesh(link, body)),
+      inTurn("build", (steps) => build(steps, document, project)),
+    mesh: (body) => inTurn("mesh", (steps) => bodyMesh(steps, body)),
     view: async (document, project, ask) => {
       const codec = files.codec;
       if (!codec) {
@@ -1072,14 +1195,14 @@ export function solidcraftHost(
           "This takes the window of Promptline, which draws the views.",
         );
       }
-      const { taken, built } = await inTurn("view", async () => {
+      const { taken, built } = await inTurn("view", async (steps) => {
         const { pose, moves } = viewPoses(document, ask);
         const kept = last as LastBuild | null;
         const open =
           kept !== null && kept.document === document
-            ? await shownDesign(link, kept.result.file, kept.id)
+            ? await shownDesign(steps, kept.result.file, kept.id)
             : null;
-        const built = open ? null : await build(document, project);
+        const built = open ? null : await build(steps, document, project);
         const result = (built ?? kept?.result) as BuildResult;
         // Whether the design file is still as the last build left it, not saved since
         // with changes of the user's: only then does the save after the view keep it
@@ -1101,7 +1224,7 @@ export function solidcraftHost(
         }
         try {
           return {
-            taken: await takeView(link, request, result.views, memo),
+            taken: await takeView(steps, request, result.views, memo),
             built,
           };
         } finally {
@@ -1109,16 +1232,12 @@ export function solidcraftHost(
           // saved before is saved again, so that the next build closes its tab, or
           // changes it in place as the file that it knows.
           if (built !== null || open?.dirty === false) {
-            await link.command("file.save", { path: result.file }).then(
+            await steps.command("file.save", { path: result.file }).then(
               () => {
                 const now = last as LastBuild;
-                last = {
-                  ...now,
-                  record: {
-                    ...now.record,
-                    saved: known ? fileHash(files.read, result.file) : null,
-                  },
-                };
+                const saved = known ? fileHash(files.read, result.file) : null;
+                noteDesign(result.file, saved, files.designs);
+                last = { ...now, record: { ...now.record, saved } };
               },
               () => undefined,
             );
@@ -1128,15 +1247,17 @@ export function solidcraftHost(
       return { view: await madeView(codec, taken, gif), built };
     },
     readBack: (document, project) =>
-      inTurn("read", async () => {
+      inTurn("read", async (steps) => {
         const kept = last as LastBuild | null;
-        const saved = project.file ?? null;
+        const saved = project.file
+          ? lastDesign(project.file, files.designs)
+          : null;
         const shown =
           (kept !== null &&
-            (await shownDesign(link, kept.result.file, kept.id)) !== null) ||
+            (await shownDesign(steps, kept.result.file, kept.id)) !== null) ||
           (saved !== null &&
-            ((await shownDesign(link, saved)) !== null ||
-              (await link
+            ((await shownDesign(steps, saved)) !== null ||
+              (await steps
                 .command("doc.open", { path: saved, new_tab: true })
                 .then(
                   () => true,
@@ -1153,7 +1274,7 @@ export function solidcraftHost(
             "The design has no thickness: place_parts gives it, or a material of the drawing.",
           );
         }
-        return readBack(link, document, thickness);
+        return readBack(steps, document, thickness);
       }),
   };
 }

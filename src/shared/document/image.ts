@@ -208,6 +208,63 @@ export function webpHeader(bytes: Uint8Array): WebpHeader | null {
   };
 }
 
+/**
+ * How a JPEG is turned or mirrored to show it as it was taken, from 1 for as it is to 8,
+ * as the Exif of a camera says it: a phone stores an upright photo lying, and says 6.
+ */
+function orientationOf(bytes: Uint8Array): number {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return 1;
+  }
+  // The segments after its start, up to the picture itself (0xda).
+  for (
+    let at = 2;
+    bytes[at] === 0xff && bytes[at + 1] !== 0xda;
+    at += 2 + u16(bytes, at + 2)
+  ) {
+    if (bytes[at + 1] === 0xe1 && fourcc(bytes, at + 4) === "Exif") {
+      return exifOrientation(bytes, at + 10);
+    }
+  }
+  return 1;
+}
+
+/** The orientation that Exif says, a list of fields as TIFF writes them; 1 where it says none. */
+function exifOrientation(bytes: Uint8Array, start: number): number {
+  // MM writes the highest byte of a number first, II the lowest.
+  const highest = bytes[start] === 0x4d;
+  const short = (at: number) =>
+    highest ? u16(bytes, at) : little(bytes, at, 2);
+  const fields =
+    start + (highest ? u32(bytes, start + 4) : little(bytes, start + 4, 4));
+  const count = short(fields);
+  for (let field = 0; field < count; field += 1) {
+    const at = fields + 2 + field * 12;
+    if (short(at) === 0x0112) {
+      return short(at + 8);
+    }
+  }
+  return 1;
+}
+
+/**
+ * Whether a JPEG is to be shown turned or mirrored, as the upright photos of phones:
+ * the size of its frame is that of its pixels as stored, which the canvas turns, and
+ * which other readers don't.
+ */
+export function turnedJpeg(bytes: Uint8Array): boolean {
+  const orientation = orientationOf(bytes);
+  return orientation > 1 && orientation <= 8;
+}
+
+/**
+ * Whether a picture that comes in goes through the window first, which writes it again
+ * as a PNG or a JPEG that every reader takes alike: a WebP, and a JPEG to be turned.
+ */
+export function needsWindow(bytes: Uint8Array): boolean {
+  return isWebp(bytes) || turnedJpeg(bytes);
+}
+
 const BASE64 = new TextEncoder().encode(
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
 );

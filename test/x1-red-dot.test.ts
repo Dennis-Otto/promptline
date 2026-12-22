@@ -40,7 +40,7 @@ import {
   ROUGH,
   straightAt,
 } from "./x1-bench.ts";
-import { settle } from "./x1-fakes.ts";
+import { type Json, settle } from "./x1-fakes.ts";
 
 describe("a measurement of the height by the red dot", () => {
   it("measures 3 mm plywood at a point as xTool Studio does: the reference precisely, the point roughly, the bed raised, the point precisely, and home", async () => {
@@ -418,8 +418,9 @@ describe("a measurement of the height by the red dot", () => {
       height: 59,
     });
     assert.deepEqual(asked(x1), [PRECISE, ROUGH, PRECISE]);
-    // The same photo, made straight again at the height measured: one shot, which
-    // keeps the time it was taken and the thickness given.
+    // The same photo, made straight again at the height measured, less the 2 mm that the
+    // bed stood raised when it was taken: one shot, which keeps the time it was taken
+    // and the thickness given.
     assert.deepEqual(
       [capture.photo.thickness, capture.photo.camera, capture.photo.taken],
       [5, "far", "2026-12-05T12:00:00.000Z"],
@@ -432,8 +433,8 @@ describe("a measurement of the height by the red dot", () => {
       1,
     );
     assert.equal(encoded.length, 2);
-    assert.deepEqual(encoded[0], straightAt(BED_Z - 5));
-    assert.deepEqual(encoded[1], straightAt(DOT_ZERO_Z - 59));
+    assert.deepEqual(encoded[0], straightAt(BED_Z - 5 - 2));
+    assert.deepEqual(encoded[1], straightAt(DOT_ZERO_Z - 59 - 2));
     // The head home and the bed down at the end, as after any measurement.
     assert.deepEqual([state.x, state.y, state.v], [0, 0, 0]);
     assert.equal(laser.status().busy, false);
@@ -451,7 +452,7 @@ describe("a measurement of the height by the red dot", () => {
       at: [307.5, 160],
     });
     assert.deepEqual([declined.photo.thickness, no.moves.length], [5, 0]);
-    assert.deepEqual(no.encoded, [straightAt(BED_Z - 5)]);
+    assert.deepEqual(no.encoded, [straightAt(BED_Z - 5 - 2)]);
     // With a height measured before, the photo lies at it until the dot measures anew.
     const before = bench({ on: () => true });
     const kept = await before.laser.captureMeasured(
@@ -463,7 +464,7 @@ describe("a measurement of the height by the red dot", () => {
       [kept.measured.result, kept.photo.thickness],
       ["declined", 5],
     );
-    assert.deepEqual(before.encoded, [straightAt(DOT_ZERO_Z - 49.31)]);
+    assert.deepEqual(before.encoded, [straightAt(DOT_ZERO_Z - 49.31 - 2)]);
     const anew = await before.laser.captureMeasured(5, async () => true, 49.31);
     assert.deepEqual(anew.measured, {
       result: "measured",
@@ -471,8 +472,8 @@ describe("a measurement of the height by the red dot", () => {
       height: 59,
     });
     assert.deepEqual(before.encoded.slice(1), [
-      straightAt(DOT_ZERO_Z - 49.31),
-      straightAt(DOT_ZERO_Z - 59),
+      straightAt(DOT_ZERO_Z - 49.31 - 2),
+      straightAt(DOT_ZERO_Z - 59 - 2),
     ]);
     // No piece on the photo: nobody is asked, nothing moves.
     const dark = bench();
@@ -559,16 +560,73 @@ describe("a measurement of the height by the red dot", () => {
     assert.deepEqual(second.photos, [straightAt(DOT_ZERO_Z - 59)]);
     const { text: _second, photos: _photos, ...kept } = second;
     const { text: _anew, photos: _anewPhotos, ...measured } = anew;
-    assert.deepEqual(kept, { asked: 0, moves: 0, requests: 10, ms: 2000 });
+    assert.deepEqual(kept, { asked: 0, moves: 0, requests: 11, ms: 2000 });
     assert.deepEqual(measured, {
       asked: 1,
       moves: 7,
-      requests: 27,
+      requests: 28,
       ms: 2000,
     });
     // The fake X1 moves and measures at once, so its clock sees only the photo's
     // wait for the light: what the user's answer, the head and the bed take on an
     // X1, two minutes and more in a chat, it doesn't see.
+  });
+
+  it("lays a photo of the overview camera where the bed stands raised at the height of the material there", async () => {
+    // The link dropped while the bed stood raised, or xTool Studio left it so.
+    const { laser, encoded } = bench({ on: () => true, v: 87 });
+    await laser.capture("far", 3);
+    await laser.capture("far", 3, 59);
+    assert.deepEqual(encoded, [
+      straightAt(BED_Z - 3 - 87),
+      straightAt(DOT_ZERO_Z - 59 - 87),
+    ]);
+    // Its live picture lies as its photo does.
+    const live = await laser.openLive("far", 3);
+    live.link.close();
+    const down = bench({ v: 0 });
+    const flat = await down.laser.openLive("far", 3 + 87);
+    flat.link.close();
+    assert.deepEqual(live.place, flat.place);
+    // Where the X1 doesn't say how high its bed stands, it counts as down.
+    for (const answer of [{ code: 5 }, { code: 0, data: { v: "high" } }]) {
+      const silent = bench({ v: 87 });
+      silent.x1.answers.set(COORDINATE, answer);
+      await silent.laser.capture("far", 3);
+      assert.deepEqual(silent.encoded, [straightAt(BED_Z - 3)]);
+    }
+  });
+
+  it("says that the bed may stand raised where the link drops before it went down, and moves nothing by itself later", async () => {
+    const { x1, laser, state, moves } = bench();
+    const moved = x1.answers.get(MOVE) as (request: Json) => Json;
+    x1.answers.set(MOVE, (request) => {
+      const answer = moved(request);
+      const { coor } = request.data as { coor: { v?: number } };
+      if (coor.v) {
+        // The bed rises, and the network goes before the X1 says so.
+        x1.sockets[x1.opened.lastIndexOf("instruction")]?.drop("Gone.");
+      }
+      return answer;
+    });
+    await assert.rejects(
+      laser.measureHeights([[150, 100]]),
+      (error: unknown) =>
+        problem("bed-raised")(error) &&
+        (error as Error).message ===
+          "Gone. The bed of the X1 may still stand raised: a new measurement lowers it first.",
+    );
+    assert.equal(state.v, 87);
+    assert.deepEqual(moves.at(-1), { v: 87 });
+    // A photo meanwhile asks how high the bed stands, and moves nothing either.
+    const count = moves.length;
+    await laser.capture("far", 3);
+    assert.equal(moves.length, count);
+    // The next measurement, which the user starts, lowers it first.
+    x1.answers.set(MOVE, moved);
+    assert.deepEqual(await laser.measureHeights([[150, 100]]), [59]);
+    assert.deepEqual(moves[count], { v: 0 });
+    assert.equal(state.v, 0);
   });
 
   it("waits for the X1 only so long", async () => {

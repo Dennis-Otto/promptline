@@ -34,13 +34,18 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
+import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
+import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
+import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
+import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
@@ -475,7 +480,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -1023,7 +1028,7 @@ async function steps(page, app) {
       scannedBoard.artboard.height === 122 &&
       scannedBoard.camera === "board" &&
       scannedBoard.pieces === 1 &&
-      scannedBoard.said.includes("Found 1 piece(s)"),
+      scannedBoard.said.includes("Found 1 piece of material"),
     `The scan of the O1's board gave ${JSON.stringify(scannedBoard)}.`,
   );
   await bedLayerSteps(app, page);
@@ -1506,13 +1511,13 @@ async function steps(page, app) {
   await page.click(
     '#laser-sheet [data-laser="capture-measured"]:not([disabled])',
   );
-  await statusOf("1 Materialstück(e) gefunden");
+  await statusOf("1 Materialstück gefunden");
   const withHeight = await page.textContent('#laser-sheet [role="status"]');
   const givenThickness = await app.evaluate(() => globalThis.measuredGiven);
   const thicknessAfter = await page.inputValue(thicknessField);
   expect(
     withHeight ===
-      "1 Materialstück(e) gefunden: 280 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe." &&
+      "1 Materialstück gefunden: 280 cm² zum Platzieren. Höhe 49,3 mm gemessen, wie xTool Studio sie zeigt. Das Foto liegt jetzt auf dieser Höhe." &&
       givenThickness.length === 1 &&
       thicknessAfter === thicknessBefore,
     `The photo with its height says ${withHeight} for ${JSON.stringify(givenThickness)}, the thickness ${thicknessAfter}`,
@@ -1730,6 +1735,33 @@ async function steps(page, app) {
   expect(
     (await page.$$("#laser-sheet .laser-found li")).length === 0,
     "The search offers the paired X1 to pair again.",
+  );
+  // An address typed while the search runs stays as it ends, with the cursor behind it.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("laser-discover");
+    ipcMain.handle(
+      "laser-discover",
+      () =>
+        new Promise((resolve) => {
+          globalThis.endSearch = () => resolve({ ok: true, value: [] });
+        }),
+    );
+  });
+  await page.click('#laser-sheet [data-laser="search"]:not([disabled])');
+  await page.waitForSelector('#laser-sheet [data-laser="search"][disabled]');
+  await page.click('#laser-sheet [name="address"]');
+  await page.keyboard.type("192.0.2.");
+  await app.evaluate(() => globalThis.endSearch());
+  // Every search after it answers at once again.
+  await discovered([]);
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="search"]:not([disabled])',
+  );
+  await page.keyboard.type("20");
+  const address = await page.inputValue('#laser-sheet [name="address"]');
+  expect(
+    address === "192.0.2.20",
+    `The address typed while the search ran is "${address}".`,
   );
   await page.click('#laser-sheet [data-laser="back"]:not([disabled])');
   await page.click('#laser-sheet [data-laser="close"]');
@@ -1971,7 +2003,7 @@ async function steps(page, app) {
     () =>
       document
         .querySelector('#laser-sheet [role="status"]')
-        ?.textContent.includes("2 cut line(s) around the print"),
+        ?.textContent.includes("2 cut lines around the print"),
     null,
     { timeout: 15_000 },
   );
@@ -2320,6 +2352,9 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
+  // A screen reader says the whole message, from a status beside the list.
+  const said = await page.$eval("#chat-status", (status) => status.textContent);
+  expect(said === "A box of 3 mm", `The screen reader says "${said}".`);
   // A chat longer than its panel shows the newest reply whole, with the space below it,
   // apart from the dots of the agent at work.
   await page.evaluate(() => {
@@ -2353,13 +2388,48 @@ async function steps(page, app) {
       scrolls: list.scrollHeight > list.clientHeight,
     };
   });
+  // The row under a finished answer takes its buttons once the state of the history
+  // comes, after the row itself: the list at its end goes on to them.
+  const ended = async (channel, sent, shown) => {
+    await app.evaluate(
+      ({ BrowserWindow }, [to, message]) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(to, message),
+      [channel, sent],
+    );
+    await page.waitForSelector(`#messages .turn-row:last-child ${shown}`, {
+      state: "attached",
+      timeout: 5_000,
+    });
+    return page.evaluate(() => {
+      const list = document.querySelector("#messages");
+      return {
+        below: list.scrollHeight - list.scrollTop - list.clientHeight,
+        height: list.lastElementChild.clientHeight,
+      };
+    });
+  };
+  const bare = await ended(
+    "chat-event",
+    { type: "changes", turn: "e2e-answer", count: 3 },
+    ".turn-text",
+  );
+  const filled = await ended(
+    "turns-changed",
+    { "e2e-answer": { done: true, later: 0 } },
+    ".undo-answer",
+  );
   await page.evaluate(() => {
+    document.querySelector("#messages .turn-row:last-child").remove();
     document.querySelector("#messages").style.maxHeight = "";
     document.body.classList.remove("thinking");
   });
   expect(
     spacing.scrolls && spacing.below <= 1 && spacing.gap >= 8,
     `The newest reply touches the dots of the agent at work: ${JSON.stringify(spacing)}`,
+  );
+  expect(
+    bare.below <= 1 && filled.height > bare.height && filled.below <= 1,
+    `The chat stayed above the buttons of its newest answer: ${JSON.stringify({ bare, filled })}`,
   );
   // While the agent works, a message steers it: Send comes back beside Stop, the
   // message waits over the field, and goes into the chat where the agent read it, at
@@ -3068,6 +3138,16 @@ async function steps(page, app) {
     newest.step > 0 && newest.who === "You",
     `The history shows the newest step as ${JSON.stringify(newest)}.`,
   );
+  // The names of the steps stand below each other at the left.
+  const lefts = await page.$$eval("#history .step .label", (labels) => [
+    ...new Set(
+      labels.map((label) => Math.round(label.getBoundingClientRect().left)),
+    ),
+  ]);
+  expect(
+    lefts.length === 1,
+    `The steps of the history start at ${lefts.join(", ")} px.`,
+  );
   await page.click(`#history [data-step="${newest.step - 1}"]`);
   await page.waitForFunction(
     (n) => document.querySelector("#layers .layer .count")?.textContent === n,
@@ -3305,7 +3385,52 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  for (let step = 0; step < 4; step += 1) {
+  // By the keyboard: Tab goes to a colour, the arrows move it, which keeps the focus,
+  // and Enter chooses the next one.
+  const doneSteps = () =>
+    page.evaluate(async () => (await window.app.history()).done.length);
+  const stepsOfGradient = await doneSteps();
+  const offsetOf = () =>
+    page.$eval('.gradient-bar .stop[data-stop="1"]', (stop) =>
+      Number(stop.dataset.offset),
+    );
+  const stopBefore = await offsetOf();
+  const stopMoved = (hundredths) =>
+    page.waitForFunction(
+      (offset) => {
+        const stop = document.querySelector(
+          '.gradient-bar .stop[data-stop="1"]',
+        );
+        return (
+          stop !== null &&
+          stop === document.activeElement &&
+          Math.abs(Number(stop.dataset.offset) - offset) < 0.002
+        );
+      },
+      stopBefore + hundredths / 100,
+      { timeout: 5_000 },
+    );
+  await page.focus('.gradient-bar .stop[data-stop="0"]');
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
+  await stopMoved(1);
+  await page.keyboard.press("Shift+ArrowRight");
+  await stopMoved(11);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => {
+      const stop = document.querySelector('.gradient-bar .stop[data-stop="2"]');
+      return (
+        stop === document.activeElement &&
+        stop?.getAttribute("aria-pressed") === "true"
+      );
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const byKeys = (await doneSteps()) - stepsOfGradient;
+  for (let step = 0; step < 4 + byKeys; step += 1) {
     await page.evaluate(() => window.app.undo());
   }
   await page.waitForFunction(
@@ -3533,7 +3658,7 @@ async function steps(page, app) {
   await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const finding = await page.textContent("#check-list .finding");
   expect(
-    finding.includes("1 object(s) reach beyond the artboard"),
+    finding.includes("1 object reaches beyond the artboard"),
     `The check lists "${finding}".`,
   );
   // The list stays open while the canvas shows the place of the finding.
@@ -4354,6 +4479,28 @@ async function steps(page, app) {
     [textId, half],
     { timeout: 5_000 },
   );
+  // Brought back to where it began, the slider sends no change, as Chromium has it: the
+  // inspector follows the selection again all the same once the pointer is let go.
+  const bent = await arcOf();
+  await bendSlider.evaluate((input) => {
+    const began = input.value;
+    for (const value of ["20", "40", began]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    input.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await bendSlider.waitFor({ state: "detached", timeout: 5_000 });
+  expect(
+    (await arcOf()) === bent,
+    "The slider brought back to where it began bent the text.",
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click(`#layers .node[data-object="${textId}"]`);
+  await page.click('[data-panel="inspector"]');
+  await bendSlider.waitFor({ state: "visible", timeout: 5_000 });
   // It takes the radius of a circle where it stands, and follows it.
   const circle = await page.evaluate(
     async () =>
@@ -4664,7 +4811,29 @@ async function steps(page, app) {
     buttons.map((button) => button.textContent).join(),
   );
   expect(order === "Don't Save,Cancel,Save", `The sheet offers ${order}.`);
+  // A note of the page, as that a drawing without a measured kerf takes none,
+  // waits for the answer rather than taking the place of the question.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "apply-kerf",
+    ),
+  );
+  await page.waitForTimeout(200);
+  expect(
+    (await page.textContent("#alert-title")) === asked,
+    "A note of the page took the place of the question about the changes.",
+  );
   await page.click('#alert button[data-answer="2"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#alert")?.open &&
+      document.querySelector("#alert-title")?.textContent ===
+        "Nothing to bring to the kerf",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForSelector("#alert[open]", { state: "detached" });
   expect(
     (await title()) === "Untitled — Edited",
@@ -4980,7 +5149,50 @@ async function steps(page, app) {
     "The exported DXF lacks its version or its polylines.",
   );
   // A kerf on the layer that cuts, typed in its row: the export asks the window to
-  // move the cut outlines outwards, so that the SVG differs, and undo takes it back.
+  // move the cut outlines outwards, so that the SVG differs, and undo takes it back. A
+  // wheel of many points, whose outline a worker makes, keeps its hole, though it runs
+  // the same way round, and its tabs, and the bore that is a shape of its own shrinks.
+  await page.evaluate(() => {
+    const round = (radius) =>
+      `M${Array.from({ length: 400 }, (_, at) => {
+        const angle = (at * Math.PI) / 200;
+        return `${(radius * Math.cos(angle)).toFixed(3)} ${(radius * Math.sin(angle)).toFixed(3)}`;
+      }).join("L")}Z`;
+    const shape = {
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: "cut",
+    };
+    return window.app.edit("Add a wheel", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...shape,
+          id: "kerf-wheel",
+          name: "Wheel",
+          kind: "path",
+          transform: [1, 0, 0, 1, 590, 295],
+          d: `${round(20)}${round(6)}`,
+          tabs: { count: 3, width: 1 },
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...shape,
+          id: "kerf-bore",
+          name: "Bore",
+          kind: "ellipse",
+          transform: [1, 0, 0, 1, 603, 295],
+          radiusX: 2,
+          radiusY: 2,
+        },
+      },
+    ]);
+  });
   await page.click('[data-panel="layers"]');
   await page.fill(
     '#layers .layer[data-layer="layer-1"] input[name="kerf"]',
@@ -4998,24 +5210,44 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  const kerfFile = file.replace(/\.promptline$/, "-kerf.svg");
   await app.evaluate(({ dialog }, chosen) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
-  }, svgFile);
+  }, kerfFile);
   await page.evaluate(() => window.app.project("export"));
   const kerfed = await app.evaluate(
     (_electron, path) =>
       process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),
-    svgFile,
+    kerfFile,
   );
   expect(
     kerfed !== svg && kerfed.includes('data-process="cut"'),
     "The kerf of the layer that cuts didn't change the exported SVG.",
+  );
+  const pathOf = (id) =>
+    new RegExp(`<path id="${id}"[^>]* d="([^"]*)"`).exec(kerfed)?.[1] ?? "";
+  const wheelLines = (pathOf("kerf-wheel").match(/M/g) ?? []).length;
+  expect(
+    wheelLines === 6,
+    `The wheel has ${wheelLines} lines between its tabs once its kerf is made up for, not 3 round it and 3 round its hole.`,
+  );
+  const boreAcross = (pathOf("kerf-bore").match(/-?[\d.]+ -?[\d.]+/g) ?? [])
+    .map((pair) => Number(pair.split(" ")[0]))
+    .reduce(
+      ([least, most], x) => [Math.min(least, x), Math.max(most, x)],
+      [Infinity, -Infinity],
+    );
+  expect(
+    Math.abs(boreAcross[1] - boreAcross[0] - 3.5) < 0.05,
+    `The bore of 4 mm is cut along a line of ${boreAcross[1] - boreAcross[0]} mm for a kerf of 0.5 mm, not 3.5.`,
   );
   const kerfStep = await page.evaluate(() => window.app.undo());
   expect(
     kerfStep === "Set the kerf of Cut to 0.5 mm",
     `The kerf was the step "${kerfStep}".`,
   );
+  const wheelStep = await page.evaluate(() => window.app.undo());
+  expect(wheelStep === "Add a wheel", `The wheel was the step "${wheelStep}".`);
   // With a name that ends in .png, the window draws the artboard at 300 dpi.
   const exportedPng = file.replace(/\.promptline$/, ".png");
   await app.evaluate(({ dialog }, chosen) => {
@@ -6179,13 +6411,14 @@ The folder holds: ${JSON.stringify(saved)}`,
   await o1SeriesSteps(page, app);
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
-  await alignMarksSteps(page, app);
+  await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await standByPlaceSteps(page);
   await previewSteps(page);
   await previewPhotoSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await phoneLargeDrawingSteps(page, app, { expect, pairPhone, unpairPhone });
+  await phonePageSteps((address) => phoneWindow(app, address), { expect });
   await speedSteps(page, app);
   await longChatSteps(page, app);
   await historySteps(page);
@@ -6223,6 +6456,8 @@ The folder holds: ${JSON.stringify(saved)}`,
   await inlaySteps(page, app);
   await personalizeSteps(page, app);
   await commandSteps(page);
+  await keysSteps(page, app, { expect, recordMenus });
+  await crowdedTabsSteps(page, app, { expect });
   await pointerSteps(page, app);
   await bedSteps(page, app);
   await phoneLiveSteps(page, app);
@@ -7589,6 +7824,7 @@ async function pointerSteps(page, app) {
     await textToolSteps(page, mod);
     await spacePanSteps(page, layers);
     await undoKeySteps(page, mod, layers);
+    await panelFieldSteps(page, layers, { expect });
   } finally {
     await clearProbes(page, layers);
   }
@@ -7773,6 +8009,13 @@ async function textToolSteps(page, mod) {
   await page.keyboard.press(`${mod}+Shift+z`);
   await hasWords(["Anna"]);
   // A double click on Anna gives her words to type over.
+  // The canvas has her again a frame after the drawing has.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
   const anna = await page.evaluate(async () =>
     Object.values((await window.app.document()).objects).find(
       (object) => object.kind === "text",
@@ -8224,14 +8467,14 @@ async function reviewSteps(page) {
     .waitForFunction(
       () =>
         document.querySelector("#check-list .finding")?.textContent ===
-        "2 part(s) lie on each other.",
+        "2 parts lie on each other.",
       null,
       { timeout: 5_000 },
     )
     .catch(() => {});
   const listed = await page.textContent("#check-list .finding");
   const lying =
-    listed === "2 part(s) lie on each other."
+    listed === "2 parts lie on each other."
       ? []
       : await page.evaluate(async () => {
           const shown = await window.app.document();
@@ -8243,7 +8486,7 @@ async function reviewSteps(page) {
           );
         });
   expect(
-    listed === "2 part(s) lie on each other.",
+    listed === "2 parts lie on each other.",
     `The check lists "${listed}"; the drawing holds ${JSON.stringify(lying)}.`,
   );
   await page.click("#check-list .finding");
@@ -8275,7 +8518,7 @@ async function reviewSteps(page) {
   }));
   expect(
     standing.check === "ok" &&
-      standing.line.startsWith("1 finding(s) left as they are.") &&
+      standing.line.startsWith("1 finding left as it is.") &&
       standing.accepted?.join() === "overlap:probe-a+probe-sign",
     `After Leave as it is: ${JSON.stringify(standing)}.`,
   );
@@ -8372,7 +8615,7 @@ async function reviewSteps(page) {
   await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const kept = await page.textContent("#check-list .finding.error");
   expect(
-    kept === "1 object(s) lie on an area kept free, or nearer to it than 1 mm.",
+    kept === "1 object lies on an area kept free, or nearer to it than 1 mm.",
     `The check of the clamp lists "${kept}".`,
   );
   await page.keyboard.press("Escape");
@@ -8846,8 +9089,8 @@ async function printCutSteps(page, app) {
     );
     const drawnLines = (count) =>
       german
-        ? `${count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett`
-        : `${count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed`;
+        ? `${count} ${count === 1 ? "Schnittlinie" : "Schnittlinien"} um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett`
+        : `${count} cut ${count === 1 ? "line" : "lines"} around the print, on the layer that cuts. Leave the material on the bed`;
     const cutPrint = async (count) => {
       await page.click('#laser-sheet [data-laser="cut-print"]');
       await page
@@ -8928,8 +9171,8 @@ async function printCutSteps(page, app) {
     );
     await page.click('#laser-sheet [data-laser="board-cut"]');
     const onBoard = german
-      ? "2 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan"
-      : "2 cut line(s) around the print, on the layer that cuts, where the scan shows it on the board";
+      ? "2 Schnittlinien um den Druck, auf der Ebene, die schneidet, dort, wo der Scan"
+      : "2 cut lines around the print, on the layer that cuts, where the scan shows it on the board";
     await page
       .waitForFunction(
         (onBoard) =>
@@ -9274,8 +9517,8 @@ async function o1SeriesSteps(page, app) {
     await call("select_objects", { none: true });
     await openO1Sheet();
     const blanksSaid = german
-      ? /Das Design liegt auf 4 Rohling\(en\), auf Platte 2\./
-      : /The design lies on 4 blank\(s\), on plate 2\./;
+      ? /Das Design liegt auf 4 Rohlingen, auf Platte 2\./
+      : /The design lies on 4 blanks, on plate 2\./;
     await series("board-blanks", blanksSaid);
     const blanksLooks = await glides();
     const onBlanks = await page.evaluate(async () => {
@@ -9363,8 +9606,8 @@ async function o1SeriesSteps(page, app) {
     );
     await openO1Sheet();
     const partsSaid = german
-      ? /Drucke liegen auf 1 von 3 Teil\(en\), auf Platte 2\. Nicht auf der Platte: Teil 3\. Umgedreht: Teil 2\./
-      : /Prints lie on 1 of 3 part\(s\), on plate 2\. Not on the board: part 3\. Turned over: part 2\./;
+      ? /Drucke liegen auf 1 von 3 Teilen, auf Platte 2\. Nicht auf der Platte: Teil 3\. Umgedreht: Teil 2\./
+      : /Prints lie on 1 of 3 parts, on plate 2\. Not on the board: part 3\. Turned over: part 2\./;
     await series("board-parts", partsSaid);
     const partsLooks = (await glides()).filter((look) => look);
     expect(
@@ -9428,8 +9671,8 @@ async function o1SeriesSteps(page, app) {
     await call("select_objects", { ids: ["series-tag"] });
     await openO1Sheet();
     const jigSaid = german
-      ? /Eine Schablone von [\d,]+ × [\d,]+ mm mit \d+ Aussparung\(en\), auf Platte 2/
-      : /A jig of [\d.]+ × [\d.]+ mm with \d+ pocket\(s\), on plate 2/;
+      ? /Eine Schablone von [\d,]+ × [\d,]+ mm mit \d+ Aussparung(?:en)?, auf Platte 2/
+      : /A jig of [\d.]+ × [\d.]+ mm with \d+ pockets?, on plate 2/;
     await series("board-jig", jigSaid);
     const jigged = await page.evaluate(async () => {
       const shown = await window.app.document();
@@ -9448,8 +9691,8 @@ async function o1SeriesSteps(page, app) {
     );
     await call("select_objects", { ids: ["series-logo"] });
     const fillSaid = german
-      ? /Das Design liegt in \d+ Aussparung\(en\), auf Platte 3, die Schablone am Eckanschlag\./
-      : /The design lies in \d+ pocket\(s\), on plate 3, the jig against its corner stop\./;
+      ? /Das Design liegt in \d+ Aussparung(?:en)?, auf Platte 3, die Schablone am Eckanschlag\./
+      : /The design lies in \d+ pockets?, on plate 3, the jig against its corner stop\./;
     await series("board-jig-fill", fillSaid);
     const jigLooks = (await glides()).filter((look) => look);
     expect(
@@ -9624,595 +9867,6 @@ async function o1SeriesSteps(page, app) {
     "Undo didn't bring the drawing back from the O1's series.",
   );
   console.log(`The O1's series checked in ${Date.now() - started} ms.`);
-}
-
-/**
- * Alignment marks from the O1 to the X1 and the C1, on stand-ins of their photos
- * (PROMPTLINE_MARKS_STAND_IN) and of xTool Studio (PROMPTLINE_XTOOL_STAND_IN): a sticker
- * for the O1, its print and its cut contour, whose print step opened in xTool Studio
- * gets the three marks as one step, which the chat says; on the bar of the steps, Align
- * to marks on the X1's cut finds them on a made-up photo of the print turned and moved,
- * photographs each with the close camera once the app's own window asked, and lays the
- * cut contour onto the print less the offset kept, as one step that the canvas shows as
- * it goes, and the X1's step then cuts only the contour; the chat's align_to_marks does
- * the same, and on the C1, chosen in the sheet of the devices, its scan. Without marks,
- * the chat is refused and pointed to cut_scan. No device is reached.
- */
-async function alignMarksSteps(page, app) {
-  const client = await mcpClient(page, "e2e-align-marks");
-  if (!client) {
-    return;
-  }
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-align-marks-"));
-  const opened = path.join(folder, "opened.txt");
-  await page.evaluate(() => window.app.project("new-tab"));
-  const { active: tab } = await page.evaluate(() => window.app.tabs());
-  const before = await app.evaluate(
-    ({ dialog }, { opened, project }) => {
-      globalThis.alignMarksSave = dialog.showSaveDialog;
-      dialog.showSaveDialog = async () => ({
-        canceled: false,
-        filePath: project,
-      });
-      const was = {
-        xtool: process.env.PROMPTLINE_XTOOL_STAND_IN ?? null,
-        marks: process.env.PROMPTLINE_MARKS_STAND_IN ?? null,
-      };
-      process.env.PROMPTLINE_XTOOL_STAND_IN = opened;
-      return was;
-    },
-    { opened, project: path.join(folder, "Marks.promptline") },
-  );
-  const laserBefore = await page.evaluate(() => window.app.laser.status());
-  const cutterBefore = await page.evaluate(() => window.app.cutter.status());
-  const statusOf = (channel, status) =>
-    app.evaluate(
-      ({ ipcMain }, [channel, status]) => {
-        ipcMain.removeHandler(channel);
-        ipcMain.handle(channel, () => status);
-      },
-      [channel, status],
-    );
-  const paired = (name) => ({
-    paired: true,
-    ip: "192.0.2.31",
-    name,
-    serial: "STAND-IN",
-    busy: false,
-  });
-  const call = (name, input = {}) => callTool(client, name, input);
-  const status = () =>
-    page.evaluate(
-      () =>
-        document.querySelector('#laser-sheet [role="status"]')?.textContent ??
-        "",
-    );
-  // The question in the app's own window, answered by its default button.
-  const answered = async (start) => {
-    const shown = app.waitForEvent("window", { timeout: 30_000 });
-    const started = start();
-    const question = await shown;
-    await question.waitForFunction(
-      () => document.activeElement?.matches("#confirm button.default"),
-      null,
-      { timeout: 15_000 },
-    );
-    const asked = await question.evaluate(() => document.body.textContent);
-    await question.click("#confirm button.default").catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
-    return { asked, result: await started };
-  };
-  // The titles that the canvas shows as the marks are looked for.
-  await page.evaluate(() => {
-    window.marksLooks = [];
-    new MutationObserver(() => {
-      const shown = document.querySelector(
-        "#nest-look:not([hidden]) .title",
-      )?.textContent;
-      if (shown && window.marksLooks.at(-1) !== shown) {
-        window.marksLooks.push(shown);
-      }
-    }).observe(document.body, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-    });
-  });
-  const looks = () => page.evaluate(() => window.marksLooks.splice(0));
-  const marks = () =>
-    page.evaluate(async () => {
-      const shown = await window.app.document();
-      const group = Object.values(shown.groups ?? {}).find(
-        (each) => each.marks,
-      );
-      return group
-        ? {
-            frames: group.marks.frames,
-            centres: Object.values(shown.objects)
-              .filter((each) => each.group === group.id && each.kind === "path")
-              .map((each) => [each.transform[4], each.transform[5]]),
-          }
-        : null;
-    });
-  const transformOf = (id) =>
-    page.evaluate(
-      async (id) => (await window.app.document()).objects[id].transform,
-      id,
-    );
-  // How far a transform's corner and its x axis lie from those expected, in mm.
-  const off = (got, want) =>
-    Math.max(
-      Math.hypot(got[4] - want[4], got[5] - want[5]),
-      Math.hypot(got[0] - want[0], got[1] - want[1]) * 100,
-    );
-  try {
-    // The sticker for the O1: a picture printed and its contour, cut after the print.
-    const refused = await page.evaluate(() =>
-      window.app.edit("A sticker for the O1", [
-        {
-          type: "set-artboard",
-          artboard: { width: 330, height: 420, machine: "o1" },
-        },
-        {
-          type: "add-layer",
-          layer: {
-            id: "marks-print",
-            name: "Print",
-            visible: true,
-            locked: false,
-            process: "print-and-cut",
-            objects: [],
-          },
-          index: 0,
-        },
-        {
-          type: "add-layer",
-          layer: {
-            id: "marks-cut",
-            name: "Cut",
-            visible: true,
-            locked: false,
-            process: "cut",
-            objects: [],
-          },
-          index: 1,
-        },
-        {
-          type: "add-object",
-          layer: "marks-print",
-          index: 0,
-          object: {
-            id: "marks-sticker",
-            kind: "rect",
-            name: "Sticker",
-            transform: [1, 0, 0, 1, 100, 80],
-            style: { fill: "#3366cc", stroke: null, strokeWidth: 0 },
-            process: null,
-            width: 60,
-            height: 40,
-            cornerRadius: 0,
-          },
-        },
-        {
-          type: "add-object",
-          layer: "marks-cut",
-          index: 0,
-          object: {
-            id: "marks-contour",
-            kind: "path",
-            name: "Contour",
-            transform: [1, 0, 0, 1, 98, 78],
-            style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
-            process: null,
-            d: "M0 0 L64 0 L64 44 L0 44 Z",
-          },
-        },
-      ]),
-    );
-    expect(!refused, `The sticker for the O1 was refused: ${refused}.`);
-    // Without marks, the chat's alignment is refused and names the cut around the print.
-    const none = await client.callTool({
-      name: "align_to_marks",
-      arguments: {},
-    });
-    const noneText = none.content?.find((each) => each.type === "text")?.text;
-    expect(
-      none.isError && /cut_scan/.test(noneText ?? ""),
-      `align_to_marks without marks said ${noneText}.`,
-    );
-    // The window opens the O1's plate in xTool Studio: the marks come first, as one
-    // step, and the chat says why.
-    // The notes of the chat's log, not of its rows: the window draws only the newest
-    // block of a chat that it redraws, as one that changed while it waited for a frame,
-    // so its rows of notes can be fewer after the click than before.
-    const notesBefore = await page.evaluate(
-      async () =>
-        (await window.app.chatLog()).entries.filter(
-          (each) => each.type === "note",
-        ).length,
-    );
-    await page.click('[data-command="open-in-xtool"]');
-    await page.waitForFunction(
-      async () => {
-        const shown = await window.app.document();
-        return Object.values(shown.groups ?? {}).some((each) => each.marks);
-      },
-      null,
-      { timeout: 15_000 },
-    );
-    // The notes that came since the click, by the log, and whether the window's chat
-    // shows the newest of them as its last row of a note.
-    const noteSince = () =>
-      page.evaluate(async (count) => {
-        const notes = (await window.app.chatLog()).entries
-          .filter((each) => each.type === "note")
-          .slice(count)
-          .map((each) => each.text);
-        const rows = document.querySelectorAll("#messages .message.note");
-        const last = rows[rows.length - 1]?.textContent ?? "";
-        return notes.some((note) => last.includes(note.slice(0, 60)))
-          ? notes.join(" ")
-          : "";
-      }, notesBefore);
-    // Opened once xTool Studio's stand-in has the file and the chat has said why: the
-    // main process tells the window only after the file went out, so the note can come
-    // after the file. Where either never comes, the check below says what did.
-    await until(
-      async () => existsSync(opened) && /O1/.test(await noteSince()),
-      15_000,
-      "the O1's file and the note of its marks",
-    ).catch(() => {});
-    const placed = await marks();
-    const note = await noteSince();
-    const xs = existsSync(opened)
-      ? readFileSync(opened, "utf8").split("\n").filter(Boolean)
-      : [];
-    expect(
-      placed?.centres.length === 3 &&
-        placed.frames.includes("marks-sticker") &&
-        placed.frames.includes("marks-contour") &&
-        xs.length === 1 &&
-        /O1/.test(note),
-      `Opening the O1's sticker placed ${JSON.stringify(placed)}, opened ${JSON.stringify(xs)}, said "${note}".`,
-    );
-    // The O1's file prints the marks with the sticker and leaves the contour out.
-    const files = unzipSync(readFileSync(xs[0]));
-    const project = JSON.parse(new TextDecoder().decode(files["project.json"]));
-    const displays = JSON.parse(
-      new TextDecoder().decode(
-        files[`canvases/${project.activeCanvasId}/displays-0.json`],
-      ),
-    ).displays;
-    const printed = displays.filter(
-      (each) => each.customData?.processingType === "VECTOR_PRINT",
-    ).length;
-    expect(
-      printed === 7,
-      `The O1's file prints ${printed} displays, not the sticker and six of its marks.`,
-    );
-    // The title bar's button opened the print, the first step of the plate; the cut of
-    // the X1 after it now aligns to the marks on the bar of the steps.
-    await page.waitForSelector('#step-bar [data-step-align="0:x1"]', {
-      timeout: 15_000,
-    });
-    expect(
-      /1 · O1/.test(path.basename(xs[0])) &&
-        !(await page.$('#step-bar [data-step-align="0:o1"]')),
-      `The print opened as ${xs[0]}, and the bar aligns the wrong step.`,
-    );
-    // The print on the X1's bed, turned 6° and moved, in made-up photos: the overview
-    // camera's at 4 px/mm, and one at 16 px/mm that the close camera's are cut from.
-    const turn = (6 * Math.PI) / 180;
-    const truth = [
-      Math.cos(turn),
-      Math.sin(turn),
-      -Math.sin(turn),
-      Math.cos(turn),
-      35,
-      -10,
-    ];
-    const moved = ([x, y]) => [
-      truth[0] * x + truth[2] * y + truth[4],
-      truth[1] * x + truth[3] * y + truth[5],
-    ];
-    const printedMarks = placed.centres.map(moved);
-    const draw = (frame, scale, ground) =>
-      page.evaluate(
-        ({ frame, scale, ground, marks, truth }) => {
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.round(frame.width * scale);
-          canvas.height = Math.round(frame.height * scale);
-          const context = canvas.getContext("2d");
-          context.fillStyle = ground;
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          context.scale(scale, scale);
-          context.translate(-frame.x, -frame.y);
-          // The sticker printed, where the print lies.
-          context.save();
-          context.transform(...truth);
-          context.fillStyle = "#3366cc";
-          context.fillRect(100, 80, 60, 40);
-          context.restore();
-          const disc = (x, y, r, colour) => {
-            context.fillStyle = colour;
-            context.beginPath();
-            context.arc(x, y, r, 0, 2 * Math.PI);
-            context.fill();
-          };
-          for (const [x, y] of marks) {
-            disc(x, y, 5, "#141414");
-            disc(x, y, 3.5, "#f4f4f0");
-            disc(x, y, 2, "#141414");
-          }
-          return canvas.toDataURL("image/png");
-        },
-        { frame, scale, ground, marks: printedMarks, truth },
-      );
-    const xs0 = printedMarks.map(([x]) => x);
-    const ys0 = printedMarks.map(([, y]) => y);
-    const far = { x: 0, y: 0, width: 300, height: 220 };
-    const near = {
-      x: Math.floor(Math.min(...xs0) - 20),
-      y: Math.floor(Math.min(...ys0) - 20),
-      width: Math.ceil(Math.max(...xs0) - Math.min(...xs0) + 40),
-      height: Math.ceil(Math.max(...ys0) - Math.min(...ys0) + 40),
-    };
-    const standIn = path.join(folder, "photos.json");
-    writeFileSync(
-      standIn,
-      JSON.stringify({
-        far: { ...far, src: await draw(far, 4, "rgb(205,170,120)") },
-        near: { ...near, src: await draw(near, 16, "rgb(205,170,120)") },
-      }),
-    );
-    await app.evaluate((_, file) => {
-      process.env.PROMPTLINE_MARKS_STAND_IN = file;
-    }, standIn);
-    await statusOf("laser-status", paired("xTool X1"));
-    const contour = await transformOf("marks-contour");
-    const sticker = await transformOf("marks-sticker");
-    const multiplied = (m, n) => [
-      m[0] * n[0] + m[2] * n[1],
-      m[1] * n[0] + m[3] * n[1],
-      m[0] * n[2] + m[2] * n[3],
-      m[1] * n[2] + m[3] * n[3],
-      m[0] * n[4] + m[2] * n[5] + m[4],
-      m[1] * n[4] + m[3] * n[5] + m[5],
-    ];
-    const lies = async () => ({
-      contour: off(
-        await transformOf("marks-contour"),
-        multiplied(truth, contour),
-      ),
-      sticker: off(
-        await transformOf("marks-sticker"),
-        multiplied(truth, sticker),
-      ),
-    });
-    // The print is done, and the offset kept between the O1 and the X1 moves the X1's
-    // step: the design comes to lie short of the print by it.
-    await page.click('#step-bar [data-step-done="0:o1"]');
-    await page.evaluate(() =>
-      window.app.setSettings({
-        deviceOffsets: { "o1>x1": { x: 0.5, y: -0.25 } },
-      }),
-    );
-    const short = (matrix) => [
-      ...matrix.slice(0, 4),
-      matrix[4] - 0.5,
-      matrix[5] + 0.25,
-    ];
-    const shortLies = async () => ({
-      contour: off(
-        await transformOf("marks-contour"),
-        short(multiplied(truth, contour)),
-      ),
-      sticker: off(
-        await transformOf("marks-sticker"),
-        short(multiplied(truth, sticker)),
-      ),
-    });
-    // The window: the button on the X1's step aligns to the marks, the close camera once
-    // the user lets the head move, and the bar says how it went.
-    const stepsBefore = (await page.evaluate(() => window.app.history())).done
-      .length;
-    const barSaid = () =>
-      page.evaluate(
-        () =>
-          document.querySelector("#step-bar .device-step-said")?.textContent ??
-          "",
-      );
-    const windowAsked = await answered(() =>
-      page.click('#step-bar [data-step-align="0:x1"]'),
-    ).catch(async (error) => {
-      throw new Error(`${error.message}; the bar said "${await barSaid()}".`);
-    });
-    await page
-      .waitForFunction(
-        () =>
-          /°/.test(
-            document.querySelector("#step-bar .device-step-said")
-              ?.textContent ?? "",
-          ),
-        null,
-        { timeout: 60_000 },
-      )
-      .catch(() => {});
-    const windowSaid = await barSaid();
-    const angle = Number(
-      (windowSaid.match(/(-?[\d.,]+)\s*°/)?.[1] ?? "").replace(",", "."),
-    );
-    const windowLies = await shortLies();
-    const windowSteps = (await page.evaluate(() => window.app.history())).done
-      .slice(stepsBefore)
-      .map((each) => each.label);
-    const windowLooks = await looks();
-    expect(
-      windowLies.contour < 0.15 &&
-        windowLies.sticker < 0.15 &&
-        Math.abs(angle - 6) < 0.1 &&
-        /0[.,]5 mm/.test(windowSaid) &&
-        /X1/.test(windowAsked.asked) &&
-        windowSteps.length === 2 &&
-        windowLooks.length > 0,
-      `Align to marks on the bar laid the contour ${windowLies.contour} mm and the sticker ${windowLies.sticker} mm off, said "${windowSaid}", asked "${windowAsked.asked}", made ${JSON.stringify(windowSteps)}, showed ${JSON.stringify(windowLooks)}.`,
-    );
-    // The X1's step opens alone: the contour, moved by the offset onto the print, without
-    // the marks or the sticker printed already.
-    await page.click('#step-bar [data-step-open="0:x1"]');
-    const cutUntil = Date.now() + 15_000;
-    let cutFile = "";
-    while (!cutFile && Date.now() < cutUntil) {
-      const lines = readFileSync(opened, "utf8").split("\n").filter(Boolean);
-      cutFile = lines.length > 1 ? (lines.at(-1) ?? "") : "";
-      if (!cutFile) {
-        await page.waitForTimeout(50);
-      }
-    }
-    const cutFiles = cutFile ? unzipSync(readFileSync(cutFile)) : {};
-    const cutProject = cutFile
-      ? JSON.parse(new TextDecoder().decode(cutFiles["project.json"]))
-      : null;
-    const cutDisplays = cutProject
-      ? JSON.parse(
-          new TextDecoder().decode(
-            cutFiles[`canvases/${cutProject.activeCanvasId}/displays-0.json`],
-          ),
-        ).displays
-      : [];
-    expect(
-      /2 · X1/.test(path.basename(cutFile)) &&
-        cutDisplays.length === 1 &&
-        cutDisplays[0].customData?.processingType !== "VECTOR_PRINT",
-      `The X1's step opened ${cutFile} with ${JSON.stringify(cutDisplays.map((each) => each.customData?.processingType))}.`,
-    );
-    // Undo takes the step back, then the alignment, then the photo.
-    const stepsAfter = (await page.evaluate(() => window.app.history())).done
-      .length;
-    for (let undo = stepsBefore; undo < stepsAfter; undo += 1) {
-      await page.evaluate(() => window.app.undo());
-    }
-    const undone = await lies();
-    expect(
-      Math.abs(undone.contour - off(contour, multiplied(truth, contour))) <
-        1e-6,
-      "Undo didn't take the alignment back.",
-    );
-    // The chat: align_to_marks the same on the O1's plate, after the app's own window
-    // asked.
-    const chat = await answered(() => call("align_to_marks"));
-    const chatLies = await shortLies();
-    expect(
-      chat.result.result === "aligned" &&
-        chat.result.device === "x1" &&
-        chat.result.precision === "near" &&
-        chat.result.offset?.[0] === 0.5 &&
-        chat.result.error < 0.3 &&
-        chatLies.contour < 0.15,
-      `align_to_marks laid the contour ${chatLies.contour} mm off and answered ${JSON.stringify(chat.result)}.`,
-    );
-    await call("undo");
-    await call("undo");
-    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
-    // The C1: its scan of the mat at 8 px/mm, the print laid on it the same way.
-    const scan = { x: 0, y: 0, width: 304.8, height: 304.8 };
-    const scanned = path.join(folder, "scan.json");
-    writeFileSync(
-      scanned,
-      JSON.stringify({
-        scan: { ...scan, src: await draw(scan, 8, "#ffffff") },
-      }),
-    );
-    await app.evaluate((_, file) => {
-      process.env.PROMPTLINE_MARKS_STAND_IN = file;
-    }, scanned);
-    await statusOf("cutter-status", paired("xTool C1"));
-    await page.click('[data-command="laser"]');
-    await page.waitForSelector(
-      '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
-      { timeout: 15_000 },
-    );
-    await page.click('#laser-sheet [data-laser="use:c1"]');
-    await page.waitForSelector(
-      '#laser-sheet [data-laser="align-marks"]:not([disabled])',
-      { timeout: 15_000 },
-    );
-    await page.click('#laser-sheet [data-laser="align-marks"]');
-    await page
-      .waitForFunction(
-        () =>
-          /°/.test(
-            document.querySelector('#laser-sheet [role="status"]')
-              ?.textContent ?? "",
-          ),
-        null,
-        { timeout: 60_000 },
-      )
-      .catch(() => {});
-    const c1Said = await status();
-    const c1Lies = await lies();
-    expect(
-      c1Lies.contour < 0.15 && /C1/.test(c1Said),
-      `Align to marks on the C1 laid the contour ${c1Lies.contour} mm off and said "${c1Said}".`,
-    );
-    await page.click('#laser-sheet [data-laser="close"]');
-    await page.evaluate(() => window.app.undo());
-    await page.evaluate(() => window.app.undo());
-    const c1Chat = await call("align_to_marks", { under: false });
-    expect(
-      c1Chat.result === "aligned" &&
-        c1Chat.device === "c1" &&
-        c1Chat.precision === "scan",
-      `align_to_marks on the C1 answered ${JSON.stringify(c1Chat)}.`,
-    );
-  } finally {
-    await app.evaluate(({ dialog }, was) => {
-      dialog.showSaveDialog = globalThis.alignMarksSave;
-      for (const [name, value] of [
-        ["PROMPTLINE_XTOOL_STAND_IN", was.xtool],
-        ["PROMPTLINE_MARKS_STAND_IN", was.marks],
-      ]) {
-        if (value === null) {
-          delete process.env[name];
-        } else {
-          process.env[name] = value;
-        }
-      }
-    }, before);
-    await statusOf("laser-status", laserBefore);
-    await statusOf("cutter-status", cutterBefore);
-    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
-    await client.close();
-    if (
-      await page.evaluate(() => document.querySelector("#laser-sheet")?.open)
-    ) {
-      await page.click('#laser-sheet [data-laser="close"]').catch(() => {});
-    }
-    // The tab goes again, its changes since the save with it.
-    await page.evaluate((id) => {
-      void window.app.closeTab(id);
-    }, tab);
-    await page.waitForFunction(
-      (id) =>
-        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
-        document.querySelector("#alert")?.open,
-      tab,
-      { timeout: 15_000 },
-    );
-    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
-      await page.click('#alert button[data-answer="1"]');
-    }
-    await page.waitForFunction(
-      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
-      tab,
-      { timeout: 15_000 },
-    );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-  }
 }
 
 /**
@@ -10849,14 +10503,14 @@ async function thinWebSteps(page) {
     // The window: the list of the check names the web, a click rings it.
     await page.click("#check");
     await page.waitForSelector("#check-list:not([hidden])");
-    await listed("web(s) of material");
+    await listed("web of material");
     const line = page.locator("#check-list .finding", {
-      hasText: "web(s) of material",
+      hasText: "web of material",
     });
     const text = await line.textContent();
     expect(
       text ===
-        "1 web(s) of material between the cuts of a part are narrower than 2.55 mm, as between a hole and the edge: they break or burn through.",
+        "1 web of material between the cuts of a part is narrower than 2.55 mm, as between a hole and the edge: it breaks or burns through.",
       `The check list names the web as "${text}".`,
     );
     await line.click();
@@ -10881,7 +10535,7 @@ async function thinWebSteps(page) {
       (await named("thin-web")).length === 0,
       "check_document still names a thin web with the hole in the middle.",
     );
-    await listed("web(s) of material", false);
+    await listed("web of material", false);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });
 
@@ -10964,8 +10618,8 @@ async function thinWebSteps(page) {
     );
     await page.click("#check");
     await page.waitForSelector("#check-list:not([hidden])");
-    await listed("hole(s) are smaller than the part through them");
-    await listed(`hole(s) are only ${loose.size} % filled`);
+    await listed("hole is smaller than the part through it");
+    await listed(`hole is only ${loose.size} % filled`);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });
   } finally {
@@ -11235,6 +10889,43 @@ async function o1PassesSteps(page, app) {
       `The picks of the white are ${JSON.stringify(mask.picks)}.`,
     );
     await page.click('#panel-inspector [data-act="pass:tool:pick"]');
+    // The brush paints the mask, one stroke for each time that the pointer goes down,
+    // as a step that undo takes back; its cursor goes with the picture.
+    await page.click('#panel-inspector [data-act="pass:tool:brush"]');
+    const passTool = (tool) =>
+      page.waitForFunction(
+        (tool) => document.querySelector("#canvas")?.dataset.passTool === tool,
+        tool,
+        { timeout: 5_000 },
+      );
+    const strokes = (count) =>
+      page.waitForFunction(
+        async (count) =>
+          (
+            (await window.app.document()).objects["night-window"].passes
+              .passes[1].mask.strokes ?? []
+          ).length === count,
+        count,
+        { timeout: 15_000 },
+      );
+    await passTool("brush");
+    const [brushX, brushY] = await at([65, 70]);
+    await page.mouse.move(brushX, brushY);
+    await page.mouse.down();
+    await page.mouse.move(brushX + 30, brushY, { steps: 4 });
+    await page.mouse.up();
+    await strokes(1);
+    await page.evaluate(() => window.app.undo());
+    await strokes(0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Escape");
+    await passTool("");
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="night-window"]');
+    await page.click('[data-panel="inspector"]');
+    await passTool("brush");
+    await page.click('#panel-inspector [data-act="pass:tool:brush"]');
+    await passTool("");
     // On the material, with the white; then back to the mask.
     await page.click('#panel-inspector [data-act="pass:look:white"]');
     await page.waitForFunction(
@@ -11577,7 +11268,8 @@ async function o1PrintSteps(page) {
   const onO1 = await printed();
   const parts = await callTool(client, "list_parts");
   const printParts = parts.parts.filter((part) => part.id.startsWith("print-"));
-  // On the C1, which cuts round what it prints, the open line and the crossing count.
+  // On the C1, whose ink prints them too, they are none either; its blade follows the
+  // layer that cuts.
   await page.evaluate(
     (artboard) =>
       window.app.edit("Prints on the C1", [
@@ -11596,8 +11288,8 @@ async function o1PrintSteps(page) {
     !onO1.includes("open-cut") &&
       !onO1.includes("crossing") &&
       printParts.length === 0 &&
-      onC1.includes("open-cut") &&
-      onC1.includes("crossing"),
+      !onC1.includes("open-cut") &&
+      !onC1.includes("crossing"),
     `The prints found ${JSON.stringify({ onO1, onC1, printParts })}.`,
   );
 }
@@ -11796,14 +11488,16 @@ async function plateMachinesSteps(page) {
       ),
     "The second plate didn't go to the O1",
   );
-  const onO1 = await page.evaluate(() => ({
-    head: document.querySelector("#panel-inspector .inspect-head span")
-      ?.textContent,
-    back: document.querySelector('#panel-inspector [data-act="plate-back"]'),
-  }));
-  expect(
-    /330 × 420 mm · xTool O1/.test(onO1.head ?? "") && onO1.back === null,
-    `The O1's plate shows ${JSON.stringify(onO1)} in the inspector.`,
+  // The inspector follows once the click is over.
+  await waitFor(
+    () =>
+      /330 × 420 mm · xTool O1/.test(
+        document.querySelector("#panel-inspector .inspect-head span")
+          ?.textContent ?? "",
+      ) &&
+      document.querySelector('#panel-inspector [data-act="plate-back"]') ===
+        null,
+    "The inspector doesn't show the O1's plate",
   );
   // Like Plate 1 again: the artboard's machine.
   await page.click('#panel-inspector [data-act="plate-machine:"]');
@@ -13376,7 +13070,7 @@ async function multiDeviceSteps(page, app) {
     await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
     const early = await page.textContent("#check-list .finding");
     expect(
-      /1 step\(s\) were opened or done before the step that their material goes through first/.test(
+      /1 step was opened or done before the step that its material goes through first/.test(
         early,
       ),
       `The check lists "${early}".`,
@@ -13421,7 +13115,7 @@ async function multiDeviceSteps(page, app) {
     await page.waitForSelector("#check-list:not([hidden]) .finding.error");
     const thick = await page.textContent("#check-list .finding.error");
     expect(
-      /1 step\(s\) of the C1 take material thicker than the 2 mm it takes/.test(
+      /1 step of the C1 takes material thicker than the 2 mm it takes/.test(
         thick,
       ),
       `The check lists "${thick}".`,
@@ -18289,7 +17983,19 @@ async function guideEditSteps(page, call, guide) {
       refusal.versions === before + 1,
     `A step without a picture of its own was answered with ${JSON.stringify(refusal)}.`,
   );
+  // Escape asks before the change is lost: kept, the editor stays as it was; Cancel asks
+  // too, and the change discarded closes it.
+  await page.focus(`${step(1)} textarea[name="text"]`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#alert[open]");
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForSelector("#alert", { state: "hidden" });
+  expect(
+    await page.evaluate(() => document.querySelector("#guide-editor").open),
+    "The editor of the guide closed though its changes were kept.",
+  );
   await page.click("#guide-editor .guide-edit-cancel");
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForSelector("#guide-editor", { state: "hidden" });
   // The words, a new picture of the chat, the order; saved as a new version.
   await openEditor(guide.file);
@@ -18667,7 +18373,9 @@ function starsProject(count) {
     };
     layers[0].objects.push(id);
   }
-  return packProject({ ...start, objects, layers }, "0.0.0", {
+  // As large as the X1's working area, on which all of the stars lie and show.
+  const artboard = { width: 615, height: 320 };
+  return packProject({ ...start, artboard, objects, layers }, "0.0.0", {
     session: null,
     entries: [],
   });
@@ -18892,14 +18600,13 @@ async function canvasSteps(page, app) {
     };
     // The pointer rests on the canvas below the stars, where nothing lights up.
     const empty = await onPage(300, 312);
-    expect(
-      await page.evaluate(
-        ([x, y]) =>
-          document.elementFromPoint(x, y) === document.querySelector("#canvas"),
-        empty,
-      ),
-      "Something lies over the canvas below the stars.",
-    );
+    const over = await page.evaluate(([x, y]) => {
+      const element = document.elementFromPoint(x, y);
+      return element?.id === "canvas"
+        ? null
+        : `${element?.outerHTML.slice(0, 200)} at ${x}, ${y} of ${innerWidth} × ${innerHeight}`;
+    }, empty);
+    expect(!over, `Over the canvas below the stars lies ${over}.`);
     await page.mouse.move(...empty);
     await sharp();
     const first = await stars();
@@ -19187,6 +18894,38 @@ async function historySteps(page) {
   await page.waitForSelector('#layers .node[data-object="Probe 0"]', {
     timeout: 20_000,
   });
+  // In one open group, the panel lists the rows near the view alone as well.
+  const refusedGroup = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit("Group the probes", [
+      { type: "add-group", group: { id: "probes", name: "Probes" } },
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "update-object",
+        id,
+        patch: { group: "probes" },
+      })),
+    ]);
+  });
+  expect(
+    refusedGroup === null,
+    `The group of the probes was refused: ${refusedGroup}.`,
+  );
+  await page.waitForFunction(
+    () => {
+      const rows = document.querySelectorAll("#layers .node").length;
+      const rest = [...document.querySelectorAll("#layers .tree-rest")].reduce(
+        (sum, each) => sum + Number(each.dataset.rows),
+        0,
+      );
+      return (
+        document.querySelector('#layers .node[data-group="probes"]') &&
+        rows < 1000 &&
+        rows + rest === 1501
+      );
+    },
+    null,
+    { timeout: 20_000 },
+  );
   await page.click('[data-panel="chat"]');
   // The two tabs go again; the large one asks about its changes, which go.
   await page.evaluate((id) => window.app.closeTab(id), other);
@@ -19706,6 +19445,18 @@ async function materialPickerSteps(page, app) {
     tested.open && tested.test === "walnut-3" && tested.drawing === "plywood-3",
     `After the library, the material test shows ${JSON.stringify(tested)}.`,
   );
+  // Another process writes the sheet anew with the values that fit it, and its list
+  // keeps the focus, so that the arrow keys go on through it.
+  await page.focus('#grid-form [name="process"]');
+  await page.selectOption('#grid-form [name="process"]', "score");
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('#grid-form [name="process"]');
+      return list?.value === "score" && document.activeElement === list;
+    },
+    null,
+    { timeout: 5_000 },
+  );
   await page.click('#grid-form [data-grid="cancel"]');
   await page.waitForSelector("#grid-sheet", { state: "hidden" });
   await laserStatus(status);
@@ -19794,8 +19545,8 @@ async function sizesSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .map((folder) => path.join(attachments, folder, "Kugel.svg"))
@@ -20302,8 +20053,8 @@ async function pdfSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const kept = (name) =>
     readdirSync(attachments)
@@ -20423,8 +20174,8 @@ async function xcsChatSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .map((folder) => path.join(attachments, folder, "Flieger.xcs"))
@@ -20567,8 +20318,8 @@ async function webpSteps(page, app) {
   // The chat kept it as a JPEG or a PNG by its bytes, no longer a WebP.
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .flatMap((folder) =>
@@ -21194,6 +20945,33 @@ async function pairPhone(page, app, size = { width: 390, height: 844 }) {
   ]);
   await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
   return phone;
+}
+
+/**
+ * An address in a window of its own that keeps nothing, such as the page of the phone
+ * against a stand-in, which paints even where another window lies over it.
+ */
+async function phoneWindow(app, address) {
+  const [window] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(({ BrowserWindow }, address) => {
+      globalThis.phoneWindows = (globalThis.phoneWindows ?? 0) + 1;
+      const window = new BrowserWindow({
+        width: 390,
+        height: 760,
+        useContentSize: true,
+        webPreferences: {
+          partition: `phone-page-${globalThis.phoneWindows}`,
+          backgroundThrottling: false,
+        },
+      });
+      // The app keeps its own windows from going to another address, which would keep
+      // this one from loading its page anew, as the browser of a phone does.
+      window.webContents.removeAllListeners("will-navigate");
+      void window.loadURL(address);
+    }, address),
+  ]);
+  return window;
 }
 
 /**
@@ -24130,11 +23908,7 @@ async function sketchSteps(page, app) {
     await page.fill('.composer textarea[name="prompt"]', "A lid like this");
     await page.press('.composer textarea[name="prompt"]', "Enter");
     await agentSays(page, "The user drew this sketch by hand");
-    const heard = await page.evaluate(
-      () =>
-        [...document.querySelectorAll("#messages .message.agent")].at(-1)
-          ?.textContent ?? "",
-    );
+    const heard = await lastHeard(page);
     const file = heard.match(/- (\S+Sketch\.png): over a faint picture/)?.[1];
     const bytes = file ? readFileSync(file) : null;
     expect(
@@ -24144,13 +23918,12 @@ async function sketchSteps(page, app) {
       `The agent heard ${heard.slice(0, 600)}.`,
     );
     // The text and the dimension as lines of their own, in mm of the drawing.
-    const written = await lastHeard(page);
     const mm = "-?[\\d.]+ mm";
     expect(
       new RegExp(
         `Written on it by the user, in mm of the drawing:\\n  - text "Lid" in red, beginning at x = ${mm}, y = ${mm}\\n  - dimension "30 mm" in red, from x = ${mm}, y = ${mm} to x = ${mm}, y = ${mm}, [\\d.]+ mm long as drawn`,
-      ).test(written) && /A text or a dimension says in words/.test(written),
-      `The agent read the text and the dimension as ${written.slice(0, 1600)}.`,
+      ).test(heard) && /A text or a dimension says in words/.test(heard),
+      `The agent read the text and the dimension as ${heard.slice(0, 1600)}.`,
     );
     // On blank paper: an idea, which has no place.
     await page.click(".composer .sketch");
@@ -25611,15 +25384,27 @@ async function longChatSteps(page, app) {
     });
     const id = await tabOf("Langer Chat");
     if (id !== undefined) {
-      await page.evaluate((tab) => window.app.closeTab(Number(tab)), id);
+      // The chat that the phone went on with asks before it goes; one only read doesn't.
+      await page.evaluate((tab) => {
+        void window.app.closeTab(Number(tab));
+      }, id);
+      const gone = () =>
+        ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+          (name) => name.textContent === "Langer Chat",
+        );
       await page.waitForFunction(
         () =>
+          document.querySelector("#alert[open]") ||
           ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
             (name) => name.textContent === "Langer Chat",
           ),
         null,
         { timeout: 10_000 },
       );
+      if (await page.$("#alert[open]")) {
+        await page.click('#alert button[data-answer="1"]');
+      }
+      await page.waitForFunction(gone, null, { timeout: 10_000 });
     }
     rmSync(folder, { recursive: true, force: true });
   }
@@ -26097,7 +25882,7 @@ async function materialTestSteps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector p.hint")?.textContent ===
-      "Cell 23 %, 75 mm/s, 1×. Save as Preset… keeps its values for Birch plywood 3 mm.",
+      "Cell 23 %, 75 mm/s, 1×. “Save as Preset…” keeps its values for Birch plywood 3 mm.",
     null,
     { timeout: 5_000 },
   );
@@ -27446,7 +27231,7 @@ async function personalizeSteps(page, app) {
   const plan = await planned();
   expect(
     plan.startsWith(
-      "4 names · 1 shrink a lot · 1 with characters the font lacks",
+      "4 names · 1 shrinks a lot · 1 with characters the font lacks",
     ) &&
       plan.includes("Maximiliane-Sophie") &&
       plan.includes("lacks Ł"),

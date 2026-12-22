@@ -11,7 +11,14 @@ import { bytesBase64 } from "../base64.ts";
 import type { Pixels } from "../png.ts";
 import type { Document, DrawObject, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";
-import { MODEL_SCALE, placeModelTiles, type RunTile } from "./sharp-upscale.ts";
+import {
+  MODEL_SCALE,
+  opaque,
+  placeModelTiles,
+  type RunTile,
+} from "./sharp-upscale.ts";
+
+export { opaque };
 
 /** The pixels per inch of a picture that keeps them, at the size that it lies at. */
 export const PICTURE_PPI = 500;
@@ -78,6 +85,14 @@ export function atPpi(
     Math.abs(pixels.width - aim.width) <= 1 &&
     Math.abs(pixels.height - aim.height) <= 1
   );
+}
+
+/**
+ * A picture as it came, before an engraving made it into dots and before it was brought
+ * to 500 pixels per inch: what a model takes that sees it, reads it or starts from it.
+ */
+export function asItCame(picture: Picture): string {
+  return picture.unscaled ?? picture.original ?? picture.src;
 }
 
 /** Whether a picture keeps 500 pixels per inch of its size, as one that keeps the picture it came as. */
@@ -176,16 +191,6 @@ export function ppiWay(
   }
   const growth = Math.max(aim.width / own.width, aim.height / own.height);
   return growth > MODEL_FROM ? "model" : growth > 1 ? "larger" : "smaller";
-}
-
-/** Whether every pixel is opaque, which a JPEG holds as well as a PNG and in fewer bytes. */
-export function opaque(pixels: Pixels): boolean {
-  for (let at = 3; at < pixels.rgba.length; at += 4) {
-    if (pixels.rgba[at] !== 255) {
-      return false;
-    }
-  }
-  return true;
 }
 
 /**

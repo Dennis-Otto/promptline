@@ -28,14 +28,14 @@ import {
   peelEdit,
   peelLines,
   peelProblem,
-  running,
   SHARP,
   tabAt,
   tabbed,
   tabSpots,
   throughLayerOf,
 } from "../src/shared/document/peel.ts";
-import { inside } from "../src/shared/document/weeding.ts";
+import { running } from "../src/shared/document/running.ts";
+import { inside, objectLines } from "../src/shared/document/weeding.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 
 /** A closed square of a side from its top left corner, drawn as the screen turns clockwise. */
@@ -308,6 +308,22 @@ describe("peel tabs", () => {
       closed: false,
     };
     assert.equal(near(across, loop, 0), true);
+    // One beside, over or under it is near by the space between them alone, which their
+    // boxes tell; one in the notch of another is near by its lines alone.
+    for (const [x, y] of [
+      [22, 0],
+      [-22, 0],
+      [0, 22],
+      [0, -22],
+    ] as const) {
+      const other = { points: square(x, y), closed: true };
+      assert.equal(near(other, loop, 2), false, `${x}, ${y}`);
+      assert.equal(near(other, loop, 2.1), true, `${x}, ${y}`);
+    }
+    const notch = { points: square(8, 8, 4), closed: true };
+    assert.equal(near(notch, loop, 7), false);
+    assert.equal(near(notch, loop, 9), true);
+    assert.equal(near({ points: [], closed: true }, loop, 100), false);
   });
 
   it("go on each outer outline of a shape, its holes and open lines kept", () => {
@@ -502,6 +518,64 @@ describe("the step that adds peel tabs", () => {
       () => peelEdit(document, ["Sample A"], { kind: "tab", tab: DEFAULT_TAB }),
       /No peel tab fits/,
     );
+  });
+
+  it("keeps each tab clear of the stickers around it and their tabs, and of nothing farther", () => {
+    // Rows of stickers whose gaps hold a tab here and there.
+    const sheet = (count: number, across: number) =>
+      onC1(
+        [layer("cut", "cut")],
+        Array.from({ length: count }, (_, at) => {
+          const [column, row] = [at % across, Math.floor(at / across)];
+          return [
+            "cut",
+            shape(
+              `Sticker ${at}`,
+              square(
+                10 * column + ((at * 7) % 5),
+                11 * row + ((at * 3) % 4),
+                8,
+              ),
+            ),
+          ];
+        }),
+      );
+    const small = sheet(64, 8);
+    const ids = small.layers[0]?.objects as string[];
+    const made = peelEdit(small, ids, { kind: "tab", tab: DEFAULT_TAB });
+    // Each looked at against all the others, one after the other.
+    const lines = new Map(
+      ids.map((id) => [id, objectLines(small.objects[id] as DrawObject)]),
+    );
+    const wanted: string[] = [];
+    for (const id of ids) {
+      const others = ids.flatMap((other) =>
+        other === id ? [] : (lines.get(other) ?? []),
+      );
+      const peeled = peelLines(lines.get(id) ?? [], DEFAULT_TAB, others);
+      if (peeled.tabs > 0) {
+        lines.set(id, peeled.through);
+        wanted.push(linesData(peeled.through));
+      }
+    }
+    assert.ok(made.without.length > 0 && wanted.length > 0);
+    assert.deepEqual(
+      made.operations.flatMap((operation) =>
+        operation.type === "add-object" &&
+        !operation.object.name.endsWith("kiss cut")
+          ? [(operation.object as Path).d]
+          : [],
+      ),
+      wanted,
+    );
+    // A sheet of 2,000 took the window 10 s, and takes some 0.3 s.
+    const large = sheet(2000, 50);
+    const started = performance.now();
+    peelEdit(large, large.layers[0]?.objects as string[], {
+      kind: "tab",
+      tab: DEFAULT_TAB,
+    });
+    assert.ok(performance.now() - started < 4000, "It took too long.");
   });
 
   it("refuses pictures, helpers and numbers out of bounds", () => {

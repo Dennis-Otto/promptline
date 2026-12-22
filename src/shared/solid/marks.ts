@@ -35,6 +35,21 @@ export const MARKING: readonly Process[] = [
   "print-and-cut",
 ];
 
+/** The name of a letter's object, by which a letter is known, on any layer. */
+const LETTER_NAME = /^part letter\b/i;
+
+/** The name of a layer of letters. */
+const LETTERS_LAYER = /^part letters$/i;
+
+/** Whether an object is a letter of label_parts: a text of capitals named so, or on a layer of letters. */
+export function isLetter(object: DrawObject, layer: Layer): boolean {
+  return (
+    object.kind === "text" &&
+    /^[A-Z]{1,3}$/.test(object.text) &&
+    (LETTER_NAME.test(object.name) || LETTERS_LAYER.test(layer.name))
+  );
+}
+
 /** A face of a part as a plate shows it: the plate, the face's box there and its outline. */
 export interface FaceArea {
   /** The plate, counted from 0. */

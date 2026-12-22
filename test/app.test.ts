@@ -17,7 +17,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, mock } from "node:test";
 import { strToU8, zipSync } from "fflate";
-import type { AgentProcess } from "../src/main/agents/claude.ts";
+import {
+  type AgentProcess,
+  CLAUDE_ENVIRONMENT,
+} from "../src/main/agents/claude.ts";
+import { CODEX_RULES_FILE } from "../src/main/agents/codex-chat.ts";
 import {
   type AgentHost,
   accentColor,
@@ -34,14 +38,17 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
+import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
+import { knownFont } from "../src/main/font.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
-import type { McpOptions } from "../src/main/mcp/server.ts";
+import { type McpOptions, RULES } from "../src/main/mcp/server.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
+import { filesPutAside } from "../src/main/write-whole.ts";
 import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
@@ -49,9 +56,10 @@ import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { ChatMessage } from "../src/shared/chat-patch.ts";
 import { type Mesh, writeModel } from "../src/shared/crystal/mesh.ts";
 import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
+import { boxEdit } from "../src/shared/document/box.ts";
 import { crystalArtboard } from "../src/shared/document/crystal.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
-import { packProject } from "../src/shared/document/file.ts";
+import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
 import {
@@ -61,6 +69,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { presetPasses } from "../src/shared/document/print-passes.ts";
+import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
@@ -74,6 +83,7 @@ import { tokenCountLine } from "./codex-rollouts.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
+import { assembledBox } from "./solidcraft-fakes.ts";
 import { tempFolder } from "./temp.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
@@ -106,6 +116,9 @@ function fakeElectron(
   };
   let locale = "en-US";
   let dialogAnswer = 2;
+  // What the page sends goes to every listener of its channel, as in Electron: two
+  // questions asked at once each hear the answers of both.
+  const heard = new Map<string, Set<Listener>>();
   const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
@@ -148,6 +161,8 @@ function fakeElectron(
     size?: [number, number];
     /** Whether its page still loads, which leaves the alerts to the system. */
     loading = true;
+    /** Whether its page broke down for good. */
+    crashed = false;
     /** How often its page loaded again after it broke down. */
     reloads = 0;
     webContents = {
@@ -163,6 +178,7 @@ function fakeElectron(
       removeListener: (event: string) => this.contentsListeners.delete(event),
       setWindowOpenHandler: () => {},
       isLoading: () => this.loading,
+      isCrashed: () => this.crashed,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
     };
@@ -259,9 +275,22 @@ function fakeElectron(
     ipcMain: {
       handle: (channel: string, handler: Listener) =>
         handlers.set(channel, handler),
-      on: (channel: string, listener: Listener) =>
-        ipcListeners.set(channel, listener),
-      removeListener: (channel: string) => ipcListeners.delete(channel),
+      on: (channel: string, listener: Listener) => {
+        const listeners = heard.get(channel) ?? new Set();
+        heard.set(channel, listeners.add(listener));
+        ipcListeners.set(channel, (...args) => {
+          for (const each of [...listeners]) {
+            each(...args);
+          }
+        });
+      },
+      removeListener: (channel: string, listener: Listener) => {
+        const listeners = heard.get(channel);
+        listeners?.delete(listener);
+        if (listeners?.size === 0) {
+          ipcListeners.delete(channel);
+        }
+      },
     },
     net: {
       fetch: (url: string) => {
@@ -405,6 +434,42 @@ function fakeElectron(
   };
 }
 
+/** The page of the first window shows. */
+function pageLoads(fake: ReturnType<typeof fakeElectron>) {
+  const window = fake.windows[0];
+  assert.ok(window);
+  (window.contentsListeners.get("did-finish-load") as () => void)();
+}
+
+/** The tabs as the tab bar shows them. */
+function tabsOf(fake: ReturnType<typeof fakeElectron>): readonly TabInfo[] {
+  const list = fake.handlers.get("tabs");
+  assert.ok(list);
+  return (list() as TabList).tabs;
+}
+
+/** The chat of the tab that shows. */
+function chatOf(fake: ReturnType<typeof fakeElectron>): ChatLog {
+  const log = fake.handlers.get("chat-log");
+  assert.ok(log);
+  return log() as ChatLog;
+}
+
+/** The user closes the first window, or the one given: whether it goes at once, without a question. */
+function closes(
+  fake: ReturnType<typeof fakeElectron>,
+  window = fake.windows[0],
+): boolean {
+  assert.ok(window);
+  let prevented = false;
+  (window.listeners.get("close") as (event: object) => void)({
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  return !prevented;
+}
+
 const paths = {
   renderer: path.resolve("dist", "renderer"),
   preload: path.resolve("dist", "preload", "index.cjs"),
@@ -416,6 +481,11 @@ const paths = {
     return tempFolder("promptline-chat-files-");
   },
 };
+
+/** The operations of a step that hides the layer of the engraving. */
+const hide = [
+  { type: "update-layer", id: "engrave", patch: { visible: false } },
+];
 
 describe("startApp", () => {
   it("turns on the sandbox and registers its scheme before the app is ready", () => {
@@ -1334,10 +1404,11 @@ describe("the MCP server of the app", () => {
       ) as Promise<{
         left: number;
         plates: number;
+        kept: number;
       } | null>;
     fake.sent.length = 0;
     const made = await nest(["n0", "n1", "n2", "gone", 3], false);
-    assert.deepEqual(made, { left: 0, plates: 1 });
+    assert.deepEqual(made, { left: 0, plates: 1, kept: 0 });
     // One step of the user, and each way shown in the window, not in the chat.
     assert.equal(history.steps.length, steps + 1);
     assert.equal(history.steps.at(-1)?.author.kind, "user");
@@ -1366,6 +1437,24 @@ describe("the MCP server of the app", () => {
     history.undo();
     // Nothing to nest makes no step, nor does a call without a request.
     assert.equal(await nest("all", true), null);
+    // Nor do parts on a plate of two sides, which stay with the back drawn onto them.
+    history.commit({
+      label: "Two sides",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "set-plates",
+          plates: 2,
+          backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+        },
+      ],
+    });
+    assert.deepEqual(await nest(["n0", "n1", "n2"], true), {
+      left: 0,
+      plates: 2,
+      kept: 3,
+    });
+    history.undo();
     assert.equal(
       await (fake.handlers.get("nest")?.(
         ...([{}] as never[]),
@@ -1487,6 +1576,35 @@ describe("the MCP server of the app", () => {
       operations: [{ type: "remove-object", id: "nothing" }],
     });
     assert.match(String(wrong?.refused), /nothing/);
+  });
+
+  it("puts the parts of the drawing together in 3D for the window, as one step of the user", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history as History;
+    const assemble = () =>
+      fake.handlers.get("assemble")?.() as Promise<string> | undefined;
+    const layer = history.document.layers[0]?.id as string;
+    history.commit({
+      label: "Add a box",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: layer, patch: { process: "cut" } },
+        ...boxEdit(
+          history.document,
+          { width: 90, depth: 70, height: 50, thickness: 3, lid: true },
+          { x: 900, y: 900, layer },
+        ).operations,
+      ],
+    });
+    const steps = history.steps.length;
+    fake.sent.length = 0;
+    assert.equal(await assemble(), "assembled");
+    assert.equal(history.steps.length, steps + 1);
+    assert.ok(Object.keys(history.document.assembly?.parts ?? {}).length >= 6);
+    // The window draws the drawing with its assembly.
+    assert.ok(fake.sent.some(([channel]) => channel === "document-changed"));
   });
 
   it("makes a series of names of the window's sheet, its plan first, as one step of the user", async () => {
@@ -1657,7 +1775,7 @@ describe("the MCP server of the app", () => {
   it("nests in the worker that the app brings", async () => {
     const folder = tempFolder("promptline-worker-");
     const worker = path.join(folder, "nest-worker.cjs");
-    // A worker that has nothing to lay, as the real one for no parts.
+    // A worker that finds no way to lay the part.
     writeFileSync(
       worker,
       'const { parentPort } = require("node:worker_threads"); parentPort.once("message", () => parentPort.postMessage({ type: "done", result: null }));',
@@ -1673,9 +1791,34 @@ describe("the MCP server of the app", () => {
         {},
       );
       await fake.becomeReady();
+      const history = fake.served[0]?.history;
+      assert.ok(history);
+      history.commit({
+        label: "A square",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            layer: history.document.layers[0]?.id as string,
+            index: 0,
+            object: {
+              id: "square",
+              kind: "rect",
+              name: "Square",
+              transform: [1, 0, 0, 1, 10, 10],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 20,
+              height: 20,
+              cornerRadius: 0,
+            },
+          },
+        ],
+      });
+      // The answer of the worker, which the nesting in the main process would not give.
       assert.equal(
         await fake.handlers.get("nest")?.(
-          ...([{}, { ids: [], turn: false }] as never[]),
+          ...([{}, { ids: ["square"], turn: false }] as never[]),
         ),
         null,
       );
@@ -1815,9 +1958,10 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   return { ask, extras, quit };
 }
 
-/** Waits until a test holds, a few seconds at most. */
+/** Waits until a test holds: at once where it does, half a minute at most on a busy computer. */
 async function until(holds: () => boolean) {
-  for (let at = 0; at < 200 && !holds(); at += 1) {
+  const end = Date.now() + 30_000;
+  while (Date.now() < end && !holds()) {
     await new Promise((done) => setTimeout(done, 10));
   }
   assert.ok(holds());
@@ -1898,7 +2042,7 @@ describe("the chat of the app", () => {
       runs[0]?.args[(runs[0]?.args.indexOf("--effort") ?? 0) + 1],
       "medium",
     );
-    assert.deepEqual(runs[0]?.environment, { ENABLE_TOOL_SEARCH: "false" });
+    assert.deepEqual(runs[0]?.environment, CLAUDE_ENVIRONMENT);
     // No row of its cost: this Claude Code told nothing of it.
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -2152,6 +2296,361 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("ends a message that breaks off with a word, and keeps neither the tabs nor the next one from going on", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    let full = true;
+    const failing: AgentHost = {
+      ...agents,
+      attachments: (files) => {
+        if (full) {
+          throw new Error("ENOSPC: no space left on device, write");
+        }
+        return agents.attachments(files);
+      },
+    };
+    const problems = new Problems(null);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      failing,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      problems,
+    );
+    await fake.becomeReady();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const notes = [{ name: "notes.txt", data: new Uint8Array([65]) }];
+    const chat = fake.handlers.get("chat");
+    assert.deepEqual(
+      await chat?.(...([event, "Look at this", notes] as never[])),
+      [],
+    );
+    const why =
+      "This message broke off: ENOSPC: no space left on device, write";
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "error", message: why },
+    ]);
+    assert.deepEqual(chatOf(fake).entries.at(-1), {
+      type: "error",
+      message: why,
+    });
+    assert.match(problems.list().at(-1)?.message ?? "", /ENOSPC/);
+    // The tabs go on, and so does the chat; two messages at once go one after the other.
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(tabsOf(fake).length, 2);
+    full = false;
+    await Promise.all([
+      chat?.(...([event, "Look at this", notes] as never[])),
+      chat?.(...([event, "And at that", []] as never[])),
+    ]);
+    assert.equal(runs.length, 2);
+    assert.deepEqual(
+      chatOf(fake).entries.map((entry) => entry.type),
+      [
+        ...["user", "tool", "tool-result", "text", "done"],
+        ...["user", "tool", "tool-result", "text", "done"],
+      ],
+    );
+  });
+
+  it("lets an agent end its turn where the window closed meanwhile, and marks all of its steps", async () => {
+    const fake = fakeElectron(false);
+    const history = new History(createDocument({ width: 100, height: 100 }));
+    const { agents } = host(recording);
+    const place = (id: string, client?: string) =>
+      history.commit({
+        label: `Add ${id}`,
+        author: client ? { kind: "agent", client } : { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            layer: "layer-1",
+            index: 0,
+            object: {
+              id,
+              kind: "rect",
+              name: id,
+              transform: [1, 0, 0, 1, 0, 0],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 10,
+              height: 10,
+              cornerRadius: 0,
+            },
+          },
+        ],
+      });
+    place("one");
+    place("two");
+    const drawing: AgentHost = {
+      ...agents,
+      spawn: (...args) => {
+        // The user takes back what they drew, and then the agent draws.
+        history.undo();
+        history.undo();
+        place("a", "Claude Code");
+        place("b", "Claude Code");
+        return agents.spawn(...args);
+      },
+    };
+    startApp(fake.electron, paths, "darwin", history, fake.mcp, {}, drawing);
+    await fake.becomeReady();
+    const event = {
+      sender: {
+        send: () => {
+          throw new TypeError("Object has been destroyed");
+        },
+      },
+    };
+    await fake.handlers.get("chat")?.(...([event, "Two parts"] as never[]));
+    const changes = chatOf(fake).entries.find(
+      (entry) => entry.type === "changes",
+    );
+    assert.equal(changes?.type === "changes" && changes.count, 2);
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(tabsOf(fake).length, 2);
+  });
+
+  it("marks a project as changed once the user said something in its chat, and asks as it closes", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const event = { sender: { send: () => {} } };
+    fake.sent.length = 0;
+    await fake.handlers.get("chat")?.(
+      ...([event, "Plan a clock with me"] as never[]),
+    );
+    const titles = fake.sent
+      .filter(([channel]) => channel === "project-changed")
+      .map(([, title]) => title);
+    assert.deepEqual(titles, ["Untitled — Edited"]);
+    assert.equal(tabsOf(fake)[0]?.dirty, true);
+    assert.equal(closes(fake), false);
+  });
+
+  it("asks before it stops the agent as the window closes, and then about the changes of every tab", async () => {
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    let killed = 0;
+    let end: () => void = () => {};
+    const working: AgentHost = {
+      ...agents,
+      attachments: () => [],
+      spawn: (...args) => {
+        const child = agents.spawn(...args);
+        return Object.assign(child, {
+          // It works until it is killed.
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+            yield "";
+          })(),
+          kill: () => {
+            killed += 1;
+            end();
+          },
+        });
+      },
+    };
+    const boxes: string[] = [];
+    const answers = [1, 0, 1, 1];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (_window: unknown, options: { message: string }) => {
+        boxes.push(options.message);
+        return { response: answers.shift() };
+      };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, working);
+    await fake.becomeReady();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    const chat = fake.handlers.get("chat")?.(
+      ...([{ sender: { send: () => {} } }, "Draw a circle"] as never[]),
+    );
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+    await settled();
+    const work = "Promptline is still at work. Stop it and close?";
+    // Cancel: the agent works on.
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.deepEqual([boxes, killed], [[work], 0]);
+    // Stop and Close: the agent ends, then each tab with changes asks.
+    assert.equal(closes(fake), false);
+    await chat;
+    await settled();
+    assert.ok(killed > 0);
+    const save = "Do you want to save the changes to Untitled?";
+    assert.deepEqual(boxes, [work, work, save, save]);
+    assert.equal(fake.windows[0]?.closed, 1);
+  });
+
+  it("opens a project given while the agent works once the agent is done", async () => {
+    const folder = tempFolder("promptline-later-");
+    const file = path.join(folder, "Later.promptline");
+    writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
+    const fake = fakeElectron(false);
+    const { agents } = host(recording);
+    let answer: () => void = () => {};
+    const working: AgentHost = {
+      ...agents,
+      attachments: () => [],
+      spawn: (...args) => {
+        const child = agents.spawn(...args);
+        return Object.assign(child, {
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              answer = resolve;
+            });
+            yield recording;
+          })(),
+        });
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, working);
+    await fake.becomeReady();
+    pageLoads(fake);
+    await until(() => fake.appListeners.has("second-instance"));
+    const event = { sender: { send: () => {} } };
+    const chat = fake.handlers.get("chat")?.(
+      ...([event, "Draw a circle"] as never[]),
+    );
+    const names = () => tabsOf(fake).map((tab) => tab.name);
+    // A double click in the Explorer while the agent works.
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, [file], folder] as never[]),
+    );
+    const said =
+      "The project opens in a tab of its own once the work in this one is done.";
+    await until(() =>
+      fake.sent.some(
+        ([channel, note]) =>
+          channel === "chat-event" && (note as { text?: string }).text === said,
+      ),
+    );
+    assert.deepEqual(names(), ["Untitled"]);
+    answer();
+    await chat;
+    await until(() => names()[1] === "Later");
+    assert.deepEqual(names(), ["Untitled", "Later"]);
+  });
+
+  it("stops a request that runs here at once, keeps its tab meanwhile, and marks no step of the user as its own", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const photo = {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Hund",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 10,
+        height: 10,
+        src: "data:image/png;base64,AAAA",
+      },
+    };
+    const history = new History(
+      applyAll(createDocument({ width: 100, height: 100 }), [photo] as never)
+        .document,
+    );
+    const models = tempFolder("promptline-local-");
+    startApp(
+      fake.electron,
+      { ...paths, models },
+      "linux",
+      history,
+      fake.mcp,
+      {
+        PROMPTLINE_DEPTH_MODEL_URL: "https://example.com/tiny.onnx",
+        PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+          .update("file")
+          .digest("hex"),
+      },
+      agents,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    type Asked = [string, { id: number; request: { kind: string } }];
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    const answer = (at: number, given: unknown) =>
+      fake.ipcListeners.get("geometry-answer")?.(
+        ...([
+          { sender: window.webContents },
+          asked()[at]?.[1].id,
+          given,
+        ] as never[]),
+      );
+    const event = { sender: { send: () => {} } };
+    const say = (prompt: string) =>
+      fake.handlers.get("chat")?.(...([event, prompt] as never[]));
+    const drawing = say("Strichzeichnung");
+    await until(() => asked().length === 1);
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(tabsOf(fake).length, 1);
+    fake.handlers.get("chat-stop")?.();
+    await drawing;
+    assert.deepEqual(chatOf(fake).entries.at(-1), {
+      type: "done",
+      ok: false,
+      text: "",
+    });
+    assert.equal(runs.length, 0);
+    // What the window made of it all the same changes nothing.
+    const steps = history.steps.length;
+    answer(0, {
+      label: "Draw Hund as lines",
+      operations: [
+        { type: "update-object", id: "photo", patch: { name: "Lines" } },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(history.steps.length, steps);
+    // A depth map is made here too, while the user draws on.
+    const depth = say("Tiefenkarte");
+    await until(() => asked().length === 2);
+    assert.equal(asked()[1]?.[1].request.kind, "depth");
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Rename",
+          operations: [
+            { type: "update-object", id: "photo", patch: { name: "Dog" } },
+          ],
+        },
+      ] as never[]),
+    );
+    answer(1, {
+      label: "Depth map of Hund",
+      operations: [{ ...photo, object: { ...photo.object, id: "depth" } }],
+    });
+    await depth;
+    assert.equal(runs.length, 0);
+    const changes = chatOf(fake).entries.findLast(
+      (entry) => entry.type === "changes",
+    );
+    assert.equal(changes?.type === "changes" && changes.count, 1);
+  });
+
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
     const fake = fakeElectron(false);
     const offered = recording
@@ -2360,6 +2859,99 @@ describe("the chat of the app", () => {
     assert.equal(quitting.prevented, 1);
   });
 
+  it("ends Codex at its message and the pictures that are made before the app quits", async () => {
+    const fake = fakeElectron(false);
+    const state = { started: 0, kills: 0 };
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      // Codex at work, which reads its message once and hears of nothing after it.
+      spawn: () => {
+        state.started += 1;
+        const closing: ((code: number) => void)[] = [];
+        let end = () => {};
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+          })(),
+          stderr: chunks(""),
+          kill: () => {
+            state.kills += 1;
+            end();
+            setImmediate(() => {
+              for (const close of closing) {
+                close(1);
+              }
+            });
+          },
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") {
+              closing.push(listener);
+            }
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const asking = fake.handlers.get("chat")?.(
+      ...([event, "Draw a box"] as never[]),
+    );
+    await until(() => state.started === 1);
+    const jobs = fake.served[0]?.pictureJobs as NonNullable<
+      McpOptions["pictureJobs"]
+    >;
+    let cancelled = 0;
+    jobs.start(
+      1,
+      (run) =>
+        new Promise((resolve) => {
+          run.signal.addEventListener("abort", () => {
+            cancelled += 1;
+            resolve({ files: [] });
+          });
+        }),
+    );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const before = quits();
+    let prevented = 0;
+    const quit = () =>
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => (prevented += 1) }] as never[]),
+      );
+    quit();
+    assert.equal(prevented, 1);
+    assert.ok(state.kills > 0);
+    assert.equal(cancelled, 1);
+    await until(() => quits() === before + 1);
+    await asking;
+    // Stopped, not failed, and nothing starts again meanwhile.
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: false, text: "" },
+    ]);
+    assert.equal(state.started, 1);
+    // The app goes at once now.
+    quit();
+    assert.equal(prevented, 1);
+  });
+
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
     // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
@@ -2385,9 +2977,13 @@ describe("the chat of the app", () => {
       prompt: string;
     }[] = [];
     const fake = fakeElectron(false);
+    const written: [string, string | undefined][] = [];
     const agents: AgentHost = {
       attachments: (files) => files.map((file) => `/agent/${file.name}`),
-      configFile: () => "mcp.json",
+      configFile: (content, name) => {
+        written.push([content, name]);
+        return name ?? "mcp.json";
+      },
       spawn: (args, command, environment) => {
         const run = { args, command, environment, prompt: "" };
         runs.push(run);
@@ -2456,6 +3052,9 @@ describe("the chat of the app", () => {
     assert.equal(codex?.command, process.execPath);
     assert.equal(codex?.args[0], "exec");
     assert.ok(codex?.args.includes("gpt-6.2-sol"));
+    // The rules of the server lie in the folder that it runs in, as it reads only the
+    // first line of those that a server gives.
+    assert.deepEqual(written.at(-1), [RULES, CODEX_RULES_FILE]);
     const token = codex?.environment?.PROMPTLINE_CHAT_TOKEN as string;
     assert.equal(fake.served[0]?.clients.get(token), "Codex");
     assert.match(
@@ -3334,16 +3933,33 @@ describe("the chat of the app", () => {
     const window = fake.windows[0];
     assert.ok(window);
     window.loading = false;
+    // It says of each picture that it can't bring it to 500 pixels per inch, so that it
+    // stays as it came: of this one and, where that waited until now, the one before.
+    const { send } = window.webContents;
+    window.webContents.send = (channel, ...args) => {
+      const count = send(channel, ...args);
+      const asked = args[0] as Asked[1];
+      if (channel === "geometry" && asked.request.kind === "ppi") {
+        queueMicrotask(() =>
+          fake.ipcListeners.get("geometry-answer")?.(
+            ...([{ sender: window.webContents }, asked.id, null] as never[]),
+          ),
+        );
+      }
+      return count;
+    };
     const picked = pick(picture, true);
     type Asked = [
       string,
       { id: number; request: { kind: string; ids: string[] } },
     ];
-    const cut = () =>
-      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
-    await until(() => cut().length === 1);
-    const [, { id: asking, request }] = cut()[0] as Asked;
-    assert.equal(request.kind, "clip");
+    const askedFor = (kind: string) =>
+      (
+        fake.sent.filter(([channel]) => channel === "geometry") as Asked[]
+      ).filter(([, asked]) => asked.request.kind === kind);
+    // The window may be asked to sharpen the picture placed before it at the same moment.
+    await until(() => askedFor("clip").length === 1);
+    const [, { id: asking, request }] = askedFor("clip")[0] as Asked;
     fake.ipcListeners.get("geometry-answer")?.(
       ...([
         { sender: window.webContents },
@@ -3361,27 +3977,11 @@ describe("the chat of the app", () => {
       ] as never[]),
     );
     assert.equal(await picked, true);
-    // A moment after, the window brings it to 500 pixels per inch of its size; this
-    // one says that it can't, and the picture stays as it came.
-    const ppi = () =>
-      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
-    await until(() => ppi().length === 1);
-    fake.ipcListeners.get("geometry-answer")?.(
-      ...([
-        { sender: window.webContents },
-        (ppi()[0] as Asked)[1].id,
-        null,
-      ] as never[]),
-    );
-    // Then it asks for the other picture placed, which it can't bring there either:
-    // answered, so that no question waits for the window's minute after the test.
-    await until(() => ppi().length === 2);
-    fake.ipcListeners.get("geometry-answer")?.(
-      ...([
-        { sender: window.webContents },
-        (ppi()[1] as Asked)[1].id,
-        null,
-      ] as never[]),
+    // A moment after, the window is asked to bring it to 500 pixels per inch of its size.
+    await until(() =>
+      askedFor("ppi").some(([, asked]) =>
+        asked.request.ids.includes(request.ids[0] as string),
+      ),
     );
     const onPart = options?.history.document.objects[request.ids[0] as string];
     assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
@@ -3420,6 +4020,31 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // Where it can't be written, as here onto a folder, an alert says so.
+    const dialog = fake.electron.dialog as unknown as Record<string, unknown>;
+    const { showSaveDialog } = dialog;
+    dialog.showSaveDialog = async () => ({
+      canceled: false,
+      filePath: path.dirname(guide),
+    });
+    const alerted = () =>
+      fake.sent.findLast(([channel]) => channel === "alert")?.[1] as
+        | { id: number; message: string }
+        | undefined;
+    const failing = call("chat-download", { file: guide });
+    for (let wait = 0; wait < 500 && !alerted(); wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.match(alerted()?.message ?? "", /couldn't be saved/);
+    fake.ipcListeners.get("alert-answer")?.(
+      ...([
+        { sender: fake.windows[0]?.webContents },
+        alerted()?.id,
+        0,
+      ] as never[]),
+    );
+    assert.equal(await failing, "failed");
+    dialog.showSaveDialog = showSaveDialog;
     // A file that the agent exported, on a card of its own, which the card reads.
     const png =
       (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";
@@ -3716,11 +4341,12 @@ describe("the chat of the app", () => {
         canceled: false,
         filePath: path.join(quotes, options.defaultPath),
       });
-    assert.equal(
-      await call("quote-pdf", { count: 2, design: "Box" }),
-      "Quote Box.pdf",
-    );
-    assert.equal(await call("quote-pdf", {}), "Quote Untitled.pdf");
+    assert.deepEqual(await call("quote-pdf", { count: 2, design: "Box" }), {
+      name: "Quote Box.pdf",
+    });
+    assert.deepEqual(await call("quote-pdf", {}), {
+      name: "Quote Untitled.pdf",
+    });
     // The chat's quote on a card of its own.
     const offeredQuote =
       (await options?.offerQuote?.("<p>Quote</p>", "Quote Box.pdf")) ?? "";
@@ -4674,8 +5300,21 @@ describe("the chat of the app", () => {
       )?.visible;
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
-    assert.equal(engrave(call("turn-before", turn)), true);
-    assert.equal(engrave(call("turn-before", 1)), false);
+    // The page hasn't the document of a tab yet, and gets it whole; one that has it gets
+    // what the answer changed in it, not all its pictures again.
+    const before = (of: unknown) => {
+      const sent = call("turn-before", of) as { document?: unknown };
+      return engrave(sent.document);
+    };
+    assert.equal(before(turn), true);
+    assert.equal(before(1), false);
+    const page = { sender: fake.windows[0]?.webContents };
+    fake.handlers.get("document-whole")?.(...([page] as never[]));
+    const shown = fake.handlers.get("turn-before")?.(
+      ...([page, turn] as never[]),
+    ) as { patch: { layers: unknown[]; objects: unknown[] } };
+    assert.equal(shown.patch.layers.length, 2);
+    assert.deepEqual(shown.patch.objects, []);
     assert.equal(engrave(history().document), false);
     // Taken back as one step, which the window hears, and brought back the same way.
     assert.deepEqual(call("undo-turn", 1), { undone: 0, later: 0 });
@@ -4839,10 +5478,10 @@ describe("the chat of the app", () => {
         later: 0,
       });
       // The window looks at the drawing as it is for an answer it doesn't know.
-      assert.equal(
-        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
-        true,
-      );
+      const { document: now } = call("turn-before", 1) as {
+        document: { layers: unknown[] };
+      };
+      assert.equal(now.layers.length > 0, true);
       assert.equal(
         (await ask("POST", "/api/act", { type: "nap" })).status,
         400,
@@ -4871,6 +5510,8 @@ describe("the chat of the app", () => {
     };
     const taken: unknown[][] = [];
     let lidOpen = true;
+    /** What happens while the X1 takes its photo. */
+    let meanwhile: () => Promise<void> = async () => {};
     const unused = async () => {
       throw new Error("unused");
     };
@@ -4884,6 +5525,7 @@ describe("the chat of the app", () => {
         if (lidOpen) {
           throw new Error("The lid is open");
         }
+        await meanwhile();
         return {
           photo: {
             src: "data:image/jpeg;base64,AAAA",
@@ -4943,6 +5585,27 @@ describe("the chat of the app", () => {
         ["far", 3],
       ]);
       assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
+      // A new tab waits until the photo lies in its project, and the window says why.
+      const newTab = () =>
+        fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+      const tabs = () => {
+        const list = fake.handlers.get("tabs")?.(...([{}] as never[])) as
+          | { tabs: unknown[] }
+          | undefined;
+        return list?.tabs.length;
+      };
+      meanwhile = async () => {
+        await newTab();
+        assert.equal(tabs(), 1);
+      };
+      fake.sent.length = 0;
+      assert.deepEqual(await photo(), { ok: true });
+      assert.deepEqual(
+        fake.sent.find(([channel]) => channel === "depth-progress"),
+        ["depth-progress", { kind: "tab-kept" }],
+      );
+      await newTab();
+      assert.equal(tabs(), 2);
     } finally {
       await phone.quit();
     }
@@ -5060,7 +5723,8 @@ describe("the chat of the app", () => {
       // One that the window can't choose.
       assert.deepEqual(await choose(99), {
         ok: false,
-        message: "Not now: an agent is at work, or the tab was closed.",
+        message:
+          "Not now: an agent or a device is at work, or the tab was closed.",
       });
     } finally {
       await phone.quit();
@@ -5251,6 +5915,61 @@ describe("the steps by hand", () => {
     assert.equal(fake.sent.length, 0);
   });
 
+  it("refuses a step of the drawing of another tab, whose ids name other objects", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const history = fake.served[0]?.history as History;
+    const call = (channel: string, request?: unknown) =>
+      fake.handlers.get(channel)?.(...([{}, request] as never[]));
+    const active = () => (call("tabs") as { active: number }).active;
+    const rect = {
+      id: "rect-1",
+      kind: "rect",
+      name: "Rectangle",
+      transform: [1, 0, 0, 1, 10, 10],
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: null,
+      width: 20,
+      height: 20,
+      cornerRadius: 0,
+    };
+    const add = (tab?: number) =>
+      call("edit", {
+        label: "Rectangle",
+        operations: [
+          { type: "add-object", layer: "layer-1", index: 0, object: rect },
+        ],
+        tab,
+      });
+    const first = active();
+    assert.equal(add(first), null);
+    // The first object of each drawing drawn by hand has the same id.
+    await call("project", "new-tab");
+    assert.notEqual(active(), first);
+    assert.equal(add(active()), null);
+    const nudge = (tab?: number) =>
+      call("edit", {
+        label: "Move",
+        operations: [
+          {
+            type: "update-object",
+            id: "rect-1",
+            patch: { transform: [1, 0, 0, 1, 11, 10] },
+          },
+        ],
+        tab,
+      });
+    // The window still showed the first tab as its key came.
+    assert.match(String(nudge(first)), /another tab/);
+    assert.equal(history.steps.length, 1);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 10);
+    // Of the tab that shows, and of none said, a step is taken as before.
+    assert.equal(nudge(active()), null);
+    assert.equal(nudge(), null);
+    assert.equal(history.document.objects["rect-1"]?.transform[4], 11);
+  });
+
   it("joins the nudges in a row of the page into one step", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
@@ -5336,6 +6055,31 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps a font of the system for the texts along a curve, but none that the list only previews", async () => {
+    const windows = tempFolder("promptline-windows-");
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "bold.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-700-normal.woff",
+        ),
+      ),
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {
+      WINDIR: windows,
+    });
+    await fake.becomeReady();
+    const call = (name: string, ...args: unknown[]) =>
+      fake.handlers.get(name)?.(...([{ sender: {} }, ...args] as never[]));
+    const [{ family }] = (await call("fonts")) as [{ family: string }];
+    assert.ok(((await call("font-bytes", family, true)) as Uint8Array).length);
+    assert.equal(knownFont(createDocument(), family), null);
+    assert.ok(((await call("font-bytes", family)) as Uint8Array).length);
+    assert.ok(knownFont(createDocument(), family));
+  });
+
   it("keeps the names of the fonts of the system in its cache for the next start", async () => {
     const windows = tempFolder("promptline-windows-");
     mkdirSync(path.join(windows, "Fonts"));
@@ -5371,10 +6115,6 @@ describe("the fonts of the app", () => {
 });
 
 describe("the project of the app", () => {
-  const hide = [
-    { type: "update-layer", id: "engrave", patch: { visible: false } },
-  ];
-
   it("reads and writes the clipboard of the system for the page", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
@@ -5706,17 +6446,20 @@ describe("the project of the app", () => {
 
   it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
     const folder = tempFolder("promptline-again-");
-    const guide = path.join(folder, "Box.pdf");
-    writeFileSync(guide, "%PDF-1.4");
+    // Where the app keeps the guides of the chat.
+    const chatFiles = path.join(folder, "chat-files");
+    const own = path.join(chatFiles, "guides", "promptline-guide-1");
     // What the guide is made of lies beside it, as make_assembly_guide kept it.
     const picture = `${"c".repeat(24)}.png`;
-    mkdirSync(path.join(folder, "pictures"));
+    mkdirSync(path.join(own, "pictures"), { recursive: true });
+    const guide = path.join(own, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
     writeFileSync(
-      path.join(folder, "pictures", picture),
+      path.join(own, "pictures", picture),
       new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
     );
     writeFileSync(
-      path.join(folder, "guide.json"),
+      path.join(own, "guide.json"),
       JSON.stringify({
         title: "Box",
         language: "de",
@@ -5747,7 +6490,7 @@ describe("the project of the app", () => {
     const fake = fakeElectron(false);
     startApp(
       fake.electron,
-      paths,
+      { ...paths, chatFiles },
       "linux",
       undefined,
       fake.mcp,
@@ -6117,8 +6860,12 @@ describe("the project of the app", () => {
 
   it("starts with one new document, and gives back each tab that a crash left", async () => {
     const folder = tempFolder("promptline-tabs-");
-    const sample = path.join(folder, "Promptline.promptline");
-    writeFileSync(sample, packProject(welcomeDocument(), "sample"));
+    const sample = {
+      en: path.join(folder, "Promptline.promptline"),
+      de: path.join(folder, "Promptline.de.promptline"),
+    };
+    writeFileSync(sample.en, packProject(welcomeDocument(), "sample"));
+    writeFileSync(sample.de, packProject(startDocument("de"), "sample"));
     const recovery = path.join(folder, "recovery.promptline");
     const one = packProject(welcomeDocument(), "0.1.0");
     writeFileSync(
@@ -6174,6 +6921,9 @@ describe("the project of the app", () => {
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
       ["Untitled true", "Untitled true", "Sample Project false"],
     );
+    const shown = () =>
+      fake.handlers.get("document")?.(...([{}] as never[])) as Document;
+    assert.equal(shown().layers[0]?.name, welcomeDocument().layers[0]?.name);
     // A tab is chosen and closed by its id; the page names only numbers.
     const select = fake.handlers.get("tab-select");
     const close = fake.handlers.get("tab-close");
@@ -6195,12 +6945,29 @@ describe("the project of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
     // A project opened comes in a tab of its own, beside those with changes.
     (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
-      async () => ({ canceled: false, filePaths: [sample] });
+      async () => ({ canceled: false, filePaths: [sample.en] });
     await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
       ["Untitled", "Promptline", "Untitled", "Untitled"],
     );
+    // In a German window, the sample comes with its German names.
+    await fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "de" }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "sample"] as never[]));
+    await until(() => list().tabs.length >= 5);
+    assert.deepEqual(
+      list().tabs.map((tab) => tab.name),
+      [
+        "Ohne Titel",
+        "Promptline",
+        "Beispielprojekt",
+        "Ohne Titel",
+        "Ohne Titel",
+      ],
+    );
+    assert.equal(shown().layers[0]?.name, "Schnitt");
     // The menu bar of macOS runs the commands of the tabs too.
     const ran: string[] = [];
     for (const menu of menuBar(
@@ -6260,7 +7027,18 @@ describe("the project of the app", () => {
       await title?.(...([{}, undefined] as never[])),
       "Untitled — Edited",
     );
-    assert.throws(() => readFileSync(file), /ENOENT/);
+    // The copy stays until a new one of what came back takes its place, at once and
+    // not only in two minutes: what broke the app before may break it again.
+    const left = readFileSync(file);
+    for (let at = 0; at < 1000 && left.equals(readFileSync(file)); at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      unpackProjectFile(readFileSync(file)).document.layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible,
+      false,
+    );
     // Every two minutes the changes are kept, packed and written beside the window's work.
     ticks[0]?.();
     // It is packed asynchronously, which takes its time on a busy computer; the
@@ -6278,7 +7056,162 @@ describe("the project of the app", () => {
     assert.throws(() => readFileSync(file), /ENOENT/);
   });
 
-  it("drops a copy that is broken or that the user discards, and a window without changes leaves none", async () => {
+  it("keeps the copy that a crash left until the user answers, over a closed window and the next copy", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    const copy = packProject(welcomeDocument(), "0.1.0");
+    writeFileSync(file, copy);
+    const fake = fakeElectron(false);
+    const ticks: (() => void)[] = [];
+    let answer: (response: { response: number }) => void = () => {};
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "darwin",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      (run) => ticks.push(run),
+    );
+    await fake.becomeReady();
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const window = fake.windows[0];
+    assert.ok(window);
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    await settled();
+    // Nobody answers for two minutes.
+    ticks[0]?.();
+    await settled();
+    assert.ok(copy.every((byte, at) => readFileSync(file)[at] === byte));
+    // The window closes, and its question with it.
+    (window.listeners.get("close") as (event: object) => void)({
+      preventDefault: () => assert.fail("asked for a window without changes"),
+    });
+    window.listeners.get("closed")?.();
+    fake.windows.length = 0;
+    answer({ response: 1 });
+    await settled();
+    assert.equal(existsSync(file), true);
+    // The next window offers it again.
+    fake.appListeners.get("activate")?.();
+    pageLoads(fake);
+    await settled();
+    answer({ response: 0 });
+    for (
+      let at = 0;
+      at < 1000 &&
+      (await fake.handlers.get("project")?.(...([{}] as never[]))) ===
+        "Untitled";
+      at += 1
+    ) {
+      await settled();
+    }
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}] as never[])),
+      "Untitled — Edited",
+    );
+  });
+
+  it("brings back the tabs that can be read, and keeps a copy that can't be read whole, which it says", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    writeFileSync(
+      file,
+      zipSync({
+        "tabs.json": strToU8("2"),
+        "tab-1.promptline": strToU8("broken"),
+        "tab-2.promptline": packProject(welcomeDocument(), "0.1.0"),
+      }),
+    );
+    const copy = readFileSync(file);
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (
+        _window: unknown,
+        options: { message: string; detail: string },
+      ) => {
+        boxes.push(`${options.message} ${options.detail}`);
+        return { response: 0 };
+      };
+    startApp(
+      fake.electron,
+      { ...paths, recovery: file },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    pageLoads(fake);
+    for (let at = 0; at < 1000 && boxes.length < 2; at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const old = path.join(folder, "recovery-old.promptline");
+    assert.equal(
+      boxes[1],
+      `Not all changes could be restored. Promptline kept the copy that it couldn't read whole as ${old}.`,
+    );
+    assert.deepEqual(readFileSync(old), copy);
+    // The tab that came back is kept anew.
+    assert.equal(
+      unpackProjectFile(readFileSync(file)).document.layers.length,
+      welcomeDocument().layers.length,
+    );
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}] as never[])),
+      "Untitled — Edited",
+    );
+  });
+
+  it("says once which files of its data were broken, and keeps them under another name", async () => {
+    const folder = tempFolder("promptline-broken-");
+    const settings = path.join(folder, "settings.json");
+    writeFileSync(settings, '{"theme": "da');
+    filesPutAside();
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (
+        _window: unknown,
+        options: { message: string; detail: string },
+      ) => {
+        boxes.push(`${options.message} ${options.detail}`);
+        return { response: 0 };
+      };
+    startApp(
+      fake.electron,
+      { ...paths, settings },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    const loaded = fake.windows[0]?.contentsListeners.get(
+      "did-finish-load",
+    ) as () => void;
+    loaded();
+    loaded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(boxes.length, 1);
+    assert.match(
+      boxes[0] ?? "",
+      /^Promptline couldn't read some of its own data\. .* settings\.json\.broken-/,
+    );
+    const [broken] = readdirSync(folder);
+    assert.equal(
+      readFileSync(path.join(folder, String(broken)), "utf8"),
+      '{"theme": "da',
+    );
+  });
+
+  it("puts a copy that is broken or that the user discards aside, and a window without changes leaves none", async () => {
     const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     for (const [answer, bytes] of [
@@ -6302,6 +7235,11 @@ describe("the project of the app", () => {
       (window.contentsListeners.get("did-finish-load") as () => void)();
       await new Promise((resolve) => setTimeout(resolve, 20));
       assert.throws(() => readFileSync(file), /ENOENT/);
+      // The last such copy stays under another name.
+      assert.deepEqual(
+        readFileSync(path.join(folder, "recovery-old.promptline")),
+        Buffer.from(bytes),
+      );
       assert.equal(fake.served[0]?.history.steps.length, 0);
       // Without changes, a close drops a copy that a tick left.
       writeFileSync(file, "left");
@@ -6310,6 +7248,230 @@ describe("the project of the app", () => {
       });
       assert.throws(() => readFileSync(file), /ENOENT/);
     }
+  });
+
+  it("keeps the drawing and its questions from the window of Atomm's sign-in, which goes with that of the drawing", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    void fake.served[0]?.atomm?.signIn("https://www.atomm.com/project/1");
+    const [window, atomm] = fake.windows;
+    assert.ok(window && atomm);
+    assert.equal(atomm.url, "https://www.atomm.com/project/1");
+    const got: unknown[][] = [];
+    atomm.webContents.send = (...args: unknown[]) => got.push(args);
+    // Atomm's window lies in front, and counts as the first.
+    fake.windows.reverse();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    window.loading = false;
+    atomm.loading = false;
+    assert.equal(closes(fake, window), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(got, []);
+    assert.ok(fake.sent.some(([channel]) => channel === "alert"));
+    // A second start brings the window of the drawing to the front.
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, [], process.cwd()] as never[]),
+    );
+    assert.deepEqual([window.focused, atomm.focused], [1, 0]);
+    // The window of the drawing closed, the app ends, though Atomm's is still open.
+    window.listeners.get("closed")?.();
+    assert.ok(fake.calls.includes("quit"));
+    // Its sign-in, which would wait for minutes, ends with it.
+    atomm.onceListeners.get("closed")?.();
+  });
+
+  it("reads no file for a project of someone else but those that the app keeps for the chat", async () => {
+    const folder = tempFolder("promptline-foreign-");
+    const secret = path.join(folder, "id_ed25519");
+    writeFileSync(secret, "a key of the user");
+    const codex = path.join(folder, "codex");
+    const drawn = path.join(codex, "generated_images", "thread", "fox.png");
+    mkdirSync(path.dirname(drawn), { recursive: true });
+    writeFileSync(drawn, "a fox");
+    const chatFiles = path.join(folder, "chat-files");
+    const guide = path.join(
+      chatFiles,
+      "guides",
+      "promptline-guide-1",
+      "Box.pdf",
+    );
+    mkdirSync(path.dirname(guide), { recursive: true });
+    writeFileSync(guide, "%PDF-1.7");
+    const file = path.join(folder, "Foreign.promptline");
+    const away = path.join(folder, "Away.pdf");
+    writeFileSync(
+      path.join(folder, "guide.json"),
+      JSON.stringify({
+        title: "Away",
+        language: "en",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [{ text: "Glue it.", parts: [], pictures: [] }],
+      }),
+    );
+    const download = (of: string) => ({
+      type: "download" as const,
+      file: of,
+      name: "Guide.pdf",
+      size: 1,
+      guide: true as const,
+    });
+    writeFileSync(
+      file,
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [
+          download(secret),
+          download(guide),
+          download(away),
+          {
+            type: "pictures",
+            pictures: [secret, drawn].map((each, at) => ({
+              path: each,
+              key: `k${at}`,
+            })),
+          },
+        ],
+      }),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, chatFiles },
+      "linux",
+      undefined,
+      fake.mcp,
+      { CODEX_HOME: codex },
+    );
+    await fake.becomeReady();
+    await fake.handlers.get("drop-file")?.(...([{}, file] as never[]));
+    const read = (each: string) =>
+      Buffer.from(
+        fake.served[0]?.attachment?.(each) ?? new Uint8Array(),
+      ).toString();
+    assert.throws(() => read(secret), /Only a file sent with a message/);
+    // Nor what lies beside a guide that lies elsewhere.
+    assert.equal(
+      await fake.handlers.get("guide-read")?.(...([{}, away] as never[])),
+      null,
+    );
+    assert.equal(read(guide), "%PDF-1.7");
+    assert.equal(read(drawn), "a fox");
+    // Nor does the app look when it was made, which would reach a share of the network.
+    const made = chatOf(fake).entries.map(
+      (entry) => entry.type === "download" && entry.made !== undefined,
+    );
+    assert.deepEqual(made, [false, true, false, false]);
+  });
+
+  it("quits on macOS once the window that held the quit up may close, and stays where the user cancels", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "darwin", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // Cmd+Q, then Cancel: the app goes on, and a window closed later doesn't end it.
+    fake.appListeners.get("before-quit")?.();
+    assert.equal(closes(fake), false);
+    await settled();
+    fake.appListeners.get("window-all-closed")?.();
+    assert.equal(quits(), 0);
+    // Cmd+Q, then Don't Save: the window goes, and the app with it.
+    fake.answer(1);
+    fake.appListeners.get("before-quit")?.();
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.equal(fake.windows[0]?.closed, 1);
+    fake.appListeners.get("window-all-closed")?.();
+    assert.equal(quits(), 1);
+  });
+
+  it("asks before it stops pictures that are being made as the window closes", async () => {
+    const fake = fakeElectron(false);
+    const boxes: string[] = [];
+    let answer = 1;
+    (fake.electron.dialog as { showMessageBox: unknown }).showMessageBox =
+      async (_window: unknown, options: { detail: string }) => {
+        boxes.push(options.detail);
+        return { response: answer };
+      };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const jobs = fake.served[0]?.pictureJobs;
+    assert.ok(jobs);
+    jobs.start(
+      2,
+      ({ signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve({ why: "stopped" }));
+        }),
+    );
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+    // Twice on the button of the window is one question; Cancel lets them go on.
+    assert.equal(closes(fake), false);
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.equal(boxes.length, 1);
+    assert.match(boxes[0] ?? "", /^Pictures are still being made\./);
+    assert.equal(fake.windows[0]?.closed, 0);
+    assert.equal(jobs.running().length, 1);
+    answer = 0;
+    assert.equal(closes(fake), false);
+    await settled();
+    assert.equal(fake.windows[0]?.closed, 1);
+    assert.equal(jobs.running().length, 0);
+    assert.equal(closes(fake), true);
+  });
+
+  it("asks about changes before the installer of an update ends the app", async () => {
+    const fake = fakeElectron(true);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const install = async () => {
+      await fake.handlers.get("update-install")?.();
+      return fake.calls.filter((call) => call === "install").length;
+    };
+    const updater = (event: string, sent: unknown = {}) =>
+      fake.updaterListeners.get(event)?.(...([sent] as never[]));
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    // Nothing downloaded: nothing to install, and nothing to ask.
+    assert.equal(await install(), 0);
+    updater("update-downloaded");
+    // Cancel keeps the app as it is, without an installer.
+    assert.equal(await install(), 0);
+    fake.answer(1);
+    assert.equal(await install(), 1);
+    assert.equal(closes(fake), true);
+    // The installer didn't start: the window asks about its changes again.
+    updater("error", new Error("No installer."));
+    assert.equal(closes(fake), false);
+  });
+
+  it("asks in a message box where the page of the window broke down for good", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    window.crashed = true;
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    fake.answer(1);
+    assert.equal(closes(fake), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(window.closed, 1);
   });
 
   it("asks before a window with changes closes, and closes it once they are safe", async () => {
@@ -6659,15 +7821,16 @@ describe("the phone in the home network", () => {
         fake.sent.find(([channel]) => channel === "phone-prompt"),
         ["phone-prompt", { prompt: "A star", files: [], objects: [] }],
       );
-      // Without the window of the drawing, such as while it reloads, it goes nowhere.
-      const window = fake.windows[0] as { url?: string | undefined };
-      const shown = window.url;
-      window.url = "about:blank";
+      // Without the window of the drawing, though another is open, it goes nowhere.
+      const [window] = fake.windows.splice(0, 1);
+      assert.ok(window);
+      const other = new fake.electron.BrowserWindow({});
       await ask(port, "POST", "/api/chat", {
         cookie,
         body: JSON.stringify({ prompt: "Lost", files: [] }),
       });
-      window.url = shown;
+      other.destroy();
+      fake.windows.splice(0, 1, window);
       assert.equal(
         fake.sent.filter(([channel]) => channel === "phone-prompt").length,
         1,
@@ -8132,7 +9295,7 @@ describe("a project on several devices in the app", () => {
     const cut = (await served.openOffsetTest?.("o1>c1", "cut")) as {
       file: string;
     };
-    assert.match(cut.file, /Offset test O1-C1 – lines\.xs$/);
+    assert.match(cut.file, /Offset test O1-C1 – lines \(x 0\.5, y 0\)\.xs$/);
   });
 });
 
@@ -8753,6 +9916,199 @@ describe("depth maps in the app", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  it("makes a depth map in the project that it was asked for, once the user is back in its tab", async () => {
+    const fake = fakeElectron(false);
+    const models = tempFolder("promptline-depth-");
+    // Another project whose picture has the same id.
+    const other = path.join(models, "Other.promptline");
+    writeFileSync(other, packProject(withPicture().document, "0.1.0"));
+    const history = withPicture();
+    startApp(fake.electron, { ...paths, models }, "linux", history, fake.mcp, {
+      PROMPTLINE_DEPTH_MODEL_URL: "https://example.com/tiny.onnx",
+      PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+        .update("file")
+        .digest("hex"),
+    });
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    const made = fake.handlers.get("depth-map")?.(
+      ...([{}, { id: "photo", method: "local" }] as never[]),
+    ) as Promise<unknown>;
+    const asked = () =>
+      fake.sent.find(([channel]) => channel === "geometry")?.[1] as
+        | { id: number }
+        | undefined;
+    await until(() => asked() !== undefined);
+    const edit = depthEdit(
+      history.document,
+      "photo",
+      { src: PIXEL, engraved: null, method: "local", invert: false },
+      "Tiefenkarte von Muster",
+    );
+    assert.ok(edit);
+    await fake.handlers.get("drop-file")?.(...([{}, other] as never[]));
+    const before = history.document;
+    assert.deepEqual(
+      tabsOf(fake).map((tab) => tab.name),
+      ["Untitled", "Other"],
+    );
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()?.id,
+        { label: edit.label, operations: edit.operations },
+      ] as never[]),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The other project stays as it is, and its window shows nothing at work.
+    assert.equal(history.document, before);
+    const looks = () =>
+      fake.sent
+        .filter(([channel]) => channel === "depth-progress")
+        .map(([, look]) => (look as { kind: string } | null)?.kind);
+    assert.equal(looks().at(-1), undefined);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(await made, { id: "image-1", method: "local" });
+    assert.equal(history.document.objects["image-1"]?.kind, "image");
+    assert.equal(looks().at(-1), "done");
+  });
+
+  it("puts pictures made in the background into the chat that asked, with their placeholder, wherever the user is", async () => {
+    const folder = tempFolder("promptline-background-");
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(
+      standIn,
+      Buffer.from(PIXEL.slice(PIXEL.indexOf(",") + 1), "base64"),
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", withPicture(), fake.mcp, {
+      PROMPTLINE_PICTURE_STAND_IN: standIn,
+    });
+    await fake.becomeReady();
+    const served = fake.served[0];
+    const jobs = served?.pictureJobs;
+    assert.ok(served && jobs);
+    let begin: () => void = () => {};
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const hooks: string[] = [];
+    const job = jobs.start(
+      1,
+      async (run) => {
+        const made = served.generate?.("a fox", 1, [], undefined, { run });
+        await begun;
+        return (await made) as { files: string[] };
+      },
+      {
+        first: () => hooks.push("first"),
+        ready: () => hooks.push("ready"),
+      },
+    );
+    const log = () => {
+      const { entries } = chatOf(fake);
+      return entries.map((entry) => entry.type);
+    };
+    const events = () =>
+      fake.sent
+        .filter(([channel]) => channel === "chat-event")
+        .map(([, event]) => event as { type: string; state?: string });
+    // The user goes on in another tab before a picture came.
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    fake.sent.length = 0;
+    await until(() => jobs.running()[0]?.ready === 1);
+    // Back while it runs: its row and its picture are there, and the placeholder fills.
+    assert.deepEqual([log(), events(), hooks], [[], [], []]);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(log(), ["pictures"]);
+    assert.deepEqual(
+      events().map(({ type, state }) => [type, state]),
+      [["picture-job", "running"]],
+    );
+    assert.deepEqual(hooks, ["first"]);
+    // Away again as it ends, and as another is cancelled, which its own chat says.
+    fake.handlers.get("tab-select")?.(...([{}, 2] as never[]));
+    fake.sent.length = 0;
+    begin();
+    await jobs.wait(job);
+    assert.deepEqual([log(), events(), hooks], [[], [], ["first"]]);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(hooks, ["first", "ready"]);
+    const cancelled = jobs.start(
+      1,
+      ({ signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve({ why: "stopped" }));
+        }),
+    );
+    fake.handlers.get("tab-select")?.(...([{}, 2] as never[]));
+    assert.equal(jobs.cancel(cancelled), true);
+    await jobs.wait(cancelled);
+    assert.deepEqual(log(), []);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(log(), ["pictures", "note"]);
+  });
+
+  it("offers a product picture that the window drew in the chat of its own project", async () => {
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(assembledBox()),
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const made = fake.handlers.get("product-picture")?.(
+      ...([{}, { title: "Shop" }] as never[]),
+    ) as Promise<{ name?: string }>;
+    const asked = () =>
+      fake.sent.find(([channel]) => channel === "model-product")?.[1] as
+        | { id: number }
+        | undefined;
+    await until(() => asked() !== undefined);
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Name",
+          operations: [
+            { type: "update-layer", id: "cut", patch: { name: "Parts" } },
+          ],
+        },
+      ] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    // A JPEG of 8 by 8 pixels, as its header says.
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1,
+      0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3,
+    ]);
+    fake.ipcListeners.get("model-product-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()?.id,
+        { bytes: jpeg, preview: jpeg },
+      ] as never[]),
+    );
+    assert.equal((await made).name, "Shop.jpg");
+    assert.deepEqual(chatOf(fake).entries, []);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.equal(chatOf(fake).entries.at(-1)?.type, "download");
   });
 
   it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {

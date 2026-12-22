@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   truncateSync,
@@ -11,6 +12,7 @@ import { describe, it } from "node:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import {
   type Dialogs,
+  LEAVING_SAVES,
   MAX_IMPORT,
   PICTURE_DPI,
   PLATES_AT_ONCE,
@@ -347,7 +349,7 @@ describe("the project of the window", () => {
       undefined,
       undefined,
       undefined,
-      null,
+      undefined,
       slow,
     );
     history.commit(hide);
@@ -361,6 +363,133 @@ describe("the project of the window", () => {
     assert.equal(overtaken.file, null);
     assert.equal(overtaken.name, "Probe");
     assert.equal(overtaken.dirty, true);
+  });
+
+  it("saves what changes while it is written before the project is left, and asks again where it goes on", async () => {
+    // A picture brought to 500 pixels per inch, or a step of the user, while it is packed.
+    const changing = (changes: number) => {
+      const history = new History(welcomeDocument());
+      const file = path.join(folder, `Changing ${changes}.promptline`);
+      const answers: Unsaved[] = ["save", "discard"];
+      const asked: string[] = [];
+      const work: Work = {
+        run: async (job, input) => {
+          const made = await inlineWork.run(job, input);
+          if (job === "pack" && changes > 0) {
+            changes -= 1;
+            history.commit({
+              ...hide,
+              operations: [
+                {
+                  type: "update-layer",
+                  id: "engrave",
+                  patch: { name: `Layer ${changes}` },
+                },
+              ],
+            });
+          }
+          return made;
+        },
+      };
+      const { fake } = dialogs({ save: file });
+      const leaving = new Project(
+        history,
+        {
+          ...fake,
+          unsaved: async (name) => {
+            asked.push(name);
+            return answers.shift() ?? "cancel";
+          },
+        },
+        "0.1.0",
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        work,
+      );
+      history.commit(hide);
+      return { history, leaving, asked, file };
+    };
+    const once = changing(1);
+    assert.equal(await once.leaving.mayLeave(), true);
+    assert.equal(once.leaving.dirty, false);
+    assert.deepEqual(once.asked, ["Untitled"]);
+    assert.deepEqual(
+      unpackProject(readFileSync(once.file)),
+      once.history.document,
+    );
+    // Changes without an end: the user is asked again rather than kept waiting.
+    const on = changing(LEAVING_SAVES + 5);
+    assert.equal(await on.leaving.mayLeave(), true);
+    assert.deepEqual(on.asked, ["Untitled", `Changing ${LEAVING_SAVES + 5}`]);
+    // A save that is cancelled keeps the project.
+    const cancelled = project({ unsaved: "save", save: null });
+    cancelled.history.commit(hide);
+    assert.equal(await cancelled.opened.mayLeave(), false);
+  });
+
+  it("has changes where the user said something since the last save, until it is saved", async () => {
+    const history = new History(welcomeDocument());
+    const file = path.join(folder, "Talked.promptline");
+    const { fake } = dialogs({ save: file });
+    let log: ChatLog = EMPTY_CHAT;
+    const talked = new Project(
+      history,
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      {
+        get: () => log,
+        set: (next) => {
+          log = next;
+        },
+      },
+    );
+    assert.equal(await talked.save(), true);
+    const pictures = { path: "/p/1.png", key: "p1" };
+    for (const entry of [
+      { type: "user", prompt: "Plan a clock", chips: [] },
+      { type: "pictures", pictures: [pictures] },
+    ] as const) {
+      log = { ...log, entries: [...log.entries, entry] };
+      assert.equal(talked.title, "Talked — Edited");
+      assert.equal(await talked.save(), true);
+      assert.equal(talked.dirty, false);
+    }
+    // The answer of the agent alone asks for no save.
+    log = { ...log, entries: [...log.entries, { type: "text", text: "Yes." }] };
+    assert.equal(talked.dirty, false);
+    // A document that takes another language keeps what the user said, still not saved.
+    const from = history.document;
+    await talked.create();
+    log = {
+      ...log,
+      entries: [{ type: "user", prompt: "Hallo", chips: [] }],
+    };
+    talked.translate(createDocument(), from);
+    assert.equal(history.document, from);
+    assert.equal(log.entries.length, 1);
+    assert.equal(talked.dirty, true);
+  });
+
+  it("leaves the project saved before as it was where a save breaks off", async () => {
+    const file = path.join(folder, "Whole.promptline");
+    const { history, opened, asked } = project({ save: file });
+    assert.equal(await opened.save(), true);
+    const before = readFileSync(file);
+    history.commit(hide);
+    // The file beside it can't be written, as on a full disk: here a folder has its name.
+    mkdirSync(path.join(`${file}.part`, "full"), { recursive: true });
+    assert.equal(await opened.save(), false);
+    assert.match(asked.at(-1) ?? "", /couldn't be saved/);
+    assert.deepEqual(readFileSync(file), before);
+    assert.equal(opened.dirty, true);
   });
 
   it("saves nothing when the user cancels, and says why a save fails", async () => {
@@ -563,6 +692,43 @@ describe("the project of the window", () => {
     assert.equal(without.canUndo, false);
   });
 
+  it("imports a photo of a phone, stored lying, upright as the window writes it, else as it is", async () => {
+    // A JPEG of 4 × 3 pixels whose Exif says to turn it by a quarter.
+    const frame = (width: number, height: number) =>
+      `ffc0001108${[height, width].map((side) => side.toString(16).padStart(4, "0")).join("")}03`;
+    const lying = Buffer.from(
+      `ffd8ffe100224578696600004d4d002a0000000800010112000300000001000600000000${"0000"}${frame(4, 3)}`,
+      "hex",
+    );
+    const upright = Buffer.from(`ffd8${frame(3, 4)}`, "hex");
+    const file = path.join(folder, "IMG_1.jpg");
+    writeFileSync(file, lying);
+    const { history, opened } = project({ importFrom: file });
+    opened.convertWebp = async () => ({
+      bytes: new Uint8Array(upright),
+      ending: "jpg",
+    });
+    const picture = () => {
+      const top = history.document.layers.at(-1);
+      const object = history.document.objects[top?.objects[0] as string];
+      assert.ok(object?.kind === "image");
+      return object;
+    };
+    assert.equal(await opened.import(), true);
+    assert.ok(picture().height > picture().width);
+    assert.equal(
+      picture().src,
+      `data:image/jpeg;base64,${upright.toString("base64")}`,
+    );
+    // Where the window can't, it comes in as it is.
+    opened.convertWebp = async () => ({ unavailable: "closed" });
+    assert.equal(await opened.import(), true);
+    assert.equal(
+      picture().src,
+      `data:image/jpeg;base64,${lying.toString("base64")}`,
+    );
+  });
+
   it("imports nothing when the user cancels, and says why an import fails", async () => {
     assert.equal(await project({}).opened.import(), false);
     // Nothing to draw, no SVG, and a place out of every range, which the document refuses.
@@ -615,7 +781,7 @@ describe("the project of the window", () => {
     assert.equal(await exporter.export(), true);
     assert.match(
       answered.asked.at(-1) ?? "",
-      /warned Old\.svg lacks 1 text\(s\)\. These texts have no outline.*: Title\./,
+      /warned Old\.svg lacks 1 text\. These texts have no outline.*: Title\./,
     );
   });
 
@@ -709,7 +875,7 @@ describe("the project of the window", () => {
         undefined,
         undefined,
         undefined,
-        null,
+        undefined,
         work,
       );
       assert.equal(await opened.run("open"), true);
@@ -1039,9 +1205,14 @@ describe("the plates of an order, saved", () => {
     assert.ok(
       lost.asked.includes("failed The files of the order couldn't be saved."),
     );
-    // A plate that can't be written after one that was takes that one away again: a
-    // name longer than any system lets a file have.
+    // A plate that can't be written after one that was takes that one away again: with
+    // its own name, the name of the file is longer than any system lets one be.
     const half = project({ folder });
+    half.opened.resume({
+      file: null,
+      named: { title: "x".repeat(225) },
+      saved: 0,
+    });
     assert.equal(
       await half.opened.savePlates([plate, plate], ["", "x".repeat(300)]),
       null,
@@ -1120,10 +1291,13 @@ describe("the plates of an order, saved", () => {
         (_, at) => `Untitled – plate ${at + 1} of ${count}.xs`,
       ),
     );
-    // A plate that can't be made fails the save, the plates made meanwhile unwritten.
+    // A plate that can't be made fails the save, which the user is told, and takes the
+    // plate written before it away.
+    const answered = dialogs({ folder });
+    let plates = 0;
     const failing = new Project(
       new History(plate),
-      fake,
+      answered.fake,
       "0.1.0",
       () => {},
       undefined,
@@ -1134,14 +1308,20 @@ describe("the plates of an order, saved", () => {
       undefined,
       {
         run: async (job, input, progress) => {
-          if (job === "xs") {
+          plates += job === "xs" ? 1 : 0;
+          if (job === "xs" && plates > 1) {
             throw new Error("No thread");
           }
           return inlineWork.run(job, input, progress);
         },
       },
     );
-    await assert.rejects(failing.savePlates([plate, plate]), /No thread/);
+    assert.equal(await failing.savePlates([plate, plate]), null);
+    assert.ok(
+      answered.asked.includes(
+        "failed The files of the order couldn't be saved.",
+      ),
+    );
     assert.equal(readdirSync(folder).length, count);
   });
 });
@@ -1221,7 +1401,7 @@ describe("a PDF imported into the project", () => {
     assert.equal(await opened.importPdf("Clips.pdf", clippedPdf()), true);
     assert.match(
       asked[0] ?? "",
-      /^warned Clips\.pdf came in with some changes\. 1 path\(s\) reach beyond a clip and came in whole\.$/,
+      /^warned Clips\.pdf came in with some changes\. 1 path reaches beyond a clip and came in whole\.$/,
     );
     const dashed = pdfProject();
     assert.equal(

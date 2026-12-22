@@ -5,18 +5,22 @@ import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import { addMenu } from "../src/renderer/menu.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { History } from "../src/shared/document/history.ts";
-import type {
-  Document,
-  DrawObject,
-  Ellipse,
+import {
+  type Document,
+  type DrawObject,
+  type Ellipse,
+  plateLeft,
 } from "../src/shared/document/model.ts";
 import type { Operation } from "../src/shared/document/operations.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { plateOf } from "../src/shared/document/plate-objects.ts";
 import {
   DEFAULT_REGISTRATION,
+  plateSheet,
   registrationEdit,
   stickerEdit,
 } from "../src/shared/document/print-cut.ts";
+import { membersOf } from "../src/shared/document/refs.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** The contour step of the window: a ring around the circle, right above it. */
@@ -117,6 +121,46 @@ describe("registration marks", () => {
     tool.run(space, { count: 4, size: 4, margin: 3 } as never);
     assert.equal(space.history.document.layers[0]?.objects.length, 7);
   });
+
+  it("lie on the plate that the window shows, or on the one named", () => {
+    const space: Workspace = {
+      history: new History(
+        applyAll(welcomeDocument(), [
+          {
+            type: "set-plates",
+            plates: 3,
+            names: ["", "", "Prints"],
+            machines: ["", "", "c1"],
+          },
+        ]).document,
+      ),
+      client: "Test agent",
+      changed: () => {},
+      shownPlate: () => 1,
+    };
+    const tool = TOOLS.find((each) => each.name === "add_registration_marks");
+    assert.ok(tool);
+    const platesOfMarks = (args: object) => {
+      const { group } = tool.run(space, args as never) as { group: string };
+      const { document } = space.history;
+      return [
+        ...new Set(
+          membersOf(document, group).map((id) => plateOf(document, id)),
+        ),
+      ];
+    };
+    assert.deepEqual(platesOfMarks({}), [1]);
+    assert.deepEqual(platesOfMarks({ plate: "Prints" }), [2]);
+    assert.deepEqual(platesOfMarks({ plate: 1 }), [0]);
+    // At the corners of that plate's own machine.
+    const { document } = space.history;
+    assert.deepEqual(plateSheet(document, 2), {
+      x: plateLeft(document, 2),
+      y: 0,
+      width: 304.8,
+      height: 304.8,
+    });
+  });
 });
 
 describe("stickers", () => {
@@ -136,13 +180,19 @@ describe("stickers", () => {
       strokeWidth: 0.1,
     });
     assert.equal(done.objects.circle?.process, "print-and-cut");
-    assert.equal(
+    // As many stickers as contours: two of two shapes, or one round both.
+    const label = (...ids: string[]) =>
       stepLabel(
-        stickerEdit(welcome, ["circle", "star"], contour())?.label ?? "",
+        stickerEdit(welcome, ["circle", "star"], {
+          operations: ids.flatMap((id) => contour(id).operations),
+        })?.label ?? "",
         "de",
-      ),
+      );
+    assert.equal(
+      label("circle-contour", "star-contour"),
       "2 Sticker erstellen",
     );
+    assert.equal(label("circle-contour"), "Sticker erstellen");
   });
 
   it("add a layer that cuts where there is none, and need a contour", () => {
@@ -198,13 +248,14 @@ describe("stickers", () => {
       contours: ["circle-contour"],
     });
     assert.deepEqual(asked, [
-      { kind: "contour", ids: ["circle"], distance: 2 },
+      { kind: "contour", stickers: true, ids: ["circle"], distance: 2 },
     ]);
     // Around its holes too, where asked.
     answers.unshift(contour("circle-holes"));
     await call({ ids: ["circle"], holes: true });
     assert.deepEqual(asked.at(-1), {
       kind: "contour",
+      stickers: true,
       ids: ["circle"],
       distance: 2,
       holes: true,

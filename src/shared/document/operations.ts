@@ -54,8 +54,8 @@ import { weedingProblem } from "./weeding.ts";
 /** What of an object an operation may change: anything but its id and its kind. */
 export type ObjectPatch = Partial<Omit<DrawObject, "id" | "kind">> &
   Record<string, unknown>;
-/** What of a layer an operation may change: anything but its id and its objects. */
-export type LayerPatch = Partial<Omit<Layer, "id" | "objects">>;
+/** What of a layer an operation may change: anything but its id, its objects and that it is vinyl. */
+export type LayerPatch = Partial<Omit<Layer, "id" | "objects" | "vinyl">>;
 
 export type Operation =
   | {
@@ -308,19 +308,26 @@ function checkWhole(document: Document): void {
   }
 }
 
-/** The operations on one object, which a draft applies in place. */
-type ObjectOperation = Extract<
+/** The operations that a draft applies itself: those on one object, and a group taken away. */
+type DraftOperation = Extract<
   Operation,
-  { type: "add-object" | "remove-object" | "update-object" | "move-object" }
+  {
+    type:
+      | "add-object"
+      | "remove-object"
+      | "update-object"
+      | "move-object"
+      | "remove-group";
+  }
 >;
 
 /**
- * Applies an operation other than one on an object to a whole document, or throws a
- * DocumentError and changes nothing.
+ * Applies any other operation to a whole document, or throws a DocumentError and changes
+ * nothing.
  */
 function applyWhole(
   document: Document,
-  operation: Exclude<Operation, ObjectOperation>,
+  operation: Exclude<Operation, DraftOperation>,
 ): Applied {
   switch (operation.type) {
     case "set-document": {
@@ -382,7 +389,7 @@ function applyWhole(
     case "update-layer": {
       const layer = layerOf(document, operation.id);
       const forbidden = Object.keys(operation.patch).filter(
-        (key) => key === "id" || key === "objects",
+        (key) => key === "id" || key === "objects" || key === "vinyl",
       );
       if (forbidden.length > 0) {
         throw new DocumentError(
@@ -748,22 +755,6 @@ function applyWhole(
         inverse: { type: "remove-group", id },
       };
     }
-    case "remove-group": {
-      const group = groupOf(document, operation.id);
-      const members = Object.values(document.objects).filter(
-        (object) => object.group === group.id,
-      );
-      if (members.length > 0) {
-        throw new DocumentError(
-          `The group ${group.id} holds ${members.length} object(s); take them out first.`,
-        );
-      }
-      const { [group.id]: _removed, ...groups } = document.groups ?? {};
-      return {
-        document: { ...document, groups },
-        inverse: { type: "add-group", group },
-      };
-    }
     case "update-group": {
       const group = groupOf(document, operation.id);
       const { patch } = operation;
@@ -850,13 +841,13 @@ function placeOf(list: readonly Id[], id: Id): number {
 type Drafted = { -readonly [Key in keyof Document]: Document[Key] };
 
 /**
- * Puts an object into a record of objects under its id. A plain assignment of the id
- * "__proto__" would set the prototype of the record rather than add an object, as the
- * object literals of a whole document never do.
+ * Puts an object or a group into a record of them under its id. A plain assignment of
+ * the id "__proto__" would set the prototype of the record rather than add an object, as
+ * the object literals of a whole document never do.
  */
-function put(objects: Record<Id, DrawObject>, id: Id, object: DrawObject) {
-  Object.defineProperty(objects, id, {
-    value: object,
+function put<T>(record: Record<Id, T>, id: Id, value: T) {
+  Object.defineProperty(record, id, {
+    value,
     writable: true,
     enumerable: true,
     configurable: true,
@@ -884,19 +875,22 @@ function copied(
 
 /**
  * A document that a run of operations changes in place, so that a step of thousands of
- * objects takes a time in their number rather than in its square: the record of the
- * objects, the list of the layers and the list of each layer that the run changes are
- * copied once, at their first change, rather than at each operation. The document it
+ * objects takes a time in their number rather than in its square: the records of the
+ * objects and of the groups, the list of the layers and the list of each layer that the
+ * run changes are copied once, at their first change, not at each operation. The document it
  * began with is never changed, nor one that it handed out; every object that the run
- * leaves as it was stays the same object.
+ * leaves as it was stays the same object. A step that grows operation by operation keeps
+ * one of its own (running.ts).
  */
-class Draft {
+export class Draft {
   /** The document so far: while it changes, a shallow copy of the draft's own. */
   #document: Drafted;
   /** The document handed out last, or the one the draft began with, while nothing changed since. */
   #kept: Document | null;
   /** Whether the record of the objects is a copy of the draft's own. */
   #ownObjects = false;
+  /** Whether the record of the groups is a copy of the draft's own. */
+  #ownGroups = false;
   /** Whether the list of the layers is a copy of the draft's own. */
   #ownLayers = false;
   /** The layers that the draft copied, whose lists of objects it changes in place. */
@@ -907,10 +901,17 @@ class Draft {
   #changed = new Set<Id>();
   /** Whether an id took another place in the order than at the end since. */
   #reordered = false;
+  /** How many objects each group holds, once a group was taken away. */
+  #members: Map<Id, number> | null = null;
 
   constructor(document: Document) {
     this.#document = document;
     this.#kept = document;
+  }
+
+  /** The document so far for a look at it alone, as the next operation may change it in place. */
+  get now(): Document {
+    return this.#document;
   }
 
   /** The document as the operations so far left it, which the draft never changes again. */
@@ -939,12 +940,87 @@ class Draft {
         return this.#update(operation);
       case "move-object":
         return this.#move(operation);
+      case "add-group":
+      case "update-group":
+        return this.#regroup(operation);
+      case "remove-group":
+        return this.#removeGroup(operation);
       default: {
-        const applied = applyWhole(this.done(), operation);
+        if (operation.type === "set-document") {
+          const applied = applyWhole(this.done(), operation);
+          this.#document = applied.document;
+          this.#kept = applied.document;
+          this.#members = null;
+          return applied.inverse;
+        }
+        // Any other leaves the record of the objects as it is, and its inverse keeps
+        // neither that nor a layer that holds any, so that the draft goes on with its own
+        // copies: a step that adds hundreds of layers, each with its objects, copied all
+        // objects of the drawing after each of them.
+        this.#thaw();
+        const applied = applyWhole(this.#document, operation);
         this.#document = applied.document;
-        this.#kept = applied.document;
         return applied.inverse;
       }
+    }
+  }
+
+  /**
+   * Changes one group alone, so that the draft keeps its own copies of the objects and
+   * the layers: a step that adds hundreds of groups, each with its objects, copied the
+   * record of all objects again after each of them, and that of the groups too.
+   */
+  #regroup(
+    operation: Extract<Operation, { type: "add-group" | "update-group" }>,
+  ): Operation {
+    const { id } = operation.type === "add-group" ? operation.group : operation;
+    const all = this.#document.groups ?? {};
+    // The document with the group of the id alone, where it has one.
+    const applied = applyWhole(
+      {
+        ...this.#document,
+        groups: Object.hasOwn(all, id) ? { [id]: all[id] as Group } : {},
+      },
+      operation,
+    );
+    put(this.#groups(), id, applied.document.groups?.[id] as Group);
+    return applied.inverse;
+  }
+
+  #removeGroup(
+    operation: Extract<Operation, { type: "remove-group" }>,
+  ): Operation {
+    const group = groupOf(this.#document, operation.id);
+    const members = this.#membersOf(group.id);
+    if (members > 0) {
+      throw new DocumentError(
+        `The group ${group.id} holds ${members} object(s); take them out first.`,
+      );
+    }
+    delete this.#groups()[group.id];
+    return { type: "add-group", group };
+  }
+
+  /**
+   * How many objects a group holds, counted for all groups at the first that the run
+   * takes away: a look through all objects for each group took the step that ungroups a
+   * drawing of 10,000 objects seconds.
+   */
+  #membersOf(group: Id): number {
+    if (!this.#members) {
+      this.#members = new Map();
+      for (const object of Object.values(this.#document.objects)) {
+        this.#counted(object, 1);
+      }
+    }
+    return this.#members.get(group) ?? 0;
+  }
+
+  /** Counts an object that comes to its group or leaves it, once the groups are counted. */
+  #counted(object: DrawObject | undefined, by: 1 | -1): void {
+    if (this.#members && object?.group) {
+      const count = this.#members.get(object.group) ?? 0;
+      this.#members.set(object.group, count + by);
     }
   }
 
@@ -954,6 +1030,7 @@ class Draft {
       this.#document = { ...this.#kept };
       this.#kept = null;
       this.#ownObjects = false;
+      this.#ownGroups = false;
       this.#ownLayers = false;
       this.#copied.clear();
     }
@@ -972,6 +1049,16 @@ class Draft {
     return this.#document.objects as Record<Id, DrawObject>;
   }
 
+  /** The record of the groups, as the draft's own copy, which it changes in place. */
+  #groups(): Record<Id, Group> {
+    this.#thaw();
+    if (!this.#ownGroups) {
+      this.#document.groups = { ...this.#document.groups };
+      this.#ownGroups = true;
+    }
+    return this.#document.groups as Record<Id, Group>;
+  }
+
   /** Puts an object into the draft's own record. */
   #put(object: DrawObject): void {
     const objects = this.#objects();
@@ -984,6 +1071,11 @@ class Draft {
       this.#reordered = true;
     }
     this.#changed.add(object.id);
+    this.#counted(
+      Object.hasOwn(objects, object.id) ? objects[object.id] : undefined,
+      -1,
+    );
+    this.#counted(object, 1);
     put(objects, object.id, object);
   }
 
@@ -1051,6 +1143,7 @@ class Draft {
     this.#objectsOn(at).splice(index, 1);
     const objects = this.#objects();
     this.#changed.add(operation.id);
+    this.#counted(object, -1);
     delete objects[operation.id];
     return { type: "add-object", object, layer, index };
   }

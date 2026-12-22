@@ -220,10 +220,20 @@ export interface PixelBox {
 /** How far a pixel's colour may change before it counts as the model, summed over its three colours. */
 export const PIXEL_CHANGE = 48;
 
+/** The pixels of a picture as one number each, to compare them whole. */
+function wholePixels(bytes: Uint8Array): Uint32Array {
+  // Numbers of four bytes start at a multiple of four, as a copy of the bytes does.
+  const { buffer, byteOffset, byteLength } =
+    bytes.byteOffset % 4 === 0 ? bytes : new Uint8Array(bytes);
+  return new Uint32Array(buffer, byteOffset, byteLength >> 2);
+}
+
 /**
  * The box of the pixels that differ between two pictures of the window, of four bytes a
  * pixel: where the model lies, as one picture shows it and the other shows the window
- * without it. Null where none differ.
+ * without it. Null where none differ. It looks from the edges of the window inwards, so
+ * that it never reads the pixels between the edges of the model, and at the colours of a
+ * pixel only where it isn't the same in both, as most of the window is.
  */
 export function changedBox(
   shown: Uint8Array,
@@ -231,25 +241,52 @@ export function changedBox(
   width: number,
   height: number,
 ): PixelBox | null {
-  let [left, top, right, bottom] = [width, height, -1, -1];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const at = (y * width + x) * 4;
-      const change =
-        Math.abs((shown[at] as number) - (empty[at] as number)) +
+  const [shownPixels, emptyPixels] = [wholePixels(shown), wholePixels(empty)];
+  const changed = (x: number, y: number): boolean => {
+    const pixel = y * width + x;
+    const at = pixel * 4;
+    return (
+      shownPixels[pixel] !== emptyPixels[pixel] &&
+      Math.abs((shown[at] as number) - (empty[at] as number)) +
         Math.abs((shown[at + 1] as number) - (empty[at + 1] as number)) +
-        Math.abs((shown[at + 2] as number) - (empty[at + 2] as number));
-      if (change > PIXEL_CHANGE) {
-        left = Math.min(left, x);
-        right = Math.max(right, x);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y);
+        Math.abs((shown[at + 2] as number) - (empty[at + 2] as number)) >
+        PIXEL_CHANGE
+    );
+  };
+  const changedRow = (y: number): boolean => {
+    for (let x = 0; x < width; x += 1) {
+      if (changed(x, y)) {
+        return true;
       }
     }
+    return false;
+  };
+  let top = 0;
+  while (top < height && !changedRow(top)) {
+    top += 1;
   }
-  return right < 0
-    ? null
-    : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+  if (top === height) {
+    return null;
+  }
+  let bottom = height - 1;
+  while (!changedRow(bottom)) {
+    bottom -= 1;
+  }
+  let [left, right] = [width, -1];
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = 0; x < left; x += 1) {
+      left = changed(x, y) ? x : left;
+    }
+    for (let x = width - 1; x > right; x -= 1) {
+      right = changed(x, y) ? x : right;
+    }
+  }
+  return {
+    x: left,
+    y: top,
+    width: right - left + 1,
+    height: bottom - top + 1,
+  };
 }
 
 /** The box that holds two boxes; the other where one is null. */

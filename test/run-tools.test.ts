@@ -23,7 +23,7 @@ import {
   type ToolImage,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
-import { chatEventHtml, chatLogHtml, toolLabel } from "../src/renderer/page.ts";
+import { chatEventHtml, toolLabel } from "../src/renderer/page.ts";
 import { phoneChatHtml } from "../src/renderer/phone/view.ts";
 import {
   type Author,
@@ -39,6 +39,7 @@ import {
 import type { Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { wholeChat } from "./whole-chat.ts";
 
 const agent = { kind: "agent", client: "Test agent" } as const;
 const user = { kind: "user" } as const;
@@ -628,6 +629,35 @@ describe("run_tools", () => {
     assert.equal(refusedWith("export_svg", { ids: ["a"] }), null);
   });
 
+  it("lets a call change a layer by the name that a call before it gave it", async () => {
+    const { space, call } = workspace();
+    await call("run_tools", {
+      label: "A lid",
+      calls: [
+        { tool: "add_layer", args: { name: "Lid", process: "cut" } },
+        {
+          tool: "add_shape",
+          args: { kind: "rect", x: 0, y: 0, width: 5, height: 5, layer: "Lid" },
+        },
+        { tool: "update_layer", args: { id: "lid", kerf: 0.1 } },
+        { tool: "move_layer", args: { id: "Lid", position: 9 } },
+      ],
+    });
+    const { layers } = space.history.document;
+    assert.deepEqual([layers[0]?.name, layers[0]?.kerf], ["Lid", 0.1]);
+    assert.equal(space.history.steps.length, 1);
+    // Of two of one name, the call names one by its id; an unknown one is said.
+    call("add_layer", { name: "Lid", process: "score" });
+    assert.throws(
+      () => call("update_layer", { id: "Lid", kerf: 0.2 }),
+      /2 layers have the name Lid: .*name one by its id/,
+    );
+    assert.throws(
+      () => call("move_layer", { id: "Box", position: 0 }),
+      /The document has no layer Box\. Its layers: /,
+    );
+  });
+
   it("names each tool that it refuses, which is a tool of Promptline, in its description", () => {
     const run = TOOLS.find((each) => each.name === "run_tools") as Tool;
     for (const name of Object.keys(REFUSED)) {
@@ -890,7 +920,7 @@ describe("run_tools in the chat", () => {
       /Mehrere Schritte auf einmal<\/li>$/,
     );
     assert.match(
-      chatLogHtml(
+      wholeChat(
         [
           { type: "tool", id: "t1", name: "run_tools", input },
           { type: "tool-result", id: "t1", ok: true },

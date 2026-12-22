@@ -12,15 +12,32 @@ directories:
 files:
   - dist/**
   - package.json
-  # The page bundles CanvasKit into dist/renderer/, so its package stays out.
-  - "!node_modules/canvaskit-wasm/**"
+  # The files of tsc from which esbuild bundled the main process and its thread stay out:
+  # the app runs the bundles, their chunks and the worker of the nesting.
+  - "!dist/shared/**"
+  - "!dist/main/!(chunks|work)/**"
+  - "!dist/main/!(index).js"
+  - "!dist/main/work/!(index.js)"
+  # The packages that the app loads from its archive: the updater with what it needs, the
+  # solver of constraints and pdf.js. The bundles hold the parts of all others that they
+  # use, with their licenses in dist/THIRD-PARTY-LICENSES.txt, so their folders stay out,
+  # 53 MB in 8,000 files. test/packed.test.ts holds this list to what the code loads.
+  - "!node_modules/!(@fontsource|@salusoft89|argparse|builder-util-runtime|debug|electron-updater|fs-extra|graceful-fs|js-yaml|jsonfile|lazy-val|lodash.escaperegexp|lodash.isequal|ms|pdfjs-dist|sax|semver|tiny-typed-emitter|universalify)/**"
+  # Of the font that Promptline brings, the one file that the main process reads.
+  - "!node_modules/@fontsource/inter/!(files|package.json|LICENSE)"
+  - "!node_modules/@fontsource/inter/!(files)/**"
+  - "!node_modules/@fontsource/inter/files/!(inter-latin-400-normal.woff)"
   # The main process reads PDFs with the build of pdf.js for Node, its character
   # maps and its decoders in WebAssembly. Its viewer, its other builds, their source
   # maps and the canvas with which it would render stay out: Promptline only reads.
   - "!node_modules/pdfjs-dist/{build,web,image_decoders,iccs,standard_fonts,types}/**"
   - "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**"
   - "!node_modules/pdfjs-dist/legacy/build/{*.map,*.min.mjs,pdf.renderer.mjs,pdf.sandbox.mjs}"
-  - "!node_modules/@napi-rs/**"
+# The languages of Chromium's own words, such as those of its dialogs: those of Promptline.
+# The other fifty take 50 MB.
+electronLanguages:
+  - en-US
+  - de
 # A double click on a project opens it in Promptline, as with any other app: each
 # installer tells the system that the app opens files .promptline, which then show
 # its icon. Each system names the type its own way, so each has its own entry.
@@ -42,7 +59,7 @@ mac:
   target:
     - dmg
     - zip
-  category: public.app-category.productivity
+  category: public.app-category.graphics-design
   # The type of document that the app owns, which Finder shows as its kind.
   fileAssociations:
     - ext: promptline
@@ -51,7 +68,7 @@ mac:
       rank: Owner
 linux:
   target: AppImage
-  category: Utility
+  category: Graphics
   # The type of the file in the app's desktop entry, where the desktop installs it.
   fileAssociations:
     - ext: promptline

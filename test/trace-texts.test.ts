@@ -15,11 +15,11 @@ describe("the window's words for traced blanks", () => {
     const blank = { lines: 7, arcs: 6, curves: 0, rms: 0.04, max: 0.2 };
     assert.equal(
       tracedText({ blanks: [{ ...blank, sure: true }] }),
-      "Blank traced: 7 line(s), 6 arc(s) and 0 curve(s); its rim lies 0.04 mm from the outline on average, 0.2 mm at most.",
+      "Blank traced: 7 lines, 6 arcs and 0 curves; its rim lies 0.04 mm from the outline on average, 0.2 mm at most.",
     );
     assert.equal(
       tracedText({ blanks: [{ ...blank, sure: false }] }, "de"),
-      "Rohling erfasst: 7 Linie(n), 6 Bogen/Bögen und 0 Kurve(n); seine Kante liegt im Mittel 0,04 mm von der Kontur, höchstens 0,2 mm. Die Kante war nicht überall zu sehen: Prüf die Kontur auf dem Scan.",
+      "Rohling erfasst: 7 Linien, 6 Bögen und 0 Kurven; seine Kante liegt im Mittel 0,04 mm von der Kontur, höchstens 0,2 mm. Die Kante war nicht überall zu sehen: Prüf die Kontur auf dem Scan.",
     );
   });
 
@@ -33,7 +33,7 @@ describe("the window's words for traced blanks", () => {
     };
     assert.match(
       boardScannedText({ ...scanned, unsure: 1 } as never),
-      /Found 1 piece\(s\) of material: 1 cm² to print on\. 1 of them not sure: Trace blank/,
+      /Found 1 piece of material: 1 cm² to print on\. 1 of them not sure: Trace blank/,
     );
     assert.doesNotMatch(
       boardScannedText({ ...scanned, unsure: 0 } as never),

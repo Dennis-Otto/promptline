@@ -15,11 +15,13 @@ import { buildParts } from "../solid/build.ts";
 import { pinFits } from "../solid/fit.ts";
 import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
+import { helpsToBuild } from "../solid/upright.ts";
 import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
+import { cutsVinyl } from "./c1-tools.ts";
 import { deviceFindings } from "./device-check.ts";
 import { type Made, madeBy } from "./device-route.ts";
-import { polylines } from "./dxf.ts";
+import { linesBytes, polylines } from "./dxf.ts";
 import {
   type Approach,
   doubleLineSpots,
@@ -31,8 +33,16 @@ import {
   webSpots,
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
-import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
+import {
+  isLaserMachine,
+  isO1,
+  MACHINES,
+  type Machine,
+  machineOf,
+} from "./machines.ts";
+import { type BurntMark, marksOnCuts } from "./mark-on-cut.ts";
 import { MATERIALS } from "./materials.ts";
+import { mirrorable } from "./mirror-pixels.ts";
 import type {
   AcceptedPlace,
   Document,
@@ -53,9 +63,11 @@ import {
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { parsePath } from "./path-data.ts";
 import { argumentsOf, EXPONENT, NUMBER, pathTokens } from "./path-tokens.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
+import { leftOpen } from "./slits.ts";
 import { deviceName, projectSteps } from "./steps.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
 
@@ -68,6 +80,7 @@ export const FINDINGS = [
   "outside",
   "beyond-machine",
   "not-offered",
+  "vinyl-laser",
   "reserved",
   "off-material",
   "overlap",
@@ -78,6 +91,7 @@ export const FINDINGS = [
   "crossing",
   "too-fine",
   "thin-web",
+  "mark-on-cut",
   "pin-tight",
   "pin-loose",
   "tiny",
@@ -139,6 +153,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   outside: "error",
   "beyond-machine": "error",
   "not-offered": "error",
+  "vinyl-laser": "error",
   reserved: "error",
   "off-material": "warning",
   overlap: "warning",
@@ -149,6 +164,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   crossing: "warning",
   "too-fine": "warning",
   "thin-web": "warning",
+  "mark-on-cut": "warning",
   "pin-tight": "warning",
   "pin-loose": "warning",
   tiny: "warning",
@@ -195,6 +211,7 @@ export const SOURCE_KINDS: readonly FindingKind[] = [
   "crossing",
   "too-fine",
   "thin-web",
+  "mark-on-cut",
   "tiny",
 ];
 
@@ -228,26 +245,40 @@ export function checkThickness(document: Document): number {
 /** The smallest size of a part that a laser cuts out cleanly, in mm. */
 export const TINY = 0.5;
 
-/** The processes that follow the lines of a shape, where a shape that isn't closed matters. */
+/**
+ * The processes that follow the lines of a shape, where a shape that isn't closed
+ * matters; print and cut on a machine that doesn't print, whose job cuts out what another
+ * printed (step-job.ts).
+ */
 const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
 
 /** The processes whose machine follows the lines once each, so that a shared line runs twice. */
 const FOLLOWING: readonly Process[] = ["cut", "score", "print-and-cut"];
 
+/** The processes that a laser burns a mark with. */
+const BURNING: readonly Process[] = [
+  "engrave-vector",
+  "engrave-raster",
+  "score",
+];
+
 /**
- * The processes of a machine that cut, and those that follow the lines: on the O1,
- * which prints and cuts nothing, a layer of print and cut only prints, so an open line
- * or two shapes printed over each other are no cut gone wrong.
+ * The processes of a machine that cut, and those that follow the lines. A layer of print
+ * and cut only prints where the machine prints: on the O1, which cuts nothing, and on the
+ * C1, whose ink takes it (INK_PRINT) while its blade follows the layer of its own that
+ * cuts round it, such as the contour of a sticker or the outline of a paper model. So an
+ * open line, faces printed side by side or shapes printed over each other are no cut gone
+ * wrong.
  */
 function lineProcesses(machine: Machine | undefined): {
   readonly cutting: readonly Process[];
   readonly following: readonly Process[];
 } {
-  const printing = (process: Process) =>
-    !(isO1(machine?.id) && process === "print-and-cut");
+  const prints = isO1(machine?.id) || machine?.id === "c1";
+  const lined = (process: Process) => !(prints && process === "print-and-cut");
   return {
-    cutting: CUTTING.filter(printing),
-    following: FOLLOWING.filter(printing),
+    cutting: CUTTING.filter(lined),
+    following: FOLLOWING.filter(lined),
   };
 }
 
@@ -265,8 +296,10 @@ export const FINEST = 0.1;
  */
 const KEPT = 20_000;
 
-/** The outline of path data, kept for the next check. */
-const keptOutline = kept((d) => outlineOf(d), KEPT);
+/** What the box of path data comes from, kept for the next box of the same data elsewhere. */
+const keptHull = kept(hullOf, KEPT, (hull) =>
+  hull ? hull.points.byteLength + hull.curves.byteLength : 0,
+);
 
 /**
  * The outlines of each object on the artboard by all that they come from, as its
@@ -274,7 +307,7 @@ const keptOutline = kept((d) => outlineOf(d), KEPT);
  * objects are new but for the most part as they were, and each keeps the same lines,
  * so that what the searches of fabrication.ts keep of them holds.
  */
-const keptPlaced = keptBy(objectKey, readPlacedLines, KEPT);
+const keptPlaced = keptBy(objectKey, readPlacedLines, KEPT, linesBytes);
 
 /** The outlines of an object on the artboard, as polylines in mm; shared, never to be changed. */
 function placedLines(object: DrawObject): readonly Line[] {
@@ -502,49 +535,129 @@ export function seedBoxes(document: Document, numbers: Float64Array): void {
   });
 }
 
-function boxAt(object: DrawObject): ObjectBox | null {
-  let local: readonly (readonly [number, number])[];
-  switch (object.kind) {
-    case "rect":
-    case "image":
-      local = [
-        [0, 0],
-        [object.width, object.height],
-        [object.width, 0],
-        [0, object.height],
-      ];
-      break;
-    case "ellipse":
-      local = [
-        [-object.radiusX, -object.radiusY],
-        [object.radiusX, object.radiusY],
-        [object.radiusX, -object.radiusY],
-        [-object.radiusX, object.radiusY],
-      ];
-      break;
-    case "path":
-    case "text": {
-      const outline = object.d ? keptOutline(object.d) : null;
-      if (!outline || outline.points.length === 0) {
-        return null;
+/**
+ * What the box of path data comes from: the points that its lines and its curves join,
+ * and of each curve its two ends with its two handles between them, all in a row.
+ */
+interface Hull {
+  readonly points: Float64Array;
+  readonly curves: Float64Array;
+}
+
+/** The points and the curves of path data; null for data that isn't a path of SVG or draws nothing. */
+function hullOf(d: string): Hull | null {
+  const parts = parsePath(d) ?? [];
+  const points: number[] = [];
+  const curves: number[] = [];
+  for (const { anchors, closed } of parts) {
+    anchors.forEach((from, at) => {
+      points.push(...from.at);
+      const to = at + 1 < anchors.length ? anchors[at + 1] : anchors[0];
+      // The reader gives each curve both of its handles.
+      if (to && from.out && to.in && (closed || at + 1 < anchors.length)) {
+        curves.push(...from.at, ...from.out, ...to.in, ...to.at);
       }
-      local = outline.points;
-      break;
+    });
+  }
+  return points.length > 0
+    ? { points: Float64Array.from(points), curves: Float64Array.from(curves) }
+    : null;
+}
+
+/**
+ * Tells how far a cubic curve reaches on an axis beyond its ends, by its places there:
+ * where it turns back. Its handles lie beyond the curve, and the curve goes beyond its
+ * ends only where a handle does.
+ */
+function reaches(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+  tell: (place: number) => void,
+): void {
+  const low = Math.min(p0, p3);
+  const high = Math.max(p0, p3);
+  if (p1 >= low && p1 <= high && p2 >= low && p2 <= high) {
+    return;
+  }
+  // The roots of its derivative, a t² + 2 b t + c, by the form that keeps its digits;
+  // none for a curve that never turns back, whose root of a number below 0 is no number.
+  const a = p3 - p0 + 3 * (p1 - p2);
+  const b = p0 - 2 * p1 + p2;
+  const c = p1 - p0;
+  const q = -(b + (b < 0 ? -1 : 1) * Math.sqrt(b * b - a * c));
+  for (const t of [q / a, c / q]) {
+    if (t > 0 && t < 1) {
+      const u = 1 - t;
+      tell(
+        u * u * u * p0 +
+          3 * u * u * t * p1 +
+          3 * u * t * t * p2 +
+          t * t * t * p3,
+      );
     }
   }
+}
+
+function boxAt(object: DrawObject): ObjectBox | null {
   const [a, b, c, d, e, f] = object.transform;
+  if (object.kind === "ellipse") {
+    // As far as it reaches however it is turned, not the corners of the box around it.
+    const across = Math.hypot(a * object.radiusX, c * object.radiusY);
+    const down = Math.hypot(b * object.radiusX, d * object.radiusY);
+    return { x: e - across, y: f - down, width: 2 * across, height: 2 * down };
+  }
   // The least and the greatest of the points, one by one, which a path of many
   // thousands of points gives without a list of each.
-  let [x, y, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [px, py] of local) {
-    const placedX = a * px + c * py + e;
-    const placedY = b * px + d * py + f;
-    x = Math.min(x, placedX);
-    y = Math.min(y, placedY);
-    right = Math.max(right, placedX);
-    bottom = Math.max(bottom, placedY);
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  const across = (x: number) => {
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+  };
+  const down = (y: number) => {
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  };
+  const reach = (x: number, y: number) => {
+    across(a * x + c * y + e);
+    down(b * x + d * y + f);
+  };
+  if (object.kind === "rect" || object.kind === "image") {
+    reach(0, 0);
+    reach(object.width, object.height);
+    reach(object.width, 0);
+    reach(0, object.height);
+  } else {
+    const hull = object.d ? keptHull(object.d) : null;
+    if (!hull) {
+      return null;
+    }
+    const { points, curves } = hull;
+    for (let at = 0; at < points.length; at += 2) {
+      reach(points[at] as number, points[at + 1] as number);
+    }
+    // How far each curve reaches as it lies on the artboard.
+    const on = (at: number, over: number, under: number, by: number) =>
+      over * (curves[at] as number) + under * (curves[at + 1] as number) + by;
+    for (let at = 0; at < curves.length; at += 8) {
+      reaches(
+        on(at, a, c, e),
+        on(at + 2, a, c, e),
+        on(at + 4, a, c, e),
+        on(at + 6, a, c, e),
+        across,
+      );
+      reaches(
+        on(at, b, d, f),
+        on(at + 2, b, d, f),
+        on(at + 4, b, d, f),
+        on(at + 6, b, d, f),
+        down,
+      );
+    }
   }
-  return { x, y, width: right - x, height: bottom - y };
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** How far apart the points are, in mm, at which a line is tested against the zone of the material. */
@@ -812,6 +925,36 @@ function boxesMeet(
 }
 
 /**
+ * The pairs of parts whose boxes meet, each pair and all of them in the order of the
+ * parts: from the left, each box is tried only against those that start before it ends,
+ * as a sheet has a group for each of its stickers, and a try of each against each took
+ * the check seconds.
+ */
+function meetingPairs(
+  parts: readonly string[],
+  bounds: ReadonlyMap<string, Bounds>,
+): [string, string][] {
+  const boxes = parts
+    .map((part, at) => ({ at, box: bounds.get(part) as Bounds }))
+    .sort((one, two) => one.box[0] - two.box[0]);
+  const pairs: [number, number][] = [];
+  boxes.forEach((one, index) => {
+    for (let next = index + 1; next < boxes.length; next += 1) {
+      const two = boxes[next] as (typeof boxes)[number];
+      if (two.box[0] > one.box[2]) {
+        break;
+      }
+      if (boxesMeet(one.box, two.box)) {
+        pairs.push([Math.min(one.at, two.at), Math.max(one.at, two.at)]);
+      }
+    }
+  });
+  return pairs
+    .sort((one, two) => one[0] - two[0] || one[1] - two[1])
+    .map(([one, two]) => [parts[one] as string, parts[two] as string]);
+}
+
+/**
  * The findings of the check, the errors first; `own` are the user's own machines,
  * which an artboard may name. Those that the user or the agent let stand stay out.
  */
@@ -890,6 +1033,11 @@ export function checkReport(
   const later: Item[] = [];
   // The objects to cut between whose outlines webs of material stay.
   const webbed = new Map<Id, WebObject>();
+  // The closed outlines that cut parts and holes out, and the marks that a laser burns.
+  const cutOut: Line[] = [];
+  const burnt: BurntMark[] = [];
+  // The lines to cut of each part, a group or an object alone, that close and that don't.
+  const closing = new Map<Id, { open: Line[]; closed: Line[] }>();
   for (const layer of document.layers) {
     const objects = layer.objects.map(
       (id) => document.objects[id] as DrawObject,
@@ -1016,6 +1164,10 @@ export function checkReport(
       if (machine && !machine.processes.includes(applied)) {
         add("not-offered", [object.id], boxed(object), { ...named, process });
       }
+      // PVC gives off chlorine under a laser, on whatever plate it lies.
+      if (cutsVinyl(layer) && isLaserMachine(machine?.id)) {
+        add("vinyl-laser", [object.id], boxed(object), named);
+      }
       if (lines.following.includes(applied)) {
         following.push(...placed);
       }
@@ -1043,7 +1195,25 @@ export function checkReport(
             kerf: finest,
             group: object.group ?? null,
           });
+          if (applied === "cut") {
+            cutOut.push(...placed.filter((line) => line.closed));
+          }
         }
+      } else if (
+        // A group is a part of its own above, which overlaps those that it crosses.
+        !object.group &&
+        BURNING.includes(applied) &&
+        !(isO1(last.device) || last.device === "c1") &&
+        (object.kind === "text" ||
+          (applied !== "score" &&
+            placed.length > 0 &&
+            placed.every((line) => line.closed)))
+      ) {
+        burnt.push({
+          id: object.id,
+          text: object.kind === "text",
+          lines: placed,
+        });
       }
       const off =
         zone && plate === zonePlate ? offZonePoint(object, zone) : null;
@@ -1059,16 +1229,20 @@ export function checkReport(
           object.generator?.type !== "hinge" &&
           object.generator?.type !== "puzzle" &&
           !(object.group && document.groups?.[object.group]?.weeding) &&
-          layer.cutMode !== "kiss" &&
-          keptOutline(object.d)?.closed === false
+          layer.cutMode !== "kiss"
         ) {
-          // Where the first open line ends, which is where it stays open.
-          const end = placed
-            .filter((line) => !line.closed)
-            .flatMap((line) => line.points.slice(-1))[0] as Point;
-          add("open-cut", [object.id], end);
+          const own = closing.get(part as Id) ?? { open: [], closed: [] };
+          closing.set(part as Id, own);
+          for (const line of placed) {
+            (line.closed ? own.closed : own.open).push(line);
+          }
         }
-        if (box && (box.width < TINY || box.height < TINY)) {
+        // A part is what a closed outline cuts out: a straight cut is as thin as a line.
+        if (
+          box &&
+          (box.width < TINY || box.height < TINY) &&
+          placed.some((line) => line.closed)
+        ) {
           add("tiny", [object.id], centre(box));
         }
       }
@@ -1087,6 +1261,18 @@ export function checkReport(
         }
       }
     }
+  }
+  // Where the first line of an object that stays open ends; a slit in a part is meant so.
+  const unclosed = new Map<Id, Line>();
+  for (const { open, closed } of closing.values()) {
+    for (const line of leftOpen(open, closed)) {
+      if (!unclosed.has(line.id)) {
+        unclosed.set(line.id, line);
+      }
+    }
+  }
+  for (const [id, line] of unclosed) {
+    add("open-cut", [id], line.points.at(-1) as Point);
   }
   items.push(...duplicates);
   const duplicated = new Set(duplicates.flatMap((item) => item.ids));
@@ -1120,6 +1306,12 @@ export function checkReport(
   );
   for (const id of onEach) {
     webbed.delete(id);
+  }
+  for (const { ids, at } of marksOnCuts(burnt, cutOut)) {
+    // One to glue or to place parts by hides once the piece is put together.
+    if (!helpsToBuild(document, document.objects[ids[0]] as DrawObject)) {
+      add("mark-on-cut", ids, at);
+    }
   }
   const thickness = checkThickness(document);
   items.push(
@@ -1197,8 +1389,6 @@ function partItems(
   const bounds = new Map(
     [...linesOf].map(([part, lines]) => [part, boundsOf(lines)]),
   );
-  const meet = (one: string, other: string) =>
-    boxesMeet(bounds.get(one) as Bounds, bounds.get(other) as Bounds);
   const found = new Set<string>();
   // The pairs of parts whose lines cross, which lie on each other in any case.
   const crossed = new Set<string>();
@@ -1275,8 +1465,8 @@ function partItems(
     for (const [part, lines] of linesOf) {
       if (
         reserved.has(part) ||
-        found.has(findingKey("reserved", [part, area])) ||
-        !meet(part, area)
+        !boxesMeet(bounds.get(part) as Bounds, bounds.get(area) as Bounds) ||
+        found.has(findingKey("reserved", [part, area]))
       ) {
         continue;
       }
@@ -1298,29 +1488,23 @@ function partItems(
   const groups = [...linesOf.keys()].filter(
     (part) => drawn.groups?.[part] !== undefined,
   );
-  for (const [index, one] of groups.entries()) {
-    for (const other of groups.slice(index + 1)) {
-      const key = findingKey("overlap", [one, other]);
-      if (crossed.has(key) || !meet(one, other)) {
-        continue;
-      }
-      const inner = within(one, other)
-        ? one
-        : within(other, one)
-          ? other
-          : null;
-      if (inner !== null) {
-        const line = (linesOf.get(inner) as PartLine[])[0] as PartLine;
-        const outer = (
-          linesOf.get(inner === one ? other : one) as PartLine[]
-        )[0] as PartLine;
-        once({
-          kind: "overlap",
-          key,
-          ids: [line.id, outer.id],
-          at: line.points[0] as Point,
-        });
-      }
+  for (const [one, other] of meetingPairs(groups, bounds)) {
+    const key = findingKey("overlap", [one, other]);
+    if (crossed.has(key)) {
+      continue;
+    }
+    const inner = within(one, other) ? one : within(other, one) ? other : null;
+    if (inner !== null) {
+      const line = (linesOf.get(inner) as PartLine[])[0] as PartLine;
+      const outer = (
+        linesOf.get(inner === one ? other : one) as PartLine[]
+      )[0] as PartLine;
+      once({
+        kind: "overlap",
+        key,
+        ids: [line.id, outer.id],
+        at: line.points[0] as Point,
+      });
     }
   }
   return items;
@@ -1452,16 +1636,36 @@ const SAME_LINE = 0.02;
  */
 export const PLACE_TOLERANCE = 2;
 
-/** Whether a finding of a kind at a point lies where one of its kind stood. */
-export function samePlace(
-  place: AcceptedPlace,
-  kind: string,
-  [x, y]: Point,
-): boolean {
-  return (
-    place.kind === kind &&
-    Math.hypot(place.x - x, place.y - y) <= PLACE_TOLERANCE
-  );
+/**
+ * Tells whether a finding of a kind at a point lies where one of its kind stood, among
+ * these places: sorted into cells as wide as the tolerance, so that thousands of
+ * findings are held against thousands of places at once.
+ */
+export function standsAmong(
+  places: readonly AcceptedPlace[],
+): (kind: string, point: Point) => boolean {
+  const cells = new Map<string, AcceptedPlace[]>();
+  const cellOf = (value: number) => Math.floor(value / PLACE_TOLERANCE);
+  for (const place of places) {
+    const key = `${place.kind} ${cellOf(place.x)} ${cellOf(place.y)}`;
+    const cell = cells.get(key);
+    if (cell) {
+      cell.push(place);
+    } else {
+      cells.set(key, [place]);
+    }
+  }
+  const beside = [-1, 0, 1];
+  return (kind, [x, y]) =>
+    beside.some((right) =>
+      beside.some((down) =>
+        cells
+          .get(`${kind} ${cellOf(x) + right} ${cellOf(y) + down}`)
+          ?.some(
+            (place) => Math.hypot(place.x - x, place.y - y) <= PLACE_TOLERANCE,
+          ),
+      ),
+    );
 }
 
 /**
@@ -1472,12 +1676,10 @@ export function samePlace(
 function report(items: readonly Item[], drawn: Document): CheckReport {
   const accepted = new Set(drawn.check?.accepted ?? []);
   const source = new Set(drawn.check?.source ?? []);
-  const places = drawn.check?.places ?? [];
+  const stood = standsAmong(drawn.check?.places ?? []);
   // Let stand by its key, or by a finding of its kind that stood where it lies.
   const stands = (item: Item) =>
-    accepted.has(item.key) ||
-    (item.at !== null &&
-      places.some((place) => samePlace(place, item.kind, item.at as Point)));
+    accepted.has(item.key) || (item.at !== null && stood(item.kind, item.at));
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     const from = source.has(item.key) && SOURCE_KINDS.includes(item.kind);
@@ -1489,7 +1691,12 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
       item.size ?? "",
       from ? "source" : "",
     ].join("\n");
-    groups.set(group, [...(groups.get(group) ?? []), item]);
+    const alike = groups.get(group);
+    if (alike) {
+      alike.push(item);
+    } else {
+      groups.set(group, [item]);
+    }
   }
   const findings: Finding[] = [];
   const kept: Finding[] = [];
@@ -1600,9 +1807,12 @@ function leanPicture(object: Picture): Picture {
     return known;
   }
   const { original: _original, ...picture } = object;
+  const size = sizeOnly(object.original ?? object.src);
   const lean: Picture = {
     ...picture,
-    src: sizeOnly(object.original ?? object.src),
+    // As a JPEG where its pixels can't be turned for transfer paper, which the check
+    // tells of; the head says its size in either.
+    src: mirrorable(object.src) ? size : size.replace("/png;", "/jpeg;"),
     // Whether it keeps 500 pixels per inch, without its pixels.
     ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
   };

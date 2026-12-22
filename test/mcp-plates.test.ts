@@ -349,6 +349,25 @@ describe("plates from the chat", () => {
     assert.ok((each.remnant?.percent ?? 0) > 50);
   });
 
+  it("leaves the parts of a plate of two sides where their back is engraved onto them", async () => {
+    const { space, call } = workspace(3);
+    await call("nest_objects", { ids: ["s0", "s1"], gap: 2, margin: 0 });
+    await call("set_plate_back", { plate: 1 });
+    const made = (await call("nest_objects", {
+      ids: ["s0", "s1", "s2"],
+      gap: 2,
+      margin: 0,
+    })) as { moved: string[]; kept?: number; left: number };
+    assert.deepEqual([made.moved, made.kept, made.left], [["s2"], 2, 0]);
+    const document = space.history.document;
+    assert.deepEqual(plateObjects(document, 0).sort(), ["s0", "s1"]);
+    assert.deepEqual(plateObjects(document, 2), ["s2"]);
+    await assert.rejects(
+      async () => call("nest_objects", { ids: ["s0"] }),
+      /plate of two sides, which keeps its parts/,
+    );
+  });
+
   it("nests in the nestings of the app where it has them, and moves nothing where the user ended it", async () => {
     const asked: NestJob[] = [];
     const result: NestResult = {
@@ -684,6 +703,18 @@ describe("the plate that the window shows, from the chat", () => {
       /no plate 2: the drawing takes 1, 1\. The drafts of the variants beside the artboard are no plates: pick_variant keeps one\./,
     );
     assert.equal(plateNamed(space.history.document, "3"), 2);
+    // A name of digits alone, such as the size of a sheet, is a name before a number.
+    space.history.commit({
+      label: "Names",
+      author: { kind: "user" },
+      operations: [{ type: "set-plates", plates: 3, names: ["200", "1", ""] }],
+    });
+    const named = space.history.document;
+    assert.deepEqual(
+      ["200", "1", "3", 1].map((plate) => plateNamed(named, plate)),
+      [0, 1, 2, 0],
+    );
+    assert.throws(() => plateNamed(named, "9"), /There is no plate 9: /);
     // A client without the window shows nothing.
     assert.throws(
       () => workspace(1).call("show_plate", { plate: 1 }),
