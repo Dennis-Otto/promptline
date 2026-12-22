@@ -683,6 +683,21 @@ The values of the test files for the blades of the C1 are careful values to star
 9. **The rollers.** *Rollers* in Promptline, a layer without a module of its own: Studio should open in the mode *Roller* with the diode, and turn a straight cup without a complaint of the CO2.
 10. **Back.** Save the project in Studio after it measured the cup and drop it into Promptline: the arrow should stand upright on an artboard as wide as the cup is round.
 
+### X1, with a cup on the RA3
+
+Take a straight cup that may go wrong, 60 to 90 mm across, such as an anodised tumbler, and measure its diameter with a caliper.
+
+1. **The project.** *X1 · Rotary*, both diameters typed, an arrow that points up with an L beside it in the middle of the artboard, an area on the diode, *Open in xTool Studio*. Studio should open in the mode *Chuck* with *RA3 Auto Mode* and *Outer Grip* chosen, and the arrow should point to the left, to the motor.
+2. **The model.** Set the RA3 onto its pins, the cup in the jaws with its top at the motor, the lid closed, and press the button that models it in Studio. The diameter that Studio measures should be the one of the caliper within a millimetre, and its lines at 0° and 360° should lie on the edges of what was the artboard.
+3. **Where it lies.** In Studio's preview in 3D, the arrow should stand upright on the cup with its point at the rim, not mirrored. Note how far from the jaws it begins, and compare it with the *Y* of the arrow in Promptline: this is the number that Promptline can't know before Studio has measured.
+4. **The frame.** *Framing* in Studio first: the red light should go round the place on the front of the cup where the arrow belongs.
+5. **The first engraving.** A low power, then the arrow and the L measured with a strip of paper: both as long along the cup and round it as in Promptline, within half a millimetre.
+6. **All round.** A line of 0.5 mm height as wide as the artboard: its ends should meet on the back without a step or a gap of more than half a millimetre.
+7. **The other end.** *Bottom at the motor*, the cup turned round in the jaws: the arrow should still point at the rim.
+8. **A cup that tapers,** its wide end at the motor, with a square of 30 mm near the narrow end: with Studio's image correction on, the square should be square on the cup.
+9. **The rollers.** *Rollers* in Promptline, a layer without a module of its own: Studio should open in the mode *Roller* with the diode, and turn a straight cup without a complaint of the CO2.
+10. **Back.** Save the project in Studio after it measured the cup and drop it into Promptline: the arrow should stand upright on an artboard as wide as the cup is round.
+
 ### C1, with a printed sheet on the 12-inch mat
 
 | Test | What it finds out | What it takes | About |
