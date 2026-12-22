@@ -13,7 +13,7 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | --- | --- | --- |
 | [0001](0001-record-decisions.md) | Record the decisions that shape the project | accepted |
 | [0003](0003-promptline-is-an-electron-app.md) | Promptline is an Electron app | accepted |
-| [0004](0004-the-agents-are-the-command-line-tools-of-the-user.md) | The agents are the command-line tools of the user | accepted |
+| [0004](0004-the-agents-are-the-command-line-tools-of-the-user.md) | The agents are the command-line tools of the user | accepted; that Promptline holds no key changed for pictures and 3D models by [0009](0009-images-come-from-a-tool-of-any-provider.md), [0633](0633-a-picture-becomes-a-model-of-3d-by-triposr-here-or-by-fal-ai-where-the-user-asks.md) and [0663](0663-pictures-of-openrouter-come-by-a-sign-in-in-the-browser.md) |
 | [0005](0005-one-mcp-server-is-the-only-way-to-change-a-document.md) | One MCP server is the only way an agent changes a document | accepted |
 | [0006](0006-every-change-is-an-operation.md) | Every change of a document is an operation | accepted |
 | [0007](0007-the-document-measures-in-millimetres-and-knows-its-machine.md) | The document measures in millimetres and knows its machine | accepted; its material presets replaced by [0031](0031-promptline-complements-xtool-studio.md) |
@@ -24,7 +24,7 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0031](0031-promptline-complements-xtool-studio.md) | Promptline complements xTool Studio instead of replacing it | accepted |
 | [0040](0040-everything-is-parametric.md) | Everything in Promptline is parametric | accepted |
 | [0217](0217-promptline-links-to-the-x1-for-its-camera-only.md) | Promptline links to the X1 for its camera, never for its jobs | accepted |
-| [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md) | Promptline moves an xTool device only after the user confirms, and reads the last scans of the O1 and the C1 | accepted; the certificate of the C1 settled by [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md), the red dot by [0253](0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md), how it asks by [0306](0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md) |
+| [0231](0231-promptline-moves-an-xtool-device-only-after-the-user-confirms.md) | Promptline moves an xTool device only after the user confirms, and reads the last scans of the O1 and the C1 | accepted; the certificate of the C1 settled by [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md), the red dot by [0253](0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md), how it asks by [0306](0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md), its "start no scan" replaced by [0496](0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md) |
 | [0240](0240-pictures-are-made-in-the-background.md) | Pictures are made in the background, and the agent holds their place | accepted |
 | [0243](0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md) | Promptline trusts the C1 by the name in its certificate | accepted |
 | [0247](0247-the-device-chosen-in-the-sheet-sets-the-artboard.md) | The device chosen in the sheet sets the artboard | accepted |
@@ -44,7 +44,7 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0370](0370-the-x1-runs-each-layer-on-a-module-and-objects-of-no-process-stay-out-of-the-job.md) | The X1 runs each layer on a module, and objects of no process stay out of the job | accepted |
 | [0373](0373-the-photo-of-the-bed-lies-under-any-plate.md) | The photo of the bed lies under any plate | accepted |
 | [0378](0378-a-double-click-opens-a-project-and-files-go-with-a-message-written-in-between.md) | A double click opens a project, and files go with a message written in between | accepted |
-| [0381](0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md) | The O1 is only read, and its board comes from xTool Studio | accepted |
+| [0381](0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md) | The O1 is only read, and its board comes from xTool Studio | accepted; its "never calls a scan" replaced by [0496](0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md) |
 | [0384](0384-promptline-builds-the-plates-in-3d-in-solidcraft.md) | Promptline builds the plates in 3D in SolidCraft, checks the model against them, and reads changes back | accepted |
 | [0440](0440-the-photo-and-the-material-found-show-by-two-toggles-and-a-removal-takes-them-out.md) | The photo and the material found on it show by two toggles of the window, and a removal takes them out | accepted |
 | [0447](0447-every-action-of-the-window-has-a-tool-of-the-agent-or-a-reason.md) | Every action of the window has a tool of the agent, or a reason why it needs none, and a test keeps it so | accepted |

@@ -7,6 +7,438 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.48.0](https://github.com/Dennis-Otto/promptline/compare/v1.47.0...v1.48.0) (2026-12-22)
+
+### Features
+
+- The check finds a text or a small shape that the laser burns over the edge of its part, into the slots of a finger joint or over a hole, where the cut takes a piece of it away, such as words too near to the edge of a lid. Patterns, areas with a bleed, pictures, prints and marks across several parts stay out.
+- **A guide for each task.** The website has pages for your first project, working by hand with every keyboard shortcut, pictures, the design in 3D and what to do when something goes wrong, and an overview of all that Promptline does.
+- An assembly guide of many steps has chapters, such as *Undercarriage*, *Wheels* and *Cabin*: the
+  cover shows each with the piece as its steps leave it, and a heading stands before its first step.
+- A small part of a step, as a hinge or a steering wheel, shows large as well, in a circle beside the
+  picture of the step.
+- Of many parts of one shape, as the 24 profiles of a tyre, the picture lifts one with its arrow and
+  shows the others in their places, instead of a tangle of arrows.
+- A step looks from where it shows its parts, where the chat asked for a side that shows only their
+  edges.
+
+### Bug fixes
+
+- An axle through two walls turns with one hinge on either wall. Before, the check missed a joint at the other wall and called its hole loose, and every view and guide in 3D waited for it.
+- *Assemble in 3D* and `assemble_parts` put a part on that one finger alone doesn't hold once another part holds it as well. Before, such a kit stood on its edge or stayed in pieces.
+- Parts that differ only in where their slots, notches or holes sit get letters of their own. Before, two walls whose slots sat 10 mm apart got the same letter, and the assembly guide showed one of them as *2×*, so that one glued in the wrong one.
+- A wheel that stands turned on the floor no longer counts as below it, the size of a 3D model is that of its parts and not of the boxes round turned ones, and a hinge, a latch or a lock that nesting turned by some degrees stands on the floor: a latch floated 23 mm above it.
+- *Assemble in 3D* lays many single parts in rows. Hundreds in one row lay more than 100 m apart, and the step failed.
+- A part that you made longer to its left or its top in SolidCraft stays where it is in the assembly when its new outline is taken over. It moved by as much before, with all its slots.
+- A part named *Transparent window*, *Latest lid* or *Spare wheel* belongs to the assembled piece. It stayed out as a test or a spare, as its name has such a word in it, and nothing said so.
+- The thickness of a material such as *Sperrholz 600 x 400 mm, 3 mm* is 3 mm, no longer 400.
+- Two parts named *Wall* beside one named *Wall (2)* keep apart in SolidCraft.
+- The turntable of an exploded product has its shadow under the lowest part, no longer among the parts.
+- Papercraft makes the paper round a large design again: with some tens of thousands of points it said "Maximum call stack size exceeded".
+- A 3MF of more than about 39,000 triangles, as a slicer writes them, comes into a crystal and into papercraft again, and papercraft takes models of up to 500,000 triangles, as it says: both said "Maximum call stack size exceeded".
+- A solid that the chat builds of shapes, such as a bear or an outline with a depth, comes out of the crystal as large as you asked for. **It was engraved too small before:** where its shapes were joined softly, turned, or drawn from a corner, its frame was wider than the body in it, so that a plate asked for 40 mm wide came out 20 mm wide, and a bear about a sixth too small. A solid of an older drawing stays as it is; have the chat make it anew, or turn it, and its frame fits its body.
+- A model without a back, such as a relief or the scan of a face, shows its surface in the crystal, and the chat says that it is open. It made no points before, and nothing said why.
+- A PLY whose header has an umlaut, such as the name of its maker, can be read.
+- Papercraft finds the pictures of an OBJ whose names have spaces, and keeps materials such as *Paint#1* and *Paint#2* apart.
+- A step of an assembly guide that puts in a part covered on every side, such as a filler between two plates, shows it from a corner above, through what covers it. It showed the piece from below, without the part.
+- The animation of the assembly brings in each of many alike parts that come together, such as ten staves, instead of one of them.
+- The discs and the bar of a number lock go up with the lid that it stands on, in the 3D view, in product pictures and in guides. They stayed in the air where the lid had been.
+- The file `.mtl` of an OBJ goes with a message of the chat, so that papercraft of the model has its colours. The chat refused it.
+- A paper model of one piece stays one: its outline, its folds, its numbers and its print lie on each other. *Papercraft…* laid them each on its own, so that folds lay beside the piece and the colours 1 mm off.
+- The material preview shows the grain of wood on every plate and on each variant, not on the first plate alone.
+- **A new shape or text goes onto a layer that shows.** In the sample project, and wherever the top layer is hidden, it went onto that one and vanished as soon as it was drawn.
+- **More tabs than fit into the title bar** scroll in their row, and the + stays at its end. In a narrow window or with many projects open they ran on under the buttons beside them, so that a click on the + zoomed instead. The wheel over the tabs goes along them, and the tab chosen comes into view.
+- **A group becomes one sticker.** *Sticker* and `make_sticker` cut one contour round all shapes of a group. Each shape got a contour of its own before, which cut through the print of the others. Shapes of no group so near each other that their contours would meet share one as well.
+- **The check no longer warns of what the C1 prints as if its blade followed it.** Papercraft with printed colours came with four kinds of warnings for a faultless design: faces that share an edge, that cross, that are too fine and that are open. The ink of the C1 prints them, and the blade cuts the layer that cuts, as on the O1. The time of such a job no longer counts a cut round each print either.
+- A straight slit in a part, as between two tabs of a paper model, or a perforated fold, is no open path to cut any more. An outline that doesn't close and the sides of a hole that aren't joined still are.
+- **The discs of a number lock have a letter for each digit.** `label_parts` scored the same letter on all discs of a lock, and the assembly guide counted them as copies, though each has its notch at another digit: with two of them swapped, the lock opens at another code. Now only discs of the same digit share a letter, and each says its place and its digit in its name, such as *disc 2 for digit 7*. The same goes for all parts of one outline with something else engraved, scored or printed on them. A lock whose letters were scored before needs them scored again before it is cut.
+- The chat knows all that a lid of a 3D model moves, such as the discs and the bar of a number lock that stands on it. It was told of the parts glued on the lid alone.
+- Words that the assistant sets in italics show in italics, in the window and on the phone. They stood between asterisks.
+- *Fit the Artboard* shows the drafts B and C as well while there are some, as it shows all plates, and so does a project opened with drafts. They lay out of sight beside the artboard.
+- The width in the inspector shows whole at the usual width of the sidebar. The chain that keeps the proportions covered its last digit, such as that of 136.1.
+- The check, the plates, the devices and the sheets say *1 open path* and *2 parts*, no longer *1 open path(s)* and *2 part(s)*, in English and in German.
+- Vinyl never goes to a laser unseen: *Vinyl…* and `make_vinyl` go by the machine of the plate that the design lies on, not by the artboard's, and refuse a plate of the X1, as vinyl is PVC, which gives off chlorine under a laser. The plates of further colours are made on the same machine. The check names vinyl on a plate that a laser cuts as an error, also where the machine of the plate was changed later.
+- **Stop** in the chat really stops: what the agent still had running, such as shapes that the window combines, a picture that is cut out or a run of many changes, no longer lands in the drawing afterwards, and never in the project of another tab that you opened meanwhile. A run of many changes that was stopped is taken back whole, and "take back" under an answer works after Stop too.
+- What you change while the agent waits for the window stays: a part that you moved no longer gets its contour or its sticker where it had been, and a picture that you cropped not its old pixels back. The agent makes the call again of the object as it is now.
+- A CSV of names or orders that Excel saved with a German Windows keeps its umlauts in the chat too: *Müller* was engraved with a question mark in place of its *ü*. A name with a comma in quotes, such as "Müller, Anna", stays one name.
+- A layer deleted with its objects takes their groups with it. Their names stayed taken, so that the agent couldn't draw a part again under its name.
+- Registration marks lie at the corners of the plate that the window shows, not always on the first, from the menu and in the chat, which may name another plate; `sticker_from_picture` puts them on the plate of its sticker.
+- What you lock, such as the outline of your material, stays where it is in the chat too: the agent can't change or delete it, nor a layer with it, unless it unlocks it first, and nesting lays the parts around it rather than moving it as a part.
+- The agent can draw a layer, its parts and its power or kerf in one go: `update_layer` and `move_layer` take a layer by its name, as every other tool does, where a new layer's id isn't known yet.
+- The agent can't draw a gear or another part over an outline of yours any more, and a number that a part doesn't have, such as a misspelt one, is refused rather than ignored.
+- An outline that the agent draws anew for a polygon, a star or a part stays: the next change of a field or a parameter drew the old shape again over it. New words and a turn in one call turn a text about its new middle.
+- Shapes that the agent names alike take numbers, *Hole*, *Hole 2* and on, so that it finds each by its name; a plate whose name is a number, such as *200*, is found by it; a misspelt number of slits or corners is refused at once instead of holding the app for seconds.
+- Where the agent sets the mat, the cutter and the state of a step at once and one of them is refused, nothing of it changes, and one undo takes all of it back.
+- The agent of the chat reads all of Promptline's rules. Claude Code cut them after the first six of 43, and Codex showed its model only the first line, so that it didn't know, among others, that you choose among new pictures, that what runs here on the computer comes before a paid model, or how a guide is made. The long descriptions of tools such as `place_parts` and `generate_pictures` come whole too.
+- New pictures made from an engraved picture, its text read, a sticker, a vector drawing or a model of 3D of it start from the picture as it came, no longer from the black and white dots that the laser burns.
+- Several calls of the agent in one, `run_tools`, no longer take what they can't take back: when a later call failed, the measured offset between two devices, the laser modules, the rubber of a stamp in the library, a guide in the chat or a step opened in xTool Studio stayed, while the agent read that nothing had changed. The offset, given again, counted twice.
+- `count_fits` finds no room where its margin takes all of the artboard; it laid copies up to the edge.
+- `assemble_parts` with SolidCraft assembles nothing where SolidCraft is busy, as its refusal says, instead of a step that the agent didn't know of.
+- A model of 3D in a crystal that you turned on the canvas keeps that turn when the agent shows another side of it.
+- A sticker that the agent makes of a picture is one step, which one undo takes back, with its cut line and its marks.
+- An MCP client can't take the name of an agent of the chat, such as Claude Code: its steps were taken back with an answer of the chat.
+- A photo, a scan or a series of the X1, the C1 or the O1 no longer lands in another project or under another plate when you change the tab or the plate while it runs: the project stays open until it is there, and the bar above the canvas says why.
+- *Place on blanks* and the other series of the O1 take the drawing as it is once the blanks are found, and say in the language of the window where it changed while the prints went into place.
+- A photo and the live video of the X1's overview camera, and the alignment of the camera, lie right where the bed of the X1 stands raised, so that a design no longer lands beside its material there.
+- Where the connection to the X1 breaks off during a measurement, Promptline says that the bed may still stand raised and what lowers it.
+- Aligning the camera of the X1 no longer loses a pairing that the X1 renewed in the meantime, and a device that you unpair while it works stays unpaired.
+- An X1 or an O1 that takes the connection but never answers no longer stays busy until Promptline starts again: after some seconds the window says that it doesn't answer, and you can try again.
+- On a Linux without a keyring, a paired X1, O1 or C1 works until Promptline closes, instead of asking to be paired again at once.
+- Before a scan starts, Promptline looks once more after your answer: a mat taken out of the C1, a job that it began, a lid of the O1 opened or its board changed in the meantime no longer goes unnoticed.
+- A connection to the C1 that breaks off while it sends its scan now says so, instead of "Promptline couldn't finish this: aborted".
+- Another X1 paired in place of the first starts with its own alignment instead of the one that the test cross found for the first.
+- *Print onto cut parts* lays the print of a tag, a ring or a plate with screw holes as the part was cut. Before, a part that looks the same turned round took its print turned at random or, where Promptline took it for turned over, none at all. *Place on blanks* no longer turns a design on such blanks either.
+- Parts larger than some 7 cm that touch each other on the O1's board are told apart again, instead of ending with "Maximum call stack size exceeded".
+- A sheet nearly as large as the board of the O1 is found exactly again where the board has print beside it. Before, its outline could reach up to that print and came out as one uneven curve.
+- A blank on the O1's board of which only a hole shows is no longer taken for a blank as small as that hole.
+- *Change only this* on a picture without a background no longer leaves a dark fringe around the new part.
+- The process *Raster* and the *Distance* from a point were named in German in the English app, and in English in the German one. The German app names the artboard *Arbeitsfläche* and the canvas around it *Zeichenfläche* everywhere, and texts on the X1, on *Remove Background* and on the picture models are right again.
+- On a Mac, ⌘ with the wheel zooms the canvas, as the sheet of the shortcuts says.
+- A sketch with more than 60 texts and dimensions no longer keeps its message from being sent; the picture still shows them all.
+- *Weiches Leder* is taken for leather, not for oak, when a picture is made in a style.
+- An assembly guide in German writes the sizes of small parts with a comma.
+- The material preview and the product pictures burn an engraving in greys as deep as each colour is dark and keep its gradients: day, twilight and night of the sample project show as three tones, where every grey burned as dark as the laser can.
+- A material test and a kerf test no longer land on the design: they lie in the largest free area of the plate shown, and on a new plate where that has no room for them.
+- The chat follows to its end when the row under a finished answer gets its buttons: *Undo This Answer's Changes* no longer comes out of sight.
+- The names in the panels *Features* and *History* stand at the left below each other, where they were centred, so that the indents of the features show what hangs on what.
+- The field for the IP address of a device and the code of a number lock have no arrows up and down any more, which turned a half typed address into another number and lost the first 0 of a code.
+- The price in the inspector names the markup, so that its rows add up to the total.
+- The hints on the material test put *Save as Preset…* in quotation marks, instead of a sentence that ends in four dots.
+- The sample project has English names in an English window, such as *Dial*, *Wheel 80* and the parameters *Module*, *Arbor* and *Thickness*, where all of them were German; in German it stays as it was.
+- **Copies keep to their copies.** Duplicate, paste, repeat, *How many more fit*, a jig, prints on blanks and a series put a label that stays in the middle of its plaque, a hole that follows a side, a text on a curve and a pinned point back onto the original, all of them on top of each other. Each now stays with the copy of what it belongs to; one copied without it stands where it was put.
+- **A second paste lies beside the first.** Pasting twice laid the second copy exactly on the first, where it looked like one and was cut twice.
+- **Break Apart takes shapes apart that only lie in each other's box**, as a star beside a crescent or a part in the notch of an L, and leaves a ring, which is one shape, as it is. The pieces of a helper or of an area kept free stay so, where they became lines to cut before, and keep their tabs; so does a text whose holes are filled.
+- **Aligning one object keeps it on its plate.** Centred or lined up alone, an object on the second plate jumped onto the first; it now lines up on the plate that it lies on.
+- **Aligning leaves locked objects where they are**, and lines the others up on them, in the window and in the chat.
+- **A text on a curve stays in its place when both are moved together.** It slid along the curve a little with every drag. A text along a plaque runs round its outer edge, not round a small hole in it.
+- **Low boxes fit together.** The walls of a box whose inside is lower than two thicknesses, such as a tray of 5 mm in 3 mm plywood, and any box with fingers narrower than its material, had corners whose cuts crossed each other. Low walls now meet edge to edge at the corners and stand on the fingers of the bottom; fingers narrower than the material are refused, with the least width.
+- **The check measures arcs and curves as far as they reach.** A plate with round corners, a circle or an alignment mark near an edge was reported off the artboard, by up to the radius of its arcs, and the chat aligned such a part that far off. Path data as Lucide writes it, with the flags of its arcs together, had no size at all, so that nothing said that it lies off the artboard or is open.
+- **A straight cut is no longer called a part smaller than 0.5 mm**, and a finding about a device, such as material too thick for the C1's mat, stays let stand when the design moves.
+- **A path keeps its constraints when it is scaled.** Its fixed lengths and pinned points kept their old numbers, and the next change of a point pulled the path out of shape.
+- **The import of DXF takes more files as they are.** Files of thousands of arcs or of very long polylines failed with an error of the program. Slots and circles drawn as polylines lay half off the artboard, parts mirrored in the program of CAD lay in the wrong place, lines that take the colour of their layer came in black, and empty lines at the end made a file no DXF.
+- **The time and the price of what the C1 cuts go by the speed of its tools, and so are higher than before.** Promptline reckoned every line at 200 mm/s, the speed of the blade between its lines. It now takes the speed and the passes that the job says: 50 mm/s for the fine-point blade, 20 for the deep one, unless the layer has its own, so that a price of the C1 comes out up to four times as high, and more for slower tools. The ink of a path of several shapes no longer depends on the way that they are drawn.
+- A part with holding tabs and a hole too small for them no longer goes missing from the file for xTool Studio and from the DXF: the small hole is cut whole, and the part keeps its tabs.
+- A jig for blanks whose top lies lower in the middle, such as the head of a cat, a heart or a letter V, has their pockets again, no longer round holes of 10 mm.
+- The prints in the pockets of a jig and on equal blanks are all as large: some came out a tenth smaller than the others.
+- Construction lines that are joined stay a construction line: they became a line that the laser cuts.
+- The template for a cap no longer cuts the base of its notch twice.
+- A gradient on a traced picture of very many points no longer breaks the canvas and the export as SVG.
+- Upright photos of a phone come in upright: they were squeezed into a lying frame, on the canvas and in the engraving.
+- Objects placed in the free space keep off the areas kept free, such as a clamp, where the check then found them.
+- *Place* of how many more fit lays the copies on the plate that the part lies on, no longer all on the first.
+- A formula such as `max(10,5)`, which took the comma for a decimal comma and gave 10.5, is refused with the semicolon that parts its values, and the window says why a formula is refused in German too.
+- After *Order the cuts inside out*, a box and a kit still take a measured kerf, keep the outline of each panel under its name when their numbers change, and go together in 3D as before.
+- An object that follows an ellipse stays where it is dropped beside it, where it jumped along the ellipse.
+- The words on a card or an envelope stay in the middle of its front when its size or its fold changes, smaller where they no longer fit: they stayed where the front was, even beside the card.
+- A tag that stands upright, higher than wide, has its hole in the middle at its top, where it lay outside the tag.
+- A text made much larger on the canvas goes into the DXF and the file for xTool Studio with smooth curves, no longer in lines of several mm.
+- *Clean Up Paths* keeps the outline that cuts a part out beside an engraving of the same shape, and every module of a QR code drawn as squares: it took them for lines drawn twice. It leaves locked paths alone, and no longer stops with an error where a circle touches the corner of a line.
+- The inspector and *measure* say that two parts overlap where one lies on a plaque with a frame engraved on it: they gave a distance.
+- What goes into the free space of a plate that is made on another machine than the artboard, such as the board of the O1 in a project for the X1, lands on that plate, and *measure* tells its free rest: both took the size of the artboard.
+- A PDF with a path of thousands of curves, such as a traced picture or a map, comes in, where the import stopped with "Maximum call stack size exceeded".
+- *Align to print* finds photos that fill their frame, also on a light board, where it said that the scan shows nothing like them, and no longer tells a residual where they lie exactly. It takes about half the time.
+- The check no longer says of every PNG on transfer paper for light fabric that it can't be mirrored: the window and the chat checked without its pixels.
+- A shape whose gradient was taken away no longer looks burnt all over in the preview on the material.
+- Choosing a material without a kerf takes the kerf of the material before away from the layers that cut, which the export made up for.
+- A preset named like the id of another, such as *Preset-2*, no longer makes that one vanish from the library.
+- Removing an empty plate, or giving a plate a back, takes along which device cuts each plate and which steps are done: before, a print to cut on the C1 went to the X1 once a plate before it was removed, and the plate that slid into its place went to the C1. The engravings of the backs in the 3D view move along too.
+- Nesting leaves the parts of a plate of two sides where they are, with the engravings of their back, and says so: before, it laid them onto another plate, and the back was engraved where nothing lay any more. The same goes for a design on such a plate that you personalise for a list of names: its copies are nested, the design stays.
+- Nesting no longer gives up where the first plate has no room: parts too large for the piece of material that the camera found, or for the working area of the first machine, go onto the next plate that takes them.
+- The frame that finds the blank of a plate of two sides stays on the plate: round a blank at its edge, it lay 1 mm outside the working area of the machine.
+- The price in the inspector and of `estimate_price` no longer charges the space between the plates: it took one box around the parts of all plates. A design on several plates gets cheaper, a part of 300 × 200 mm on each of two plates by a third, on six plates by more than half; a design on one plate costs what it did.
+- A quote charges the blank of a design engraved on both sides once: it charged the back a second blank, so that a slate coaster of 4 € counted 8 € of material. The time of both sides stays in it.
+- A quote reads the assembly time of a guide such as *1:30 h* as 90 minutes, not as 30 hours of work, and also *1 h 30*, *1½ h* and *30 min to 1 h*.
+- A row whose first cell is empty, copied from a spreadsheet, keeps its columns in a series of names: its second cell, such as a date, was engraved as the name.
+- The copies of a series, of an order and on the pieces of the bed stay where they were laid when a parameter changes, also where the place of the design is a formula: they all jumped onto the first.
+- A picture with a clear background keeps its edge when it is made larger, smaller or sharp: a dark line grew round what was cut out, which the laser engraved and the O1 printed.
+- The single-line fonts draw ’ ‘ ‚ „ … and ẞ, which phones, macOS and Word type by themselves: *Anna’s* lost its apostrophe and *„Café“* its first quotation mark.
+- A picture on a plate of the O1 in a drawing for the X1 is judged by what the O1 needs, 300 dpi, so that one too coarse to print is warned of.
+- A PDF of far too many paths says so, rather than *Maximum call stack size exceeded*.
+- **A kiss cut stays a kiss cut.** A project of the C1 opened from xTool Studio put kiss cuts and die cuts onto one layer, and sent back to xTool Studio it cut every sticker through its backing. Each now comes onto a layer of its own with its cut, and with the tool of the C1 and its values, such as the deep-point blade or the hot foil pen. Inks of the O1 that Promptline doesn't take over, such as varnish alone, are named.
+- **A template is cut as it was saved.** Put into another drawing, a sticker sheet went onto the first layer that cuts: its kiss cuts went through the backing, and heat transfer vinyl was no longer mirrored. It now goes only onto a layer that cuts it alike, else onto one of its own.
+- **A template and a variant keep their alignment marks.** The marks of the copy still framed the objects of the original, so laying the cut onto the print by its marks moved other lines than the cut of the design. The depth map of a relief stays with its picture as well.
+- **Scaled curves are cut round.** A text made larger by its handles, or a drawing whose file scales it, went to xTool Studio and into a DXF as a polygon with visible corners, a circle of 40 mm as few as six. Its curves are now within 0.02 mm at any size.
+- **Stickers of a sheet stay in their places.** A print kept in the middle of the contour of its sticker jumped onto the next shape drawn, and one kept in the middle of a shape beside the sticker went there with every copy.
+- **Very long outlines are smoothed, set onto a sticker sheet and sent to xTool Studio**, where one of some metres with fine detail, or of more than a hundred thousand points, failed with an error of the computer.
+- **Pictures reach xTool Studio at their exact size.** A large picture of many pixels, such as a print of 330 mm for the O1, was up to 0.3 mm smaller or larger there than the line that cuts it out.
+- **Middle lines keep the dots.** Handwriting vectorized as middle lines lost the dots of ä, ö, ü and i and every full stop. Each is now a small circle.
+- **An SVG comes in at its true size.** Shapes measured in mm or %, such as a rectangle 80mm wide, came in as pixels, a quarter as large; drawings whose transform makes them very small or very large came in up to a tenth too large, or as nothing; a drawing inside another, and one of other proportions than its page, now lie where a browser shows them.
+- **Every colour of an SVG is read**, by all names of CSS, with a transparency or by its hue. A line in *tomato* or *brown* came in invisible.
+- **You hear when a font lacks a letter.** Inter has no *Ł*, *ř* or *→* and drew an empty box in their place, which the laser engraved, without a word. The inspector now says beside the text which letters its font lacks, and the chat hears it with its answer.
+- **A tab or a narrow space in a text no longer draws a box**, and two lines on an arc as small as they are apart no longer make the text vanish.
+- **A stretched path stays stretched.** Where a side was kept at a length, the next point moved put the path back to its old size.
+- **Turning a shape keeps its size.** Each turn made it a hair smaller, a plate of 300 mm by 0.14 mm in a full round of steps of 15°.
+- **A row spread along a side is even** to a thousandth of a mm. Holes along a side of 600 mm were up to 0.4 mm nearer or farther apart than the others.
+- **A path that an SVG draws on after closing it keeps its shape** in xTool Studio and as a DXF.
+- **Parts and holes come out in their size again.** The files for xTool Studio, SVG and DXF make up for the kerf of the laser on the right side of each line: a part grows by half the kerf all round, and each hole in it shrinks by it, also a hole drawn as a shape of its own, such as the bore of a wheel. Holes that ran the same way round as their part were missing in the file, so that the laser didn't cut them, and holes of their own came out larger by twice the kerf.
+- **Holding tabs stay in the files for the laser.** A layer with a kerf, as every material sets one, lost the tabs of its parts in the file, so that the laser cut them loose.
+- A hole narrower than the cut stays as it is drawn rather than going missing, and the kerf comb of the parts keeps its slots as drawn, so that it tells the kerf.
+- Exporting or opening some objects alone keeps their holes holes.
+- **A click takes what lies under the pointer.** A contour or a ring of ticks drawn as a path took every click in its box, so that nothing in it could be picked: in the sample project, half of the clicks on a line took another shape. A path is now picked by its line and its fill, and inside it only where nothing else lies. A flat ellipse and an enlarged text no longer take clicks far beside them.
+- **The arrow keys and a drag move a selection as one.** Each object was put onto a tenth of a millimetre by itself, so that a hole in the middle of its part no longer sat in its middle after one press of an arrow key. A step of less than 0.05 mm in the settings now moves as far as it says, and so does a place typed in the inspector.
+- Shapes united in a variant stay in that variant, helpers united stay a helper rather than being cut, and a part keeps its holding tabs when it is united with another. The same goes for contours, outlined strokes, joined letters and the bridges of a stencil.
+- A stamp made of a group takes the empty group away.
+- A double click on a side of a path adds the point where it was clicked, on a side of any length and at any zoom. On long sides it landed up to a tenth of the side away, or nothing happened.
+- The grid reaches the right edge of the X1's working area at any zoom, where it ended at 400 mm once its lines lay 0.1 mm apart, and the grid of a plate for another machine ends at the edge of its sheet.
+- A text that Tesseract can't read, as without its language data, says why at once. The chat waited five minutes, and the window said that its canvas couldn't start.
+- The crystal in 3D shows again by itself after the graphics card started again.
+- **A template, a variant and a sticker sheet keep what is pinned together.** A line pinned on the corner of another shape stayed pinned on that of the original, so that the copy was pulled out of shape. It is now pinned on the copy; and a text saved in a template without the curve that it ran along stands where it stood.
+- **An object put into a variant alone goes there.** A label in the middle of a plaque, or a text on a curve, jumped back onto the plaque or the curve of the first variant.
+- **A copied design keeps its alignment marks.** The X1 or the C1 left the print of the original out, but not that of a duplicate or a repeat, or of a copy laid onto a blank, and the marks of the copy were only shapes that the O1 printed. Each copy now has its own marks, and where a plate prints several designs, one set of marks round all of them takes their place.
+- **The copy of a relief keeps its depth map**, laid onto blanks, repeated, duplicated or as a series; it had none, and the original took the one of the copy.
+- Promptline shows among the graphics apps in the menu of Linux and in the applications of macOS, no longer among the utilities or the productivity apps.
+- A part of an assembly guide can be a whole layer, by its name, as the chat was told.
+- **Saving:** a project, the settings, the recipes, the library of materials and the saved keys are written whole or not at all. A crash, a full disk or a power cut while Promptline saves leaves the file as it was before, not half of it.
+- **Saving on leaving:** what still changes while Promptline saves a project that you close is saved too.
+- **After a crash:** the copy of the changes that weren't saved stays until you answered whether to restore it, also where you close the window or nobody answers for two minutes, and what comes back is kept again at once. A copy that you don't want back or that can't be read whole stays as `recovery-old.promptline` in the data of the app.
+- **Broken data:** where Promptline can't read its settings, recipes, materials or keys, it says so once and keeps the broken file, instead of writing over it.
+- **Tabs:** closing the window asks about the changes of every tab, also while an agent works in one of them; the changes of the others went without a question. Another tab chosen while a project opens, or while a tab closes, no longer loses its drawing.
+- **Closing while Promptline works:** the window asks before it stops the agent, or pictures that are being made and may cost money. They were stopped without a word.
+- **Updates:** *Restart* asks about unsaved changes before the installer starts. The installer ended Promptline while it still asked.
+- **Quitting on macOS:** Cmd+Q quits Promptline also where it first asks about changes. Only the window closed then.
+- **Another tab meanwhile:** a depth map, a model of 3D, the text of a picture or an alignment that is done after you went on to another tab waits for its own project and goes there. It went into the project that showed, where a model could even take the place of another picture.
+- **Pictures in the background** come into the chat that asked for them, with what they cost, and fill their placeholder, also where you are in another tab when they are done.
+- **A message that breaks off**, as where a file can't be written, says why, and the chat and the tabs go on. They stayed locked until Promptline started again.
+- **Requests that run here:** Stop ends a line drawing, a background or a depth map that Promptline makes itself, and the tab stays until it is done. A depth map asked for in the chat is made here now, without the agent.
+- **Taking back an answer** takes back all steps of the agent and none of yours, also where you undid or drew something while it worked.
+- **New pictures after a restart** come below your message. The first ones of each start joined an old slideshow far up in the chat, and those past eight were in the chat nowhere.
+- **Files that you sent in the chat** stay for the agent after a restart. They were deleted at each start, and a new sketch could take the place of an old one under the same path.
+- **Redo** brings back all that a step led to, however often you undo and redo it: a picture brought to 500 pixels per inch had its old pixels again after the second redo.
+- **A window that broke down** for good asks about unsaved changes in a message box of the system. It couldn't be closed.
+- **Depth maps** say why there is none also where the disk is full or the step is refused; the bar stayed at work. A model that doesn't fit on the disk no longer blames the connection.
+- **Signing in at Atomm:** its window no longer gets your drawing with each step, and a question of Promptline shows in its own window, where it waited unseen in that of Atomm before. Closing Promptline closes it too.
+- **The chat counts as changes:** a project in which you only talked, or had pictures made, asks before it closes, and a crash leaves a copy of it. Its chat was lost without a word.
+- **Opening while the agent works:** a project that you double-click or choose meanwhile opens once the agent is done, and the chat says so. Nothing happened before.
+- **Offset between devices:** the second test of the offset between the O1 and the X1 or the C1 opens in a tab of its own in xTool Studio, named after the offset kept. xTool Studio showed the lines of the first test again where its tab was still open, so that the offset was added twice.
+- **Paid pictures:** the monthly budget holds over a restart. Promptline forgot at every start what the month had cost already.
+- *Save the files for xTool Studio* takes the pictures at their 500 PPI, where it took a picture that was still being brought to them as coarse as it came.
+- Opening in xTool Studio, saving for it and exporting never take the drawing of another tab that you open while they wait: they stop and say so. Nor does a file that you import go into another tab.
+- A part whose name has a line break or is very long opens in xTool Studio on its own, and files for xTool Studio that can't be made say why.
+- Where Windows doesn't start xTool Studio, such as one set to run as an administrator, Promptline says so and names the file, rather than showing an error of the system and saying that it opened.
+- The agent reads a page that you link to also where a script of the page holds a "<", which left it without a word, and an address in German quotes loads.
+- New pictures that came are never lost, nor is what they cost, where one of them can't be saved or can't go to its place on the drawing.
+- A request to OpenAI or Google for a picture ends after ten minutes where the connection stands still, and says so where the answer breaks off.
+- A quote whose PDF can't be saved, such as over one that is still open in a viewer, says why.
+- A picture that you delete while Promptline downloads the model that makes pictures sharp no longer stops the others from being made sharp, and the bar above the canvas goes.
+- A malformed request from a device in your network can no longer bring up an error of Promptline or end it while phones may reach it: the port that opens Safari from the app on the home screen answers such a request with *not found*.
+- A model that you changed in SolidCraft and saved is never written over by the next build: your file stays, the new model goes beside it, such as into `Box (2).sc`, and Promptline says so. The first build of a project from an older Promptline goes beside its file too, as Promptline can't tell whether you changed that one.
+- Where you close SolidCraft while Promptline builds in it, the build ends and says so. Before, Promptline opened SolidCraft again, went on in an empty design and saved a model that lacked the parts built until then.
+- **Stop** also works right after you sent a message, while the agent still starts, takes another model or loads the links of the message. Before, it was lost then, and the agent went through its whole turn and changed the drawing.
+- Umlauts, dashes and emojis in long answers of the agents and their tools stay whole: some came as � before, where a long answer reached Promptline in parts.
+- The chat no longer says that the agent doesn't answer, and offers to try again, while Claude Code still writes a large step, such as a whole drawing at once. It asks there after five minutes instead of one.
+- Pairing a phone is safer: Promptline makes a code only while the sheet of the phone is open, says there at once when five wrong codes ended it, and makes the next one 20 seconds later. A page of another address or port can no longer use up the tries, nor write to the agent with the cookie of your phone.
+- The page of a phone that goes off the list as an eleventh is paired ends at once. Before, it went on showing the chat and the drawing until its connection broke.
+- Closing Promptline while Codex answers a message or makes pictures ends Codex too. Before, it went on in the background and used your quota.
+- **Automatic** takes the strongest model also where a German message asks for something new with *bauen*, *entwerfen*, *Zeichnung* or *neuem*, such as "Kannst du mir ein Regal bauen?". Such a message went to the fast model before.
+- A picture copied in another program pastes also after something was copied in Promptline, which came in its place. And a copy that is too large for the clipboard, such as several photos, pastes itself, not what was copied before it.
+- A file of the chat that can't be saved, such as a guide over the PDF that is open in another program, says why, and its button stays for another try. It left the lasting message that the canvas couldn't start. Any other failure of the window shows in a note that goes again.
+- A recipe of several messages ends where one of them is stopped, fails or runs into a limit, and the chat says how many weren't sent. It went on with the next one, so that each had to be stopped on its own.
+- The objects that a message points to come back into the field with it where the agent didn't read it, as its words and files did.
+- Cropping, choosing a side or a curve, a path of the pen and the measure end as another tab is chosen. They went on there and changed the object of the same number in the other drawing.
+- Escape during a drag takes its guides and lengths off the canvas, and puts a point of a path back, which was moved all the same once the button was let go.
+- Another tool chosen takes the handles, the points and the measure of the one before off the canvas, and the length measured off the status bar.
+- A tab pressed and let go outside of the tab bar no longer sticks to the pointer.
+- Each press of an arrow key moves the selection, however fast they come. In a large drawing, one pressed before the last was drawn got lost.
+- The start page of a new tab lists the projects opened and saved since, and follows the language chosen, also in the sheet of the first start.
+- A project opened in place of the empty drawing, or another machine chosen for it, shows its artboard as large as fits, where it kept the zoom of the empty one. The other tabs fit with the window as well as the first while their view isn't moved.
+- *Close Tab*, *Close Other Tabs* and *Duplicate Tab* of the search with Ctrl+K act on the tab that shows, no longer on the one whose menu was opened last.
+- An arrow key on the tab of a drawing goes to the next tab alone. It also nudged the selected object, and as the next drawing showed by then, it moved the object of the same number there.
+- Enter presses the button that has the focus again, such as Save in the question about unsaved changes, where one shape is selected. It started to edit the points of the shape instead, and made a rectangle or a circle a path.
+- The keys of a sheet stay in it. Escape closes it and leaves the selection as it is, and Delete, the arrow keys and the letters of the tools no longer act on the drawing behind it, nor do the arrow keys in the + menu or on the edge of the sidebar. A button that the Tab key reached keeps its keys as well.
+- The inspector no longer stands still after a slider, such as the bend of a text, is dragged and brought back to where it was.
+- When the window can't make a step that the assistant asked for, the assistant hears why at once, instead of waiting up to 15 minutes and being told that the shapes are too detailed.
+- A key being typed into the settings stays when the credit of OpenRouter arrives, and the lists of the sheets for papercraft, hinges, material tests and devices keep the focus, so that the arrow keys go on through them.
+- The brush of a print's mask shows its stroke as you draw it, and its crosshair goes once another object is selected.
+- A note of the app, such as one about a failed build in 3D, waits until the question about unsaved changes is answered, instead of taking its place.
+- What you type into the inspector stays yours while the drawing changes, as while an agent works. Half a number typed became a step of its own, Tab left the next field without its selection, so that 50 typed over a height of 30 made 5030, and the second parameter changed put its value into the first.
+- A value typed for an object is of that object, also where a click on another one follows right away: the other one took it before, and a click beside every object lost it.
+- The power, the speed and the other values of a layer stay yours in the same way: typing 120 mm/s while an agent drew made the layer cut at 1 mm/s, and the next keys, such as Backspace, went to the drawing. Tab goes from the power to the speed and stays there.
+- A button of the inspector or of a layer pressed right after a value typed does what it says. Its click got lost where the value drew the panel anew meanwhile.
+- A button, a list and a box of the inspector reached by the keyboard keep the focus after they were used.
+- An address typed to pair a device stays in its field as the search ends, and so does the focus.
+- The width or height typed for a turned ellipse no longer moves it to the side: its left or top edge stays, as that of one that isn't turned.
+- The window says in German, too, why a stretch, a living hinge, a sticker sheet, vinyl in colours, weeding lines, words on a card or an iron-on template can't be made, and what helps there. It showed the English words meant for the agent, with the names of its tools.
+- The bar above the canvas says in German, too, why no subject was cut out, no line drawing, text or 3D model came of a picture, and what you can do about it.
+- Escape and Cancel in the editor of an assembly guide ask before they throw your changes away.
+- The number of copies to spread along a side stays in its field for the next object. The field always showed 3, while the button made as many as were typed last.
+- Screen readers name the fields of the fill, the stroke and the angle of a bent text, and the colours of a gradient are chosen with Enter and moved with the arrow keys.
+- The search of commands no longer offers to cut out an object, which needs the point of a right click and did nothing from there.
+- A drawing inside a crystal belongs to the X1: the title bar names it, and a click on the X1 in the list of the devices leaves the crystal as it is.
+- The values of the C1 and the thickness of a material show a decimal comma in German.
+- *Save as Preset…* now keeps all that the laser does on the layer: the lines per cm, the DPI, the time
+  on each dot and the beam as well, not only the power, the speed and the passes. Presets for areas and
+  pictures that you saved before lack those four: choose each on a layer once, set its lines or its dots
+  and its beam, and save it again under the same name.
+- A change in the sheet of the materials, such as another thickness, no longer deletes those values from
+  the material: the lines, the dots and the beam that the chat gave its standard values stay.
+- The menu of presets of a layer shows the preset whose dots, lines and beam the layer has, too: of two
+  presets that differ only in them it showed the first, which you then couldn't choose, and renamed or
+  deleted that one.
+- A numbered list of the agent keeps its numbers where blank lines lie between the items, so that you
+  can answer with the 2: it showed 1, 1, 1. A list right below its introduction, more lines and lists
+  within an item, and lines of code show as such too, in the window and on the phone.
+- The sheet of hinges and locks keeps the thickness, the play and the kerf that you typed when you
+  choose another kind: it went back to the thickness of the drawing, so the parts didn't fit. The sheet
+  of the material test keeps the size of a cell, the gap and the title, and *Test* of the push in the
+  sheet of the phone keeps an address that you haven't saved yet.
+- Bring forward and send backward have keys that every keyboard types: Ctrl+Page Up and Ctrl+Page Down,
+  with Shift all the way to the front or the back. Ctrl+] and Ctrl+[ work as before, but a German
+  keyboard can't type them; the menus and the shortcuts of F1 show the ones that yours has.
+- The sheet of the shortcuts (F1) names every shortcut, also those of the tabs, the settings, *Join*,
+  *Paste in Place*, the real size and the search of the chat.
+- The history says every step in German in a German window: some fifty were in English or half of each,
+  such as those of the O1, the crystal, the jigs, the parts in 3D and the presets.
+- The sliders of a picture work again after an engraving that failed, not only after the next start.
+- Removing a print of the O1 above the one that you edit no longer moves the brush and the picker to the
+  mask of another print.
+- The notes of an update stay where you read them while it downloads, instead of going back to the top
+  each second.
+- A screen reader says each message of the chat once, when it is whole, and what failed or waits for you,
+  instead of every word as it streams and the time of a job each second. The dot of a tool says whether
+  it is done or failed, and a failed one is a diamond, not only red.
+- The menu of a layer also renames it and moves it up or down, so that both work without a mouse: open it
+  with the menu key on a button of the layer, or find *Rename Layer*, *Move Layer Up* and *Move Layer
+  Down* in the search (Ctrl+K).
+- A German window shows the kerf, the power and the speed of a layer with a comma, and says in German
+  why the numbers of a hinge or a lock make no kit.
+- A message from the phone is no longer lost when Promptline can't be reached: its words, photos,
+  sketches and objects come back into the field, and a line says why it wasn't sent.
+- After the phone slept or lost the Wi-Fi while the agent wrote, the last answer no longer stands
+  twice in its chat, the second time cut off in the middle.
+- The Live tab of the phone asks a Promptline that is closed again after a second, then ever later,
+  instead of hundreds of times a second, and says that Promptline can't be reached.
+- The canvas of the phone goes along with your finger: it went only half as far, and stuttered, as
+  the names of the plates ran ahead. Two quick moves no longer fit it.
+- A double tap on the canvas of the phone fits it and nothing else: it also pointed at an object, and
+  the least slip of the second tap undid it.
+- The canvas of the phone stays where you moved and zoomed it while you write in the chat, instead of
+  fitting itself each time you come back.
+- The phone says which photos it left out, as a message takes six, or couldn't read, and keeps the
+  others. A sketch no longer vanishes when six photos wait: the pad opens only where it has room.
+  Send waits for photos that are still being made ready.
+- What a tap on the phone couldn't do shows over the sheet that is open, where it was hidden behind
+  it: *Use This One*, a guide that is gone, Pictures and PDFs without a connection, which now has a
+  button to try again.
+- With Promptline away, the phone says that a tap did nothing, such as **Keep**, another project or
+  **Undo**, and shows what is still so.
+- The phone shows the button for a photo of the bed only where an X1 is paired, and the sheet that
+  saves a recipe offers the messages after it only where there are some.
+- The sheets for a quote, for a crystal and for the offset between two devices have their buttons
+  again, which stood there as plain words, and the steps of the offset no longer run out of the sheet.
+- Errors, warnings and the processes of the layers can be read in the dark look too, where they stood
+  dark red on dark grey, and the limits of your plan in the light one.
+- With a light accent of the system, such as yellow or gold, the words on it are black instead of
+  white on yellow, and links and rings of the focus are dark enough to see.
+- On a narrow phone, or one whose display is set large, nothing runs over the edge any more: the bell,
+  **Discard** and **Next** of a guide were cut off, and German words of the card of a guide broke in
+  the middle. The field to write in keeps its room while the agent works.
+- A swipe across the words of a guide's step goes to the next step on a phone, too.
+- The phone has colours that can be read in both looks, small buttons take a finger beside them, nothing
+  pulses where the phone asks for less motion, and a screen reader hears an answer once, not again
+  with each word.
+- After an update of Promptline, the phone no longer loads its new page while you write or sketch, and
+  keeps the message that you began, with its photos.
+
+### Performance
+
+- Promptline no longer stands still for seconds before it shows a large kit in 3D or draws its assembly guide. It looked at the shape of the same wheel again for every point of every hole: at 150 parts it took over 4 seconds, now a tenth of a second.
+- An animation of the assembly of a large kit no longer holds the window for ten seconds and more: a kit of 150 parts takes one second, and the pictures of the steps of an assembly guide take a quarter of their time.
+- The paper round a design in 3D comes at once: the window stood still for 7 seconds with 20 round parts, and for 15 seconds with 100.
+- The 3D view and the list of parts of a large kit come sooner after a project opens: the outlines of 500 parts are read two and a half times as fast, and moving parts keeps less of their former places in memory.
+- *Assemble in 3D* takes a fifth less time for a large kit of alike parts, half the time for one whose parts all differ, and the window keeps answering while the chat puts a kit together or letters its parts: 500 parts held it for 8 and 4 seconds.
+- **Large selections no longer stop the window for seconds.** *Join Paths* on the lines of a DXF, *Fill Holes*, *Offset*, *Outline stroke*, vinyl, peel tabs and borders, sticker sheets, test grids, jigs and templates to iron on take a time in the number of the shapes, not in its square: 10,000 lines join in a tenth of a second instead of 8, the peel tabs of 1,000 stickers come in a tenth instead of 2, and the holes of 3,000 letters are filled in a tenth instead of more than 1.
+- **Keeping one of the variants of a large drawing** takes a moment, where it took 18 seconds for 10,000 objects in groups. Taking all of its groups apart and inserting a large template are quicker too.
+- *Assemble in 3D* puts the parts together beside the window, which says above the canvas, and on the button of the 3D view, that it works. A kit of 500 parts stopped it for up to 4 seconds. Where the drawing changes meanwhile, it stays as it is, and Promptline says so.
+- A large SVG or DXF comes in while the window keeps answering: reading a traced picture of 8 MB stopped it for half a second, and one that came in while the drawing changed for as long again.
+- The animation of the assembly of a product picture is planned in a fraction of the time for a kit whose outlines have thousands of points.
+- The weeding of a page of thousands of letters shows in about half the time.
+- Changing the colour, the process, the size or the place of a whole layer in the chat takes a moment in a drawing of thousands of objects, where the app stood still for 16 seconds before; so does moving them to another layer.
+- Deleting an object of a large drawing with hundreds of groups no longer holds the app for two seconds, in the window and in the chat.
+- Letting findings of the check stand in the chat no longer holds the app for a second in a large drawing: the check runs beside it.
+- A change of a whole layer costs less of your plan: the answer to the agent names at most 200 of its objects and how many more, where it repeated each of thousands, which stayed in the chat for every later step.
+- The agent groups thousands of objects at once: 5,000 took 4.6 seconds in which Promptline stood still, and take 0.15 now.
+- The window goes on answering while the agent smooths paths, cleans them up or places an SVG file: a trace of 300 parts held Promptline for more than 5 seconds, a file of 2,000 paths for 2. A change that you make meanwhile stays.
+- The agent gets short answers about large selections, so that a chat uses less of your quota: everything selected in a drawing of 2,000 objects took 130 kB of its context, and 4 kB now. The parts of a large kit come back only as they are placed, not all of them each time.
+- Promptline frees the memory of projects closed long ago: the agent's tools kept the last 64 drawings that they had read, with all their pictures.
+- *Cut around print* and *Find free area* no longer hold the window up for a second and more on a scan of a whole mat or board, or on a photo of the X1.
+- *Fetch last scan* of the O1 and the series on its board take a scan that Promptline has read before without reading and decoding it again.
+- Photos and the live video of the X1 cost Promptline a tenth of the work to receive, and a camera that goes on sending after its live video was closed costs none.
+- *Print onto cut parts* tells the parts on the board by their outline some 6 times faster, and copies of one part a hundred times faster, so that the window no longer stands still for seconds. An offcut on the board no longer costs seconds and gigabytes where many parts of the design are missing.
+- Promptline finds the material on a photo of the X1's bed four times faster where much is printed on it, and *Cut around print* on it takes a third of the time. The assistant's search for the material on the photo under the drawing no longer holds the window up.
+- The search for blanks on a scan of the O1's board takes a third of the time where many of them lie on it.
+- Pictures in PNG open in about half the time, such as for a change of one spot or a clear background.
+- **Duplicate, paste and repeat of a large selection take a moment, not minutes.** 3,000 objects took 5 seconds and 200 groups 13, with the window frozen. The same goes for the copy of a layer, for the pen and the shape tools in a drawing with thousands of paths called *Path 1*, *Path 2* and so on, and for designs laid onto many blanks or into a jig.
+- **Break Apart and a right click on a traced picture are quick again.** A picture of 5,000 parts took 10 seconds to break apart, and a second for each right click.
+- **The check of a sheet with thousands of groups**, such as a sticker each, takes a fraction of a second, where it took four.
+- **Ungrouping a large drawing** of 500 groups takes a tenth of a second instead of three.
+- **Engraving a large photo is two to six times as fast**, cutting it to a part and clearing its background five times. A photo of 12 million pixels took three to seven seconds for its dots, now about one.
+- **Promptline no longer takes more and more memory** while large paths are scaled or changed. 200 paths of 2,000 points took 70 MB more with every step and never gave them back; what is kept now has a limit.
+- The check of a drawing with long lines aslant, such as slats turned across the bed, takes under a second where it took up to 16, and a plan of many metres, as a DXF brings it, is checked too, where the check failed.
+- A living hinge of thousands of slits, or a hatch of a DXF, no longer freezes the window for seconds at each change while it is selected, and thousands of lines join at once.
+- The preview of an iron-on template with printed pieces, such as a set of round badges, shows in about a second where it took five.
+- The preview of an inlay of hundreds of shapes shows many times faster, half a second for 500 shapes with their numbers.
+- Finding a free place on material that the camera found, such as slices of a branch, takes a moment where it took seconds.
+- Each step of a drawing with many objects that follow a side or keep a centre leaves them alone where their side stays, instead of moving each four times to where it is.
+- Undoing a long move with the arrow keys of a thousand objects is immediate, where it took seconds.
+- A page of text breaks into two or three lines that fit a shape at once, where it took seconds.
+- Selecting two large groups, such as two imported drawings, no longer freezes the window for seconds to minutes, nor does each move of them.
+- *Clean Up Paths* takes a third to a tenth of the time on drawings of many shapes that stand apart.
+- A step that adds many layers or groups with their objects, such as a material test or a template, takes a twentieth of the time in a drawing of thousands of objects, and so does taking it back.
+- Changing the mask of a print pass, dragging its picture and showing the prints on the material take a fraction of the time, as do the masks of a picture at its full size when it is sent to xTool Studio.
+- A plate of two sides with many cuts no longer slows every step down: with 2,000 parts, the job of its back took more than a second after each step. Panning, zooming and dragging stay smooth too, as the front turned over is drawn from what was worked out before.
+- Peel tabs for a sheet of stickers come at once: 50 stickers froze the window for more than two seconds, 200 for 40.
+- A black and white scan in a PDF comes in without holding the app for seconds, and nesting many round parts with *Turn parts* starts sooner.
+- **A traced SVG comes in at once.** A drawing of 2,000 shapes in one path, filled by the rule of even and odd as Inkscape and Illustrator write it, held the window up for 9 seconds, one of 5,000 for 40. It now takes less than one.
+- **Middle lines of a dark picture take a moment.** *Vectorize* with middle lines took over a minute for a picture with a large dark area; it now takes about a second.
+- **Projects of xTool Creative Space with large pictures open faster**, a picture of 20 MB in a tenth of a second rather than three, and a path of ten thousand points stretches at once.
+- The check of a design with thousands of findings, such as parts laid too close to each other, no longer takes seconds: 5,000 such parts take 0.2 instead of 3 seconds.
+- The 3D pictures of an assembly guide take 2 to 3 seconds, however busy the window is. While an answer streamed or a live video ran, the pictures of 38 steps took up to 45 seconds. Product pictures, sketches, marked regions and pasted WebP pictures no longer wait either.
+- Promptline opens its window about a tenth of a second sooner: the tools of the crystals load only once they are needed.
+- The check in the window is ready soon after many quick steps in a large drawing, such as those of the agent. It checks the newest drawing next, not every one on the way: after 20 steps in a drawing of 10,000 objects 5 instead of 49 seconds later.
+- The window answers while the agent counts how many more of a part fit. The count takes a few seconds in a large drawing, during which the window stood still, up to 18 seconds in a drawing of 2,000 objects.
+- Measuring or scaling many objects costs the agent less of your quota: `measure` and `transform_objects` answer with the boxes of the first 100 and how many more there are. For 5,000 objects that was more than 350 kB of text each time.
+- The window no longer stands still while a file for the laser makes up for the kerf, for which a detailed design took seconds, nor while letters get the bridges of a stencil or are joined: a stencil of 60 letters took five seconds in the window. Workers do it beside it, and a stencil takes a sixth of the time.
+- Snapping to the points of other objects keeps up with the pointer in a drawing of 10,000 objects. With many detailed paths, each move of the pointer took a tenth of a second, and the first after each change over a second.
+- *Change only this* takes a few megabytes for its steps to undo, where a large photo took over a gigabyte, and undo goes back to the first mark.
+- The first check of small, fine paths, such as traced ornaments of a few mm with thousands of points,
+  takes well under a second for fifty of them, where it took up to 40 seconds.
+- **Before**, under an answer of the agent, shows the drawing before it without sending all pictures of the project again: 78 MB in a large one.
+- Files of many shapes come in at once: an SVG of 10,000 paths, which held all windows for more than four seconds, and a PDF of 20,000, which held them for a quarter of a minute.
+- The windows go on answering while a scanned PDF of many pages or a large project of xTool Studio comes in, which held them for seconds, and while a picture is aligned to its print, for a second or more.
+- New pictures with a clear background, and a spot of a picture that changes alone, no longer hold the windows for half a second to a second each.
+- Papercraft of a large file of a model keeps the windows free from its first moment, and a model of many pieces shows them coming for three seconds at most.
+- After a turn round the 3D model, Promptline finds the model in the pictures of SolidCraft's window two to three times as fast, and the window answers meanwhile. Before, it stood still for up to some seconds with a large screen.
+- A large file that you give the agent while it works no longer slows the window: Claude Code says each message again, and Promptline reads one of 20 MB in 0.03 s instead of over a second.
+- While a phone is connected, Promptline no longer reads all your templates every three seconds: with 30 templates that hold pictures, the window stood still for half a second each time.
+- A phone in your pocket no longer slows the window: while its page is not in front, Promptline leaves out the drawing, which took up to 0.1 s after each step of a large one, and brings it as you go back to the page. What waits for a phone that sleeps no longer fills the memory of the computer.
+- On a computer without a graphics card, such as a virtual machine, a traced photo shows in less than half a second. Whether it did was up to chance at each start of Promptline: otherwise the window stood still for one to four seconds with each such step.
+- *Smooth Paths* takes a tenth of the time, and works off the window for many or long paths, which says above the canvas that it does. A thousand small shapes of a traced picture stopped the window for 14 seconds.
+- Pasting, grouping and pointing the chat to thousands of objects no longer stops the window. Shapes pasted from another program came in 11 seconds for 4,000 and come in a tenth of a second, a group of 4,000 took 3 seconds, and *Add to Chat as Reference* on a group of 2,000 took 5 seconds.
+- The Tab key goes from object to object at once in a drawing of 10,000 objects, where each press took over 2 seconds.
+- *Save the Material Preview* draws its picture off the window, which stood still for a second or two.
+- The history of a drawing of thousands of steps shows the 200 around the current one, and the others with a click, as each step wrote all of them anew.
+- An order of 500 copies is laid out in about a second, where its sheet froze for half a minute after each key, and a series of many names is made as quickly.
+- The sheets that weed vinyl and cut a design in vinyl take a fraction of the time with thousands of shapes, and weed drawings with any number of points.
+- The preview of a sheet that takes long, such as an order of hundreds or the weeding of thousands of shapes, waits until you pause typing, and its button takes what the preview made.
+- The pen and the shape tools keep up with the pointer in drawings of thousands of objects, such as imported ones whose paths are named Path 1, Path 2 and so on.
+- The command search answers each key at once with a traced picture or thousands of objects selected.
+- The list of the fonts takes little memory however far you scroll, where it kept every font it showed, and large fonts, such as those of Chinese and Japanese, show and open several times faster.
+- Pictures that the model made sharp give their memory back after a few minutes, which was hundreds of megabytes until the app closed.
+- The inspector no longer waits for half a second at each change where thousands of objects are selected and thousands lie on a hidden layer.
+- The layers panel stays quick with thousands of objects in one open group, as projects of xTool Studio
+  bring them: a step took 1 s with 3,000 of them and almost 3 s with 10,000, and takes 0.03 s now.
+- The canvas of the phone zooms smoothly under two fingers in a large drawing, four times as fast as
+  before with 5,000 objects, and shows again at once after another tab.
+- The page of the phone is a third as large, and so opens sooner: it brings only the texts that
+  it shows. The worker that makes the parts of the 3D view is a sixteenth of its size.
+- Promptline takes some 110 MB less on your disk, and its installer is smaller: the packages that are
+  built into the app no longer lie beside it a second time, and of Chromium's own languages it brings
+  English and German alone.
+
+### Security
+
+- A project from someone else can no longer name a file of your computer, such as a key, for the agent, the chat or a phone to read: of the files that its chat names, Promptline reads only those that it keeps for the chat itself.
+
 ## [1.47.0](https://github.com/Dennis-Otto/promptline/compare/v1.46.0...v1.47.0) (2026-12-21)
 
 ### Features
