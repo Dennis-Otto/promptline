@@ -10,3 +10,4 @@
 - **Print onto cut parts** tells the parts on the board by their outline some 6 times faster, and copies of one part a hundred times faster, so that the window no longer stands still for seconds. An offcut on the board no longer costs seconds and gigabytes where many parts of the design are missing.
 - Promptline finds the material on a photo of the X1's bed four times faster where much is printed on it, and *Cut around print* on it takes a third of the time. The assistant's search for the material on the photo under the drawing no longer holds the window up.
 - The search for blanks on a scan of the O1's board takes a third of the time where many of them lie on it.
+- Pictures in PNG open in about half the time, such as for a change of one spot or a clear background.
