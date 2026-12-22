@@ -219,40 +219,6 @@ function bodyOf(
   return positions;
 }
 
-/** How near two boards come to touch, in mm. */
-const NEAR = 0.2;
-
-/** The boards of a piece that come near no other, by the boxes round them, each once by its name: nothing would hold them. */
-export function looseBoards({ positions, objects = [] }: Mesh): string[] {
-  const boxes = objects.map(({ from }, at) => {
-    const box = {
-      low: [Infinity, Infinity, Infinity],
-      high: [-Infinity, -Infinity, -Infinity],
-    };
-    const end = (objects[at + 1]?.from ?? positions.length / 9) * 9;
-    for (let each = from * 9; each < end; each += 1) {
-      const axis = each % 3;
-      const value = positions[each] as number;
-      box.low[axis] = Math.min(box.low[axis] as number, value);
-      box.high[axis] = Math.max(box.high[axis] as number, value);
-    }
-    return box;
-  });
-  const near = (a: number, b: number) =>
-    [0, 1, 2].every(
-      (axis) =>
-        (boxes[a]?.low[axis] as number) <=
-          (boxes[b]?.high[axis] as number) + NEAR &&
-        (boxes[b]?.low[axis] as number) <=
-          (boxes[a]?.high[axis] as number) + NEAR,
-    );
-  const loose = objects.filter(
-    (_, at) =>
-      !objects.some((_other, other) => other !== at && near(at, other)),
-  );
-  return objects.length > 1 ? [...new Set(loose.map(({ name }) => name))] : [];
-}
-
 /** The model of a piece of boards, each an object with its name; a DocumentError says which board is none. */
 export function meshOfBoards(
   boards: readonly DescribedBoard[],
