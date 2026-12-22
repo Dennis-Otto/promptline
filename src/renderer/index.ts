@@ -515,6 +515,7 @@ import {
 import { surfaces } from "./canvas/surface.ts";
 import {
   fitBox,
+  fitsAnew,
   type Insets,
   pan,
   toDocument,
@@ -3512,7 +3513,12 @@ window.app.onProjectChanged(showTitle);
 const docTabs = document.querySelector("#doc-tabs") as HTMLElement;
 const tabViews = new Map<
   number,
-  { view: View | undefined; selection: string[] }
+  {
+    view: View | undefined;
+    selection: string[];
+    /** Whether the view fits the artboard as it did by itself, and follows the window. */
+    fitted: boolean;
+  }
 >();
 let shownTab: number | null = null;
 // The name of the tab that is worked on, as its tab shows it, which a quote names.
@@ -3576,7 +3582,8 @@ function showTabs(list: TabList) {
  */
 function enterTab(id: number, shown: Document | undefined) {
   if (shownTab !== null) {
-    tabViews.set(shownTab, { view, selection });
+    const fitted = view !== undefined && view === autoView;
+    tabViews.set(shownTab, { view, selection, fitted });
     endChoices();
   }
   shownTab = id;
@@ -3604,6 +3611,9 @@ function enterTab(id: number, shown: Document | undefined) {
     // A view set by hand ends a glide.
     gliding += 1;
     view = next;
+    if (!kept?.view || kept.fitted) {
+      autoView = next;
+    }
   }
 }
 /**
@@ -4061,6 +4071,16 @@ const documents = new DocumentStream(
       (!isCrystal(before) ||
         before.width !== changed.artboard.width ||
         before.height !== changed.artboard.height);
+    if (
+      !switched &&
+      fitsAnew(
+        before,
+        changed.artboard,
+        view !== undefined && view === autoView,
+      )
+    ) {
+      view = undefined;
+    }
     // The lists first, so that they show the document whether the canvas can draw or not.
     showLayers(changed, true);
     void showHistory();

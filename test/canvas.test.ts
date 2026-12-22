@@ -51,6 +51,7 @@ import {
 import {
   fit,
   fitBox,
+  fitsAnew,
   LEAST_FIT,
   MARGIN,
   MAX_SCALE,
@@ -122,6 +123,18 @@ describe("the view", () => {
     assert.equal(free.offsetX, 72 + (1000 - 416 - 300 * free.scale) / 2);
     assert.equal(free.offsetY, 64 + (600 - 64 - 200 * free.scale) / 2);
     assert.equal(fit({ width: 1e6, height: 1e6 }, 10, 10).scale, MIN_SCALE);
+  });
+
+  it("fits a drawing in place of another anew while the user never moved the view", () => {
+    const x1 = { width: 615, height: 320 };
+    const c1 = { width: 304.8, height: 304.8 };
+    assert.equal(fitsAnew(x1, c1, true), true);
+    assert.equal(fitsAnew(x1, { ...x1, height: 300 }, true), true);
+    // A view that the user moved stays, as does that of an artboard of the same size.
+    assert.equal(fitsAnew(x1, c1, false), false);
+    assert.equal(fitsAnew(x1, { ...x1 }, true), false);
+    // The first drawing fits by itself.
+    assert.equal(fitsAnew(undefined, x1, true), false);
   });
 
   it("fits a box of the artboard, such as the selection, a line keeping some room", () => {

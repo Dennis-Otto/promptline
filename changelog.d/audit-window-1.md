@@ -16,6 +16,8 @@
 - Another tool chosen takes the handles, the points and the measure of the one before off the canvas, and the length measured off the status bar.
 - A tab pressed and let go outside of the tab bar no longer sticks to the pointer.
 - Each press of an arrow key moves the selection, however fast they come. In a large drawing, one pressed before the last was drawn got lost.
+- The start page of a new tab lists the projects opened and saved since, and follows the language chosen, also in the sheet of the first start.
+- A project opened in place of the empty drawing, or another machine chosen for it, shows its artboard as large as fits, where it kept the zoom of the empty one. The other tabs fit with the window as well as the first while their view isn't moved.
 - *Close Tab*, *Close Other Tabs* and *Duplicate Tab* of the search with Ctrl+K act on the tab that shows, no longer on the one whose menu was opened last.
 - An arrow key on the tab of a drawing goes to the next tab alone. It also nudged the selected object, and as the next drawing showed by then, it moved the object of the same number there.
 - Enter presses the button that has the focus again, such as Save in the question about unsaved changes, where one shape is selected. It started to edit the points of the shape instead, and made a rectangle or a circle a path.
