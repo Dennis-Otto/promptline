@@ -520,7 +520,7 @@ describe("the O1 in the list of the xTool devices", () => {
     );
     assert.equal(
       boardText("o1", "de"),
-      "Im O1 liegt die große Platte: Die Zeichenfläche ist jetzt diese Platte.",
+      "Im O1 liegt die große Platte: Die Arbeitsfläche ist jetzt diese Platte.",
     );
     assert.match(boardText(null, "de"), /etwa die für Textilien/);
     const none = {
@@ -772,7 +772,7 @@ describe("the sheet of the X1", () => {
         undefined,
         { id: "own-cork", name: "Kork", material: null },
       ),
-      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Sammlung\)<\/option>/,
+      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Materialbibliothek\)<\/option>/,
     );
     assert.match(
       laserSheetHtml({ ...state, material: "own-cork" }, BED),

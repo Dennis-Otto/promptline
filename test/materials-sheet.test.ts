@@ -158,7 +158,7 @@ describe("the sheet of the materials", () => {
   it("has the list, the details and its buttons", () => {
     const html = materialsSheetHtml("de");
     for (const words of [
-      'role="listbox" aria-label="Die Materialien der Sammlung"',
+      'role="listbox" aria-label="Die Materialien der Bibliothek"',
       'data-materials-act="new"',
       "Neues Material",
       'data-materials-act="delete">Löschen',
@@ -217,7 +217,7 @@ describe("the sheet of the materials", () => {
       "<span>Schneiden</span>",
       "<span>Ritzen</span>",
       "<span>Gravieren</span>",
-      "<span>Raster</span>",
+      "<span>Rastergravur</span>",
       'name="cut:standard:power" value="60"',
       'name="engrave-vector:preset-1:name" value="Dark"',
       'name="engrave-vector:preset-1:power" value="35"',

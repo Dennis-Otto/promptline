@@ -131,7 +131,7 @@ const PROCESSES: Record<string, string> = {
   cut: "Schneiden",
   score: "Ritzen",
   engrave: "Gravieren",
-  "engrave in raster": "Raster",
+  "engrave in raster": "Rastergravur",
   "print and cut": "Drucken & schneiden",
 };
 
