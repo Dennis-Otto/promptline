@@ -3,6 +3,7 @@
 - **Print onto cut parts** lays the print of a tag, a ring or a plate with screw holes as the part was cut. Before, a part that looks the same turned round took its print turned at random or, where Promptline took it for turned over, none at all. **Place on blanks** no longer turns a design on such blanks either.
 - Parts larger than some 7 cm that touch each other on the O1's board are told apart again, instead of ending with "Maximum call stack size exceeded".
 - A sheet nearly as large as the board of the O1 is found exactly again where the board has print beside it. Before, its outline could reach up to that print and came out as one uneven curve.
+- *Change only this* on a picture without a background no longer leaves a dark fringe around the new part.
 
 ### Performance
 

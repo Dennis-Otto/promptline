@@ -152,21 +152,36 @@ export function feathered(
   return weight;
 }
 
-/** Pixels made another size, each from the four nearest of the old ones. */
+/** Four values about a point, each as near as it is: two above, `dx` of a step between them, and two below, `dy` down. */
+const between = (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  dx: number,
+  dy: number,
+) => (a * (1 - dx) + b * dx) * (1 - dy) + (c * (1 - dx) + d * dx) * dy;
+
+/**
+ * Pixels made another size, each from the four nearest of the old ones, their colours
+ * weighed by their alpha: a clear pixel is black, which would darken the edge of what
+ * lies beside it.
+ */
 export function resized(pixels: Pixels, width: number, height: number): Pixels {
   const { rgba } = pixels;
   const out = new Uint8Array(width * height * 4);
   const scaleX = pixels.width / width;
   const scaleY = pixels.height / height;
-  for (let y = 0; y < height; y += 1) {
+  for (let y = 0, to = 0; y < height; y += 1) {
     const fy = Math.min(
       pixels.height - 1,
       Math.max(0, (y + 0.5) * scaleY - 0.5),
     );
     const y0 = Math.floor(fy);
-    const y1 = Math.min(pixels.height - 1, y0 + 1);
+    const above = y0 * pixels.width;
+    const below = Math.min(pixels.height - 1, y0 + 1) * pixels.width;
     const dy = fy - y0;
-    for (let x = 0; x < width; x += 1) {
+    for (let x = 0; x < width; x += 1, to += 4) {
       const fx = Math.min(
         pixels.width - 1,
         Math.max(0, (x + 0.5) * scaleX - 0.5),
@@ -174,15 +189,28 @@ export function resized(pixels: Pixels, width: number, height: number): Pixels {
       const x0 = Math.floor(fx);
       const x1 = Math.min(pixels.width - 1, x0 + 1);
       const dx = fx - x0;
-      for (let channel = 0; channel < 4; channel += 1) {
-        const at = (px: number, py: number) =>
-          rgba[(py * pixels.width + px) * 4 + channel] as number;
-        const top = at(x0, y0) * (1 - dx) + at(x1, y0) * dx;
-        const bottom = at(x0, y1) * (1 - dx) + at(x1, y1) * dx;
-        out[(y * width + x) * 4 + channel] = Math.round(
-          top * (1 - dy) + bottom * dy,
+      const a = (above + x0) * 4;
+      const b = (above + x1) * 4;
+      const c = (below + x0) * 4;
+      const d = (below + x1) * 4;
+      const aa = rgba[a + 3] as number;
+      const ab = rgba[b + 3] as number;
+      const ac = rgba[c + 3] as number;
+      const ad = rgba[d + 3] as number;
+      const alpha = between(aa, ab, ac, ad, dx, dy);
+      const alike = aa === ab && aa === ac && aa === ad;
+      for (let channel = 0; channel < 3; channel += 1) {
+        const va = rgba[a + channel] as number;
+        const vb = rgba[b + channel] as number;
+        const vc = rgba[c + channel] as number;
+        const vd = rgba[d + channel] as number;
+        out[to + channel] = Math.round(
+          alike || alpha === 0
+            ? between(va, vb, vc, vd, dx, dy)
+            : between(va * aa, vb * ab, vc * ac, vd * ad, dx, dy) / alpha,
         );
       }
+      out[to + 3] = Math.round(alpha);
     }
   }
   return { width, height, rgba: out };
@@ -190,8 +218,9 @@ export function resized(pixels: Pixels, width: number, height: number): Pixels {
 
 /**
  * The picture with the new one laid into the region: each pixel mixed by its weight,
- * so that a pixel of weight 0 stays exactly; the new picture made as large as the
- * old one first, where the model made it another size.
+ * so that a pixel of weight 0 stays exactly, its colours weighed by their alpha, so that
+ * new pixels that fade in over a clear ground keep their colour; the new picture made as
+ * large as the old one first, where the model made it another size.
  */
 export function composited(
   original: Pixels,
@@ -203,19 +232,28 @@ export function composited(
     made.width === width && made.height === height
       ? made
       : resized(made, width, height);
-  const out = new Uint8Array(original.rgba);
+  const old = original.rgba;
+  const out = new Uint8Array(old);
   for (let pixel = 0; pixel < width * height; pixel += 1) {
     const w = weight[pixel] as number;
     if (w <= 0) {
       continue;
     }
-    for (let channel = 0; channel < 4; channel += 1) {
-      const at = pixel * 4 + channel;
-      out[at] = Math.round(
-        (original.rgba[at] as number) * (1 - w) +
-          (fresh.rgba[at] as number) * w,
+    const at = pixel * 4;
+    const kept = (old[at + 3] as number) * (1 - w);
+    const laid = (fresh.rgba[at + 3] as number) * w;
+    const alpha = kept + laid;
+    // As much of the new colour as its share of what shows; by its weight where both
+    // show alike, or neither shows.
+    const share =
+      old[at + 3] === fresh.rgba[at + 3] || alpha === 0 ? w : laid / alpha;
+    for (let channel = at; channel < at + 3; channel += 1) {
+      out[channel] = Math.round(
+        (old[channel] as number) * (1 - share) +
+          (fresh.rgba[channel] as number) * share,
       );
     }
+    out[at + 3] = Math.round(alpha);
   }
   return { width, height, rgba: out };
 }
