@@ -266,7 +266,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `add_layer`, `update_layer`, `move_layer` | Add, change and move a layer: its process, its values, its module of the X1 or its tool of the C1 |
 | `remove_layer` | Removes a layer, its objects with it or moved onto another |
 | `set_artboard` | Sets the size of the artboard, or the machine that it is the working area of |
-| `set_cup` | Makes the artboard the surface of a cup on the O1's rotary attachment |
+| `set_cup` | Makes the artboard the surface of a cup on the rotary attachment of the O1 or of the X1 ([round a cup on the X1](xtool-devices.md#round-a-cup-on-the-x1)) |
 | `list_machines` | Lists the machines of xTool and the user's own |
 | `save_machine` | Keeps the artboard as a machine of the user's own, changes one or deletes it |
 
@@ -369,6 +369,7 @@ The agent can do what the user does in the window, and the user watches it there
   - `pin-tight`: a hole smaller than the axle or pin through it, with how far that reaches into the material as `size`, from 0.2 mm, more where the outlines of a box or a kit make up for their kerf;
   - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`.
 - **Warnings of the pictures:** `coarse`, with the dpi as `size`, for a picture that would be engraved or printed blurred, which `bring_picture_to_500_ppi` or `upscale_picture` makes sharp. A generated picture is measured against 500 PPI, and one that keeps them never counts as coarse.
+- **Of a cup on the rotary attachment of the X1:** an error for a layer that names the CO2 module on the rollers, where it doesn't work (`rotary-co2`); warnings for an end of the cup that the attachment doesn't hold (`rotary-size`, with how many mm it is across), and on the rollers for a cup that tapers (`rotary-taper`) and for lines (`rotary-line`).
 - **Notes:** layers without a process, and hidden layers.
 
 Once two parts or more are placed in 3D, the check looks at the marks of the assembled piece on Promptline's own model of it, without SolidCraft, and warns of each engraving, score or picture that the piece hides or shows the wrong way, with the mark, its part and, where one covers it, the other part as its ids:

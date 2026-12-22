@@ -652,7 +652,16 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["update_folding"],
   ),
   ...same(["field:artboardWidth", "field:artboardHeight"], ["set_artboard"]),
-  ...same(["field:cupTop", "field:cupBottom", "field:cupHandle"], ["set_cup"]),
+  ...same(
+    [
+      "field:cupTop",
+      "field:cupBottom",
+      "field:cupHandle",
+      "act:cup-grip:*",
+      "act:cup-motor:*",
+    ],
+    ["set_cup"],
+  ),
   ...same(
     [
       "field:crystalDepth",

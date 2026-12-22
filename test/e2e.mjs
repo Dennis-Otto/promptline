@@ -45,6 +45,7 @@ import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
+import { rotarySteps } from "./e2e-rotary.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
@@ -4679,7 +4680,7 @@ async function steps(page, app) {
         ?.textContent === "321.5 × 320 mm",
   );
   // Only the working areas of the X1, the C1 and the O1's boards and cup, and the X1
-  // inside a crystal, stand as buttons, no sizes of paper.
+  // round a cup and inside a crystal, stand as buttons, no sizes of paper.
   const artboardActions = await page.evaluate(() =>
     [...document.querySelectorAll("#panel-inspector [data-act]")]
       .map((button) => button.dataset.act)
@@ -4687,7 +4688,7 @@ async function steps(page, app) {
   );
   expect(
     artboardActions.join() ===
-      "machine:x1,machine:c1,machine:o1,machine:o1-small,machine:o1-rotary,machine:x1-crystal",
+      "machine:x1,machine:c1,machine:o1,machine:o1-small,machine:o1-rotary,machine:x1-rotary,machine:x1-crystal",
     `The artboard offers ${artboardActions.join()}`,
   );
   // The working area of the xTool C1, then of the X1, which the artboard then names;
@@ -6411,6 +6412,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await quoteSteps(page, app, orderFolder);
   await platesSteps(page, app);
   await xtoolAgainSteps(page, app);
+  await rotarySteps(page, app, { expect });
   await c1ToolsSteps(page, app);
   await multiDeviceSteps(page, app);
   await laserModulesSteps(page);

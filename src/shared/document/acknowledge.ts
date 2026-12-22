@@ -19,6 +19,7 @@ import {
   STEP_KEY,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
+import { namesCup } from "./x1-rotary.ts";
 
 /** The ids that a key names, after its kind. */
 function idsOf(key: string): Id[] {
@@ -27,14 +28,15 @@ function idsOf(key: string): Id[] {
 
 /**
  * The keys that still name objects or groups of the document, or a step of one of its
- * plates, as a finding across the devices does, the newest last, at most
- * MAX_CHECK_MARKS: those of objects that went are of no use any more.
+ * plates, as a finding across the devices does, or the cup that its artboard is round, the
+ * newest last, at most MAX_CHECK_MARKS: those of objects that went are of no use any more.
  */
 function kept(document: Document, keys: readonly string[]): string[] {
   const there = (id: Id) =>
     document.objects[id] !== undefined ||
     document.groups?.[id] !== undefined ||
-    (STEP_KEY.test(id) && Number.parseInt(id, 10) < platesOf(document));
+    (STEP_KEY.test(id) && Number.parseInt(id, 10) < platesOf(document)) ||
+    namesCup(document, id);
   return [...new Set(keys)]
     .filter((key) => idsOf(key).every(there))
     .slice(-MAX_CHECK_MARKS);

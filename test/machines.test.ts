@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   ALL_PROCESSES,
   allMachines,
+  isLaserMachine,
   isO1,
   MACHINES,
   MAX_OWN_MACHINES,
@@ -13,6 +14,7 @@ import {
   O1_PROCESSES,
   ownMachines,
   sizesItself,
+  takesModules,
 } from "../src/shared/document/machines.ts";
 
 const shop = {
@@ -34,6 +36,7 @@ describe("the machines that a design is made for", () => {
         ["o1", 330, 420],
         ["o1-small", 330, 122],
         ["o1-rotary", 314.16, 150],
+        ["x1-rotary", 251.33, 150],
         ["x1-crystal", 50, 80],
       ],
     );
@@ -47,13 +50,28 @@ describe("the machines that a design is made for", () => {
     }
     assert.deepEqual(
       MACHINES.filter((each) => each.rotary).map((each) => each.id),
-      ["o1-rotary"],
+      ["o1-rotary", "x1-rotary"],
     );
     assert.deepEqual(
       MACHINES.map((each) => isO1(each.id)),
-      [false, false, true, true, true, false],
+      [false, false, true, true, true, false, false],
     );
     assert.equal(isO1(undefined), false);
+    // Round a cup, the X1 engraves and cuts nothing, on the modules that it has flat too.
+    const round = MACHINES.find((each) => each.id === "x1-rotary");
+    assert.deepEqual(round?.processes, [
+      "score",
+      "engrave-vector",
+      "engrave-raster",
+    ]);
+    assert.deepEqual(
+      MACHINES.filter((each) => takesModules(each.id)).map((each) => each.id),
+      ["x1", "x1-rotary"],
+    );
+    assert.deepEqual(
+      MACHINES.filter((each) => isLaserMachine(each.id)).map((each) => each.id),
+      ["x1", "x1-rotary", "x1-crystal"],
+    );
     // Inside a crystal, the X1 makes points with its UV laser, the artboard the front of
     // the block, which sizes itself as round a cup.
     const crystal = MACHINES.at(-1);
@@ -120,11 +138,20 @@ describe("the machines that a design is made for", () => {
     const [own] = ownMachines([shop]) ?? [];
     assert.deepEqual(
       allMachines([own as never]).map((each) => each.id),
-      ["x1", "c1", "o1", "o1-small", "o1-rotary", "x1-crystal", "own-1"],
+      [
+        "x1",
+        "c1",
+        "o1",
+        "o1-small",
+        "o1-rotary",
+        "x1-rotary",
+        "x1-crystal",
+        "own-1",
+      ],
     );
     assert.deepEqual(
       allMachines().map((each) => each.id),
-      ["x1", "c1", "o1", "o1-small", "o1-rotary", "x1-crystal"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary", "x1-rotary", "x1-crystal"],
     );
     assert.equal(
       machineOf({ width: 615, height: 320 })?.id,

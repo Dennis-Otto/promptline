@@ -90,6 +90,7 @@ export const SETTINGS_GROUPS: readonly Group[] = [
             ["o1", "machine.o1"],
             ["o1-small", "machine.o1-small"],
             ["o1-rotary", "machine.o1-rotary"],
+            ["x1-rotary", "machine.x1-rotary"],
           ],
         },
       },

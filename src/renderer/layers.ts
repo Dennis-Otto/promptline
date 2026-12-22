@@ -30,7 +30,7 @@ import {
   deleteLayerEdit,
   mergeLayerEdit,
 } from "../shared/document/layer-removal.ts";
-import { isO1, machineOf } from "../shared/document/machines.ts";
+import { isO1, machineOf, takesModules } from "../shared/document/machines.ts";
 import {
   chosenMaterial,
   MATERIAL_PROCESSES,
@@ -39,6 +39,7 @@ import {
 } from "../shared/document/material-library.ts";
 import {
   BEAMS,
+  DEFAULT_MODULE,
   DEFAULT_MODULES,
   LASER_MODULES,
   type Laser,
@@ -66,6 +67,7 @@ import {
   type Process,
 } from "../shared/document/model.ts";
 import type { LayerPatch } from "../shared/document/operations.ts";
+import { modulesOn, onRollers } from "../shared/document/x1-rotary.ts";
 import { numberText, type Text, textOf } from "../shared/i18n.ts";
 import { c1RowHtml } from "./c1-row.ts";
 import { escapeHtml } from "./html.ts";
@@ -481,8 +483,11 @@ export function layerRows(
   modules: ProcessModules = DEFAULT_MODULES,
 ): string {
   const last = document.layers.length === 1;
-  // The X1 runs each layer on one of its modules, which a select chooses.
-  const x1 = document.artboard.machine === "x1";
+  // The X1 runs each layer on one of its modules, which a select chooses: on the rollers
+  // of its rotary attachment, on another than the CO2.
+  const x1 = takesModules(document.artboard.machine);
+  const rollers = onRollers(document.artboard);
+  const running = modulesOn(document.artboard, modules);
   const c1 = document.artboard.machine === "c1";
   const printer = isO1(machineOf(document.artboard)?.id);
   const material = chosenMaterial(document, library)?.material ?? null;
@@ -526,7 +531,7 @@ export function layerRows(
         // The presets of the material for the process, which set what the laser does.
         (material &&
         (MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)
-          ? presetSelectHtml(layer, material, text, modules)
+          ? presetSelectHtml(layer, material, text, running)
           : "") +
         // What the laser does on it, which goes to xTool Studio: on the X1 first the
         // module that runs it, then the values that xTool Studio shows for its process on
@@ -536,10 +541,12 @@ export function layerRows(
           : `<span class="laser" title="${escapeHtml(text("layers.laserHint"))}">` +
             (x1 && moduleKind(layer.process)
               ? `<select class="module" data-act="module" aria-label="${escapeHtml(text("layers.moduleOf", { name: layer.name }))}" title="${escapeHtml(text("layers.moduleHint"))}">` +
-                LASER_MODULES.map(
-                  (module) =>
-                    // A module that xTool Studio recommends nothing for on the material says so.
-                    `<option value="${module}"${module === moduleOf(layer, modules) ? " selected" : ""}>${escapeHtml(material && unsuitedModule(material, module) ? text("layers.unsuitedModule", { module: MODULE_NAMES[module] }) : MODULE_NAMES[module])}</option>`,
+                LASER_MODULES.map((module) =>
+                  // A module that xTool Studio recommends nothing for on the material says so.
+                  // Nor does the CO2 work on the rollers.
+                  rollers && module === DEFAULT_MODULE
+                    ? `<option value="${module}" disabled${module === moduleOf(layer, running) ? " selected" : ""}>${escapeHtml(text("layers.offRollers", { module: MODULE_NAMES[module] }))}</option>`
+                    : `<option value="${module}"${module === moduleOf(layer, running) ? " selected" : ""}>${escapeHtml(material && unsuitedModule(material, module) ? text("layers.unsuitedModule", { module: MODULE_NAMES[module] }) : MODULE_NAMES[module])}</option>`,
                 ).join("") +
                 "</select>"
               : "") +
@@ -549,7 +556,7 @@ export function layerRows(
               : (x1
                   ? laserFields(
                       layer.process,
-                      moduleOf(layer, modules),
+                      moduleOf(layer, running),
                       layer.laser?.beam,
                     )
                   : (["power", "speed", "passes"] as const)
