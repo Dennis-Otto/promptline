@@ -1070,7 +1070,7 @@ export function startApp(
   // Whether the whole app is to end, as by Cmd+Q, which a question of the window holds up.
   let quitting = false;
   /** Whether closing would lose changes or stop work, once the app is ready. */
-  let atStake = () => false;
+  let atStake: () => boolean;
   /** Asks the user about what is at stake: whether all of it may go. */
   let mayGo: () => Promise<boolean>;
   /** What a page that shows brings, once the app is ready: the copy, then the projects given. */
@@ -3570,8 +3570,14 @@ export function startApp(
       }
       return true;
     }
-    /** Ends the turn: the ids of the messages written meanwhile that its agent didn't read. */
-    const endTurn = (): string[] => {
+    /**
+     * Ends a turn, unless it ended before: the ids of the messages written meanwhile that
+     * its agent didn't read.
+     */
+    const endTurn = (of: AbortController): string[] => {
+      if (turn !== of) {
+        return [];
+      }
       turn = null;
       attempt = null;
       writing = "";
@@ -3614,7 +3620,7 @@ export function startApp(
           return await run(stopping, tell, ...asked);
         } catch (error) {
           problems.record("app", error);
-          const unread = turn === stopping ? endTurn() : [];
+          const unread = endTurn(stopping);
           const chat = {
             type: "error",
             message: text("chat.brokeOff", { why: (error as Error).message }),
@@ -3624,9 +3630,7 @@ export function startApp(
           phones?.update();
           return unread;
         } finally {
-          if (turn === stopping) {
-            endTurn();
-          }
+          endTurn(stopping);
         }
       };
     // A message of the chat: the agent that the chat chose works on it, Claude Code or
@@ -4083,7 +4087,7 @@ export function startApp(
         // What the agent didn't read, as the turn was stopped, goes back into the field
         // of the window, which learns it by the answer: what the agent read may reach
         // the window only after it.
-        const unread = endTurn();
+        const unread = endTurn(stopping);
         pushTurn();
         // What the task cost, under its last answer, once, where the agent told any of
         // it, not after one that didn't start; and the limits for the next start. A fixed
@@ -4885,10 +4889,7 @@ export function startApp(
       () => changed(history.document),
       () => turn !== null,
       // A project given while the agent works, as by a double click, opens after.
-      async () => {
-        noteInChat(text("tabs.opensLater"));
-        await atRest();
-      },
+      () => noteInChat(text("tabs.opensLater")),
     );
     tabs = tabbed;
     atStake = () =>

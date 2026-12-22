@@ -76,6 +76,7 @@ import { tokenCountLine } from "./codex-rollouts.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
+import { assembledBox } from "./solidcraft-fakes.ts";
 import { tempFolder } from "./temp.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
@@ -9703,6 +9704,58 @@ describe("depth maps in the app", () => {
     assert.deepEqual(log(), []);
     fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
     assert.deepEqual(log(), ["pictures", "note"]);
+  });
+
+  it("offers a product picture that the window drew in the chat of its own project", async () => {
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(assembledBox()),
+      fake.mcp,
+      {},
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const made = fake.handlers.get("product-picture")?.(
+      ...([{}, { title: "Shop" }] as never[]),
+    ) as Promise<{ name?: string }>;
+    const asked = () =>
+      fake.sent.find(([channel]) => channel === "model-product")?.[1] as
+        | { id: number }
+        | undefined;
+    await until(() => asked() !== undefined);
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Name",
+          operations: [
+            { type: "update-layer", id: "cut", patch: { name: "Parts" } },
+          ],
+        },
+      ] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    // A JPEG of 8 by 8 pixels, as its header says.
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1,
+      0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, 0, 8, 0, 8, 3,
+    ]);
+    fake.ipcListeners.get("model-product-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()?.id,
+        { bytes: jpeg, preview: jpeg },
+      ] as never[]),
+    );
+    assert.equal((await made).name, "Shop.jpg");
+    assert.deepEqual(chatOf(fake).entries, []);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.equal(chatOf(fake).entries.at(-1)?.type, "download");
   });
 
   it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {

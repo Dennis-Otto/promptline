@@ -20,6 +20,9 @@ export const TAB_COMMANDS = [
   "reopen-tab",
 ] as const;
 
+/** How often a project that waits for its tab looks whether it is free, in ms. */
+const FREE_EVERY = 100;
+
 /** How many closed tabs come back, the newest first. */
 export const CLOSED_TABS = 10;
 export type TabCommand = (typeof TAB_COMMANDS)[number];
@@ -60,13 +63,13 @@ export class Tabs {
   #last: Promise<unknown> = Promise.resolve();
   /** Whether such work keeps the tab, which it is about, until it is done. */
   #held = false;
-  readonly #free: (() => Promise<void>) | undefined;
+  readonly #later: (() => void) | undefined;
 
   /**
    * @param fresh the document of a new tab, in the language of the moment.
    * @param changed called after the tab changed, so that the windows draw it.
    * @param busy whether an agent works on the document now, which keeps the tab.
-   * @param free settles once no agent works any more, for a project to open then;
+   * @param later says that a project opens once the tab is free, as an agent keeps it;
    *   without it, a project that needs a tab of its own doesn't open meanwhile.
    */
   constructor(
@@ -76,7 +79,7 @@ export class Tabs {
     fresh: () => Document,
     changed: () => void,
     busy: () => boolean,
-    free?: () => Promise<void>,
+    later?: () => void,
   ) {
     this.#history = history;
     this.#project = project;
@@ -84,7 +87,7 @@ export class Tabs {
     this.#fresh = fresh;
     this.#changed = changed;
     this.#busy = busy;
-    this.#free = free;
+    this.#later = later;
   }
 
   /**
@@ -289,10 +292,13 @@ export class Tabs {
     if (opened !== null) {
       return opened;
     }
-    if (!this.#free) {
+    if (!this.#later) {
       return false;
     }
-    await this.#free();
+    this.#later();
+    while (this.#busy()) {
+      await new Promise((resolve) => setTimeout(resolve, FREE_EVERY).unref());
+    }
     return this.open(load);
   }
 

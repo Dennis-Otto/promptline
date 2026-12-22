@@ -372,6 +372,8 @@ describe("the row of what a task cost, and the limits kept", () => {
     const known = withLimits({}, older);
     writeLimits(file, known);
     assert.deepEqual(readLimits(file), { codex: older });
+    // Where the file can't be written, the turn that told them ends all the same.
+    writeLimits(path.join(folder, "missing", "limits.json"), known);
     // Limits of before don't take the place of those known.
     assert.equal(withLimits(known, limits(NOW - 1, 1, 1)), known);
     assert.deepEqual(withLimits(known, limits(NOW + 1, 21, 5)), {

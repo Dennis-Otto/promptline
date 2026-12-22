@@ -19,13 +19,14 @@ const hide = {
 
 /**
  * Tabs over a history, a project with dialogs that answer as given, once `asking`
- * settles, and a chat; an agent at work where `busy` says so, for which `free` waits.
+ * settles, and a chat; an agent at work where `busy` says so, for which a project waits
+ * where `later` hears of it.
  */
 function tabs(
   answers: ("save" | "discard" | "cancel")[] = [],
   busy: boolean | (() => boolean) = false,
   asking: Promise<void> = Promise.resolve(),
-  free?: () => Promise<void>,
+  later?: () => void,
 ) {
   const history = new History(welcomeDocument());
   const asked: string[] = [];
@@ -66,7 +67,7 @@ function tabs(
       shown.push("document");
     },
     typeof busy === "function" ? busy : () => busy,
-    free,
+    later,
   );
   return {
     history,
@@ -344,19 +345,22 @@ describe("the tabs of the documents", () => {
 
   it("open a project that came while an agent worked once it is done", async () => {
     let busy = true;
-    let waited = 0;
+    let told = 0;
     const { history, made } = tabs(
       [],
       () => busy,
       undefined,
-      async () => {
-        waited += 1;
-        busy = waited < 2;
+      () => {
+        told += 1;
       },
     );
     history.commit(hide);
-    assert.equal(await made.open(async () => true), true);
-    assert.equal(waited, 2);
+    const opening = made.open(async () => true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(made.list().tabs.length, 1);
+    busy = false;
+    assert.equal(await opening, true);
+    assert.equal(told, 1);
     assert.equal(made.list().tabs.length, 2);
   });
 
