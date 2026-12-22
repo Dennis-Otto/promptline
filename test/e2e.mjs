@@ -19794,8 +19794,8 @@ async function sizesSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .map((folder) => path.join(attachments, folder, "Kugel.svg"))
@@ -20302,8 +20302,8 @@ async function pdfSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const kept = (name) =>
     readdirSync(attachments)
@@ -20423,8 +20423,8 @@ async function xcsChatSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .map((folder) => path.join(attachments, folder, "Flieger.xcs"))
@@ -20567,8 +20567,8 @@ async function webpSteps(page, app) {
   // The chat kept it as a JPEG or a PNG by its bytes, no longer a WebP.
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .flatMap((folder) =>
@@ -25611,15 +25611,27 @@ async function longChatSteps(page, app) {
     });
     const id = await tabOf("Langer Chat");
     if (id !== undefined) {
-      await page.evaluate((tab) => window.app.closeTab(Number(tab)), id);
+      // The chat that the phone went on with asks before it goes; one only read doesn't.
+      await page.evaluate((tab) => {
+        void window.app.closeTab(Number(tab));
+      }, id);
+      const gone = () =>
+        ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+          (name) => name.textContent === "Langer Chat",
+        );
       await page.waitForFunction(
         () =>
+          document.querySelector("#alert[open]") ||
           ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
             (name) => name.textContent === "Langer Chat",
           ),
         null,
         { timeout: 10_000 },
       );
+      if (await page.$("#alert[open]")) {
+        await page.click('#alert button[data-answer="1"]');
+      }
+      await page.waitForFunction(gone, null, { timeout: 10_000 });
     }
     rmSync(folder, { recursive: true, force: true });
   }

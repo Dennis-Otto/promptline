@@ -49,6 +49,8 @@ const EN = {
   "tabs.edited": "Edited",
   "tabs.kept": "This project stays open for now",
   "tabs.keptWhy": "A device is still bringing its photo or scan into it.",
+  "tabs.opensLater":
+    "The project opens in a tab of its own once the work in this one is done.",
   "window.edited": "{name} — Edited",
   // The tools.
   "tools.tools": "Tools",
@@ -683,6 +685,7 @@ const EN = {
   "depth.failed.picture": "The picture model made none: {why}",
   "depth.failed.gone": "The picture is gone.",
   "depth.failed.window": "The picture couldn't be read.",
+  "depth.failed.broke": "It broke off: {why}",
   "hint.depthMap":
     "Make a depth map of the picture in greys for relief engraving, near white and far black, here on the computer",
   "hint.depthPictureModel":
@@ -713,6 +716,7 @@ const EN = {
   "chat.ended": "Claude Code ended with {code}.",
   "chat.noServer":
     "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
+  "chat.brokeOff": "This message broke off: {why}",
   "chat.endedWith": "Claude Code ended with {code}: {detail}.",
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
@@ -2207,8 +2211,20 @@ const EN = {
     "Promptline closed with changes that weren't saved. It kept a copy, which it opens without a file, for you to save where you want.",
   "file.restore": "Restore",
   "file.dontRestore": "Discard",
+  "file.notRestored": "Not all changes could be restored.",
+  "file.notRestoredDetail":
+    "Promptline kept the copy that it couldn't read whole as {file}.",
+  "file.putAside": "Promptline couldn't read some of its own data.",
+  "file.putAsideDetail":
+    "It starts without what these files held, and kept them in its data under the names {files}.",
   "file.cancel": "Cancel",
   "file.ok": "OK",
+  "leave.work": "Promptline is still at work. Stop it and close?",
+  "leave.agent":
+    "The agent works on your message. What it has drawn so far stays in the project.",
+  "leave.pictures":
+    "Pictures are still being made. What the provider was asked for already it may charge all the same.",
+  "leave.stop": "Stop and Close",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
@@ -2901,6 +2917,10 @@ const EN = {
   "pass.hint.pick": "Click a colour of the picture.",
   "pass.hint.brush": "Paint over the picture.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
+  "xtool.notInstalled":
+    "xTool Studio isn't installed where its installer puts it.",
+  "xtool.notStarted":
+    "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
@@ -2922,6 +2942,8 @@ const EN = {
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.otherTab":
+    "Another tab was opened before Promptline was done. Go back to the tab of the drawing and start again.",
   "file.webpUnread":
     "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
   "file.importLeft": "{file} came in without some of its elements.",
@@ -3155,6 +3177,8 @@ const EN = {
     "the VAT in the settings, under Quote: 0 for a small business, else such as 19",
   "quote.pdf": "Save as PDF…",
   "quote.saved": "Saved as {name}.",
+  "quote.notSaved":
+    "The PDF couldn't be saved. If it is open in another program, close it there and save again. ({why})",
   "quote.close": "Close",
   "quote.wait": "Reckoning…",
   "order.timeDevices": "Time",
@@ -4121,6 +4145,8 @@ const DE: Record<MessageKey, string> = {
   "tabs.edited": "Bearbeitet",
   "tabs.kept": "Dieses Projekt bleibt vorerst offen",
   "tabs.keptWhy": "Ein Gerät holt noch sein Foto oder seinen Scan dafür.",
+  "tabs.opensLater":
+    "Das Projekt öffnet sich in einem eigenen Tab, sobald die Arbeit in diesem fertig ist.",
   "window.edited": "{name} — Bearbeitet",
   "tools.tools": "Werkzeuge",
   "shortcuts.title": "Tastenkürzel",
@@ -4758,6 +4784,7 @@ const DE: Record<MessageKey, string> = {
   "depth.failed.picture": "Das Bildmodell hat keine erstellt: {why}",
   "depth.failed.gone": "Das Bild ist nicht mehr da.",
   "depth.failed.window": "Das Bild ließ sich nicht lesen.",
+  "depth.failed.broke": "Abgebrochen: {why}",
   "hint.depthMap":
     "Eine Tiefenkarte des Bildes in Graustufen für die Reliefgravur erstellen, Nahes weiß und Fernes schwarz, hier auf dem Computer",
   "hint.depthPictureModel":
@@ -4788,6 +4815,7 @@ const DE: Record<MessageKey, string> = {
   "chat.ended": "Claude Code endete mit {code}.",
   "chat.noServer":
     "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
+  "chat.brokeOff": "Diese Nachricht ist abgebrochen: {why}",
   "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
@@ -6303,8 +6331,20 @@ const DE: Record<MessageKey, string> = {
     "Promptline wurde mit nicht gespeicherten Änderungen beendet. Es hat eine Kopie behalten, die es ohne Datei öffnet, damit du sie speicherst, wo du willst.",
   "file.restore": "Wiederherstellen",
   "file.dontRestore": "Verwerfen",
+  "file.notRestored": "Nicht alle Änderungen ließen sich wiederherstellen.",
+  "file.notRestoredDetail":
+    "Promptline hat die Kopie, die es nicht ganz lesen konnte, als {file} behalten.",
+  "file.putAside": "Promptline konnte einige seiner eigenen Daten nicht lesen.",
+  "file.putAsideDetail":
+    "Es startet ohne das, was in diesen Dateien stand, und hat sie in seinen Daten unter den Namen {files} behalten.",
   "file.cancel": "Abbrechen",
   "file.ok": "OK",
+  "leave.work": "Promptline arbeitet noch. Anhalten und schließen?",
+  "leave.agent":
+    "Der Agent arbeitet an deiner Nachricht. Was er bis jetzt gezeichnet hat, bleibt im Projekt.",
+  "leave.pictures":
+    "Es entstehen noch Bilder. Was beim Anbieter schon angefragt ist, kann er trotzdem berechnen.",
+  "leave.stop": "Anhalten und schließen",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
@@ -7005,6 +7045,10 @@ const DE: Record<MessageKey, string> = {
     "Der Scan zeigt nichts, was dem Bild in seiner Nähe gleicht.",
   "pass.hint.pick": "Klick auf eine Farbe des Bildes.",
   "pass.hint.brush": "Mal über das Bild.",
+  "xtool.notInstalled":
+    "xTool Studio ist nicht dort installiert, wo sein Installationsprogramm es ablegt.",
+  "xtool.notStarted":
+    "Das System hat xTool Studio nicht gestartet ({why}), etwa weil es als Administrator laufen soll oder ein Virenscanner es blockiert. Öffne die Datei dort selbst: {file}",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":
@@ -7027,6 +7071,8 @@ const DE: Record<MessageKey, string> = {
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.otherTab":
+    "Es wurde ein anderer Tab geöffnet, bevor Promptline fertig war. Geh zurück in den Tab der Zeichnung und starte noch einmal.",
   "file.webpUnread":
     "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
@@ -7269,6 +7315,8 @@ const DE: Record<MessageKey, string> = {
     "die Umsatzsteuer in den Einstellungen unter Angebot: 0 als Kleinunternehmer, sonst etwa 19",
   "quote.pdf": "Als PDF sichern …",
   "quote.saved": "Gesichert als {name}.",
+  "quote.notSaved":
+    "Das PDF konnte nicht gesichert werden. Ist es in einem anderen Programm geöffnet, schließ es dort und sichere noch einmal. ({why})",
   "quote.close": "Schließen",
   "quote.wait": "Wird gerechnet …",
   "order.timeDevices": "Zeit",

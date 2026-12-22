@@ -30,7 +30,7 @@ import {
 } from "../shared/document/steps.ts";
 import { documentXs } from "../shared/document/xs.ts";
 import type { Text } from "../shared/i18n.ts";
-import type { MarksPlacedNote } from "./project.ts";
+import type { MarksPlacedNote, OpenInXtool } from "./project.ts";
 
 /** What xTool Studio opened: the name of its tab, and of the tab of the state before, where it was opened before. */
 export interface Opened {
@@ -126,8 +126,11 @@ export type OffsetPart = "print" | "cut";
 
 /**
  * Writes a part of the offset test of a pair of devices as a file of xTool Studio into a
- * folder and opens it there: the print, or the lines moved by the offset kept already.
- * The file, or what xTool Studio said where it didn't open.
+ * folder and opens it there: the print, or the lines moved by the offset kept already,
+ * which their file names. xTool Studio only shows the tab again that a path has open, as
+ * it was (xtool.ts): under one name, a second test made the lines of the first, and the
+ * offset read off them was added once more. The file, or what xTool Studio said where it
+ * didn't open.
  */
 export async function openOffsetTest(
   folder: string,
@@ -136,19 +139,21 @@ export async function openOffsetTest(
   offsets: Offsets,
   text: Text,
   modules: ProcessModules,
-  open: (file: string) => string | null,
+  open: OpenInXtool,
 ): Promise<{ readonly file: string } | { readonly refused: string }> {
-  const name = text(part === "print" ? "offset.printFile" : "offset.cutFile", {
-    pair: pairName(pair).replace(" → ", "-"),
-  });
+  const kept = part === "cut" ? offsetFor(offsets, pair) : null;
+  const name =
+    text(part === "print" ? "offset.printFile" : "offset.cutFile", {
+      pair: pairName(pair).replace(" → ", "-"),
+    }) + (kept ? ` (x ${kept.x}, y ${kept.y})` : "");
   const document =
     part === "print"
       ? offsetPrintDocument(name)
-      : offsetCutDocument(pair, offsetFor(offsets, pair), name);
+      : offsetCutDocument(pair, kept, name);
   const made = documentXs(document, name, Date.now(), randomUUID, modules);
   await mkdir(folder, { recursive: true });
   const file = path.join(folder, `${name}.xs`);
   await writeFile(file, made.bytes);
-  const refused = open(file);
+  const refused = await open(file);
   return refused ? { refused } : { file };
 }

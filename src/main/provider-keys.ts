@@ -6,7 +6,6 @@
  * saved. Where the system has no keychain, no key is saved. The token of Home Assistant,
  * which the push to the phone takes, is kept the same way, but not listed with them.
  */
-import { readFileSync, writeFileSync } from "node:fs";
 import {
   KEY_LIMIT,
   KEY_PROVIDERS,
@@ -16,6 +15,7 @@ import {
   SEALED_KEYS,
   type SealedKey,
 } from "../shared/keys.ts";
+import { readKept, writeWholeSync } from "./write-whole.ts";
 
 /** What of Electron's safeStorage the keys take. */
 export interface Sealer {
@@ -103,26 +103,25 @@ export class ProviderKeys {
 
   private save(): void {
     if (this.file) {
-      writeFileSync(this.file, `${JSON.stringify(this.sealed, null, 2)}\n`, {
-        mode: 0o600,
-      });
+      writeWholeSync(this.file, `${JSON.stringify(this.sealed, null, 2)}\n`);
     }
   }
 }
 
 /** The sealed keys in the file, those of known providers alone; none from a file that is missing or broken. */
 function readSealed(file: string): Partial<Record<SealedKey, string>> {
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as Record<
-      string,
-      unknown
-    >;
-    return Object.fromEntries(
-      SEALED_KEYS.flatMap((provider) =>
-        typeof raw?.[provider] === "string" ? [[provider, raw[provider]]] : [],
-      ),
-    );
-  } catch {
-    return {};
-  }
+  return readKept(
+    file,
+    (text) => {
+      const raw = JSON.parse(text) as Record<string, unknown> | null;
+      return Object.fromEntries(
+        SEALED_KEYS.flatMap((provider) =>
+          typeof raw?.[provider] === "string"
+            ? [[provider, raw[provider]]]
+            : [],
+        ),
+      );
+    },
+    {},
+  );
 }

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { localAnswer, localRequestOf } from "../src/main/local-turn.ts";
+import {
+  localAnswer,
+  localRequestOf,
+  untilStopped,
+} from "../src/main/local-turn.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -167,6 +171,20 @@ describe("what the chat says of a request that ran here", () => {
         { id: "picture-0" },
       ),
       "Depth map of Schild made, here on the computer, without the agent and its quota. For anything more, write what you want.",
+    );
+  });
+});
+
+describe("a tool that runs here", () => {
+  it("gives its answer, or ends as soon as it is stopped, however long it would take", async () => {
+    const stop = new AbortController();
+    assert.equal(await untilStopped(Promise.resolve(7), stop.signal), 7);
+    const never = untilStopped(new Promise(() => {}), stop.signal);
+    stop.abort(new Error("stopped"));
+    await assert.rejects(never, /stopped/);
+    await assert.rejects(
+      untilStopped(new Promise(() => {}), stop.signal),
+      /stopped/,
     );
   });
 });

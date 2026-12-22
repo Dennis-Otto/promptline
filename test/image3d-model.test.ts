@@ -321,6 +321,24 @@ describe("TripoSR's files", () => {
     assert.equal(other.error.message, TRIPOSR_WORDS.mismatch);
     assert.equal(other.files.kept.size, 0);
     assert.equal(other.files.aborted.length, 1);
+    // A full disk is no broken connection.
+    const files = memory();
+    const full = new TriposrModel("/models", server([]), () => spec(), {
+      ...files,
+      begin: (file) => ({
+        ...files.begin(file),
+        add: () => {
+          throw Object.assign(new Error("ENOSPC: no space left on device"), {
+            code: "ENOSPC",
+          });
+        },
+      }),
+    });
+    await assert.rejects(
+      full.files(),
+      /couldn't be written to the disk \(ENOSPC: no space left on device\)/,
+    );
+    assert.equal(files.aborted.length, 1);
   });
 });
 

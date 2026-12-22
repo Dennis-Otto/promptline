@@ -5,7 +5,13 @@
  * it onto the artboard and removes the others, in one step. Plain functions, for the
  * window, the main process and the tests.
  */
-import type { Document, DrawObject, Group, Id } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  freshIds,
+  type Group,
+  type Id,
+} from "./model.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
 
 /** The variants, in their order from the artboard to the right. */
@@ -115,19 +121,7 @@ export function startVariantsEdit(
       .filter((id) => chosen.has(id))
       .map((id) => ({ object: document.objects[id] as DrawObject, layer })),
   );
-  const taken = new Set([
-    ...Object.keys(document.objects),
-    ...Object.keys(document.groups ?? {}),
-    ...document.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (prefix: string) => {
-    let number = 1;
-    while (taken.has(`${prefix}-${number}`)) {
-      number += 1;
-    }
-    taken.add(`${prefix}-${number}`);
-    return `${prefix}-${number}`;
-  };
+  const fresh = freshIds(document);
   const counts = new Map(
     document.layers.map((layer) => [layer.id, layer.objects.length]),
   );

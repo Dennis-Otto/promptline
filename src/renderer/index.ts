@@ -8777,8 +8777,9 @@ messages.addEventListener("pointerdown", (event) => {
   showingBefore = true;
   button.setPointerCapture(event.pointerId);
   button.setAttribute("aria-pressed", "true");
-  void window.app.turnBefore(row.dataset.turn ?? "").then((before) => {
-    if (showingBefore) {
+  void window.app.turnBefore(row.dataset.turn ?? "").then((sent) => {
+    const before = documents.carried(sent);
+    if (showingBefore && before) {
       draw(before);
     }
   });
@@ -13494,7 +13495,10 @@ quoteForm.addEventListener("submit", (event) => {
     .quotePdf({ ...quoteAsk(), design: activeTabName })
     .then((saved) => {
       if (saved) {
-        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.textContent =
+          "name" in saved
+            ? text("quote.saved", { name: saved.name })
+            : text("quote.notSaved", { why: saved.problem });
         quoteSaved.hidden = false;
       }
     })

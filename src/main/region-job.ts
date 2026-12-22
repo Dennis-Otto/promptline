@@ -5,11 +5,13 @@
  * asks the same with change_picture_region. Plain functions, so that the tests run
  * them without Electron.
  */
+import type { RegionEdit } from "../shared/drafts.ts";
 import { shapeFor } from "../shared/picture-styles.ts";
 import { decodePng, type Pixels } from "../shared/png.ts";
 import { regionBox, regionOf } from "../shared/region-edit.ts";
 import type { JobHooks, JobRun, Made } from "./picture-jobs.ts";
 import type { PictureOptions } from "./pictures.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 
 /** The longest description of a change, in characters. */
 export const MAX_REGION_PROMPT = 2000;
@@ -67,6 +69,8 @@ export interface RegionHost {
     framed: undefined,
     options: PictureOptions,
   ): Promise<Made>;
+  /** Who reads the picture and its mask, off the main process in the app. */
+  readonly work?: Work | undefined;
   /** Starts a job of pictures in the background, which the chat shows with its button. */
   start(
     count: number,
@@ -79,9 +83,7 @@ export interface RegionHost {
 export function regionEditOf(
   bytes: Uint8Array,
   mask: Pixels | null,
-):
-  | { readonly original: Pixels; readonly region: Float32Array }
-  | { readonly problem: RegionProblem } {
+): RegionEdit | { readonly problem: RegionProblem } {
   const original = decodePng(bytes);
   if (!original) {
     return { problem: "png" };
@@ -100,19 +102,22 @@ export function regionEditOf(
  * the region alone new, in the format of the picture. The id of its job, or why none
  * starts.
  */
-export function startRegionEdit(
+export async function startRegionEdit(
   host: RegionHost,
   ask: RegionAsk,
   count = 1,
   hooks: JobHooks = {},
-): { readonly job: string } | { readonly problem: RegionProblem } {
+): Promise<{ readonly job: string } | { readonly problem: RegionProblem }> {
   let bytes: Uint8Array;
   try {
     bytes = host.read(ask.file);
   } catch {
     return { problem: "gone" };
   }
-  const edit = regionEditOf(bytes, decodePng(ask.mask));
+  const edit = await (host.work ?? inlineWork).run("regionEdit", {
+    bytes,
+    mask: ask.mask,
+  });
   if ("problem" in edit) {
     return edit;
   }

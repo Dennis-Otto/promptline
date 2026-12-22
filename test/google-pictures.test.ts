@@ -137,7 +137,8 @@ describe("pictures from the Gemini API of Google", () => {
       "x-goog-api-key": "AIza-1",
       "content-type": "application/json",
     });
-    assert.equal(asked[0]?.init.signal, undefined);
+    // Without a job that stops it, it ends after its time alone.
+    assert.equal(asked[0]?.init.signal?.aborted, false);
     assert.deepEqual(JSON.parse(String(asked[0]?.init.body)), {
       contents: [{ role: "user", parts: [{ text: "a fox" }] }],
       generationConfig: {
@@ -164,7 +165,9 @@ describe("pictures from the Gemini API of Google", () => {
       stop.signal,
       "draft",
     );
-    assert.equal(clear.asked[0]?.init.signal, stop.signal);
+    assert.equal(clear.asked[0]?.init.signal?.aborted, false);
+    stop.abort();
+    assert.equal(clear.asked[0]?.init.signal?.aborted, true);
     assert.deepEqual(JSON.parse(String(clear.asked[0]?.init.body)), {
       contents: [
         {

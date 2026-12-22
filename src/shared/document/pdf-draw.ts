@@ -171,6 +171,8 @@ export interface DrawnShape {
 export interface DrawnPicture {
   readonly kind: "picture";
   readonly pixels: Uint8Array;
+  /** Whether the pixels are a PNG of them already, which the thread of the work made (pdf-read.ts). */
+  readonly png?: true;
   readonly columns: number;
   readonly rows: number;
   readonly matrix: Matrix;

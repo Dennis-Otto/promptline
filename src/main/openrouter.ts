@@ -13,12 +13,10 @@ import { type CreditLook, OPENROUTER_CREDITS } from "../shared/keys.ts";
 import { type PictureModelInfo, tokenCost } from "../shared/picture-models.ts";
 import { GOOGLE_RATIOS } from "./google-pictures.ts";
 import type { Fetcher } from "./openai-pictures.ts";
+import { answerOf, pictureSignal } from "./picture-request.ts";
 
 /** The address of OpenRouter, its pages and its API. */
 export const OPENROUTER = "https://openrouter.ai";
-
-/** How long a request for a picture may take; a picture takes a minute at most. */
-const PICTURE_TIMEOUT = 5 * 60_000;
 
 /** How long a request for the credit or a key may take. */
 const ASK_TIMEOUT = 15_000;
@@ -144,20 +142,22 @@ export async function openRouterPictures(
             }
           : {}),
       }),
-      signal: signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(PICTURE_TIMEOUT)])
-        : AbortSignal.timeout(PICTURE_TIMEOUT),
+      signal: pictureSignal(signal),
     });
   } catch (error) {
     return {
       why: `OpenRouter couldn't be reached: ${(error as Error).message}`,
     };
   }
-  const body = (await response.json().catch(() => null)) as {
+  const answer = await answerOf<{
     data?: { b64_json?: unknown; media_type?: unknown }[];
     usage?: RouterUsage;
     error?: RouterError;
-  } | null;
+  }>(response);
+  if ("broken" in answer) {
+    return { why: `The answer of OpenRouter broke off: ${answer.broken}` };
+  }
+  const { body } = answer;
   if (!response.ok) {
     return { why: refusal(response.status, body?.error) };
   }

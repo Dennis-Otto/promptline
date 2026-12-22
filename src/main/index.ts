@@ -29,11 +29,12 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import { type Attachment, safeName } from "../shared/attachments.ts";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { chatFolders } from "./chat-files.ts";
+import { dataPaths } from "./data-paths.ts";
 import { marksCutter, marksLaser, type StandInHost } from "./marks-stand-in.ts";
 import { MaterialStore } from "./material-store.ts";
 import { o1Printer } from "./o1/index.ts";
@@ -197,25 +198,11 @@ function configFile(content: string, name = "mcp.json"): string {
   writeFileSync(file, content, { mode: 0o600 });
   return file;
 }
-/**
- * The files of the messages of the chat, in the folder of the agents, where Claude
- * Code reads them: a folder of each message, emptied as the app starts, as a new
- * chat starts with it.
- */
-const attachmentFolder = path.join(agentFolder(), "attachments");
-rmSync(attachmentFolder, { recursive: true, force: true });
-let messages = 0;
-function attachments(files: readonly Attachment[]): string[] {
-  messages += 1;
-  const folder = path.join(attachmentFolder, String(messages));
-  mkdirSync(folder, { recursive: true });
-  const taken = new Set<string>();
-  return files.map((file) => {
-    const saved = path.join(folder, safeName(file.name, taken));
-    writeFileSync(saved, file.data, { mode: 0o600 });
-    return saved;
-  });
-}
+// The files of the messages of an older Promptline, which emptied them at each start.
+rmSync(path.join(agentFolder(), "attachments"), {
+  recursive: true,
+  force: true,
+});
 
 // The errors of the main process, kept for the report of problems: watched only,
 // so that one that is thrown still ends the app as it did; a promise refused and
@@ -339,6 +326,8 @@ const lateSolidcraft = (
   };
 };
 
+const data = dataPaths(app.getPath("userData"));
+
 startApp(
   {
     app,
@@ -359,34 +348,23 @@ startApp(
     autoUpdater: lateUpdater(),
   },
   {
+    ...data,
     renderer: path.join(here, "..", "renderer"),
     sample: path.join(here, "..", "examples", "Promptline.promptline"),
     preload: path.join(here, "..", "preload", "index.cjs"),
     confirmPreload: path.join(here, "..", "preload", "confirm.cjs"),
-    settings: path.join(app.getPath("userData"), "settings.json"),
-    window: path.join(app.getPath("userData"), "window.json"),
-    recent: path.join(app.getPath("userData"), "recent.json"),
-    limits: path.join(app.getPath("userData"), "agent-limits.json"),
-    written: path.join(app.getPath("userData"), "xtool-files.json"),
-    recipes: path.join(app.getPath("userData"), "recipes.json"),
-    templates: path.join(app.getPath("userData"), "templates"),
-    models: path.join(app.getPath("userData"), "models"),
-    recovery: path.join(app.getPath("userData"), "recovery.promptline"),
-    mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
-    fontCache: path.join(app.getPath("userData"), "font-cache.json"),
-    chatFiles: path.join(app.getPath("userData"), "chat-files"),
-    phones: path.join(app.getPath("userData"), "phones.json"),
-    phoneCertificate: path.join(
-      app.getPath("userData"),
-      "phone-certificate.json",
-    ),
     nestWorker: path.join(here, "nest-worker.cjs"),
   },
   undefined,
   undefined,
   undefined,
   undefined,
-  { spawn: spawnClaude, configFile, attachments, usage: true },
+  {
+    spawn: spawnClaude,
+    configFile,
+    attachments: chatFolders(data.chatFiles).sent,
+    usage: true,
+  },
   undefined,
   laser,
   new ProviderKeys(

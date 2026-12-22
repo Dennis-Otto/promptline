@@ -5,8 +5,10 @@
  * the agent, such as those of render_preview, which the agent gives on by their paths;
  * the files that the agent exports for the user to download or open, such as an SVG or
  * a PNG; the views of the 3D model of show_3d, whose stills go into
- * guides; and the new pictures of the picture model, with the pictures that they start
- * from, which the user chooses of and places later. Those of an older Promptline lay in
+ * guides; the new pictures of the picture model, with the pictures that they start
+ * from, which the user chooses of and places later; and the files that the user sent
+ * with the messages, which the agent names by their paths in the sessions that go on
+ * after a start of the app. Those of an older Promptline lay in
  * temporary folders: each such folder is copied over the first time that the chat names
  * a file of it, and its old path then reads the copy, as the agent and the chat of a
  * project still name them so.
@@ -15,9 +17,16 @@
  * guide that is printed to its PDF, and the outlines and pictures that SolidCraft takes
  * into its design, which keeps its own copy of each.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { type Attachment, safeName } from "../shared/attachments.ts";
 import type { ChatLog } from "../shared/chat-log.ts";
 
 /** How the folder of an assembly guide begins, in the app's data as in a temporary folder of before. */
@@ -35,6 +44,9 @@ export const VIEW_FOLDER = "promptline-view-";
 /** How the folder of a request of new pictures begins. */
 export const PICTURES_FOLDER = "promptline-pictures-";
 
+/** How the folder of the files of a message begins. */
+export const SENT_FOLDER = "promptline-sent-";
+
 /** The folders under the chat's own, by how the folder of each file of them begins. */
 const KINDS = {
   [GUIDE_FOLDER]: "guides",
@@ -42,6 +54,7 @@ const KINDS = {
   [EXPORT_FOLDER]: "exports",
   [VIEW_FOLDER]: "views",
   [PICTURES_FOLDER]: "pictures",
+  [SENT_FOLDER]: "sent",
 };
 
 type Kind = keyof typeof KINDS;
@@ -70,6 +83,12 @@ export interface ChatFolders {
   /** A new folder for a request of new pictures. */
   pictures(): string;
   /**
+   * The files that go with a message, saved in a folder of its own that no other message
+   * ever has: the agent goes on with its session after a start of the app, and a path
+   * that another picture had by then gave it the wrong one.
+   */
+  sent(files: readonly Attachment[]): string[];
+  /**
    * Where a file of the chat lies now: a file of a temporary folder of before in its
    * copy, which is made the first time; any other file where it is.
    */
@@ -80,6 +99,14 @@ export interface ChatFolders {
    * too, as the chat names some of them nowhere else.
    */
   isKept(file: string): boolean;
+}
+
+/** The parts of a path within a folder, or null for a path outside it. */
+export function within(folder: string, file: string): string[] | null {
+  const relative = path.relative(folder, path.resolve(file));
+  return relative.startsWith("..") || path.isAbsolute(relative)
+    ? null
+    : relative.split(path.sep);
 }
 
 /** The chat's own folders under a folder of the app's data. */
@@ -95,13 +122,6 @@ export function chatFolders(
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     return folder;
   };
-  /** The parts of a path within a folder, or null for a path outside it. */
-  const within = (folder: string, file: string): string[] | null => {
-    const relative = path.relative(folder, path.resolve(file));
-    return relative.startsWith("..") || path.isAbsolute(relative)
-      ? null
-      : relative.split(path.sep);
-  };
   /** The kind of a folder of files by how its name begins, of a file within it. */
   const kindOf = (parts: string[] | null): Kind | undefined =>
     parts && parts.length > 1
@@ -116,6 +136,15 @@ export function chatFolders(
     views: () => made(VIEW_FOLDER),
     pictures: () =>
       mkdtempSync(path.join(made(PICTURES_FOLDER), PICTURES_FOLDER)),
+    sent: (files) => {
+      const folder = mkdtempSync(path.join(made(SENT_FOLDER), SENT_FOLDER));
+      const taken = new Set<string>();
+      return files.map((file) => {
+        const saved = path.join(folder, safeName(file.name, taken));
+        writeFileSync(saved, file.data, { mode: 0o600 });
+        return saved;
+      });
+    },
     relocated: (file) => {
       const parts = within(temp, file);
       const folder = parts?.[0] ?? "";

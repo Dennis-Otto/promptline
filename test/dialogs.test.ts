@@ -354,7 +354,9 @@ describe("the dialogs of the project", () => {
 });
 
 /** A fake window with its page, and the channel of IPC that the page answers on. */
-function fakePage(state: { destroyed?: boolean; loading?: boolean } = {}) {
+function fakePage(
+  state: { destroyed?: boolean; loading?: boolean; crashed?: boolean } = {},
+) {
   type Listener = (...args: unknown[]) => void;
   const sent: unknown[][] = [];
   const windowListeners = new Map<string, Listener>();
@@ -362,6 +364,7 @@ function fakePage(state: { destroyed?: boolean; loading?: boolean } = {}) {
   const answers = new Set<Listener>();
   const webContents = {
     isLoading: () => state.loading ?? false,
+    isCrashed: () => state.crashed ?? false,
     send: (...args: unknown[]) => sent.push(args),
     once: (event: string, listener: Listener) =>
       pageListeners.set(event, listener),

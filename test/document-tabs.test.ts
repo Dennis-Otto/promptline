@@ -17,13 +17,23 @@ const hide = {
   ],
 } as const;
 
-/** Tabs over a history, a project with dialogs that answer as given, and a chat. */
-function tabs(answers: ("save" | "discard" | "cancel")[] = [], busy = false) {
+/**
+ * Tabs over a history, a project with dialogs that answer as given, once `asking`
+ * settles, and a chat; an agent at work where `busy` says so, for which a project waits
+ * where `later` hears of it.
+ */
+function tabs(
+  answers: ("save" | "discard" | "cancel")[] = [],
+  busy: boolean | (() => boolean) = false,
+  asking: Promise<void> = Promise.resolve(),
+  later?: () => void,
+) {
   const history = new History(welcomeDocument());
   const asked: string[] = [];
   const dialogs = {
     unsaved: async (name: string) => {
       asked.push(name);
+      await asking;
       return answers.shift() ?? "cancel";
     },
   } as unknown as Dialogs;
@@ -56,7 +66,8 @@ function tabs(answers: ("save" | "discard" | "cancel")[] = [], busy = false) {
       changes += 1;
       shown.push("document");
     },
-    () => busy,
+    typeof busy === "function" ? busy : () => busy,
+    later,
   );
   return {
     history,
@@ -177,6 +188,15 @@ describe("the tabs of the documents", () => {
     history.commit(hide);
     assert.equal(await made.open(async () => false), false);
     assert.equal(made.list().tabs.length, 2);
+    // Nor does one that breaks leave a tab, or keep the others.
+    await assert.rejects(
+      made.open(async () => {
+        throw new Error("The thread broke.");
+      }),
+      /The thread broke/,
+    );
+    assert.equal(made.list().tabs.length, 2);
+    assert.equal(made.select(1), true);
   });
 
   it("bring closed tabs back, copy a tab, move one and close the others", async () => {
@@ -253,6 +273,151 @@ describe("the tabs of the documents", () => {
     const clean = tabs().made;
     clean.add();
     assert.equal(await clean.mayLeave(), true);
+  });
+
+  it("ask about the changes of every tab as the window closes while an agent keeps one", async () => {
+    let busy = false;
+    const { history, made, asked } = tabs(["discard", "cancel"], () => busy);
+    history.commit(hide);
+    made.add();
+    busy = true;
+    // The agent works in the second tab, which has no changes; the first has some.
+    assert.deepEqual(
+      made.list().tabs.map((tab) => tab.dirty),
+      [true, false],
+    );
+    assert.equal(await made.mayLeave(), true);
+    assert.equal(asked.length, 1);
+    assert.equal(made.active, 1);
+    assert.equal(await made.mayLeave(), false);
+  });
+
+  it("keep the tab until a project is read into it, whatever else is chosen meanwhile", async () => {
+    const { history, made, project } = tabs();
+    history.commit(hide);
+    let read: () => void = () => {};
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    const opening = made.open(async () => {
+      await reading;
+      project.restore(startDocument(), EMPTY_CHAT);
+      return true;
+    });
+    await Promise.resolve();
+    // Neither another tab, a new one, one closed before nor a copy takes its place.
+    assert.equal(made.active, 2);
+    assert.equal(made.select(1), false);
+    assert.equal(made.add(), null);
+    assert.equal(made.duplicate(), false);
+    // Closing the first waits until the project is there.
+    const closing = made.close(1);
+    read();
+    assert.equal(await opening, true);
+    assert.equal(await closing, false);
+    // The drawing of the first tab and its steps are as they were.
+    assert.equal(made.active, 1);
+    assert.equal(history.canUndo, true);
+    assert.deepEqual(
+      made.list().tabs.map((tab) => tab.id),
+      [1, 2],
+    );
+  });
+
+  it("keep the tab that is asked about, and one where an agent began meanwhile", async () => {
+    let answer: () => void = () => {};
+    const asking = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    let busy = false;
+    const { history, made } = tabs(["discard"], () => busy, asking);
+    made.add();
+    await made.close();
+    made.add();
+    history.commit(hide);
+    const closing = made.close(3);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(made.select(1), false);
+    assert.equal(made.reopen(), false);
+    busy = true;
+    answer();
+    assert.equal(await closing, false);
+    assert.equal(made.active, 3);
+    assert.equal(history.canUndo, true);
+  });
+
+  it("open a project that came while an agent worked once it is done", async () => {
+    let busy = true;
+    let told = 0;
+    const { history, made } = tabs(
+      [],
+      () => busy,
+      undefined,
+      () => {
+        told += 1;
+      },
+    );
+    history.commit(hide);
+    const opening = made.open(async () => true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(made.list().tabs.length, 1);
+    busy = false;
+    assert.equal(await opening, true);
+    assert.equal(told, 1);
+    assert.equal(made.list().tabs.length, 2);
+  });
+
+  it("count what the user said in a chat as changes, not the notes of the app", async () => {
+    const { made, chat, project, asked } = tabs(["discard"]);
+    const say = (entries: ChatLog["entries"]) => {
+      const log = chat.get();
+      chat.set({ ...log, entries: [...log.entries, ...entries] });
+    };
+    say([{ type: "note", text: "Pictures cancelled." }]);
+    assert.equal(project.pristine, true);
+    say([{ type: "user", prompt: "A box, please", chips: [] }]);
+    assert.equal(project.dirty, true);
+    assert.equal(project.pristine, false);
+    // Parked it counts as well, and back again; the new tab in between has none.
+    made.add();
+    assert.deepEqual(
+      made.list().tabs.map((tab) => tab.dirty),
+      [true, false],
+    );
+    assert.equal(made.unsaved().length, 1);
+    made.select(1);
+    assert.equal(made.dirty, true);
+    assert.equal(await made.close(1), true);
+    assert.equal(asked.length, 1);
+    // Closed and opened again, it is still not saved.
+    assert.equal(made.reopen(), true);
+    assert.equal(project.dirty, true);
+  });
+
+  it("take what comes late for the chat of a parked tab, or of a closed one, by its drawing", async () => {
+    const { history, made, chat } = tabs(["discard", "discard"]);
+    const note = (text: string) => (log: ChatLog) => ({
+      ...log,
+      entries: [...log.entries, { type: "note" as const, text }],
+    });
+    const { drawing } = history;
+    // The tab worked on takes its entries itself.
+    assert.equal(made.changeChat(drawing, note("none")), false);
+    made.add();
+    made.add();
+    assert.equal(made.changeChat(drawing, note("one")), true);
+    assert.deepEqual(chat.get(), EMPTY_CHAT);
+    made.select(1);
+    assert.deepEqual(chat.get().entries, [{ type: "note", text: "one" }]);
+    assert.equal(history.drawing, drawing);
+    // Closed, it gets them all the same, for the time that it is opened again.
+    await made.close(1);
+    assert.equal(made.changeChat(drawing, note("two")), true);
+    assert.equal(made.reopen(), true);
+    assert.equal(chat.get().entries.length, 2);
+    // A copy is a drawing of its own.
+    assert.equal(made.duplicate(), true);
+    assert.notEqual(history.drawing, drawing);
   });
 
   it("keep the tabs with changes for after a crash: one as its file, several in an archive", async () => {

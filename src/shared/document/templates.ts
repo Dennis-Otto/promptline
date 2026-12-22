@@ -11,6 +11,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  freshIds,
   type Group,
   type Id,
   type Parameter,
@@ -232,19 +233,7 @@ export function insertTemplateEdit(
   at: { readonly x?: number | undefined; readonly y?: number | undefined } = {},
 ): { label: string; operations: Operation[]; ids: Id[] } | string {
   const source = template.document;
-  const taken = new Set([
-    ...Object.keys(target.objects),
-    ...Object.keys(target.groups ?? {}),
-    ...target.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (prefix: string) => {
-    let count = 1;
-    while (taken.has(`${prefix}-${count}`)) {
-      count += 1;
-    }
-    taken.add(`${prefix}-${count}`);
-    return `${prefix}-${count}`;
-  };
+  const fresh = freshIds(target);
   // A parameter that the document has already gets a name of its own, with a number.
   const names = new Map<string, string>();
   const used = new Set([

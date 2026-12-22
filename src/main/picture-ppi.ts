@@ -118,22 +118,38 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
     const aim = ppiSize(picture);
     return `${how} ${picture.id} ${aim.width}x${aim.height} ${(picture.unscaled as string).length}`;
   };
-  const picture = (id: string) => history.document.objects[id] as Picture;
+  // A picture that keeps its 500 pixels per inch, by its id; undefined where the user
+  // deleted it or put another in its place meanwhile.
+  const picture = (id: string) => {
+    const object = history.document.objects[id];
+    return object?.kind === "image" && object.unscaled !== undefined
+      ? object
+      : undefined;
+  };
   const waiting = () =>
     ppiStale(history.document, pixelsOf).filter(
-      (id) => !failed.has(keyOf(picture(id), "local")),
+      (id) => !failed.has(keyOf(picture(id) as Picture, "local")),
     );
   // A picture that the model makes sharp still, as Lanczos left it; others are forgotten.
   const sharpening = (id: string, entry: Sharpen) => {
-    const now = history.document.objects[id];
-    const aim = now?.kind === "image" ? ppiSize(now) : null;
+    const now = picture(id);
+    const aim = now && ppiSize(now);
     return (
-      now?.kind === "image" &&
+      now !== undefined &&
       now.unscaled === entry.unscaled &&
       aim?.width === entry.width &&
       aim.height === entry.height &&
       !failed.has(keyOf(now, "model"))
     );
+  };
+  // What the window couldn't make isn't tried again for the same pixels, and the bar says
+  // so; a picture deleted meanwhile failed nothing, and the bar goes.
+  const gaveUp = (id: string, how: "local" | "model") => {
+    const now = picture(id);
+    if (now) {
+      failed.add(keyOf(now, how));
+    }
+    host.showDepth?.(now ? { kind: "failed", reason: "window" } : null);
   };
   // Whether a picture waits for its 500 pixels per inch, which a window will make.
   const pending = () =>
@@ -187,6 +203,7 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
     }
     // A picture changed meanwhile, or undone, waits for the next round, as it is then.
     if (history.document.objects[asked.id] !== asked || history.canRedo) {
+      host.showDepth?.(null);
       return undefined;
     }
     committing = true;
@@ -219,7 +236,7 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
 
   /** Brings a picture to 500 pixels per inch by Lanczos, and has the model make it sharp after where it grew. */
   const bring = async (id: string) => {
-    const asked = picture(id);
+    const asked = picture(id) as Picture;
     const joins = cause;
     host.showDepth?.({ kind: "ppi", name: asked.name, done: 0, total: 0 });
     const made = await make(asked, "local", joins);
@@ -243,7 +260,6 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
 
   /** Makes a picture sharp by the model, where the model comes. */
   const sharp = async (id: string, entry: Sharpen) => {
-    const asked = picture(id);
     try {
       await (host.upscaleModel as NonNullable<PpiHost["upscaleModel"]>).bytes(
         (received, total) =>
@@ -255,10 +271,18 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
       }
       // Offline: the picture keeps what Lanczos made.
       sharpen.delete(id);
+      host.showDepth?.(null);
       return;
     }
+    // The first download takes a while, in which the user may have deleted the picture
+    // or made it another size: the next round forgets it, and goes on with the others.
+    if (!sharpening(id, entry)) {
+      host.showDepth?.(null);
+      return;
+    }
+    const asked = picture(id) as Picture;
     host.showDepth?.({ kind: "ppi", name: asked.name, done: 0, total: 0 });
-    if ((await make(picture(id), "model", entry.joins)) !== undefined) {
+    if ((await make(asked, "model", entry.joins)) !== undefined) {
       sharpen.delete(id);
     }
   };
@@ -280,9 +304,7 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
           try {
             await bring(next);
           } catch {
-            // Not tried again for the same pixels: the bar says that it failed.
-            failed.add(keyOf(picture(next), "local"));
-            host.showDepth?.({ kind: "failed", reason: "window" });
+            gaveUp(next, "local");
           }
           continue;
         }
@@ -301,9 +323,8 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
         try {
           await sharp(id, entry as Sharpen);
         } catch {
-          failed.add(keyOf(picture(id), "model"));
+          gaveUp(id, "model");
           sharpen.delete(id);
-          host.showDepth?.({ kind: "failed", reason: "window" });
         }
       }
     } finally {

@@ -163,10 +163,30 @@ export function withSource(
   own: readonly Machine[] = [],
 ): Operation[] {
   const after = applyAll(document, operations).document;
-  const added = operations.flatMap((operation) =>
+  return withKeys(
+    after,
+    operations,
+    sourceKeys(after, addedIds(operations), own),
+  );
+}
+
+/** The objects that operations add, by their ids. */
+export function addedIds(operations: readonly Operation[]): Id[] {
+  return operations.flatMap((operation) =>
     operation.type === "add-object" ? [operation.object.id] : [],
   );
-  const keys = sourceKeys(after, added, own);
+}
+
+/**
+ * The operations of such a step with the keys that sourceKeys found for the document
+ * after it, as in the thread of the work, where the check of many shapes holds up no
+ * window.
+ */
+export function withKeys(
+  after: Document,
+  operations: readonly Operation[],
+  keys: readonly string[],
+): Operation[] {
   if (keys.length === 0) {
     return [...operations];
   }

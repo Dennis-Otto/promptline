@@ -76,6 +76,7 @@ import {
   type Finding,
   checkReport as findingsOf,
   MIN_GAP,
+  sourceKeys,
 } from "../../shared/document/check.ts";
 import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
@@ -111,7 +112,10 @@ import {
   passPixels,
   smallerSize,
 } from "../../shared/document/pass-mask.ts";
-import { registerOnScan } from "../../shared/document/pass-register.ts";
+import {
+  type Registered,
+  registerOnScan,
+} from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
 import {
   type PersonalRequest,
@@ -133,13 +137,22 @@ import {
   type SvgFilesOptions,
   svgFilesEdit,
 } from "../../shared/document/svg-files.ts";
+import { readXtool } from "../../shared/document/xcs-import.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
+import type { XsNames, XsRead } from "../../shared/document/xs-import.ts";
+import {
+  finishedDraft,
+  type RegionEdit,
+  regionFiles,
+} from "../../shared/drafts.ts";
 import {
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
+import { fileModel } from "../papercraft.ts";
+import { regionEditOf } from "../region-job.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
 import { digestOf } from "../written-files.ts";
@@ -416,6 +429,42 @@ export const JOBS = {
     opened = null;
     return new Uint8Array(boxesOf(document).buffer);
   },
+  /** A project of xTool Studio or of xTool Creative Space read, as readXtool. */
+  readXtool: ({
+    name,
+    bytes,
+    names,
+  }: {
+    name: string;
+    bytes: Uint8Array;
+    names?: XsNames | undefined;
+  }): XsRead => readXtool(name, bytes, names),
+  /** A picture as a PNG, such as one of a page of a PDF, on one of the threads side by side. */
+  png: (pixels: Pixels): Uint8Array => encodePng(pixels),
+  /** What an edit of a region of a picture starts from, read from the PNGs of the picture and its mask, as regionEditOf. */
+  regionEdit: ({ bytes, mask }: { bytes: Uint8Array; mask: Uint8Array }) =>
+    regionEditOf(bytes, decodePng(mask)),
+  /** The PNGs that an edit of a region goes to a picture model with, as regionFiles. */
+  regionFiles: ({ edit, marked }: { edit: RegionEdit; marked: boolean }) =>
+    regionFiles(edit, marked),
+  /** A new picture as its request wants it, as finishedDraft, on one of the threads side by side. */
+  finishedDraft: ({
+    bytes,
+    clear,
+    edit,
+  }: {
+    bytes: Uint8Array;
+    clear: boolean;
+    edit?: RegionEdit | undefined;
+  }) => finishedDraft(bytes, clear, edit),
+  /** The keys of the findings that the shapes of a file bring, as sourceKeys finds them. */
+  sourceKeys: ({
+    document,
+    added,
+  }: {
+    document: Document;
+    added: readonly Id[];
+  }): string[] => sourceKeys(document, added),
   /** What check_document says of a design, as checkReport. */
   check: ({
     document,
@@ -547,6 +596,32 @@ export const JOBS = {
   }) => withSource(document, operations, machines).slice(operations.length),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
+  /**
+   * As unfold, of a model in a file, which is read here first as fileModel reads it, with
+   * those beside it by their names: also the pictures of its materials that are PNGs,
+   * and the names of them all.
+   */
+  unfoldFile: ({
+    file,
+    bytes,
+    beside,
+    ...ask
+  }: Omit<UnfoldModel, "mesh"> & {
+    file: string;
+    bytes: Uint8Array;
+    beside: ReadonlyMap<string, Uint8Array>;
+  }) => {
+    const { mesh, pictures } = fileModel(
+      file,
+      bytes,
+      (name) => beside.get(name) ?? null,
+    );
+    return {
+      ...unfoldModel({ ...ask, mesh }),
+      pictures,
+      textures: mesh.textures ?? [],
+    };
+  },
   /**
    * The crystal of a plate, made in one go for what asks for it: its points, from the
    * pictures that crystalSources names, each a PNG read here or pixels, and as asked
@@ -766,20 +841,32 @@ export const JOBS = {
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,
   ): BlanksFound => findBlanks(photo, scale, { board, point, progress }),
-  /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
+  /**
+   * Where a picture lies best on its print on the scan of the board, as registerOnScan,
+   * the picture at most `side` pixels on its longer side; a PNG read here first;
+   * "unreadable" where the picture or the scan can't be read.
+   */
   registerPrint: ({
     source,
+    side,
     picture,
     mirror,
     scan,
     box,
   }: {
-    source: Pixels;
+    source: PassSource;
+    side: number;
     picture: Placed;
     mirror: boolean;
-    scan: Pixels;
+    scan: PassSource;
     box: Box;
-  }) => registerOnScan(source, picture, mirror, scan, box),
+  }): Registered | "unreadable" | null => {
+    const small = smallOf(source, side);
+    const board = readSource(scan);
+    return small && board
+      ? registerOnScan(small, picture, mirror, board, box)
+      : "unreadable";
+  },
 };
 
 export type Jobs = typeof JOBS;
