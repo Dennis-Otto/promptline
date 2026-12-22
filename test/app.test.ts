@@ -2093,7 +2093,7 @@ describe("the chat of the app", () => {
     await settled();
     assert.equal(runs.length, 1);
     assert.ok(!runs[0]?.args.includes("--model"));
-    assert.ok(!runs[0]?.args.includes("Read"));
+    assert.ok(!runs[0]?.args.includes("ToolSearch,Read"));
     // Again: the same process waits.
     warm(false);
     await settled();
@@ -2107,7 +2107,7 @@ describe("the chat of the app", () => {
     assert.equal(runs.length, 2);
     assert.equal(runs[0]?.kills, 1);
     const read = runs[1]?.args ?? [];
-    assert.ok(read.includes("Read"));
+    assert.ok(read.includes("ToolSearch,Read"));
     assert.equal(read[read.indexOf("--model") + 1], "opus");
     // The chat of Codex starts none.
     fake.handlers.get("set-settings")?.(
