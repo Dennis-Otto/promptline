@@ -12,6 +12,7 @@ import {
   type GuideSource,
   guideHtml,
   guideOf,
+  guidePictureNames,
   guideSourceFrom,
 } from "../shared/assembly-guide.ts";
 import { textOf } from "../shared/i18n.ts";
@@ -161,10 +162,7 @@ export function readKeptGuide(
   if (!source) {
     return null;
   }
-  const names = new Set([
-    ...(source.cover === null ? [] : [source.cover]),
-    ...source.steps.flatMap((step) => step.pictures),
-  ]);
+  const names = new Set(guidePictureNames(source));
   return {
     source,
     picture: (name) => {
