@@ -14,8 +14,20 @@
 - **Requests that run here:** Stop ends a line drawing, a background or a depth map that Promptline makes itself, and the tab stays until it is done. A depth map asked for in the chat is made here now, without the agent.
 - **Taking back an answer** takes back all steps of the agent and none of yours, also where you undid or drew something while it worked.
 - **New pictures after a restart** come below your message. The first ones of each start joined an old slideshow far up in the chat, and those past eight were in the chat nowhere.
+- **Files that you sent in the chat** stay for the agent after a restart. They were deleted at each start, and a new sketch could take the place of an old one under the same path.
+- **Redo** brings back all that a step led to, however often you undo and redo it: a picture brought to 500 pixels per inch had its old pixels again after the second redo.
+- **A window that broke down** for good asks about unsaved changes in a message box of the system. It couldn't be closed.
+- **Depth maps** say why there is none also where the disk is full or the step is refused; the bar stayed at work. A model that doesn't fit on the disk no longer blames the connection.
 - **Signing in at Atomm:** its window no longer gets your drawing with each step, and a question of Promptline shows in its own window, where it waited unseen in that of Atomm before. Closing Promptline closes it too.
 - **The chat counts as changes:** a project in which you only talked, or had pictures made, asks before it closes, and a crash leaves a copy of it. Its chat was lost without a word.
 - **Opening while the agent works:** a project that you double-click or choose meanwhile opens once the agent is done, and the chat says so. Nothing happened before.
 - **Offset between devices:** the second test of the offset between the O1 and the X1 or the C1 opens in a tab of its own in xTool Studio, named after the offset kept. xTool Studio showed the lines of the first test again where its tab was still open, so that the offset was added twice.
 - **Paid pictures:** the monthly budget holds over a restart. Promptline forgot at every start what the month had cost already.
+
+### Performance
+
+- **Before**, under an answer of the agent, shows the drawing before it without sending all pictures of the project again: 78 MB in a large one.
+
+### Security
+
+- A project from someone else can no longer name a file of your computer, such as a key, for the agent, the chat or a phone to read: of the files that its chat names, Promptline reads only those that it keeps for the chat itself.

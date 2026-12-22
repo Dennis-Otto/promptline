@@ -6116,17 +6116,20 @@ describe("the project of the app", () => {
 
   it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
     const folder = tempFolder("promptline-again-");
-    const guide = path.join(folder, "Box.pdf");
-    writeFileSync(guide, "%PDF-1.4");
+    // Where the app keeps the guides of the chat.
+    const chatFiles = path.join(folder, "chat-files");
+    const own = path.join(chatFiles, "guides", "promptline-guide-1");
     // What the guide is made of lies beside it, as make_assembly_guide kept it.
     const picture = `${"c".repeat(24)}.png`;
-    mkdirSync(path.join(folder, "pictures"));
+    mkdirSync(path.join(own, "pictures"), { recursive: true });
+    const guide = path.join(own, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
     writeFileSync(
-      path.join(folder, "pictures", picture),
+      path.join(own, "pictures", picture),
       new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
     );
     writeFileSync(
-      path.join(folder, "guide.json"),
+      path.join(own, "guide.json"),
       JSON.stringify({
         title: "Box",
         language: "de",
@@ -6157,7 +6160,7 @@ describe("the project of the app", () => {
     const fake = fakeElectron(false);
     startApp(
       fake.electron,
-      paths,
+      { ...paths, chatFiles },
       "linux",
       undefined,
       fake.mcp,
@@ -6926,6 +6929,92 @@ describe("the project of the app", () => {
     atomm.onceListeners.get("closed")?.();
   });
 
+  it("reads no file for a project of someone else but those that the app keeps for the chat", async () => {
+    const folder = tempFolder("promptline-foreign-");
+    const secret = path.join(folder, "id_ed25519");
+    writeFileSync(secret, "a key of the user");
+    const codex = path.join(folder, "codex");
+    const drawn = path.join(codex, "generated_images", "thread", "fox.png");
+    mkdirSync(path.dirname(drawn), { recursive: true });
+    writeFileSync(drawn, "a fox");
+    const chatFiles = path.join(folder, "chat-files");
+    const guide = path.join(
+      chatFiles,
+      "guides",
+      "promptline-guide-1",
+      "Box.pdf",
+    );
+    mkdirSync(path.dirname(guide), { recursive: true });
+    writeFileSync(guide, "%PDF-1.7");
+    const file = path.join(folder, "Foreign.promptline");
+    const away = path.join(folder, "Away.pdf");
+    writeFileSync(
+      path.join(folder, "guide.json"),
+      JSON.stringify({
+        title: "Away",
+        language: "en",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [{ text: "Glue it.", parts: [], pictures: [] }],
+      }),
+    );
+    const download = (of: string) => ({
+      type: "download" as const,
+      file: of,
+      name: "Guide.pdf",
+      size: 1,
+      guide: true as const,
+    });
+    writeFileSync(
+      file,
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [
+          download(secret),
+          download(guide),
+          download(away),
+          {
+            type: "pictures",
+            pictures: [secret, drawn].map((each, at) => ({
+              path: each,
+              key: `k${at}`,
+            })),
+          },
+        ],
+      }),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, chatFiles },
+      "linux",
+      undefined,
+      fake.mcp,
+      { CODEX_HOME: codex },
+    );
+    await fake.becomeReady();
+    await fake.handlers.get("drop-file")?.(...([{}, file] as never[]));
+    const read = (each: string) =>
+      Buffer.from(
+        fake.served[0]?.attachment?.(each) ?? new Uint8Array(),
+      ).toString();
+    assert.throws(() => read(secret), /Only a file sent with a message/);
+    // Nor what lies beside a guide that lies elsewhere.
+    assert.equal(
+      await fake.handlers.get("guide-read")?.(...([{}, away] as never[])),
+      null,
+    );
+    assert.equal(read(guide), "%PDF-1.7");
+    assert.equal(read(drawn), "a fox");
+    // Nor does the app look when it was made, which would reach a share of the network.
+    const made = chatOf(fake).entries.map(
+      (entry) => entry.type === "download" && entry.made !== undefined,
+    );
+    assert.deepEqual(made, [false, true, false, false]);
+  });
+
   it("quits on macOS once the window that held the quit up may close, and stays where the user cancels", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "darwin", undefined, fake.mcp, {});
@@ -7012,6 +7101,23 @@ describe("the project of the app", () => {
     // The installer didn't start: the window asks about its changes again.
     updater("error", new Error("No installer."));
     assert.equal(closes(fake), false);
+  });
+
+  it("asks in a message box where the page of the window broke down for good", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    window.crashed = true;
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    fake.answer(1);
+    assert.equal(closes(fake), false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(window.closed, 1);
   });
 
   it("asks before a window with changes closes, and closes it once they are safe", async () => {
@@ -7116,23 +7222,6 @@ describe("the context menu of the app", () => {
       (id) => sent.push(id),
     );
     assert.deepEqual(
-  it("asks in a message box where the page of the window broke down for good", async () => {
-    const fake = fakeElectron(false);
-    startApp(fake.electron, paths, "win32", undefined, fake.mcp, {});
-    await fake.becomeReady();
-    const window = fake.windows[0];
-    assert.ok(window);
-    window.loading = false;
-    window.crashed = true;
-    fake.handlers.get("edit")?.(
-      ...([{}, { label: "Hide", operations: hide }] as never[]),
-    );
-    fake.answer(1);
-    assert.equal(closes(fake), false);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(window.closed, 1);
-  });
-
       items.map(({ click, ...rest }) => rest),
       [
         {

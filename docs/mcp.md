@@ -574,7 +574,8 @@ The slideshow asks the user to choose: *4 drafts – choose one* over the large 
 - `tool-pictures`: the pictures that the tools show the agent, such as those of `render_preview`;
 - `exports`: the files of `export_file`, which the chat offers to download;
 - `views`: the views of the 3D model of `show_3d`, with the still that a guide takes;
-- `pictures`: the new pictures of the picture model, with the pictures that a request starts from.
+- `pictures`: the new pictures of the picture model, with the pictures that a request starts from;
+- `sent`: the files that you send with your messages, each message's in a folder of its own.
 
 A chat opened again after a restart still offers its guides and exports to download, edit and show on the phone, the user still chooses of its slideshows and places their pictures, and the agent still finds the pictures and views by the paths that it was given. Those of an older Promptline lay in temporary folders: opening the chat copies each guide there, and a path of such a folder reads the copy, as the chat and the agent still name it so.
 

@@ -214,7 +214,7 @@ import {
   keptDownload,
   openChatFile,
 } from "./chat-download.ts";
-import { chatFolders, relocatedChat } from "./chat-files.ts";
+import { chatFolders, relocatedChat, within } from "./chat-files.ts";
 import {
   AGENT_PIXELS,
   ChatPictures,
@@ -1611,13 +1611,15 @@ export function startApp(
     const attached = attachedFiles(undefined, folders.toolPictures, folders);
     // A guide of the chat with what it is made of beside its PDF: its guide.json and the
     // pictures that it names by their keys. Only a guide that the chat offered is read,
-    // and from its files on disk, so a chat that comes back, as after a start of the
-    // app, has its guides to edit and to show step by step while their folder is there.
-    const keptGuideOf = (file: string) =>
-      readKeptGuide(
-        folders.relocated(file),
-        (beside) => new Uint8Array(readFileSync(beside)),
-      );
+    // in the folder where the app keeps it, and from its files on disk, so a chat that
+    // comes back, as after a start of the app, has its guides to edit and to show step by
+    // step while their folder is there.
+    const keptGuideOf = (file: string) => {
+      const now = folders.relocated(file);
+      return folders.isKept(now)
+        ? readKeptGuide(now, (beside) => new Uint8Array(readFileSync(beside)))
+        : null;
+    };
     /**
      * A file that the chat offers the user on a card with Download, which only the
      * card may read: logged with the chat, and shown in each window; its file. A guide
@@ -3012,12 +3014,21 @@ export function startApp(
         // stay; the files of a chat of before with the time when each was made, which
         // tells the newest guide of a name from the others.
         const moved = relocatedChat(log, folders.relocated);
-        chatLog = datedDownloads(moved, fileMade);
+        // Only a file in the folders of the app is looked at: a project may come from
+        // someone else, and name any file of this computer or a share of another one.
+        chatLog = datedDownloads(moved, (file) =>
+          folders.isKept(file) ? fileMade(file) : null,
+        );
         chatEpoch += 1;
         // Its pictures and guides stay files of the chat, which the agent places or
-        // puts in a guide again and the user downloads, after a start of the app too.
+        // puts in a guide again and the user downloads, after a start of the app too:
+        // those that the app keeps, which attached knows by their folder, and pictures
+        // that a chat of before has where Codex made them.
+        const byCodex = path.join(codexHome(environment), "generated_images");
         for (const file of chatFiles(moved)) {
-          attached.add(file);
+          if (within(byCodex, file)) {
+            attached.add(file);
+          }
         }
         openTurn = null;
         told.clear();

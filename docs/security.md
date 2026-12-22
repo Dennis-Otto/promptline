@@ -54,7 +54,7 @@ How the app counters the weaknesses of the [CWE Top 25](https://cwe.mitre.org/to
 | Weakness | Countermeasure |
 | --- | --- |
 | Cross-site scripting (CWE-79) | Text from a project, a chat, a file or a device is escaped before it becomes HTML, and every page runs under a Content Security Policy without inline script |
-| Path traversal (CWE-22) | `app://bundle/` serves only the files of `dist/renderer`, which a property test checks for any address; the phone loads pictures and files by keys, never by paths |
+| Path traversal (CWE-22) | `app://bundle/` serves only the files of `dist/renderer`, which a property test checks for any address; the phone loads pictures and files by keys, never by paths; of the paths that the chat of a project names, as one from someone else, the app reads only those in the folders that it keeps for the chat |
 | OS command injection (CWE-78) | The agents start with flags and paths that the app makes, and the text of the user goes to them on stdin, never on the command line |
 | Cross-site request forgery (CWE-352) | The phone's key is in a cookie with `SameSite=Strict`, and the phone and MCP servers answer only requests whose Host names this computer, by an address or as localhost |
 | Missing authentication (CWE-306) | Every request of a phone and of an MCP client needs its key or its token, of which the app keeps only a hash and compares it in constant time |

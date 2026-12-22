@@ -23,11 +23,11 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import { type Attachment, safeName } from "../shared/attachments.ts";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { chatFolders } from "./chat-files.ts";
 import { dataPaths } from "./data-paths.ts";
 import { marksCutter, marksLaser, type StandInHost } from "./marks-stand-in.ts";
 import { MaterialStore } from "./material-store.ts";
@@ -191,25 +191,11 @@ function configFile(content: string): string {
   writeFileSync(file, content, { mode: 0o600 });
   return file;
 }
-/**
- * The files of the messages of the chat, in the folder of the agents, where Claude
- * Code reads them: a folder of each message, emptied as the app starts, as a new
- * chat starts with it.
- */
-const attachmentFolder = path.join(agentFolder(), "attachments");
-rmSync(attachmentFolder, { recursive: true, force: true });
-let messages = 0;
-function attachments(files: readonly Attachment[]): string[] {
-  messages += 1;
-  const folder = path.join(attachmentFolder, String(messages));
-  mkdirSync(folder, { recursive: true });
-  const taken = new Set<string>();
-  return files.map((file) => {
-    const saved = path.join(folder, safeName(file.name, taken));
-    writeFileSync(saved, file.data, { mode: 0o600 });
-    return saved;
-  });
-}
+// The files of the messages of an older Promptline, which emptied them at each start.
+rmSync(path.join(agentFolder(), "attachments"), {
+  recursive: true,
+  force: true,
+});
 
 // The errors of the main process, kept for the report of problems: watched only,
 // so that one that is thrown still ends the app as it did; a promise refused and
@@ -331,6 +317,8 @@ const lateSolidcraft = (
   };
 };
 
+const data = dataPaths(app.getPath("userData"));
+
 startApp(
   {
     app,
@@ -351,7 +339,7 @@ startApp(
     autoUpdater: lateUpdater(),
   },
   {
-    ...dataPaths(app.getPath("userData")),
+    ...data,
     renderer: path.join(here, "..", "renderer"),
     sample: path.join(here, "..", "examples", "Promptline.promptline"),
     preload: path.join(here, "..", "preload", "index.cjs"),
@@ -362,7 +350,12 @@ startApp(
   undefined,
   undefined,
   undefined,
-  { spawn: spawnClaude, configFile, attachments, usage: true },
+  {
+    spawn: spawnClaude,
+    configFile,
+    attachments: chatFolders(data.chatFiles).sent,
+    usage: true,
+  },
   undefined,
   laser,
   new ProviderKeys(
