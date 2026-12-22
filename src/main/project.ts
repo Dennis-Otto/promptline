@@ -5,13 +5,7 @@
  * fakes in the tests.
  */
 
-import {
-  mkdir,
-  open as openFile,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, open as openFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { fromJson, inTexts } from "../shared/as-json.ts";
 import { type ChatLog, EMPTY_CHAT, saidMore } from "../shared/chat-log.ts";
@@ -24,7 +18,7 @@ import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
 import { leanDocument, seedBoxes } from "../shared/document/check.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
-import { EXTENSION } from "../shared/document/file.ts";
+import { EXTENSION, type LeftBehind } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
   isWebp,
@@ -79,6 +73,7 @@ import {
 } from "../shared/document/xs-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { ClipboardPdf } from "./clipboard.ts";
+import { failureWords } from "./failure-words.ts";
 import type { AskPicture } from "./geometry.ts";
 import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
 import {
@@ -90,10 +85,11 @@ import {
   printsInPasses,
 } from "./print-passes.ts";
 import { SeenFile } from "./seen-file.ts";
+import { NO_VERSIONS, type Version, type Versions } from "./versions.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work, type XsMade } from "./work/jobs.ts";
 import { SIDE_THREADS } from "./work/thread.ts";
-import { writeWhole } from "./write-whole.ts";
+import { writeNew, writeWhole } from "./write-whole.ts";
 import { memoryWritten, type WrittenFiles } from "./written-files.ts";
 import { zipFiles } from "./zip-pack.ts";
 
@@ -114,6 +110,8 @@ export interface Dialogs {
   over(name: string): Promise<SaveOver>;
   /** Tells the user that a file can't be opened or saved, and why. */
   failed(message: string, detail: string): Promise<void>;
+  /** Tells the user that a project can't be opened, and why; true where they open the version kept of it instead. */
+  earlier(message: string, detail: string): Promise<boolean>;
   /** The path to export an SVG to, or null when the user cancels. */
   exportTo(suggested: string): Promise<string | null>;
   /** Tells the user what a file lacks, which they may want to know. */
@@ -135,6 +133,9 @@ export const MAX_IMPORT = 20 * 1024 * 1024;
  * of an agent at work, keep no file out.
  */
 const CHECKS_AGAIN = 3;
+
+/** The ending of a project file, however its letters are written. */
+const ENDING = new RegExp(`\\.${EXTENSION}$`, "i");
 
 /** A project of xTool Studio, or one of xTool Creative Space, by the ending of its file. */
 const XS_FILE = XTOOL_PROJECT;
@@ -165,7 +166,6 @@ export const PLATES_AT_ONCE = SIDE_THREADS;
 /** How often a project is saved on leaving it, as long as it changes meanwhile, before the user is asked again. */
 export const LEAVING_SAVES = 3;
 
-/** The commands of the menu File, which the page sends too. */
 /** What opens a file in xTool Studio: null where it did, else why not. */
 export type OpenInXtool = (
   file: string,
@@ -195,6 +195,7 @@ export type MarksPlacedNote =
   | { readonly result: "placed"; readonly again: boolean }
   | { readonly result: "no-room"; readonly by: number };
 
+/** The commands of the menu File, which the page sends too. */
 export const PROJECT_COMMANDS = [
   "new",
   "open",
@@ -218,7 +219,7 @@ export type MakeUpForKerf = (
   only?: readonly string[],
 ) => Promise<Document | { unavailable: string }>;
 
-/** The file, the name and the revision of the last save of a project, while it is parked. */
+/** The file, the name and the revision of the last save of a project, as its tab hands it over. */
 export interface ProjectState {
   readonly file: string | null;
   /** Whether it is the sample or a project of xTool Studio, which have no file. */
@@ -226,8 +227,37 @@ export interface ProjectState {
   readonly saved: number;
   /** The chat of the last save, none unless given: what the user said since is a change too. */
   readonly kept?: ChatLog;
-  /** Its file as it was read or written last; the same while it is parked, as a save may end then. */
+  /** Its file as it was read or written last. */
   readonly seen?: SeenFile;
+}
+
+/**
+ * The file and the last save of a project: the very same while its tab is parked, so that
+ * a save that ends then, or a file that the user names then, still counts for the project
+ * that it is about, and so that what waits knows whether another project came meanwhile.
+ */
+class OwnState implements ProjectState {
+  file: string | null;
+  readonly named: ProjectName;
+  saved: number;
+  kept: ChatLog;
+  seen: SeenFile;
+
+  constructor(state: ProjectState) {
+    this.file = state.file;
+    this.named = state.named;
+    this.saved = state.saved;
+    this.kept = state.kept ?? EMPTY_CHAT;
+    this.seen = state.seen ?? new SeenFile();
+  }
+}
+
+/** A project as it is at a moment, which its file gets, though it goes on meanwhile. */
+interface Moment {
+  readonly own: OwnState;
+  readonly revision: number;
+  readonly document: Document;
+  readonly chat: ChatLog;
 }
 
 /** The most characters of the name of an object, a plate or a pass in the name of a file, of which a system takes 255 in all. */
@@ -254,6 +284,14 @@ function shortName(name: string): string {
     : letters.join("");
 }
 
+/** Whether there is a file or a folder of a path. */
+function isThere(file: string): Promise<boolean> {
+  return stat(file).then(
+    () => true,
+    () => false,
+  );
+}
+
 /** Whether a file for xTool Studio has the name, alone or with a number after it, "Box (2).xs". */
 function namedSo(file: string, name: string): boolean {
   const base = path.basename(file);
@@ -271,14 +309,12 @@ export interface ChatHolder {
 }
 
 export class Project {
-  #file: string | null = null;
-  /** Whether a project without a file is the sample or a project of xTool Studio, and so its name. */
-  #named: ProjectName = null;
-  #saved: number;
-  /** The chat as the file has it, or as the project began. */
-  #kept: ChatLog;
-  /** Its file as it was read or written last. */
-  #seen = new SeenFile();
+  /**
+   * The file and the last save of the project worked on. Another one means another
+   * project: what waited before it reads the drawing, such as an export for its pictures,
+   * stops then rather than taking that of another tab.
+   */
+  #own: OwnState;
   /** The chat of a project just taken up, until the windows have its drawing (settle). */
   #coming: ChatLog | null = null;
   readonly #history: History;
@@ -296,16 +332,14 @@ export class Project {
   #plate = 0;
   /** Who packs and reads the project files, off the main process in the app. */
   readonly #work: Work;
-  /**
-   * Counts the projects taken up, so that a save that ends after another was taken up
-   * leaves it be, and what waits before it reads the drawing, such as an export for its
-   * pictures, stops rather than taking that of another tab.
-   */
-  #taken = 0;
   /** The module of the X1 for each kind of work, as the settings choose them, which the files for xTool Studio take. */
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects, with their designs. */
   written: WrittenFiles = memoryWritten();
+  /** The earlier versions of the projects, which a save adds to; none without a folder of data. */
+  versions: Versions = NO_VERSIONS;
+  /** A time in the language of the window, such as that of an earlier version. */
+  when: (time: number) => string = (time) => new Date(time).toISOString();
   /** Reads the pixels of a picture for its print passes: PNG here, the rest by Electron's codec in the app. */
   decodePicture: PictureDecoder = pictureDecoder();
   /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
@@ -348,18 +382,22 @@ export class Project {
     this.#app = app;
     this.#changed = changed;
     this.#text = text;
-    this.#saved = history.revision;
-    this.#kept = chat.get();
+    this.#own = new OwnState({
+      file: null,
+      named: null,
+      saved: history.revision,
+      kept: chat.get(),
+    });
   }
 
   /** The name of the file without its extension, or Untitled before the first save. */
   get name(): string {
-    return this.#nameOf(this.#file, this.#named);
+    return this.#nameOf(this.#own);
   }
 
-  #nameOf(file: string | null, named: ProjectName): string {
+  #nameOf({ file, named }: ProjectState): string {
     return file
-      ? path.basename(file).replace(new RegExp(`\\.${EXTENSION}$`), "")
+      ? path.basename(file).replace(ENDING, "")
       : named === "sample"
         ? this.#text("file.sampleName")
         : (named?.title ?? this.#text("window.untitled"));
@@ -367,18 +405,12 @@ export class Project {
 
   /** Whether it is a new document as it began: no file, no name, no steps to save. */
   get pristine(): boolean {
-    return this.#file === null && this.#named === null && !this.dirty;
+    return this.#own.file === null && this.#own.named === null && !this.dirty;
   }
 
   /** Its file, its name and the revision of its last save, parked with its history. */
   park(): ProjectState {
-    return {
-      file: this.#file,
-      named: this.#named,
-      saved: this.#saved,
-      kept: this.#kept,
-      seen: this.#seen,
-    };
+    return this.#own;
   }
 
   /**
@@ -386,12 +418,7 @@ export class Project {
    * windows have its drawing; its history is taken up on its own.
    */
   resume(state: ProjectState, chat: ChatLog | null = null): void {
-    this.#taken += 1;
-    this.#file = state.file;
-    this.#named = state.named;
-    this.#saved = state.saved;
-    this.#kept = state.kept ?? EMPTY_CHAT;
-    this.#seen = state.seen ?? new SeenFile();
+    this.#own = state instanceof OwnState ? state : new OwnState(state);
     this.#coming = chat;
   }
 
@@ -411,14 +438,14 @@ export class Project {
     chat: ChatLog = EMPTY_CHAT,
   ): { name: string; dirty: boolean } {
     return {
-      name: this.#nameOf(state.file, state.named),
+      name: this.#nameOf(state),
       dirty:
         revision !== state.saved || saidMore(chat, state.kept ?? EMPTY_CHAT),
     };
   }
 
   get file(): string | null {
-    return this.#file;
+    return this.#own.file;
   }
 
   /**
@@ -427,8 +454,8 @@ export class Project {
    */
   get dirty(): boolean {
     return (
-      this.#history.revision !== this.#saved ||
-      saidMore(this.#coming ?? this.#chat.get(), this.#kept)
+      this.#history.revision !== this.#own.saved ||
+      saidMore(this.#coming ?? this.#chat.get(), this.#own.kept)
     );
   }
 
@@ -518,31 +545,28 @@ export class Project {
    * user chooses.
    */
   async import(given?: string): Promise<boolean> {
+    // The project that the user imports into: another tab may show by the answer.
+    const own = this.#own;
     const file = given ?? (await this.#dialogs.importFrom());
     if (!file) {
       return false;
     }
-    const taken = this.#taken;
     const name = path.basename(file);
     const fail = this.#failure(name);
     if (XS_FILE.test(name)) {
       const read = await this.#readXs(file, fail);
-      return read !== null && this.#importXs(name, read, fail, taken);
+      return read !== null && this.#importXs(name, read, fail, own);
     }
     let imported: SvgImport;
-    let data: Buffer;
     try {
-      data = await readFile(file);
-      if (data.length > MAX_IMPORT) {
-        return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
-      }
+      const data = await this.#readUpTo(file, MAX_IMPORT);
       if (PDF_FILE.test(name)) {
-        return this.importPdf(name, new Uint8Array(data), fail, taken);
+        return this.importPdf(name, data, fail, own);
       }
       // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
       // the window makes of it, and an upright photo of a phone, which is stored lying,
       // as an upright one; anything else is read as SVG.
-      let bytes: Uint8Array = new Uint8Array(data);
+      let bytes = data;
       if (needsWindow(bytes)) {
         const made = await this.convertWebp(bytes);
         if (!("unavailable" in made)) {
@@ -553,7 +577,7 @@ export class Project {
       }
       const picture = pictureSize(bytes);
       if (picture) {
-        return taken === this.#taken
+        return own === this.#own
           ? this.#importPicture(name, bytes, picture)
           : fail(this.#text("file.otherTab"));
       }
@@ -563,7 +587,7 @@ export class Project {
         dxf: /\.dxf$/i.test(name),
       });
     } catch (error) {
-      return fail((error as Error).message);
+      return fail(this.#why(error));
     }
     if (imported.shapes.length === 0) {
       return fail(this.#text("file.importEmpty"));
@@ -595,7 +619,7 @@ export class Project {
       ];
       return { label: `Import ${name}`, operations };
     };
-    if (!(await this.#putIn(edit, fail, taken))) {
+    if (!(await this.#putIn(edit, fail, own))) {
       return false;
     }
     if (imported.skipped.length > 0) {
@@ -624,14 +648,14 @@ export class Project {
   >(
     edit: (document: Document) => Edit,
     fail: (why: string) => Promise<boolean>,
-    taken: number,
+    own: OwnState,
   ): Promise<Edit | null> {
     try {
       let document = this.#history.document;
       let made = edit(document);
       let operations = await this.#sourced(document, made.operations);
       let again = 0;
-      while (taken === this.#taken && this.#history.document !== document) {
+      while (own === this.#own && this.#history.document !== document) {
         document = this.#history.document;
         made = edit(document);
         operations =
@@ -640,7 +664,7 @@ export class Project {
             : withSource(document, made.operations);
         again += 1;
       }
-      if (taken !== this.#taken) {
+      if (own !== this.#own) {
         await fail(this.#text("file.otherTab"));
         return null;
       }
@@ -708,7 +732,7 @@ export class Project {
     name: string,
     bytes: Uint8Array,
     fail = this.#failure(name),
-    taken = this.#taken,
+    own = this.#own,
   ): Promise<boolean> {
     if (!isPdf(bytes)) {
       return fail(
@@ -745,7 +769,7 @@ export class Project {
           { pictures: this.#text("file.pdfPictures") },
         ),
       fail,
-      taken,
+      own,
     );
     if (!edit) {
       return false;
@@ -797,26 +821,39 @@ export class Project {
     };
   }
 
+  /**
+   * The bytes of a file of at most `most`: its size first, so that a large file isn't
+   * read for nothing; by one handle, so that what is read is the file whose size was
+   * looked at.
+   */
+  async #readUpTo(file: string, most: number): Promise<Uint8Array> {
+    const handle = await openFile(file, "r");
+    try {
+      const { size } = await handle.stat();
+      if (size > most) {
+        const mb = (bytes: number) => Math.ceil(bytes / 1024 / 1024);
+        throw new Error(
+          this.#text("file.tooLarge", { size: mb(size), most: mb(most) }),
+        );
+      }
+      return new Uint8Array(await handle.readFile());
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /** Why something with a file failed, as the user reads it. */
+  #why(error: unknown): string {
+    return failureWords(error, this.#text);
+  }
+
   /** A project of xTool Studio or of xTool Creative Space read from its file; null where it can't be, which `fail` says. */
   async #readXs(
     file: string,
     fail: (why: string) => Promise<boolean>,
   ): Promise<XsRead | null> {
     try {
-      // Its size first, so that a large file isn't read for nothing; by one handle,
-      // so that what is read is the file whose size was looked at.
-      const handle = await openFile(file, "r");
-      let bytes: Uint8Array;
-      try {
-        const { size } = await handle.stat();
-        if (size > MAX_XS) {
-          await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
-          return null;
-        }
-        bytes = new Uint8Array(await handle.readFile());
-      } finally {
-        await handle.close();
-      }
+      const bytes = await this.#readUpTo(file, MAX_XS);
       // Read by the thread of the work, as one with many pictures takes seconds.
       return await this.#work.run("readXtool", {
         name: file,
@@ -824,7 +861,7 @@ export class Project {
         names: this.#xsNames(),
       });
     } catch (error) {
-      await fail((error as Error).message);
+      await fail(this.#why(error));
       return null;
     }
   }
@@ -847,7 +884,7 @@ export class Project {
     name: string,
     read: XsRead,
     fail: (why: string) => Promise<boolean>,
-    taken: number,
+    own: OwnState,
   ): Promise<boolean> {
     if (Object.keys(read.document.objects).length === 0) {
       return fail(this.#text("file.importEmpty"));
@@ -856,7 +893,7 @@ export class Project {
       (document) =>
         xsImportEdit(document, read.document, name.replace(XS_FILE, "")),
       fail,
-      taken,
+      own,
     );
     if (!edit) {
       return false;
@@ -874,10 +911,6 @@ export class Project {
     this.#plate = Number.isInteger(at) && at >= 0 ? at : 0;
   }
 
-  /**
-   * The name of a plate of the drawing: the project's alone where it takes one, and
-   * the name that the user or the agent gave the plate after its number.
-   */
   /** The names of the plates, with the side of each plate of two sides in words. */
   #sidedNames(document: Document): string[] | undefined {
     return sidedNames(
@@ -887,6 +920,10 @@ export class Project {
     );
   }
 
+  /**
+   * The name of a plate of the drawing: the project's alone where it takes one, and
+   * the name that the user or the agent gave the plate after its number.
+   */
   #plateName(at: number, of: number, alias = ""): string {
     const base = safeName(this.name);
     const named =
@@ -902,10 +939,12 @@ export class Project {
    * such as those for xTool Studio and SolidCraft, take its folder.
    */
   async saveFirst(why: string): Promise<string | null> {
-    if (!this.#file && !(await this.saveAs(why))) {
+    // The file of this project, though another tab may show once it is saved.
+    const own = this.#own;
+    if (!own.file && !(await this.saveAs(why))) {
       return null;
     }
-    return this.#file;
+    return own.file;
   }
 
   /**
@@ -914,9 +953,13 @@ export class Project {
    * which nobody needs to save. Null where the user cancels.
    */
   async #xtoolFolder(): Promise<string | null> {
-    const named = this.#named;
-    if (!this.#file && named && named !== "sample" && named.folder) {
-      await mkdir(named.folder, { recursive: true });
+    const { file, named } = this.#own;
+    if (!file && named && named !== "sample" && named.folder) {
+      try {
+        await mkdir(named.folder, { recursive: true });
+      } catch (error) {
+        return this.#notOpened(this.#why(error));
+      }
       return named.folder;
     }
     const project = await this.saveFirst(this.#text("xtool.saveFirst"));
@@ -946,13 +989,13 @@ export class Project {
     if (at !== undefined) {
       this.plate = at;
     }
-    const taken = this.#taken;
+    const own = this.#own;
     const folder = await this.#xtoolFolder();
     if (folder === null) {
       return null;
     }
     await this.settled();
-    if (taken !== this.#taken) {
+    if (own !== this.#own) {
       return this.#notOpened(this.#text("file.otherTab"));
     }
     // The marks of a print of the O1 that the X1 or the C1 cuts after it, not of a part.
@@ -1083,13 +1126,13 @@ export class Project {
     offsets: Offsets,
     title: (step: DeviceStep, document: Document) => string,
   ): Promise<XtoolOpened | null> {
-    const taken = this.#taken;
+    const own = this.#own;
     const folder = await this.#xtoolFolder();
     if (folder === null) {
       return null;
     }
     await this.settled();
-    if (taken !== this.#taken) {
+    if (own !== this.#own) {
       return this.#notOpened(this.#text("file.otherTab"));
     }
     const found = projectSteps(this.#history.document).find(
@@ -1159,11 +1202,11 @@ export class Project {
         inks,
       });
     } catch (error) {
-      return this.#notOpened((error as Error).message);
+      return this.#notOpened(this.#why(error));
     }
     // The same design as a file opened before: that file again, where it still is.
     const again = before.findLast(([, sent]) => sent === job.design)?.[0];
-    let file = again && (await readFile(again).catch(() => null)) ? again : "";
+    let file = again && (await isThere(again)) ? again : "";
     const made = !file;
     if (made) {
       try {
@@ -1174,7 +1217,7 @@ export class Project {
           new Set(before.map(([each]) => each)),
         );
       } catch (error) {
-        return this.#notOpened((error as Error).message);
+        return this.#notOpened(this.#why(error));
       }
     }
     // The newest of its name now, whose tab the next state names as the one before.
@@ -1311,7 +1354,7 @@ export class Project {
         await Promise.allSettled(going.map((each) => each.zipped));
         await this.#dialogs.failed(
           this.#text("order.notSaved"),
-          (error as Error).message,
+          this.#why(error),
         );
         return undone();
       }
@@ -1332,9 +1375,9 @@ export class Project {
   async saveXtool(): Promise<string[] | null> {
     this.savedMarks = [];
     // The pictures at their density first, as every plate keeps those that it is made of.
-    const taken = this.#taken;
+    const own = this.#own;
     await this.settled();
-    if (taken !== this.#taken) {
+    if (own !== this.#own) {
       await this.#dialogs.failed(
         this.#text("order.notSaved"),
         this.#text("file.otherTab"),
@@ -1418,7 +1461,7 @@ export class Project {
       return next();
     }
     try {
-      await writeFile(file, bytes, { flag: "wx" });
+      await writeNew(file, bytes);
       return file;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
@@ -1455,18 +1498,27 @@ export class Project {
    * shows, alone, as xTool Studio opens it. The project keeps its file and its changes.
    */
   async export(only?: readonly string[]): Promise<boolean> {
-    const chosen = await this.#dialogs.exportTo(`${this.name}.svg`);
-    if (!chosen) {
+    const own = this.#own;
+    // SVG where the name says no other kind.
+    const file = await this.#whereTo(
+      (suggested) => this.#dialogs.exportTo(suggested),
+      `${safeName(this.name)}.svg`,
+      /\.(svg|dxf|png)$/i,
+      ".svg",
+    );
+    if (!file) {
       return false;
     }
-    const taken = this.#taken;
-    await this.settled();
-    if (taken !== this.#taken) {
+    const fail = async (why: string) => {
       await this.#dialogs.failed(
-        this.#text("file.notExported", { file: path.basename(chosen) }),
-        this.#text("file.otherTab"),
+        this.#text("file.notExported", { file: path.basename(file) }),
+        why,
       );
       return false;
+    };
+    await this.settled();
+    if (own !== this.#own) {
+      return fail(this.#text("file.otherTab"));
     }
     // The objects named alone, such as the selection, or the plate that shows, without
     // the objects that only help to draw: the artboard is the first plate's, and would
@@ -1480,12 +1532,10 @@ export class Project {
           : whole,
     );
     // A picture, drawn by the window, where the name says PNG.
-    if (/\.png$/i.test(chosen)) {
-      return this.#exportPicture(chosen, document);
+    if (/\.png$/i.test(file)) {
+      return this.#exportPicture(file, document, fail);
     }
-    // DXF where its name says so, SVG otherwise.
-    const dxf = /\.dxf$/i.test(chosen);
-    const file = dxf || /\.svg$/i.test(chosen) ? chosen : `${chosen}.svg`;
+    const dxf = /\.dxf$/i.test(file);
     // The cuts of the layers with a kerf, made up for by the window in a copy.
     let cut = document;
     if (document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
@@ -1494,30 +1544,22 @@ export class Project {
         only,
       );
       if (!("layers" in made)) {
-        await this.#dialogs.failed(
-          this.#text("file.notExported", { file: path.basename(file) }),
-          made.unavailable,
-        );
-        return false;
+        return fail(made.unavailable);
       }
       cut = only ? withOnly(made, only) : made;
     }
-    // A DXF in the thread of the work, of the document without the pixels of its
-    // pictures, which it leaves out: its lines take a large drawing a second.
-    const made = dxf
-      ? (({ dxf: data, skipped }) => ({ data, skipped }))(
-          await this.#work.run("dxf", withoutPixels(cut)),
-        )
-      : (({ svg: data, skipped }) => ({ data, skipped }))(documentSvg(cut));
-    const skipped = made.skipped;
+    let skipped: readonly string[];
     try {
-      await writeFile(file, made.data);
+      // A DXF in the thread of the work, of the document without the pixels of its
+      // pictures, which it leaves out: its lines take a large drawing a second.
+      const made = dxf
+        ? await this.#work.run("dxf", withoutPixels(cut))
+        : documentSvg(cut);
+      skipped = made.skipped;
+      // Whole or not at all, so that a file exported before stays until this one is there.
+      await writeWhole(file, Buffer.from("dxf" in made ? made.dxf : made.svg));
     } catch (error) {
-      await this.#dialogs.failed(
-        this.#text("file.notExported", { file: path.basename(file) }),
-        (error as Error).message,
-      );
-      return false;
+      return fail(this.#why(error));
     }
     if (skipped.length > 0) {
       await this.#dialogs.warned(
@@ -1534,21 +1576,42 @@ export class Project {
   }
 
   /** Exports the artboard as PNG at the density of raster engraving, as the window draws it. */
-  async #exportPicture(file: string, document: Document): Promise<boolean> {
+  async #exportPicture(
+    file: string,
+    document: Document,
+    fail: (why: string) => Promise<boolean>,
+  ): Promise<boolean> {
     const picture = await this.#picture(document, PICTURE_DPI);
+    if (!(picture instanceof Uint8Array)) {
+      return fail(picture.unavailable);
+    }
     try {
-      if (!(picture instanceof Uint8Array)) {
-        throw new Error(picture.unavailable);
-      }
-      await writeFile(file, picture);
+      await writeWhole(file, picture);
     } catch (error) {
-      await this.#dialogs.failed(
-        this.#text("file.notExported", { file: path.basename(file) }),
-        (error as Error).message,
-      );
-      return false;
+      return fail(this.#why(error));
     }
     return true;
+  }
+
+  /**
+   * The file that a dialog of the system names, with its ending where the user typed
+   * none. The dialog asks before a file of the name typed goes, but not about one of the
+   * name with the ending: where there is one, it comes again with the whole name.
+   */
+  async #whereTo(
+    ask: (suggested: string) => Promise<string | null>,
+    suggested: string,
+    endings: RegExp,
+    ending: string,
+  ): Promise<string | null> {
+    const chosen = await ask(suggested);
+    if (!chosen || endings.test(chosen)) {
+      return chosen;
+    }
+    const file = `${chosen}${ending}`;
+    return (await isThere(file))
+      ? this.#whereTo(ask, file, endings, ending)
+      : file;
   }
 
   /**
@@ -1556,17 +1619,16 @@ export class Project {
    * someone else wrote the file since, the user is asked first.
    */
   async save(): Promise<boolean> {
-    const file = this.#file;
-    if (!file) {
-      return this.saveAs();
-    }
     // What to save as it is now, though another tab may show before it is written.
     const now = this.#now();
-    const seen = this.#seen;
+    const { file, seen } = now.own;
+    if (!file) {
+      return this.#saveAs(now);
+    }
     if (await seen.changed(file)) {
-      const answer = await this.#dialogs.over(this.name);
-      if (answer === "save-as" && now.taken === this.#taken) {
-        return this.saveAs();
+      const answer = await this.#dialogs.over(this.#nameOf(now.own));
+      if (answer === "save-as") {
+        return this.#saveAs(now);
       }
       if (answer !== "over") {
         return false;
@@ -1575,63 +1637,75 @@ export class Project {
     return this.#write(file, now, seen);
   }
 
-  /**
-   * The project as it is now, which is what its file holds, though an agent may go on
-   * while it is packed and written.
-   */
-  #now() {
+  /** The project as it is now. */
+  #now(): Moment {
     return {
+      own: this.#own,
       revision: this.#history.revision,
       document: this.#history.document,
       chat: this.#chat.get(),
-      taken: this.#taken,
     };
   }
 
   /** Asks where to save, and saves there; why, where the user didn't ask to save. */
-  async saveAs(why?: string): Promise<boolean> {
-    const chosen = await this.#dialogs.save(`${this.name}.${EXTENSION}`, why);
-    if (!chosen) {
-      return false;
-    }
-    const file = chosen.endsWith(`.${EXTENSION}`)
-      ? chosen
-      : `${chosen}.${EXTENSION}`;
-    return this.#write(file);
+  saveAs(why?: string): Promise<boolean> {
+    return this.#saveAs(this.#now(), why);
   }
 
-  /** Writes the project into a file: its own as it was seen last, or another one. */
+  /**
+   * Asks where to save a project, and saves it there: as it is by the answer, as an agent
+   * goes on meanwhile, or as it was where another tab shows by then.
+   */
+  async #saveAs(before: Moment, why?: string): Promise<boolean> {
+    const file = await this.#whereTo(
+      (suggested) => this.#dialogs.save(suggested, why),
+      `${safeName(this.#nameOf(before.own))}.${EXTENSION}`,
+      ENDING,
+      `.${EXTENSION}`,
+    );
+    return (
+      file !== null &&
+      this.#write(
+        file,
+        before.own === this.#own ? this.#now() : before,
+        new SeenFile(),
+      )
+    );
+  }
+
+  /** Writes a project into a file: its own as it was seen last, or another one. */
   async #write(
     file: string,
-    { revision, document, chat, taken } = this.#now(),
-    seen = new SeenFile(),
+    { own, revision, document, chat }: Moment,
+    seen: SeenFile,
   ): Promise<boolean> {
+    // Saved again without a change it makes no version, which would push out an earlier one.
+    const same =
+      own.file === file && own.saved === revision && own.kept === chat;
     try {
+      const bytes = await this.#work.run("pack", {
+        document,
+        app: this.#app,
+        chat,
+      });
+      await this.versions.before(file);
       // Whole or not at all, so that the project saved before stays until this one is there.
-      await seen.written(
-        file,
-        await this.#work.run("pack", {
-          document,
-          app: this.#app,
-          chat,
-        }),
-        writeWhole,
-      );
+      await seen.written(file, bytes, writeWhole);
+      if (!same) {
+        await this.versions.saved(file, bytes);
+      }
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notSaved", { file: path.basename(file) }),
-        (error as Error).message,
+        this.#why(error),
       );
       return false;
     }
-    // Another tab was chosen meanwhile: the file is written, and that project stays as it is.
-    if (taken !== this.#taken) {
-      return true;
-    }
-    this.#file = file;
-    this.#seen = seen;
-    this.#saved = revision;
-    this.#kept = chat;
+    // Also where another tab was chosen meanwhile, whose own project stays as it is.
+    own.file = file;
+    own.seen = seen;
+    own.saved = revision;
+    own.kept = chat;
     this.#changed(this.#history.document);
     return true;
   }
@@ -1658,12 +1732,28 @@ export class Project {
     }
     const seen = new SeenFile();
     await seen.read(file);
-    const opened = await this.#read(file);
+    const [newest] = this.versions.of(file);
+    let instead = false;
+    const opened = await this.#read(
+      file,
+      // What Promptline kept of it at the last save, where there is something.
+      newest &&
+        (async (message, why) => {
+          instead = await this.#dialogs.earlier(
+            message,
+            `${why}\n\n${this.#text("file.earlierKept", { when: this.when(newest.saved) })}`,
+          );
+        }),
+    );
+    if (instead) {
+      return this.#openVersion(file, newest as Version, place);
+    }
     if (!(opened && place())) {
       return false;
     }
     this.#replace(opened.document, file, opened.chat);
-    this.#seen = seen;
+    this.#own.seen = seen;
+    await this.#leftBehind(file, opened.left);
     return true;
   }
 
@@ -1698,14 +1788,50 @@ export class Project {
    */
   async openSample(place: () => boolean = () => true): Promise<boolean> {
     const sample = this.#sample();
-    if (!(sample && (await this.mayLeave()))) {
-      return false;
-    }
-    const opened = await this.#read(sample);
+    return (
+      sample !== null &&
+      (await this.mayLeave()) &&
+      this.#openCopy(sample, "sample", place)
+    );
+  }
+
+  /**
+   * Opens an earlier version of the project of a file as a document without a file, named
+   * after both, once the changes of this one are safe: the file stays as it is until the
+   * user saves the version over it. `place` as open asks it.
+   */
+  async openVersion(
+    file: string,
+    version: Version,
+    place: () => boolean = () => true,
+  ): Promise<boolean> {
+    return (await this.mayLeave()) && this.#openVersion(file, version, place);
+  }
+
+  #openVersion(
+    file: string,
+    version: Version,
+    place: () => boolean,
+  ): Promise<boolean> {
+    const name = path.basename(file).replace(ENDING, "");
+    return this.#openCopy(
+      version.file,
+      { title: `${name} (${this.when(version.saved)})` },
+      place,
+    );
+  }
+
+  /** Opens a project as a copy without a file under a name, so that its own file stays as it is. */
+  async #openCopy(
+    file: string,
+    named: ProjectName,
+    place: () => boolean,
+  ): Promise<boolean> {
+    const opened = await this.#read(file);
     if (!(opened && place())) {
       return false;
     }
-    this.#replace(opened.document, null, opened.chat, "sample");
+    this.#replace(opened.document, null, opened.chat, named);
     return true;
   }
 
@@ -1726,23 +1852,49 @@ export class Project {
     return true;
   }
 
-  /** A project read from its file; null where it can't be, which a dialog says. */
+  /** A project read from its file; null where it can't be, which a dialog says, unless another is given. */
   async #read(
     file: string,
-  ): Promise<{ document: Document; chat: ChatLog } | null> {
+    failed: (message: string, why: string) => Promise<void> = (message, why) =>
+      this.#dialogs.failed(message, why),
+  ): Promise<{ document: Document; chat: ChatLog; left?: LeftBehind } | null> {
     try {
-      const read = await this.#work.run("open", file);
+      const read = await this.#work.run("open", { file, app: this.#app });
       const json = inTexts(read.json);
       const document = fromJson<Document>(json);
       this.opened(document, { ...json, opening: read.opening });
       void this.#lookAhead(document, read.opening);
-      return { document, chat: fromJson<ChatLog>(inTexts(read.chat)) };
+      return {
+        document,
+        chat: fromJson<ChatLog>(inTexts(read.chat)),
+        ...(read.left ? { left: read.left } : {}),
+      };
     } catch (error) {
-      await this.#dialogs.failed(
+      await failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
-        (error as Error).message,
+        this.#why(error),
       );
       return null;
+    }
+  }
+
+  /**
+   * Says what the file of a project just opened holds that didn't come in, where
+   * anything: a save over the file takes it away for good.
+   */
+  async #leftBehind(file: string, left?: LeftBehind): Promise<void> {
+    if (left) {
+      await this.#dialogs.warned(
+        this.#text("file.leftBehind", { file: path.basename(file) }),
+        [
+          ...(left.newer
+            ? [this.#text("file.leftNewer", { version: left.newer })]
+            : []),
+          ...(left.damaged ? [this.#text("file.leftDamaged")] : []),
+          ...(left.chat ? [this.#text("file.leftChat")] : []),
+          this.#text("file.leftSave"),
+        ].join("\n"),
+      );
     }
   }
 
@@ -1774,7 +1926,7 @@ export class Project {
    */
   restore(document: Document, chat: ChatLog = EMPTY_CHAT): void {
     this.#replace(document, null, chat);
-    this.#saved = -1;
+    this.#own.saved = -1;
     this.#changed(document);
   }
 
@@ -1784,14 +1936,14 @@ export class Project {
    */
   translate(from: Document, to: Document): void {
     if (
-      this.#file === null &&
-      this.#history.revision === this.#saved &&
+      this.#own.file === null &&
+      this.#history.revision === this.#own.saved &&
       JSON.stringify(this.#history.document) === JSON.stringify(from)
     ) {
       // What the user said in it already is still not saved.
-      const kept = this.#kept;
+      const { kept } = this.#own;
       this.#replace(to, null, this.#chat.get());
-      this.#kept = kept;
+      this.#own.kept = kept;
     }
   }
 
@@ -1810,13 +1962,13 @@ export class Project {
     chat: ChatLog = EMPTY_CHAT,
     named: ProjectName = null,
   ): void {
-    this.#taken += 1;
     this.#history.reset(document);
-    this.#file = file;
-    this.#seen = new SeenFile();
-    this.#named = named;
-    this.#saved = this.#history.revision;
-    this.#kept = chat;
+    this.#own = new OwnState({
+      file,
+      named,
+      saved: this.#history.revision,
+      kept: chat,
+    });
     this.#coming = chat;
     // The drawing first, then the chat, whose long list takes the window longer.
     this.#changed(document);

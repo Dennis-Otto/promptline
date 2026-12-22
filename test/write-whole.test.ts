@@ -16,6 +16,7 @@ import {
   filesPutAside,
   PLACE_WAITS,
   readKept,
+  writeNew,
   writeWhole,
   writeWholeSync,
 } from "../src/main/write-whole.ts";
@@ -161,6 +162,22 @@ describe("a file written whole", () => {
     }
     await writeWhole(link, bytes("two"));
     assert.equal(read(real), "two");
+  });
+});
+
+describe("a new file", () => {
+  it("is written whole or not at all, and never over one that is there", async () => {
+    const file = path.join(tempFolder("promptline-new-"), "Box.xs");
+    await writeNew(file, new Uint8Array([1, 2]));
+    assert.deepEqual([...readFileSync(file)], [1, 2]);
+    await assert.rejects(writeNew(file, new Uint8Array([3])), {
+      code: "EEXIST",
+    });
+    assert.deepEqual([...readFileSync(file)], [1, 2]);
+    // Broken off once it is there, as on a full disk: here by what can't be written.
+    const broken = path.join(path.dirname(file), "Broken.xs");
+    await assert.rejects(writeNew(broken, 42 as unknown as Uint8Array));
+    assert.equal(existsSync(broken), false);
   });
 });
 

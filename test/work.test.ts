@@ -147,10 +147,10 @@ describe("the long work of the main process", () => {
       file,
       JOBS.pack({ document: drawing(), chat: CHAT, app: "0.1.0" }),
     );
-    const first = JOBS.open(file);
+    const first = JOBS.open({ file: file });
     assert.deepEqual(fromJson(inTexts(first.json)), drawing());
     assert.deepEqual(fromJson(inTexts(first.chat)), CHAT);
-    const second = JOBS.open(file);
+    const second = JOBS.open({ file: file });
     assert.equal(second.opening, first.opening + 1);
     // What was asked of the first is gone with the second, and that of the second comes
     // once, its boxes before the rest.
@@ -167,11 +167,14 @@ describe("the long work of the main process", () => {
     );
     assert.equal(JOBS.openedAhead(second.opening), null);
     // Where nothing hears the boxes on the way, the rest comes all the same.
-    const third = JOBS.open(file);
+    const third = JOBS.open({ file: file });
     assert.deepEqual(JOBS.openedAhead(third.opening), ahead);
     writeFileSync(file, new Uint8Array([1, 2, 3]));
-    assert.throws(() => JOBS.open(file), DocumentError);
-    assert.throws(() => JOBS.open(path.join(folder, "Gone")), /ENOENT/);
+    assert.throws(() => JOBS.open({ file: file }), DocumentError);
+    assert.throws(
+      () => JOBS.open({ file: path.join(folder, "Gone") }),
+      /ENOENT/,
+    );
     // The main process takes the boxes for the same objects; boxes of another number it leaves.
     const boxes = told[0] as Float64Array;
     const copy = structuredClone(document);
@@ -546,11 +549,24 @@ describe("the long work of the main process", () => {
     thread.reply(0);
     assert.deepEqual(await opened, { document: drawing(), chat: CHAT });
     // What the document refuses comes back as such, so that the window says why.
-    await assert.rejects(broken, DocumentError);
-    // Any other error keeps its name.
+    await assert.rejects(broken, (error: Error) => {
+      assert.ok(error instanceof DocumentError);
+      assert.deepEqual(error.refusal, { key: "file.broken" });
+      return true;
+    });
+    // Any other error keeps its name, and one of the system what it is.
     const other = work.run("pack", null as never);
     thread.reply(2);
-    await assert.rejects(other, (error: Error) => error.name === "TypeError");
+    await assert.rejects(other, (error: Error) => {
+      assert.equal(error.name, "TypeError");
+      assert.equal("code" in error, false);
+      return true;
+    });
+    const gone = work.run("open", {
+      file: path.join(tempFolder("promptline-work-"), "Gone.promptline"),
+    });
+    thread.reply(3);
+    await assert.rejects(gone, { code: "ENOENT" });
   });
 
   it("does the jobs of a thread that failed itself, starts another for the next, and gives up after a few", async () => {

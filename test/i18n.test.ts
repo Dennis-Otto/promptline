@@ -24,6 +24,7 @@ import {
   MESSAGES,
   resolveLocale,
   textOf,
+  timeText,
 } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
@@ -418,6 +419,7 @@ describe("the main process in German", () => {
         unsaved: async () => "cancel",
         over: async () => "cancel",
         failed: async () => {},
+        earlier: async () => false,
         exportTo: async () => null,
         warned: async () => {},
         importFrom: async () => null,
@@ -458,5 +460,11 @@ describe("the main process in German", () => {
       (asked[1]?.[0] as { filters: unknown } | undefined)?.filters,
       [{ name: "Promptline-Projekt", extensions: ["promptline"] }],
     );
+  });
+
+  it("writes a day with its time as the language does", () => {
+    const time = new Date(2026, 11, 22, 14, 5).getTime();
+    assert.equal(timeText(time, "en"), "22 Dec 2026, 14:05");
+    assert.equal(timeText(time, "de"), "22.12.2026, 14:05");
   });
 });

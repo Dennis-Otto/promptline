@@ -2386,6 +2386,11 @@ const EN = {
   "file.clearRecent": "Clear Menu",
   "file.save": "Save",
   "file.saveAs": "Save As…",
+  "file.earlier": "Earlier Versions",
+  "file.noEarlier": "No Earlier Versions",
+  "file.openEarlier": "Open Earlier Version",
+  "file.earlierKept":
+    "Promptline kept its version of {when}. It opens without a file, for you to save where you want.",
   "file.file": "File",
   "file.edit": "Edit",
   "file.view": "View",
@@ -2428,6 +2433,27 @@ const EN = {
   "leave.stop": "Stop and Close",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
+  "file.broken":
+    "The file is damaged or incomplete, such as after a copy that broke off. Try another copy of it.",
+  "file.noProject": "It is no project of Promptline.",
+  "file.newer":
+    "A newer Promptline saved it. Update Promptline on this computer to open it.",
+  "file.tooLarge": "It has {size} MB, and Promptline reads up to {most} MB.",
+  "file.leftBehind": "{file} is open, but not all of it came in.",
+  "file.leftNewer":
+    "Promptline {version} saved it, which is newer than the one on this computer and knows more. Update Promptline here before you go on.",
+  "file.leftDamaged":
+    "Parts of the file are damaged, such as after a copy that broke off: look over the drawing before you make it.",
+  "file.leftChat": "Its chat couldn't be read.",
+  "file.leftSave":
+    "Save would take what is missing out of the file for good. Save As… keeps the file as it is.",
+  "disk.full": "The disk is full. Free some space, or choose another place.",
+  "disk.refused":
+    "The system doesn't let Promptline at the file. Another program may have it open, or its folder may be protected.",
+  "disk.readOnly": "The disk can only be read. Choose another place.",
+  "disk.gone":
+    "The file or its folder isn't there, or its disk isn't connected.",
+  "disk.longName": "The name is too long for the system. Choose a shorter one.",
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
   "xtool.save": "Save xTool Files…",
@@ -6953,6 +6979,11 @@ const DE: Record<MessageKey, string> = {
   "file.clearRecent": "Liste leeren",
   "file.save": "Speichern",
   "file.saveAs": "Speichern unter …",
+  "file.earlier": "Frühere Versionen",
+  "file.noEarlier": "Keine früheren Versionen",
+  "file.openEarlier": "Frühere Version öffnen",
+  "file.earlierKept":
+    "Promptline hat die Version vom {when} aufgehoben. Sie öffnet sich ohne Datei, damit du sie speicherst, wo du willst.",
   "file.file": "Ablage",
   "file.edit": "Bearbeiten",
   "file.view": "Darstellung",
@@ -6996,6 +7027,29 @@ const DE: Record<MessageKey, string> = {
   "leave.stop": "Anhalten und schließen",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
+  "file.broken":
+    "Die Datei ist beschädigt oder unvollständig, etwa nach einer abgebrochenen Kopie. Versuche es mit einer anderen Kopie.",
+  "file.noProject": "Sie ist kein Promptline-Projekt.",
+  "file.newer":
+    "Ein neueres Promptline hat sie gespeichert. Aktualisiere Promptline auf diesem Computer, um sie zu öffnen.",
+  "file.tooLarge": "Sie hat {size} MB, und Promptline liest bis zu {most} MB.",
+  "file.leftBehind": "„{file}“ ist offen, aber nicht alles kam herein.",
+  "file.leftNewer":
+    "Promptline {version} hat die Datei gespeichert. Es ist neuer als das auf diesem Computer und kennt mehr. Aktualisiere Promptline hier, bevor du weitermachst.",
+  "file.leftDamaged":
+    "Teile der Datei sind beschädigt, etwa nach einer abgebrochenen Kopie: Sieh die Zeichnung durch, bevor du sie herstellst.",
+  "file.leftChat": "Ihr Chat ließ sich nicht lesen.",
+  "file.leftSave":
+    "„Speichern“ nähme das, was fehlt, endgültig aus der Datei. „Speichern unter …“ lässt die Datei, wie sie ist.",
+  "disk.full":
+    "Der Datenträger ist voll. Schaffe Platz oder wähle einen anderen Ort.",
+  "disk.refused":
+    "Das System lässt Promptline nicht an die Datei. Vielleicht hat ein anderes Programm sie offen, oder ihr Ordner ist geschützt.",
+  "disk.readOnly":
+    "Der Datenträger lässt sich nur lesen. Wähle einen anderen Ort.",
+  "disk.gone":
+    "Die Datei oder ihr Ordner ist nicht da, oder ihr Datenträger ist nicht verbunden.",
+  "disk.longName": "Der Name ist zu lang für das System. Wähle einen kürzeren.",
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
   "xtool.save": "xTool-Dateien speichern …",
@@ -9215,6 +9269,14 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A day and a time of the day as the language writes them, such as 22 Dec 2026, 14:05. */
+export function timeText(time: number, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale === "de" ? "de-DE" : "en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(time);
 }
 
 /** A number as the language of the texts writes it, where only they are at hand. */

@@ -98,7 +98,11 @@ import {
 import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
 import { importDxf } from "../../shared/document/dxf-import.ts";
-import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
+import {
+  type LeftBehind,
+  packProject,
+  unpackProjectFile,
+} from "../../shared/document/file.ts";
 import {
   type FitOptions,
   type FitsLaid,
@@ -497,20 +501,28 @@ export const JOBS = {
    * what is asked of it first, which the main process asks for next by the number of
    * the opening.
    */
-  open: (
-    file: string,
-  ): {
+  open: ({
+    file,
+    app,
+  }: {
+    readonly file: string;
+    /** The version of this Promptline, which tells whether a newer one wrote the file. */
+    readonly app?: string;
+  }): {
     readonly json: AsJson<Uint8Array>;
     readonly chat: AsJson<Uint8Array>;
     readonly opening: number;
+    /** What the file holds that didn't come in, where anything. */
+    readonly left?: LeftBehind;
   } => {
-    const { document, chat } = unpackProjectFile(readFileSync(file));
+    const { document, chat, left } = unpackProjectFile(readFileSync(file), app);
     openings += 1;
     opened = { opening: openings, document };
     return {
       json: inBytes(asJson(document)),
       chat: inBytes(asJson(chat)),
       opening: openings,
+      ...(left ? { left } : {}),
     };
   },
   /**

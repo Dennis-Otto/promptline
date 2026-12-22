@@ -353,6 +353,15 @@ export function electronDialogs(
         cancelId: 0,
       });
     },
+    earlier: async (title, detail) =>
+      (await ask({
+        kind: "error",
+        message: title,
+        detail,
+        buttons: [text("file.openEarlier"), text("file.cancel")],
+        defaultId: 0,
+        cancelId: 1,
+      })) === 0,
     failed: async (title, detail) => {
       await ask({
         kind: "error",

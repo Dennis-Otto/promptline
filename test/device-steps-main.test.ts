@@ -109,7 +109,7 @@ describe("opening the steps in the app", () => {
     const asked: string[] = [];
     const folder = tempFolder("promptline-steps-");
     const fake = {
-      save: async () => path.join(folder, "Box"),
+      save: async () => path.join(folder, "Box.promptline"),
       failed: async (message: string, detail?: string) => {
         asked.push(`failed ${message} ${detail ?? ""}`);
       },

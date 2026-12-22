@@ -97,6 +97,7 @@ import {
   resolveLocale,
   type Text,
   textOf,
+  timeText,
 } from "../shared/i18n.ts";
 import {
   type CreditLook,
@@ -441,6 +442,7 @@ import {
   type Updater,
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
+import { versionsIn } from "./versions.ts";
 import { webBrowser } from "./web/browser.ts";
 import { WebTrail } from "./web/guard.ts";
 import { pageWebp, readableFiles } from "./webp.ts";
@@ -560,6 +562,10 @@ export interface AppPaths {
    */
   nestWorker?: string;
   /**
+   * The folder of the earlier versions of the projects; without it, the app keeps none.
+   */
+  versions?: string;
+  /**
    * The folder of the models that the app downloads, such as that of depth maps;
    * without it, the app makes depth maps with the picture model alone.
    */
@@ -631,6 +637,10 @@ export interface RecentMenu {
   readonly files: readonly string[];
   open(file: string): void;
   clear(): void;
+  /** The earlier versions of the project worked on, the newest first; none where the app keeps none. */
+  readonly versions?:
+    | readonly { readonly label: string; open(): void }[]
+    | undefined;
 }
 
 /** A command of the menus: of the project, or of its tabs. */
@@ -695,6 +705,20 @@ export function fileMenu(
       accelerator: "CmdOrCtrl+Shift+S",
       click: () => run("save-as"),
     },
+    ...(recent?.versions
+      ? [
+          {
+            label: text("file.earlier"),
+            submenu:
+              recent.versions.length === 0
+                ? [{ label: text("file.noEarlier"), enabled: false }]
+                : recent.versions.map(({ label, open }) => ({
+                    label,
+                    click: open,
+                  })),
+          },
+        ]
+      : []),
     { type: "separator" },
     {
       label: text("file.import"),
@@ -1480,6 +1504,8 @@ export function startApp(
         }
       }
     };
+    /** The file of the project whose earlier versions the menu bar of macOS has; undefined once there are more. */
+    let barOf: string | null | undefined = null;
     const changed = (document: Document) => {
       // A step of the drawing ends the nesting of the drawing before it.
       if (nesting.drawing && nesting.drawing !== document) {
@@ -1509,6 +1535,11 @@ export function startApp(
       // message before it would hold it back behind the answer to the page's step.
       showTurns();
       phones?.update();
+      // The menu bar of macOS has the earlier versions of the project shown, which a save adds to.
+      if (platform === "darwin" && project && project.file !== barOf) {
+        barOf = project.file;
+        setMenuBar();
+      }
       // A project opened or saved goes to the top of Open Recent.
       if (project?.file && project.file !== recent[0]) {
         remember(withRecent(recent, project.file, platform));
@@ -3385,6 +3416,7 @@ export function startApp(
         made.html,
         made.name,
         folders.exports(),
+        text,
       );
       return saved && "file" in saved
         ? { name: path.basename(saved.file) }
@@ -5153,6 +5185,17 @@ export function startApp(
     if (paths.written) {
       project.written = writtenFiles(paths.written);
     }
+    if (paths.versions) {
+      const versions = versionsIn(paths.versions, platform);
+      project.versions = {
+        ...versions,
+        saved: async (file, bytes) => {
+          await versions.saved(file, bytes);
+          barOf = undefined;
+        },
+      };
+    }
+    project.when = (time) => timeText(time, locale);
     const opened = project;
     // The file of the project, saved first where it has none, for a model of SolidCraft
     // that goes beside it; an error for the agent where the user cancels.
@@ -5372,6 +5415,18 @@ export function startApp(
           }
         }),
       clear: () => remember([]),
+      get versions() {
+        const { file } = opened;
+        return paths.versions
+          ? (file ? opened.versions.of(file) : []).map((version) => ({
+              label: opened.when(version.saved),
+              open: () =>
+                void tabbed.open((place) =>
+                  opened.openVersion(file as string, version, place),
+                ),
+            }))
+          : undefined;
+      },
     };
     // The projects opened last, which the start page offers; only one of them opens.
     ipcMain.handle("recent-files", () =>

@@ -29,6 +29,7 @@ export function dataPaths(data: string): DataPaths {
     templates: inData("templates"),
     models: inData("models"),
     recovery: inData("recovery.promptline"),
+    versions: inData("versions"),
     mcpClients: inData("mcp-clients.json"),
     fontCache: inData("font-cache.json"),
     chatFiles: inData("chat-files"),
