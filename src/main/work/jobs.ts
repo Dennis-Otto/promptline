@@ -138,6 +138,7 @@ import {
 } from "../../shared/papercraft/model.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
+import { fileModel } from "../papercraft.ts";
 import { regionEditOf } from "../region-job.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
@@ -507,6 +508,32 @@ export const JOBS = {
   }) => drawingStairs(drawings, longest),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
+  /**
+   * As unfold, of a model in a file, which is read here first as fileModel reads it, with
+   * those beside it by their names: also the pictures of its materials that are PNGs,
+   * and the names of them all.
+   */
+  unfoldFile: ({
+    file,
+    bytes,
+    beside,
+    ...ask
+  }: Omit<UnfoldModel, "mesh"> & {
+    file: string;
+    bytes: Uint8Array;
+    beside: ReadonlyMap<string, Uint8Array>;
+  }) => {
+    const { mesh, pictures } = fileModel(
+      file,
+      bytes,
+      (name) => beside.get(name) ?? null,
+    );
+    return {
+      ...unfoldModel({ ...ask, mesh }),
+      pictures,
+      textures: mesh.textures ?? [],
+    };
+  },
   /**
    * The crystal of a plate, made in one go for what asks for it: its points, from the
    * pictures that crystalSources names, each a PNG read here or pixels, and as asked
