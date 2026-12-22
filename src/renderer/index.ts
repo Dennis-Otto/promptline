@@ -998,6 +998,7 @@ import {
 } from "./tools/letters.ts";
 import { marqueeRect, marqueeSelection } from "./tools/marquee.ts";
 import { measurementText } from "./tools/measure.ts";
+import { NudgesSent } from "./tools/nudges.ts";
 import {
   addAnchor,
   closesAt,
@@ -3320,6 +3321,8 @@ async function commit(edit: Edit | null): Promise<boolean> {
   if (!edit || edit.operations.length === 0) {
     return false;
   }
+  // Another step than a nudge takes the drawing as it is.
+  nudgesSent.forget();
   const refused = await window.app.edit(
     edit.label,
     edit.operations,
@@ -3607,6 +3610,7 @@ function enterTab(id: number, shown: Document | undefined) {
  */
 function endChoices() {
   cancelGesture();
+  nudgesSent.forget();
   cropping = null;
   delete canvas.dataset.cropping;
   points = null;
@@ -4912,6 +4916,7 @@ addEventListener("keydown", (event) => {
   );
   if (step) {
     event.preventDefault();
+    nudgesSent.forget();
     void window.app[step]();
     return;
   }
@@ -4993,13 +4998,17 @@ addEventListener("keydown", (event) => {
       // The nudges in a row of one selection come back with one undo.
       event.preventDefault();
       nudging = nudgeRun(nudging, selection, performance.now());
-      const moved = moveEdit(current, selection, ...nudge);
+      // From where the nudges before it put the objects, though they aren't back yet.
+      const from = nudgesSent.from(current, selection);
+      const moved = moveEdit(from, selection, ...nudge);
       // The canvas shows the nudge at once, as a drag does; the step and the panels
       // follow once the history has it, which takes a moment for thousands of objects.
       if (moved) {
-        draw(draggedTo(current, moved.operations), "sharp");
+        draw(draggedTo(from, moved.operations), "sharp");
+        const asked = commit({ ...moved, joins: nudging.key });
+        nudgesSent.sent(selection, moved.operations);
+        void asked.then((taken) => nudgesSent.answered(taken));
       }
-      void commit(moved && { ...moved, joins: nudging.key });
       return;
     }
     if (event.key === "Delete" || event.key === "Backspace") {
@@ -5042,6 +5051,8 @@ addEventListener("keydown", (event) => {
 // until letting go commits it as a step; the hand pans the view.
 /** The nudges in a row, which undo takes back as one step. */
 let nudging: NudgeRun | null = null;
+/** Those that the drawing doesn't show yet, from which the next one starts. */
+const nudgesSent = new NudgesSent();
 type Gesture =
   | {
       kind: "scale";
