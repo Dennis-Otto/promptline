@@ -42,6 +42,7 @@ import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
 import { keysSteps } from "./e2e-keys.mjs";
 import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
+import { oneAtATimeSteps } from "./e2e-one-at-a-time.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
@@ -4332,7 +4333,9 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  // It goes for good, so the window asks first.
   await page.click("#template-form [data-template-delete]");
+  await page.click('#alert[open] button[data-answer="0"]');
   await page.waitForSelector("#template-form .template-grid .template-note");
   expect(
     (await page.evaluate(() => window.app.templates())).length === 0,
@@ -6490,6 +6493,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await commandSteps(page);
   await keysSteps(page, app, { expect, recordMenus });
   await crowdedTabsSteps(page, app, { expect });
+  await oneAtATimeSteps(page, app, { expect });
   await pointerSteps(page, app);
   await bedSteps(page, app);
   await phoneLiveSteps(page, app);

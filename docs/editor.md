@@ -112,12 +112,12 @@ The buttons of the status bar switch the views; the same are in the context menu
 
 ## Templates and recipes
 
-- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template, the bin deletes it.
+- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template. The bin deletes it for good, and saving under a name that a template has already replaces that one; both ask first.
 - **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
 
 ## Projects, tabs and files
 
-- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
+- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next, though not under an open sheet, which works on the drawing behind it. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
 - **One file.** *Save* writes a `.promptline`, which holds the drawing, its pictures and its chats. A double click opens it.
 - **After a crash.** Promptline keeps a copy of changes that aren't saved every two minutes. If it closed without saving, as after a crash or a power cut, the next start asks *Restore the changes that weren't saved?* and opens the copy without a file, for you to save where you want.
 - **Hand over.** *Open in xTool Studio* opens the plate that you see. *Save xTool Files…* writes a file for each plate, and *Export…* an SVG, a DXF or a PNG.

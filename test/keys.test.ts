@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { tabForKey } from "../src/renderer/doc-tabs.ts";
 import {
   canvasTakes,
   enterIsCanvas,
   HeldFocus,
   type KeyFocus,
   keyFocus,
+  leavesDrawing,
 } from "../src/renderer/keys.ts";
+import { fileForKey } from "../src/renderer/page.ts";
 
 const at = { sheet: false, canvas: false, field: false, held: false };
 const press = (key: string, ctrlKey = false, metaKey = false) => ({
@@ -50,6 +53,38 @@ describe("whose a key of the window is", () => {
     assert.equal(enterIsCanvas("canvas"), true);
     for (const focus of ["clicked", "held", "field", "sheet"] as KeyFocus[]) {
       assert.equal(enterIsCanvas(focus), false, focus);
+    }
+  });
+});
+
+describe("the keys under a sheet", () => {
+  it("leave the drawing that the sheet works on where it is", () => {
+    for (const command of [
+      ...["n", "o"].map((key) =>
+        fileForKey(
+          { key, ctrlKey: true, shiftKey: false, altKey: false },
+          "win32",
+        ),
+      ),
+      ...["t", "w", "T", "Tab"].map((key) =>
+        tabForKey(
+          { key, ctrlKey: true, shiftKey: key === "T", altKey: false },
+          "win32",
+        ),
+      ),
+      tabForKey(
+        { key: "Tab", ctrlKey: true, shiftKey: true, altKey: false },
+        "win32",
+      ),
+    ]) {
+      assert.ok(command);
+      assert.equal(leavesDrawing(command), true, command);
+    }
+  });
+
+  it("save and export it as ever, and any other key is no command", () => {
+    for (const command of ["save", "save-as", "export", "import", null]) {
+      assert.equal(leavesDrawing(command), false, String(command));
     }
   });
 });

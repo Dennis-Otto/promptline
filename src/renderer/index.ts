@@ -634,7 +634,12 @@ import {
   tabsHtml,
 } from "./doc-tabs.ts";
 import { DocumentStream, framePace, typesInField } from "./document-stream.ts";
-import { failureMessage, showFailure, showLaterFailure } from "./failure.ts";
+import {
+  failureMessage,
+  plainReason,
+  showFailure,
+  showLaterFailure,
+} from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
@@ -723,6 +728,7 @@ import {
   HeldFocus,
   type KeyFocus,
   keyFocus,
+  leavesDrawing,
 } from "./keys.ts";
 import { LargerPictures } from "./larger-kept.ts";
 import {
@@ -952,7 +958,7 @@ import {
 } from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { languagesOf, readTextIn } from "./read-text.ts";
-import { redrawn, rewritten } from "./redraw-form.ts";
+import { redrawn, relisted, rewritten } from "./redraw-form.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -972,7 +978,7 @@ import {
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { SliderHold } from "./slider-hold.ts";
-import { sliderSteps } from "./slider-steps.ts";
+import { MOVED_TRIES, sliderSteps } from "./slider-steps.ts";
 import { type SmoothWorker, smoothOffPage, stillAsked } from "./smoother.ts";
 import { startPageHtml } from "./start-page.ts";
 import {
@@ -1797,6 +1803,23 @@ const previewPace = new PreviewPace(() => void showSheetPreview(), {
   },
 });
 let sheetPreviewBase: Document | null = null;
+/**
+ * The sheets that work on the drawing shown by the ids of its objects and its layers,
+ * which name others in every other drawing.
+ */
+const drawingSheets = new Set<HTMLDialogElement>();
+/** Closes them as another drawing takes the place of theirs, without a step. */
+function closeDrawingSheets() {
+  endSheetPreview(false);
+  // The view that they bring back as they close was of that drawing too.
+  inlayViewBefore = undefined;
+  orderShown = 0;
+  for (const sheet of drawingSheets) {
+    if (sheet.open) {
+      sheet.close();
+    }
+  }
+}
 // Whether the slider of a bent text or of the adjustments of a picture moves, while the
 // inspector stays as it is and the canvas shows the text or the picture so far.
 const sliderHold = new SliderHold();
@@ -2167,6 +2190,8 @@ const plateBar = document.querySelector("#plate-bar") as HTMLElement;
 const plateTags = document.querySelector("#plate-tags") as HTMLElement;
 /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
 let plateShown = 0;
+/** Counts the plates chosen and asked for, so that an answer from before a choice counts no more. */
+let plateAsks = 0;
 /** How many plates the drawing of the tab had; null for a tab chosen again, which keeps its view. */
 let platesSeen: number | null = 1;
 /**
@@ -2400,6 +2425,7 @@ function showPlate(at: number, glideTo = true, byAgent = false) {
     return;
   }
   plateShown = Math.min(Math.max(at, 0), platesOf(current) - 1);
+  plateAsks += 1;
   if (!byAgent) {
     void window.app.plate(plateShown);
   }
@@ -2494,6 +2520,7 @@ function namePlateIn(button: HTMLElement, holder: HTMLElement) {
   button.replaceWith(field);
   field.focus();
   field.select();
+  const tab = currentTab;
   let done = false;
   const end = (keep: boolean) => {
     if (done) {
@@ -2505,7 +2532,9 @@ function namePlateIn(button: HTMLElement, holder: HTMLElement) {
     delete holder.dataset.shown;
     field.remove();
     if (current) {
-      const edit = keep ? namePlateEdit(current, at, value) : null;
+      // Another tab chosen meanwhile has a plate of its own there.
+      const edit =
+        keep && currentTab === tab ? namePlateEdit(current, at, value) : null;
       if (edit) {
         void commit(edit);
       } else if (view) {
@@ -3834,8 +3863,10 @@ function enterTab(id: number, shown: Document | undefined) {
   variantsSeen = kept?.view ? null : 0;
   platesSeen = kept?.view ? null : 1;
   // The plate that the project of the tab shows, drawn again only where it is another.
+  plateAsks += 1;
+  const asked = plateAsks;
   void window.app.plate().then((at) => {
-    if (at !== plateShown) {
+    if (asked === plateAsks && at !== plateShown) {
       plateShown = at;
       repaint();
     }
@@ -3871,16 +3902,8 @@ function endChoices() {
   constraintProblem = null;
   measuring = null;
   showMeasured();
-  followPicking = null;
-  followHover = null;
-  centrePicking = null;
-  arcFromPicking = null;
-  alongPicking = null;
-  pickHover = null;
-  // The choice of a place on the bed is of the machine, not of the drawing: it stays.
-  if (!(tracePicking || measurePicking)) {
-    showPickHint(null);
-  }
+  endPick();
+  endGuideDrag();
   pen.draft = null;
   pen.hover = null;
   pen.dragging = false;
@@ -3990,7 +4013,8 @@ function endTabDrag(event: PointerEvent) {
   if (!drag?.moved) {
     return;
   }
-  tabDragged = true;
+  // Only the end of a drag has a click after it, which chooses nothing.
+  tabDragged = event.type === "pointerup";
   const tabs = [...docTabs.querySelectorAll<HTMLElement>("[data-tab]")];
   const middles = tabs.map((tab) => {
     const box = tab.getBoundingClientRect();
@@ -4329,6 +4353,7 @@ const documents = new DocumentStream(
       openedProject = null;
       parts.drop(scenes);
       decodedSrcs = new Set();
+      closeDrawingSheets();
     }
     if (switched) {
       enterTab(message.tab as number, changed);
@@ -4485,6 +4510,21 @@ for (const type of ["keydown", "pointerdown", "pointerup"]) {
   );
 }
 
+/** Writes a list of buttons anew; the keyboard stays on the one that had it, by its data. */
+function writeList(list: HTMLElement, html: string, marks: readonly string[]) {
+  const before = document.activeElement as HTMLElement | null;
+  const again = relisted(
+    list,
+    () => {
+      list.innerHTML = html;
+    },
+    before,
+    marks,
+  );
+  if (before && again) {
+    heldFocus.passOn(before, again);
+  }
+}
 // The feature tree, while its panel shows: a click on an object selects it.
 const featureList = document.querySelector("#features") as HTMLUListElement;
 function showFeatures(shown: Document | undefined = current) {
@@ -4494,7 +4534,9 @@ function showFeatures(shown: Document | undefined = current) {
   ) {
     return;
   }
-  featureList.innerHTML = featuresHtml(featureTree(shown), selection, locale);
+  writeList(featureList, featuresHtml(featureTree(shown), selection, locale), [
+    "feature",
+  ]);
 }
 featureList.addEventListener("click", (event) => {
   const row = (event.target as Element).closest<HTMLElement>("[data-feature]");
@@ -4521,10 +4563,14 @@ async function showHistory(list?: HistoryList) {
   historyShown = shown;
   const steps = shown.done.length;
   leaveHeights(steps);
-  historyList.innerHTML = historyHtml(
-    shown,
-    locale,
-    historyWhole ? Number.POSITIVE_INFINITY : undefined,
+  writeList(
+    historyList,
+    historyHtml(
+      shown,
+      locale,
+      historyWhole ? Number.POSITIVE_INFINITY : undefined,
+    ),
+    ["step", "checkpoint"],
   );
   // A step that was just done comes in at the top.
   if (steps > shownSteps && shownSteps >= 0) {
@@ -4970,11 +5016,15 @@ addPanel.addEventListener("keydown", (event) => {
   }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
+    // Up from the field goes to the last tile, as down from it goes to the first.
+    const from = at < 0 && event.key === "ArrowUp" ? entries.length : at;
     const step = event.key === "ArrowDown" ? 1 : -1;
-    entries[(at + step + entries.length) % entries.length]?.focus();
+    entries[(from + step + entries.length) % entries.length]?.focus();
   } else if (event.key === "Escape") {
     event.stopPropagation();
     closeAddMenu();
+    // The keyboard goes on from the button that opened it.
+    document.querySelector<HTMLElement>('[data-command="add"]')?.focus();
   }
 });
 document.addEventListener("pointerdown", (event) => {
@@ -5059,19 +5109,6 @@ for (const type of ["pointerup", "pointercancel"]) {
   // The click comes with the end of the press, before the page does more.
   addEventListener(type, () => setTimeout(() => panelPress.end()));
 }
-// A press on the canvas leaves the field first, whose value is of the object selected
-// until then: the browser takes the focus away only once the press selected another.
-canvas.addEventListener(
-  "pointerdown",
-  () => {
-    const field = document.activeElement;
-    if (field instanceof HTMLInputElement && inspector.contains(field)) {
-      field.blur();
-    }
-  },
-  { capture: true },
-);
-
 // While the parameters are offered under a field, the arrow keys go through them, Enter
 // and Tab take the one marked and Escape closes them, before anything else takes the keys.
 addEventListener(
@@ -5238,7 +5275,8 @@ addEventListener("keydown", (event) => {
   if (settingsSheet.open || shortcutsSheet.open || event.defaultPrevented) {
     return;
   }
-  const forCanvas = canvasTakes(event, keyFocusAt(event.target));
+  const focus = keyFocusAt(event.target);
+  const forCanvas = canvasTakes(event, focus);
   // Space held over the canvas makes a drag move the view, whatever the tool, as in
   // every program of drawing, rather than move what lies under the pointer; meanwhile
   // it presses no button that has the focus.
@@ -5298,6 +5336,12 @@ addEventListener("keydown", (event) => {
     }
   }
   const file = fileForKey(keys, appearance.platform);
+  const tabCommand = tabForKey(keys, appearance.platform);
+  // A sheet works on the drawing behind it, which no key takes away under it.
+  if (focus === "sheet" && leavesDrawing(file ?? tabCommand)) {
+    event.preventDefault();
+    return;
+  }
   if (file) {
     event.preventDefault();
     if (file === "new" || file === "open") {
@@ -5306,7 +5350,6 @@ addEventListener("keydown", (event) => {
     void window.app.project(file);
     return;
   }
-  const tabCommand = tabForKey(keys, appearance.platform);
   if (tabCommand) {
     event.preventDefault();
     void endPath();
@@ -5336,6 +5379,12 @@ addEventListener("keydown", (event) => {
     void window.app[step]();
     return;
   }
+  // Escape puts back a guide that a drag moves.
+  if (event.key === "Escape" && guideDrag) {
+    endGuideDrag();
+    repaint();
+    return;
+  }
   // Escape ends cropping before it does anything else.
   if (event.key === "Escape" && cropping) {
     cancelGesture();
@@ -5343,12 +5392,7 @@ addEventListener("keydown", (event) => {
     return;
   }
   // While a side, a curve or an object is chosen, Escape gives that up alone.
-  const picking =
-    followPicking ||
-    centrePicking ||
-    alongPicking ||
-    arcFromPicking ||
-    tracePicking;
+  const picking = canvasPick || tracePicking || measurePicking;
   if (event.key === "Escape" && !picking && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
@@ -5567,8 +5611,9 @@ function setCropping(id: string | null) {
 /**
  * A step of a picture of the window whose pixels a worker works on, off the page: made
  * from the drawing as it is now, and taken where the picture is still as it was once
- * the work is done; `made` hears of it before, `none` where nothing came of it. The
- * step once taken, null where none was.
+ * the work is done; of one that was moved or changed meanwhile, made again from the
+ * picture as it is then. `made` hears of it before, `none` where nothing came of it. The
+ * step once taken, null where none was, or where the picture or its tab went.
  */
 async function pictureStep<Made extends Edit>(
   id: string,
@@ -5576,20 +5621,35 @@ async function pictureStep<Made extends Edit>(
   made: (step: Made) => void,
   none: () => void,
 ): Promise<Made | null> {
-  const shown = current;
-  const picture = shown?.objects[id];
-  const step =
-    shown && picture?.kind === "image" ? await make(shown, picture) : null;
-  if (!step) {
-    none();
-    return null;
+  const tab = currentTab;
+  for (let tries = 1; ; tries += 1) {
+    const shown = current;
+    const picture = shown?.objects[id];
+    const step =
+      shown && picture?.kind === "image" ? await make(shown, picture) : null;
+    const now = currentTab === tab ? current?.objects[id] : undefined;
+    if (!now) {
+      return null;
+    }
+    if (!step) {
+      none();
+      return null;
+    }
+    if (now === picture) {
+      made(step);
+      await commit(step);
+      return step;
+    }
+    if (tries === MOVED_TRIES) {
+      return null;
+    }
   }
-  if (current?.objects[id] !== picture) {
-    return null;
-  }
-  made(step);
-  await commit(step);
-  return step;
+}
+/** The step of a picture alone; null where a model said why there is none, as the bar above the canvas shows. */
+function stepOf(
+  made: Edit | { readonly unavailable: string } | null,
+): Edit | null {
+  return made && "unavailable" in made ? null : made;
 }
 /** The step that cuts a picture to a part in its own mm, engraved again where it was engraved, off the page; null where CanvasKit can't. */
 async function cropStep(
@@ -5841,6 +5901,17 @@ for (const [ruler, axis] of [
     }
   });
 }
+/** Ends the drag of a guide, which stays where it was. */
+function endGuideDrag() {
+  guideDrag = null;
+  delete document.body.dataset.guideDrag;
+}
+addEventListener("pointercancel", () => {
+  if (guideDrag) {
+    endGuideDrag();
+    repaint();
+  }
+});
 addEventListener("pointermove", (event) => {
   if (guideDrag) {
     guideDrag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
@@ -5852,8 +5923,7 @@ addEventListener("pointerup", (event) => {
     return;
   }
   const drag = { ...guideDrag, at: guidePlace(event, guideDrag.axis) };
-  guideDrag = null;
-  delete document.body.dataset.guideDrag;
+  endGuideDrag();
   const edit = guideEdit(current, drag);
   if (edit) {
     void commit(edit);
@@ -8439,6 +8509,9 @@ new ResizeObserver(() => {
   showToEnd();
   askOlder();
 }).observe(messages);
+// A picture makes its row higher once it loaded, which the observer of the list doesn't
+// see: the end stays in view all the same.
+messages.addEventListener("load", keepPinned, true);
 // The slideshow of new pictures: the arrows, the thumbnails, the arrow keys and the
 // digits show another; Use This One sends it to the agent as the user's choice, and the
 // quieter buttons keep it in the chat, or put it onto the drawing as it is.
@@ -9257,6 +9330,8 @@ function showPendingChat() {
   markTurns();
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
+  // Where the chat before stood says nothing of whether this one was moved up.
+  scrolledTo = 0;
   fillChat();
   // The search goes on in the chat shown now, as the media of its sheet.
   if (findInput.value.trim()) {
@@ -9904,6 +9979,22 @@ function leaveStart() {
   }
   startPage.hidden = true;
 }
+/** Deletes a recipe once the user agrees, as nothing brings it back. */
+async function removeRecipe(id: string) {
+  const recipe = recipes.find((each) => each.id === id);
+  if (
+    recipe &&
+    (await askPage(
+      text("materials.deleteAsk", { name: recipe.name }),
+      text("recipe.deleteDetail"),
+      text("materials.delete"),
+    ))
+  ) {
+    recipes = await window.app.deleteRecipe(id);
+    startShown = false;
+    repaint();
+  }
+}
 startPage.addEventListener("click", (event) => {
   const target = event.target as Element;
   const idea = target.closest<HTMLElement>("[data-idea]")?.dataset.idea;
@@ -9914,11 +10005,7 @@ startPage.addEventListener("click", (event) => {
   const gone = target.closest<HTMLElement>("[data-delete-recipe]")?.dataset
     .deleteRecipe;
   if (gone) {
-    void window.app.deleteRecipe(gone).then((left) => {
-      recipes = left;
-      startShown = false;
-      repaint();
-    });
+    void removeRecipe(gone);
     return;
   }
   if (idea) {
@@ -10275,10 +10362,10 @@ inspector.addEventListener("change", (event) => {
       key: slider,
       value: valueOfSlider(slider, Number(input.value)),
       joins: sliding.key,
+      tab: currentTab,
     });
     return;
   }
-  // The angle of a linear gradient, in degrees.
   // The adjustments of an engraved picture, which the page engraves anew.
   if (
     input.name === "threshold" ||
@@ -10302,7 +10389,7 @@ inspector.addEventListener("change", (event) => {
       return;
     }
     input.removeAttribute("aria-invalid");
-    void engraveAs(id, raster);
+    void engraveChosen(id, raster);
     return;
   }
   // How much more the radius of a text is than that of the object it takes it from.
@@ -10491,6 +10578,7 @@ inspector.addEventListener("change", (event) => {
     }
     return;
   }
+  // The angle of a linear gradient, in degrees.
   if (input.name === "gradientAngle") {
     const gradient = shownGradient();
     const angle = parseMm(input.value);
@@ -10805,20 +10893,19 @@ async function run(command: MenuCommand) {
     case "cut-out-object": {
       // The object under the right click, as SAM sees it, alone on the picture.
       const only = stillThere(current, selection);
-      const picture = current.objects[only[0] as string];
+      const id = only[0] as string;
+      const picture = current.objects[id];
       const point =
         only.length === 1 && picture?.kind === "image" && menuPoint
           ? pointOnPicture(picture, menuPoint)
           : null;
-      const made = point
-        ? await objectStep(current, only[0] as string, point, "whole")
-        : null;
-      if (
-        made &&
-        !("unavailable" in made) &&
-        current?.objects[only[0] as string] === picture
-      ) {
-        await commit(made);
+      if (point) {
+        await pictureStep(
+          id,
+          async (shown) => stepOf(await objectStep(shown, id, point, "whole")),
+          () => {},
+          () => {},
+        );
       }
       return;
     }
@@ -10836,24 +10923,16 @@ async function run(command: MenuCommand) {
     }
     case "remove-background": {
       const only = stillThere(current, selection);
-      const picture = current.objects[only[0] as string];
-      const made =
-        only.length === 1
-          ? await backgroundStep(
-              current,
-              only[0] as string,
-              BACKGROUND_TOLERANCE,
-              1,
-            )
-          : null;
-      // Nothing where the picture changed while its background went; the bar says
-      // why ISNet cut nothing out.
-      if (
-        made &&
-        !("unavailable" in made) &&
-        current?.objects[only[0] as string] === picture
-      ) {
-        await commit(made);
+      const id = only[0] as string;
+      if (only.length === 1) {
+        // The bar says why ISNet cut nothing out.
+        await pictureStep(
+          id,
+          async (shown) =>
+            stepOf(await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1)),
+          () => {},
+          () => {},
+        );
       }
       return;
     }
@@ -11206,161 +11285,171 @@ document.querySelector("#layers")?.addEventListener("contextmenu", (event) => {
   );
 });
 
-// The object that waits for the click on a side of a path to follow, after its button,
-// and the mark of where it would go on the side under the pointer.
-let followPicking: string | null = null;
+// What the next click on the canvas takes for an object, after its button in the
+// inspector: a side of a path that it follows, another object whose centre it keeps, a
+// curve that a text runs along, or an object whose radius a text takes. One choice at a
+// time: another button, or a choice on the bed, takes the place of the one before.
+interface CanvasPick {
+  readonly kind: "follow" | "centre" | "along" | "arcFrom";
+  /** The object that waits for the click. */
+  readonly id: string;
+}
+let canvasPick: CanvasPick | null = null;
+/** Its button, and whether it was pressed before, as that of a text that runs along a curve is. */
+let pickButton: { button: HTMLElement; pressed: string | null } | null = null;
+/** The mark of where an object that follows would go on the side under the pointer. */
 let followHover: ConstraintMark | null = null;
-canvas.addEventListener("pointermove", (event) => {
-  const mark =
-    followPicking && view && current
-      ? pickMark(
-          current,
-          followPicking,
-          objectAt(
-            current,
-            pointIn(event, view),
-            (6 * window.devicePixelRatio) / view.scale,
-            measure,
-            boxKnown,
-          ),
-          pointIn(event, view),
-          locale,
-        )
+/** Begins a choice for the selected object, its button pressed until the click or Escape. */
+function pickOnCanvas(
+  kind: CanvasPick["kind"],
+  button: HTMLElement,
+  hint: MessageKey,
+) {
+  endPick();
+  endBedPick();
+  const id = current ? stillThere(current, selection)[0] : undefined;
+  canvasPick = id ? { kind, id } : null;
+  pickButton = { button, pressed: button.getAttribute("aria-pressed") };
+  button.setAttribute("aria-pressed", "true");
+  showPickHint(text(hint));
+}
+/** Ends the choice for an object, where one waits for its click. */
+function endPick() {
+  canvasPick = null;
+  followHover = null;
+  pickHover = null;
+  if (pickButton?.pressed) {
+    pickButton.button.setAttribute("aria-pressed", pickButton.pressed);
+  } else {
+    pickButton?.button.removeAttribute("aria-pressed");
+  }
+  pickButton = null;
+  // The choice of a place on the bed is of the machine, not of the drawing: it stays.
+  if (!(tracePicking || measurePicking)) {
+    showPickHint(null);
+  }
+}
+/** Gives up the choice of a place on the bed: of a blank to trace, or of where the red dot measures. */
+function endBedPick() {
+  tracePicking = false;
+  measurePicking = false;
+  measurePoints = null;
+  delete canvas.dataset.measuring;
+}
+/** The object under the pointer for a choice, within 6 pixels of its outline at every zoom. */
+function pickHit(event: PointerEvent): string | null {
+  return view && current
+    ? objectAt(
+        current,
+        pointIn(event, view),
+        (6 * window.devicePixelRatio) / view.scale,
+        measure,
+        boxKnown,
+      )
+    : null;
+}
+/** The step that a click on an object at a point makes of a choice; null where it takes none. */
+function pickedStep(
+  shown: Document,
+  { kind, id }: CanvasPick,
+  hit: string,
+  point: [number, number],
+): Edit | null {
+  if (kind === "follow") {
+    const side = nearestSide(shown.objects[hit] as DrawObject, point);
+    return side
+      ? {
+          label: "Keep an object on a side",
+          operations: [
+            {
+              type: "update-object",
+              id,
+              patch: { follows: { id: hit, side: side.side, at: side.at } },
+            },
+          ],
+        }
       : null;
-  if (JSON.stringify(mark) !== JSON.stringify(followHover)) {
+  }
+  if (kind === "centre") {
+    return {
+      label: "Keep an object on the centre of another",
+      operations: [
+        {
+          type: "update-object",
+          id,
+          patch: { centres: { id: hit }, follows: undefined },
+        },
+      ],
+    };
+  }
+  if (kind === "along") {
+    // The middle of the text goes where the curve was clicked.
+    const at = shareAt(shown, { id: hit }, point);
+    return at === null ? null : alongTo(id, { id: hit, at });
+  }
+  const object = shown.objects[id];
+  return object?.kind === "text"
+    ? radiusFrom(shown, id, {
+        id: hit,
+        ...((object.arc ?? 0) < 0 ? { down: true } : {}),
+      })
+    : null;
+}
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(canvasPick && view && current && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const hit = pickHit(event);
+    const made =
+      hit && hit !== canvasPick.id
+        ? pickedStep(current, canvasPick, hit, pointIn(event, view))
+        : null;
+    // A click on nothing that it takes leaves the choice as it is.
+    if (made) {
+      endPick();
+      void commit(made);
+    }
+  },
+  true,
+);
+// The object under the pointer that a click would take lights up: a side, a curve with a
+// radius, any curve, or any other object; with the mark of where one that follows goes.
+canvas.addEventListener("pointermove", (event) => {
+  const pick = canvasPick;
+  if (!(pick && view && current)) {
+    return;
+  }
+  const shown = current;
+  const hit = pickHit(event);
+  const takes = (id: string) =>
+    pick.kind === "arcFrom"
+      ? radiusOf(shown, id) !== null
+      : pick.kind === "along"
+        ? curveOf(shown, { id }) !== null
+        : pick.kind === "follow"
+          ? nearestSide(shown.objects[id] as DrawObject, [0, 0]) !== null
+          : true;
+  const next = hit && hit !== pick.id && takes(hit) ? hit : null;
+  const mark =
+    pick.kind === "follow"
+      ? pickMark(shown, pick.id, hit, pointIn(event, view), locale)
+      : null;
+  if (
+    next !== pickHover ||
+    JSON.stringify(mark) !== JSON.stringify(followHover)
+  ) {
+    pickHover = next;
     followHover = mark;
     repaint();
   }
 });
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(followPicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const follower = followPicking;
-    const point = pointIn(event, view);
-    const hit = objectAt(
-      current,
-      point,
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    const path = hit && hit !== follower ? current.objects[hit] : undefined;
-    const side = path ? nearestSide(path, point) : null;
-    if (!(path && side)) {
-      return;
-    }
-    followPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    followHover = null;
-    void commit({
-      label: "Keep an object on a side",
-      operations: [
-        {
-          type: "update-object",
-          id: follower,
-          patch: { follows: { id: path.id, side: side.side, at: side.at } },
-        },
-      ],
-    });
-  },
-  true,
-);
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && followPicking) {
-    followPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    followHover = null;
-    repaint();
-  }
-  if (event.key === "Escape" && centrePicking) {
-    centrePicking = null;
-    pickHover = null;
-    showPickHint(null);
-    repaint();
-  }
-});
-
-// While a side, a curve or another object is chosen, the one under the pointer that a
-// click would take lights up: a curve with a radius, any curve, a side, or any other.
-canvas.addEventListener("pointermove", (event) => {
-  const chooser =
-    arcFromPicking ?? alongPicking ?? followPicking ?? centrePicking;
-  const hit =
-    chooser && view && current
-      ? objectAt(
-          current,
-          pointIn(event, view),
-          (6 * window.devicePixelRatio) / view.scale,
-          measure,
-          boxKnown,
-        )
-      : null;
-  const takes = (id: string) => {
-    const shown = current as Document;
-    const object = shown.objects[id] as DrawObject;
-    return arcFromPicking
-      ? radiusOf(shown, id) !== null
-      : alongPicking
-        ? curveOf(shown, { id }) !== null
-        : followPicking
-          ? nearestSide(object, [0, 0]) !== null
-          : true;
-  };
-  const next = hit && hit !== chooser && takes(hit) ? hit : null;
-  if (next !== pickHover) {
-    pickHover = next;
-    repaint();
-  }
-});
-
-// The text that waits for the click on an object to take its radius.
-let arcFromPicking: string | null = null;
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(arcFromPicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const text = arcFromPicking;
-    const hit = objectAt(
-      current,
-      pointIn(event, view),
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    const object = current.objects[text];
-    const made =
-      hit && hit !== text && object?.kind === "text"
-        ? radiusFrom(current, text, {
-            id: hit,
-            ...((object.arc ?? 0) < 0 ? { down: true } : {}),
-          })
-        : null;
-    if (!made) {
-      return;
-    }
-    arcFromPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    void commit(made);
-  },
-  true,
-);
-addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && arcFromPicking) {
-    arcFromPicking = null;
-    pickHover = null;
-    showPickHint(null);
+  if (event.key === "Escape" && canvasPick) {
+    endPick();
     repaint();
   }
 });
@@ -11397,86 +11486,6 @@ addEventListener("keydown", (event) => {
     showPickHint(null);
   }
 });
-
-// The text that waits for the click on a curve to run along.
-let alongPicking: string | null = null;
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(alongPicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const text = alongPicking;
-    const point = pointIn(event, view);
-    const hit = objectAt(
-      current,
-      point,
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    // The middle of the text goes where the curve was clicked.
-    const at =
-      hit && hit !== text ? shareAt(current, { id: hit }, point) : null;
-    const made = hit && at !== null ? alongTo(text, { id: hit, at }) : null;
-    if (!made) {
-      return;
-    }
-    alongPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    void commit(made);
-  },
-  true,
-);
-addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && alongPicking) {
-    alongPicking = null;
-    pickHover = null;
-    showPickHint(null);
-    repaint();
-  }
-});
-
-// The object that waits for the click on another object to keep its centre on.
-let centrePicking: string | null = null;
-canvas.addEventListener(
-  "pointerdown",
-  (event) => {
-    if (!(centrePicking && view && current && event.button === 0)) {
-      return;
-    }
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const centred = centrePicking;
-    const hit = objectAt(
-      current,
-      pointIn(event, view),
-      (6 * window.devicePixelRatio) / view.scale,
-      measure,
-      boxKnown,
-    );
-    if (!hit || hit === centred) {
-      return;
-    }
-    centrePicking = null;
-    pickHover = null;
-    showPickHint(null);
-    void commit({
-      label: "Keep an object on the centre of another",
-      operations: [
-        {
-          type: "update-object",
-          id: centred,
-          patch: { centres: { id: hit }, follows: undefined },
-        },
-      ],
-    });
-  },
-  true,
-);
 
 // A right click selects what is under the pointer, as a left click does, unless it is
 // selected already, and opens the menu of the selection, or of the canvas.
@@ -11681,7 +11690,7 @@ function engraveMode(shown: Document, mode: string) {
               ? { ...before, [mode]: !before[mode] }
               : null
             : ({ ...before, mode } as Raster);
-  void engraveAs(id, raster);
+  void engraveChosen(id, raster);
 }
 
 // "More …" opens or closes below the buttons, and stays so for the next selection.
@@ -11828,8 +11837,10 @@ async function changeLetters(
   button.setAttribute("aria-busy", "true");
   try {
     const chosen = selection;
+    const tab = currentTab;
     let shown = current;
-    while (shown) {
+    // In the drawing of another tab, the same ids name other objects.
+    while (shown && currentTab === tab) {
       const made = await make(shown, stillThere(shown, chosen));
       if (current === shown) {
         if (typeof made === "string") {
@@ -12060,9 +12071,7 @@ inspector.addEventListener("click", (event) => {
       setCropping(stillThere(current, selection)[0] ?? null);
     } else if (what === "follow:pick") {
       // The next click on a side of a path takes it; Escape gives it up.
-      followPicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("follow.pickHint"));
+      pickOnCanvas("follow", act, "follow.pickHint");
     } else if (what === "follow:spread") {
       const id = stillThere(current, selection)[0] as string;
       const made = spreadEdit(current, id, Number(spreadCount.trim()));
@@ -12076,9 +12085,7 @@ inspector.addEventListener("click", (event) => {
       void commit(made);
     } else if (what === "centre:pick") {
       // The next click on another object takes it; Escape gives it up.
-      centrePicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("centre.pickHint"));
+      pickOnCanvas("centre", act, "centre.pickHint");
     } else if (what === "centre:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -12134,9 +12141,7 @@ inspector.addEventListener("click", (event) => {
       });
     } else if (what === "arcFrom:pick") {
       // The next click on a circle, an ellipse or a path takes its radius.
-      arcFromPicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("arcFrom.pickHint"));
+      pickOnCanvas("arcFrom", act, "arcFrom.pickHint");
     } else if (what === "arcFrom:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit({
@@ -12147,9 +12152,7 @@ inspector.addEventListener("click", (event) => {
       });
     } else if (what === "along:pick") {
       // The next click on a path, a rectangle or a circle takes it; Escape gives it up.
-      alongPicking = stillThere(current, selection)[0] ?? null;
-      act.setAttribute("aria-pressed", "true");
-      showPickHint(text("along.pickHint"));
+      pickOnCanvas("along", act, "along.pickHint");
     } else if (what === "along:release") {
       const id = stillThere(current, selection)[0] as string;
       void commit(unbent(current, id));
@@ -12319,10 +12322,8 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       void pictureStep(
         id,
-        async (shown) => {
-          const made = await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1);
-          return made && "unavailable" in made ? null : made;
-        },
+        async (shown) =>
+          stepOf(await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1)),
         () => {},
         () => {
           act.title = text("inspector.removeBackgroundNothing");
@@ -13377,7 +13378,9 @@ function showLayers(shown: Document, stepped = false) {
   // thousands, and lists them once it shows.
   const shows = !layersPanel.hidden;
   treesWaiting = !shows;
-  if (!layerList.querySelector("input.rename")) {
+  // The list of another tab takes the place of a name that was being typed in this one.
+  const another = layersTab !== shownTab;
+  if (another || !layerList.querySelector("input.rename")) {
     // After a step, the rows without the selection, which the drawing that follows marks
     // in them: so a step of a large selection, such as a nudge, finds the rows the same.
     const rows = layerRows(
@@ -13392,9 +13395,9 @@ function showLayers(shown: Document, stepped = false) {
       shows && treePartsShown,
       modulesHere(),
     );
-    if (!stepped || rows !== rowsShown()) {
+    if (!stepped || another || rows !== rowsShown()) {
       shownRows = rows;
-      drawPanel(layersRedraw, layerList, layersTab === shownTab, () => {
+      drawPanel(layersRedraw, layerList, !another, () => {
         layerList.innerHTML = rows;
       });
       layersTab = shownTab;
@@ -13664,8 +13667,12 @@ layerList.addEventListener("input", (event) =>
   layersRedraw.typed(event.target),
 );
 layerList.addEventListener("change", (event) => {
-  // The browser takes the value of a field that a redraw takes away, typed by half.
-  if (layersRedraw.drawing) {
+  // The browser takes the value of a field that a redraw takes away, typed by half. A
+  // name being typed is taken by its own keys, and marked by them where another has it.
+  if (
+    layersRedraw.drawing ||
+    (event.target as HTMLElement).matches("input.rename")
+  ) {
     return;
   }
   layersRedraw.taken();
@@ -14050,6 +14057,8 @@ const phoneButton = document.querySelector(
   '#titlebar [data-command="phone"]',
 ) as HTMLElement;
 let phoneTimer: number | undefined;
+/** The wait for a new code after wrong ones ended the last, one at a time. */
+let phonePause: number | undefined;
 /** Asks how the phones stand, with a code that pairs one only while the sheet shows it. */
 function askPhone() {
   void window.app.phone.status(phoneSheet.open).then(showPhone);
@@ -14061,7 +14070,8 @@ function showPhone(status: PhoneStatus) {
     phoneForm.innerHTML = phoneSheetHtml(status, locale);
     // A new code comes a moment after wrong ones ended the last.
     if (status.paused) {
-      window.setTimeout(askPhone, 5_000);
+      window.clearTimeout(phonePause);
+      phonePause = window.setTimeout(askPhone, 5_000);
     }
   }
 }
@@ -14854,6 +14864,11 @@ function detailValues(): Record<string, string> {
   }
   return values;
 }
+/**
+ * The change of a field on its way to the library, which a button pressed right after
+ * waits for: each keeps the whole material, so it would take the change back.
+ */
+let materialKept: Promise<unknown> = Promise.resolve();
 /** Keeps the material shown as its fields say it, or marks the field that is wrong. */
 function keepShownMaterial() {
   const material = shownMaterial();
@@ -14872,7 +14887,9 @@ function keepShownMaterial() {
     return;
   }
   refuseMaterial("");
-  void keepMaterial(window.app.saveMaterial(read.material));
+  materialKept = keepMaterial(window.app.saveMaterial(read.material)).catch(
+    sayFailure,
+  );
 }
 materialsForm.addEventListener("change", (event) => {
   if ((event.target as HTMLElement).closest(".materials-detail")) {
@@ -14899,6 +14916,7 @@ async function materialsClick(target: HTMLElement) {
     showMaterialsSheet();
     return;
   }
+  await materialKept;
   const material = shownMaterial();
   const added = target.closest<HTMLElement>("[data-preset-add]")?.dataset
     .presetAdd as MaterialProcess | undefined;
@@ -15036,6 +15054,7 @@ layerList.addEventListener("dblclick", (event) => {
   name.replaceWith(field);
   field.focus();
   field.select();
+  const tab = currentTab;
   let done = false;
   const end = (keep: boolean) => {
     if (done) {
@@ -15044,7 +15063,8 @@ layerList.addEventListener("dblclick", (event) => {
     done = true;
     const value = field.value.trim();
     field.remove();
-    if (current) {
+    // Another tab chosen meanwhile has its own layers in the list already.
+    if (current && currentTab === tab) {
       showLayers(current);
       if (keep && value && value !== layer.name) {
         void commit(layerPatchEdit(current, layer.id, { name: value }));
@@ -15103,13 +15123,14 @@ layerList.addEventListener("dragover", (event) => {
   }
 });
 layerList.addEventListener("drop", (event) => {
-  event.preventDefault();
   const place = dropPlace(event);
   const id = draggedLayer;
   clearDropMarks();
+  // A file from outside goes on to the window, which opens it or brings it in.
   if (!(current && id && place !== null)) {
     return;
   }
+  event.preventDefault();
   const rows = [...layerList.querySelectorAll<HTMLElement>("li.layer")];
   const from = rows.findIndex((row) => row.dataset.layer === id);
   void commit(moveLayerEdit(current, id, place > from ? place - 1 : place));
@@ -15281,12 +15302,41 @@ async function engraveAs(
   return edit !== null;
 }
 
+/** The last engraving that the user chose for each picture, which one before it doesn't take the place of. */
+const engravingChosen = new Map<string, Raster | null>();
+/**
+ * Engraves a picture as the user chose it, or brings it back; one that was moved or
+ * changed while its dots were made, again as it is then, so that the last choice stays.
+ */
+async function engraveChosen(id: string, raster: Raster | null) {
+  const tab = currentTab;
+  engravingChosen.set(id, raster);
+  for (
+    let tries = 0;
+    tries < MOVED_TRIES &&
+    currentTab === tab &&
+    engravingChosen.get(id) === raster;
+    tries += 1
+  ) {
+    const picture = current?.objects[id];
+    if (
+      (await engraveAs(id, raster)) ||
+      !current?.objects[id] ||
+      current.objects[id] === picture
+    ) {
+      return;
+    }
+  }
+}
+
 /** A slider of the adjustments let go, and the step that it joins. */
 interface SliderStep {
   readonly id: string;
   readonly key: SliderKey;
   readonly value: number;
   readonly joins: string;
+  /** The tab of the picture, as another drawing has another object of its id. */
+  readonly tab: number | undefined;
 }
 /**
  * Engraves a picture as a slider was let go, as one step, on top of the step of the
@@ -15296,11 +15346,12 @@ interface SliderStep {
  * is engraved again on the picture as it is now.
  */
 const commitSlider = sliderSteps<SliderStep>(
-  async ({ id, key, value, joins }) => {
-    const picture = current?.objects[id];
+  async ({ id, key, value, joins, tab }) => {
+    const picture = currentTab === tab ? current?.objects[id] : undefined;
     if (!(picture?.kind === "image" && picture.raster)) {
       return "nothing";
     }
+    engravingChosen.delete(id);
     if (await engraveAs(id, { ...picture.raster, [key]: value }, joins)) {
       return "made";
     }
@@ -15458,6 +15509,7 @@ async function combineShown(
   if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
     return booleanEdit(asked, ids, op, geometry);
   }
+  const tab = currentTab;
   let next = Number.NEGATIVE_INFINITY;
   let edit: Edit | null = null;
   const beat = window.setInterval(alive, COMBINE_BEAT);
@@ -15469,7 +15521,8 @@ async function combineShown(
         chat,
       );
       const now = performance.now();
-      if (made.done < made.total && now < next) {
+      // Another tab chosen meanwhile shows its own drawing.
+      if ((made.done < made.total && now < next) || currentTab !== tab) {
         return;
       }
       looking = combineLook(asked, made.order, made.shapes);
@@ -15480,7 +15533,9 @@ async function combineShown(
     });
   } finally {
     clearInterval(beat);
-    looking = null;
+    if (currentTab === tab) {
+      looking = null;
+    }
     showNestLook(null, chat);
     if (!edit) {
       repaint();
@@ -15907,10 +15962,12 @@ layerList.addEventListener("dblclick", (event) => {
   name.replaceWith(field);
   field.focus();
   field.select();
+  const tab = currentTab;
   let done = false;
   /** Takes the name, or says why not and keeps the field open. */
   const end = (keep: boolean) => {
-    if (done || !current) {
+    // Another tab chosen meanwhile has its own objects in the list already.
+    if (done || !current || currentTab !== tab) {
       return;
     }
     const edit = keep
@@ -16044,7 +16101,7 @@ function showMarks(ratio: number) {
     // Without points: where each selected object that follows a side keeps its centre.
     const shown = view;
     // While a side is being chosen, also where the object would go on the one under the pointer.
-    const picking = followPicking && followHover ? [followHover] : [];
+    const picking = canvasPick && followHover ? [followHover] : [];
     const follows =
       shown && current
         ? [...followMarks(current, selection, locale), ...picking]
@@ -17988,7 +18045,7 @@ compareForm.addEventListener("click", (event) => {
   // The method that the picture has already takes no step.
   const picture = current?.objects[id];
   if (!(picture?.kind === "image" && picture.raster?.mode === raster.mode)) {
-    void engraveAs(id, raster);
+    void engraveChosen(id, raster);
   }
 });
 
@@ -18124,6 +18181,7 @@ function previewSheet(
   made: () => SheetMade | Promise<SheetMade>,
 ): () => void {
   sheet.classList.add("previews");
+  drawingSheets.add(sheet);
   // What the fields said as the preview was asked for last.
   let said = "";
   const says = () => fieldsSay(form.elements as Iterable<HTMLInputElement>);
@@ -18189,6 +18247,17 @@ function endSheetPreview(repaintNow = true) {
       repaint();
     }
   }
+}
+// These preview nothing on the canvas, and name objects or layers of the drawing too.
+for (const sheet of [
+  seriesSheet,
+  presetSheet,
+  vectorSheet,
+  layeredSheet,
+  compareSheet,
+  document.querySelector("#icon-sheet") as HTMLDialogElement,
+]) {
+  drawingSheets.add(sheet);
 }
 /**
  * The end of a sheet's button: why it can't, in the sheet, or the step, which the
@@ -18517,11 +18586,18 @@ async function laserCall<T>(
     message: text(doing, values),
     failed: false,
   });
-  const answer = await call().finally(() => {
-    if (laserState) {
-      laserState = { ...laserState, busy: false };
-    }
-  });
+  let answer: LaserAnswer<T>;
+  try {
+    answer = await call();
+  } catch (error) {
+    // The sheet says what failed, and its buttons work again.
+    keepProblem(error);
+    showLaser({ busy: false, message: plainReason(error), failed: true });
+    return null;
+  }
+  if (laserState) {
+    laserState = { ...laserState, busy: false };
+  }
   const statuses = await deviceStatuses();
   showLaser(
     answer.ok
@@ -19146,6 +19222,14 @@ laserForm.addEventListener("change", (event) => {
     });
   }
 });
+// Enter in the address searches there, as its button does; in the thickness it takes the
+// value. The browser would close the sheet, as its form has one field to type into.
+laserForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (laserState?.adding && !laserState.busy) {
+    runLaser("search");
+  }
+});
 laserForm.addEventListener("click", (event) => {
   const action = (event.target as HTMLElement).closest<HTMLElement>(
     "[data-laser]",
@@ -19314,6 +19398,8 @@ function runLaser(action: string) {
     // The next click on a blank on the scan under the drawing traces it exactly; the
     // sheet gives way to the canvas until then.
     laserSheet.close();
+    endPick();
+    endBedPick();
     tracePicking = true;
     showPickHint(text("laser.o1TraceClick"));
   } else if (action === "board-scan") {
@@ -19394,6 +19480,8 @@ function runLaser(action: string) {
     laserState = { ...laserState, ...laserFields() };
     laserSheet.close();
     leaveStart();
+    endPick();
+    endBedPick();
     measurePicking = true;
     measurePoints = action === "measure-points" ? [] : null;
     canvas.dataset.measuring = "true";
@@ -19509,12 +19597,14 @@ function runLaser(action: string) {
         });
         return;
       }
+      const tab = currentTab;
       void laserCall(
         "laser.capturingMeasured",
         () => window.app.laser.captureMeasured(thickness),
         (shot) => measuredShotText(shot, locale),
       ).then(async (shot) => {
-        if (!shot || !current) {
+        // The design is of the drawing that it began in, not of a tab chosen since.
+        if (!shot || !current || currentTab !== tab) {
           return;
         }
         leaveStart();
@@ -19536,8 +19626,17 @@ function runLaser(action: string) {
           return;
         }
         selection = design;
-        await commit(laid);
+        const placed = await commit(laid);
         fitArtboard();
+        if (!placed) {
+          // Not on the material, it doesn't go to the laser either.
+          showLaser({
+            ...measuredShotChanges(shot),
+            message: `${measuredShotText(shot, locale)} ${text("laser.onMaterialRefused")}`,
+            failed: true,
+          });
+          return;
+        }
         showLaser({
           ...measuredShotChanges(shot),
           message: `${measuredShotText(shot, locale)} ${text(
@@ -19612,9 +19711,7 @@ function showMeasureHint() {
 }
 /** Ends the choice of the points; the sheet comes back as it was. */
 function endMeasurePick() {
-  measurePicking = false;
-  measurePoints = null;
-  delete canvas.dataset.measuring;
+  endBedPick();
   showPickHint(null);
   repaint();
   if (laserState && !laserSheet.open) {
@@ -19794,9 +19891,12 @@ function codeOfForm(): { code: Code; drawing: CodeDrawing } | string {
 }
 /** The code that the sheet makes, with its id, or why it can't. */
 function codeMade(): (Edit & { ids: string[] }) | string | null {
-  const layer = current && topOpenLayer(current);
-  if (!(current && layer)) {
+  if (!current) {
     return null;
+  }
+  const layer = topOpenLayer(current);
+  if (!layer) {
+    return text("icons.locked");
   }
   const made = codeOfForm();
   if (typeof made === "string") {
@@ -21120,6 +21220,20 @@ function showTemplates(listed: TemplateView[] | { refused: string }) {
     .querySelector<HTMLInputElement>('input[name="template-rename"]')
     ?.select();
 }
+/** Deletes a template once the user agrees, as nothing brings it back. */
+async function removeTemplate(id: string) {
+  const template = templatesShown.find((each) => each.id === id);
+  if (
+    template &&
+    (await askPage(
+      text("materials.deleteAsk", { name: template.name }),
+      text("templates.deleteDetail"),
+      text("materials.delete"),
+    ))
+  ) {
+    showTemplates(await window.app.deleteTemplate(id));
+  }
+}
 async function saveTemplate() {
   const field = templateForm.querySelector(
     'input[name="template-name"]',
@@ -21130,10 +21244,22 @@ async function saveTemplate() {
     field.focus();
     return;
   }
-  const saved = await window.app.saveTemplate(
-    name,
-    stillThere(current, selection),
+  const chosen = stillThere(current, selection);
+  // A template of that name goes for good, so the user agrees first.
+  const same = templatesShown.find(
+    (each) => each.name.toLowerCase() === name.toLowerCase(),
   );
+  if (
+    same &&
+    !(await askPage(
+      text("templates.replaceAsk", { name: same.name }),
+      text("templates.replaceDetail"),
+      text("templates.replace"),
+    ))
+  ) {
+    return;
+  }
+  const saved = await window.app.saveTemplate(name, chosen);
   if (Array.isArray(saved)) {
     field.value = "";
   }
@@ -21328,7 +21454,7 @@ templateForm.addEventListener("click", (event) => {
     templateRenaming = renamed;
     showTemplates(templatesShown);
   } else if (deleted) {
-    void window.app.deleteTemplate(deleted).then(showTemplates);
+    void removeTemplate(deleted);
   }
 });
 // Enter saves in the name, renames in a name being changed, and puts the template in
@@ -21397,9 +21523,15 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
   let made: ReturnType<typeof boxEdit> | string;
   try {
     made =
-      typeof size === "string" || !layer
-        ? String(size)
-        : boxEdit(current, size, { x: boxAt[0], y: boxAt[1], layer: layer.id });
+      typeof size === "string"
+        ? size
+        : !layer
+          ? text("icons.locked")
+          : boxEdit(current, size, {
+              x: boxAt[0],
+              y: boxAt[1],
+              layer: layer.id,
+            });
   } catch {
     // Only its numbers make no box.
     made = text("refused.box");
@@ -21483,9 +21615,12 @@ topperForm.addEventListener("input", () => {
 async function topperMade(): Promise<
   (Edit & { path: string }) | string | null
 > {
-  const layer = current && topOpenLayer(current);
-  if (!(current && layer)) {
+  if (!current) {
     return null;
+  }
+  const layer = topOpenLayer(current);
+  if (!layer) {
+    return text("icons.locked");
   }
   const values: Record<string, string | boolean> = {};
   for (const field of topperForm.querySelectorAll<
@@ -21649,7 +21784,7 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
     }
     const layer = topOpenLayer(current);
     if (!layer) {
-      return null;
+      return text("icons.locked");
     }
     const [x, y] =
       mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);

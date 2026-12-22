@@ -40,6 +40,38 @@ export function redrawn(
   }
 }
 
+/** A button of a list as this needs it: what it stands for, by its data. */
+export interface ListButton {
+  readonly dataset: Readonly<Record<string, string | undefined>>;
+  focus(options?: { preventScroll?: boolean }): void;
+}
+
+/**
+ * Writes a list of buttons anew by `write`, as the history once a click went to one of
+ * its steps: the button that is `active` gets the focus back by one of its `marks`, the
+ * names of the data that say what it stands for, so that the keyboard and a screen
+ * reader stay where they were. The button that took the focus, or null.
+ */
+export function relisted<Button extends ListButton>(
+  list: { querySelectorAll(selector: string): Iterable<unknown> },
+  write: () => void,
+  active: unknown,
+  marks: readonly string[],
+): Button | null {
+  const buttons = () => Array.from(list.querySelectorAll("button")) as Button[];
+  const before = buttons().find((button) => button === active);
+  const mark = marks.find((each) => before?.dataset[each] !== undefined);
+  write();
+  if (!(before && mark)) {
+    return null;
+  }
+  const after = buttons().find(
+    (button) => button.dataset[mark] === before.dataset[mark],
+  );
+  after?.focus({ preventScroll: true });
+  return after ?? null;
+}
+
 /** A part of a section, such as the form of one key. */
 interface Part<Each> {
   readonly outerHTML: string;
