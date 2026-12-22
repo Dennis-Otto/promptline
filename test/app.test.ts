@@ -11200,8 +11200,16 @@ describe("the guided test of the devices in the app", () => {
       assert.equal(served.deviceTests?.photo("o1-blanks"), null);
       assert.equal(state().marks["o1-blanks"]?.state, "fails");
       assert.ok(existsSync(path.join(kept, "device-tests", "results.json")));
-      // The report on the clipboard.
+      // The report on the clipboard, or in a file, which the user doesn't choose here.
       assert.equal(await call("device-tests-report", "copy"), true);
+      assert.equal(await call("device-tests-report", "save"), null);
+      // The drawing of the next test takes the place of this one's tab.
+      call("device-tests-act", { do: "show", test: "o1-cup" });
+      assert.equal(await call("device-tests-open"), true);
+      assert.deepEqual(
+        tabs().tabs.map(({ name }) => name),
+        ["Untitled", "Test – Cup on the rotary attachment"],
+      );
     } finally {
       await phone.quit();
     }
