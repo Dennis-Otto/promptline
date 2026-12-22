@@ -196,6 +196,11 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.slot",
   }),
+  menu("flat-parts", "menu.flatParts", "add", {
+    add: "build",
+    always: true,
+    words: "words.flat-parts",
+  }),
   menu("card", "menu.card", "add", {
     add: "paper",
     always: true,

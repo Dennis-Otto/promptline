@@ -148,7 +148,7 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own Cl
 
     ---
 
-    Turn the assembled piece, in the window and on the phone, take it apart, and get assembly guides and product pictures of it ([in 3D](3d.md)).
+    Turn the assembled piece, in the window and on the phone, take it apart, and get assembly guides and product pictures of it. A 3D model from a file comes apart into flat parts ([in 3D](3d.md)).
 
 - :material-diamond-stone:{ .lg .middle } **Inside crystal**
 
@@ -212,6 +212,15 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own Cl
 </picture>
 
 A chest of 220 × 140 × 90 mm from 4 mm poplar, with a compass rose on its lid, a name plate on its front and hand holes in its sides. *Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid.
+
+### A model of 3D that becomes a kit
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/flat-parts.dark.gif">
+  <img src="images/screenshots/flat-parts.gif" alt="A birdhouse sent as a 3D model to the chat, taken apart into seven boards with fingers on the plate of the X1, which then come together in the 3D view." width="1024">
+</picture>
+
+Send a 3MF, an STL or another file of 3D, such as one that Claude built in its app, and it comes apart into boards for the laser. The model had no joints: where two boards met, both got fingers ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)).
 
 ### A model of 3D that becomes paper
 
