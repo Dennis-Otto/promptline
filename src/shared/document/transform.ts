@@ -9,6 +9,7 @@
  * of paths with CanvasKit; elsewhere the path data moves them.
  */
 import { scaledCode } from "./code-spec.ts";
+import { transformedConstraints } from "./constraints.ts";
 import {
   generatorPath,
   generatorProblem,
@@ -77,6 +78,7 @@ function transformedObject(
   object: DrawObject,
   world: Matrix,
   transformPath: TransformPath,
+  along: (id: Id) => boolean,
 ): ObjectPatch | null {
   const full = multiply(world, object.transform);
   const [a, b, c, d, e, f] = full;
@@ -116,8 +118,20 @@ function transformedObject(
         height: tidy(object.height * sy),
       };
     case "path": {
+      // The numbers of its constraints go with its points.
+      const constraints = object.constraints
+        ? {
+            constraints: transformedConstraints(
+              object.d,
+              object.constraints,
+              [scaleX, sy],
+              world,
+              along,
+            ),
+          }
+        : {};
       if (scaleX === 1 && sy === 1) {
-        return { transform };
+        return { transform, ...constraints };
       }
       const d = transformPath(object.d, [scaleX, 0, 0, sy, 0, 0]);
       if (d === null) {
@@ -131,7 +145,7 @@ function transformedObject(
         // A code keeps its size, so that its sheet opens it as large as it is.
         return object.code
           ? { transform, d, code: scaledCode(object.code, scaleX, sy) }
-          : { transform, d };
+          : { transform, d, ...constraints };
       }
       if (generator.type === "hinge" || generator.type === "puzzle") {
         const area = {
@@ -164,6 +178,7 @@ export function transformEdit(
   if (ids.length === 0) {
     return null;
   }
+  const chosen = new Set(ids);
   return {
     label,
     operations: ids.map((id) => ({
@@ -173,6 +188,7 @@ export function transformEdit(
         document.objects[id] as DrawObject,
         world,
         transformPath,
+        (other) => chosen.has(other),
       ) as ObjectPatch,
     })),
   };
