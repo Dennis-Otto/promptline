@@ -1,6 +1,7 @@
 ### Bug fixes
 
 - An axle through two walls turns with one hinge on either wall. Before, the check missed a joint at the other wall and called its hole loose, and every view and guide in 3D waited for it.
+- *Assemble in 3D* and `assemble_parts` put a part on that one finger alone doesn't hold once another part holds it as well. Before, such a kit stood on its edge or stayed in pieces.
 - Papercraft makes the paper round a large design again: with some tens of thousands of points it said "Maximum call stack size exceeded".
 - A 3MF of more than about 39,000 triangles, as a slicer writes them, comes into a crystal and into papercraft again, and papercraft takes models of up to 500,000 triangles, as it says: both said "Maximum call stack size exceeded".
 - A PLY whose header has an umlaut, such as the name of its maker, can be read.

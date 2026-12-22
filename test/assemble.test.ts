@@ -591,6 +591,43 @@ describe("assembling the parts", () => {
     assert.ok(box("wall 2").max[2] <= box("base").max[2]);
   });
 
+  it("puts on a part that one finger didn't hold once another part holds it as well", () => {
+    // A base with a mortise and a gap in its right edge; a wall in the mortise; a shelf
+    // from the wall to an end, which stands in the gap and takes the tab of the shelf.
+    const base = `M0 0H120V32.5H117V47.5H120V80H0Z${rect(10, 30, T, 20)}`;
+    const wall = `M0 0H80V50H50V53H30V50H0Z${rect(28, 18.5, 24, T)}`;
+    const shelf = "M3 0L107 5.5V6.5H110V21.5H107V22.5L3 28V26H0V2H3Z";
+    const end = `M0 0H80V50H47.5V53H32.5V50H0Z${rect(32.5, 18.5, 15, T)}`;
+    for (const turned of [false, true]) {
+      const made = drawing();
+      const plates: [string, string][] = [
+        ["Base", base],
+        ["Wall", wall],
+        ["Shelf", shelf],
+        ["End", end],
+      ];
+      for (const [at, [name, d]] of (turned
+        ? plates.reverse()
+        : plates
+      ).entries()) {
+        made.path(name, d, at * 150, 0);
+      }
+      const parts = solidParts(made.document);
+      const done = assembleParts(made.document, parts, T);
+      assert.deepEqual([done.loose, done.wrong], [[], []]);
+      const boxes = Object.fromEntries(
+        parts.map((part) => [
+          part.name,
+          worldBox(done.parts[part.id] as Placement, part.box, T),
+        ]),
+      );
+      // The base lies on the floor, the wall and the end stand on it.
+      assert.deepEqual(boxes.Base, { min: [0, 0, 0], max: [120, 80, 3] });
+      assert.deepEqual(boxes.Wall, { min: [10, 0, 0], max: [13, 80, 53] });
+      assert.deepEqual(boxes.End, { min: [117, 0, 0], max: [120, 80, 53] });
+    }
+  });
+
   it("takes a part off again whose gap waits for a part that never comes, and the parts on it", () => {
     const sheet = drawing();
     // A base with a mortise for a wall, and one for a part that the design has not.

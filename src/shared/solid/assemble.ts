@@ -1681,10 +1681,12 @@ function joinBySlots(
         queue.push(now);
         continue;
       }
-      // The same way again, by another pair of the features that it meets.
+      // The same way again, by another pair of the features that it meets; not where a
+      // part placed since gives it one more to hold on to, which one alone didn't.
       const frame = frameOf(now.placement);
       const pose = [
         now.shape.order,
+        now.engaged,
         ...[frame.origin, frame.x, frame.down].flatMap((vector) =>
           vector.map((value) => Math.round(value * 100)),
         ),
