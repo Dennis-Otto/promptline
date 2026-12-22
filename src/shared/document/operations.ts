@@ -940,9 +940,19 @@ class Draft {
       case "move-object":
         return this.#move(operation);
       default: {
-        const applied = applyWhole(this.done(), operation);
+        if (operation.type === "set-document") {
+          const applied = applyWhole(this.done(), operation);
+          this.#document = applied.document;
+          this.#kept = applied.document;
+          return applied.inverse;
+        }
+        // Any other leaves the record of the objects as it is, and its inverse keeps
+        // neither that nor a layer that holds any, so that the draft goes on with its own
+        // copies: a step that adds hundreds of layers, each with its objects, copied all
+        // objects of the drawing after each of them.
+        this.#thaw();
+        const applied = applyWhole(this.#document, operation);
         this.#document = applied.document;
-        this.#kept = applied.document;
         return applied.inverse;
       }
     }
