@@ -82,7 +82,7 @@ Send a link, or ask the chat to look something up: *How large is the hole of a n
 - **What it does shows in the chat,** as *Searching the web: …* and *Reading nabu.de*.
 - **Off.** *Assistant uses the web* in the settings, under *Chat*, keeps the chat off it. Links that you write are still loaded.
 
-The search is that of Claude Code or Codex, on your own plan, without a key. Promptline reads the pages itself, in a session without your sign-ins, so a page behind one stays closed. It opens only addresses from your messages, from a search and from pages that it read, and never one of your home network, where the X1, the C1 and the O1 are ([decision NNNN](decisions/NNNN-the-chat-searches-by-its-agent-and-promptline-reads-the-pages.md)).
+The search is that of Claude Code or Codex, on your own plan, without a key. Promptline reads the pages itself, in a session without your sign-ins, so a page behind one stays closed. It opens only addresses from your messages, from a search and from pages that it read, and never one of your home network, where the X1, the C1 and the O1 are ([decision 0713](decisions/0713-the-chat-searches-by-its-agent-and-promptline-reads-the-pages.md)).
 
 ## Drafts to choose from
 

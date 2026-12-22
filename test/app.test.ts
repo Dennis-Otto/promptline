@@ -1942,9 +1942,25 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
       headers: { cookie: cookie as string },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+  const connected = async () =>
+    (
+      (await fake.handlers.get("phone-status")?.(
+        ...([{}, false] as never[]),
+      )) as PhoneStatus
+    ).connected;
   const extras = async () => {
+    const before = await connected();
     const events = await ask("GET", "/api/events");
-    return (await eventsUntil(events, "extras"))[0]?.extras;
+    const [first] = await eventsUntil(events, "extras");
+    // The server hears a moment later that the page closed, and counts it until then.
+    for (
+      let tries = 0;
+      tries < 3000 && (await connected()) > before;
+      tries += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return first?.extras;
   };
   const quit = async () => {
     if (!pairedApps.delete(quit)) {
@@ -4488,6 +4504,11 @@ describe("the chat of the app", () => {
     const web = fake.served[0]?.web;
     assert.ok(web);
     assert.ok(web.on());
+    // Never the X1 in the home network.
+    assert.match(
+      (await web.browser.problem("http://192.168.1.50/")) ?? "",
+      /home network/,
+    );
     assert.equal(web.trail.knows("https://found.test/plan", []), false);
     const chat = fake.handlers.get("chat");
     const event = { sender: { send: () => {} } };
