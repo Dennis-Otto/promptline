@@ -181,6 +181,15 @@ describe("the languages", () => {
         key,
       );
       assert.doesNotMatch(german, /[^\s„(]…/, `${key} has no space before …`);
+      // The kerf is the Fuge or Schnittfuge, a finger der Zinken, and a hole that the
+      // laser cuts no Bohrung. The words to search by have more.
+      if (!key.startsWith("words.")) {
+        assert.doesNotMatch(german, /Schnittbreite|[Kk]eine Zinke\b/, key);
+      }
+      assert.ok(
+        !(/\bholes?\b/i.test(english) && german.includes("Bohrung")),
+        `${key} drills a hole: ${german}`,
+      );
       assert.doesNotMatch(
         german,
         /[a-zäöüß,] (?:Sie|Ihnen|Ihre?[mnrs]?)\b/,

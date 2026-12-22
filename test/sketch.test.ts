@@ -465,6 +465,10 @@ describe("texts and dimensions on a sketch", () => {
       drawnLength({ x: 0, y: 0 }, { x: 0, y: 9 }, frame, size),
       "4.5 mm",
     );
+    assert.equal(
+      drawnLength({ x: 0, y: 0 }, { x: 0, y: 9 }, frame, size, "de"),
+      "4,5 mm",
+    );
     assert.equal(drawnLength({ x: 0, y: 0 }, { x: 61, y: 0 }, null, size), "");
   });
 });

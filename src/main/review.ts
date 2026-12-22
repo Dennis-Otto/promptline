@@ -112,7 +112,7 @@ const MEANING: Record<string, (problem: Finding) => string> = {
   "mark-on-cut": () =>
     "are a mark and the part or the hole whose cut runs through it and takes a piece of it away: move it onto the part, or make it smaller",
   "pin-tight": (problem) =>
-    `are a hole and the part through it, which reaches ${problem.size} mm into the material around the hole: it doesn't go in or splits the part`,
+    `are a hole or slot and the part through it, which reaches ${problem.size} mm into the material around it: it doesn't go in or splits the part`,
   "pin-loose": (problem) =>
     `are a hole and the part through it, which fills only ${problem.size} % of the hole: it turns loose or doesn't grip`,
   tiny: () =>

@@ -10650,7 +10650,7 @@ async function thinWebSteps(page) {
     );
     await page.click("#check");
     await page.waitForSelector("#check-list:not([hidden])");
-    await listed("hole is smaller than the part through it");
+    await listed("hole or slot is smaller than the part through it");
     await listed(`hole is only ${loose.size} % filled`);
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });

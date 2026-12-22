@@ -6,6 +6,7 @@
  * zip of fflate, for the main process, the thread of the work and the tests alike.
  */
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { polygonTriangles, type Vec3 } from "../papercraft/mesh.ts";
 
 /** A mesh of triangles, or a cloud of points without any. */
 export interface Mesh {
@@ -176,8 +177,10 @@ export function readModel(bytes: Uint8Array, format: ModelFormat): Mesh {
 /** An STL, in binary or in text. */
 function readStl(bytes: Uint8Array): Mesh {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const count = bytes.length >= 84 ? view.getUint32(80, true) : -1;
-  const binary = count >= 0 && 84 + count * 50 === bytes.length;
+  const count = bytes.length >= 84 ? view.getUint32(80, true) : 0;
+  // Some programs write more after the triangles; text has a count beyond any file there.
+  const end = 84 + count * 50;
+  const binary = end === bytes.length || (count > 0 && end < bytes.length);
   const positions: number[] = [];
   const triangles: number[] = [];
   if (binary) {
@@ -203,7 +206,7 @@ function readStl(bytes: Uint8Array): Mesh {
   return meshOf(positions, triangles);
 }
 
-/** An OBJ: its vertices and its faces, each fanned into triangles. */
+/** An OBJ: its vertices and its faces, each cut into triangles. */
 function readObj(text: string): Mesh {
   const positions: number[] = [];
   const triangles: number[] = [];
@@ -221,13 +224,7 @@ function readObj(text: string): Mesh {
         const index = Number.parseInt(word.split("/")[0] as string, 10);
         return index < 0 ? count + index : index - 1;
       });
-      for (let at = 1; at + 1 < corners.length; at += 1) {
-        triangles.push(
-          corners[0] as number,
-          corners[at] as number,
-          corners[at + 1] as number,
-        );
-      }
+      cutUp(corners, positions, triangles);
     }
   }
   return meshOf(positions, triangles, objects);
@@ -350,7 +347,7 @@ function readPly(bytes: Uint8Array): Mesh {
         if (element === vertices) {
           positions.push(...axes.map((axis) => values[axis] as number));
         } else if (element.name === "face" && lists[0]) {
-          fan(lists[0], triangles);
+          cutUp(lists[0], positions, triangles);
         }
       }
     }
@@ -394,21 +391,28 @@ function readPly(bytes: Uint8Array): Mesh {
       if (element === vertices) {
         positions.push(...axes.map((axis) => values[axis] as number));
       } else if (element.name === "face" && list) {
-        fan(list, triangles);
+        cutUp(list, positions, triangles);
       }
     }
   }
   return meshOf(positions, triangles);
 }
 
-/** A polygon fanned into triangles from its first corner. */
-function fan(corners: readonly number[], triangles: number[]): void {
-  for (let at = 1; at + 1 < corners.length; at += 1) {
-    triangles.push(
-      corners[0] as number,
-      corners[at] as number,
-      corners[at + 1] as number,
-    );
+/** A polygon cut into triangles, also one with a dent; meshOf leaves out those of a point it lacks. */
+function cutUp(
+  corners: readonly number[],
+  positions: readonly number[],
+  triangles: number[],
+): void {
+  const points = corners.map(
+    (corner): Vec3 => [
+      positions[corner * 3] ?? Number.NaN,
+      positions[corner * 3 + 1] ?? Number.NaN,
+      positions[corner * 3 + 2] ?? Number.NaN,
+    ],
+  );
+  for (const part of polygonTriangles(points)) {
+    triangles.push(...part.map((at) => corners[at] as number));
   }
 }
 

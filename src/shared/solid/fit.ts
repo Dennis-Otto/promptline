@@ -10,7 +10,8 @@
  * And the fit of each hole through which another part passes, as a pin or an axle: a pin
  * larger than its hole doesn't go in or splits the part, and one that fills clearly less
  * of it than a fitting pin, as a square axle in the round hole of a disc, turns loose or
- * doesn't grip.
+ * doesn't grip. A slot open at an edge is measured as a hole is: one narrower than the
+ * part in it, as of a design drawn for a thinner sheet, takes that part only by force.
  *
  * Both take a press fit as a fit. Outlines that make up for the kerf widen the finger and
  * the pin and narrow the slot and the hole, so in the drawing they overlap by as much as
@@ -35,6 +36,7 @@ import type { Point } from "../document/path-data.ts";
 import { KERF_WIDEST } from "../document/web.ts";
 import { contentKey } from "../kept.ts";
 import type { ChosenPart } from "./build.ts";
+import { materialOf, openSlotsOf } from "./features.ts";
 import {
   glueGroups,
   holeShape,
@@ -102,20 +104,9 @@ export interface PartFit {
   readonly touches: boolean;
 }
 
-/**
- * The test of the material of each part, made once for it: the check asks it about
- * thousands of points, and a part is the same object until its drawing changes.
- */
-const materials = new WeakMap<SolidPart, (point: Point) => boolean>();
-
 /** Whether a point of the plate is material of a part: inside its outline and in none of its holes. */
 function material(chosen: ChosenPart, point: Point): boolean {
-  let test = materials.get(chosen.part);
-  if (!test) {
-    test = zoneTest([chosen.part.outline, ...chosen.part.holeLines]);
-    materials.set(chosen.part, test);
-  }
-  return test(point);
+  return materialOf(chosen.part)(point);
 }
 
 /**
@@ -583,14 +574,24 @@ const HOLE_GRID = 40;
 /** How far apart the points along the edge of a hole lie where a pin may reach into the material, in mm. */
 const EDGE_STEP = 0.1;
 
+/**
+ * The same of a slot open at an edge, whose walls are straight: a few points tell which
+ * part is in it and how far that reaches, where a crate has hundreds of them.
+ */
+const SLOT_GRID = 8;
+const SLOT_STEP = 2;
+
 /** How far apart the points out from the edge of a hole lie that measure how far a pin reaches, in mm. */
 const REACH_STEP = 0.05;
+
+/** The place of a slot open at the edge of a part, which is in its outline and none of its holes. */
+export const OPEN_SLOT = -1;
 
 /** How a hole of a placed part fits the part that passes through it. */
 export interface HoleFit {
   /** The part with the hole. */
   readonly part: ChosenPart;
-  /** The hole, by its place among the holes of the part. */
+  /** The hole, by its place among the holes of the part; OPEN_SLOT for a slot open at its edge. */
   readonly hole: number;
   /** The part through it that fills most of it. */
   readonly pin: ChosenPart;
@@ -618,7 +619,10 @@ function lineBox(points: readonly Point[]) {
 }
 
 /** The points along a closed line, a step apart, each with the way out of it, a unit vector. */
-function edgeOut(points: readonly Point[]): { at: Point; out: Point }[] {
+function edgeOut(
+  points: readonly Point[],
+  step: number,
+): { at: Point; out: Point }[] {
   // The way out lies on the right of a line that turns from x towards y, on its left
   // the other way round.
   let twice = 0;
@@ -630,15 +634,15 @@ function edgeOut(points: readonly Point[]): { at: Point; out: Point }[] {
   return points.flatMap((from, at) => {
     const to = points[(at + 1) % points.length] as Point;
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-    const count = Math.ceil(length / EDGE_STEP);
+    const count = Math.ceil(length / step);
     const out: Point = [
       (turn * (to[1] - from[1])) / length,
       (-turn * (to[0] - from[0])) / length,
     ];
-    return Array.from({ length: count }, (_, step) => ({
+    return Array.from({ length: count }, (_, each) => ({
       at: [
-        from[0] + ((to[0] - from[0]) * (step + 0.5)) / count,
-        from[1] + ((to[1] - from[1]) * (step + 0.5)) / count,
+        from[0] + ((to[0] - from[0]) * (each + 0.5)) / count,
+        from[1] + ((to[1] - from[1]) * (each + 0.5)) / count,
       ] as Point,
       out,
     }));
@@ -650,7 +654,7 @@ function edgeOut(points: readonly Point[]): { at: Point; out: Point }[] {
  * axle: the points of its area halfway through its part that the other parts hold in
  * their material, and the points out from its edge, a twentieth of a mm apart, as far as
  * those parts reach into the material around it. A hole that no part fills a quarter of
- * has no pin.
+ * has no pin. The slots open at the edges of the parts count as holes do.
  */
 export function holeFits(
   placed: readonly ChosenPart[],
@@ -670,8 +674,11 @@ export function holeFits(
     );
   // Where each part lies, as a key.
   const places = placed.map((each) => contentKey(each.placement));
+  const sheets = sheetsOf(placed, thickness);
+  const thicknesses = contentKey([thickness, sheets]);
   return placed.flatMap((base, index) => {
-    if (base.part.holeLines.length === 0) {
+    const slots = openSlotsOf(base.part, sheets);
+    if (base.part.holeLines.length + slots.length === 0) {
       return [];
     }
     const frame = frames[index] as Frame;
@@ -696,14 +703,19 @@ export function holeFits(
     );
     // The same part, where it lay, as thick, among the same parts where they lay, has
     // the same fits as last time.
-    const key = `${contentKey(thickness)}|${places[index]}|${others
+    const key = `${thicknesses}|${places[index]}|${others
       .map(({ other, place }) => `${partNumber(other.part)}:${place}`)
       .join("|")}`;
     const known = keptFits.get(base.part);
     const fits =
       known?.key === key
         ? known.fits
-        : fitsOfHoles(base, others, thickness, world);
+        : [
+            ...base.part.holeLines.map((line, hole) => ({ line, hole })),
+            ...slots.map((line) => ({ line, hole: OPEN_SLOT })),
+          ].flatMap(({ line, hole }) =>
+            fitsOfHole(base, line, hole, others, thickness, world),
+          );
     keptFits.set(base.part, { key, fits });
     return fits.map(
       (fit): HoleFit => ({
@@ -720,11 +732,14 @@ export function holeFits(
 }
 
 /**
- * The fits of the holes of a placed part among the parts near it, each pin by its
- * place among them; world puts a point of its plate halfway through it in the world.
+ * The fit of a hole of a placed part among the parts near it, its pin by its place among
+ * them, none where nothing passes; world puts a point of its plate halfway through it in
+ * the world.
  */
-function fitsOfHoles(
+function fitsOfHole(
   base: ChosenPart,
+  hole: readonly Point[],
+  number: number,
   others: readonly {
     readonly other: ChosenPart;
     readonly frame: Frame;
@@ -733,79 +748,78 @@ function fitsOfHoles(
   thickness: number,
   world: (point: Point) => Vector,
 ): KeptFit[] {
-  return base.part.holeLines.flatMap((hole, number): KeptFit[] => {
-    const box = lineBox(hole);
-    const inHole = zoneTest([hole]);
-    const samples = Array.from(
-      { length: HOLE_GRID ** 2 },
-      (_, at): Point => [
-        box.left + (((at % HOLE_GRID) + 0.5) * box.width) / HOLE_GRID,
-        box.top + ((Math.floor(at / HOLE_GRID) + 0.5) * box.height) / HOLE_GRID,
-      ],
-    ).filter(inHole);
-    const points = samples.map(world);
-    // Only a part whose box meets that of the points of the hole may fill it, a few
-    // of the many round a large part: a point in its material lies in its box, and a
-    // hair round the points keeps one that the rounding of the world moves.
-    const hair = 1e-6;
-    const spans = ([0, 1, 2] as const).map((axis) => {
-      let [least, most] = [Infinity, -Infinity];
-      for (const point of points) {
-        least = Math.min(least, point[axis]);
-        most = Math.max(most, point[axis]);
-      }
-      return [least - hair, most + hair] as const;
-    });
-    const near = others.filter(({ box }) =>
-      spans.every(
-        ([least, most], axis) =>
-          least <= (box.max[axis] as number) &&
-          (box.min[axis] as number) <= most,
-      ),
-    );
-    // How many of the points each other part holds, and how many any of them does.
-    const held = near.map(() => 0);
-    let filled = 0;
+  const [grid, step] =
+    number === OPEN_SLOT ? [SLOT_GRID, SLOT_STEP] : [HOLE_GRID, EDGE_STEP];
+  const box = lineBox(hole);
+  const inHole = zoneTest([hole]);
+  const samples = Array.from(
+    { length: grid ** 2 },
+    (_, at): Point => [
+      box.left + (((at % grid) + 0.5) * box.width) / grid,
+      box.top + ((Math.floor(at / grid) + 0.5) * box.height) / grid,
+    ],
+  ).filter(inHole);
+  const points = samples.map(world);
+  // Only a part whose box meets that of the points of the hole may fill it, a few
+  // of the many round a large part: a point in its material lies in its box, and a
+  // hair round the points keeps one that the rounding of the world moves.
+  const hair = 1e-6;
+  const spans = ([0, 1, 2] as const).map((axis) => {
+    let [least, most] = [Infinity, -Infinity];
     for (const point of points) {
-      let any = false;
-      near.forEach((each, at) => {
-        if (within(each.other, each.frame, thickness, point)) {
-          held[at] = (held[at] as number) + 1;
-          any = true;
-        }
-      });
-      filled += any ? 1 : 0;
+      least = Math.min(least, point[axis]);
+      most = Math.max(most, point[axis]);
     }
-    const most = Math.max(0, ...held);
-    if (most === 0 || most < PIN_LEAST * samples.length) {
-      return [];
-    }
-    const pins = near.filter((_, at) => (held[at] as number) > 0);
-    // Out from each point of the edge, as far as a pin holds the material around it.
-    const holds = (point: Point) =>
-      pins.some((each) =>
-        within(each.other, each.frame, thickness, world(point)),
-      ) && material(base, point);
-    // It ends at the edge of the part at the latest, where its material ends.
-    let reach = 0;
-    for (const { at, out } of edgeOut(hole)) {
-      let length = REACH_STEP;
-      while (holds([at[0] + out[0] * length, at[1] + out[1] * length])) {
-        reach = Math.max(reach, length);
-        length += REACH_STEP;
-      }
-    }
-    return [
-      {
-        hole: number,
-        pin: others.indexOf(near[held.indexOf(most)] as (typeof others)[0]),
-        filled: filled / samples.length,
-        reach: Math.round(reach * 100) / 100,
-        slot: holeShape(hole)?.kind === "slot",
-        at: [box.left + box.width / 2, box.top + box.height / 2],
-      },
-    ];
+    return [least - hair, most + hair] as const;
   });
+  const near = others.filter(({ box }) =>
+    spans.every(
+      ([least, most], axis) =>
+        least <= (box.max[axis] as number) && (box.min[axis] as number) <= most,
+    ),
+  );
+  // How many of the points each other part holds, and how many any of them does.
+  const held = near.map(() => 0);
+  let filled = 0;
+  for (const point of points) {
+    let any = false;
+    near.forEach((each, at) => {
+      if (within(each.other, each.frame, thickness, point)) {
+        held[at] = (held[at] as number) + 1;
+        any = true;
+      }
+    });
+    filled += any ? 1 : 0;
+  }
+  const most = Math.max(0, ...held);
+  if (most === 0 || most < PIN_LEAST * samples.length) {
+    return [];
+  }
+  const pins = near.filter((_, at) => (held[at] as number) > 0);
+  // Out from each point of the edge, as far as a pin holds the material around it.
+  const holds = (point: Point) =>
+    pins.some((each) =>
+      within(each.other, each.frame, thickness, world(point)),
+    ) && material(base, point);
+  // It ends at the edge of the part at the latest, where its material ends.
+  let reach = 0;
+  for (const { at, out } of edgeOut(hole, step)) {
+    let length = REACH_STEP;
+    while (holds([at[0] + out[0] * length, at[1] + out[1] * length])) {
+      reach = Math.max(reach, length);
+      length += REACH_STEP;
+    }
+  }
+  return [
+    {
+      hole: number,
+      pin: others.indexOf(near[held.indexOf(most)] as (typeof others)[0]),
+      filled: filled / samples.length,
+      reach: Math.round(reach * 100) / 100,
+      slot: number === OPEN_SLOT || holeShape(hole)?.kind === "slot",
+      at: [box.left + box.width / 2, box.top + box.height / 2],
+    },
+  ];
 }
 
 /** A fit of a hole as kept for its part: its pin by its place among the parts near it. */
@@ -872,6 +886,9 @@ export interface PinFit {
  *   as the knuckles of a lid on the pin of its hinge, the discs of a lock on their axle, or
  *   an axle in both walls that hold it, by its one hinge on either.
  *
+ * Of the slots by which two parts go into each other, crossed as the cards of a crate or
+ * side by side as the teeth of a comb, only the tightest counts.
+ *
  * Without a document, the parts make up for no kerf and nothing turns.
  */
 export function pinFits(
@@ -892,6 +909,7 @@ export function pinFits(
   // another part that stands still to its base only where it runs through the hole.
   const turns = (fit: HoleFit, one: string, other: string) =>
     one !== other &&
+    fit.hole !== OPEN_SLOT &&
     hinges.some(
       (joint) =>
         movesTo(joint, one, other, root, still) &&
@@ -899,7 +917,20 @@ export function pinFits(
           root(joint.base) === other ||
           runsThrough(joint, fit, thickness)),
     );
-  return holeFits(placed, thickness).map((fit) => {
+  const fits = holeFits(placed, thickness);
+  const tightest = new Map<string, HoleFit>();
+  const pairOf = (fit: HoleFit) =>
+    [fit.part.part.id, fit.pin.part.id].sort().join(" ");
+  for (const fit of fits.filter((each) => each.hole === OPEN_SLOT)) {
+    const before = tightest.get(pairOf(fit));
+    if (!before || fit.reach > before.reach) {
+      tightest.set(pairOf(fit), fit);
+    }
+  }
+  const counted = fits.filter(
+    (fit) => fit.hole !== OPEN_SLOT || tightest.get(pairOf(fit)) === fit,
+  );
+  return counted.map((fit) => {
     const tight = pinTight(fit, (kerfOf(fit.part) + kerfOf(fit.pin)) / 2);
     const [hole, pin] = [root(fit.part.part.id), root(fit.pin.part.id)];
     return {

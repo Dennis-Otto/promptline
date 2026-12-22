@@ -829,7 +829,7 @@ describe("the bar of a depth map", () => {
     assert.deepEqual(de({ kind: "failed", reason: "offline" }), {
       title: "Keine Tiefenkarte",
       detail:
-        "Das Tiefenmodell ließ sich nicht laden: Internetverbindung prüfen.",
+        "Das Tiefenmodell ließ sich nicht laden: Prüfe die Internetverbindung.",
       busy: false,
     });
     assert.equal(

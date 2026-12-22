@@ -7,6 +7,19 @@
  * functions, so that the window, the chat and the tests make the same.
  */
 
+import type { Refusal } from "../refusal.ts";
+import { earTriangles } from "./plane.ts";
+
+/** Why a model makes no paper: the words for an agent, and what the window says instead. */
+export class PaperError extends RangeError {
+  readonly refusal: Refusal;
+
+  constructor(message: string, refusal: Refusal) {
+    super(message);
+    this.refusal = refusal;
+  }
+}
+
 /** A point or a direction in 3D, in the units of the model. */
 export type Vec3 = readonly [number, number, number];
 
@@ -132,6 +145,38 @@ export function newell(points: readonly Vec3[]): Vec3 {
   return [x, y, z];
 }
 
+/**
+ * The triangles of a flat polygon, as triples of its corners, each turning as it does: a
+ * fan from its first corner, or cut off ear by ear where the polygon has a dent, as the
+ * side of a letter that Blender writes as one face, whose fan would reach outside it.
+ */
+export function polygonTriangles(
+  points: readonly Vec3[],
+): [number, number, number][] {
+  const normal: Vec3 = points.length > 3 ? newell(points) : [0, 0, 0];
+  const dented =
+    points.length > 3 &&
+    points.some((b, at) => {
+      const a = points[(at + points.length - 1) % points.length] as Vec3;
+      const c = points[(at + 1) % points.length] as Vec3;
+      return dot(cross(minus(b, a), minus(c, b)), normal) < 0;
+    });
+  if (!dented) {
+    return points
+      .slice(2)
+      .map((_, at): [number, number, number] => [0, at + 1, at + 2]);
+  }
+  // Its corners on its own plane, anticlockwise about its normal.
+  const u = unit(
+    cross(
+      normal,
+      Math.abs(normal[2]) < 0.9 * length(normal) ? [0, 0, 1] : [1, 0, 0],
+    ),
+  );
+  const v = unit(cross(normal, u));
+  return earTriangles(points.map((point) => [dot(point, u), dot(point, v)]));
+}
+
 /** The model moved and scaled: each point times the factor. */
 export function scaled(mesh: Mesh, factor: number): Mesh {
   return {
@@ -199,7 +244,9 @@ export function cleanMesh(mesh: Mesh, tolerance: number): Mesh {
       // prototype of the list as a point.
       const at = Number.isInteger(corner) ? index[corner] : undefined;
       if (at === undefined) {
-        throw new RangeError("A face of the model names a point it lacks.");
+        throw new PaperError("A face of the model names a point it lacks.", {
+          key: "papercraft.why.broken",
+        });
       }
       return at;
     }) as [number, number, number];

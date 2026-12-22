@@ -416,6 +416,48 @@ describe("the paper as objects of the drawing", () => {
     assert.ok(objectsOf(fallback).every((object) => object.kind === "path"));
   });
 
+  it("prints the faces without a picture in their colours, below the picture of the others", () => {
+    const document = createDocument({
+      width: 304.8,
+      height: 304.8,
+      machine: "c1",
+    });
+    const box = texturedBox();
+    // The first two sides are painted, the others show the picture.
+    const mixed = solidOf({
+      ...box,
+      triangles: box.triangles.map((triangle, at) =>
+        at < 4 ? { corners: triangle.corners, color: "#ff8800" } : triangle,
+      ),
+    });
+    const made = applyAll(
+      document,
+      paperEdit(document, mixed, netOf(mixed, unfold(mixed), NET_DEFAULTS), {
+        ...OPTIONS,
+        print: "picture",
+        title: "Box",
+        at: [0, 0],
+        room,
+        pictures: [PICTURE],
+      }).operations,
+    ).document;
+    const prints = objectsOf(made).filter((object) =>
+      object.name.startsWith("Box print"),
+    );
+    assert.deepEqual(
+      prints.map((object) => [object.kind, object.style.fill]),
+      [
+        ["path", "#ff8800"],
+        ["image", null],
+      ],
+    );
+    assert.equal(
+      (prints[0] as { d: string }).d.split("M").length - 1,
+      2,
+      "the two painted sides alone",
+    );
+  });
+
   it("perforates on the X1 into the cut layer, and draws all as lines on the O1", () => {
     const x1 = createDocument({ width: 297, height: 210, machine: "x1" });
     const perforated = applyAll(
@@ -589,6 +631,19 @@ describe("a model unfolded as the work thread does", () => {
       numbers: true,
     });
     assert.ok((asked.report.simplified as number) <= 100);
+  });
+
+  it("makes the model as long as asked by its own faces, not by a point that none has", () => {
+    const ball = shapeMesh({ kind: "icosphere", detail: 3 });
+    const { report } = unfoldModel({
+      mesh: { ...ball, positions: [...ball.positions, [900, 0, 0]] },
+      size: 120,
+      faces: 60,
+      room: { width: 290, height: 290 },
+      tabs: true,
+      numbers: true,
+    });
+    assert.equal(Math.max(...report.size), 120);
   });
 
   it("refuses a model of too few faces, or a face larger than the sheet", () => {

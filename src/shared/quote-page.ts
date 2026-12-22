@@ -186,7 +186,10 @@ export function quoteTables(quote: Quote, locale: Locale): string {
   const notes = [
     text("quote.ruleMaterial", { margin: WASTE_MARGIN }),
     text("quote.ruleTime"),
-    ...(quote.vat === 0 ? [text("quote.smallBusiness")] : []),
+    // The law on small businesses is Germany's, which a quote in another currency isn't of.
+    ...(quote.vat === 0
+      ? [text(quote.currency === "EUR" ? "quote.smallBusiness" : "quote.noVat")]
+      : []),
   ]
     .map((note) => `<li>${escaped(note)}</li>`)
     .join("");

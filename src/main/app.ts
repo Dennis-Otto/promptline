@@ -142,6 +142,7 @@ import {
   overBudget,
   PICTURE_CATALOG,
 } from "../shared/picture-models.ts";
+import { pictureWhy } from "../shared/picture-why.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -1995,7 +1996,11 @@ export function startApp(
               : await chatPictures(pictureHost, request, options.run);
       // Some of the pictures came: the slideshow shows those, and this says why no more.
       if ("files" in made && made.missing) {
-        noteInChat(text("chat.picturesMissing", made.missing), drawing);
+        const { count, why } = made.missing;
+        noteInChat(
+          text("chat.picturesMissing", { count, why: pictureWhy(why, text) }),
+          drawing,
+        );
       }
       if (made.cost !== undefined) {
         pictureSpend.add(made.cost);
@@ -4527,6 +4532,7 @@ export function startApp(
       nesting,
       show: showLook,
       parts: papercraft,
+      locale: () => locale,
     });
     // The window's models of 3D in flat parts: a file chosen or dropped onto the window,
     // taken apart, nested and put together in 3D, one step of the user.

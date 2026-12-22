@@ -10,6 +10,7 @@
  * the tests share them.
  */
 import { MAX_PLATES } from "./document/model.ts";
+import { formatNumber, type Locale } from "./i18n.ts";
 
 /**
  * What draws on the pad: the pen by hand, a straight line, a rectangle, an ellipse, a
@@ -538,14 +539,15 @@ export function padView(frame: SketchFrame, width: number): SketchView {
 
 /**
  * The length of a dimension drawn over the drawing, in mm, as the field of its value
- * offers it: whole mm from 10 mm, a tenth below; "" where the pad has no place in mm,
- * as on blank paper or over a picture of the chat.
+ * offers it, as the language writes it: whole mm from 10 mm, a tenth below; "" where
+ * the pad has no place in mm, as on blank paper or over a picture of the chat.
  */
 export function drawnLength(
   from: SketchPoint,
   to: SketchPoint,
   frame: SketchFrame | null,
   size: { readonly width: number; readonly height: number },
+  locale: Locale = "en",
 ): string {
   if (!frame) {
     return "";
@@ -554,7 +556,7 @@ export function drawnLength(
     ((to.x - from.x) * frame.width) / size.width,
     ((to.y - from.y) * frame.height) / size.height,
   );
-  return `${length >= 10 ? Math.round(length) : Math.round(length * 10) / 10} mm`;
+  return `${formatNumber(locale, length >= 10 ? Math.round(length) : Math.round(length * 10) / 10)} mm`;
 }
 
 /** The name of a colour of the pen by its value; black for one that the pen has not. */

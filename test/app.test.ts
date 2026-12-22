@@ -8280,7 +8280,7 @@ describe("pictures of Nano Banana in the app", () => {
     call("set-settings", { pictureBudget: "0,05" });
     const before = asked.length;
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
-      why: "The budget of pictures for this month is reached: $0.101 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+      why: "The budget of pictures for this month is reached: $0.101 of $0.05 spent. It can be raised in the settings, under Pictures; else the next month starts anew.",
     });
     assert.equal(asked.length, before);
     assert.ok(new PictureSpend(spendFile).month() > 0.067);

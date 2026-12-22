@@ -177,7 +177,13 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
     field.setAttribute("aria-label", field.placeholder);
     field.value =
       dimension && second && behind && ground.background
-        ? drawnLength(first, second, ground.frame, { width, height })
+        ? drawnLength(
+            first,
+            second,
+            ground.frame,
+            { width, height },
+            document.documentElement.lang === "de" ? "de" : "en",
+          )
         : "";
     field.hidden = false;
     field.focus();

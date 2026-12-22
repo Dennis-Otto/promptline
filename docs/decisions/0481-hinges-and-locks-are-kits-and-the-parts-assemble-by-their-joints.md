@@ -42,7 +42,8 @@ Option 2 for the mechanisms and option 3 for the assembly.
 - **The assembly** places each part as the rules of option 3 say:
   - A box goes together as its numbers say. Each panel is placed even where nesting turned or mirrored it on its plate.
   - Each kit goes on a box: a hinge on a hinged box, other kits on a box with a lid. `on` sends a kit elsewhere, or keeps it on its own.
-  - A kit that doesn't fit its box goes together on its own, and the answer says why.
+  - A box holds one kit of a kind. Two boxes with a hinge each get one each, and a second latch for one box goes together on its own, as both would lie in the same place.
+  - A kit that doesn't fit its box goes on the next that takes it, else together on its own, and the answer says why.
   - Plates join by their slots and tabs:
     - a tab into a mortise of its length;
     - two open slots crossed;
@@ -54,6 +55,7 @@ Option 2 for the mechanisms and option 3 for the assembly.
 - **The fit checks take the overlap of a press fit.** Outlines that make up for the kerf widen the fingers and pins and narrow the slots and holes, so in the drawing they overlap by as much as the kerf. One rule in `fit.ts` serves the fingers and the pins of the check of the drawing:
   - **Fingers.** A point of a finger counts as inside another part only where that part also holds the points beside it along the edge, `FIT_PRESS` = 0.4 mm away. That is the give of the material (`PIN_TOLERANCE`, 0.2 mm) plus the widest kerf of the materials. Before, every box with a kerf, such as the box sheet's default of 0.1 mm, was wrongly said to lie wrong.
   - **Pins.** A pin is `pin-tight` only where it reaches into the material round its hole further than `PIN_TOLERANCE` plus the kerf by which the outlines of its box or kit overlap.
+  - **Open slots.** A slot open at the edge of a part is measured as a hole is, by the rectangle of its walls. The search for the joints takes a slot up to 0.6 mm or a quarter of the thickness off, so that a design for another sheet still comes together; the check says that its boards don't go in.
   - **Turning holes.** A hole that turns on its pin by a hinge of the assembly is never `pin-loose`, such as the knuckles of a lid or the discs of a lock.
 
 ## Consequences

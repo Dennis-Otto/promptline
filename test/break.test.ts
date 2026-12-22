@@ -210,6 +210,6 @@ describe("break apart", () => {
         "de",
       ).map((item) => ("label" in item ? item.label : "—"));
     assert.ok(labels(true).includes(textOf("de")("menu.breakApart")));
-    assert.equal(labels(false).includes("Aufbrechen"), false);
+    assert.equal(labels(false).includes("Zerlegen"), false);
   });
 });

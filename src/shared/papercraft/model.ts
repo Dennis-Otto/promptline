@@ -11,6 +11,7 @@ import {
   facesOf,
   type Mesh,
   orientMesh,
+  PaperError,
   type Solid,
   scaled,
 } from "./mesh.ts";
@@ -98,8 +99,9 @@ export function unfoldModel(request: UnfoldModel): Unfolding {
   const tolerance = Math.max(1e-12, size * 1e-7);
   let mesh = cleanMesh(request.mesh, tolerance);
   if (mesh.triangles.length < MIN_FACES) {
-    throw new RangeError(
+    throw new PaperError(
       "The model has too few faces to make a body of paper.",
+      { key: "papercraft.why.few" },
     );
   }
   const triangles = mesh.triangles.length;
@@ -111,7 +113,9 @@ export function unfoldModel(request: UnfoldModel): Unfolding {
   }
   mesh = orientMesh(mesh);
   if (request.size !== undefined) {
-    mesh = scaled(mesh, request.size / size);
+    // By the points that the model keeps: a file may hold some that no face has, and a
+    // simpler model is a little smaller than the detailed one.
+    mesh = scaled(mesh, request.size / longest(mesh.positions));
   }
   let solid = facesOf(mesh, longest(mesh.positions) * 1e-6);
   const allowance = request.tabs ? NET_DEFAULTS.tabHeight : 0;
