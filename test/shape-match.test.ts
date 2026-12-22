@@ -271,13 +271,7 @@ describe("a shape found again", () => {
     // A tag, a plate for four screws, and a ring.
     const parts: readonly Loops[] = [
       [square(0, 0, 60), hole(30, 30)],
-      [
-        square(0, 0, 60),
-        hole(8, 8),
-        hole(52, 8),
-        hole(52, 52),
-        hole(8, 52),
-      ],
+      [square(0, 0, 60), hole(8, 8), hole(52, 8), hole(52, 52), hole(8, 52)],
       [circle(0, 0, 30, 90), circle(0, 0, 11).reverse()],
     ];
     for (const [index, part] of parts.entries()) {

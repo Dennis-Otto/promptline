@@ -213,74 +213,91 @@ function wrapped(turn: number): number {
   return turned === -180 ? 180 : turned;
 }
 
-/** Points turned over first where flipped, turned by degrees, then moved. */
-function placed(
-  points: readonly Point[],
-  turn: number,
-  flip: boolean,
-  dx: number,
-  dy: number,
-): Point[] {
-  const angle = (turn * Math.PI) / 180;
-  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-  const side = flip ? -1 : 1;
-  return points.map(
-    ([x, y]): Point => [
-      cos * side * x - sin * y + dx,
-      sin * side * x + cos * y + dy,
-    ],
-  );
-}
+/** Points as numbers side by side, x and y in turn, which a fit reads again and again. */
+type Flat = Float64Array;
 
-/** The nearest point of a closed loop to a point, and how far it is. */
-function nearest(
-  [px, py]: Point,
-  loop: readonly Point[],
-): { readonly point: Point; readonly distance: number } {
-  let best: Point = loop[0] as Point;
-  let least = Number.POSITIVE_INFINITY;
-  const count = loop.length;
-  for (let at = 0; at < count; at += 1) {
-    const from = loop[at] as Point;
-    const to = loop[(at + 1) % count] as Point;
-    const x0 = from[0];
-    const y0 = from[1];
-    const dx = to[0] - x0;
-    const dy = to[1] - y0;
-    const length = dx * dx + dy * dy;
-    const t =
-      length > 0
-        ? Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / length))
-        : 0;
-    const x = x0 + t * dx;
-    const y = y0 + t * dy;
-    const distance = Math.hypot(x - px, y - py);
-    if (distance < least) {
-      least = distance;
-      best = [x, y];
-    }
-  }
-  return { point: best, distance: least };
+function flat(points: readonly Point[]): Flat {
+  return Float64Array.from(points.flat());
 }
 
 /**
- * The mean distance of points to the nearest of loops, each at most CAP; of the
- * nearest share of them only, where `keep` is less than 1.
+ * How far a point lies from the nearest of closed loops, and the way there, across and
+ * down, into `way`.
  */
-function meanTo(points: readonly Point[], loops: Loops, keep = 1): number {
-  const distances = points.map((point) => {
-    let least = CAP;
-    for (const loop of loops) {
-      least = Math.min(least, nearest(point, loop).distance);
+function nearest(
+  px: number,
+  py: number,
+  loops: readonly Flat[],
+  way: Flat,
+): number {
+  let least = Number.POSITIVE_INFINITY;
+  for (const loop of loops) {
+    let x0 = loop[loop.length - 2] as number;
+    let y0 = loop[loop.length - 1] as number;
+    for (let at = 0; at < loop.length; at += 2) {
+      const x1 = loop[at] as number;
+      const y1 = loop[at + 1] as number;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const length = dx * dx + dy * dy;
+      const along = (px - x0) * dx + (py - y0) * dy;
+      const t = along <= 0 ? 0 : along >= length ? 1 : along / length;
+      const x = x0 + t * dx - px;
+      const y = y0 + t * dy - py;
+      const square = x * x + y * y;
+      if (square < least) {
+        least = square;
+        way[0] = x;
+        way[1] = y;
+      }
+      x0 = x1;
+      y0 = y1;
     }
-    return least;
-  });
-  const kept =
-    keep < 1
-      ? distances
-          .sort((one, two) => one - two)
-          .slice(0, Math.ceil(keep * distances.length))
-      : distances;
+  }
+  return Math.hypot(way[0] as number, way[1] as number);
+}
+
+/**
+ * The mean distance of points to the nearest of loops, each at most CAP; Infinity as
+ * soon as it is sure to be beyond `most`, without a look at the points left.
+ */
+function meanTo(
+  points: Flat,
+  loops: readonly Flat[],
+  most = Number.POSITIVE_INFINITY,
+): number {
+  const count = points.length / 2;
+  // A hair more, so that no rounding of the sum makes one beyond it that isn't.
+  const limit = most * count * (1 + 1e-9);
+  const way = new Float64Array(2);
+  let sum = 0;
+  for (let at = 0; at < points.length; at += 2) {
+    sum += Math.min(
+      CAP,
+      nearest(points[at] as number, points[at + 1] as number, loops, way),
+    );
+    if (sum > limit) {
+      return Number.POSITIVE_INFINITY;
+    }
+  }
+  return sum / count;
+}
+
+/** The mean distance to a loop of the SHARED points of all that lie nearest to it, each at most CAP. */
+function shareTo(points: Flat, loop: Flat): number {
+  const way = new Float64Array(2);
+  const distances = Float64Array.from({ length: points.length / 2 }, (_, at) =>
+    Math.min(
+      CAP,
+      nearest(
+        points[at * 2] as number,
+        points[at * 2 + 1] as number,
+        [loop],
+        way,
+      ),
+    ),
+  ).sort();
+  const kept = distances.subarray(0, Math.ceil(SHARED * distances.length));
   return kept.reduce((sum, each) => sum + each, 0) / kept.length;
 }
 
@@ -292,21 +309,42 @@ interface Pose {
   readonly dy: number;
 }
 
+/** Points turned over first where flipped, turned by degrees, then moved, as a pose says. */
+function placed(points: Flat, { turn, flip, dx, dy }: Pose): Flat {
+  const angle = (turn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const side = flip ? -1 : 1;
+  const out = new Float64Array(points.length);
+  for (let at = 0; at < points.length; at += 2) {
+    const x = points[at] as number;
+    const y = points[at + 1] as number;
+    out[at] = cos * side * x - sin * y + dx;
+    out[at + 1] = sin * side * x + cos * y + dy;
+  }
+  return out;
+}
+
 /**
  * How far apart a reference lies from the outline found in a pose: the mean of the
- * distances both ways; with `shared`, where the outline found holds other parts too,
- * those of the nearest share of the reference's points to it only.
+ * distances both ways, or Infinity as soon as it is sure to be beyond `most`, as most
+ * turns tried are; with `shared`, where the outline found holds other parts too, those
+ * of the nearest share of the reference's points to it only.
  */
 function costOf(
-  reference: readonly Point[],
-  found: readonly Point[],
+  reference: Flat,
+  found: Flat,
   pose: Pose,
   shared: boolean,
+  most = Number.POSITIVE_INFINITY,
 ): number {
-  const laid = placed(reference, pose.turn, pose.flip, pose.dx, pose.dy);
-  return shared
-    ? meanTo(laid, [found], SHARED)
-    : (meanTo(laid, [found]) + meanTo(found, [laid])) / 2;
+  const laid = placed(reference, pose);
+  if (shared) {
+    return shareTo(laid, found);
+  }
+  const there = meanTo(laid, [found], 2 * most);
+  return there === Number.POSITIVE_INFINITY
+    ? there
+    : (there + meanTo(found, [laid], 2 * most - there)) / 2;
 }
 
 /**
@@ -315,57 +353,113 @@ function costOf(
  * turn once more.
  */
 function fitted(
-  reference: readonly Point[],
-  found: readonly Point[],
+  reference: Flat,
+  found: Flat,
   start: Pose,
   shared: boolean,
   turning = true,
 ): Pose {
   let pose = start;
   let cost = costOf(reference, found, pose, shared);
+  const take = (tried: Pose) => {
+    const tryCost = costOf(reference, found, tried, shared, cost);
+    if (tryCost < cost) {
+      pose = tried;
+      cost = tryCost;
+    }
+  };
   const turnBy = (steps: readonly number[]) => {
     for (const step of turning ? steps : []) {
       for (const turn of [pose.turn - step, pose.turn + step]) {
-        const tried = { ...pose, turn };
-        const tryCost = costOf(reference, found, tried, shared);
-        if (tryCost < cost) {
-          pose = tried;
-          cost = tryCost;
-        }
+        take({ ...pose, turn });
       }
     }
   };
   turnBy([2, 1, 0.5, 0.25]);
+  const way = new Float64Array(2);
   for (let round = 0; round < 2; round += 1) {
-    const laid = placed(reference, pose.turn, pose.flip, pose.dx, pose.dy);
+    const laid = placed(reference, pose);
     let [sx, sy, count] = [0, 0, 0];
-    for (const point of laid) {
-      const { point: near, distance } = nearest(point, found);
+    for (let at = 0; at < laid.length; at += 2) {
+      const distance = nearest(
+        laid[at] as number,
+        laid[at + 1] as number,
+        [found],
+        way,
+      );
       // Where the outline found holds other parts too, only the points on it pull.
       if (!shared || distance <= CAP / 2) {
-        sx += near[0] - point[0];
-        sy += near[1] - point[1];
+        sx += way[0] as number;
+        sy += way[1] as number;
         count += 1;
       }
     }
-    const moved = {
+    take({
       ...pose,
       dx: pose.dx + sx / Math.max(1, count),
       dy: pose.dy + sy / Math.max(1, count),
-    };
-    const movedCost = costOf(reference, found, moved, shared);
-    if (movedCost < cost) {
-      pose = moved;
-      cost = movedCost;
-    }
+    });
   }
   turnBy([0.25, 0.125]);
   return pose;
 }
 
-/** Loops moved so that a point lies at 0, 0. */
-function about(loops: Loops, [mx, my]: Point): Point[][] {
-  return loops.map((loop) => loop.map(([x, y]): Point => [x - mx, y - my]));
+/**
+ * A shape as a fit takes it, worked out once for all that it is tried on: the middle of
+ * its outline, and about that its loops, its outline sampled to fit and to say the last
+ * error, its holes sampled, and the distances from it in each direction as it lies and
+ * turned over; what tells copies of it, wherever they lie; and how each part tried on it
+ * fitted best, by what tells that, as the parts of a design are often copies of one.
+ */
+interface Traced {
+  readonly middle: Point;
+  readonly loops: readonly Flat[];
+  readonly coarse: Flat;
+  readonly fine: Flat;
+  readonly holes: Flat;
+  readonly profiles: readonly [Float64Array, Float64Array];
+  readonly key: string;
+  readonly fits: Map<string, Fit>;
+}
+
+/** The pose in which a part fits a shape best, and how far apart their outlines lie then. */
+interface Fit {
+  readonly pose: Pose;
+  readonly error: number;
+}
+
+const traces = new WeakMap<Loops, Traced>();
+
+function tracedOf(loops: Loops): Traced {
+  const known = traces.get(loops);
+  if (known) {
+    return known;
+  }
+  const [mx, my] = middleOf(loops[0] as readonly Point[]);
+  const [outline, ...holes] = loops.map((loop) =>
+    loop.map(([x, y]): Point => [x - mx, y - my]),
+  ) as [Point[], ...Point[][]];
+  const over = outline.map(([x, y]): Point => [0 - x, y]);
+  const traced: Traced = {
+    middle: [mx, my],
+    loops: [outline, ...holes].map(flat),
+    coarse: flat(sampled(outline, SAMPLES)),
+    fine: flat(sampled(outline, FINAL_SAMPLES)),
+    holes: flat(holes.flatMap((hole) => sampled(hole, HOLE_SAMPLES))),
+    profiles: [
+      profileOf(sampled(outline, BINS * 3)),
+      profileOf(sampled(over, BINS * 3)),
+    ],
+    // To a tenth of a thousandth of a mm, below which copies differ by their sums.
+    key: JSON.stringify(
+      [outline, ...holes].map((loop) =>
+        loop.flat().map((value) => Math.round(value * 10_000)),
+      ),
+    ),
+    fits: new Map(),
+  };
+  traces.set(loops, traced);
+  return traced;
 }
 
 /** The matrix of a pose about the middles of the reference and of the shape found. */
@@ -393,6 +487,86 @@ export interface Within {
 }
 
 /**
+ * The best fit of a part on a shape from some starts, `still` the one that isn't turned
+ * at all, as a part that fits every way should lie: of those that come out about as good
+ * as the best, the one that the holes confirm, not turned over, and turned the least.
+ */
+function bestFit(
+  part: Traced,
+  target: Traced,
+  starts: readonly (Pose & { readonly still?: boolean })[],
+  shared: boolean,
+): Fit {
+  let least = Number.POSITIVE_INFINITY;
+  const scored = starts.map((start) => {
+    const { still } = start;
+    const pose = fitted(part.coarse, target.coarse, start, shared, !still);
+    // A fit beyond what the best so far lets count as good is none of them.
+    const error = costOf(
+      part.fine,
+      target.fine,
+      pose,
+      shared,
+      least + Math.max(SAME, least * 0.3),
+    );
+    least = Math.min(least, error);
+    // The holes of the reference, where the shape found has holes too: on them.
+    const holed =
+      part.loops.length > 1 && target.loops.length > 1
+        ? meanTo(placed(part.holes, pose), target.loops)
+        : 0;
+    return { pose, error, holed, slack: still ? STILL : undefined };
+  });
+  const good = scored.filter(
+    (each) => each.error <= least + (each.slack ?? Math.max(SAME, least * 0.3)),
+  );
+  // The holes only confirm a fit: a square with a hole in its middle fits as well a
+  // quarter round, its hole a few thousandths of a mm nearer or farther by chance.
+  const holed = Math.min(...good.map((each) => each.holed));
+  return good
+    .filter((each) => each.holed <= holed + Math.max(SAME, holed * 0.3))
+    .sort(
+      (one, two) =>
+        Number(one.pose.flip) - Number(two.pose.flip) ||
+        Math.abs(wrapped(one.pose.turn)) - Math.abs(wrapped(two.pose.turn)),
+    )[0] as Fit;
+}
+
+/** The best fit of a part alone on a shape, from each turn worth trying; once for all copies of the part. */
+function fitOn(part: Traced, target: Traced, flip: boolean): Fit {
+  const key = `${flip} ${part.key}`;
+  let fit = target.fits.get(key);
+  if (!fit) {
+    const starts = (flip ? [false, true] : [false]).flatMap((over) =>
+      guesses(part.profiles[over ? 1 : 0], target.profiles[0]).map((turn) => ({
+        turn,
+        flip: over,
+        dx: 0,
+        dy: 0,
+      })),
+    );
+    const still = { turn: 0, flip: false, dx: 0, dy: 0, still: true };
+    fit = bestFit(part, target, [...starts, still], false);
+    target.fits.set(key, fit);
+  }
+  return fit;
+}
+
+/** The fit of a part on an outline that holds other parts too, from where a match lays it. */
+function fitWithin(part: Traced, target: Traced, start: ShapeMatch): Fit {
+  const [x, y] = part.middle;
+  const [a, b, c, d, e, f] = start.matrix;
+  // Where the start lays the middle of the part, from the middle of the outline.
+  const pose: Pose = {
+    turn: start.turn,
+    flip: start.flipped,
+    dx: a * x + c * y + e - target.middle[0],
+    dy: b * x + d * y + f - target.middle[1],
+  };
+  return bestFit(part, target, [pose], true);
+}
+
+/**
  * How a reference lies on a shape found: turned, turned over where options.flip allows
  * it, and moved, so that their outlines lie as near as they go; null where its area or
  * its outline is another's, as a decoy's is. Of the fits that come out about as good
@@ -408,7 +582,7 @@ export function matchShape(
   options: MatchOptions = {},
   within?: Within,
 ): ShapeMatch | null {
-  const [outline, ...holes] = reference;
+  const [outline] = reference;
   const shape = within ? within.loops : found;
   const [foundOutline] = shape;
   if (!(outline && foundOutline && outline.length >= 3)) {
@@ -417,100 +591,19 @@ export function matchShape(
   if (!(within || sameArea(outline, foundOutline))) {
     return null;
   }
-  const from = middleOf(outline);
-  const to = middleOf(foundOutline);
-  const [centred, ...centredHoles] = about([outline, ...holes], from) as [
-    Point[],
-    ...Point[][],
-  ];
-  const target = about(shape, to);
-  const targetOutline = target[0] as Point[];
-  const shared = within !== undefined;
-  const starts: Pose[] = within
-    ? [
-        {
-          turn: within.start.turn,
-          flip: within.start.flipped,
-          // Where the start lays the reference's middle, from the middle of the outline.
-          dx:
-            within.start.matrix[0] * from[0] +
-            within.start.matrix[2] * from[1] +
-            within.start.matrix[4] -
-            to[0],
-          dy:
-            within.start.matrix[1] * from[0] +
-            within.start.matrix[3] * from[1] +
-            within.start.matrix[5] -
-            to[1],
-        },
-      ]
-    : (options.flip ? [false, true] : [false]).flatMap((flip) =>
-        guesses(
-          profileOf(sampled(placed(centred, 0, flip, 0, 0), BINS * 3)),
-          profileOf(sampled(targetOutline, BINS * 3)),
-        ).map((turn) => ({ turn, flip, dx: 0, dy: 0 })),
-      );
-  const coarse = sampled(centred, SAMPLES);
-  const targetCoarse = sampled(targetOutline, SAMPLES);
-  const fine = sampled(centred, FINAL_SAMPLES);
-  const targetFine = sampled(targetOutline, FINAL_SAMPLES);
-  // Not turned at all, as a part that fits every way should lie.
-  const still = shared
-    ? []
-    : [{ turn: 0, flip: false, dx: 0, dy: 0, still: true }];
-  const scored = [...starts, ...still].map((start) => {
-    const pose = fitted(
-      coarse,
-      targetCoarse,
-      start,
-      shared,
-      !("still" in start),
-    );
-    // The holes of the reference, where the shape found has holes too: on them.
-    const holed =
-      centredHoles.length > 0 && target.length > 1
-        ? meanTo(
-            centredHoles.flatMap((hole) =>
-              placed(
-                sampled(hole, HOLE_SAMPLES),
-                pose.turn,
-                pose.flip,
-                pose.dx,
-                pose.dy,
-              ),
-            ),
-            target,
-          )
-        : 0;
-    return {
-      pose,
-      error: costOf(fine, targetFine, pose, shared),
-      holed,
-      slack: "still" in start ? STILL : undefined,
-    };
-  });
-  const least = Math.min(...scored.map((each) => each.error));
-  const good = scored.filter(
-    (each) => each.error <= least + (each.slack ?? Math.max(SAME, least * 0.3)),
-  );
-  // The holes only confirm a fit: a square with a hole in its middle fits as well a
-  // quarter round, its hole a few thousandths of a mm nearer or farther by chance.
-  const holed = Math.min(...good.map((each) => each.holed));
-  const best = good
-    .filter((each) => each.holed <= holed + Math.max(SAME, holed * 0.3))
-    .sort(
-      (one, two) =>
-        Number(one.pose.flip) - Number(two.pose.flip) ||
-        Math.abs(wrapped(one.pose.turn)) - Math.abs(wrapped(two.pose.turn)),
-    )[0] as (typeof scored)[number];
-  if (best.error > (options.tolerance ?? tolerance(areaOf(outline)))) {
+  const part = tracedOf(reference);
+  const target = tracedOf(shape);
+  const { pose, error } = within
+    ? fitWithin(part, target, within.start)
+    : fitOn(part, target, options.flip === true);
+  if (error > (options.tolerance ?? tolerance(areaOf(outline)))) {
     return null;
   }
   return {
-    matrix: matrixOf(best.pose, from, to),
-    turn: Math.round(wrapped(best.pose.turn) * 100) / 100,
-    flipped: best.pose.flip,
-    error: Math.round(best.error * 1000) / 1000,
+    matrix: matrixOf(pose, part.middle, target.middle),
+    turn: Math.round(wrapped(pose.turn) * 100) / 100,
+    flipped: pose.flip,
+    error: Math.round(error * 1000) / 1000,
   };
 }
 
