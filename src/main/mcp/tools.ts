@@ -10024,7 +10024,7 @@ export const TOOLS: readonly Tool[] = [
       }
       const check = (test: () => void) => checked(reasons, test);
       const empty = (args.parts ?? []).filter(
-        (part) => !boxOfIds(document, idsOf(document, part.ids)),
+        (part) => !boxOfIds(document, idsNamed(document, part.ids)),
       );
       if (empty.length > 0) {
         reasons.push(
