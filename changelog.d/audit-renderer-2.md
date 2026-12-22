@@ -21,6 +21,8 @@
   keyboard can't type them; the menus and the shortcuts of F1 show the ones that yours has.
 - The sheet of the shortcuts (F1) names every shortcut, also those of the tabs, the settings, *Join*,
   *Paste in Place*, the real size and the search of the chat.
+- The history says every step in German in a German window: some fifty were in English or half of each,
+  such as those of the O1, the crystal, the jigs, the parts in 3D and the presets.
 
 ### Performance
 
