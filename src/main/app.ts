@@ -3836,9 +3836,14 @@ export function startApp(
           return;
         }
         if (codex) {
-          // The rules of the server, of which Codex reads only the first line.
-          const { RULES } = await import("./mcp/server.ts");
-          agents.configFile(RULES, CODEX_RULES_FILE);
+          // The rules of the server, of which Codex reads only the first line, and the
+          // common tools in short, which it would look up one by one.
+          const { RULES, toolList } = await import("./mcp/server.ts");
+          const { codexRules } = await import("./mcp/signatures.ts");
+          agents.configFile(
+            codexRules(RULES, (await toolList()).tools),
+            CODEX_RULES_FILE,
+          );
         }
         const steers = new Steering();
         // A window of the limits that runs short, which the chat says once, and the note

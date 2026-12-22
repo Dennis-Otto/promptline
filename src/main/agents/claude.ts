@@ -407,14 +407,14 @@ export function mcpConfig(url: string, token: string): string {
 }
 
 /**
- * What the process of Claude Code gets beside its arguments: the tools of Promptline
- * at once, not behind a search for them, which would cost a round of the model at
- * every message, and the rules of the server and the descriptions of its tools whole:
- * Claude Code cuts each after 2,048 characters unless told, which left the agent 6 of
- * the 43 rules.
+ * What the process of Claude Code gets beside its arguments: the tools of Promptline that
+ * nearly every chat needs at once (core.ts), the others behind its search for tools, as
+ * all of them take more than half of what the model keeps in mind; and the rules of the
+ * server and the descriptions of its tools whole: Claude Code cuts them unless told, which
+ * left the agent 6 of the 43 rules.
  */
 export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
-  ENABLE_TOOL_SEARCH: "false",
+  ENABLE_TOOL_SEARCH: "true",
   CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
 };
 
@@ -450,8 +450,9 @@ export function claudeArgs(
     "--mcp-config",
     configFile,
     "--strict-mcp-config",
+    // Without its search, Claude Code loads every tool of the server at once.
     "--tools",
-    read ? "Read" : "",
+    read ? "ToolSearch,Read" : "ToolSearch",
     "--disable-slash-commands",
     "--allowedTools",
     read ? `mcp__${SERVER},Read` : `mcp__${SERVER}`,

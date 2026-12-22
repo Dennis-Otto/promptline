@@ -29,6 +29,7 @@ import { textOf } from "../../shared/i18n.ts";
 import { knownFont } from "../font.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
 import { askedNow } from "./asked.ts";
+import { AT_ONCE, CORE_TOOLS } from "./core.ts";
 import {
   type FontSource,
   isToolImage,
@@ -339,10 +340,27 @@ export function toolList(): Promise<ListToolsResult> {
   return listed;
 }
 
-/** A server of MCP with the tools of Promptline, for one client. */
-export function mcpServer(workspace: Workspace): McpServer {
+/** The list of the tools for a chat of the window, which says what its agent has at once (core.ts). */
+export async function chatToolList(): Promise<ListToolsResult> {
+  const list = await toolList();
+  return {
+    ...list,
+    tools: list.tools.map((tool) =>
+      CORE_TOOLS.has(tool.name) ? { ...tool, _meta: AT_ONCE } : tool,
+    ),
+  };
+}
+
+/**
+ * A server of MCP with the tools of Promptline, for one client: a chat of the window, or
+ * another agent of the user, which loads them as it does those of every server.
+ */
+export function mcpServer(workspace: Workspace, chat = false): McpServer {
   const server = toolServer(workspace);
-  server.server.setRequestHandler(ListToolsRequestSchema, toolList);
+  server.server.setRequestHandler(
+    ListToolsRequestSchema,
+    chat ? chatToolList : toolList,
+  );
   return server;
 }
 
@@ -451,10 +469,9 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
     const token = /^Bearer (.+)$/.exec(
       request.headers.authorization ?? "",
     )?.[1];
+    const chat = token === undefined ? undefined : options.clients.get(token);
     const client =
-      token === undefined
-        ? undefined
-        : (options.clients.get(token) ?? options.allowed?.get(token));
+      chat ?? (token === undefined ? undefined : options.allowed?.get(token));
     if (client === undefined) {
       return answer(
         response,
@@ -469,75 +486,78 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       return answer(response, 400, "The body of the request is no JSON.");
     }
     const { port } = http.address() as AddressInfo;
-    const server = mcpServer({
-      history: options.history,
-      client,
-      changed: options.changed,
-      drawn: options.drawn,
-      geometry: options.geometry,
-      fonts: options.fonts,
-      picture: options.picture,
-      compact: options.compact,
-      compare: options.compare,
-      stills: options.stills,
-      product: options.product,
-      attachment: options.attachment,
-      atomm: options.atomm,
-      said: options.said,
-      origin: options.origin,
-      chosen: options.chosen,
-      keep: options.keep,
-      generate: options.generate,
-      preview: options.preview,
-      pictureJobs: options.pictureJobs,
-      pictureDefaults: options.pictureDefaults,
-      styleSmall: options.styleSmall,
-      rates: options.rates,
-      quoteRates: options.quoteRates,
-      offerQuote: options.offerQuote,
-      machines: options.machines,
-      modules: options.modules,
-      keepMachines: options.keepMachines,
-      view: options.view,
-      saveProject: options.saveProject,
-      bedView: options.bedView,
-      saveSvg: options.saveSvg,
-      offerGuide: options.offerGuide,
-      offerModel: options.offerModel,
-      showCrystal: options.showCrystal,
-      noteProgress: options.noteProgress,
-      guides: options.guides,
-      offerFile: options.offerFile,
-      openInXtool: options.openInXtool,
-      decodePicture: options.decodePicture,
-      shownPlate: options.shownPlate,
-      showPlate: options.showPlate,
-      saveXtool: options.saveXtool,
-      laser: options.laser,
-      solidcraft: options.solidcraft,
-      confirmMove: options.confirmMove,
-      scanProgress: options.scanProgress,
-      liveView: options.liveView,
-      openStep: options.openStep,
-      deviceOffsets: options.deviceOffsets,
-      openOffsetTest: options.openOffsetTest,
-      cutter: options.cutter,
-      printer: options.printer,
-      progress: options.progress,
-      nesting: options.nesting,
-      papercraft: options.papercraft,
-      icons: options.icons,
-      templates: options.templates,
-      work: options.work,
-      materials: options.materials,
-      depthModel: options.depthModel,
-      pictureModel: options.pictureModel,
-      showDepth: options.showDepth,
-      upscaleModel: options.upscaleModel,
-      image3d: options.image3d,
-      readText: options.readText,
-      ppi: options.ppi,
-    });
+    const server = mcpServer(
+      {
+        history: options.history,
+        client,
+        changed: options.changed,
+        drawn: options.drawn,
+        geometry: options.geometry,
+        fonts: options.fonts,
+        picture: options.picture,
+        compact: options.compact,
+        compare: options.compare,
+        stills: options.stills,
+        product: options.product,
+        attachment: options.attachment,
+        atomm: options.atomm,
+        said: options.said,
+        origin: options.origin,
+        chosen: options.chosen,
+        keep: options.keep,
+        generate: options.generate,
+        preview: options.preview,
+        pictureJobs: options.pictureJobs,
+        pictureDefaults: options.pictureDefaults,
+        styleSmall: options.styleSmall,
+        rates: options.rates,
+        quoteRates: options.quoteRates,
+        offerQuote: options.offerQuote,
+        machines: options.machines,
+        modules: options.modules,
+        keepMachines: options.keepMachines,
+        view: options.view,
+        saveProject: options.saveProject,
+        bedView: options.bedView,
+        saveSvg: options.saveSvg,
+        offerGuide: options.offerGuide,
+        offerModel: options.offerModel,
+        showCrystal: options.showCrystal,
+        noteProgress: options.noteProgress,
+        guides: options.guides,
+        offerFile: options.offerFile,
+        openInXtool: options.openInXtool,
+        decodePicture: options.decodePicture,
+        shownPlate: options.shownPlate,
+        showPlate: options.showPlate,
+        saveXtool: options.saveXtool,
+        laser: options.laser,
+        solidcraft: options.solidcraft,
+        confirmMove: options.confirmMove,
+        scanProgress: options.scanProgress,
+        liveView: options.liveView,
+        openStep: options.openStep,
+        deviceOffsets: options.deviceOffsets,
+        openOffsetTest: options.openOffsetTest,
+        cutter: options.cutter,
+        printer: options.printer,
+        progress: options.progress,
+        nesting: options.nesting,
+        papercraft: options.papercraft,
+        icons: options.icons,
+        templates: options.templates,
+        work: options.work,
+        materials: options.materials,
+        depthModel: options.depthModel,
+        pictureModel: options.pictureModel,
+        showDepth: options.showDepth,
+        upscaleModel: options.upscaleModel,
+        image3d: options.image3d,
+        readText: options.readText,
+        ppi: options.ppi,
+      },
+      chat !== undefined,
+    );
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,
       // Only a page or a program that names this machine, never another host that

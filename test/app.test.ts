@@ -43,7 +43,8 @@ import { knownFont } from "../src/main/font.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
-import { type McpOptions, RULES } from "../src/main/mcp/server.ts";
+import { type McpOptions, RULES, toolList } from "../src/main/mcp/server.ts";
+import { codexRules } from "../src/main/mcp/signatures.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
@@ -3054,7 +3055,10 @@ describe("the chat of the app", () => {
     assert.ok(codex?.args.includes("gpt-6.2-sol"));
     // The rules of the server lie in the folder that it runs in, as it reads only the
     // first line of those that a server gives.
-    assert.deepEqual(written.at(-1), [RULES, CODEX_RULES_FILE]);
+    assert.deepEqual(written.at(-1), [
+      codexRules(RULES, (await toolList()).tools),
+      CODEX_RULES_FILE,
+    ]);
     const token = codex?.environment?.PROMPTLINE_CHAT_TOKEN as string;
     assert.equal(fake.served[0]?.clients.get(token), "Codex");
     assert.match(
