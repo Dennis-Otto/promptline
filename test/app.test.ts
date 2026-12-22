@@ -107,6 +107,9 @@ function fakeElectron(
   };
   let locale = "en-US";
   let dialogAnswer = 2;
+  // What the page sends goes to every listener of its channel, as in Electron: two
+  // questions asked at once each hear the answers of both.
+  const heard = new Map<string, Set<Listener>>();
   const ipcListeners = new Map<string, Listener>();
   let permission: Listener | undefined;
   let openHandler: Listener | undefined;
@@ -260,9 +263,22 @@ function fakeElectron(
     ipcMain: {
       handle: (channel: string, handler: Listener) =>
         handlers.set(channel, handler),
-      on: (channel: string, listener: Listener) =>
-        ipcListeners.set(channel, listener),
-      removeListener: (channel: string) => ipcListeners.delete(channel),
+      on: (channel: string, listener: Listener) => {
+        const listeners = heard.get(channel) ?? new Set();
+        heard.set(channel, listeners.add(listener));
+        ipcListeners.set(channel, (...args) => {
+          for (const each of [...listeners]) {
+            each(...args);
+          }
+        });
+      },
+      removeListener: (channel: string, listener: Listener) => {
+        const listeners = heard.get(channel);
+        listeners?.delete(listener);
+        if (listeners?.size === 0) {
+          ipcListeners.delete(channel);
+        }
+      },
     },
     net: {
       fetch: (url: string) => {
