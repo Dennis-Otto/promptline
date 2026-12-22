@@ -37,6 +37,7 @@ const EN = {
   "window.toggleSidebar": "Show or hide the sidebar",
   "window.untitled": "Untitled",
   "file.sampleName": "Sample Project",
+  "number.point": ".",
   "tabs.documents": "Documents",
   "tabs.new": "New Tab",
   "tabs.close": "Close Tab",
@@ -4184,6 +4185,7 @@ const DE: Record<MessageKey, string> = {
   "window.toggleSidebar": "Seitenleiste ein- oder ausblenden",
   "window.untitled": "Ohne Titel",
   "file.sampleName": "Beispielprojekt",
+  "number.point": ",",
   "tabs.documents": "Dokumente",
   "tabs.new": "Neuer Tab",
   "tabs.close": "Tab schließen",
@@ -8395,6 +8397,11 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A number as the language of the texts writes it, where only they are at hand. */
+export function numberText(text: Text, value: number): string {
+  return String(value).replace(".", text("number.point"));
 }
 
 /** A plate, counted from 0, as the window and the phone name it: its number, and its name where it has one. */
