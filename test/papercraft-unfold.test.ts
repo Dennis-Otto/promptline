@@ -1,13 +1,23 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { convexHull3d, plateMesh } from "../src/shared/papercraft/hull.ts";
 import {
+  convexHull3d,
+  hullPoints,
+  plateMesh,
+} from "../src/shared/papercraft/hull.ts";
+import {
+  boundsOf,
   cleanMesh,
+  cross,
+  dot,
   edgesOf,
   facesOf,
   type Mesh,
+  meshReport,
+  minus,
   orientMesh,
   type Solid,
+  unit,
   type Vec3,
 } from "../src/shared/papercraft/mesh.ts";
 import {
@@ -331,6 +341,96 @@ describe("the hull and the plates of the 3D view", () => {
       [0.1, 0.1, -0.1],
     ]);
     assert.equal(below.triangles.length, 4);
+  });
+
+  it("holds every point of a design of large wheels, closed, however many points they have", () => {
+    // 30 wheels of 800 points, front and back: more numbers than one call takes.
+    const points: Vec3[] = [];
+    for (let wheel = 0; wheel < 30; wheel += 1) {
+      const [x, y] = [90 * Math.cos(wheel), 90 * Math.sin(2 * wheel)];
+      for (const z of [wheel, wheel + 3]) {
+        for (let at = 0; at < 800; at += 1) {
+          const angle = (at * Math.PI) / 400;
+          points.push([x + 20 * Math.cos(angle), y + 20 * Math.sin(angle), z]);
+        }
+      }
+    }
+    // Only the points on the outside of each count: the hull of the few is that of all.
+    const thinned = points.filter((_, at) => at % 40 === 0);
+    const hull = convexHull3d(thinned);
+    assert.equal(meshReport(cleanMesh(hull, 1e-6)).open, 0);
+    for (const { corners } of hull.triangles) {
+      const [a, b, c] = corners.map((at) => thinned[at] as Vec3) as [
+        Vec3,
+        Vec3,
+        Vec3,
+      ];
+      const normal = unit(cross(minus(b, a), minus(c, a)));
+      assert.ok(
+        thinned.every((point) => dot(normal, minus(point, a)) < 1e-6),
+        "a point lies outside",
+      );
+    }
+    const whole = convexHull3d(points);
+    assert.equal(whole.positions, points);
+    assert.ok(whole.triangles.length > hull.triangles.length);
+    const { min, max } = boundsOf(
+      whole.triangles.flatMap(({ corners }) =>
+        corners.map((at) => points[at] as Vec3),
+      ),
+    );
+    assert.deepEqual({ min, max }, boundsOf(points));
+  });
+
+  it("holds points all over a ball, each a corner of the hull", () => {
+    // A spiral from pole to pole, whose every point stands out.
+    const points = Array.from({ length: 300 }, (_, at): Vec3 => {
+      const z = 1 - (2 * at + 1) / 300;
+      const round = Math.sqrt(1 - z * z);
+      const angle = at * Math.PI * (3 - Math.sqrt(5));
+      return [round * Math.cos(angle), round * Math.sin(angle), z];
+    });
+    const hull = convexHull3d(points);
+    // A closed net of n corners has 2 n - 4 triangles.
+    assert.equal(hull.triangles.length, 596);
+    assert.equal(meshReport(cleanMesh(hull, 1e-9)).open, 0);
+    assert.equal(
+      new Set(hull.triangles.flatMap(({ corners }) => [...corners])).size,
+      300,
+    );
+  });
+
+  it("takes of an outline the points that a hull can touch, a curve of short lines as fewer", () => {
+    // The notch of an L lies inside its hull.
+    const corner: Point[] = [
+      [0, 0],
+      [30, 0],
+      [30, 10],
+      [10, 10],
+      [10, 30],
+      [0, 30],
+    ];
+    assert.deepEqual(
+      hullPoints(corner).sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+      [
+        [0, 0],
+        [0, 30],
+        [10, 30],
+        [30, 0],
+        [30, 10],
+      ],
+    );
+    const wheel = Array.from({ length: 2000 }, (_, at): Point => {
+      const angle = (at * Math.PI) / 1000;
+      return [30 * Math.cos(angle), 30 * Math.sin(angle)];
+    });
+    const fewer = hullPoints(wheel);
+    assert.ok(fewer.length < 200, `${fewer.length}`);
+    // No point of the wheel lies farther outside it than a hundredth of a mm.
+    fewer.forEach((from, at) => {
+      const to = fewer[(at + 1) % fewer.length] as Point;
+      assert.ok(wheel.every((point) => rightOf(from, to, point) < 0.0101));
+    });
   });
 
   it("refuses points that make no body", () => {

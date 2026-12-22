@@ -299,6 +299,17 @@ describe("the models of papercraft", () => {
   it("makes the 3D view a hull, or one part a plate", () => {
     const hull = designModel(viewOf(true));
     assert.equal(hull.positions.length, 16);
+    // A wheel of 2,000 short lines counts by the few that its hull needs.
+    const round = viewOf(true);
+    const wheel = Array.from({ length: 2000 }, (_, at): [number, number] => {
+      const angle = (at * Math.PI) / 1000;
+      return [20 + 20 * Math.cos(angle), 20 + 20 * Math.sin(angle)];
+    });
+    const wheels = designModel({
+      ...round,
+      parts: round.parts.map((part) => ({ ...part, outline: wheel })),
+    });
+    assert.ok(wheels.positions.length < 800, `${wheels.positions.length}`);
     assert.equal(designModel(viewOf(false), "Lid").triangles.length, 12);
     assert.equal(designModel(viewOf(false), "path-2").triangles.length, 12);
     assert.throws(

@@ -31,7 +31,11 @@ import {
   readObj,
   readStl,
 } from "../shared/papercraft/formats.ts";
-import { convexHull3d, plateMesh } from "../shared/papercraft/hull.ts";
+import {
+  convexHull3d,
+  hullPoints,
+  plateMesh,
+} from "../shared/papercraft/hull.ts";
 import type { Mesh, Triangle, Vec3 } from "../shared/papercraft/mesh.ts";
 import type { Unfolding } from "../shared/papercraft/model.ts";
 import {
@@ -294,7 +298,7 @@ export function designModel(model: SolidModel, part?: string): Mesh {
   }
   const points = model.parts.flatMap((each) =>
     [0, model.thickness].flatMap((depth) =>
-      each.outline.map(
+      hullPoints(each.outline).map(
         ([x, y]) =>
           [0, 1, 2].map(
             (axis) =>
