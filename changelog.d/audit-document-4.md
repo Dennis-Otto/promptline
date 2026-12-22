@@ -13,3 +13,4 @@
 ### Performance
 
 - A plate of two sides with many cuts no longer slows every step down: with 2,000 parts, the job of its back took more than a second after each step. Panning, zooming and dragging stay smooth too, as the front turned over is drawn from what was worked out before.
+- Peel tabs for a sheet of stickers come at once: 50 stickers froze the window for more than two seconds, 200 for 40.
