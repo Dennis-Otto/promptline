@@ -54,7 +54,7 @@ describe("the documentation", () => {
         .map((file) => `docs/${file}`),
     ];
     const wrong = pages.flatMap((page) =>
-      [...read(page).matchAll(/(\*\*|\*|")([^*"\n]{2,60})\1/g)]
+      [...read(page).matchAll(/(\*\*|\*|")([^*"\n]+)\1/g)]
         .map((match) => (match[2] as string).replace(/[ .:…]+$/, ""))
         .filter(
           (label) =>

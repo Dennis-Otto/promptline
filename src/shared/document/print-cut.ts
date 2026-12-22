@@ -10,6 +10,9 @@ import {
   type DrawObject,
   type Id,
   newId,
+  plateArtboard,
+  plateLeft,
+  plateTop,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 
@@ -28,6 +31,17 @@ export const DEFAULT_REGISTRATION: Registration = {
 
 /** The names that the layer of the marks has, in each language. */
 export const REGISTRATION_LAYERS = ["Registration marks", "Passermarken"];
+
+/** The sheet that a plate is, counted from 0: where it lies on the canvas and its size, in mm. */
+export function plateSheet(document: Document, plate: number) {
+  const { width, height } = plateArtboard(document, plate);
+  return {
+    x: plateLeft(document, plate),
+    y: plateTop(document, plate),
+    width,
+    height,
+  };
+}
 
 /**
  * The step that adds registration marks at the corners of the artboard, or of a sheet

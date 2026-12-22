@@ -45,6 +45,15 @@ export interface StillAsk {
   readonly apart: boolean;
   /** Whether the new parts show lifted out of their place, with an arrow to it. */
   readonly lift: boolean;
+  /** Whether a new part that is small in the picture shows large as well, beside it. */
+  readonly detail?: boolean;
+}
+
+/** A close look at a small new part, which shows in a circle beside the picture. */
+export interface StillDetail {
+  /** The middle of what it shows, and how far round it, in mm. */
+  readonly target: Vector;
+  readonly radius: number;
 }
 
 /** An arrow from where a new part comes to where it goes, in the world, in mm. */
@@ -85,6 +94,10 @@ export interface StillPlan {
   readonly pose: Pose;
   /** The height of the floor under all that shows, which takes the shadows, in mm. */
   readonly floor: number;
+  /** The close look at a small new part, where the picture was asked for one; null without. */
+  readonly detail: StillDetail | null;
+  /** Whether the look asked for shows the parts of the picture nearly only by their edges. */
+  readonly edgeOn: boolean;
 }
 
 /** The gap between a lifted part and its place, as a share of the size of what shows, and its least and most in mm. */
@@ -110,6 +123,37 @@ const SIDE_FACING = 0.3;
 const FEW_FOCUS = 4;
 
 /**
+ * How many parts of one shape a picture lifts at most: of more, as the 24 profiles of a
+ * tyre, one shows how they go in, the others in their places, where the arrows of all
+ * would lie in a tangle.
+ */
+export const MOST_ALIKE = 6;
+
+/** The corners above that show the depth of a piece. */
+const CORNERS = (
+  ["front-right", "front-left", "back-right", "back-left"] as const
+).map((look) => LOOK_ANGLES[look]);
+
+/** How small a new part is, as a share of the size of what shows, for a close look at it. */
+const SMALL_SHARE = 0.12;
+
+/** How far round a small new part, with where it goes, a close look at it reaches, as a share of their size. */
+const DETAIL_ROUND = 1.2;
+
+/** The most that a close look shows, as a share of the size of what shows: of more, it shows hardly more than the picture. */
+const DETAIL_SHARE = 0.35;
+
+/** How far a small part is lifted where a close look shows it, and how thick its arrow is, as shares of its own size. */
+const SMALL_LIFT = 2;
+const SMALL_ARROW = 0.08;
+
+/**
+ * How much of their faces parts must turn toward the camera on average, as the cosine
+ * to it, for a picture to show more than their edges.
+ */
+const LEAST_FACING = 0.15;
+
+/**
  * The share of the room before the next part in its way, beyond what it clears, that a
  * lifted part takes at most, so that it shows apart from that part too.
  */
@@ -124,6 +168,9 @@ const CLEAR_TOUCH = 0.01;
  * the parts that it goes into, and the gap beyond.
  */
 interface Lifted {
+  readonly id: string;
+  /** The parts glued on it, which go with it. */
+  readonly with: readonly string[];
   readonly box: WorldBox;
   readonly axis: number;
   readonly direction: Vector;
@@ -223,6 +270,71 @@ function along(from: Vector, direction: Vector, length: number): Vector {
   return from.map(
     (value, axis) => value + (direction[axis] as number) * length,
   ) as unknown as Vector;
+}
+
+/** How much of their faces parts turn toward the camera on average, by their size: 0 for plates seen by their edges alone. */
+function facingOf(parts: readonly ModelPart[], eye: Vector): number {
+  const area = (part: ModelPart) => part.width * part.height;
+  const whole = parts.reduce((sum, part) => sum + area(part), 0);
+  return whole === 0
+    ? 1
+    : parts.reduce(
+        (sum, part) => sum + area(part) * Math.abs(dot(part.frame.normal, eye)),
+        0,
+      ) / whole;
+}
+
+/**
+ * The close look at the new part nearest to the camera, with where it goes, where the
+ * largest of the new parts is small beside all that shows; null else.
+ */
+function detailOf(
+  parts: readonly { readonly own: WorldBox; readonly drawn: WorldBox }[],
+  whole: number,
+  eye: Vector,
+): StillDetail | null {
+  if (parts.some(({ own }) => radiusOf(own) > SMALL_SHARE * whole)) {
+    return null;
+  }
+  const { own, drawn } = parts.reduce((best, each) =>
+    dot(middle(each.own), eye) > dot(middle(best.own), eye) + 1e-9
+      ? each
+      : best,
+  );
+  const both = unionOf([own, drawn]);
+  const radius = DETAIL_ROUND * radiusOf(both);
+  return radius > DETAIL_SHARE * whole
+    ? null
+    : { target: middle(both), radius };
+}
+
+/**
+ * The lifted parts that a picture shows in their places after all: of more than a few
+ * of one shape, all but the one whose way comes most toward the camera and up.
+ */
+function resting(
+  lifted: readonly Lifted[],
+  partOf: (id: string) => ModelPart,
+  eye: Vector,
+): Set<string> {
+  const alike = new Map<string, Lifted[]>();
+  for (const each of lifted) {
+    const { form } = partOf(each.id);
+    alike.set(form, [...(alike.get(form) ?? []), each]);
+  }
+  const toward = ({ direction }: Lifted) => dot(direction, eye) + direction[2];
+  return new Set(
+    [...alike.values()].flatMap((group) => {
+      const shows = group.reduce((best, each) =>
+        toward(each) > toward(best) + 1e-9 ? each : best,
+      );
+      return group.length > MOST_ALIKE
+        ? group.flatMap((each) =>
+            each === shows ? [] : [each.id, ...each.with],
+          )
+        : [];
+    }),
+  );
 }
 
 /** The parts glued on a part, through each other, those that go with it, the part itself first. */
@@ -469,10 +581,15 @@ export function stillPlan(
       // As far as the gap, or less where another part lies beyond, so that it shows
       // apart from that part too; the parts that hold it by holes yield.
       const room = roomOf(direction, clear);
+      // A small part that a close look shows, near its place, so that both fill it.
+      const own =
+        ask.detail && radiusOf(box) <= SMALL_SHARE * radiusOf(all)
+          ? Math.min(gap, Math.max(LEAST_LIFT, SMALL_LIFT * radiusOf(box)))
+          : gap;
       const space =
         ROOM_SHARE * room >= LEAST_LIFT
-          ? Math.min(gap, ROOM_SHARE * room)
-          : gap;
+          ? Math.min(own, ROOM_SHARE * room)
+          : own;
       const lift = along([0, 0, 0], direction, clear + space);
       // What is glued on it goes with it where it comes in this step or after it: a
       // part placed before it lies where it lies already.
@@ -481,10 +598,19 @@ export function stillPlan(
         !(each in moves) &&
         (focusSet.has(each) ||
           (placed.get(each) as number) > (placed.get(id) as number));
-      for (const each of withGlued(id, model.parts, goes)) {
+      const going = withGlued(id, model.parts, goes);
+      for (const each of going) {
         moves[each] = lift;
       }
-      lifted.push({ box, axis, direction, clear, gap: space });
+      lifted.push({
+        id,
+        with: going.slice(1),
+        box,
+        axis,
+        direction,
+        clear,
+        gap: space,
+      });
     }
   }
   const drawn = new Map(
@@ -492,10 +618,24 @@ export function stillPlan(
   );
   // The floor under the parts where they lie and where they show, so that a part lifted
   // up casts its shadow where it goes.
-  const floor = Math.min(
-    ...[...rest.values(), ...drawn.values()].map((box) => box.min[2] as number),
-  );
+  const floorOf = () =>
+    Math.min(
+      ...[...rest].map(
+        ([id, box]) => box.min[2] + Math.min(0, moves[id]?.[2] ?? 0),
+      ),
+    );
   const given = ask.look ? LOOK_ANGLES[ask.look] : null;
+  // Whether the look asked for shows the new parts, or those that they go onto, nearly
+  // only by their edges, as walls from right above, so that nobody sees where they go.
+  const edgeOn =
+    given !== null &&
+    [focus, others].some(
+      (ids) =>
+        facingOf(
+          ids.map((id) => byId.get(id) as ModelPart),
+          eyeOf(...given),
+        ) < LEAST_FACING,
+    );
   if (focus.length === 0) {
     const whole = unionOf([...drawn.values()]);
     const [yaw, pitch] = given ?? LOOK_ANGLES["front-right"];
@@ -511,7 +651,9 @@ export function stillPlan(
       target: middle(whole),
       radius: radiusOf(whole),
       pose: ask.pose,
-      floor,
+      floor: floorOf(),
+      detail: null,
+      edgeOn,
     };
   }
   // A new part frames both where it comes from and where it goes. What hides it, its
@@ -525,7 +667,7 @@ export function stillPlan(
   // Fewer pieces of each of many new parts, as the 24 bars of a tyre, so that the
   // camera looks for as many lines of sight as for a few.
   const share = Math.min(1, FEW_FOCUS / focus.length);
-  const closer: Closer = {
+  const closer = (): Closer => ({
     pieces: focus.flatMap((id) =>
       platePieces(
         byId.get(id) as ModelPart,
@@ -542,18 +684,55 @@ export function stillPlan(
       const { part, move } = plate(at);
       return inPlate(part, model.thickness, point, move);
     },
-  };
-  const aim = aimAt(
-    focus.map((id) =>
-      unionOf([rest.get(id) as WorldBox, drawn.get(id) as WorldBox]),
-    ),
-    others.map((id) => drawn.get(id) as WorldBox),
-    given,
-    closer,
-  );
+  });
+  const aimed = (among: readonly (readonly [number, number])[] | null) =>
+    aimAt(
+      focus.map((id) => {
+        const box = rest.get(id) as WorldBox;
+        return unionOf([box, moved(box, moves[id] ?? still)]);
+      }),
+      others.map((id) => drawn.get(id) as WorldBox),
+      given,
+      closer(),
+      among,
+    );
+  const partOfId = (id: string) => byId.get(id) as ModelPart;
+  // Of many of one shape, one lifted, the others in their places, which another corner
+  // may show better, as the tyre of a wheel from the side of that wheel: from a corner
+  // all the same, as most of the profiles of a tyre face the front, which shows no wheel.
+  let aim = aimed(null);
+  let rests = resting(lifted, partOfId, eyeOf(aim.yaw, aim.pitch));
+  if (rests.size > 0) {
+    const lifts = { ...moves };
+    const rested = () => {
+      for (const [id, move] of Object.entries(lifts)) {
+        if (rests.has(id)) {
+          delete moves[id];
+        } else {
+          moves[id] = move;
+        }
+      }
+    };
+    rested();
+    aim = aimed(CORNERS);
+    rests = resting(lifted, partOfId, eyeOf(aim.yaw, aim.pitch));
+    rested();
+  }
   const eye = eyeOf(aim.yaw, aim.pitch);
   const thick = Math.max(LEAST_ARROW, ARROW_SHARE * radiusOf(all) * 2);
-  const arrows = lifted.flatMap((each) => liftArrows(each, eye, thick));
+  const going = lifted.filter((each) => !rests.has(each.id));
+  const arrows = going.flatMap((each) =>
+    liftArrows(
+      each,
+      eye,
+      ask.detail
+        ? Math.max(
+            LEAST_ARROW,
+            Math.min(thick, SMALL_ARROW * radiusOf(each.box)),
+          )
+        : thick,
+    ),
+  );
   return {
     shown,
     focus,
@@ -566,6 +745,19 @@ export function stillPlan(
     target: aim.target,
     radius: aim.radius,
     pose: ask.pose,
-    floor,
+    floor: floorOf(),
+    detail: ask.detail
+      ? detailOf(
+          (going.length > 0 ? going.map((each) => each.id) : focus).map(
+            (id) => ({
+              own: rest.get(id) as WorldBox,
+              drawn: moved(rest.get(id) as WorldBox, moves[id] ?? still),
+            }),
+          ),
+          radiusOf(all),
+          eye,
+        )
+      : null,
+    edgeOn,
   };
 }

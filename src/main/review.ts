@@ -24,6 +24,7 @@ const REVIEWED: readonly FindingKind[] = [
   "outside",
   "beyond-machine",
   "not-offered",
+  "vinyl-laser",
   "reserved",
   "overlap",
   "too-close",
@@ -91,6 +92,8 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `reaches beyond the working area of the ${problem.machine}`,
   "not-offered": (problem) =>
     `has the process ${problem.process}, which the ${problem.machine} doesn't offer`,
+  "vinyl-laser": (problem) =>
+    `is vinyl on a plate that the ${problem.machine} cuts: vinyl is PVC, which gives off chlorine under a laser, so move it to a plate of the C1 and never leave it as it is`,
   overlap: () => "lie on each other: the parts overlap",
   "too-close": (problem) =>
     `lie nearer than ${problem.size} mm to each other, too close to cut apart`,

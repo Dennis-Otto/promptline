@@ -512,6 +512,23 @@ describe("the print passes from the chat", () => {
       /The scan shows nothing like Night/,
     );
     scanStep(scene.scan);
+    // Where the user moves the picture meanwhile, its place on the scan is another.
+    const night = space.history.document.objects.night as DrawObject;
+    const move = (transform: DrawObject["transform"]) =>
+      space.history.commit({
+        label: "By hand",
+        author: { kind: "user" },
+        operations: [
+          { type: "update-object", id: "night", patch: { transform } },
+        ],
+      });
+    const aligning = call("align_print_to_scan", { id: "night" });
+    move([1, 0, 0, 1, 1, 1]);
+    await assert.rejects(
+      async () => aligning,
+      /Night changed while this call was at work/,
+    );
+    move(night.transform);
     const found = (await call("align_print_to_scan", { id: "night" })) as {
       moved: [number, number];
       note: string;

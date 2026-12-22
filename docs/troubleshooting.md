@@ -19,7 +19,7 @@ Look for what you see. If nothing here helps, [report it](#report-a-problem).
 - **Claude Code isn't found.** Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and sign in once with `claude` in a terminal, then *Check again* in the setup. Where it is installed but not found, give the path of its program in the settings, under *Chat*, in the field *Claude Code*.
 - **It is installed, but not signed in.** Run `claude` in a terminal and sign in there. Promptline has no sign-in of its own.
 - **ChatGPT can't be chosen.** It needs the Codex app of OpenAI, signed in with ChatGPT.
-- **The agent says nothing.** After 60 seconds, the chat says how long it has waited. *Try again* sends the message once more, without doing again what is done; *Stop* ends it.
+- **The agent says nothing.** After 60 seconds, or 5 minutes while Claude Code writes a whole drawing in one step, the chat says how long it has waited. *Try again* sends the message once more, without doing again what is done; *Stop* ends it.
 - **A limit of the plan stopped it.** The chat says when the limit starts anew and goes on by itself then, or the other agent takes over with a click ([When a limit stops the agent](check-and-chat.md#when-a-limit-stops-the-agent)).
 - **The chat can't reach the drawing.** The MCP server of Promptline didn't start, often because another program uses its port. Change *Port of the MCP server* in the settings and start Promptline again.
 - **It drew something wrong.** *Undo This Answer's Changes* under the answer takes all of it back.

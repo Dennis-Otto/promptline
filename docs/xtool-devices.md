@@ -514,7 +514,8 @@ A print that is cut runs a little beyond its cut, so that no white rim shows whe
 - each colour, by the fill of its shapes or else their stroke, on a layer of its own that kiss-cuts, and on a plate of its own, so that each colour is its own job on its own sheet;
 - the same registration marks, or the same frame, around each colour, so that the colours lie on each other when transferred;
 - each colour weeded on its own, with its frame around the whole design;
-- a picture is refused: vectorize it into shapes of its colours first.
+- a picture is refused: vectorize it into shapes of its colours first;
+- a design on a plate of the X1 is refused, whatever the artboard: vinyl is PVC, which gives off chlorine under a laser. So is one on a plate of the O1, which cuts nothing. The plates of the other colours are made on the machine of the design's plate. A layer in vinyl keeps that it is vinyl, and the check says so as an error once its plate is made on a machine whose laser cuts it.
 
 ### Heat transfer vinyl and transfer paper
 

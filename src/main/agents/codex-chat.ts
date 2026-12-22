@@ -14,6 +14,7 @@ import {
   type AgentProcess,
   agentTurn,
   type ChatEvent,
+  decoded,
   lines,
   SERVER,
 } from "./claude.ts";
@@ -22,6 +23,14 @@ import { type Steering, steerPrompt } from "./steer.ts";
 
 /** The variable of the environment that gives Codex the token of the server of Promptline. */
 export const CODEX_TOKEN_VARIABLE = "PROMPTLINE_CHAT_TOKEN";
+
+/**
+ * The file with the rules of Promptline in the folder that Codex runs in, which it reads
+ * as the instructions of a project: of those of a server of MCP it shows its model only
+ * the first line, and the command line of Windows is too short for them. A name of its
+ * own, so that no other agent reads it too.
+ */
+export const CODEX_RULES_FILE = "promptline-rules.md";
 
 /** The features of Codex that the chat leaves off: all that reaches beyond Promptline. */
 const OFF = [
@@ -76,6 +85,8 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     "web_search=disabled",
     "-c",
     "approval_policy=never",
+    "-c",
+    `project_doc_fallback_filenames=['${CODEX_RULES_FILE}']`,
     ...(turn.model ? ["--model", turn.model] : []),
     ...(turn.effort ? ["-c", `model_reasoning_effort=${turn.effort}`] : []),
     ...(turn.session ? [turn.session] : ["--sandbox", "read-only"]),
@@ -248,6 +259,12 @@ export async function* askCodex(
     const before = asked.session
       ? ((await rollouts?.thread(asked.session))?.totals ?? null)
       : { input: 0, cached: 0, output: 0 };
+    // Stopped before it runs, as while the links of the message or the rollouts were
+    // read: a signal that ended already tells nobody, so it is asked.
+    if (signal?.aborted) {
+      yield { type: "done", ok: false, text: "" };
+      return;
+    }
     const cut = new AbortController();
     const running = new Set<string>();
     // Only once its turn started does the session hold the message.
@@ -385,8 +402,8 @@ export async function codexModels(child: AgentProcess): Promise<CodexModel[]> {
     }
   })();
   let json = "";
-  for await (const chunk of child.stdout) {
-    json += chunk.toString();
+  for await (const text of decoded(child.stdout)) {
+    json += text;
   }
   await drained;
   await exit;

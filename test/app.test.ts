@@ -17,7 +17,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, mock } from "node:test";
 import { strToU8, zipSync } from "fflate";
-import type { AgentProcess } from "../src/main/agents/claude.ts";
+import {
+  type AgentProcess,
+  CLAUDE_ENVIRONMENT,
+} from "../src/main/agents/claude.ts";
+import { CODEX_RULES_FILE } from "../src/main/agents/codex-chat.ts";
 import {
   type AgentHost,
   accentColor,
@@ -37,7 +41,7 @@ import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
-import type { McpOptions } from "../src/main/mcp/server.ts";
+import { type McpOptions, RULES } from "../src/main/mcp/server.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
@@ -1899,7 +1903,7 @@ describe("the chat of the app", () => {
       runs[0]?.args[(runs[0]?.args.indexOf("--effort") ?? 0) + 1],
       "medium",
     );
-    assert.deepEqual(runs[0]?.environment, { ENABLE_TOOL_SEARCH: "false" });
+    assert.deepEqual(runs[0]?.environment, CLAUDE_ENVIRONMENT);
     // No row of its cost: this Claude Code told nothing of it.
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -2361,6 +2365,99 @@ describe("the chat of the app", () => {
     assert.equal(quitting.prevented, 1);
   });
 
+  it("ends Codex at its message and the pictures that are made before the app quits", async () => {
+    const fake = fakeElectron(false);
+    const state = { started: 0, kills: 0 };
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      // Codex at work, which reads its message once and hears of nothing after it.
+      spawn: () => {
+        state.started += 1;
+        const closing: ((code: number) => void)[] = [];
+        let end = () => {};
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+          })(),
+          stderr: chunks(""),
+          kill: () => {
+            state.kills += 1;
+            end();
+            setImmediate(() => {
+              for (const close of closing) {
+                close(1);
+              }
+            });
+          },
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") {
+              closing.push(listener);
+            }
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const asking = fake.handlers.get("chat")?.(
+      ...([event, "Draw a box"] as never[]),
+    );
+    await until(() => state.started === 1);
+    const jobs = fake.served[0]?.pictureJobs as NonNullable<
+      McpOptions["pictureJobs"]
+    >;
+    let cancelled = 0;
+    jobs.start(
+      1,
+      (run) =>
+        new Promise((resolve) => {
+          run.signal.addEventListener("abort", () => {
+            cancelled += 1;
+            resolve({ files: [] });
+          });
+        }),
+    );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const before = quits();
+    let prevented = 0;
+    const quit = () =>
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => (prevented += 1) }] as never[]),
+      );
+    quit();
+    assert.equal(prevented, 1);
+    assert.ok(state.kills > 0);
+    assert.equal(cancelled, 1);
+    await until(() => quits() === before + 1);
+    await asking;
+    // Stopped, not failed, and nothing starts again meanwhile.
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: false, text: "" },
+    ]);
+    assert.equal(state.started, 1);
+    // The app goes at once now.
+    quit();
+    assert.equal(prevented, 1);
+  });
+
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
     // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
@@ -2386,9 +2483,13 @@ describe("the chat of the app", () => {
       prompt: string;
     }[] = [];
     const fake = fakeElectron(false);
+    const written: [string, string | undefined][] = [];
     const agents: AgentHost = {
       attachments: (files) => files.map((file) => `/agent/${file.name}`),
-      configFile: () => "mcp.json",
+      configFile: (content, name) => {
+        written.push([content, name]);
+        return name ?? "mcp.json";
+      },
       spawn: (args, command, environment) => {
         const run = { args, command, environment, prompt: "" };
         runs.push(run);
@@ -2457,6 +2558,9 @@ describe("the chat of the app", () => {
     assert.equal(codex?.command, process.execPath);
     assert.equal(codex?.args[0], "exec");
     assert.ok(codex?.args.includes("gpt-6.2-sol"));
+    // The rules of the server lie in the folder that it runs in, as it reads only the
+    // first line of those that a server gives.
+    assert.deepEqual(written.at(-1), [RULES, CODEX_RULES_FILE]);
     const token = codex?.environment?.PROMPTLINE_CHAT_TOKEN as string;
     assert.equal(fake.served[0]?.clients.get(token), "Codex");
     assert.match(
@@ -3335,16 +3439,33 @@ describe("the chat of the app", () => {
     const window = fake.windows[0];
     assert.ok(window);
     window.loading = false;
+    // It says of each picture that it can't bring it to 500 pixels per inch, so that it
+    // stays as it came: of this one and, where that waited until now, the one before.
+    const { send } = window.webContents;
+    window.webContents.send = (channel, ...args) => {
+      const count = send(channel, ...args);
+      const asked = args[0] as Asked[1];
+      if (channel === "geometry" && asked.request.kind === "ppi") {
+        queueMicrotask(() =>
+          fake.ipcListeners.get("geometry-answer")?.(
+            ...([{ sender: window.webContents }, asked.id, null] as never[]),
+          ),
+        );
+      }
+      return count;
+    };
     const picked = pick(picture, true);
     type Asked = [
       string,
       { id: number; request: { kind: string; ids: string[] } },
     ];
-    const cut = () =>
-      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
-    await until(() => cut().length === 1);
-    const [, { id: asking, request }] = cut()[0] as Asked;
-    assert.equal(request.kind, "clip");
+    const askedFor = (kind: string) =>
+      (
+        fake.sent.filter(([channel]) => channel === "geometry") as Asked[]
+      ).filter(([, asked]) => asked.request.kind === kind);
+    // The window may be asked to sharpen the picture placed before it at the same moment.
+    await until(() => askedFor("clip").length === 1);
+    const [, { id: asking, request }] = askedFor("clip")[0] as Asked;
     fake.ipcListeners.get("geometry-answer")?.(
       ...([
         { sender: window.webContents },
@@ -3362,27 +3483,11 @@ describe("the chat of the app", () => {
       ] as never[]),
     );
     assert.equal(await picked, true);
-    // A moment after, the window brings it to 500 pixels per inch of its size; this
-    // one says that it can't, and the picture stays as it came.
-    const ppi = () =>
-      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
-    await until(() => ppi().length === 1);
-    fake.ipcListeners.get("geometry-answer")?.(
-      ...([
-        { sender: window.webContents },
-        (ppi()[0] as Asked)[1].id,
-        null,
-      ] as never[]),
-    );
-    // Then it asks for the other picture placed, which it can't bring there either:
-    // answered, so that no question waits for the window's minute after the test.
-    await until(() => ppi().length === 2);
-    fake.ipcListeners.get("geometry-answer")?.(
-      ...([
-        { sender: window.webContents },
-        (ppi()[1] as Asked)[1].id,
-        null,
-      ] as never[]),
+    // A moment after, the window is asked to bring it to 500 pixels per inch of its size.
+    await until(() =>
+      askedFor("ppi").some(([, asked]) =>
+        asked.request.ids.includes(request.ids[0] as string),
+      ),
     );
     const onPart = options?.history.document.objects[request.ids[0] as string];
     assert.equal(onPart?.kind === "image" && onPart.clip, "frame");

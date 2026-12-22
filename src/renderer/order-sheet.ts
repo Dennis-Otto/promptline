@@ -24,6 +24,9 @@ import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { euros } from "./price-view.ts";
 
+/** The text of a file of orders, read as the chat reads it. */
+export { orderFileText } from "../shared/document/table.ts";
+
 /** The largest table of orders that the sheet loads from a file, in bytes. */
 export const MAX_ORDER_FILE = 1024 * 1024;
 
@@ -91,15 +94,6 @@ export function unreadFont(
     }
   }
   return null;
-}
-
-/** The text of a file of orders: UTF-8, else Windows-1252, as Excel in Germany saves a CSV. */
-export function orderFileText(bytes: ArrayBuffer | Uint8Array): string {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
-  }
 }
 
 /**

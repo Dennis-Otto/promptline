@@ -5,7 +5,7 @@
  * the MCP server group by it alike.
  */
 import type { Document, Id } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import type { Operation } from "./operations.ts";
 
 /**
  * The moves that bring the objects of a group together on each of their layers, for
@@ -15,29 +15,58 @@ export function gatherMoves(
   document: Document,
   order: readonly Id[],
 ): Operation[] {
-  let running = document;
-  const moves: Operation[] = [];
-  for (const { id: layer } of document.layers) {
-    const here = (at: Document) =>
-      (
-        at.layers.find(
-          (each) => each.id === layer,
-        ) as Document["layers"][number]
-      ).objects;
-    const members = order.filter((id) => here(document).includes(id));
-    // From the top down, each goes right below the one above it.
-    for (let at = members.length - 2; at >= 0; at -= 1) {
-      const member = members[at] as Id;
-      const above = members[at + 1] as Id;
-      const objects = here(running);
-      if (objects[objects.indexOf(above) - 1] === member) {
+  const members = new Set(order);
+  return document.layers.flatMap(({ id: layer, objects }) => {
+    const moves: Operation[] = [];
+    // From the top down, each goes right below the one above it. What lies below one
+    // that moves keeps its place, so that each lies where it did as its turn comes.
+    let place = -1;
+    for (let at = objects.length - 1; at >= 0; at -= 1) {
+      const id = objects[at] as Id;
+      if (!members.has(id)) {
         continue;
       }
-      const index = objects.filter((each) => each !== member).indexOf(above);
-      const move: Operation = { type: "move-object", id: member, layer, index };
-      running = apply(running, move).document;
-      moves.push(move);
+      if (place === -1) {
+        place = at;
+        continue;
+      }
+      place -= 1;
+      if (at !== place) {
+        moves.push({ type: "move-object", id, layer, index: place });
+      }
     }
-  }
-  return moves;
+    return moves;
+  });
+}
+
+/**
+ * The step that groups objects, in their order from the bottom up, as a group of an id
+ * and a name: they gather on each of their layers, and the groups that hold nothing
+ * then go.
+ */
+export function groupOperations(
+  document: Document,
+  order: readonly Id[],
+  group: { readonly id: Id; readonly name: string },
+): Operation[] {
+  const members = new Set(order);
+  const held = new Set(
+    Object.values(document.objects).flatMap((object) =>
+      object.group && !members.has(object.id) ? [object.group] : [],
+    ),
+  );
+  return [
+    { type: "add-group", group },
+    ...gatherMoves(document, order),
+    ...order.map(
+      (id): Operation => ({
+        type: "update-object",
+        id,
+        patch: { group: group.id },
+      }),
+    ),
+    ...Object.keys(document.groups ?? {}).flatMap((id): Operation[] =>
+      held.has(id) ? [] : [{ type: "remove-group", id }],
+    ),
+  ];
 }

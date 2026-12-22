@@ -2314,6 +2314,10 @@ body[data-paired="false"] .tabs {
 .guide-step {
   padding: 12px 16px 20px;
 }
+.guide-chapter {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
 .guide-step-title {
   margin: 0 0 6px;
   color: var(--accent);

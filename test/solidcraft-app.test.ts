@@ -241,6 +241,7 @@ const BUILT: BuildResult = {
   thickness: 3,
   assembled: false,
   file: "/builds/Untitled.sc",
+  spared: null,
   refused: [],
   problems: [{ kind: "body-missing", part: "Lid" }],
   picture: null,

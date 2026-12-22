@@ -95,6 +95,11 @@ export function isO1(machine: string | undefined): boolean {
   return machine === "o1" || machine === "o1-small" || machine === "o1-rotary";
 }
 
+/** Whether a machine of xTool works with a laser: the X1, inside a crystal too. */
+export function isLaserMachine(machine: string | undefined): boolean {
+  return machine === "x1" || machine === "x1-crystal";
+}
+
 export const MACHINES: readonly Machine[] = [
   {
     id: "x1",

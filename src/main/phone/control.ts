@@ -49,11 +49,11 @@ export class PhoneControl {
 
   /** Starts the server where the user left it on at the last start of the app. */
   resume(): Promise<PhoneStatus> {
-    return this.set(this.phones.on);
+    return this.set(this.phones.on, false);
   }
 
   /** Lets phones reach the app, or no more; the status once the server runs or is gone. */
-  set(on: boolean): Promise<PhoneStatus> {
+  set(on: boolean, pairs = true): Promise<PhoneStatus> {
     const next = this.busy.then(async () => {
       if (on !== this.phones.on) {
         this.phones.setOn(on);
@@ -79,7 +79,7 @@ export class PhoneControl {
         this.running = null;
         await running?.close();
       }
-      return this.status();
+      return this.status(pairs);
     });
     this.busy = next;
     return next;
@@ -110,10 +110,15 @@ export class PhoneControl {
     return running && first ? `http://${first}:${running.port}/` : null;
   }
 
-  /** What the sheet shows: the code to pair with only while the server runs. */
-  status(): PhoneStatus {
+  /**
+   * What the sheet shows: the code to pair with only while the server runs, and only
+   * where the sheet asks for it by `pairs`, so that no code pairs a phone while nobody
+   * looks at it; none for a moment after wrong codes ended the last.
+   */
+  status(pairs = true): PhoneStatus {
     const running = this.running;
-    const pairing = running ? this.phones.code() : null;
+    const paused = running !== null && this.phones.paused;
+    const pairing = running && pairs && !paused ? this.phones.code() : null;
     return {
       on: this.phones.on,
       port: running?.port ?? null,
@@ -124,6 +129,7 @@ export class PhoneControl {
       phones: this.phones.list(),
       connected: running?.connected() ?? 0,
       problem: this.phones.on ? this.problem : null,
+      ...(paused ? { paused } : {}),
     };
   }
 

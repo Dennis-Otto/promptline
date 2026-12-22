@@ -360,25 +360,27 @@ function seen(
  * Where the camera looks at new parts among others: from the heading and the pitch
  * where they show best, plainly or through others, or from the one given; the parts
  * that hide much of them see-through; at them with what lies round them, within all
- * that shows. The parts are their boxes, or closer where the caller knows their shapes.
+ * that shows. The parts are their boxes, or closer where the caller knows their shapes;
+ * `among` holds the headings and pitches to choose from, all of them without it.
  */
 export function aimAt(
   focus: readonly WorldBox[],
   others: readonly WorldBox[],
   given: readonly [yaw: number, pitch: number] | null = null,
   closer: Closer | null = null,
+  among: readonly (readonly [yaw: number, pitch: number])[] | null = null,
 ): Aim {
   const all = (closer?.pieces ?? focus.flatMap(pieces)).filter(
     (piece) => !covered(piece, others, closer),
   );
-  const directions: (readonly [number, number])[] = given
+  const directions: readonly (readonly [number, number])[] = given
     ? [given]
-    : [
+    : (among ?? [
         ...PITCHES.flatMap((pitch) =>
           HEADINGS.map((yaw) => [yaw, pitch] as const),
         ),
         [0, Math.PI / 2],
-      ];
+      ]);
   let best: {
     yaw: number;
     pitch: number;
