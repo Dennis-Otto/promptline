@@ -5,6 +5,7 @@ import { moveEdit } from "../src/renderer/tools/select.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { browserTimer } from "./browser-timer.ts";
 
 /** Nudges with a clock of their own, and a nudge of objects as the window makes it. */
 function nudging() {
@@ -81,6 +82,16 @@ describe("the nudges that the drawing doesn't show yet", () => {
     const left = sent.from(gone, ["star", "circle"]);
     assert.deepEqual(at(left, "star"), [x + 1, y]);
     assert.equal(left.objects.circle, undefined);
+  });
+
+  it("wait by the timer of the page as a browser wants it called", (context) => {
+    context.mock.method(globalThis, "setTimeout", browserTimer);
+    const sent = new NudgesSent();
+    const edit = moveEdit(start, ["star"], 1, 0);
+    assert.ok(edit);
+    sent.sent(["star"], edit.operations);
+    sent.answered(true);
+    assert.notEqual(sent.from(start, ["star"]), start);
   });
 
   it("are forgotten as one is refused, or another step comes", () => {

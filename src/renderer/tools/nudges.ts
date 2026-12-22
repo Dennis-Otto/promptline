@@ -18,7 +18,12 @@ export class NudgesSent {
   #open = 0;
   readonly #later: (go: () => void, ms: number) => unknown;
 
-  constructor(later: (go: () => void, ms: number) => unknown = setTimeout) {
+  // The timer of the page by a function of its own: called as a member of this class, a
+  // browser refuses it, which Node doesn't.
+  constructor(
+    later: (go: () => void, ms: number) => unknown = (go, ms) =>
+      setTimeout(go, ms),
+  ) {
     this.#later = later;
   }
 

@@ -19,8 +19,11 @@ export class LargerPictures {
   readonly #giveUp: (timer: unknown) => void;
   #timer: unknown = null;
 
+  // The timer of the page by a function of its own: called as a member of this class, a
+  // browser refuses it, which Node doesn't.
   constructor(
-    wait: (run: () => void, ms: number) => unknown = setTimeout,
+    wait: (run: () => void, ms: number) => unknown = (run, ms) =>
+      setTimeout(run, ms),
     giveUp: (timer: unknown) => void = (timer) =>
       clearTimeout(timer as ReturnType<typeof setTimeout>),
   ) {

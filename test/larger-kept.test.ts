@@ -6,6 +6,7 @@ import {
   LargerPictures,
 } from "../src/renderer/larger-kept.ts";
 import type { Pixels } from "../src/shared/png.ts";
+import { browserTimer } from "./browser-timer.ts";
 
 /** Pixels that say they take so many bytes, without taking them. */
 const pixels = (byteLength: number): Pixels =>
@@ -64,6 +65,14 @@ describe("the pictures that the model made larger", () => {
     assert.equal(kept.take("two"), undefined);
     // Without any, nothing waits.
     assert.equal(waits.length, 2);
+  });
+
+  it("wait by the timer of the page as a browser wants it called", (context) => {
+    context.mock.method(globalThis, "setTimeout", browserTimer);
+    const kept = new LargerPictures();
+    const one = pixels(4);
+    kept.keep("one", one);
+    assert.equal(kept.take("one"), one);
   });
 
   it("wait by the clock of the page", (context) => {
