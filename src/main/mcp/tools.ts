@@ -4330,7 +4330,7 @@ const sheetsInput = z
   .max(MAX_PLATES)
   .optional()
   .describe(
-    "Parts of another thickness than the material, each sheet with its parts or its plate, such as a base of 5 mm under walls of 3 mm, or a front of 2 mm acrylic: the slots for a part are then as wide as that part is thick. A part keeps its thickness however it is placed again, and one placed later from a plate of such parts takes theirs",
+    "Parts of another thickness than the material, each sheet with its parts or its plate, such as a base of 5 mm under walls of 3 mm, or a front of 2 mm acrylic. A slot takes the part that is as thick as the slot is wide, so name the sheets before parts are put together. A part keeps its thickness however it is placed again, and one placed later from a plate of such parts takes theirs",
   );
 
 /**
