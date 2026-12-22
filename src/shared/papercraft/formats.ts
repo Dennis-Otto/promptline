@@ -91,13 +91,50 @@ function hexOf(shares: readonly number[]): string {
     .join("")}`;
 }
 
-/** The lines of a text, each split into its words, without comments and empty lines. */
+/**
+ * The lines of a text, each split into its words, without comments and empty lines. A
+ * comment starts a line or follows a space: the # of a name such as Paint#2 is part of it.
+ */
 function wordsOf(text: string): string[][] {
   return text
     .split(/\r?\n/)
-    .map((line) => line.replace(/#.*/, "").trim())
+    .map((line) => line.replace(/(^|\s)#.*/, "").trim())
     .filter(Boolean)
     .map((line) => line.split(/\s+/));
+}
+
+/** The options of a picture of an MTL that take one word, and how many numbers the others take at most. */
+const WORD_OPTIONS = /^-(blendu|blendv|cc|clamp|imfchan|type)$/;
+const NUMBER_OPTIONS: ReadonlyMap<string, number> = new Map([
+  ["-bm", 1],
+  ["-boost", 1],
+  ["-texres", 1],
+  ["-mm", 2],
+  ["-o", 3],
+  ["-s", 3],
+  ["-t", 3],
+]);
+
+/** The file of a picture of an MTL: what follows its options, a name that may have spaces. */
+function pictureFile(words: readonly string[]): string {
+  let at = 0;
+  const last = words.length - 1;
+  while (at < last) {
+    const option = words[at] as string;
+    const numbers = NUMBER_OPTIONS.get(option);
+    if (WORD_OPTIONS.test(option)) {
+      at += 2;
+    } else if (numbers !== undefined) {
+      const end = Math.min(last, at + 1 + numbers);
+      at += 1;
+      while (at < end && Number.isFinite(Number(words[at]))) {
+        at += 1;
+      }
+    } else {
+      break;
+    }
+  }
+  return words.slice(Math.min(at, last)).join(" ");
 }
 
 /** The materials of a library of materials (MTL), by their names. */
@@ -116,7 +153,7 @@ export function readMtl(text: string): Map<string, ObjMaterial> {
     } else if (name !== null && word === "map_Kd" && rest.length > 0) {
       materials.set(name, {
         ...materials.get(name),
-        texture: rest[rest.length - 1] as string,
+        texture: pictureFile(rest),
       });
     }
   }

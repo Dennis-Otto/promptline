@@ -271,6 +271,32 @@ describe("the files of models", () => {
     );
   });
 
+  it("keeps the names of materials and pictures whole, with their spaces, numbers and #", () => {
+    const picture = (words: string) =>
+      readMtl(`newmtl wood\nmap_Kd ${words}\n`).get("wood")?.texture;
+    assert.equal(picture("Old oak 2.png"), "Old oak 2.png");
+    assert.equal(picture("-s 2 2 2 -o 0.5 Old oak.png"), "Old oak.png");
+    assert.equal(picture("-clamp on -bm 0.2 7 oaks.png"), "7 oaks.png");
+    assert.equal(picture("-s 1 1 1 7 oaks.png"), "7 oaks.png");
+    assert.equal(picture("-odd oak.png"), "-odd oak.png");
+    // An option without its word or its picture keeps what there is.
+    assert.equal(picture("-clamp on"), "on");
+    assert.equal(picture("-s 2"), "2");
+    const paints = readMtl(
+      "# paints\nnewmtl Paint#1\nKd 1 0 0 # red\nnewmtl Paint#2\nKd 0 0 1\n",
+    );
+    assert.deepEqual(paints.get("Paint#1"), { color: "#ff0000" });
+    assert.deepEqual(paints.get("Paint#2"), { color: "#0000ff" });
+    const mesh = readObj(
+      "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Paint#1\nf 1 2 3\nusemtl Paint#2\nf 1 2 3\n",
+      paints,
+    );
+    assert.deepEqual(
+      mesh.triangles.map((triangle) => triangle.color),
+      ["#ff0000", "#0000ff"],
+    );
+  });
+
   it("reads an OBJ with its materials: colours, pictures, polygons and negative numbers", () => {
     const mtl = readMtl(
       "# materials\nnewmtl red\nKd 1 0 0\nnewmtl wood\nKd 0.5 0.5 0.5\nmap_Kd -s 1 1 wood.png\nKd 1\nnewmtl plain\n",
@@ -541,6 +567,18 @@ describe("a detailed model simplified", () => {
     const size = sizeOf(coarse.positions);
     assert.ok(Math.abs(size[0] - 80) < 4);
     assert.ok(volume(orientMesh(coarse)) > 0.8 * volume(fine));
+  });
+
+  it("simplifies a model of more points than a call takes numbers", () => {
+    // A scan of 60,000 points, of which this part of it has a few triangles.
+    const ball = shapeMesh({ kind: "icosphere", detail: 1 });
+    const more = Array.from({ length: 60_000 }, (_, at): Vec3 => [at, 0, 0]);
+    const fewer = simplifyMesh(
+      { positions: [...ball.positions, ...more], triangles: ball.triangles },
+      40,
+    );
+    assert.ok(fewer.triangles.length <= 40);
+    assert.equal(meshReport(cleanMesh(fewer, 1e-6)).open, 0);
   });
 
   it("keeps the colours and the border of an open model, and leaves a small one", () => {
