@@ -6,7 +6,7 @@
  * two parts moves, stays with the user and the agent. Plain functions over the document.
  */
 import type { Finding } from "./check.ts";
-import { JOIN_TOLERANCE, joinParts, worldParts } from "./join.ts";
+import { joinParts, worldParts } from "./join.ts";
 import {
   type Document,
   type DrawObject,
@@ -20,7 +20,7 @@ import { normalizeEdit } from "./normalize.ts";
 import type { Operation } from "./operations.ts";
 import { type Draft, toPathData } from "./path-data.ts";
 import { emptiedGroups } from "./refs.ts";
-import { meetingSets } from "./rings.ts";
+import { JOIN_TOLERANCE, meetingSets } from "./rings.ts";
 
 /**
  * The widest gap in mm between the ends of an outline that a fix closes: a slip of the

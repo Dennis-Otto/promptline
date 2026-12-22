@@ -791,9 +791,15 @@ describe("a part over a hole of the material", () => {
       off({ ...holed, d: `${holed.d} M8 8 h24 v24 h-24 Z` }),
       [],
     );
+    // In whatever order the three were drawn.
+    const rings = [at(20, 20, 60), at(30, 30, 40), at(35, 35, 30)];
     assert.deepEqual(
-      off(at(20, 20, 60), at(30, 30, 40), at(35, 35, 30)).map(({ ids }) => ids),
+      off(...rings).map(({ ids }) => ids),
       [["p2"]],
+    );
+    assert.deepEqual(
+      off(...rings.reverse()).map(({ ids }) => ids),
+      [["p0"]],
     );
   });
 

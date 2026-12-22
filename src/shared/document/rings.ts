@@ -7,8 +7,10 @@
  */
 import type { Point } from "./bed.ts";
 import type { Line } from "./fabrication.ts";
-import { JOIN_TOLERANCE } from "./join.ts";
 import type { Id } from "./model.ts";
+
+/** How near two ends lie, in mm, that they count as one point. */
+export const JOIN_TOLERANCE = 0.05;
 
 /** An end of an open line: the line, by its place among them, and whether it is its first point. */
 interface End {

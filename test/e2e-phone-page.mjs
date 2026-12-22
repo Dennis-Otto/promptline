@@ -315,23 +315,24 @@ const waiting = (phone) =>
   }));
 
 /**
- * A message with a photo while Promptline is away, then while it answers with a no: its
- * words and its photo come back into the field, and a line says why. Sent again, it goes
- * by the id that it had, and the line goes.
+ * A message with a photo while Promptline is away, then while it has no window to send it
+ * and while it answers with a no: its words and its photo come back into the field, and a
+ * line says why. Sent again, it goes by the id that it had, and the line goes.
  */
 async function unsentStep(phone, fake, expect) {
   await phone.setInputFiles(PHOTO_INPUT, [PHOTO]);
   await phone.waitForSelector("#photos .photo-chip");
   await phone.fill(FIELD, "Make it 5 mm higher");
-  for (const [state, line] of [
+  for (const [state, line, status] of [
     ["away", /can't be reached/],
-    ["no", /didn't take/],
+    ["without a window", /window of Promptline isn't open/, 503],
+    ["saying no", /didn't take/, 400],
   ]) {
     fake.away.clear();
-    if (state === "away") {
-      fake.away.add("/api/chat");
+    if (status) {
+      fake.answers["/api/chat"] = { status, body: "{}" };
     } else {
-      fake.answers["/api/chat"] = { status: 503, body: "{}" };
+      fake.away.add("/api/chat");
     }
     await phone.click("#composer .send");
     await phone.waitForFunction(
@@ -359,7 +360,7 @@ async function unsentStep(phone, fake, expect) {
     sent.words === "" &&
       sent.chips === 0 &&
       // Chromium sends one itself again where the app hangs up on it.
-      asks.length >= 3 &&
+      asks.length >= 4 &&
       new Set(asks.map((each) => each.id)).size === 1 &&
       asks.at(-1).files.length === 1,
     `Sent again, the message left ${JSON.stringify(sent)} and went as ${JSON.stringify(asks.map(({ id, prompt, files }) => ({ id, prompt, files: files.length })))}.`,

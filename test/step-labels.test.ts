@@ -147,6 +147,10 @@ describe("the names of the steps in German", () => {
       ["Remove the parameter W", "Parameter W entfernen"],
       ["Remove the formula of the width", "Formel von Breite entfernen"],
       ["Remove 2 object(s)", "2 Objekt(e) entfernen"],
+      ["Remove 1 doubled object(s)", "1 doppeltes Objekt entfernen"],
+      ["Remove 2 doubled object(s)", "2 doppelte Objekte entfernen"],
+      ["Close 1 outline(s)", "1 Kontur schließen"],
+      ["Close 2 outline(s)", "2 Konturen schließen"],
       ["Set the cornerRadius by a formula", "Eckenradius per Formel setzen"],
       [
         "Set the artboard to 615 × 320 mm",

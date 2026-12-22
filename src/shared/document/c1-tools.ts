@@ -963,7 +963,7 @@ export function c1Read(
     pressure: values.cutValue ?? values.brushValue,
     speed: values.speed,
     passes:
-      "cut_times" in (STARTS[type] ?? STARTS.DQ_ULTRA_KNIFE ?? {})
+      "cut_times" in { ...(STARTS[type] ?? STARTS.DQ_ULTRA_KNIFE) }
         ? values.cut_times
         : values.repeat,
     foil: named(FOIL_VALUES, values.foilColor),

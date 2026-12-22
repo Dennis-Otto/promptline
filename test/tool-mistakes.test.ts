@@ -126,7 +126,7 @@ describe("an argument that a tool doesn't have", () => {
       fontSize: 20,
     });
     assert.equal(right.refused, false);
-    const none = await overMcp(space, "undo", { steps: 2 });
+    const none = await overMcp(space, "list_checkpoints", { steps: 2 });
     assert.match(none.said, /there is no argument steps, as it takes none/);
     // What the schema refuses by itself names its argument too.
     const kinds = await overMcp(space, "place_parts", {

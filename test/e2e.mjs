@@ -8627,7 +8627,13 @@ async function reviewSteps(page) {
   // which stays in the list as that is drawn anew.
   await page.evaluate(
     (operations) => window.app.edit("Probe twice", operations),
-    [probeRect("probe-twice", "Probe twice", layers.cut, 20, 20, 40, 30)],
+    [
+      // Above the first one, which stays.
+      {
+        ...probeRect("probe-twice", "Probe twice", layers.cut, 20, 20, 40, 30),
+        index: 1,
+      },
+    ],
   );
   const doubles = await page.waitForSelector("#check-list .fix");
   const fixing = await doubles.textContent();
@@ -8733,7 +8739,8 @@ async function reviewSteps(page) {
   await page.waitForSelector("#check-list:not([hidden]) .finding.error");
   const kept = await page.textContent("#check-list .finding.error");
   expect(
-    kept === "1 object lies on an area kept free, or nearer to it than 1 mm.",
+    kept ===
+      "1 object lies on an area kept free, or nearer to it than 1 mm: move it away.",
     `The check of the clamp lists "${kept}".`,
   );
   await page.keyboard.press("Escape");
@@ -10627,7 +10634,7 @@ async function thinWebSteps(page) {
     const text = await line.textContent();
     expect(
       text ===
-        "1 web of material between the cuts of a part is narrower than 2.55 mm, as between a hole and the edge: it breaks or burns through.",
+        "1 web of material between the cuts of a part is narrower than 2.55 mm, as between a hole and the edge: it breaks or burns through. Move the cuts apart, or make the hole smaller.",
       `The check list names the web as "${text}".`,
     );
     await line.click();
@@ -25086,12 +25093,14 @@ async function answerUndoSteps(page, app) {
           };
           throw new Error(`${what} ${JSON.stringify(seen)}`, { cause: error });
         };
-        // A step of the user lies after the answer: the phone asks too.
-        const [question] = await Promise.all([
-          phone.waitForEvent("dialog", { timeout: 10_000 }),
+        // A step of the user lies after the answer: the phone asks too. The yes comes with
+        // the question: a click that is still on its way holds on until it is answered.
+        await Promise.all([
+          phone
+            .waitForEvent("dialog", { timeout: 10_000 })
+            .then((question) => question.accept()),
           phone.click("#messages .turn-row:last-of-type .undo-answer"),
         ]).catch(inVain("The phone didn't ask about the later step:"));
-        await question.accept();
         await page
           .waitForFunction(
             () => document.querySelector("#canvas").dataset.objects === "0",

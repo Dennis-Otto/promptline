@@ -10,7 +10,7 @@
  * engraved area for the outlines round it. Plain functions, for the window and the
  * chat alike.
  */
-import { JOIN_TOLERANCE, joinParts, worldParts } from "./join.ts";
+import { joinParts, worldParts } from "./join.ts";
 import {
   type Document,
   type DrawObject,
@@ -29,6 +29,7 @@ import {
   toPathData,
 } from "./path-data.ts";
 import { type Bounds, boundsOf, toSegment } from "./region.ts";
+import { JOIN_TOLERANCE } from "./rings.ts";
 import { evenOddParts } from "./winding.ts";
 
 /** The widest angle in degrees between two lines at which one still runs along the other. */

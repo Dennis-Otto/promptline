@@ -2855,6 +2855,8 @@ body[data-paired="false"] .tabs {
   }
   .composer > .row {
     flex: 1 1 320px;
+    /* Never wider than the screen, however wide the letters of the field are. */
+    min-width: 0;
   }
   .composer > .picture-options {
     flex-wrap: nowrap;

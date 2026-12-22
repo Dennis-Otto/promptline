@@ -808,11 +808,12 @@ describe("the check of a large design", () => {
       assert.equal(finding?.places.length, document.layers[0]?.objects.length);
       return (user + system) / 1000;
     };
-    // The least of five runs of each, in turns, so that what slows the computer slows both.
-    let [quarter, all] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+    // Five runs of each together, in turns, so that what slows the computer slows both:
+    // Windows counts this time in steps of 16 ms, so that a single short run may take none.
+    let [quarter, all] = [0, 0];
     for (let run = 0; run < 5; run += 1) {
-      quarter = Math.min(quarter, workOf(few));
-      all = Math.min(all, workOf(many));
+      quarter += workOf(few);
+      all += workOf(many);
     }
     // Four times the findings take four times as long, not sixteen.
     assert.ok(

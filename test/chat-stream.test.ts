@@ -99,6 +99,25 @@ describe("the words of the agent as they stream", () => {
     assert.equal(step.tail, "<p>words</p>");
   });
 
+  it("draws all of it anew where the last block turns out to start within lines of code", () => {
+    // The second line of three marks closes the code, whose blank line parted two blocks
+    // before; the blank line after it comes with the same piece.
+    const pieces = ["Lid\n```\n\n`", "``\n\n`", "``\n"];
+    const text = pieces.join("");
+    assert.equal(
+      streamed(pieces.slice(0, 1)).html,
+      "<p>Lid<br>```</p><p>`</p>",
+    );
+    assert.equal(markdownHtml(text), "<p>Lid</p><pre></pre><p>```</p>");
+    assert.equal(streamed(pieces).html, markdownHtml(text));
+    const step = grownStep(
+      { source: pieces[0] as string, cut: 9, blocks: 1 },
+      pieces.slice(0, 2).join(""),
+    );
+    assert.equal(step.whole, true);
+    assert.equal(step.kept, 0);
+  });
+
   it("shows what the whole message shows, in whatever pieces it comes", () => {
     const word = fc.constantFrom(
       "Lid",
@@ -142,6 +161,7 @@ describe("the words of the agent as they stream", () => {
           );
         },
       ),
+      { numRuns: 1000 },
     );
   });
 

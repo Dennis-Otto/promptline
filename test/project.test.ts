@@ -556,11 +556,12 @@ describe("the project of the window", () => {
     assert.equal(await out.opened.export(), false);
     assert.equal(existsSync(svg), false);
     assert.match(out.said[0] ?? "", /^Overtaken\.svg couldn't be exported\. /);
-    writeFileSync(svg, '<svg><rect width="10" height="10"/></svg>');
-    const back = overtaken({ importFrom: svg });
+    const theirs = path.join(folder, "Theirs.svg");
+    writeFileSync(theirs, '<svg><rect width="10" height="10"/></svg>');
+    const back = overtaken({ importFrom: theirs });
     assert.equal(await back.opened.import(), false);
     assert.equal(back.history.canUndo, false);
-    assert.match(back.said[0] ?? "", /^Overtaken\.svg couldn't be imported\. /);
+    assert.match(back.said[0] ?? "", /^Theirs\.svg couldn't be imported\. /);
   });
 
   it("asks again with the whole name before it writes over a file that has the name with the ending", async () => {

@@ -860,16 +860,17 @@ function geometryKey(object: DrawObject): string {
 const PIXEL_SAMPLES = 256;
 
 /**
- * What tells the pixels of a picture from those of another: how long its data is, and
- * some of its characters evenly along it, as its millions would take the check long.
+ * What tells the pixels of a picture from those of another: how long its data is, and a
+ * hash of some of its characters evenly along it, as its millions would take the check
+ * long. It holds none of them, as it goes to the thread of the work with the document.
  */
 function pixelsKey(src: string): string {
   const step = Math.max(1, src.length / PIXEL_SAMPLES);
-  let key = `${src.length} `;
+  let hash = 0x811c9dc5;
   for (let at = 0; at < src.length; at += step) {
-    key += src[Math.floor(at)];
+    hash = Math.imul(hash ^ src.charCodeAt(at), 0x01000193) >>> 0;
   }
-  return key;
+  return `${src.length} ${hash}`;
 }
 
 /**

@@ -93,7 +93,7 @@ A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, 
   <img src="images/screenshots/look.png" alt="The panel Layers beside the material preview: the material at the top, and each layer with its process, its preset and its power, speed and passes." width="1280">
 </picture>
 
-- **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own. The previews show your own as its name says, such as *Schiefer*, *Oak 4 mm* or *Black acrylic*: stones, metals, plastics, leather, card and common woods, in English and German.
+- **The material** at the top of the panel sets the power, the speed and the passes of every layer. *Edit Materials…* opens the library, where you add your own. The previews show your own as its name says, such as *Slate round*, *Oak 4 mm* or *Black acrylic*: stones, metals, plastics, leather, card and common woods, in English and German.
 - **Presets.** A layer has a menu of presets, such as *Standard* and your own *Dark*. *Save as Preset…* keeps the values that work.
 - **Handle a layer.** The eye hides it, the lock keeps it from changes, a double click on its name renames it, and a drag moves it. A hidden layer stays out of the export. A right click has *Select Its Objects*, *Duplicate Layer* and *Merge Down*.
 - **Objects in the panel.** A click selects one, a drag moves it above another, into a group or onto another layer.
