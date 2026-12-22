@@ -5075,8 +5075,21 @@ describe("the chat of the app", () => {
       )?.visible;
     const call = (channel: string, ...args: unknown[]) =>
       fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
-    assert.equal(engrave(call("turn-before", turn)), true);
-    assert.equal(engrave(call("turn-before", 1)), false);
+    // The page hasn't the document of a tab yet, and gets it whole; one that has it gets
+    // what the answer changed in it, not all its pictures again.
+    const before = (of: unknown) => {
+      const sent = call("turn-before", of) as { document?: unknown };
+      return engrave(sent.document);
+    };
+    assert.equal(before(turn), true);
+    assert.equal(before(1), false);
+    const page = { sender: fake.windows[0]?.webContents };
+    fake.handlers.get("document-whole")?.(...([page] as never[]));
+    const shown = fake.handlers.get("turn-before")?.(
+      ...([page, turn] as never[]),
+    ) as { patch: { layers: unknown[]; objects: unknown[] } };
+    assert.equal(shown.patch.layers.length, 2);
+    assert.deepEqual(shown.patch.objects, []);
     assert.equal(engrave(history().document), false);
     // Taken back as one step, which the window hears, and brought back the same way.
     assert.deepEqual(call("undo-turn", 1), { undone: 0, later: 0 });
@@ -5240,10 +5253,10 @@ describe("the chat of the app", () => {
         later: 0,
       });
       // The window looks at the drawing as it is for an answer it doesn't know.
-      assert.equal(
-        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
-        true,
-      );
+      const { document: now } = call("turn-before", 1) as {
+        document: { layers: unknown[] };
+      };
+      assert.equal(now.layers.length > 0, true);
       assert.equal(
         (await ask("POST", "/api/act", { type: "nap" })).status,
         400,

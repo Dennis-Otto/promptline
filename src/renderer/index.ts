@@ -8772,8 +8772,9 @@ messages.addEventListener("pointerdown", (event) => {
   showingBefore = true;
   button.setPointerCapture(event.pointerId);
   button.setAttribute("aria-pressed", "true");
-  void window.app.turnBefore(row.dataset.turn ?? "").then((before) => {
-    if (showingBefore) {
+  void window.app.turnBefore(row.dataset.turn ?? "").then((sent) => {
+    const before = documents.carried(sent);
+    if (showingBefore && before) {
       draw(before);
     }
   });

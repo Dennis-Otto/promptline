@@ -277,7 +277,7 @@ export interface AppApi {
     choice?: ChosenSlide,
   ): Promise<readonly string[] | undefined>;
   /** The drawing as taking back the steps of an answer would leave it, which nothing takes back. */
-  turnBefore(turn: string): Promise<Document>;
+  turnBefore(turn: string): Promise<CarriedDocument>;
   /**
    * Takes back the steps of an answer of the agent as one step, with those after it
    * only where `all` says so: how many steps went, and how many came after it, which

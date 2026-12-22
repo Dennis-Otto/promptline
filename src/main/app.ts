@@ -4475,9 +4475,13 @@ export function startApp(
       return historyList(history);
     });
     // The drawing as taking back the steps of an answer would leave it, for a look at
-    // what it changed.
-    ipcMain.handle("turn-before", (_event, turn: unknown) =>
-      typeof turn === "string" ? history.beforeTurn(turn) : history.document,
+    // what it changes in the document that the window has, not all its pictures again.
+    ipcMain.handle("turn-before", (event, turn: unknown) =>
+      feed.carried(
+        event.sender,
+        typeof turn === "string" ? history.beforeTurn(turn) : history.document,
+        tabs?.active,
+      ),
     );
     // The steps of an answer of the agent taken back as one step, which redo brings
     // back as one; with the steps that came after it only where the user said so.
