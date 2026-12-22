@@ -445,19 +445,18 @@ const DRAWINGS: Readonly<Partial<Record<TestDesign, Draw>>> = {
     // The lowest layer is the first of the job: the ink before the knife.
     await call("move_layer", { id: print, position: 99 });
   },
+  // Half a sun on a hill: the two colours meet along one line of 44 mm, where a gap or
+  // an overlap shows.
   vinyl: async (call, named) => {
     const sun = await shape(call, "layer-1", {
-      kind: "ellipse",
-      x: 60,
-      y: 45,
-      radiusX: 22,
-      radiusY: 22,
+      kind: "path",
+      d: "M38 67A22 22 0 0 1 82 67Z",
       name: named("Sun", "Sonne"),
       ...filled(ORANGE),
     });
     const hill = await shape(call, "layer-1", {
       kind: "path",
-      d: "M20 95L45 67H75L100 95Z",
+      d: "M20 95L38 67H82L100 95Z",
       name: named("Hill", "Berg"),
       ...filled(BLUE),
     });
@@ -557,6 +556,7 @@ const DRAWINGS: Readonly<Partial<Record<TestDesign, Draw>>> = {
  */
 const FINE: readonly TestDesign[] = [
   "c1",
+  "marks-c1",
   "stickers",
   "vinyl",
   "iron",

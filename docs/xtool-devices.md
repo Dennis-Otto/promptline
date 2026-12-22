@@ -66,6 +66,7 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, where the drawing has alignment marks *Align to marks*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print*, where the drawing has alignment marks *Align to marks*, and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Place on blanks*, *Print onto cut parts*, *Make a jig*, *Print into the jig*, *Cut around print* and, once paired, *Take the board in the O1*.
 
   Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag, which goes once you [tested it on yours](#a-checklist-for-the-first-tests).
+- **Testing.** *Test My Devices…* under the list leads you through a test of everything that is marked, [step by step](#a-checklist-for-the-first-tests).
 - **While it runs.** A photo or a scan takes from seconds up to some minutes. The project that it is for stays open meanwhile, and the bar above the canvas says so where you choose another tab; you may look at another plate, as the photo or the scan lies under the plate that you started it for.
 
 ## A project on several devices

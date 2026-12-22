@@ -12475,6 +12475,9 @@ function applySettings(next: Settings) {
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
       showKeysSection();
     }
+    if (testsShown()) {
+      showTests();
+    }
   }
   showSetup();
   // The grid and the snapping take a setting only where it changed, so that their

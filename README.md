@@ -80,7 +80,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **Checked before it burns.** Open outlines, double lines, webs too thin to hold and holes that don't fit their pins, each one click away on the canvas ([the check](docs/check-and-chat.md)).
 - **In 3D before you cut.** Turn the assembled piece, take it apart, get an assembly guide as a PDF and product pictures for your shop ([in 3D](docs/3d.md)).
 - **Inside crystal.** Photos, texts and 3D models as a cloud of points in K9 glass, for the X1 with its UV module ([inside a crystal](docs/xtool-devices.md#inside-a-crystal)).
-- **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)).
+- **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)), and a guide leads you through [a test of each on your own](docs/xtool-devices.md#a-checklist-for-the-first-tests).
 - **Small production.** Names and orders from a list, nested onto as many plates as they need, with the time, the price and a quote as a PDF ([series and orders](docs/features.md#small-production)).
 - **Pictures that engrave well.** Subjects cut out, line drawings, text read and every dither method compared, all on your computer ([pictures](docs/pictures.md)).
 - **On your phone.** The chat, the canvas and the live video of the X1 in your home network, paired by a QR code ([on your phone](docs/phone.md)).

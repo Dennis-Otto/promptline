@@ -201,6 +201,10 @@ describe("the drawings of the tests of the devices", () => {
         projectSteps(marks).map(({ device }) => device),
         ["o1", cutter],
       );
+      assert.equal(
+        marks.layers.find(({ process }) => process === "cut")?.c1?.pressure,
+        cutter === "c1" ? 250 : undefined,
+      );
       // An A5 sheet across takes it with its three marks round it.
       assert.ok(reach(marks).right < 148 && reach(marks).bottom < 100);
     }
