@@ -172,11 +172,10 @@ const settled = async (page) => {
 
 const shot = { caret: "hide", animations: "disabled" };
 
-/** Takes a picture of the window, or of a part of it, once `ready` where given. */
-async function still({ page, suffix }, name, clip, ready) {
+/** Takes a picture of the window, or of a part of it. */
+async function still({ page, suffix }, name, clip) {
   await page.waitForTimeout(700);
   await settled(page);
-  await ready?.();
   await page.screenshot({
     path: `${OUT}/${name}${suffix}.png`,
     ...shot,
@@ -972,6 +971,8 @@ async function blanks(stage) {
 
 /** The file of the live video that stands in for that of the X1. */
 const LIVE = path.join(mkdtempSync(path.join(tmpdir(), "live-")), "live.json");
+/** How many pictures of the video come in a second. */
+const LIVE_FPS = 20;
 /** The live video of the bed under the parts, as one lays them onto a rest of plywood. */
 async function live(stage) {
   const { page } = stage;
@@ -1000,7 +1001,7 @@ async function live(stage) {
   const units = starts.map((at, i) =>
     video.subarray(at, starts[i + 1]).toString("base64"),
   );
-  writeFileSync(LIVE, JSON.stringify({ fps: 20, far: { units, place } }));
+  writeFileSync(LIVE, JSON.stringify({ fps: LIVE_FPS, far: { units, place } }));
   await pairedX1(stage);
   await draw(stage, "wheels");
   // The window learns of the pairing as the sheet of the devices opens.
@@ -1012,10 +1013,29 @@ async function live(stage) {
     null,
     { timeout: 30_000 },
   );
-  // The bar counts the pictures of each second, which is one more or less at times.
-  await still(stage, "live", undefined, () =>
-    page.locator("#live-bar", { hasText: "20 fps" }).waitFor(),
-  );
+  // The bar counts the pictures that this computer shows in a second: one more or less at
+  // times, and far fewer on one that draws without a graphics card, as the runners of the
+  // CI do. The picture says how many the stand-in sends, on every computer the same.
+  await page.evaluate((sent) => {
+    const bar = document.querySelector("#live-bar");
+    const say = () => {
+      const texts = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
+      for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+        const said = text.data.replace(/\d+(?= fps)/, String(sent));
+        if (said !== text.data) {
+          text.data = said;
+        }
+      }
+    };
+    new MutationObserver(say).observe(bar, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    say();
+  }, LIVE_FPS);
+  await page.locator("#live-bar", { hasText: `${LIVE_FPS} fps` }).waitFor();
+  await still(stage, "live");
 }
 
 /** The size of a phone, in CSS pixels. */
