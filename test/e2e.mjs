@@ -56,6 +56,7 @@ import { webSteps } from "./e2e-web.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
+import { removeFolder } from "./remove-folder.mjs";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -2615,7 +2616,7 @@ async function steps(page, app) {
   await page.evaluate(() =>
     window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
   );
-  rmSync(fakes, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(fakes);
   // The keys of the tools need the field of the message without the focus.
   await page.evaluate(() => document.activeElement?.blur());
 
@@ -8456,7 +8457,7 @@ async function useFakeClaude(page, more = {}) {
     await page.evaluate(() =>
       window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
     );
-    rmSync(fakes, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(fakes);
     await page.evaluate(() => document.activeElement?.blur());
   };
 }
@@ -8701,7 +8702,7 @@ async function reviewSteps(page) {
     input.remove();
     return put;
   });
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  await removeFolder(folder);
   const brought = await page.evaluate(async () => {
     const shown = await window.app.document();
     const layer = shown.layers.find((each) => each.name === "Sample A");
@@ -11210,7 +11211,7 @@ async function o1PassesSteps(page, app) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -12773,7 +12774,7 @@ async function c1ToolsSteps(page, app) {
         { timeout: 15_000 },
       );
     }
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -12954,7 +12955,7 @@ async function xtoolAgainSteps(page, app) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -13389,7 +13390,7 @@ async function multiDeviceSteps(page, app) {
       tab,
       { timeout: 15_000 },
     );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -16335,7 +16336,7 @@ async function pictureOnPartSteps(page, app) {
       ]);
     });
     expect(!clearRefused, `Clearing the plate was refused: ${clearRefused}.`);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -17818,7 +17819,7 @@ async function incrementalSolidcraftSteps(page, app) {
       { timeout: 15_000 },
     );
     try {
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+      await removeFolder(folder);
     } catch {
       // The stand-in runs on until the app ends, and its command may hold the folder.
     }
@@ -21425,7 +21426,7 @@ async function chatPictureSteps(page, app) {
         }
       }
     }, before);
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -23188,7 +23189,7 @@ async function gifTempoMoving(page, app) {
         process.env.PROMPTLINE_PICTURE_STAND_IN = was;
       }
     }, was);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(folder);
   }
 }
 
@@ -24026,7 +24027,7 @@ async function sketchSteps(page, app) {
       (restored) => window.app.setSettings(restored),
       restore,
     );
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -24886,7 +24887,7 @@ async function answerUndoSteps(page, app) {
       selfCheck,
       language,
     });
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -25027,7 +25028,7 @@ async function limitSteps(page) {
       language,
       limitResume,
     });
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -25553,7 +25554,7 @@ async function streamSteps(page) {
       (settings) => window.app.setSettings(settings),
       restore,
     );
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
@@ -25785,7 +25786,7 @@ async function batchSteps(page) {
       selfCheck,
       language,
     });
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+    await removeFolder(home);
   }
 }
 
