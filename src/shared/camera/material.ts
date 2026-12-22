@@ -479,7 +479,7 @@ function areaCells(width: number, height: number, inside?: Area): Uint8Array {
 }
 
 /** A part of a mask, and where its corner lies in the whole one, in pixels. */
-interface Part extends Mask {
+export interface Part extends Mask {
   readonly left: number;
   readonly top: number;
 }
@@ -508,7 +508,7 @@ function boxOfPixels(
  * The part of a mask of a width and a height around some of its pixels, as far beyond
  * them as a margin of pixels on each side reaches within it, with only those pixels on.
  */
-function partAround(
+export function partAround(
   pixels: readonly number[],
   width: number,
   height: number,

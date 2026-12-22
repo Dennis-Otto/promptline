@@ -18,7 +18,14 @@
  * app.
  */
 import type { Rgba } from "./lens.ts";
-import { grownMask, holesOf, type Mask, piecesOf, shrunk } from "./material.ts";
+import {
+  grownMask,
+  holesOf,
+  type Mask,
+  partAround,
+  piecesOf,
+  shrunk,
+} from "./material.ts";
 
 /** A point in mm from the corner of the scan. */
 export type Point = readonly [number, number];
@@ -977,11 +984,7 @@ function apart(mask: Mask, cells: Cells, look: BoardLook): number[][] {
       result.push(piece);
       continue;
     }
-    const only = new Uint8Array(mask.cells.length);
-    for (const at of piece) {
-      only[at] = 1;
-    }
-    result.push(...grownParts({ ...mask, cells: only }, reaching));
+    result.push(...grownParts({ ...mask, cells: inPiece }, reaching));
   }
   return result;
 }
@@ -996,14 +999,9 @@ function isBlank(
   if (piece.length < MIN_BLANK * FIND_SCALE * FIND_SCALE) {
     return false;
   }
-  const cells = new Uint8Array(width * height);
-  for (const at of piece) {
-    cells[at] = 1;
-  }
-  return shrunk(
-    { cells, width, height },
-    (core / 2) * FIND_SCALE,
-  ).cells.includes(1);
+  // The piece alone, not all of the board for each of many blanks.
+  const part = partAround(piece, width, height, 1);
+  return shrunk(part, (core / 2) * FIND_SCALE).cells.includes(1);
 }
 
 /**

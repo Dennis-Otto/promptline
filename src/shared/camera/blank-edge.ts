@@ -142,36 +142,39 @@ export function reader(
   stripes: Stripes,
 ): (x: number, y: number) => number {
   const { width, height, data } = photo;
+  const { rows, columns } = stripes;
   const [u0, u1, u2] = way.along;
+  const [b0, b1, b2] = way.board;
   const across = u0 + u1 + u2;
-  const colour = way.colourful ? colourOf(way.board) : null;
-  const value = (column: number, row: number) => {
+  // Read a million times for a blank: plain numbers, no arrays, and colourOf written out.
+  const value = (column: number, row: number): number => {
     const at = (row * width + column) * 4;
-    const offset =
-      ((stripes.rows[row] as number) + (stripes.columns[column] as number)) *
-      across;
-    const [red, green, blue] = [
-      data[at] as number,
-      data[at + 1] as number,
-      data[at + 2] as number,
-    ];
-    return (
+    const red = data[at] as number;
+    const green = data[at + 1] as number;
+    const blue = data[at + 2] as number;
+    const plain =
       red * u0 +
       green * u1 +
       blue * u2 -
-      offset +
-      (colour ? colour(red, green, blue) : 0)
-    );
+      ((rows[row] as number) + (columns[column] as number)) * across;
+    if (!way.colourful) {
+      return plain;
+    }
+    const d0 = red - b0;
+    const d1 = green - b1;
+    const d2 = blue - b2;
+    const grey = (d0 + d1 + d2) / 3;
+    return plain + Math.hypot(d0 - grey, d1 - grey, d2 - grey);
   };
   return (x, y) => {
     const px = Math.min(width - 1, Math.max(0, x * scale - 0.5));
     const py = Math.min(height - 1, Math.max(0, y * scale - 0.5));
-    const [x0, y0] = [Math.floor(px), Math.floor(py)];
-    const [x1, y1] = [
-      Math.min(width - 1, x0 + 1),
-      Math.min(height - 1, y0 + 1),
-    ];
-    const [fx, fy] = [px - x0, py - y0];
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const x1 = Math.min(width - 1, x0 + 1);
+    const y1 = Math.min(height - 1, y0 + 1);
+    const fx = px - x0;
+    const fy = py - y0;
     return (
       (value(x0, y0) * (1 - fx) + value(x1, y0) * fx) * (1 - fy) +
       (value(x0, y1) * (1 - fx) + value(x1, y1) * fx) * fy
@@ -188,7 +191,7 @@ interface Candidate {
 
 /** The middle of some values. */
 function middle(values: readonly number[]): number {
-  const sorted = [...values].sort((one, two) => one - two);
+  const sorted = Float64Array.from(values).sort();
   return sorted[sorted.length >> 1] as number;
 }
 
@@ -374,15 +377,14 @@ export function chosenEdges(
     const next = new Float64Array(samples);
     const from = new Int32Array(samples);
     for (let at = 0; at < samples; at += 1) {
-      let [least, whence] = [Number.POSITIVE_INFINITY, -1];
-      for (
-        let before = Math.max(0, at - JUMP);
-        before <= Math.min(samples - 1, at + JUMP);
-        before += 1
-      ) {
+      let least = Number.POSITIVE_INFINITY;
+      let whence = -1;
+      const last = Math.min(samples - 1, at + JUMP);
+      for (let before = Math.max(0, at - JUMP); before <= last; before += 1) {
         const cost = (costs[before] as number) + BEND * (at - before) ** 2;
         if (cost < least) {
-          [least, whence] = [cost, before];
+          least = cost;
+          whence = before;
         }
       }
       next[at] = least - (score[at] as number);
