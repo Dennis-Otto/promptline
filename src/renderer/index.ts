@@ -4285,7 +4285,8 @@ const documents = new DocumentStream(
     const project = "opened" in message ? message.opened : null;
     if (switched || project) {
       opening.end();
-      parts.drop();
+      parts.drop(scenes);
+      decodedSrcs = new Set();
     }
     if (switched) {
       enterTab(message.tab as number, changed);

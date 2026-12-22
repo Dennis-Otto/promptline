@@ -135,6 +135,26 @@ describe("the picture of a slow drawing", () => {
     assert.equal(scenes.usable(surface, shows, { ...VIEW, scale: 4 }), null);
   });
 
+  it("gives the picture of the last drawing on a surface, and lets it go alone", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    assert.equal(scenes.latest(surface), null);
+    scenes.forgetLatest();
+    scenes.drew(surface, VIEW, DRAWN, ["first"], 50, 1);
+    scenes.drew(surface, VIEW, DRAWN, ["second"], 50, 2);
+    scenes.drewUnder(surface, VIEW, DRAWN, ["under"]);
+    assert.equal(scenes.latest(surface)?.image, pictures[1]);
+    assert.equal(scenes.latest(fakeSurface().surface), null);
+    scenes.forgetLatest();
+    assert.deepEqual(
+      pictures.map(({ deleted }) => deleted),
+      [false, true, true],
+    );
+    assert.equal(scenes.latest(surface), null);
+    // That of the tab before stays.
+    assert.equal(scenes.usable(surface, ["first"])?.image, pictures[0]);
+  });
+
   it("keeps the picture under a drag, until a drawing of the whole canvas", () => {
     const scenes = new Scenes();
     const { surface, pictures } = fakeSurface();

@@ -124,9 +124,15 @@ export class Parts {
     }
   }
 
-  /** Gives up the drawing in parts, as for another drawing or one that is drawn at once. */
-  drop(): void {
+  /**
+   * Gives up the drawing in parts, as for another drawing, and the picture of its parts:
+   * a tab chosen again shows the picture kept of it, which has to be whole.
+   */
+  drop(scenes: Scenes): void {
     this.#free();
+    if (this.#shown) {
+      scenes.forgetLatest();
+    }
     this.forget();
   }
 

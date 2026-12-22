@@ -268,15 +268,18 @@ describe("a drawing in parts", () => {
       shown.part(document);
     }
     // Another project opened: what the one before showed is not of it.
-    shown.parts.drop();
+    shown.parts.drop(shown.scenes);
+    // Nor does the tab chosen again show it as the whole of its drawing.
+    assert.equal(shown.scenes.usable(shown.surface, [document, LIGHT]), null);
     const first = shown.part(other, VIEW, 2);
     assert.equal(first.over, null);
     assert.ok(first.drawn.objects < 20);
     // The parts behind a picture go with it.
     shown.part(other, VIEW, 2);
     assert.ok(shown.part(other, CLOSER, 2).over);
-    shown.parts.drop();
-    shown.parts.drop();
+    shown.parts.drop(shown.scenes);
+    assert.equal(shown.scenes.latest(shown.surface), null);
+    shown.parts.drop(shown.scenes);
     assert.equal(shown.part(other, VIEW, 2).over, null);
     // A window of another size draws on another surface.
     shown.part(other, VIEW, 2);

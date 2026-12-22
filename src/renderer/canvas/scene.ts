@@ -269,6 +269,14 @@ export class Scenes {
     return this.#scene?.surface === surface ? this.#scene : null;
   }
 
+  /** Lets the picture of the last drawing go, as of one that was drawn in part and won't be whole; that of another tab stays. */
+  forgetLatest(): void {
+    this.#scene?.image.delete();
+    this.#scene = null;
+    this.#under?.image.delete();
+    this.#under = null;
+  }
+
   /** The picture of all but the objects that a drag moves, where it shows the same; else null. */
   under(surface: Surface, shows: readonly unknown[]): Scene | null {
     return fits(this.#under, surface, shows) ? this.#under : null;
