@@ -56,6 +56,16 @@ describe("the grid", () => {
     assert.equal(coarse.minor.length, 27);
     const huge = gridLines({ minor: 0.1, major: 1 }, 10_000);
     assert.equal(huge.major.length + huge.minor.length, MAX_LINES + 1);
+    // The part of a side that shows alone, to the end of the working area of the X1,
+    // its thick lines counted from the corner.
+    const end = gridLines({ minor: 0.1, major: 1 }, 615, 613.75, 700);
+    assert.deepEqual(end.major, [614, 615]);
+    assert.equal(end.minor[0], 613.8);
+    assert.equal(end.minor.at(-1), 614.9);
+    assert.deepEqual(gridLines({ minor: 1, major: 10 }, 20, 30, 40), {
+      minor: [],
+      major: [],
+    });
   });
 
   it("snaps a point to its nearest line", () => {

@@ -371,14 +371,14 @@ interface ShownPart {
 /**
  * A product picture or an animation of the model, as its plan says: a JPEG or a PNG of
  * a picture, the frames of a GIF one by one through `frame`, or a WebM or an MP4 of a
- * video; with a JPEG of its first frame, of an assembly its last, to look at.
+ * video; with a JPEG of its first frame, of an assembly its last, to look at. What it
+ * took of the graphics card and the encoder goes with it, also where it fails half way.
  */
 export async function renderProduct(
   request: ProductRequest,
   options: ProductOptions,
 ): Promise<ProductDrawn> {
-  const { model, plan, look, background, format, width, height } = request;
-  const kind = formatKind(format);
+  const { format, width, height } = request;
   const video =
     format === "webm" || format === "mp4"
       ? await videoMaker(format, width, height)
@@ -388,6 +388,27 @@ export async function renderProduct(
       `this window records no ${format.toUpperCase()}: take ${format === "mp4" ? "webm" : "mp4"} or gif`,
     );
   }
+  const taken: (() => void)[] = [];
+  try {
+    return await productDrawn(request, options, video, taken);
+  } finally {
+    video?.close();
+    // The last first: the drawing context after all that lies in it.
+    for (const free of taken.reverse()) {
+      free();
+    }
+  }
+}
+
+/** The product as renderProduct draws it, which gives back what it says in `taken`. */
+async function productDrawn(
+  request: ProductRequest,
+  options: ProductOptions,
+  video: VideoMaker | null,
+  taken: (() => void)[],
+): Promise<ProductDrawn> {
+  const { model, plan, look, background, format, width, height } = request;
+  const kind = formatKind(format);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -403,6 +424,10 @@ export async function renderProduct(
     throw new Error(options.text("model3d.noWebgl"));
   }
   const renderer = new WebGLRenderer({ canvas, context, ...attributes });
+  taken.push(() => {
+    renderer.dispose();
+    renderer.forceContextLoss();
+  });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
   renderer.setClearColor(0x000000, 0);
@@ -410,9 +435,8 @@ export async function renderProduct(
   renderer.shadowMap.type = PCFShadowMap;
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1;
-  const disposables: { dispose(): void }[] = [];
   const kept = <T extends { dispose(): void }>(made: T): T => {
-    disposables.push(made);
+    taken.push(() => made.dispose());
     return made;
   };
   const scene = new Scene();
@@ -429,6 +453,7 @@ export async function renderProduct(
   const shadowPixels = plan.frames.length > 1 ? 2048 : 4096;
   lamp.shadow.mapSize.set(shadowPixels, shadowPixels);
   lamp.shadow.radius = 7;
+  kept(lamp.shadow);
   scene.add(lamp, lamp.target);
   const floor = new Mesh(
     kept(new PlaneGeometry(1, 1)),
@@ -812,82 +837,69 @@ export async function renderProduct(
   let preview: Uint8Array | null = null;
   // The preview of an assembly is the piece whole, at its end; of the others the first frame.
   const previewAt = plan.turning || of === 1 ? 0 : of - 1;
-  try {
-    let contactKey = "";
-    for (let at = 0; at < of; at += 1) {
-      laid(at);
-      const frame = plan.frames[at] as (typeof plan.frames)[number];
-      const shot = shots[at] as { target: Vector3; distance: number };
-      // Anew only where the parts moved since the last frame.
-      const key = JSON.stringify([frame.shown, frame.moves]);
-      if (key !== contactKey) {
-        contact(whole.middle);
-        contactKey = key;
-      }
-      const eye = new Vector3(...aimEye(frame.yaw, frame.pitch));
-      camera.position.copy(shot.target).addScaledVector(eye, shot.distance);
-      camera.lookAt(shot.target);
-      camera.near = Math.max(0.1, shot.distance - whole.radius * 4);
-      camera.far = shot.distance + whole.radius * 4;
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld();
-      // The key light above, a little to the left of the camera and in front of the
-      // piece, so that its shadow falls softly behind and to the right.
-      const up = new Vector3(0, 0, 1);
-      const left = new Vector3().crossVectors(eye, up).normalize();
-      const way = eye
-        .clone()
-        .multiplyScalar(0.55)
-        .addScaledVector(up, 1.35)
-        .addScaledVector(left, 0.75)
-        .normalize();
-      lamp.target.position.copy(whole.middle);
-      lamp.position.copy(whole.middle).addScaledVector(way, reach * 2);
-      lamp.target.updateMatrixWorld();
-      lamp.updateMatrixWorld();
-      const shadow = lamp.shadow.camera;
-      shadow.left = -reach;
-      shadow.right = reach;
-      shadow.top = reach;
-      shadow.bottom = -reach;
-      shadow.near = 0.1;
-      shadow.far = reach * 4;
-      shadow.updateProjectionMatrix();
-      lamp.shadow.bias = -0.0004;
-      lamp.shadow.normalBias = (reach * 2) / shadowPixels;
-      lamp.shadow.needsUpdate = true;
-      floor.position.set(whole.middle.x, whole.middle.y, plan.floor - 0.02);
-      floor.scale.set(reach * 20, reach * 20, 1);
-      floor.updateMatrixWorld();
-      renderer.render(scene, camera);
-      composed();
-      if (at === previewAt) {
-        preview = await encoded(smaller(out, PREVIEW_PIXELS), "image/jpeg");
-      }
-      if (kind === "picture") {
-        bytes = await encoded(
-          out,
-          format === "png" ? "image/png" : "image/jpeg",
-        );
-      } else if (kind === "gif") {
-        const pixels = outContext.getImageData(0, 0, width, height).data;
-        options.frame(at, new Uint8Array(pixels.buffer));
-      } else {
-        await (video as VideoMaker).add(out, at);
-      }
-      options.progress(at + 1, of);
+  let contactKey = "";
+  for (let at = 0; at < of; at += 1) {
+    laid(at);
+    const frame = plan.frames[at] as (typeof plan.frames)[number];
+    const shot = shots[at] as { target: Vector3; distance: number };
+    // Anew only where the parts moved since the last frame.
+    const key = JSON.stringify([frame.shown, frame.moves]);
+    if (key !== contactKey) {
+      contact(whole.middle);
+      contactKey = key;
     }
-    if (video) {
-      bytes = await video.done(of);
+    const eye = new Vector3(...aimEye(frame.yaw, frame.pitch));
+    camera.position.copy(shot.target).addScaledVector(eye, shot.distance);
+    camera.lookAt(shot.target);
+    camera.near = Math.max(0.1, shot.distance - whole.radius * 4);
+    camera.far = shot.distance + whole.radius * 4;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    // The key light above, a little to the left of the camera and in front of the
+    // piece, so that its shadow falls softly behind and to the right.
+    const up = new Vector3(0, 0, 1);
+    const left = new Vector3().crossVectors(eye, up).normalize();
+    const way = eye
+      .clone()
+      .multiplyScalar(0.55)
+      .addScaledVector(up, 1.35)
+      .addScaledVector(left, 0.75)
+      .normalize();
+    lamp.target.position.copy(whole.middle);
+    lamp.position.copy(whole.middle).addScaledVector(way, reach * 2);
+    lamp.target.updateMatrixWorld();
+    lamp.updateMatrixWorld();
+    const shadow = lamp.shadow.camera;
+    shadow.left = -reach;
+    shadow.right = reach;
+    shadow.top = reach;
+    shadow.bottom = -reach;
+    shadow.near = 0.1;
+    shadow.far = reach * 4;
+    shadow.updateProjectionMatrix();
+    lamp.shadow.bias = -0.0004;
+    lamp.shadow.normalBias = (reach * 2) / shadowPixels;
+    lamp.shadow.needsUpdate = true;
+    floor.position.set(whole.middle.x, whole.middle.y, plan.floor - 0.02);
+    floor.scale.set(reach * 20, reach * 20, 1);
+    floor.updateMatrixWorld();
+    renderer.render(scene, camera);
+    composed();
+    if (at === previewAt) {
+      preview = await encoded(smaller(out, PREVIEW_PIXELS), "image/jpeg");
     }
-    return { bytes, preview: preview as Uint8Array };
-  } finally {
-    video?.close();
-    for (const made of disposables) {
-      made.dispose();
+    if (kind === "picture") {
+      bytes = await encoded(out, format === "png" ? "image/png" : "image/jpeg");
+    } else if (kind === "gif") {
+      const pixels = outContext.getImageData(0, 0, width, height).data;
+      options.frame(at, new Uint8Array(pixels.buffer));
+    } else {
+      await (video as VideoMaker).add(out, at);
     }
-    lamp.shadow.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
+    options.progress(at + 1, of);
   }
+  if (video) {
+    bytes = await video.done(of);
+  }
+  return { bytes, preview: preview as Uint8Array };
 }

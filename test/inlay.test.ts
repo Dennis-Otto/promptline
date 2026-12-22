@@ -11,6 +11,7 @@ import {
 } from "../src/main/nesting.ts";
 import { kitGeometry } from "../src/renderer/canvas/geometry.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
+import { outlinesHere } from "../src/renderer/combiner.ts";
 import {
   cornersText,
   fitText,
@@ -220,7 +221,7 @@ describe("the part of an inlay that a group keeps", () => {
     );
   });
 
-  it("keeps the export from making up for the kerf a second time", () => {
+  it("keeps the export from making up for the kerf a second time", async () => {
     const document = applyAll(
       drawing(
         [
@@ -243,7 +244,7 @@ describe("the part of an inlay that a group keeps", () => {
         },
       ],
     ).document;
-    const made = kerfEdit(document, geometry);
+    const made = await kerfEdit(document, outlinesHere(geometry));
     assert.deepEqual(
       made?.operations.flatMap((operation) =>
         operation.type === "remove-object" ? [operation.id] : [],

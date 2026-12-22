@@ -8,7 +8,7 @@
 import { createWorker, OEM } from "tesseract.js";
 import { dataUrlBytes } from "../../shared/base64.ts";
 import { TEXT_LANGUAGES } from "../../shared/document/text-read.ts";
-import type { Recognized } from "../read-text.ts";
+import { type Recognized, withItsWorker } from "../read-text.ts";
 
 /** The pixels of the longer side that a picture is read at, at least, as small letters read badly. */
 const LEAST_SIDE = 2000;
@@ -57,22 +57,31 @@ export async function recognize(
   const { png, width, height } = await prepared(src);
   const here = (file: string) =>
     new URL(`tesseract/${file}`, location.href).href;
-  const worker = await createWorker([...TEXT_LANGUAGES], OEM.LSTM_ONLY, {
-    workerPath: here("worker.min.js"),
-    corePath: here("tesseract-core-simd-lstm.js"),
-    langPath: folder,
-    cacheMethod: "none",
-    gzip: true,
-    workerBlobURL: false,
+  // Without the language data, or where they don't start, Tesseract.js never says that it
+  // isn't ready, and throws at the page: the failure of any of its jobs ends the read.
+  let fail: (why: unknown) => void = () => {};
+  const failed = new Promise<never>((_ready, reject) => {
+    fail = (why) => reject(new Error(String(why)));
   });
+  const { made, worker } = withItsWorker(window, () =>
+    createWorker([...TEXT_LANGUAGES], OEM.LSTM_ONLY, {
+      workerPath: here("worker.min.js"),
+      corePath: here("tesseract-core-simd-lstm.js"),
+      langPath: folder,
+      cacheMethod: "none",
+      gzip: true,
+      workerBlobURL: false,
+      errorHandler: fail,
+    }),
+  );
   try {
-    const { data } = await worker.recognize(
-      png,
-      {},
-      { blocks: true, text: false },
-    );
+    const reader = await Promise.race([made, failed]);
+    const { data } = await Promise.race([
+      reader.recognize(png, {}, { blocks: true, text: false }),
+      failed,
+    ]);
     return { blocks: data.blocks, width, height };
   } finally {
-    await worker.terminate();
+    worker?.terminate();
   }
 }

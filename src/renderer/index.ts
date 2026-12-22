@@ -580,6 +580,8 @@ import {
   combiners,
   combineWeight,
   combineWorkers,
+  OUTLINES_OFF_PAGE,
+  outlinesHere,
 } from "./combiner.ts";
 import {
   type CommandId,
@@ -979,7 +981,9 @@ import {
   spacings,
 } from "./tools/guides.ts";
 import type { InlayEdit } from "./tools/inlay.ts";
+import type { KerfMaker } from "./tools/kerf.ts";
 import {
+  type LettersMaker,
   lettersAnswer,
   stencilEdit,
   topperEdit,
@@ -1031,7 +1035,7 @@ import {
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
-import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
+import { snapPointAt } from "./tools/snap-points.ts";
 import {
   newTextEdit,
   type TypedAhead,
@@ -4852,7 +4856,7 @@ addEventListener("keydown", (event) => {
       // The nudges in a row of one selection come back with one undo.
       event.preventDefault();
       nudging = nudgeRun(nudging, selection, performance.now());
-      const moved = moveEdit(current, selection, ...nudge);
+      const moved = moveEdit(current, selection, ...nudge, true);
       // The canvas shows the nudge at once, as a drag does; the step and the panels
       // follow once the history has it, which takes a moment for thousands of objects.
       if (moved) {
@@ -4952,24 +4956,16 @@ const pointIn = (event: PointerEvent, shown: View) =>
  * line of the grid.
  */
 let snapMark: [number, number] | null = null;
-let snapCache: { document: Document; without: string; points: Point[] } | null =
-  null;
 const snappedIn = (event: PointerEvent, shown: View) => {
   const point = pointIn(event, shown);
   snapMark = null;
   if (snapping && current) {
-    const without = selection.join("|");
-    if (snapCache?.document !== current || snapCache.without !== without) {
-      snapCache = {
-        document: current,
-        without,
-        points: documentPoints(current, selection),
-      };
-    }
-    const near = nearestPoint(
+    const near = snapPointAt(
+      current,
       point,
-      snapCache.points,
       (6 * window.devicePixelRatio) / shown.scale,
+      measuredBox,
+      new Set(selection),
     );
     if (near) {
       snapMark = [near[0], near[1]];
@@ -11106,6 +11102,42 @@ inspector.addEventListener("input", (event) => {
     offerVariables(field);
   }
 });
+/** Whether the outlines of letters are being made, which a second press then leaves be. */
+let changingLetters = false;
+/**
+ * The step of a button of the letters for the selection, whose outlines the workers may
+ * take a while to make: made again where the drawing changed meanwhile. False where
+ * nothing of the selection takes it.
+ */
+async function changeLetters(
+  button: HTMLElement,
+  make: (shown: Document, ids: string[]) => Promise<Edit | string>,
+): Promise<boolean> {
+  if (changingLetters) {
+    return true;
+  }
+  changingLetters = true;
+  button.setAttribute("aria-busy", "true");
+  try {
+    const chosen = selection;
+    let shown = current;
+    while (shown) {
+      const made = await make(shown, stillThere(shown, chosen));
+      if (current === shown) {
+        if (typeof made === "string") {
+          return false;
+        }
+        void commit(made);
+        return true;
+      }
+      shown = current;
+    }
+    return true;
+  } finally {
+    changingLetters = false;
+    button.removeAttribute("aria-busy");
+  }
+}
 inspector.addEventListener("focusout", (event) => {
   if (completing && event.target === completing.field) {
     closeVariables();
@@ -11176,19 +11208,23 @@ inspector.addEventListener("click", (event) => {
         inspector.querySelector<HTMLInputElement>(
           'input[data-act="letters:bar"]',
         )?.checked === true;
-      const ids = stillThere(current, selection);
-      const made =
+      void changeLetters(act, (shown, ids) =>
         what === "letters:stencil"
-          ? stencilEdit(current, ids, width, geometry)
-          : weldEdit(current, ids[0] as string, { bar, width }, geometry);
-      if (typeof made === "string") {
-        act.title = text(
-          what === "letters:stencil" ? "letters.none" : "letters.noWeld",
-        );
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      void commit(made);
+          ? stencilEdit(shown, ids, width, outlinesFor(shown, ids))
+          : weldEdit(
+              shown,
+              ids[0] as string,
+              { bar, width },
+              outlinesFor(shown, ids),
+            ),
+      ).then((changed) => {
+        if (!changed) {
+          act.title = text(
+            what === "letters:stencil" ? "letters.none" : "letters.noWeld",
+          );
+          act.setAttribute("aria-invalid", "true");
+        }
+      });
     } else if (what.startsWith("align:")) {
       void commit(
         alignEdit(
@@ -14555,6 +14591,16 @@ const combining = combiners(
   geometry,
   (why) => console.warn("A worker that combines shapes failed:", why),
 );
+const outlinesOnPage = outlinesHere(geometry);
+/** What makes the outlines of objects for a kerf, a stencil or a weld: the page for a few small ones, else the workers. */
+function outlinesFor(
+  document: Document,
+  ids: readonly Id[],
+): KerfMaker & LettersMaker {
+  return combineWeight(document, ids) < OUTLINES_OFF_PAGE
+    ? outlinesOnPage
+    : combining;
+}
 /**
  * How often the canvas draws the shapes that a combination has so far, at most, in ms;
  * shapes that take long to draw wait four times as long as they took, so that the
@@ -15726,13 +15772,26 @@ async function answerOf(
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
     await sheetsLoaded();
-    edit = kerfEdit(asked, geometry);
+    const cut = asked.layers.flatMap((layer) =>
+      layer.kerf ? layer.objects : [],
+    );
+    edit = await kerfEdit(
+      asked,
+      outlinesFor(asked, request.ids.length > 0 ? request.ids : cut),
+      request.ids,
+      alive,
+    );
   } else if (
     request.kind === "stencil" ||
     request.kind === "weld" ||
     request.kind === "topper"
   ) {
-    edit = lettersAnswer(asked, request, geometry);
+    edit = await lettersAnswer(
+      asked,
+      request,
+      geometry,
+      outlinesFor(asked, "ids" in request ? request.ids : []),
+    );
   } else if (request.kind === "stamp") {
     await sheetsLoaded();
     edit = stampEdit(

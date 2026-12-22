@@ -145,6 +145,68 @@ describe("shapes made of shapes", () => {
     assert.equal(loose.groups?.sign?.name, "Sign");
   });
 
+  it("stay what they were: drafts of a variant, helpers, with their tabs", async () => {
+    const { geometry } = fakeGeometry();
+    const tabs = { count: 2, width: 0.5 };
+    const marked = (patches: Record<string, Record<string, unknown>>) =>
+      applyAll(
+        welcome,
+        Object.entries(patches).map(([id, patch]) => ({
+          type: "update-object" as const,
+          id,
+          patch: patch as Partial<DrawObject>,
+        })),
+      ).document;
+    const look = { form: "extrude" };
+    const draft = marked({
+      frame: { variant: "B", tabs, crystal: look },
+      star: { variant: "B", helper: true },
+    });
+    const united = after(
+      await booleanEdit(draft, ["frame", "star"], "union", geometry),
+      draft,
+    ).objects.frame;
+    assert.equal(united?.variant, "B");
+    assert.deepEqual(united?.tabs, tabs);
+    assert.deepEqual(united?.crystal, look);
+    // One helper among shapes to cut makes no helper of them; helpers alone stay one.
+    assert.equal(united?.helper, undefined);
+    const helpers = marked({
+      frame: { helper: true, reserved: true, locked: true },
+      star: { helper: true, reserved: true },
+    });
+    for (const kept of [
+      after(
+        await booleanEdit(helpers, ["frame", "star"], "union", geometry),
+        helpers,
+      ).objects.frame,
+      combineLook(helpers, ["frame", "star"], ["M0 0 L1 1"]).objects[
+        "combining-1-0"
+      ],
+    ]) {
+      assert.deepEqual(
+        [kept?.helper, kept?.reserved, kept?.locked],
+        [true, true, true],
+      );
+    }
+    // A contour round a draft is of its variant, but has no tabs and helps nobody.
+    const contour = Object.values(
+      after(
+        offsetEdit(draft, ["star"], 2, geometry, (name) => name),
+        draft,
+      ).objects,
+    ).at(-1);
+    assert.deepEqual(
+      [contour?.variant, contour?.helper, contour?.tabs],
+      ["B", undefined, undefined],
+    );
+    // The area of a stroke keeps all but the gaps of its line.
+    const area = Object.values(
+      after(strokeEdit(draft, ["frame"], geometry), draft).objects,
+    ).at(-1);
+    assert.deepEqual([area?.variant, area?.tabs], ["B", undefined]);
+  });
+
   it("change nothing with fewer than two shapes, or where nothing is left", async () => {
     const { geometry } = fakeGeometry({ combine: "intersect" });
     assert.equal(await booleanEdit(welcome, ["star"], "union", geometry), null);

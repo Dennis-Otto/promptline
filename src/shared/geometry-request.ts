@@ -176,7 +176,7 @@ export type GeometryRequest =
       readonly ids: readonly string[];
     }
   | {
-      /** The cuts of the layers with a kerf, made up for in a copy for the export. */
+      /** The cuts of the layers with a kerf, made up for in a copy for the export: those of the objects named, or all where none is. */
       readonly kind: "kerf";
       readonly ids: readonly string[];
     }

@@ -1064,10 +1064,6 @@ export function drawDocument(
 }
 
 /**
- * The background of a drawing: the canvas in its colour, the artboard and the sheets
- * beside it, the bed of the laser where it shows, and the grid.
- */
-/**
  * A frame on the artboard in mm, such as where the live video of the X1 lies, which the
  * drawing leaves clear: its own layer under the canvas shows through.
  */
@@ -1103,6 +1099,10 @@ export function clearHole(
   canvas.restore();
 }
 
+/**
+ * The background of a drawing: the canvas in its colour, the artboard and the sheets
+ * beside it, the bed of the laser where it shows, and the grid.
+ */
 function drawBackdrop(
   kit: Kit,
   canvas: Canvas,
@@ -1193,11 +1193,15 @@ function drawBackdrop(
     drawTurnedFronts(kit, canvas, document, view.scale);
   }
   canvas.restore();
-  // The grid on every sheet, the artboard and each place beside it.
+  // The grid on every sheet, the artboard and each place beside it, as large as it is.
   if (grid) {
-    drawGrid(kit, canvas, document.artboard, view, colors, grid, [
-      [0, 0],
-      ...corners,
+    drawGrid(kit, canvas, view, colors, grid, [
+      { left: 0, top: 0, ...document.artboard },
+      ...corners.map(([left, top], at) => ({
+        left,
+        top,
+        ...(sizes[at] as { width: number; height: number }),
+      })),
     ]);
   }
   canvas.save();
@@ -1366,51 +1370,76 @@ export function drawSelection(
   handleFill.delete();
 }
 
+/** A sheet that the grid lies on: its top left corner and its size, in mm. */
+interface Sheet {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /**
- * The grid on the artboard and on each sheet beside it, by the top left corner of
- * each in mm, in pixels of the screen so that its lines stay one pixel wide and sharp
- * at every zoom: the thin lines as strong as the zoom spreads them, the thick ones
- * always.
+ * The grid on the artboard and on each sheet beside it, in pixels of the screen so that
+ * its lines stay one pixel wide and sharp at every zoom: the thin lines as strong as the
+ * zoom spreads them, the thick ones always.
  */
 function drawGrid(
   kit: Kit,
   canvas: Canvas,
-  artboard: Document["artboard"],
   view: View,
   colors: CanvasColors,
   grid: Grid,
-  corners: readonly (readonly [number, number])[],
+  sheets: readonly Sheet[],
 ): void {
-  const width = artboard.width * view.scale;
-  const height = artboard.height * view.scale;
   // Only what the canvas shows: a sheet beyond it draws no line, one in it only its
   // lines within it, so that many plates at a close zoom stay fast.
   const [fromX = 0, fromY = 0, toX = 0, toY = 0] = canvas.getDeviceClipBounds();
-  const sheets = corners
-    .map(
-      ([x, y]) =>
-        [view.offsetX + x * view.scale, view.offsetY + y * view.scale] as const,
-    )
-    .filter(
-      ([left, top]) =>
-        left < toX && left + width > fromX && top < toY && top + height > fromY,
+  // Where the zoom lets no thin line show, the thick ones alone, as thin ones a tenth of
+  // a mm apart on a large sheet are thousands.
+  const spacing =
+    grid.strength > 0
+      ? grid.spacing
+      : { minor: grid.spacing.major, major: grid.spacing.major };
+  // The lines of a side that starts at a pixel, between two pixels of the canvas.
+  const lines = (start: number, extent: number, from: number, to: number) =>
+    gridLines(
+      spacing,
+      extent,
+      (from - start - 1) / view.scale,
+      (to - start + 1) / view.scale,
     );
+  const shown = sheets
+    .map((sheet) => ({
+      left: view.offsetX + sheet.left * view.scale,
+      top: view.offsetY + sheet.top * view.scale,
+      width: sheet.width * view.scale,
+      height: sheet.height * view.scale,
+      sheet,
+    }))
+    .filter(
+      ({ left, top, width, height }) =>
+        left < toX && left + width > fromX && top < toY && top + height > fromY,
+    )
+    .map((place) => ({
+      ...place,
+      across: lines(place.left, place.sheet.width, fromX, toX),
+      down: lines(place.top, place.sheet.height, fromY, toY),
+    }));
   // The middle of a pixel, so that a line of one pixel covers exactly one.
   const crisp = (at: number) => Math.round(at) + 0.5;
   const draw = (
     color: readonly [number, number, number, number],
-    xs: number[],
-    ys: number[],
+    which: "minor" | "major",
   ) => {
     const line = rgbaPaint(kit, color, 1);
-    for (const [left, top] of sheets) {
-      for (const x of xs) {
+    for (const { left, top, width, height, across, down } of shown) {
+      for (const x of across[which]) {
         const at = crisp(left + x * view.scale);
         if (at > fromX && at < toX) {
           canvas.drawLine(at, top, at, top + height, line);
         }
       }
-      for (const y of ys) {
+      for (const y of down[which]) {
         const at = crisp(top + y * view.scale);
         if (at > fromY && at < toY) {
           canvas.drawLine(left, at, left + width, at, line);
@@ -1419,13 +1448,11 @@ function drawGrid(
     }
     line.delete();
   };
-  const across = gridLines(grid.spacing, artboard.width);
-  const down = gridLines(grid.spacing, artboard.height);
   if (grid.strength > 0) {
     const [red, green, blue, alpha] = colors.minor;
-    draw([red, green, blue, alpha * grid.strength], across.minor, down.minor);
+    draw([red, green, blue, alpha * grid.strength], "minor");
   }
-  draw(colors.major, across.major, down.major);
+  draw(colors.major, "major");
 }
 
 /** The points and handles that the pen and the editing of points show on the canvas, in mm. */

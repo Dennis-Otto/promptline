@@ -3,13 +3,25 @@
  * minutes to unite, which on the page would freeze the window for as long. A few
  * workers, each with CanvasKit of its own, outline the shapes and combine the pairs
  * side by side, as the page hands them out, while the window draws what they have so
- * far and stays to be used. Where no worker starts, or one fails, the page computes
- * the rest itself, one pair at a time, as before.
+ * far and stays to be used. They make the outlines too that take CanvasKit as long: of
+ * each shape for the kerf of the laser, of letters with the bridges of a stencil, and of
+ * letters welded. Where no worker starts, or one fails, the page computes the rest
+ * itself, one job at a time, as before.
  */
 import type { Document, DrawObject, Id } from "../shared/document/model.ts";
 import type { BooleanOp, Geometry } from "./tools/boolean.ts";
+import { type KerfMaker, kerfOutline } from "./tools/kerf.ts";
+import {
+  type LettersMaker,
+  stencilOutline,
+  type WeldOptions,
+  weldOutline,
+} from "./tools/letters.ts";
 
-/** A job for a worker: the outline of an object, or two outlines combined. */
+/**
+ * A job for a worker: the outline of an object, two outlines combined, or the outline
+ * of an object for a kerf, with the bridges of a stencil or with its letters welded.
+ */
 export type CombineJob =
   | {
       readonly id: number;
@@ -22,7 +34,54 @@ export type CombineJob =
       readonly a: string;
       readonly b: string;
       readonly op: BooleanOp;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "kerf";
+      readonly object: DrawObject;
+      readonly inside: readonly boolean[];
+      readonly half: number;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "stencil";
+      readonly object: DrawObject;
+      readonly width: number;
+    }
+  | {
+      readonly id: number;
+      readonly kind: "weld";
+      readonly object: DrawObject;
+      readonly options: WeldOptions;
     };
+
+/** What a job makes with the geometry of a CanvasKit, the worker's or the page's. */
+export function outlineOfJob(
+  job: CombineJob,
+  geometry: Geometry,
+): string | null {
+  switch (job.kind) {
+    case "outline":
+      return geometry.outline(job.object);
+    case "combine":
+      return geometry.combine(job.a, job.b, job.op);
+    case "kerf":
+      return kerfOutline(job.object, job.inside, job.half, geometry);
+    case "stencil":
+      return stencilOutline(job.object, job.width, geometry);
+    case "weld":
+      return weldOutline(job.object, job.options, geometry);
+  }
+}
+
+/** The outlines for a kerf and of letters, made at once by the geometry of the page. */
+export function outlinesHere(geometry: Geometry): KerfMaker & LettersMaker {
+  return {
+    kerf: (object, inside, half) => kerfOutline(object, inside, half, geometry),
+    stencil: (object, width) => stencilOutline(object, width, geometry),
+    weld: (object, options) => weldOutline(object, options, geometry),
+  };
+}
 
 /** The answer of a worker to a job, by its id: the path data, or why it failed. */
 export type CombineReply =
@@ -43,14 +102,7 @@ export async function answerCombine(
   geometry: Geometry | Promise<Geometry>,
 ): Promise<CombineReply> {
   try {
-    const kit = await geometry;
-    return {
-      id: job.id,
-      d:
-        job.kind === "outline"
-          ? kit.outline(job.object)
-          : kit.combine(job.a, job.b, job.op),
-    };
+    return { id: job.id, d: outlineOfJob(job, await geometry) };
   } catch (error) {
     return {
       id: job.id,
@@ -93,10 +145,24 @@ export function combineWeight(document: Document, ids: readonly Id[]): number {
  */
 export const COMBINE_OFF_PAGE = 20_000;
 
-/** The geometry of a combination by the workers, each answer as it comes. */
+/**
+ * From how much path data on the outlines for a kerf or of letters go to the workers:
+ * CanvasKit takes the page 40 ms for one of 500 points, some 8,000 characters, and
+ * four times as long for twice the points.
+ */
+export const OUTLINES_OFF_PAGE = 6_000;
+
+/** The geometry of a combination and the outlines by the workers, each answer as it comes. */
 export interface Combiners {
   outline(object: DrawObject): Promise<string | null>;
   combine(a: string, b: string, op: BooleanOp): Promise<string | null>;
+  kerf(
+    object: DrawObject,
+    inside: readonly boolean[],
+    half: number,
+  ): Promise<string | null>;
+  stencil(object: DrawObject, width: number): Promise<string | null>;
+  weld(object: DrawObject, options: WeldOptions): Promise<string | null>;
 }
 
 /** A job waiting or running, with what to call once it is answered. */
@@ -122,7 +188,7 @@ interface Slot {
 export function combiners(
   start: () => CombineWorker,
   size: number,
-  page: Pick<Geometry, "outline" | "combine">,
+  page: Geometry,
   failed: (why: string) => void = () => {},
   idle = COMBINE_IDLE,
   wait: (run: () => void, ms: number) => unknown = setTimeout,
@@ -138,12 +204,7 @@ export function combiners(
   const onPage = (task: Task) => {
     wait(() => {
       try {
-        const { job } = task;
-        task.resolve(
-          job.kind === "outline"
-            ? page.outline(job.object)
-            : page.combine(job.a, job.b, job.op),
-        );
+        task.resolve(outlineOfJob(task.job, page));
       } catch (error) {
         task.reject(error);
       }
@@ -234,5 +295,11 @@ export function combiners(
   return {
     outline: (object) => run((id) => ({ id, kind: "outline", object })),
     combine: (a, b, op) => run((id) => ({ id, kind: "combine", a, b, op })),
+    kerf: (object, inside, half) =>
+      run((id) => ({ id, kind: "kerf", object, inside, half })),
+    stencil: (object, width) =>
+      run((id) => ({ id, kind: "stencil", object, width })),
+    weld: (object, options) =>
+      run((id) => ({ id, kind: "weld", object, options })),
   };
 }

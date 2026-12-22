@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { mainFont } from "../src/main/font.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { outlinesHere } from "../src/renderer/combiner.ts";
 import {
   fontMenuHtml,
   inspect,
@@ -153,6 +154,8 @@ const TOPPER: Topper = {
   fontFamily: "Inter",
 };
 
+const here = outlinesHere(kitGeometry);
+
 describe("the pieces of loops", () => {
   it("takes each loop inside an even number of others as a piece, with its holes", () => {
     const pieces = piecesOf([
@@ -300,9 +303,9 @@ describe("bridges for a stencil", () => {
     assert.ok(bridges.every((bridge) => bridge.thin));
   });
 
-  it("holds the islands of the letters of a text, which becomes a path of them", () => {
+  it("holds the islands of the letters of a text, which becomes a path of them", async () => {
     const document = board([words("t", "BOA"), words("l", "LIT")]);
-    const made = stencilEdit(document, ["t", "l", "gone"], 1.5, kitGeometry);
+    const made = await stencilEdit(document, ["t", "l", "gone"], 1.5, here);
     assert.equal(typeof made, "object");
     assert.equal((made as { label: string }).label, "Add bridges to Name");
     const done = after(document, made);
@@ -316,7 +319,28 @@ describe("bridges for a stencil", () => {
     assert.equal(done.objects.l?.kind, "text");
   });
 
-  it("holds those of several paths, the generator of a shape given up, its group kept", () => {
+  it("holds the islands of a long text as those of each letter by itself", async () => {
+    // Rows of letters, so near that a bridge out of one reaches into the next.
+    const letters = Array.from({ length: 30 }, (_, at) => {
+      const [x, y] = [(at % 10) * 10.2, Math.floor(at / 10) * 14];
+      return [square(x, y, 10), square(x + 3, y + 3, 4).reverse()];
+    });
+    const document = board([
+      path("p", polygonData(letters.flat())),
+      path("one", polygonData(letters[0] ?? [])),
+    ]);
+    const done = after(
+      document,
+      await stencilEdit(document, ["p", "one"], 1, here),
+    );
+    const pieces = piecesShown(done.objects.p as DrawObject);
+    assert.equal(pieces.length, letters.length);
+    assert.ok(pieces.every((piece) => piece.holes.length === 0));
+    const [alone] = piecesShown(done.objects.one as DrawObject);
+    assert.equal(pieces[0]?.outline.length, alone?.outline.length);
+  });
+
+  it("holds those of several paths, the generator of a shape given up, its group kept", async () => {
     const ring = polygonData([square(0, 0, 30), square(5, 5, 20).reverse()]);
     const document = board(
       [
@@ -339,7 +363,7 @@ describe("bridges for a stencil", () => {
       ],
       [{ type: "add-group", group: { id: "g", name: "G" } }],
     );
-    const made = stencilEdit(document, ["p", "q", "r"], 2, kitGeometry);
+    const made = await stencilEdit(document, ["p", "q", "r"], 2, here);
     assert.equal((made as { label: string }).label, "Add bridges to 2 objects");
     const done = after(document, made);
     assert.equal(done.objects.q?.group, "g");
@@ -354,16 +378,32 @@ describe("bridges for a stencil", () => {
       [{ type: "add-group", group: { id: "g", name: "G" } }],
     );
     assert.equal(
-      after(grouped, stencilEdit(grouped, ["t"], 2, kitGeometry)).objects.t
+      after(grouped, await stencilEdit(grouped, ["t"], 2, here)).objects.t
         ?.group,
       "g",
     );
+    // And what it is: a draft of a variant in the middle of another, or on its side.
+    for (const relation of [
+      { centres: { id: "p" } },
+      { follows: { id: "p", side: 0, at: 0.5 } },
+    ]) {
+      const related = board([
+        path("p", ring),
+        words("t", "O", { variant: "B", ...relation }),
+      ]);
+      const made = after(related, await stencilEdit(related, ["t"], 2, here));
+      const { kind, variant, centres, follows } = made.objects.t as DrawObject;
+      assert.deepEqual(
+        { kind, variant, ...(centres ? { centres } : { follows }) },
+        { kind: "path", variant: "B", ...relation },
+      );
+    }
   });
 
-  it("says why where none of the letters has an island to hold", () => {
+  it("says why where none of the letters has an island to hold", async () => {
     const document = board([words("l", "LIT"), words("e", NOTHING)]);
     assert.equal(
-      stencilEdit(document, ["l", "e"], 2, kitGeometry),
+      await stencilEdit(document, ["l", "e"], 2, here),
       "None of the letters has an island inside it to hold.",
     );
     // Nor where every bridge would leave nothing.
@@ -373,17 +413,22 @@ describe("bridges for a stencil", () => {
         op === "subtract" ? null : kitGeometry.combine(a, b, op),
     };
     assert.equal(
-      typeof stencilEdit(board([words("t", "O")]), ["t"], 2, nothing),
+      typeof (await stencilEdit(
+        board([words("t", "O")]),
+        ["t"],
+        2,
+        outlinesHere(nothing),
+      )),
       "string",
     );
   });
 });
 
 describe("letters welded into one piece", () => {
-  it("joins the letters of a name that don't touch, the dot of an i to its stem", () => {
+  it("joins the letters of a name that don't touch, the dot of an i to its stem", async () => {
     const document = board([words("t", "Li ö")]);
     assert.ok(piecesShown(document.objects.t as DrawObject).length > 3);
-    const made = weldEdit(document, "t", {}, kitGeometry);
+    const made = await weldEdit(document, "t", {}, here);
     assert.equal((made as { label: string }).label, "Join the letters of Name");
     const welded = after(document, made).objects.t as DrawObject;
     assert.equal(welded.kind, "path");
@@ -393,9 +438,9 @@ describe("letters welded into one piece", () => {
     assert.equal(pieces[0]?.holes.length, 1);
   });
 
-  it("joins them along a bar where asked, at the width given", () => {
+  it("joins them along a bar where asked, at the width given", async () => {
     const document = board([words("t", "A B")]);
-    const made = weldEdit(document, "t", { bar: true, width: 2 }, kitGeometry);
+    const made = await weldEdit(document, "t", { bar: true, width: 2 }, here);
     const welded = after(document, made).objects.t as DrawObject;
     assert.equal(piecesShown(welded).length, 1);
   });
@@ -477,7 +522,7 @@ describe("letters welded into one piece", () => {
     );
   });
 
-  it("says why where there is no text or path, or too many pieces", () => {
+  it("says why where there is no text or path, or too many pieces", async () => {
     const many = polygonData(
       Array.from({ length: 201 }, (_, at) =>
         square((at % 20) * 3, Math.floor(at / 20) * 3, 1),
@@ -498,15 +543,15 @@ describe("letters welded into one piece", () => {
       },
     ]);
     assert.equal(
-      weldEdit(document, "p", {}, kitGeometry),
+      await weldEdit(document, "p", {}, here),
       "Letters has more than 200 pieces to weld.",
     );
     assert.equal(
-      weldEdit(document, "r", {}, kitGeometry),
+      await weldEdit(document, "r", {}, here),
       "Box is no text or path to weld.",
     );
     assert.equal(
-      weldEdit(document, "gone", {}, kitGeometry),
+      await weldEdit(document, "gone", {}, here),
       "gone is no text or path to weld.",
     );
   });
@@ -759,44 +804,66 @@ describe("a cake topper", () => {
 });
 
 describe("the letters in the window", () => {
-  it("answers the chat for bridges, welding and a topper, and nothing for others", () => {
+  it("answers the chat for bridges, welding and a topper, and nothing for others", async () => {
     const document = board([words("t", "BOA"), words("w", "L i")]);
     const layer = document.layers[0]?.id as string;
     const text = topperText(font, TOPPER);
     assert.ok(text);
     assert.equal(
-      lettersAnswer(document, { kind: "stencil", ids: ["t"] }, kitGeometry)
-        ?.label,
+      (
+        await lettersAnswer(
+          document,
+          { kind: "stencil", ids: ["t"] },
+          kitGeometry,
+          here,
+        )
+      )?.label,
       "Add bridges to Name",
     );
     assert.equal(
-      lettersAnswer(document, { kind: "stencil", ids: ["gone"] }, kitGeometry),
+      await lettersAnswer(
+        document,
+        { kind: "stencil", ids: ["gone"] },
+        kitGeometry,
+        here,
+      ),
       null,
     );
     assert.equal(
-      lettersAnswer(
-        document,
-        { kind: "weld", ids: ["w"], bar: true },
-        kitGeometry,
+      (
+        await lettersAnswer(
+          document,
+          { kind: "weld", ids: ["w"], bar: true },
+          kitGeometry,
+          here,
+        )
       )?.label,
       "Join the letters of w",
     );
     assert.equal(
-      lettersAnswer(
-        document,
-        {
-          kind: "topper",
-          ids: [],
-          topper: TOPPER,
-          text,
-          place: { x: 0, y: 0, layer },
-        },
-        kitGeometry,
+      (
+        await lettersAnswer(
+          document,
+          {
+            kind: "topper",
+            ids: [],
+            topper: TOPPER,
+            text,
+            place: { x: 0, y: 0, layer },
+          },
+          kitGeometry,
+          here,
+        )
       )?.label,
       "Add Topper 1",
     );
     assert.equal(
-      lettersAnswer(document, { kind: "stroke", ids: ["t"] }, kitGeometry),
+      await lettersAnswer(
+        document,
+        { kind: "stroke", ids: ["t"] },
+        kitGeometry,
+        here,
+      ),
       null,
     );
   });
@@ -988,7 +1055,7 @@ describe("the tools of the letters for the chat", () => {
       ...(window
         ? {
             geometry: async (request, shown) =>
-              lettersAnswer(shown as Document, request, kitGeometry),
+              lettersAnswer(shown as Document, request, kitGeometry, here),
           }
         : {}),
     } as Workspace;

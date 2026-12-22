@@ -10,6 +10,7 @@ import {
   languagesOf,
   NO_READER,
   readTextIn,
+  withItsWorker,
 } from "../src/renderer/read-text.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import type { DepthLook } from "../src/shared/depth-look.ts";
@@ -75,6 +76,38 @@ describe("the text that the page sends", () => {
       textOfLines({ lines: [line, { ...line, text: "Welt" }] }),
       "Hallo\nWelt",
     );
+  });
+});
+
+describe("the worker of Tesseract.js", () => {
+  /** A worker that knows what it was started with. */
+  class Started {
+    readonly given: readonly unknown[];
+    constructor(...given: unknown[]) {
+      this.given = given;
+    }
+  }
+
+  it("is known as soon as it starts, also where it never gets ready", () => {
+    const scope = { Worker: Started };
+    const { made, worker } = withItsWorker(scope, () => {
+      new scope.Worker("worker.min.js");
+      return "not ready";
+    });
+    assert.equal(made, "not ready");
+    assert.ok(worker instanceof Started);
+    assert.deepEqual(worker.given, ["worker.min.js"]);
+    // The window starts its own workers as before, and none is one that starts nothing.
+    assert.equal(scope.Worker, Started);
+    assert.equal(withItsWorker(scope, () => 1).worker, null);
+    assert.throws(
+      () =>
+        withItsWorker(scope, () => {
+          throw new Error("no script");
+        }),
+      /no script/,
+    );
+    assert.equal(scope.Worker, Started);
   });
 });
 
