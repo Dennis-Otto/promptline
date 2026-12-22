@@ -20,6 +20,17 @@ export async function deviceTestSteps(
 ) {
   const before = await page.evaluate(() => window.app.tabs());
   const status = await page.evaluate(() => window.app.laser.status());
+  // In the smallest window, whose start page lay over the guide and took its clicks.
+  const windowKept = await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    const kept = {
+      size: window.getContentSize(),
+      maximized: window.isMaximized(),
+    };
+    window.unmaximize();
+    window.setContentSize(...window.getMinimumSize());
+    return kept;
+  });
   const handle = (channel, value) =>
     app.evaluate(
       ({ ipcMain }, [channel, value]) => {
@@ -56,6 +67,8 @@ export async function deviceTestSteps(
       serial: "STANDIN0041",
       busy: false,
     });
+    await page.evaluate(() => window.app.project("new-tab"));
+    await page.waitForSelector("#start-page:not([hidden])");
     await page.click('[data-command="laser"]');
     await page.click('#laser-sheet[open] [data-laser="test"]:not([disabled])');
     await page.waitForSelector("#device-test:not([hidden])");
@@ -136,7 +149,11 @@ export async function deviceTestSteps(
     await press("run");
     await page.waitForSelector('#canvas[data-measuring="true"]');
     const canvas = await page.locator("#canvas").boundingBox();
-    await page.mouse.click(canvas.x + 300, canvas.y + canvas.height / 2);
+    const panel = await page.locator("#device-test").boundingBox();
+    await page.mouse.click(
+      (canvas.x + panel.x) / 2,
+      canvas.y + canvas.height / 2,
+    );
     await shown(".device-test-said.refusal", "lid");
     const asked = await app.evaluate(() => globalThis.deviceTestAsked);
     expect(
@@ -235,6 +252,13 @@ export async function deviceTestSteps(
       }
       await window.app.selectTab(before.active);
     }, before);
+    await app.evaluate(({ BrowserWindow }, kept) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      window.setContentSize(...kept.size);
+      if (kept.maximized) {
+        window.maximize();
+      }
+    }, windowKept);
     await handle("laser-status", status);
   }
 }

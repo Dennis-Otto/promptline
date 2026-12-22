@@ -4306,6 +4306,12 @@ body.sidebar-hidden #device-test {
   right: var(--gap);
 }
 
+/* The start page of an empty tab gives way to it, as both have no room in a small window,
+   and comes back once it closes. */
+body.device-testing #start-page {
+  display: none;
+}
+
 #device-test header {
   display: flex;
   flex: none;
