@@ -216,6 +216,7 @@ It only reports: *performance (M)* is no required check of `main`. The bots of t
 Each operation runs in the build of the app in Electron, through Playwright, as the step *App* of the check runs it. For each it notes:
 
 - **Time:** until the user sees the result: the canvas drew the change, the chat showed, the agent got its answer, a frame came.
+- **Opening:** until the canvas shows the first of the project (`firstMs`), all of it (`drawnMs`), and until the panels show it too (`settledMs`), with the longest that the page was busy at once (`openTaskMs`).
 - **CPU:** of the main process, the page and the GPU process, from `app.getAppMetrics()` and `process.cpuUsage()`; the busy time, script and layout of the page from the Chrome DevTools Protocol.
 - **Stalls:** the longest time the main process didn't answer a timer of 5 ms, and the longest task of the page.
 - **Frames:** the gaps between frames of the page while a drag, a zoom, a pan or a stream goes on.
