@@ -338,6 +338,13 @@ describe("a panel drawn anew", () => {
         ["120", 0, "true", "Power, speed and passes."],
       ],
     );
+    // A preset chosen meanwhile gives the layer a speed, which shows.
+    const chosen = field("laser-speed", "300", { layer: "cut" });
+    new Panel(...next).draw(redraw, null, [chosen]);
+    deepEqual(
+      [chosen.value, chosen.getAttribute("aria-invalid")],
+      ["300", null],
+    );
   });
 
   it("tells the fields of the prints apart, which have no name", () => {

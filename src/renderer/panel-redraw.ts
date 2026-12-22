@@ -139,6 +139,8 @@ function selectedIn(
 /** What a field without the focus says that the drawing doesn't, and why it refused it. */
 interface Said {
   readonly value: string;
+  /** What the drawing said there: once it says something else, as by a preset, that shows. */
+  readonly drawn: string;
   readonly refused: string | null;
 }
 
@@ -154,7 +156,11 @@ function saidIn(panel: HTMLElement): Map<string | null, Said> {
       field.value !== field.defaultValue &&
       (refused !== null || WAITING.has(field.name))
     ) {
-      said.set(controlKey(field), { value: field.value, refused });
+      said.set(controlKey(field), {
+        value: field.value,
+        drawn: field.defaultValue,
+        refused,
+      });
     }
   }
   return said;
@@ -208,7 +214,10 @@ export class PanelRedraw {
       for (const control of panel.querySelectorAll<HTMLElement>(CONTROLS)) {
         const key = controlKey(control);
         const typed = said.get(key);
-        if (typed) {
+        if (
+          typed &&
+          typed.drawn === (control as HTMLInputElement).defaultValue
+        ) {
           (control as HTMLInputElement).value = typed.value;
           if (typed.refused !== null) {
             refuse(control, typed.refused);
