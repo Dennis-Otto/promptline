@@ -12,6 +12,7 @@
 - A formula such as `max(10,5)`, which took the comma for a decimal comma and gave 10.5, is refused with the semicolon that parts its values, and the window says why a formula is refused in German too.
 - After *Order the cuts inside out*, a box and a kit still take a measured kerf, keep the outline of each panel under its name when their numbers change, and go together in 3D as before.
 - An object that follows an ellipse stays where it is dropped beside it, where it jumped along the ellipse.
+- The words on a card or an envelope stay in the middle of its front when its size or its fold changes, smaller where they no longer fit: they stayed where the front was, even beside the card.
 
 ### Performance
 
