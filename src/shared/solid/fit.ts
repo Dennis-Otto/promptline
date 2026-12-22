@@ -40,7 +40,7 @@ import {
   throughHole,
 } from "./moves.ts";
 import { nearBoxes } from "./near.ts";
-import type { SolidPart } from "./parts.ts";
+import { placedBox, type SolidPart } from "./parts.ts";
 
 /** How far apart the points along an edge lie, in mm. */
 export const FIT_STEP = 1;
@@ -502,7 +502,14 @@ function fitAmong(
     slots,
     empty,
     inside,
-    below: Math.max(0, -box.min[2]),
+    // Below the floor by its outline, where the box of a turned part says so at all.
+    below:
+      box.min[2] < 0
+        ? Math.max(
+            0,
+            -placedBox(chosen.part, chosen.placement, thickness).min[2],
+          )
+        : 0,
     touches,
   };
 }

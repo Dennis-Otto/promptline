@@ -12,6 +12,13 @@
  * on the face that the laser worked on. These are plain functions, so that the window,
  * the chat and the tests take the same parts.
  */
+import {
+  frameOf,
+  type Placement,
+  pointsBox,
+  type Vector,
+  worldBox,
+} from "../document/assembly.ts";
 import { inZone } from "../document/bed.ts";
 import { closedOutlines } from "../document/clip-part.ts";
 import { anchorArea, fewerLines } from "../document/fewer-lines.ts";
@@ -390,6 +397,32 @@ const partsByOutline = new WeakMap<
   CutLoop,
   { readonly holes: readonly CutLoop[]; readonly part: SolidPart }
 >();
+
+/** Whether a direction runs along an axis of the world. */
+function alongAxis(way: Vector): boolean {
+  return way.every((value) => value === 0 || Math.abs(value) === 1);
+}
+
+/**
+ * The box in the world of a part where it lies, as thick as the material: that of its
+ * outline, not of its box on the plate, whose corners a wheel doesn't fill, so that one
+ * that is turned reaches no lower and no farther than it does.
+ */
+export function placedBox(
+  part: SolidPart,
+  placement: Placement,
+  thickness: number,
+): { readonly min: Vector; readonly max: Vector } {
+  const { x, down } = frameOf(placement);
+  // Unturned or turned by right angles, the two boxes are the same.
+  return alongAxis(x) && alongAxis(down)
+    ? worldBox(placement, part.box, thickness)
+    : pointsBox(
+        placement,
+        part.outline.map(([u, v]): Point => [u - part.box.x, v - part.box.y]),
+        thickness,
+      );
+}
 
 /** The outline and the holes of a part as SVG in mm, its top left corner that of its box. */
 export function partSvg(part: SolidPart): string {

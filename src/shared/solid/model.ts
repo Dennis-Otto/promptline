@@ -21,7 +21,6 @@ import {
   frameOf,
   type Joint,
   type Vector,
-  worldBox,
 } from "../document/assembly.ts";
 import {
   type Document,
@@ -42,7 +41,12 @@ import {
   plateMarks,
 } from "./marks.ts";
 import { packedLines, shapeForm } from "./packed.ts";
-import { materialThickness, type SolidPart, solidParts } from "./parts.ts";
+import {
+  materialThickness,
+  placedBox,
+  type SolidPart,
+  solidParts,
+} from "./parts.ts";
 
 /** The thickness that the model shows where neither the assembly nor the material says one, in mm. */
 export const SHOWN_THICKNESS = 3;
@@ -286,7 +290,7 @@ function madePart(
       back: back && backLayers ? { layers: backLayers, flip: back.flip } : null,
       on,
     },
-    box: worldBox(placement, part.box, thickness),
+    box: placedBox(part, placement, thickness),
   };
   madeParts.set(part, made);
   return made;

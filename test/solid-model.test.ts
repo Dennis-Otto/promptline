@@ -135,6 +135,23 @@ function assembled(document: Document, assembly: Assembly): Document {
 }
 
 describe("the 3D model of a design", () => {
+  it("is as large as its parts, not as the boxes of turned ones", () => {
+    const wheel = design([
+      [layer("cut", "cut"), [circle("wheel", 50, 50, 30)]],
+    ]);
+    const turned = solidModel(
+      {
+        ...wheel,
+        assembly: {
+          parts: { wheel: { at: [0, 0, 100], facing: "front", turn: 45 } },
+          thickness: 3,
+        },
+      },
+      [],
+    );
+    assert.deepEqual(modelReport(turned).size, [60, 3, 60]);
+  });
+
   it("lays the parts flat as on their plates while none is placed, as thick as a guess", () => {
     const model = solidModel(boxDesign(), []);
     assert.deepEqual(

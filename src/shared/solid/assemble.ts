@@ -52,7 +52,7 @@ import {
   squareShare,
 } from "./fit.ts";
 import { holeShape } from "./moves.ts";
-import type { SolidPart } from "./parts.ts";
+import { placedBox, type SolidPart } from "./parts.ts";
 
 /** How far apart the things that are assembled each on their own lie along x, in mm. */
 export const ASSEMBLY_GAP = 20;
@@ -259,13 +259,13 @@ export function asCut(
   return placementFrom(x, down, [0, 0], world);
 }
 
-/** The world box of placed parts together. */
+/** The world box of placed parts together, by their outlines. */
 function boundsOf(
   placed: readonly ChosenPart[],
   thickness: number,
 ): { min: Vector; max: Vector } {
   const boxes = placed.map((each) =>
-    worldBox(each.placement, each.part.box, thickness),
+    placedBox(each.part, each.placement, thickness),
   );
   const pick = (end: "min" | "max", choose: (...values: number[]) => number) =>
     [0, 1, 2].map((axis) =>
@@ -1872,24 +1872,50 @@ function besides(
     .map((each) => each.chosen);
 }
 
-/** Things assembled each on their own, side by side along x from 0, on the floor. */
+/** How long a row of the things that are assembled each on their own is at least, in mm. */
+const ROW_LENGTH = 2000;
+
+/**
+ * Things assembled each on their own, side by side along x from 0, on the floor: a few
+ * in one row, many in several, one behind the other, about as deep as they are long, so
+ * that the hundreds of single parts of a design stay in view and within MAX_REACH.
+ */
 function sideBySide(
   things: readonly { placed: ChosenPart[]; joints: Record<string, Joint> }[],
   thickness: number,
 ): { parts: Record<string, Placement>; joints: Record<string, Joint> } {
   const parts: Record<string, Placement> = {};
   const joints: Record<string, Joint> = {};
-  let x = 0;
-  for (const thing of things) {
+  const boxes = things.map((thing) => {
     const { min, max } = boundsOf(thing.placed, thickness);
-    const by: Vector = [x - min[0], -min[1], -min[2]];
+    return { min, wide: max[0] - min[0], deep: max[1] - min[1] };
+  });
+  const row = Math.max(
+    ROW_LENGTH,
+    Math.sqrt(
+      boxes.reduce(
+        (sum, { wide, deep }) =>
+          sum + (wide + ASSEMBLY_GAP) * (deep + ASSEMBLY_GAP),
+        0,
+      ),
+    ),
+  );
+  let [x, y, depth] = [0, 0, 0];
+  for (const [index, thing] of things.entries()) {
+    const { min, wide, deep } = boxes[index] as (typeof boxes)[number];
+    if (x > 0 && x + wide > row) {
+      y += depth + ASSEMBLY_GAP;
+      [x, depth] = [0, 0];
+    }
+    const by: Vector = [x - min[0], y - min[1], -min[2]];
     for (const each of thing.placed) {
       parts[each.part.id] = moved(each.placement, by);
     }
     for (const [name, joint] of Object.entries(thing.joints)) {
       joints[name] = movedJoint(joint, by);
     }
-    x += max[0] - min[0] + ASSEMBLY_GAP;
+    x += wide + ASSEMBLY_GAP;
+    depth = Math.max(depth, deep);
   }
   return { parts, joints };
 }
@@ -1898,7 +1924,8 @@ function sideBySide(
  * The parts of a document put together in 3D: the boxes of the generator by their
  * numbers, the kits on their boxes, the other parts by their slots and tabs, and those
  * that nothing joins flat beside them; the parts of a test stay out. Each box, kit on
- * its own and set of joined parts lies beside the others along x, on the floor.
+ * its own and set of joined parts lies beside the others along x, on the floor, and in
+ * rows behind each other where they are many.
  */
 export function assembleParts(
   document: Document,
