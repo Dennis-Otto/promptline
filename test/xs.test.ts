@@ -11,13 +11,23 @@ import {
 } from "../src/main/xtool.ts";
 import { markGroups } from "../src/shared/document/align-marks.ts";
 import { History } from "../src/shared/document/history.ts";
-import { createDocument, DEFAULT_STYLE } from "../src/shared/document/model.ts";
+import { DEFAULT_MODULES } from "../src/shared/document/materials.ts";
+import {
+  createDocument,
+  DEFAULT_STYLE,
+  type Document,
+  type DrawObject,
+  type Layer,
+  type Matrix,
+  type Process,
+  type Style,
+} from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { textOf } from "../src/shared/i18n.ts";
-import { encodePng } from "../src/shared/png.ts";
+import { decodePng, encodePng } from "../src/shared/png.ts";
 import { stickerDocument } from "./marks-scene.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -806,6 +816,397 @@ describe("a project of xTool Studio", () => {
   });
 });
 
+describe("what the machine makes of each object", () => {
+  /** A display of the file with its place, how it is processed and by which values, and whether it stays out of the job. */
+  interface Made {
+    readonly name: string;
+    readonly type: string;
+    readonly process: string | undefined;
+    readonly values: Record<string, unknown>;
+    readonly ignored: boolean;
+    readonly display: {
+      readonly x: number;
+      readonly y: number;
+      readonly offsetX: number;
+      readonly offsetY: number;
+      readonly graphicX?: number;
+      readonly transform: readonly number[];
+      readonly width: number;
+      readonly height: number;
+      readonly dPath: string;
+      readonly isFill: boolean;
+      readonly fillRule?: string;
+      readonly fill: { readonly visible: boolean; readonly color: number };
+      readonly stroke: { readonly color: number; readonly width: number };
+      readonly resourcePath?: string;
+    };
+    readonly file: Uint8Array | undefined;
+  }
+
+  /** What the file of a drawing has of each object, from the bottom up, and what it left out. */
+  function made(document: Document): { all: Made[]; skipped: string[] } {
+    const { bytes, skipped } = documentXs(document, "Probe", 1, ids);
+    const files = unpack(bytes);
+    const named = <Value>(ending: RegExp) =>
+      Object.entries(files).find(([name]) => ending.test(name))?.[1] as Value;
+    const { displays } = named<{
+      displays: (Made["display"] & {
+        id: string;
+        name: string;
+        type: string;
+        customData: { processingType?: string };
+      })[];
+    }>(/displays-0\.json$/);
+    const { processing } = named<{
+      processing: Record<string, { activeMode: string; modes: object }>;
+    }>(/^devices/);
+    const [canvas] = Object.values(processing);
+    const mode = Object.values(canvas?.modes ?? {})[0] as {
+      ignoredDisplayIds: string[];
+      bindings: { baseProfileId: string; displayIds: string[] }[];
+    };
+    const { profiles } = named<{
+      profiles: Record<
+        string,
+        { processingType: string; values: Record<string, unknown> }
+      >;
+    }>(/^profiles/);
+    return {
+      skipped,
+      all: displays.map((display) => {
+        const bound = mode.bindings.filter((each) =>
+          each.displayIds.includes(display.id),
+        );
+        // Each that is processed has one profile, of its own type.
+        assert.equal(bound.length, display.customData.processingType ? 1 : 0);
+        const profile = profiles[bound[0]?.baseProfileId ?? ""];
+        assert.equal(
+          profile?.processingType,
+          display.customData.processingType,
+        );
+        return {
+          name: display.name,
+          type: display.type,
+          process: display.customData.processingType,
+          values: profile?.values ?? {},
+          ignored: mode.ignoredDisplayIds.includes(display.id),
+          display,
+          file: files[display.resourcePath ?? ""] as Uint8Array | undefined,
+        };
+      }),
+    };
+  }
+
+  const SIZES = {
+    x1: { width: 615, height: 320 },
+    c1: { width: 304.8, height: 304.8 },
+    o1: { width: 330, height: 420 },
+  };
+  /** A drawing on a machine of one layer of a process with the objects. */
+  const drawing = (
+    machine: keyof typeof SIZES,
+    process: Process,
+    objects: readonly DrawObject[],
+    layer: Partial<Layer> = {},
+  ): Document =>
+    applyAll(createDocument({ ...SIZES[machine], machine }), [
+      { type: "update-layer", id: "layer-1", patch: { process, ...layer } },
+      ...objects.map((object, index) => ({
+        type: "add-object" as const,
+        layer: "layer-1",
+        index,
+        object,
+      })),
+    ]).document;
+  const rect = (
+    name: string,
+    style: Partial<Style>,
+    transform: Matrix = [1, 0, 0, 1, 20, 30],
+    more: Partial<DrawObject> = {},
+  ): DrawObject =>
+    ({
+      id: name,
+      name,
+      kind: "rect",
+      process: null,
+      transform,
+      style: { fill: null, stroke: null, strokeWidth: 0, ...style },
+      width: 30,
+      height: 20,
+      cornerRadius: 0,
+      ...more,
+    }) as DrawObject;
+  const photo = (name: string, more: Partial<DrawObject> = {}): DrawObject =>
+    rect(name, {}, [1, 0, 0, 1, 20, 30], {
+      kind: "image",
+      src: PNG,
+      ...more,
+    } as never);
+  /** The colour of the pixel in the middle of a picture, and the pixels of it. */
+  const pixels = (each: Made | undefined) => {
+    const read = decodePng(each?.file as Uint8Array);
+    assert.ok(read);
+    const middle =
+      (Math.floor(read.height / 2) * read.width + Math.floor(read.width / 2)) *
+      4;
+    return { ...read, middle: [...read.rgba.subarray(middle, middle + 4)] };
+  };
+  const GRADIENT = {
+    kind: "linear",
+    angle: 0,
+    stops: [
+      { offset: 0, color: "#ff0000" },
+      { offset: 1, color: "#0000ff" },
+    ],
+  } as const;
+
+  it("has a shape turned, mirrored and made larger where it lies, its holes open, in mm on the canvas of the X1", () => {
+    // A frame of 10 × 6 mm with a hole that runs the other way round.
+    const frame = rect(
+      "Rahmen",
+      { fill: "#000000" },
+      // Mirrored sideways, turned by 90° and twice as large, its corner at 100, 50.
+      [0, -2, -2, 0, 100, 50],
+      { kind: "path", d: "M0 0H10V6H0Z M2 1V5H8V1Z" } as never,
+    );
+    const [one] = made(drawing("x1", "engrave-vector", [frame])).all;
+    const display = one?.display as Made["display"];
+    // From 88, 30 to 100, 50 on the bed, and the canvas begins 92 and 13 mm before it.
+    const [x, y] = [88 + 92, 30 + 13];
+    assert.deepEqual(
+      [display.x, display.y, display.width, display.height],
+      [x, y, 12, 20],
+    );
+    assert.deepEqual(display.transform, [1, 0, 0, 1, x, y]);
+    assert.deepEqual(
+      [display.offsetX, display.offsetY, display.graphicX],
+      [x, y, x],
+    );
+    assert.equal(
+      display.dPath,
+      "M12 20 L12 0 L0 0 L0 20 Z M10 16 L2 16 L2 4 L10 4 Z",
+    );
+    assert.equal(display.fillRule, "nonzero");
+    assert.equal(display.isFill, true);
+    assert.equal(one?.process, "FILL_VECTOR_ENGRAVING");
+  });
+
+  it("switches off what the machine makes nothing of, rather than leave it to what xTool Studio does with a new object", () => {
+    const shape = rect("Form", { fill: "#000000", stroke: "#000000" });
+    const states = (machine: keyof typeof SIZES, process: Process) =>
+      made(drawing(machine, process, [shape, photo("Foto")])).all.map(
+        ({ name, process: type, ignored }) => [name, type, ignored],
+      );
+    // The X1 prints nothing, and no machine cuts or scores a picture.
+    assert.deepEqual(states("x1", "print-and-cut"), [
+      ["Form", undefined, true],
+      ["Foto", undefined, true],
+    ]);
+    assert.deepEqual(states("x1", "cut"), [
+      ["Form", "VECTOR_CUTTING", false],
+      ["Foto", undefined, true],
+    ]);
+    assert.deepEqual(states("c1", "score"), [
+      ["Form", "DQ_PRESS_LINE", false],
+      ["Foto", undefined, true],
+    ]);
+    assert.deepEqual(states("o1", "cut"), [
+      ["Form", undefined, true],
+      ["Foto", undefined, true],
+    ]);
+    assert.deepEqual(states("x1", "none"), [
+      ["Form", undefined, true],
+      ["Foto", undefined, true],
+    ]);
+  });
+
+  it("engraves the shapes of a layer in raster as a picture, each colour as dark as it is drawn, by the values of the layer", () => {
+    const { all, skipped } = made(
+      drawing(
+        "x1",
+        "engrave-raster",
+        [
+          rect("Tag", { fill: "#cccccc" }),
+          rect("Nacht", { fill: "#404040" }, [1, 0, 0, 1, 30, 35]),
+          photo("Foto"),
+          rect("Verlauf", { fill: "#ff0000", gradient: GRADIENT }),
+          rect("Gelocht", { fill: "#000000" }, [0, 1, -1, 0, 200, 100], {
+            process: "engrave-vector",
+          }),
+          rect("Wort", { fill: "#000000" }, undefined, {
+            kind: "text",
+            text: "Probe",
+            fontFamily: "Inter",
+            fontSize: 5,
+          } as never),
+        ],
+        { laser: { power: 40, speed: 300, passes: 2, lines: 120 } },
+      ),
+    );
+    assert.deepEqual(
+      all.map(({ name, type, process }) => [name, type, process]),
+      [
+        // The two that overlap are one picture; the photo lies between them and the next.
+        ["Tag +1", "BITMAP", "BITMAP_ENGRAVING"],
+        ["Foto", "BITMAP", "BITMAP_ENGRAVING"],
+        ["Verlauf", "BITMAP", "BITMAP_ENGRAVING"],
+        ["Gelocht", "PATH", "FILL_VECTOR_ENGRAVING"],
+      ],
+    );
+    assert.deepEqual(skipped, ["Wort"]);
+    const [both, , shaded] = all;
+    assert.deepEqual(both?.values, {
+      power: 40,
+      speed: 300,
+      repeat: 2,
+      processHead: "LASER",
+      bitmapMode: "Jarvis",
+      laser: "55@co2",
+      density: 120,
+    });
+    // From 20, 30 to 60, 55 on the bed.
+    const { display } = both as Made;
+    assert.deepEqual(
+      [display.x, display.y, display.width, display.height],
+      [20 + 92, 30 + 13, 40, 25],
+    );
+    assert.deepEqual(pixels(both).middle, [0x40, 0x40, 0x40, 255]);
+    const { rgba, width } = pixels(both);
+    assert.deepEqual([...rgba.subarray(0, 4)], [0xcc, 0xcc, 0xcc, 255]);
+    // Clear where neither lies.
+    assert.equal(rgba[(width - 1) * 4 + 3], 0);
+    const [red, , blue] = pixels(shaded).middle as [number, number, number];
+    assert.ok(Math.abs(red - 128) < 4 && Math.abs(blue - 128) < 4);
+  });
+
+  it("fills on every machine what it prints, a print in raster and one that is cut too", () => {
+    const form = rect("Form", { fill: "#ff0000" });
+    for (const [machine, type] of [
+      ["c1", "INK_PRINT"],
+      ["o1", "VECTOR_PRINT"],
+    ] as const) {
+      for (const process of [
+        "engrave-vector",
+        "engrave-raster",
+        "print-and-cut",
+      ] as const) {
+        const [one, ...more] = made(drawing(machine, process, [form])).all;
+        assert.deepEqual(more, []);
+        assert.equal(one?.type, "PATH");
+        assert.equal(one?.process, type, `${machine} ${process}`);
+        assert.equal(one?.display.isFill, true, `${machine} ${process}`);
+        assert.deepEqual(one?.display.fill, {
+          ...one?.display.fill,
+          visible: true,
+          color: 0xff0000,
+        });
+      }
+    }
+  });
+
+  it("prints a line in its own colour over the fill, as wide as it is drawn, and none where there is none", () => {
+    const twice: Matrix = [2, 0, 0, 2, 20, 30];
+    const prints = (style: Partial<Style>, machine: "c1" | "o1" = "o1") =>
+      made(
+        drawing(machine, "print-and-cut", [rect("Form", style, twice)]),
+      ).all.map(({ process, display }) => [
+        process,
+        display.isFill,
+        display.isFill ? display.fill.color : display.stroke.color,
+        display.stroke.width,
+      ]);
+    const both = { fill: "#ff0000", stroke: "#00ff00", strokeWidth: 0.5 };
+    assert.deepEqual(prints(both), [
+      ["VECTOR_PRINT", true, 0xff0000, 0],
+      ["VECTOR_PRINT", false, 0x00ff00, 1],
+    ]);
+    assert.deepEqual(prints(both, "c1"), [
+      ["INK_PRINT", true, 0xff0000, 0],
+      ["INK_PRINT", false, 0x00ff00, 1],
+    ]);
+    // In one colour one object does, and a line of no width is none.
+    assert.deepEqual(prints({ ...both, stroke: "#ff0000" }), [
+      ["VECTOR_PRINT", true, 0xff0000, 1],
+    ]);
+    assert.deepEqual(prints({ ...both, strokeWidth: 0 }), [
+      ["VECTOR_PRINT", true, 0xff0000, 0],
+    ]);
+    assert.deepEqual(prints({ ...both, stroke: null }), [
+      ["VECTOR_PRINT", true, 0xff0000, 0],
+    ]);
+    assert.deepEqual(prints({ ...both, fill: null }), [
+      ["VECTOR_PRINT", false, 0x00ff00, 1],
+    ]);
+    // A laser engraves the area once, whatever the colours are.
+    assert.deepEqual(
+      made(drawing("x1", "engrave-vector", [rect("Form", both)])).all.map(
+        ({ process, display }) => [process, display.isFill],
+      ),
+      [["FILL_VECTOR_ENGRAVING", true]],
+    );
+  });
+
+  it("prints a gradient as a picture of it, and has a laser engrave its shape as an area", () => {
+    const form = rect("Form", { gradient: GRADIENT });
+    for (const [machine, type] of [
+      ["c1", "INK_PRINT"],
+      ["o1", "BITMAP_PRINT"],
+    ] as const) {
+      const [one] = made(drawing(machine, "engrave-vector", [form])).all;
+      assert.deepEqual([one?.type, one?.process], ["BITMAP", type]);
+      assert.deepEqual([one?.display.width, one?.display.height], [30, 20]);
+      const { rgba, width } = pixels(one);
+      assert.deepEqual([...rgba.subarray(0, 4)], [255, 0, 0, 255]);
+      assert.deepEqual(
+        [...rgba.subarray((width - 1) * 4, width * 4)],
+        [0, 0, 255, 255],
+      );
+    }
+    const [area] = made(drawing("x1", "engrave-vector", [form])).all;
+    assert.deepEqual(
+      [area?.type, area?.process, area?.display.isFill],
+      ["PATH", "FILL_VECTOR_ENGRAVING", true],
+    );
+    assert.equal(area?.display.fill.color, 0xff0000);
+    // Two that overlap but are printed by different processes stay two pictures.
+    const [below, above] = made(
+      drawing("o1", "engrave-vector", [
+        form,
+        { ...form, id: "Zwei", name: "Zwei", process: "print-and-cut" },
+      ]),
+    ).all;
+    assert.deepEqual([below?.name, above?.name], ["Form", "Zwei"]);
+  });
+
+  it("turns a picture of shapes with the cup that the X1 holds lying", () => {
+    const document = applyAll(
+      drawing("x1", "engrave-raster", [rect("Form", { fill: "#000000" })]),
+      [
+        {
+          type: "set-artboard",
+          artboard: {
+            width: 251.33,
+            height: 150,
+            machine: "x1-rotary",
+            cup: { top: 80, bottom: 80, handle: 0 },
+          },
+        },
+      ],
+    ).document;
+    const [one] = made(document).all;
+    // 30 × 20 mm at 20, 30 on the cup standing: along the cup from its top, after the
+    // jaws at 140.5 mm, and round it from its middle to the left.
+    assert.deepEqual([one?.display.width, one?.display.height], [20, 30]);
+    assert.equal(one?.display.x, 140.5 + 30);
+    const round = Math.PI * 80;
+    assert.ok(
+      Math.abs(
+        (one?.display.y as number) - (round / 2 + 251.33 / 2 - 20 - 30),
+      ) < 1e-3,
+    );
+  });
+});
+
 describe("xTool Studio", () => {
   it("is found where its installer puts it, on Windows and macOS", () => {
     const env = {
@@ -1161,6 +1562,37 @@ describe("the button Open in xTool Studio", () => {
       readFileSync(path.join(other.folder, "Other.xs"), "utf8"),
       "the user's",
     );
+  });
+
+  it("opens a new file for the same design once the settings run it on another module of the X1", async () => {
+    const { fake } = dialogs();
+    const opened: string[] = [];
+    const project = opening(new History(onX1()), fake, opened);
+    const cutting = () => {
+      const { profiles } = unpack(readFileSync(opened.at(-1) as string))[
+        "profiles.json"
+      ] as {
+        profiles: Record<
+          string,
+          { processingType: string; values: { laser: string } }
+        >;
+      };
+      return Object.values(profiles).find(
+        ({ processingType }) => processingType === "VECTOR_CUTTING",
+      )?.values.laser;
+    };
+    project.modules = () => DEFAULT_MODULES;
+    assert.deepEqual(await project.openInXtool(), { tab: "Box" });
+    assert.equal(cutting(), "55@co2");
+    // The drawing stays as it is: only the settings change.
+    project.modules = () => ({ ...DEFAULT_MODULES, cut: "20@blue" });
+    assert.deepEqual(await project.openInXtool(), {
+      tab: "Box (2)",
+      earlier: "Box",
+    });
+    assert.equal(cutting(), "20@blue");
+    project.modules = () => DEFAULT_MODULES;
+    assert.deepEqual(await project.openInXtool(), { tab: "Box" });
   });
 
   it("opens each new state of a plate in a new tab on every machine, a front and a back too", async () => {

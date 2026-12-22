@@ -16,6 +16,7 @@ import { X1_ORIGIN } from "./bed.ts";
 import { C1_PROCESSES, type C1Settings, c1Read } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
 import { cupArtboard, X1_ROTARY } from "./cup.ts";
+import type { Raster } from "./dither.ts";
 import { dataUrlOf, pictureSize } from "./image.ts";
 import {
   type Beam,
@@ -108,6 +109,31 @@ export const XS_NAMES: XsNames = {
 /** The largest project that Promptline reads, in bytes: 100 MB, its pictures with it. */
 export const MAX_XS = 100 * 1024 * 1024;
 
+/** The most that the files of a project unpack to together, in bytes, so that a small file can't fill the memory. */
+export const MAX_UNPACKED = 512 * 1024 * 1024;
+
+/** How much of a project is read at most. */
+export interface XsLimits {
+  /** The bytes that its files unpack to. */
+  readonly unpacked: number;
+  /** Its displays, the parts of a component each time that one shows them. */
+  readonly displays: number;
+}
+
+export const XS_LIMITS: XsLimits = {
+  unpacked: MAX_UNPACKED,
+  displays: 500_000,
+};
+
+/** What the canvases of a project share while they are read. */
+interface Reading {
+  /** The displays that may still come, and how many a project may have. */
+  left: number;
+  readonly most: number;
+  /** The parts of components that lie in files of their own, by the file. */
+  readonly parts: Map<string, readonly unknown[]>;
+}
+
 /** A project of xTool Studio as a document of Promptline. */
 export interface XsRead {
   readonly document: Document;
@@ -137,7 +163,6 @@ function number(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-/** A string that isn't empty, or undefined. */
 /** A positive number of mm, or undefined. */
 function positive(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -145,19 +170,42 @@ function positive(value: unknown): number | undefined {
     : undefined;
 }
 
+/** A string that isn't empty, or undefined. */
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-/** The files of the zip; a DocumentError for anything else. */
-function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
+/** The files of the zip; a DocumentError for anything else, and for more than `most` bytes in them. */
+function unzipped(bytes: Uint8Array, most: number): Record<string, Uint8Array> {
+  let size = 0;
+  let files: Record<string, Uint8Array>;
   try {
-    return unzipSync(bytes);
+    files = unzipSync(bytes, {
+      // Each file unpacks to no more than the size that the zip says of it.
+      filter: (file) => {
+        size += file.originalSize;
+        return size <= most;
+      },
+    });
   } catch {
     throw new DocumentError(
       "This is no project of xTool Studio: a file .xs is a zip, and this one isn't.",
     );
   }
+  if (size > most) {
+    throw new DocumentError(
+      `This project of xTool Studio would unpack to more than the ${Math.round(most / 1024 / 1024)} MB that Promptline reads.`,
+    );
+  }
+  return files;
+}
+
+/** The value of a key of a table, never one that every object has, such as "constructor". */
+function own<Value>(
+  table: Readonly<Record<string, Value>>,
+  key: unknown,
+): Value | undefined {
+  return Object.hasOwn(table, String(key)) ? table[String(key)] : undefined;
 }
 
 /** What a file of JSON of the project holds; undefined where it has none, a DocumentError where it is broken. */
@@ -194,20 +242,36 @@ export function pictureBytes(url: unknown): Uint8Array | null {
   }
 }
 
+/** The displays that make up a component, and the file that they come from where they lie in one. */
+interface Parts {
+  readonly displays: readonly unknown[];
+  readonly file?: string;
+}
+
 /**
  * The displays that make up a component of xTool Studio, from one of its fields, such
  * as childrenJSON: its own, or those in the file that the field …Ref names, where
- * xTool Studio keeps a long list apart.
+ * xTool Studio keeps a long list apart, read once for all the components that name it;
+ * none from a file that the component itself lies in, which would never end.
  */
 function partsOf(
   files: Record<string, Uint8Array>,
   component: Json,
   field: "childrenJSON" | "flattenDisplayJSON",
-): readonly unknown[] {
-  const own = list(component[field]);
-  return own.length > 0
-    ? own
-    : list(parsed(files, String(component[`${field}Ref`])));
+  within: readonly string[],
+  kept: Map<string, readonly unknown[]>,
+): Parts {
+  const displays = list(component[field]);
+  if (displays.length > 0) {
+    return { displays };
+  }
+  const file = String(component[`${field}Ref`]);
+  if (within.includes(file)) {
+    return { displays: [] };
+  }
+  const read = kept.get(file) ?? list(parsed(files, file));
+  kept.set(file, read);
+  return { displays: read, file };
 }
 
 /** A display of a canvas in 3D, such as a model, which a drawing in the plane can't hold. */
@@ -361,7 +425,7 @@ function laserOf(
     fourAxis: "swing",
     vertical: "vertical",
   };
-  const beam = beams[String(values.galvoLightMode)];
+  const beam = own(beams, values.galvoLightMode);
   const fields = laserFields(process, module, beam);
   const more = {
     lines: values.density,
@@ -397,12 +461,77 @@ function inksLeft(type: string, values: Json): string[] {
       ];
 }
 
+/**
+ * What xTool Studio changes in a picture before it engraves or prints it, which Promptline
+ * takes over as the picture came: its greys swapped, or made lighter, harder or fewer.
+ */
+function changesLeft(display: Json): string[] {
+  const [low, high] = list(display.grayValue);
+  const greys =
+    low !== undefined && (number(low) > 0 || number(high, 255) < 255);
+  return [
+    ...(display.colorInverted === true ? ["BITMAP INVERTED"] : []),
+    ...(number(display.brightness) !== 0 ||
+    number(display.contrast) !== 0 ||
+    greys
+      ? ["BITMAP ADJUSTED"]
+      : []),
+  ];
+}
+
+/**
+ * How Promptline keeps that xTool Studio engraves a picture in greys, or dot by dot as it
+ * is, rather than in its own dots: as an engraving of Promptline of the same picture, which
+ * goes back to xTool Studio the same way.
+ */
+const RASTERS: Readonly<Record<string, Raster>> = {
+  grayscale: { mode: "grey" },
+  passthrough: { mode: "threshold" },
+};
+
 /** An object of any kind without its id, which it gets with its place in a document. */
 type Unplaced = DrawObject extends infer Each
   ? Each extends DrawObject
     ? Omit<Each, "id">
     : never
   : never;
+
+/** The processing types that print a shape in the colours of its paints, not in that of its layer. */
+const PRINTED: ReadonlySet<string> = new Set([
+  "VECTOR_PRINT",
+  "VECTOR_TEXTURE_PRINT",
+  "VECTOR_RELIEF_PRINT",
+  "APPAREL_PRINT",
+  "INK_PRINT",
+]);
+
+/** The colour of a paint of xTool Studio, a number, as #rrggbb; undefined for a paint that isn't one colour. */
+function inkOf({ paintType, color }: Json): string | undefined {
+  return (paintType === undefined || paintType === "color") &&
+    typeof color === "number" &&
+    Number.isInteger(color) &&
+    color >= 0 &&
+    color <= 0xffffff
+    ? `#${color.toString(16).padStart(6, "0")}`
+    : undefined;
+}
+
+/** The widest line that is taken from a project, in mm. */
+const WIDEST_LINE = 100;
+
+/** The style of a shape that is printed: the colour of its fill, or that of its line and how wide it is. */
+function printedStyle(style: Style, display: Json): Style {
+  if (style.fill !== null) {
+    return { ...style, fill: inkOf(record(display.fill)) ?? style.fill };
+  }
+  const stroke = record(display.stroke);
+  const width = positive(stroke.width) ?? style.strokeWidth;
+  return {
+    fill: null,
+    stroke: inkOf(stroke) ?? style.stroke,
+    strokeWidth: Math.min(width, WIDEST_LINE),
+  };
+}
 
 /** Whether an object read is one that a document takes, its numbers within reach. */
 function valid(object: Unplaced): boolean {
@@ -427,6 +556,8 @@ interface Read {
   readonly c1: C1Settings | undefined;
   /** The group of xTool Studio, or the component, that it belongs to, by its key. */
   readonly tag: string | undefined;
+  /** Whether it is hidden in xTool Studio, alone or with its layer. */
+  readonly hidden: boolean;
 }
 
 /**
@@ -441,6 +572,10 @@ interface Holder {
   readonly group?: string;
   /** The ids of the components around a part, the innermost first. */
   readonly ids: readonly string[];
+  /** The files that the parts of the components around it come from. */
+  readonly files: readonly string[];
+  /** Whether a component around it is hidden. */
+  readonly hidden: boolean;
   /** The outermost component. */
   readonly over?: Json;
 }
@@ -449,8 +584,12 @@ interface Holder {
  * Reads a project of xTool Studio, each canvas onto a plate of its own, into a
  * document of Promptline; a DocumentError for a file that is none.
  */
-export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
-  return readXsFiles(unzipped(bytes), names);
+export function readXs(
+  bytes: Uint8Array,
+  names: XsNames = XS_NAMES,
+  limits: XsLimits = XS_LIMITS,
+): XsRead {
+  return readXsFiles(unzipped(bytes, limits.unpacked), names, limits);
 }
 
 /**
@@ -515,10 +654,13 @@ function canvasWords(name: string): string {
 
 /** What was left out, each kind once, with its count where it is more than one. */
 function counted(kinds: readonly string[]): string[] {
-  return [...new Set(kinds)].map((kind) => {
-    const count = kinds.filter((each) => each === kind).length;
-    return count > 1 ? `${count} × ${kind}` : kind;
-  });
+  const counts = new Map<string, number>();
+  for (const kind of kinds) {
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return [...counts].map(([kind, count]) =>
+    count > 1 ? `${count} × ${kind}` : kind,
+  );
 }
 
 /** A canvas of a project read: the objects of its displays, before their ids and layers. */
@@ -544,7 +686,9 @@ interface CanvasRead {
 export function readXsFiles(
   files: Record<string, Uint8Array>,
   names: XsNames = XS_NAMES,
+  { displays: most }: XsLimits = XS_LIMITS,
 ): XsRead {
+  const reading: Reading = { left: most, most, parts: new Map() };
   const project = read(files, "project.json") ?? {};
   const ids = canvasIds(files, project);
   if (ids.length === 0) {
@@ -562,7 +706,7 @@ export function readXsFiles(
   const device = (deviceName && read(files, deviceName)) || {};
   const vectors = vectorsOf(files);
   const plates: (CanvasRead & { name: string })[] = [];
-  const skipped: string[] = [];
+  let skipped: readonly string[] = [];
   for (const canvasId of ids) {
     const canvas = read(files, `canvases/${canvasId}.json`) ?? {};
     const name = canvasName(canvas);
@@ -573,14 +717,16 @@ export function readXsFiles(
       device,
       vectors,
       plates.length,
+      reading,
     );
-    if (made.reads.length === 0) {
-      // A canvas without objects that Promptline reads takes no plate.
-      skipped.push(...made.skipped);
-    } else if (plates.length === MAX_PLATES) {
-      skipped.push(canvasWords(name));
-    } else {
-      skipped.push(...made.skipped);
+    const taken = made.reads.length > 0;
+    if (taken && plates.length === MAX_PLATES) {
+      skipped = [...skipped, canvasWords(name)];
+      continue;
+    }
+    skipped = [...skipped, ...made.skipped];
+    // A canvas without objects that Promptline reads takes no plate.
+    if (taken) {
       plates.push({ ...made, name });
     }
   }
@@ -602,6 +748,7 @@ function readCanvas(
   device: Json,
   vectors: ReadonlyMap<string, string>,
   plate: number,
+  reading: Reading,
 ): CanvasRead {
   // A display whose path xTool Studio keeps apart gets it back, and so do those in it.
   const whole = (display: Json): Json => {
@@ -655,10 +802,27 @@ function readCanvas(
     ]),
   );
   const groups = new Set(groupNames.keys());
+  // Whether xTool Studio hides a display, or the layer of its colour; that of a part is
+  // the layer of its component.
+  const layers = record(canvas.layerData);
+  const hides = (display: Json, part: boolean) =>
+    display.visible === false ||
+    display.visibleState === false ||
+    (!part &&
+      [display.layerTag, display.layerColor].some(
+        (color) => record(own(layers, color)).visible === false,
+      ));
   const reads: Read[] = [];
   const skipped: string[] = [];
   const take = (display: Json, holder: Holder) => {
+    reading.left -= 1;
+    if (reading.left < 0) {
+      throw new DocumentError(
+        `This project of xTool Studio has more than the ${reading.most} objects that Promptline reads.`,
+      );
+    }
     const kind = String(display.type);
+    const hidden = holder.hidden || hides(display, holder.over !== undefined);
     // The outermost group, as its tags go from the inside out; a part that of its component.
     const tag =
       holder.group ??
@@ -668,22 +832,25 @@ function readCanvas(
       ].find((each) => groups.has(each));
     if (kind === "COMPONENT") {
       // Its parts, relative to it, or as they lie where it is relative to the same.
-      const own = partsOf(files, display, "childrenJSON");
-      const parts =
-        own.length > 0 ? own : partsOf(files, display, "flattenDisplayJSON");
-      if (parts.length > 0) {
+      const from = (field: "childrenJSON" | "flattenDisplayJSON") =>
+        partsOf(files, display, field, holder.files, reading.parts);
+      const relative = from("childrenJSON");
+      const placedSo = relative.displays.length > 0;
+      const parts = placedSo ? relative : from("flattenDisplayJSON");
+      if (parts.displays.length > 0) {
         const group = tag ?? `COMPONENT ${groupNames.size + 1}`;
         if (!tag) {
           groupNames.set(group, text(display.name));
         }
         const inner: Holder = {
-          frame:
-            own.length > 0 ? onCanvas(display, holder.frame) : holder.frame,
+          frame: placedSo ? onCanvas(display, holder.frame) : holder.frame,
           group,
           ids: [String(display.id), ...holder.ids],
+          files: parts.file ? [parts.file, ...holder.files] : holder.files,
+          hidden,
           over: holder.over ?? display,
         };
-        for (const part of parts) {
+        for (const part of parts.displays) {
           take(whole(record(part)), inner);
         }
         return;
@@ -719,7 +886,7 @@ function readCanvas(
     );
     if (made === "children") {
       for (const child of list(display.children)) {
-        take(record(child), holder);
+        take(record(child), { ...holder, hidden });
       }
       return;
     }
@@ -747,7 +914,7 @@ function readCanvas(
     const values = setting?.values ?? {};
     let process: Process = ids.some((each) => ignored.has(each))
       ? "none"
-      : (XS_PROCESSES[type] ?? "none");
+      : (own(XS_PROCESSES, type) ?? "none");
     // A picture is engraved in raster wherever it is engraved.
     if (made.kind === "image" && process === "engrave-vector") {
       process = "engrave-raster";
@@ -755,23 +922,34 @@ function readCanvas(
     if (process !== "none") {
       skipped.push(...inksLeft(type, values));
     }
+    let object: Unplaced = made;
+    if (made.kind !== "image" && PRINTED.has(type)) {
+      object = { ...made, style: printedStyle(made.style, display) };
+    } else if (made.kind === "image" && process !== "none") {
+      skipped.push(...changesLeft(display));
+      const raster = own(RASTERS, values.bitmapMode);
+      if (type === "BITMAP_ENGRAVING" && raster) {
+        object = { ...made, raster, original: made.src };
+      }
+    }
     const module = isModule(values.laser) ? values.laser : DEFAULT_MODULE;
     reads.push({
-      object: made,
+      object,
       process,
       laser: process === "none" ? undefined : laserOf(values, process, module),
       module:
         process !== "none" && module !== DEFAULT_MODULE ? module : undefined,
       cutMode:
         process === "cut" && type === "DQ_FINE_CUT"
-          ? CUTS[String(values.cutMode)]
+          ? own(CUTS, values.cutMode)
           : undefined,
       c1: process === "none" ? undefined : c1Read(type, values),
       tag,
+      hidden,
     });
   };
   for (const display of displays) {
-    take(display, { ids: [] });
+    take(display, { ids: [], files: [], hidden: false });
   }
   return {
     reads: reads.map((each) =>
@@ -950,6 +1128,7 @@ function documentOf(
     module?: LaserModule;
     cutMode?: CutMode;
     c1?: C1Settings;
+    hidden: boolean;
     objects: Id[];
   }[] = [];
   const groupIds = new Map<string, Id>();
@@ -961,14 +1140,16 @@ function documentOf(
     return `${prefix}-${count}`;
   };
   for (const each of reads) {
-    const { object, process, laser, module, cutMode, c1, tag } = each;
-    // A kiss cut and a cut through the backing are layers of their own, as are two tools.
-    const key = `${process} ${laserKey(laser)} ${module ?? ""} ${cutMode ?? ""} ${c1 ? JSON.stringify(c1) : ""}`;
+    const { object, process, laser, module, cutMode, c1, tag, hidden } = each;
+    // A kiss cut and a cut through the backing are layers of their own, as are two tools,
+    // and what is hidden, so that it stays so and no machine makes it unseen.
+    const key = `${process} ${laserKey(laser)} ${module ?? ""} ${cutMode ?? ""} ${c1 ? JSON.stringify(c1) : ""} ${hidden}`;
     let layer = layers.find((each) => each.key === key);
     if (!layer) {
       layer = {
         key,
         process,
+        hidden,
         objects: [],
         ...(laser ? { laser } : {}),
         ...(module ? { module } : {}),
@@ -1011,7 +1192,7 @@ function documentOf(
         many > 1
           ? `${names.layer[layer.process]} ${count}`
           : names.layer[layer.process],
-      visible: true,
+      visible: !layer.hidden,
       locked: false,
       process: layer.process,
       ...(layer.laser ? { laser: layer.laser } : {}),
@@ -1026,13 +1207,9 @@ function documentOf(
   let artboard: Artboard;
   if (first?.cup) {
     // As long as the machine starts with, or as the design reaches along the cup.
-    const reach = Object.values(objects)
-      .map(boxOf)
-      .filter((box) => box !== null)
-      .map((box) => Math.ceil(box.y + box.height));
     artboard = cupArtboard(
       first.cup,
-      Math.max((machine as XsMachine).height, ...reach),
+      Math.max((machine as XsMachine).height, reachOf(objects).height),
       X1_ROTARY,
     );
   } else if (machine) {
@@ -1044,19 +1221,8 @@ function documentOf(
     };
   } else {
     // An artboard from 0, 0 around every object, at least 10 mm.
-    const boxes = Object.values(objects)
-      .map(boxOf)
-      .filter((box) => box !== null);
-    artboard = {
-      width: Math.max(
-        10,
-        Math.ceil(Math.max(0, ...boxes.map((box) => box.x + box.width))),
-      ),
-      height: Math.max(
-        10,
-        Math.ceil(Math.max(0, ...boxes.map((box) => box.y + box.height))),
-      ),
-    };
+    const { width, height } = reachOf(objects);
+    artboard = { width: Math.max(10, width), height: Math.max(10, height) };
   }
   const empty = createDocument(artboard);
   // Each canvas after the first on a machine of its own where its mode names another
@@ -1094,6 +1260,25 @@ function documentOf(
     objects,
     ...(Object.keys(groups).length > 0 ? { groups } : {}),
   };
+}
+
+/**
+ * How far objects reach to the right and down from 0, 0, in whole mm, one after the other:
+ * handed to Math.max all at once, those of a large project overflow the stack.
+ */
+function reachOf(objects: Readonly<Record<Id, DrawObject>>): {
+  width: number;
+  height: number;
+} {
+  let [width, height] = [0, 0];
+  for (const object of Object.values(objects)) {
+    const box = boxOf(object);
+    if (box) {
+      width = Math.max(width, Math.ceil(box.x + box.width));
+      height = Math.max(height, Math.ceil(box.y + box.height));
+    }
+  }
+  return { width, height };
 }
 
 /** A list of the plates without the "" after the last that has a value, as a document keeps it. */

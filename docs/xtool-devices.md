@@ -146,7 +146,8 @@ The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which
   - *Areas and text:* power, speed and lines per cm on every module, and on every module but the CO2 the *beam*: *swinging* for small patterns, *straight down* for large areas.
   - *Pictures on the diode, the fiber, the UV and the MOPA:* power, *dot duration* in µs and *DPI* instead of a speed, where the galvo swings. A picture on the diode with the beam straight down goes by speed and lines per cm, as on the CO2.
   - Promptline's birch and poplar plywood of 3 mm engrave areas on the diode with 140 lines per cm, and pictures with the beam straight down and the same values.
-- **Nothing to process.** An object or a layer whose process is *—* goes to xTool Studio switched off for processing, as its own switch of an object does: it shows, and stays out of the job until you switch it on.
+- **Shapes on a layer that engraves in raster** go to xTool Studio as pictures, as it gives a path one depth and engraves only pictures in shades: each colour as dark as it is drawn, gradients and lines among them, at 20 pixels per mm, a large one at 12. Shapes whose boxes overlap share one picture, named after the lowest, such as *Day +2*, so that a light shape still covers the dark one below it; those apart get one each, so that the laser skips the space between them. On a layer that engraves areas, shapes stay paths, and each burns with the full power of the layer.
+- **Nothing to process.** An object or a layer whose process is *—* goes to xTool Studio switched off for processing, as its own switch of an object does: it shows, and stays out of the job until you switch it on. So does what the machine makes nothing of, such as a picture on a layer that cuts or scores, or what the X1 would have to print.
 
 After a photo, the largest piece of material suggests its preset, such as *Looks like poplar plywood · Use*.
 
@@ -310,7 +311,7 @@ All that a project leaves out, xTool Studio fills in: the order of the paths, th
 
 The O1 Omni Printer prints with UV ink, in colour and in white, on its small board, 330 × 122 mm, on its large board, 330 × 420 mm, and round cups on its rotary attachment. It cuts nothing. In Promptline it is three machines, one for each: *xTool O1 · large board*, *xTool O1 · small board* and *xTool O1 · rotary* in the inspector of the artboard, in the setup and in the settings, and `o1`, `o1-small` and `o1-rotary` in the chat.
 
-- **What prints.** A new drawing for the O1 starts with one layer, *Print*. A layer that prints, engraves or engraves in raster prints, its shapes filled as they are drawn, its pictures as they are; a layer that cuts or scores shows in xTool Studio but stays out of the job, and the check says that the O1 doesn't offer it.
+- **What prints.** A new drawing for the O1 starts with one layer, *Print*. A layer that prints, engraves or engraves in raster prints, its shapes filled as they are drawn, a line in its own colour and width over the fill, a gradient as a picture of it, its pictures as they are; a layer that cuts or scores shows in xTool Studio but stays out of the job, and the check says that the O1 doesn't offer it.
 - **Alignment marks.** Where a plate of the O1 has lines cut after the print, *Open in xTool Studio* adds three marks beside the design, which the O1 prints with it, so that the X1 or the C1 finds the print and cuts its lines onto it. A picture with [print passes](#prints-on-top-of-each-other) gets them with its first print alone, as the later prints land on the same object at the same place: see [Print on the O1, cut on the X1 or the C1](#print-on-the-o1-cut-on-the-x1-or-the-c1).
 - **Open in xTool Studio.** The project opens in xTool Studio's mode *UV print* on the board of the artboard, as xTool's own projects of the O1 do: white under the colour, one layer of each, at 720 dpi. Set white, varnish and the quality there for the material; Studio prints. A picture with [print passes](#prints-on-top-of-each-other) opens as one project for each print, its inks set already. Lay the board in the O1 that the drawing is made for, as xTool Studio checks it before it prints.
 - **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer that prints, its pictures on one that engraves in raster.
@@ -419,7 +420,7 @@ The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the 
 
 ## Cutting on the C1
 
-What Promptline draws for the C1 goes to xTool Studio as its project, where the job starts; nothing here moves the C1.
+What Promptline draws for the C1 goes to xTool Studio as its project, where the job starts; nothing here moves the C1. What a layer prints with the ink goes there as it is drawn, as [for the O1](#o1): shapes filled, a line in its own colour over the fill, and a gradient as a picture of it.
 
 ### Weeding vinyl
 
