@@ -1229,6 +1229,12 @@ const EN = {
   "phone.pairHint":
     "This phone isn't paired. In Promptline on your computer, choose File → Phone…, then scan the QR code or type its six digits here.",
   "phone.dropPhoto": "Remove {name}",
+  "phone.photoComing": "A photo is being made ready",
+  "phone.filesFull":
+    "A message takes {count} photos and sketches at most. Take one away first.",
+  "phone.filesLeft":
+    "Left out: {left}. A message takes {count} photos and sketches at most.",
+  "phone.filesUnread": "Photos that this browser can't read: {count}",
   "phone.typeCode": "Or type this code on the phone:",
   "phone.codeLabel": "The code from the computer",
   "phone.pairButton": "Pair",
@@ -1242,8 +1248,14 @@ const EN = {
   "phone.away":
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
+  "phone.failed": "Not done: Promptline on the computer can't be reached.",
   "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
+  "phone.notSentAway":
+    "Not sent: Promptline on the computer can't be reached. Your message is still here. Tap Send again once Promptline is back.",
+  "phone.notSentLarge":
+    "Not sent: the photos are too large together. Take one away and send again.",
+  "phone.notSentRefused": "Not sent: Promptline didn't take the message.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
   "phone.noteAsks": "Promptline asks you",
@@ -1285,7 +1297,6 @@ const EN = {
   "phone.back": "Back",
   "phone.close": "Close",
   "phone.runGone": "This recipe or template is gone.",
-  "phone.runFailed": "Promptline didn't answer.",
   "phone.templatePlaced": "{name} is on the canvas.",
   "add.shapes": "Shapes",
   "add.paper": "Cards & paper",
@@ -5418,6 +5429,12 @@ const DE: Record<MessageKey, string> = {
   "phone.pairHint":
     "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
   "phone.dropPhoto": "{name} entfernen",
+  "phone.photoComing": "Ein Foto wird vorbereitet",
+  "phone.filesFull":
+    "Eine Nachricht fasst höchstens {count} Fotos und Skizzen. Nimm zuerst eines weg.",
+  "phone.filesLeft":
+    "Weggelassen: {left}. Eine Nachricht fasst höchstens {count} Fotos und Skizzen.",
+  "phone.filesUnread": "Fotos, die dieser Browser nicht lesen kann: {count}",
   "phone.typeCode": "Oder tippe diesen Code auf dem Handy ein:",
   "phone.codeLabel": "Der Code vom Computer",
   "phone.pairButton": "Koppeln",
@@ -5431,9 +5448,17 @@ const DE: Record<MessageKey, string> = {
   "phone.away":
     "Promptline auf dem Computer ist nicht erreichbar. Sobald es dort wieder läuft, verbindet sich diese Seite von selbst.",
   "phone.awayRetry": "Erneut versuchen",
+  "phone.failed":
+    "Nicht erledigt: Promptline auf dem Computer ist nicht erreichbar.",
   "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
+  "phone.notSentAway":
+    "Nicht gesendet: Promptline auf dem Computer ist nicht erreichbar. Deine Nachricht steht noch hier. Tippe noch einmal auf Senden, sobald Promptline wieder da ist.",
+  "phone.notSentLarge":
+    "Nicht gesendet: Die Fotos sind zusammen zu groß. Nimm eines weg und sende noch einmal.",
+  "phone.notSentRefused":
+    "Nicht gesendet: Promptline hat die Nachricht nicht angenommen.",
   "phone.replies": "Antworten zum Senden",
   "phone.noteDone": "Promptline ist fertig",
   "phone.noteAsks": "Promptline fragt dich",
@@ -5476,7 +5501,6 @@ const DE: Record<MessageKey, string> = {
   "phone.back": "Zurück",
   "phone.close": "Schließen",
   "phone.runGone": "Dieses Rezept oder diese Vorlage gibt es nicht mehr.",
-  "phone.runFailed": "Promptline hat nicht geantwortet.",
   "phone.templatePlaced": "{name} liegt auf der Arbeitsfläche.",
   "add.shapes": "Formen",
   "add.paper": "Karten & Papier",

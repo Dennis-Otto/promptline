@@ -42,6 +42,7 @@ import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
+import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { textSteps } from "./e2e-text.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
@@ -6305,6 +6306,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await phoneLargeDrawingSteps(page, app, { expect, pairPhone, unpairPhone });
+  await phonePageSteps((address) => phoneWindow(app, address), { expect });
   await speedSteps(page, app);
   await longChatSteps(page, app);
   await historySteps(page);
@@ -21408,6 +21410,30 @@ async function pairPhone(page, app, size = { width: 390, height: 844 }) {
   ]);
   await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
   return phone;
+}
+
+/**
+ * An address in a window of its own that keeps nothing, such as the page of the phone
+ * against a stand-in, which paints even where another window lies over it.
+ */
+async function phoneWindow(app, address) {
+  const [window] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(({ BrowserWindow }, address) => {
+      globalThis.phoneWindows = (globalThis.phoneWindows ?? 0) + 1;
+      const window = new BrowserWindow({
+        width: 390,
+        height: 760,
+        useContentSize: true,
+        webPreferences: {
+          partition: `phone-page-${globalThis.phoneWindows}`,
+          backgroundThrottling: false,
+        },
+      });
+      void window.loadURL(address);
+    }, address),
+  ]);
+  return window;
 }
 
 /**

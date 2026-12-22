@@ -7,13 +7,22 @@
   --bg: #f5f5f7;
   --panel: #ffffff;
   --text: #1d1d1f;
-  --muted: #6e6e73;
+  --muted: #67676c;
   --line: rgb(0 0 0 / 10%);
-  --accent: #0a84ff;
-  --user: #0a84ff;
+  /* An area in the accent with white words on it, and the accent as the colour of words;
+     test/styles.test.ts holds the words readable in both looks. */
+  --accent: #0975e3;
+  --accent-text: #0760ba;
+  --user: var(--accent);
   --user-text: #ffffff;
   --agent: #e9e9ee;
   --failure: #d70015;
+  /* Areas that white stands on in both looks: Stop, and a step that is done. */
+  --stop: #d70015;
+  --done: #1f7a35;
+  /* The dots of what is fine and of what still comes. */
+  --fine: #1f7a35;
+  --coming: #b36b00;
   --artboard: #ffffff;
   color-scheme: light dark;
   font:
@@ -31,7 +40,10 @@
     --muted: #98989d;
     --line: rgb(255 255 255 / 14%);
     --agent: #2c2c2e;
+    --accent-text: #67b3ff;
     --failure: #ff6961;
+    --fine: #30d158;
+    --coming: #ff9f0a;
     --artboard: #f2f2f2;
   }
 }
@@ -57,9 +69,10 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
     env(safe-area-inset-left);
 }
-/* Above the display of each part, which a part that is hidden doesn't take. */
-html [hidden] {
-  display: none;
+/* What is hidden shows nowhere, whatever display the rule of its part gives it. */
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: a rule of a part, such as that of the buttons of the canvas, weighs more or comes later, and showed what was hidden. */
+  display: none !important;
 }
 button {
   font: inherit;
@@ -87,7 +100,7 @@ svg {
   white-space: nowrap;
 }
 .lite {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .tabs {
   display: flex;
@@ -113,6 +126,7 @@ svg {
 }
 /* The sound and the buzz as the agent is done, crossed out while off. */
 .bell {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -135,10 +149,10 @@ svg {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: #ff9f0a;
+  background: var(--coming);
 }
 .link[data-state="on"] {
-  background: #30d158;
+  background: var(--fine);
 }
 .link[data-state="off"] {
   background: var(--failure);
@@ -146,6 +160,7 @@ svg {
 
 /* Pictures and PDFs of the whole chat, opened from the bar. */
 .media-open {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -154,7 +169,7 @@ svg {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .media-open svg {
   width: 22px;
@@ -171,7 +186,7 @@ svg {
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .library svg {
   width: 22px;
@@ -280,6 +295,7 @@ svg {
    canvas to see the drawing as it was. */
 .turn-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
@@ -288,10 +304,11 @@ svg {
   font-size: 14px;
 }
 .turn-text {
-  flex: 1;
+  flex: 1 1 90px;
   color: var(--muted);
 }
 .turn-bar button {
+  position: relative;
   height: 32px;
   padding: 0 12px;
   border: 0;
@@ -407,6 +424,7 @@ body[data-shown="chat"] .turn-bar .before {
   flex: 1;
 }
 .install-close {
+  position: relative;
   padding: 0 4px;
   border: 0;
   background: transparent;
@@ -432,7 +450,7 @@ body[data-shown="chat"] .turn-bar .before {
   border: 1px solid var(--accent);
   border-radius: 16px;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
@@ -512,7 +530,7 @@ body[data-shown="chat"] .turn-bar .before {
   border: 0;
   border-radius: 12px;
   background: var(--agent);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: 15px;
 }
@@ -543,6 +561,8 @@ body[data-shown="chat"] .turn-bar .before {
 .message.user .steer-note {
   display: block;
   margin-bottom: 2px;
+  /* On the accent, any fainter is too faint to read. */
+  opacity: 1;
 }
 .message.agent p,
 .message.agent ul,
@@ -626,7 +646,7 @@ body[data-shown="chat"] .turn-bar .before {
   height: 40px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .download-text {
   display: flex;
@@ -643,6 +663,7 @@ body[data-shown="chat"] .turn-bar .before {
 }
 .download-actions {
   display: flex;
+  flex-wrap: wrap;
   flex: 1 0 100%;
   gap: 8px;
   justify-content: flex-end;
@@ -663,6 +684,10 @@ body[data-shown="chat"] .turn-bar .before {
   background: var(--accent);
   color: #fff;
 }
+/* Each on one line: the words of a message break anywhere, which these took over. */
+.download-actions > * {
+  white-space: nowrap;
+}
 .download-actions svg {
   width: 16px;
   height: 16px;
@@ -682,7 +707,7 @@ body[data-shown="chat"] .turn-bar .before {
   animation: pulse 1s infinite alternate;
 }
 .tool[data-ok="true"] .state {
-  background: #30d158;
+  background: var(--fine);
   animation: none;
 }
 .tool[data-ok="false"] .state {
@@ -765,6 +790,7 @@ body[data-shown="chat"] .turn-bar .before {
 }
 .composer textarea {
   flex: 1;
+  min-width: 0;
   min-height: 40px;
   max-height: 40vh;
   padding: 9px 12px;
@@ -774,6 +800,12 @@ body[data-shown="chat"] .turn-bar .before {
   color: var(--text);
   font: inherit;
   resize: none;
+}
+/* The hint of the empty field on one line, however narrow the field is. */
+.composer textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .photo-button,
 .sketch-open,
@@ -790,14 +822,14 @@ body[data-shown="chat"] .turn-bar .before {
 .photo-button,
 .sketch-open {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .send {
   background: var(--accent);
   color: #ffffff;
 }
 .stop {
-  background: var(--failure);
+  background: var(--stop);
   color: #ffffff;
 }
 .photo-button svg,
@@ -806,6 +838,21 @@ body[data-shown="chat"] .turn-bar .before {
 .stop svg {
   width: 22px;
   height: 22px;
+}
+.unsent {
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--failure);
+  font-size: 14px;
+}
+/* While the agent works, Send comes back beside Stop once there is something to send,
+   as in the window, so that the field keeps its room. */
+.messages[data-working]
+  ~ .composer:has(textarea:placeholder-shown):not(:has(.photo-chip))
+  .send {
+  display: none;
 }
 .photos {
   display: flex;
@@ -828,6 +875,7 @@ body[data-shown="chat"] .turn-bar .before {
   font-size: 13px;
 }
 .photo-chip button {
+  position: relative;
   width: 24px;
   height: 24px;
   border: 0;
@@ -835,8 +883,26 @@ body[data-shown="chat"] .turn-bar .before {
   background: var(--line);
 }
 
+/* A photo that is still being made small, as a ring that turns. */
+.photo-coming {
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 6px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
 /* The canvas, which fills its tab; a finger moves it and two zoom it. While they do, the
-   drawing moves as one picture, which the phone does not draw anew, until they lift. */
+   drawing moves as one picture, which the phone does not draw anew, until they lift or
+   zoomed it far. */
 .drawing-view {
   flex: 1;
   width: 100%;
@@ -883,7 +949,7 @@ body[data-shown="chat"] .turn-bar .before {
 }
 /* The plate that the window shows, in its colour, as the window marks it. */
 .plate-names .plate-tag[aria-current="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .canvas-tools {
   position: absolute;
@@ -913,7 +979,8 @@ body[data-shown="chat"] .turn-bar .before {
   position: fixed;
   bottom: calc(env(safe-area-inset-bottom) + 96px);
   left: 50%;
-  z-index: 2;
+  /* Above the live video over the whole page, too. */
+  z-index: 11;
   max-width: calc(100% - 24px);
   margin: 0;
   padding: 8px 14px;
@@ -1353,12 +1420,6 @@ body[data-paired="false"] .tabs {
   font-size: 17px;
   font-weight: 600;
 }
-.viewer-choose[hidden],
-.viewer-region[hidden],
-.viewer-style[hidden] {
-  display: none;
-}
-
 .viewer-find,
 .viewer-draw,
 .viewer-save,
@@ -1437,6 +1498,17 @@ body[data-paired="false"] .tabs {
   color: var(--muted);
   text-align: center;
 }
+.media-retry {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
 .media-heading {
   margin: 16px 4px 8px;
   color: var(--muted);
@@ -1462,7 +1534,7 @@ body[data-paired="false"] .tabs {
 }
 .media-older summary {
   padding: 4px 8px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 14px;
 }
 .media-older .media-files {
@@ -1532,7 +1604,7 @@ body[data-paired="false"] .tabs {
   box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
 }
 .sketch-button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .sketch-icon {
   width: 20px;
@@ -1629,9 +1701,6 @@ body[data-paired="false"] .tabs {
 }
 .sketch-type::placeholder {
   color: #8e8e93;
-}
-.sketch-type[hidden] {
-  display: none;
 }
 .sketch-foot {
   display: flex;
@@ -1971,7 +2040,7 @@ body[data-paired="false"] .tabs {
 }
 .live-safari .live-safari-copy {
   background: var(--bg);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .live-safari-address {
   flex: 1;
@@ -2035,10 +2104,6 @@ body[data-paired="false"] .tabs {
   gap: 6px;
   margin-top: 6px;
 }
-.picture-options[hidden],
-.style-reference[hidden] {
-  display: none;
-}
 .picture-style,
 .picture-clear {
   height: 32px;
@@ -2056,7 +2121,7 @@ body[data-paired="false"] .tabs {
 }
 .picture-clear[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .style-reference {
   width: 32px;
@@ -2159,7 +2224,7 @@ body[data-paired="false"] .tabs {
   border: 0;
   border-radius: 20px;
   background: var(--panel);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: 15px;
   font-weight: 600;
@@ -2232,7 +2297,7 @@ body[data-paired="false"] .tabs {
   border: 0;
   border-radius: 18px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -2266,7 +2331,7 @@ body[data-paired="false"] .tabs {
   background: var(--line);
 }
 .guide-mark.ticked {
-  background: #34c759;
+  background: var(--fine);
 }
 .guide-mark.here {
   box-shadow: 0 0 0 2px var(--accent);
@@ -2326,10 +2391,12 @@ body[data-paired="false"] .tabs {
 }
 .guide-step {
   padding: 12px 16px 20px;
+  /* The browser scrolls it up and down, and leaves a swipe across it to the page. */
+  touch-action: pan-y;
 }
 .guide-step-title {
   margin: 0 0 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 14px;
   text-transform: uppercase;
 }
@@ -2439,7 +2506,7 @@ body[data-paired="false"] .tabs {
   color: #ffffff;
 }
 .guide-tick[aria-pressed="true"] {
-  background: #34c759;
+  background: var(--done);
   color: #ffffff;
 }
 .guide-back:disabled {
@@ -2454,9 +2521,6 @@ body[data-paired="false"] .tabs {
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
-}
-.guide-need[hidden] {
-  display: none;
 }
 .guide-need-bar {
   display: flex;
@@ -2520,4 +2584,81 @@ body[data-paired="false"] .tabs {
 }
 .guide-need-part small {
   color: var(--muted);
+}
+
+/* What looks small takes a finger all the same: about 44 pixels around it. */
+.bell::after,
+.install-close::after,
+.media-open::after,
+.photo-chip button::after,
+.turn-bar button::after {
+  position: absolute;
+  inset: -6px;
+  content: "";
+}
+.install-close::after {
+  inset: -12px;
+}
+.photo-chip button::after {
+  inset: -10px -4px;
+}
+.turn-bar button::after {
+  inset: -6px 0;
+}
+
+/* A narrow phone, or one whose display is set large: 320 pixels are the least. */
+@media (max-width: 379px) {
+  .bar {
+    gap: 8px;
+    padding: 10px 8px;
+  }
+  .tabs button {
+    min-width: 0;
+    padding: 6px;
+    overflow: hidden;
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .live-tab-text,
+  .guide-back span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .guide-nav {
+    grid-template-columns: auto auto 1fr;
+  }
+  .turn-text {
+    flex-basis: 100%;
+  }
+  /* The field on a line of its own, over its buttons. */
+  .composer .row {
+    flex-wrap: wrap;
+  }
+  .composer textarea {
+    flex: 1 0 100%;
+    order: -1;
+  }
+  .composer .row > :is(.stop, .send) {
+    margin-left: auto;
+  }
+  .composer .row > .stop:not([hidden]) + .send {
+    margin-left: 0;
+  }
+}
+
+/* Nothing turns or pulses where the phone asks for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  .tool .state,
+  .working .dot,
+  .photo-coming,
+  .canvas-tools button[aria-busy="true"] svg {
+    animation: none;
+  }
+  .to-end {
+    transition: none;
+  }
 }

@@ -10,12 +10,29 @@
 
 :root {
   color-scheme: light dark;
-  --accent: #0a84ff;
+  /* The accent as src/renderer/accent.ts makes it of the system's: an area in it, the
+     words on such an area, black or white, and the accent as the colour of words, dark
+     enough in the light look and light enough in the dark one. */
+  --accent: #0975e3;
+  --on-accent: #ffffff;
+  --accent-on-light: #0760ba;
+  --accent-on-dark: #67b3ff;
+  --accent-text: var(--accent-on-light);
   --font:
     system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Ubuntu,
     Cantarell, sans-serif;
   --text: rgb(0 0 0 / 85%);
   --text-secondary: rgb(0 0 0 / 55%);
+  /* What failed or is refused, what needs a look, what is fine, and each process, as
+     words: test/styles.test.ts holds them readable on every ground, in both looks. */
+  --danger: #bd0012;
+  --warning: #8a5300;
+  --ok: #1f7032;
+  --process-cut: #b52a5b;
+  --process-score: #a64208;
+  --process-engrave: #1566ad;
+  --process-print: #1f7032;
+  --helper: #8a3fb0;
   --separator: rgb(0 0 0 / 10%);
   --fill: rgb(120 120 128 / 12%);
   --fill-hover: rgb(120 120 128 / 20%);
@@ -47,6 +64,15 @@
   :root {
     --text: rgb(255 255 255 / 88%);
     --text-secondary: rgb(255 255 255 / 55%);
+    --accent-text: var(--accent-on-dark);
+    --danger: #ff938b;
+    --warning: #ffab2e;
+    --ok: #63c878;
+    --process-cut: #f28db2;
+    --process-score: #ff9860;
+    --process-engrave: #6fb3ee;
+    --process-print: #63c878;
+    --helper: #d49cf0;
     --separator: rgb(255 255 255 / 10%);
     --fill: rgb(120 120 128 / 24%);
     --fill-hover: rgb(120 120 128 / 36%);
@@ -63,6 +89,13 @@
   box-sizing: border-box;
 }
 
+/* What is hidden shows nowhere, whatever display the rule of its part gives it: the
+   browser's own rule weighs less than any of these. */
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: each rule that gives a part a display would need one more for the part hidden, and one that lacked it showed an option of a recipe that wasn't there. */
+  display: none !important;
+}
+
 /* The hint of an empty field, readable in light and dark. */
 ::placeholder {
   color: var(--text-secondary);
@@ -71,7 +104,7 @@
 
 /* The ring of the focus in the accent, not the browser's own white or black. */
 :focus-visible {
-  outline-color: var(--accent);
+  outline-color: var(--accent-text);
 }
 
 html,
@@ -219,7 +252,7 @@ select optgroup {
 }
 
 button:where(:focus-visible) {
-  outline: 3px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline: 3px solid color-mix(in srgb, var(--accent-text) 80%, transparent);
   outline-offset: 1px;
 }
 
@@ -256,7 +289,7 @@ button:where(:disabled) {
 :where(.variables-menu) button:where(:focus-visible),
 :where(.variables-menu) button[aria-selected="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 :where(.variables-menu) .name {
@@ -362,7 +395,7 @@ svg.lucide {
 }
 
 :where(#titlebar) button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The device that the drawing is set up for, by name, as a menu button: a click opens
@@ -495,7 +528,7 @@ svg.lucide {
 
 :where(#tools) button[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #sidebar {
@@ -517,7 +550,7 @@ body.sidebar-hidden #sidebar {
 .empty svg.lucide {
   width: 32px;
   height: 32px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The tabs of the sidebar in one row, however many there are, each as wide as the next. */
@@ -626,7 +659,7 @@ body.sidebar-hidden #sidebar {
 }
 
 .chat-limits.short {
-  color: #ff9f0a;
+  color: var(--warning);
 }
 
 .chat-models select {
@@ -666,7 +699,7 @@ body.sidebar-hidden #sidebar {
   height: 28px;
   border-radius: 50%;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .list {
@@ -827,20 +860,20 @@ body.sidebar-hidden #sidebar {
 }
 
 .process-cut {
-  color: #d6336c;
+  color: var(--process-cut);
 }
 
 .process-score {
-  color: #e8590c;
+  color: var(--process-score);
 }
 
 .process-engrave-vector,
 .process-engrave-raster {
-  color: #1c7ed6;
+  color: var(--process-engrave);
 }
 
 .process-print-and-cut {
-  color: #2f9e44;
+  color: var(--process-print);
 }
 
 .count {
@@ -913,7 +946,7 @@ body.sidebar-hidden #sidebar {
 .message.user {
   align-self: flex-end;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .message.agent {
@@ -999,8 +1032,8 @@ body.sidebar-hidden #sidebar {
 
 .message.failure {
   align-self: stretch;
-  color: #d70015;
-  background: color-mix(in srgb, #ff3b30 12%, transparent);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .tool {
@@ -1020,13 +1053,13 @@ body.sidebar-hidden #sidebar {
 }
 
 .tool[data-ok="true"] .state {
-  background: #34c759;
+  background: var(--ok);
 }
 
 /* One that failed is a diamond, so that not only its colour tells it. */
 .tool[data-ok="false"] .state {
   border-radius: 1px;
-  background: #ff3b30;
+  background: var(--danger);
   transform: rotate(45deg);
 }
 
@@ -1162,6 +1195,8 @@ body.thinking
 .message.user .steer-note {
   display: block;
   margin-bottom: 2px;
+  /* On the accent, any fainter is too faint to read. */
+  opacity: 1;
 }
 
 /* A tool that is still running turns its dot into a small spinning ring. */
@@ -1322,7 +1357,7 @@ body.thinking .working {
 }
 
 .field:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: -1px;
 }
 
@@ -1366,7 +1401,7 @@ body.thinking .working {
 }
 
 .field input[aria-invalid="true"] {
-  color: #d70015;
+  color: var(--danger);
 }
 
 .field .unit {
@@ -1386,7 +1421,7 @@ body.thinking .working {
   background-image: linear-gradient(
     45deg,
     transparent 45%,
-    #d70015 45% 55%,
+    var(--danger) 45% 55%,
     transparent 55%
   );
 }
@@ -1449,6 +1484,32 @@ body[data-guide-drag="x"] {
   border-bottom: 0.5px solid var(--separator);
 }
 
+/* The buttons at the bottom of every sheet of the class, whichever it is. */
+.sheet .sheet-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.sheet .sheet-buttons button {
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 13px;
+  /* A label stays on one line; where the buttons don't fit, the row breaks. */
+  white-space: nowrap;
+}
+
+.sheet .sheet-buttons button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+
 /* The status bar: numbers in tabular figures, as the readouts of an instrument. */
 #statusbar {
   position: fixed;
@@ -1498,7 +1559,7 @@ body[data-guide-drag="x"] {
 }
 
 #statusbar button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* What the status bar hides stays hidden: the toggles of the photo of the bed where the
@@ -1533,7 +1594,7 @@ body[data-guide-drag="x"] {
 }
 
 #zoom-field:focus-within {
-  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent-text) 80%, transparent);
 }
 
 #zoom {
@@ -1591,7 +1652,7 @@ body[data-guide-drag="x"] {
 #zoom-choices .zoom-choice:hover,
 #zoom-choices .zoom-choice[aria-selected="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #zoom-choices .zoom-choice.current {
@@ -1636,7 +1697,7 @@ body[data-guide-drag="x"] {
 }
 
 .palette .swatch[aria-pressed="true"] {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 1px;
 }
 
@@ -1749,7 +1810,7 @@ body[data-guide-drag="x"] {
 }
 
 .setting .refusal {
-  color: #d70015;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -1781,7 +1842,7 @@ body[data-guide-drag="x"] {
 }
 
 .setting input[aria-invalid="true"] {
-  border-color: #d70015;
+  border-color: var(--danger);
 }
 
 .setting input[type="checkbox"] {
@@ -1825,11 +1886,11 @@ body[data-guide-drag="x"] {
 }
 
 .alert-warning {
-  color: #ff9f0a;
+  color: var(--warning);
 }
 
 .alert-error {
-  color: #ff453a;
+  color: var(--danger);
 }
 
 :is(#alert, #confirm) h2 {
@@ -1872,7 +1933,7 @@ body[data-guide-drag="x"] {
 
 :is(#alert, #confirm) .alert-buttons button.default {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-weight: 500;
 }
 
@@ -1897,7 +1958,7 @@ body[data-guide-drag="x"] {
 
 #panel-inspector .actions button[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* A button whose icon stands before its name, such as that of a depth map. */
@@ -1971,7 +2032,7 @@ body[data-guide-drag="x"] {
 }
 
 #statusbar #check.ok {
-  color: #2f9e44;
+  color: var(--ok);
 }
 
 #statusbar #check.info {
@@ -1979,11 +2040,11 @@ body[data-guide-drag="x"] {
 }
 
 #statusbar #check.warning {
-  color: #e8590c;
+  color: var(--warning);
 }
 
 #statusbar #check.error {
-  color: #e03131;
+  color: var(--danger);
 }
 
 #check-list {
@@ -1999,7 +2060,7 @@ body[data-guide-drag="x"] {
 
 #check-list .ready {
   margin: 4px 6px;
-  color: #2f9e44;
+  color: var(--ok);
 }
 
 #check-list .findings {
@@ -2027,11 +2088,11 @@ body[data-guide-drag="x"] {
 }
 
 #check-list .error .mark {
-  background: #e03131;
+  background: var(--danger);
 }
 
 #check-list .warning .mark {
-  background: #e8590c;
+  background: var(--warning);
 }
 
 /* A finding and its button that lets it stand, side by side; the word of a template
@@ -2059,7 +2120,7 @@ body[data-guide-drag="x"] {
 }
 
 #check-list .place {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
@@ -2074,7 +2135,7 @@ body[data-guide-drag="x"] {
 }
 
 #check-list .accept:hover {
-  color: #2f9e44;
+  color: var(--ok);
 }
 
 #check-list .accept svg {
@@ -2090,7 +2151,7 @@ body[data-guide-drag="x"] {
 
 #check-list .restore {
   padding: 0;
-  color: var(--accent);
+  color: var(--accent-text);
   background: none;
   font-size: 12px;
 }
@@ -2123,7 +2184,7 @@ body[data-guide-drag="x"] {
 
 #panel-inspector .gradient-kind button[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #panel-inspector .gradient-bar {
@@ -2256,7 +2317,7 @@ body[data-guide-drag="x"] {
 }
 
 #layers .node input.rename[aria-invalid="true"] {
-  border-color: #e03131;
+  border-color: var(--danger);
 }
 
 /* The selected point of a path, above the fields of its shape. */
@@ -2286,7 +2347,7 @@ body[data-guide-drag="x"] {
 
 /* A field whose value comes from a formula shows the formula, in the accent. */
 #panel-inspector .field input[value^="="] {
-  color: var(--accent);
+  color: var(--accent-text);
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -2337,7 +2398,7 @@ body[data-guide-drag="x"] {
 }
 
 #panel-inspector .parameters input[aria-invalid="true"] {
-  outline: 1px solid #e03131;
+  outline: 1px solid var(--danger);
 }
 
 #panel-inspector .parameters output {
@@ -2495,7 +2556,7 @@ dialog.previews {
 #stretch-sheet .refusal,
 #slots-sheet .refusal {
   margin: 10px 0 0;
-  color: #e03131;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -2528,6 +2589,7 @@ dialog.previews {
 #living-sheet .alert-buttons button.default,
 #stretch-sheet .alert-buttons button.default,
 #slots-sheet .alert-buttons button.default,
+#problem-sheet .alert-buttons button.default,
 #code-sheet .alert-buttons button.default,
 #stamp-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default,
@@ -2539,7 +2601,7 @@ dialog.previews {
 #inlay-sheet .alert-buttons button.default,
 #setup-sheet .alert-buttons button.default {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* The sheet of a code: its two groups apart, and the code as it engraves, black on
@@ -2675,7 +2737,7 @@ dialog.previews {
 #icon-sheet .icon-grid button:where(:hover),
 #icon-sheet .icon-grid button:where(:focus-visible) {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #icon-sheet .icon-note {
@@ -2687,7 +2749,7 @@ dialog.previews {
 
 #icon-sheet .refusal {
   margin: 10px 0 0;
-  color: #e03131;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -2724,7 +2786,7 @@ dialog.previews {
   border-radius: 14px;
   background: var(--accent);
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
-  color: white;
+  color: var(--on-accent);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: auto;
@@ -2791,7 +2853,7 @@ dialog.previews {
 
 #template-sheet .alert-buttons button.default {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #template-sheet .alert-buttons button:where(:disabled) {
@@ -2916,7 +2978,7 @@ dialog.previews {
 
 #template-sheet .refusal {
   margin: 10px 0 0;
-  color: #e03131;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -2990,7 +3052,7 @@ dialog.previews {
 }
 
 #panel-inspector button.ratio[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #panel-inspector button.ratio svg.lucide {
@@ -3050,7 +3112,7 @@ body.resizing-sidebar {
 }
 
 #layers .node .refer:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The font of a text: its button, and the list of the fonts with a preview of the text. */
@@ -3195,7 +3257,7 @@ body.resizing-sidebar {
   padding: 1px 5px;
   border-radius: 4px;
   background: #ff9f0a;
-  color: #ffffff;
+  color: #1d1d1f;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3285,7 +3347,7 @@ body.resizing-sidebar {
 }
 
 #history .checkpoint .icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #history .step .icon svg,
@@ -3547,7 +3609,7 @@ body.resizing-sidebar {
 
 /* A file dragged over the chat. */
 #panel-chat.dropping {
-  outline: 2px dashed var(--accent);
+  outline: 2px dashed var(--accent-text);
   outline-offset: -4px;
 }
 
@@ -3580,7 +3642,7 @@ body.resizing-sidebar {
 }
 
 .layer .kerf-input[aria-invalid="true"] {
-  outline: 1px solid #ff3b30;
+  outline: 1px solid var(--danger);
 }
 
 /* The button that copies a reply of the agent, in its corner, shown on hover. */
@@ -3605,8 +3667,8 @@ body.resizing-sidebar {
 
 /* On a message of the user, in the white of its words. */
 .message.user .copy {
-  background: rgb(255 255 255 / 25%);
-  color: white;
+  background: color-mix(in srgb, var(--on-accent) 25%, transparent);
+  color: var(--on-accent);
 }
 
 .message:hover .copy,
@@ -3615,7 +3677,7 @@ body.resizing-sidebar {
 }
 
 .message .copy[data-copied="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
   opacity: 1;
 }
 
@@ -3649,7 +3711,7 @@ body.resizing-sidebar {
    reads as well in the dark as in the light, whatever the accent of the system. */
 .stall-retry {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* After a turn that failed or was stopped: the last message once more. */
@@ -3661,7 +3723,7 @@ body.resizing-sidebar {
   padding: 4px 10px;
   border-radius: 8px;
   background: var(--fill);
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: 12px;
 }
@@ -3717,7 +3779,7 @@ body.resizing-sidebar {
   border-radius: 5px;
   background: var(--accent);
   box-shadow: 0 0 0 1.5px white;
-  color: white;
+  color: var(--on-accent);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 15px;
@@ -3829,7 +3891,7 @@ body.resizing-sidebar {
 
 .turn-row .undo-answer,
 .turn-row .redo-answer {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .turn-row .turn-undone {
@@ -3843,7 +3905,7 @@ body.resizing-sidebar {
 
 .turn-row .before[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* What the one object follows, or the button that chooses a side of a path. */
@@ -3866,7 +3928,7 @@ body.resizing-sidebar {
 
 /* Where an object would go on the side under the pointer, while its side is chosen. */
 .constraint-mark.picking {
-  outline: 1px dashed var(--accent);
+  outline: 1px dashed var(--accent-text);
   outline-offset: 1px;
 }
 
@@ -3906,7 +3968,7 @@ body.resizing-sidebar {
 
 #panel-inspector .bend-option[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* The crystal that the artboard is the front of, or how the selection lies inside it:
@@ -3938,7 +4000,7 @@ body.resizing-sidebar {
 
 #panel-inspector .crystal-option[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #panel-inspector .bend-angle {
@@ -3977,7 +4039,7 @@ body.resizing-sidebar {
 
 /* An object in the tree that only helps to draw, in the purple of its hairline. */
 #layers .node.helper > .name {
-  color: #af52de;
+  color: var(--helper);
   font-style: italic;
 }
 
@@ -4039,7 +4101,7 @@ body.resizing-sidebar {
 
 #panel-inspector .icon-action[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #panel-inspector .icon-actions .icon-action svg.lucide {
@@ -4091,7 +4153,7 @@ body.resizing-sidebar {
   padding: 6px 6px 6px 14px;
   border-radius: 10px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 12px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
   transform: translateX(-50%);
@@ -4115,7 +4177,7 @@ body.resizing-sidebar {
   padding: 6px 14px;
   border-radius: 999px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 12px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
   transform: translateX(-50%);
@@ -4130,8 +4192,8 @@ body.resizing-sidebar {
   flex: none;
   width: 10px;
   height: 10px;
-  border: 1.5px solid rgb(255 255 255 / 0.35);
-  border-top-color: white;
+  border: 1.5px solid color-mix(in srgb, currentcolor 35%, transparent);
+  border-top-color: currentcolor;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -4152,8 +4214,8 @@ body.resizing-sidebar {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.22);
-  color: white;
+  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  color: var(--on-accent);
   pointer-events: auto;
   cursor: default;
 }
@@ -4173,7 +4235,7 @@ body.resizing-sidebar {
   padding: 6px 14px;
   border-radius: 999px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 12px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
   transform: translateX(-50%);
@@ -4201,7 +4263,7 @@ body.resizing-sidebar {
   padding: 6px 14px;
   border-radius: 999px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 12px;
   white-space: nowrap;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
@@ -4224,8 +4286,8 @@ body.resizing-sidebar {
   flex: none;
   width: 10px;
   height: 10px;
-  border: 1.5px solid rgb(255 255 255 / 0.35);
-  border-top-color: white;
+  border: 1.5px solid color-mix(in srgb, currentcolor 35%, transparent);
+  border-top-color: currentcolor;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -4248,7 +4310,7 @@ body.resizing-sidebar {
   height: 4px;
   border: 0;
   border-radius: 2px;
-  background: rgb(255 255 255 / 0.3);
+  background: color-mix(in srgb, var(--on-accent) 30%, transparent);
   appearance: none;
   overflow: hidden;
 }
@@ -4261,7 +4323,7 @@ body.resizing-sidebar {
 #depth-look progress::-webkit-progress-value,
 #scan-look progress::-webkit-progress-value {
   border-radius: 2px;
-  background: white;
+  background: var(--on-accent);
 }
 
 #depth-look .depth-remake {
@@ -4270,8 +4332,8 @@ body.resizing-sidebar {
   padding: 0 10px;
   border: 0;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.22);
-  color: white;
+  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  color: var(--on-accent);
   font-size: 12px;
   pointer-events: auto;
 }
@@ -4286,8 +4348,8 @@ body.resizing-sidebar {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 0.22);
-  color: white;
+  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  color: var(--on-accent);
   pointer-events: auto;
   cursor: default;
 }
@@ -4300,8 +4362,8 @@ body.resizing-sidebar {
   height: 24px;
   padding: 0 10px;
   border-radius: 6px;
-  background: rgb(255 255 255 / 0.22);
-  color: white;
+  background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  color: var(--on-accent);
   font-size: 12px;
 }
 
@@ -4663,7 +4725,7 @@ body.resizing-sidebar {
 }
 
 .views .view:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -4692,7 +4754,7 @@ body.resizing-sidebar {
   padding: 0 12px;
   border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -4845,7 +4907,7 @@ body.resizing-sidebar {
 
 #crystal-sheet .crystal3d-view.chosen {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #crystal-sheet .crystal3d-export {
@@ -4858,7 +4920,7 @@ body.resizing-sidebar {
 }
 
 #crystal-sheet .crystal3d-canvas:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: -2px;
 }
 
@@ -4874,7 +4936,7 @@ body.resizing-sidebar {
 }
 
 #crystal-sheet .crystal3d-warning {
-  color: var(--warning, #b26b00);
+  color: var(--warning);
 }
 
 #model-sheet .model3d-controls {
@@ -4896,7 +4958,7 @@ body.resizing-sidebar {
   padding: 0 12px;
   border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font: inherit;
   font-size: 12px;
 }
@@ -5015,7 +5077,7 @@ body.resizing-sidebar {
 }
 
 .messages .slideshow:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -5049,7 +5111,7 @@ body.resizing-sidebar {
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #panel-chat .slideshow .slide-others {
@@ -5058,7 +5120,7 @@ body.resizing-sidebar {
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 
@@ -5157,6 +5219,7 @@ body.resizing-sidebar {
 
 .slideshow .slide-thumb[aria-pressed="true"] .slide-number {
   background: var(--accent);
+  color: var(--on-accent);
 }
 
 .slideshow .slide-actions {
@@ -5169,7 +5232,7 @@ body.resizing-sidebar {
   border-radius: 8px;
   background: var(--accent);
   box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
-  color: white;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -5285,7 +5348,7 @@ body.resizing-sidebar {
   height: 36px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .download-card .download-text {
@@ -5332,7 +5395,7 @@ body.resizing-sidebar {
 
 #panel-chat .download-card .download-save {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -5415,7 +5478,7 @@ body.resizing-sidebar {
 }
 
 :is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 :is(#sketch-sheet, #region-sheet) .sketch-icon {
@@ -5577,7 +5640,7 @@ body.resizing-sidebar {
 
 :is(#sketch-sheet, #region-sheet) .sketch-action.default {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 :is(#sketch-sheet, #region-sheet) .sketch-action:disabled {
@@ -5614,7 +5677,7 @@ body.resizing-sidebar {
 
 #region-sheet .region-problem {
   margin: 6px 0 0;
-  color: var(--red, #ff3b30);
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -5642,7 +5705,7 @@ body.resizing-sidebar {
 }
 
 #panel-chat .slideshow .slide-after .slide-quiet[data-done] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The button that cancels a job of pictures, quiet at the end of its row. */
@@ -5780,7 +5843,7 @@ section#start-page {
 }
 
 #start-page .start-chat:hover {
-  background: var(--fill-strong, var(--fill));
+  background: var(--fill-hover);
   color: var(--text);
 }
 
@@ -5823,7 +5886,7 @@ svg.start-icon {
   flex: none;
   width: 18px;
   height: 18px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #start-page .start-lists {
@@ -5937,7 +6000,7 @@ svg.start-icon {
 
 #palette-list .entry[aria-selected="true"] {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 #palette-list .entry .label {
@@ -5957,7 +6020,7 @@ svg.start-icon {
 
 #palette-list .entry[aria-selected="true"] .kind,
 #palette-list .entry[aria-selected="true"] kbd {
-  color: rgb(255 255 255 / 80%);
+  color: var(--on-accent);
 }
 
 #palette-list .entry.ask .label {
@@ -6054,7 +6117,7 @@ body.thinking .quick-actions {
   padding: 0 10px;
   border-radius: 999px;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-size: 12px;
   font-weight: 600;
 }
@@ -6102,7 +6165,6 @@ body.thinking .quick-actions {
     #series-sheet,
     #order-sheet,
     #quote-sheet,
-    #quote-sheet,
     #recipe-sheet,
     #recipe-values,
     #update-sheet,
@@ -6119,7 +6181,6 @@ body.thinking .quick-actions {
 :is(
     #series-sheet,
     #order-sheet,
-    #quote-sheet,
     #quote-sheet,
     #recipe-sheet,
     #recipe-values,
@@ -6185,15 +6246,15 @@ body.thinking .quick-actions {
 }
 
 .setup-agent[data-state="ready"] .setup-dot {
-  background: #34c759;
+  background: var(--ok);
 }
 
 .setup-agent[data-state="signed-out"] .setup-dot {
-  background: #ff9f0a;
+  background: var(--warning);
 }
 
 .setup-agent[data-agent="claude"][data-state="missing"] .setup-dot {
-  background: #ff3b30;
+  background: var(--danger);
 }
 
 .setup-state {
@@ -6355,7 +6416,7 @@ body.thinking .quick-actions {
 #order-sheet.sheet textarea {
   width: 100%;
   margin-top: 8px;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: ui-monospace, monospace;
   font-size: 12px;
 }
 
@@ -6450,6 +6511,12 @@ body.thinking .quick-actions {
 
 #quote-sheet .quote-fields .quote-field input {
   width: 72px;
+}
+
+#quote-sheet .quote-field .with-unit {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
 }
 
 #quote-sheet .quote-body {
@@ -6574,75 +6641,6 @@ body.thinking .quick-actions {
   margin-top: 10px;
 }
 
-:is(
-    #series-sheet,
-    #order-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #media-sheet,
-    #model-sheet,
-    #guide-editor
-  ).sheet
-  .sheet-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #media-sheet,
-    #model-sheet,
-    #guide-editor
-  ).sheet
-  .sheet-buttons
-  button {
-  min-width: 88px;
-  height: 28px;
-  padding: 0 14px;
-  border-radius: var(--radius-control);
-  background: var(--fill);
-  font-size: 13px;
-  /* A label stays on one line; where the buttons don't fit, the row breaks. */
-  white-space: nowrap;
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #media-sheet,
-    #model-sheet,
-    #guide-editor
-  ).sheet
-  .sheet-buttons
-  button.primary {
-  background: var(--accent);
-  color: white;
-  font-weight: 500;
-}
-
 :is(#vector-sheet, #layered-sheet, #laser-sheet) .settings-group {
   margin-top: 10px;
 }
@@ -6700,7 +6698,7 @@ body.thinking .quick-actions {
 }
 
 #laser-sheet .device-row.paired .device-icon {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #laser-sheet .device-icon .lucide {
@@ -6730,7 +6728,7 @@ body.thinking .quick-actions {
 #laser-sheet .device-used {
   display: grid;
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #laser-sheet .device-used .lucide {
@@ -6747,7 +6745,7 @@ body.thinking .quick-actions {
 }
 
 #laser-sheet .device-forget:hover:not(:disabled) {
-  color: #ff3b30;
+  color: var(--danger);
 }
 
 #laser-sheet .device-forget .lucide {
@@ -6762,7 +6760,7 @@ body.thinking .quick-actions {
   height: 26px;
   margin: 6px 0 2px;
   padding: 0 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 
@@ -6816,7 +6814,7 @@ body.thinking .quick-actions {
   padding: 0 14px;
   border-radius: var(--radius-control);
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 500;
 }
@@ -6973,7 +6971,7 @@ body.thinking .quick-actions {
 }
 
 #add-menu .add-search:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: -1px;
 }
 
@@ -7047,7 +7045,7 @@ body.thinking .quick-actions {
   flex: none;
   width: 17px;
   height: 17px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #add-menu [data-add] strong {
@@ -7142,7 +7140,7 @@ body.thinking .quick-actions {
 
 #panel-inspector .pass-experimental {
   font-style: normal;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #panel-inspector .passes .actions {
@@ -7342,7 +7340,7 @@ body.thinking .quick-actions {
   justify-self: end;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The sign-in at OpenRouter with a click, in the accent, and what it does below it;
@@ -7352,7 +7350,7 @@ body.thinking .quick-actions {
   justify-self: end;
   border-color: transparent;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #settings #provider-keys .key-form .key-sign-in:disabled {
@@ -7434,7 +7432,7 @@ body.thinking .quick-actions {
 
 #laser-sheet .laser-action.main .laser-action-icon {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #laser-sheet .laser-action-icon .lucide {
@@ -7472,7 +7470,7 @@ body.thinking .quick-actions {
 }
 
 #laser-sheet .laser-action-help[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #laser-sheet .laser-action-help .lucide {
@@ -7591,7 +7589,7 @@ body.thinking .quick-actions {
 
 .chat-models .chat-toggle[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #picture-style[hidden],
@@ -7814,11 +7812,11 @@ body.thinking .quick-actions {
 
 #compare-sheet .compare-tile:hover .compare-view,
 #compare-sheet .compare-tile:focus-visible .compare-view {
-  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent-text) 50%, transparent);
 }
 
 #compare-sheet .compare-tile[aria-pressed="true"] .compare-view {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
 }
 
 #compare-sheet .compare-name {
@@ -7835,7 +7833,7 @@ body.thinking .quick-actions {
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 10px;
   font-weight: 600;
 }
@@ -7861,7 +7859,7 @@ body.thinking .quick-actions {
   padding: 0 14px;
   border-radius: 6px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -7874,7 +7872,7 @@ body.thinking .quick-actions {
   height: 24px;
   padding: 0 10px;
   border-radius: 6px;
-  background: white;
+  background: var(--on-accent);
   color: var(--accent);
   font-size: 12px;
   font-weight: 600;
@@ -8023,13 +8021,13 @@ body.confirm-window {
 }
 
 .stepper-button:hover {
-  background: var(--fill-strong, var(--fill));
+  background: var(--fill-hover);
   color: var(--text);
 }
 
 .stepper-button:active {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 svg.stepper-icon {
@@ -8076,7 +8074,7 @@ svg.sheet-font-icon {
   width: 100%;
   margin-top: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--line, rgb(0 0 0 / 12%));
+  border: 1px solid var(--separator);
   border-radius: 8px;
   background: rgb(127 127 127 / 8%);
   color: inherit;
@@ -8095,7 +8093,7 @@ svg.sheet-font-icon {
 }
 
 #canvas:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: -2px;
 }
 
@@ -8172,7 +8170,7 @@ svg.sheet-font-icon {
 
 #phone-sheet .refusal {
   margin: 12px 0 0;
-  color: #e03131;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -8222,7 +8220,7 @@ svg.sheet-font-icon {
   padding: 0 10px;
   border-radius: var(--radius-control);
   background: transparent;
-  color: #e03131;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -8254,6 +8252,7 @@ svg.sheet-font-icon {
 }
 
 #phone-sheet #phone-notify .phone-notify-buttons button {
+  background: var(--fill);
   height: 26px;
   padding: 0 12px;
   border-radius: var(--radius-control);
@@ -8268,7 +8267,7 @@ svg.sheet-font-icon {
 }
 
 #phone-sheet .phone-notify-said.refusal {
-  color: #e03131;
+  color: var(--danger);
 }
 
 /* The button of the phone in the title bar, with a green dot while a phone has the page open. */
@@ -8277,7 +8276,7 @@ svg.sheet-font-icon {
 }
 
 #titlebar .phone-button[data-on="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #titlebar .phone-button[data-connected="true"]::after {
@@ -8287,7 +8286,7 @@ svg.sheet-font-icon {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #2f9e44;
+  background: var(--ok);
   content: "";
 }
 
@@ -8346,7 +8345,7 @@ svg.sheet-font-icon {
 }
 
 #plate-tags .plate-tag[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #plate-tags .plate-name {
@@ -8460,11 +8459,11 @@ body.sidebar-hidden #statusbar {
 
 #statusbar #plate-bar .plate[aria-pressed="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 #plate-bar .plate[aria-pressed="true"] span {
-  color: rgb(255 255 255 / 85%);
+  color: var(--on-accent);
 }
 
 #statusbar #plate-bar .plate-remove {
@@ -8578,18 +8577,18 @@ body.sidebar-hidden #statusbar {
 }
 
 .material-item-origin {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 8px;
 }
 
 .material-item[aria-selected="true"] {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .material-item[aria-selected="true"] > .material-item-thickness,
 .material-item[aria-selected="true"] > .material-item-origin {
-  color: rgb(255 255 255 / 80%);
+  color: var(--on-accent);
 }
 
 .materials-list-buttons,
@@ -8622,7 +8621,7 @@ body.sidebar-hidden #statusbar {
 
 .material-button.default {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .material-button:where(:disabled),
@@ -8674,7 +8673,7 @@ body.sidebar-hidden #statusbar {
 }
 
 .material-input[aria-invalid="true"] {
-  outline: 1px solid #ff3b30;
+  outline: 1px solid var(--danger);
 }
 
 .material-number {
@@ -8717,7 +8716,7 @@ body.sidebar-hidden #statusbar {
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 400;
 }
@@ -8810,7 +8809,7 @@ body.sidebar-hidden #statusbar {
 
 .material-refusal {
   margin: 10px 0 0;
-  color: #ff3b30;
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -8898,7 +8897,7 @@ svg.live-icon.large {
 /* Live: the mark in red, as a camera that records. */
 .live-mark.on,
 .live-badge {
-  color: #e03131;
+  color: var(--danger);
 }
 
 /* A longer line, such as why there is no picture, takes two lines at most. */
@@ -9223,7 +9222,7 @@ button.live-camera[aria-pressed="true"] {
 }
 
 #panel-chat .chat-find:focus-within {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-text) 80%, transparent);
 }
 
 #panel-chat .chat-find-count {
@@ -9428,7 +9427,7 @@ button.live-camera[aria-pressed="true"] {
   height: 30px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 #media-sheet .media-file .media-name {
@@ -9543,7 +9542,7 @@ button.live-camera[aria-pressed="true"] {
 
 #media-sheet .media-act.primary {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-weight: 500;
 }
 
@@ -9625,7 +9624,7 @@ button.live-camera[aria-pressed="true"] {
   padding: 0 10px;
   border-radius: 6px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 /* The pixels per inch of a picture at its size, quiet beside the warning, with the
@@ -9793,7 +9792,7 @@ button.live-camera[aria-pressed="true"] {
   height: 22px;
   border-radius: 50%;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 700;
 }
@@ -9952,8 +9951,8 @@ button.live-camera[aria-pressed="true"] {
   margin: 10px 0 0;
   padding: 8px 10px;
   border-radius: 8px;
-  background: color-mix(in srgb, #ff3b30 14%, transparent);
-  color: #c41e14;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -10023,7 +10022,7 @@ button.live-camera[aria-pressed="true"] {
 }
 
 .device-step-chip.state-opened .device-step-state {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .device-step-cutter,
@@ -10049,7 +10048,7 @@ button.live-camera[aria-pressed="true"] {
 }
 
 .device-step-offset.unmeasured {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The cut of a print laid onto it by its marks, and what came of it. */
@@ -10068,7 +10067,7 @@ button.live-camera[aria-pressed="true"] {
 }
 
 .device-step-said.refusal {
-  color: #d70015;
+  color: var(--danger);
 }
 
 /* The sheet of the offset between devices, laid out as the sheet of the devices. */
@@ -10099,6 +10098,8 @@ button.live-camera[aria-pressed="true"] {
 
 .offset-steps {
   display: grid;
+  /* As wide as the sheet, which the two fields of the last step went past. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 8px 0;
   padding-left: 20px;
@@ -10109,17 +10110,18 @@ button.live-camera[aria-pressed="true"] {
 }
 
 .offset-fields {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
 .offset-message.failed {
-  color: var(--red, #ff3b30);
+  color: var(--danger);
 }
 
-.offset-buttons {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 12px;
+/* The two jobs of the test, each a button of its step. */
+.offset-steps [data-offset-open] {
+  height: 28px;
+  padding: 0 14px;
+  background: var(--fill);
 }

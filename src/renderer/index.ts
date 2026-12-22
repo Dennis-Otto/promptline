@@ -433,6 +433,7 @@ import {
 import { modelReader } from "../shared/solid/model-delta.ts";
 import { limitsText } from "../shared/usage-text.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
+import { accentProperties } from "./accent.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
@@ -1363,7 +1364,11 @@ createIcons({
 });
 
 const appearance = await window.app.appearance();
-document.documentElement.style.setProperty("--accent", accentOf(appearance));
+for (const [name, value] of Object.entries(
+  accentProperties(accentOf(appearance)),
+)) {
+  document.documentElement.style.setProperty(name, value);
+}
 document.body.dataset.platform = appearance.platform;
 
 // The language of the interface: the system's until the settings are read.

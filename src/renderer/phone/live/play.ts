@@ -210,6 +210,18 @@ export function edgeJump(
     : null;
 }
 
+/** The longest that the page waits before it asks for the video once more, in ms. */
+const ASK_AT_LATEST = 15_000;
+
+/**
+ * How long the page waits before it asks Promptline for the video once more, after so
+ * many asks in a row that Promptline didn't answer or refused, in ms: a second, then
+ * twice as long each time, so that a page whose Promptline is closed rests.
+ */
+export function askAgainAfter(refused: number): number {
+  return Math.min(ASK_AT_LATEST, 1000 * 2 ** (refused - 1));
+}
+
 /** How much of the video the player keeps behind it, in s; older parts are let go. */
 export const KEEP_BEHIND = 10;
 

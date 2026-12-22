@@ -14,6 +14,7 @@ import type { PhoneLiveMode, PhoneLiveState } from "../../../shared/phone.ts";
 import { type Size, zoomed, zoomText } from "../../live-zoom.ts";
 import { zoomable } from "../../zoomable/index.ts";
 import {
+  askAgainAfter,
   BoxReader,
   boxType,
   chooseMode,
@@ -203,6 +204,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   let againTimer: number | undefined;
   /** A watch on its way, so that the page asks for one at a time. */
   let joining = false;
+  /** The asks for a watch in a row that Promptline refused or didn't answer, and the wait before the next. */
+  let refused = 0;
+  let askTimer: number | undefined;
   /** The Live tab to open as soon as the app has the video. */
   let opening = false;
   /** When the app asked Safari to open the link, and when the page went behind since. */
@@ -234,9 +238,12 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     state?.paired === true &&
     (pip || (tabShown && !document.hidden));
 
-  /** Starts or ends the watch, as the page now wants. */
+  /**
+   * Starts or ends the watch, as the page now wants. A Promptline that is closed or says
+   * no is asked again only after a while, longer each time.
+   */
   const sync = () => {
-    if (wants() && !watcher && !joining) {
+    if (wants() && !watcher && !joining && askTimer === undefined) {
       joining = true;
       void ask({
         on: true,
@@ -244,6 +251,12 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         ...(asking ? { camera: asking } : {}),
       }).then((answer) => {
         joining = false;
+        if (answer?.watcher || answer?.ended) {
+          refused = 0;
+        } else {
+          refused += 1;
+          askTimer = window.setTimeout(syncNow, askAgainAfter(refused));
+        }
         took(answer);
         sync();
       });
@@ -253,6 +266,13 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       void ask({ on: false, watcher: key });
     }
     show();
+  };
+
+  /** The same without the wait, as the user asks for it or Promptline is there again. */
+  const syncNow = () => {
+    window.clearTimeout(askTimer);
+    askTimer = undefined;
+    sync();
   };
 
   /** What the app answered: the watch, or why it ended. */
@@ -701,6 +721,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     } else if (stopped) {
       noteText = text("live.off");
       start = true;
+    } else if (refused > 0 && !watcher) {
+      noteText = text("phone.away");
+      again = true;
     } else {
       const key = liveNoteKey(videoState, playing);
       noteText = key ? text(key) : null;
@@ -743,7 +766,12 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       show();
       if (watcher) {
         void ask({ on: true, watcher, camera: chosen, touched: true }).then(
-          took,
+          (answer) => {
+            // Not taken: the button shows the camera that everyone still watches.
+            asking = answer ? asking : null;
+            took(answer);
+            show();
+          },
         );
       }
     });
@@ -752,14 +780,14 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     if (watcher) {
       void ask({ on: true, watcher, again: true, touched: true }).then(took);
     } else {
-      sync();
+      syncNow();
     }
   });
   startButton.addEventListener("click", () => {
     stopped = false;
     ended = null;
     handedOver = false;
-    sync();
+    syncNow();
   });
   // Safari, from the app on the home screen: a link that pairs it, opened in Safari.
   // Where the app went behind within a moment, Safari opened, and the app watches no
@@ -861,8 +889,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     if (!document.hidden && watcher) {
       beat();
     }
-    sync();
+    syncNow();
   });
+  window.addEventListener("online", syncNow);
   // A page that goes away watches no more, unless its video plays on in picture-in-picture.
   window.addEventListener("pagehide", () => {
     if (watcher && !pip) {
@@ -957,7 +986,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         }
       }
       askedN = asked?.n ?? askedN;
-      sync();
+      syncNow();
       turn();
     },
     shown(on) {
@@ -966,7 +995,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       if (!on) {
         setFull(false);
       }
-      sync();
+      syncNow();
     },
     open() {
       opening = true;
