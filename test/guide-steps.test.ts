@@ -28,6 +28,7 @@ import {
 } from "../src/main/guide-pdf.ts";
 import { chatGuideFile } from "../src/main/phone/server.ts";
 import {
+  changedGuide,
   coverHtml,
   designUrl,
   draftOf,
@@ -952,6 +953,13 @@ describe("the editor of a guide in the window", () => {
       ].join(" "),
     );
     assert.equal(editRefusalText([], de), de("guide.refusedFailed"));
+    // Closing it loses something only where it holds something else than at first.
+    assert.equal(changedGuide(editor, fixed), true);
+    assert.equal(changedGuide(editor, typed(editor, 0, "tip", "Neu")), true);
+    assert.equal(
+      changedGuide(editor, movedStep(movedStep(editor, 0, 1), 1, 0)),
+      false,
+    );
     assert.deepEqual(draftOf(fixed), {
       from: "/chat/guide/Box.pdf",
       title: "Box",

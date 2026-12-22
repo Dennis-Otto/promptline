@@ -18316,7 +18316,19 @@ async function guideEditSteps(page, call, guide) {
       refusal.versions === before + 1,
     `A step without a picture of its own was answered with ${JSON.stringify(refusal)}.`,
   );
+  // Escape asks before the change is lost: kept, the editor stays as it was; Cancel asks
+  // too, and the change discarded closes it.
+  await page.focus(`${step(1)} textarea[name="text"]`);
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#alert[open]");
+  await page.click('#alert button[data-answer="1"]');
+  await page.waitForSelector("#alert", { state: "hidden" });
+  expect(
+    await page.evaluate(() => document.querySelector("#guide-editor").open),
+    "The editor of the guide closed though its changes were kept.",
+  );
   await page.click("#guide-editor .guide-edit-cancel");
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForSelector("#guide-editor", { state: "hidden" });
   // The words, a new picture of the chat, the order; saved as a new version.
   await openEditor(guide.file);

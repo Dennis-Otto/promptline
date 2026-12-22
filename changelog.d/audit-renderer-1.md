@@ -9,6 +9,7 @@
 - The width or height typed for a turned ellipse no longer moves it to the side: its left or top edge stays, as that of one that isn't turned.
 - The window says in German, too, why a formula, a parameter, a stretch, a living hinge, a sticker sheet, vinyl in colours, weeding lines, words on a card or an iron-on template can't be made, and what helps there. It showed the English words meant for the agent, with the names of its tools.
 - The bar above the canvas says in German, too, why no subject was cut out, no line drawing, text or 3D model came of a picture, and what you can do about it.
+- Escape and Cancel in the editor of an assembly guide ask before they throw your changes away.
 
 ### Performance
 

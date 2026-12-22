@@ -446,6 +446,10 @@ const EN = {
   "guide.noPictures":
     "The chat has no pictures yet: ask it for a 3D view or a picture, or send a photo.",
   "guide.save": "Save",
+  "guide.leave": "Discard the changes to the guide?",
+  "guide.leaveDetail":
+    "What you changed since you opened it is in no PDF yet. Save makes a new version of it.",
+  "guide.leaveAct": "Discard Changes",
   "guide.cancel": "Cancel",
   "guide.saving": "Saving…",
   "guide.refusedTitle": "The guide needs a title.",
@@ -4589,6 +4593,10 @@ const DE: Record<MessageKey, string> = {
   "guide.noPictures":
     "Der Chat hat noch keine Bilder: Bitte ihn um eine 3D-Ansicht oder ein Bild, oder schick ein Foto.",
   "guide.save": "Speichern",
+  "guide.leave": "Änderungen an der Anleitung verwerfen?",
+  "guide.leaveDetail":
+    "Was du seit dem Öffnen geändert hast, steht noch in keiner PDF. „Speichern“ macht daraus eine neue Version.",
+  "guide.leaveAct": "Änderungen verwerfen",
   "guide.cancel": "Abbrechen",
   "guide.saving": "Wird gespeichert …",
   "guide.refusedTitle": "Die Anleitung braucht einen Titel.",

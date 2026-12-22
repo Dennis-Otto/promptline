@@ -618,6 +618,7 @@ import {
   withStopAt,
 } from "./gradient-editor.ts";
 import {
+  changedGuide,
   coverHtml,
   draftOf,
   type EditorGuide,
@@ -8088,6 +8089,8 @@ const guideSave = guideEditor.querySelector(
   ".guide-edit-save",
 ) as HTMLButtonElement;
 let guideEdited: EditorGuide | null = null;
+/** The guide as the editor opened with it. */
+let guideOpened: EditorGuide | null = null;
 /** The pictures of the guide edited by their names, and those of the chat to choose from. */
 let guideUrls: Readonly<Record<string, string>> = {};
 let guideChoices: readonly GuidePictureChoice[] = [];
@@ -8118,7 +8121,8 @@ async function editGuide(file: string, button: HTMLButtonElement) {
       button.dataset.done = "gone";
       return;
     }
-    guideEdited = editorOf(file, read.source);
+    guideOpened = editorOf(file, read.source);
+    guideEdited = guideOpened;
     guideUrls = read.pictures;
     guideChoices = choices;
     guidePicking = null;
@@ -8277,13 +8281,32 @@ function guideDropped() {
 }
 guideList.addEventListener("pointerup", guideDropped);
 guideList.addEventListener("pointercancel", guideDropped);
+/** Closes the editor, once the user agrees to lose what was changed in it. */
+async function leaveGuide() {
+  if (
+    !(guideOpened && guideEdited && changedGuide(guideOpened, guideEdited)) ||
+    (await askPage(
+      text("guide.leave"),
+      text("guide.leaveDetail"),
+      text("guide.leaveAct"),
+    ))
+  ) {
+    guideEditor.close();
+  }
+}
 guideEditor
   .querySelector(".guide-edit-cancel")
-  ?.addEventListener("click", () => guideEditor.close());
-guideEditor.addEventListener("cancel", (event) => {
-  // Escape closes the picker first, then the sheet.
-  if (!guidePicker.hidden) {
-    event.preventDefault();
+  ?.addEventListener("click", () => void leaveGuide());
+// Escape closes the picker first, then the sheet. By its key, as the browser closes a
+// sheet by a second Escape whatever the page says to its event cancel.
+guideEditor.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") {
+    return;
+  }
+  event.preventDefault();
+  if (guidePicker.hidden) {
+    void leaveGuide();
+  } else {
     guidePicker.hidden = true;
     guidePicking = null;
   }
