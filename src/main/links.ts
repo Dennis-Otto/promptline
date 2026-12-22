@@ -197,7 +197,8 @@ const BLOCKS = new Set([
 /** How a tag starts: a "<" before anything but a name, a "/" or a "!" is text, as in "a < b". */
 const TAG_START = /<[a-z/!?]/gi;
 const TAG_END = />/g;
-const COMMENT_END = /-->/g;
+/** A comment ends at "--!>" as well, as a browser reads it. */
+const COMMENT_END = /--!?>/g;
 
 /** Where a pattern, with the flag g, comes next in a text, from a place on; the end of the text where it doesn't. */
 function nextOf(text: string, pattern: RegExp, from: number): number {
@@ -224,7 +225,8 @@ export function pageText(html: string): { title: string; text: string } {
       text += between;
     }
     if (html.startsWith("<!--", open)) {
-      at = nextOf(html, COMMENT_END, open + 2) + 3;
+      COMMENT_END.lastIndex = open + 2;
+      at = COMMENT_END.exec(html) ? COMMENT_END.lastIndex : html.length;
       continue;
     }
     const close = nextOf(html, TAG_END, open);
