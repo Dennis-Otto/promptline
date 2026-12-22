@@ -59,6 +59,23 @@ describe("break apart", () => {
     assert.equal(piecesOf(ring, true)?.length, 2);
   });
 
+  it("gives each shape all of its own holes, as the two of a B beside an O", () => {
+    // The holes come after both outlines and in turns, so that each finds its own.
+    const outlines = [
+      "M 0 0 L 10 0 L 10 20 L 0 20 Z",
+      "M 20 0 L 30 0 L 30 20 L 20 20 Z",
+    ];
+    const holes = [
+      "M 2 2 L 8 2 L 8 8 L 2 8 Z",
+      "M 22 2 L 28 2 L 28 18 L 22 18 Z",
+      "M 2 12 L 8 12 L 8 18 L 2 18 Z",
+    ];
+    assert.deepEqual(piecesOf([...outlines, ...holes].join(" ")), [
+      `${outlines[0]} ${holes[0]} ${holes[2]}`,
+      `${outlines[1]} ${holes[1]}`,
+    ]);
+  });
+
   it("keeps apart what lies in the box of another part, but not in it", () => {
     // A square in the notch of an L, and a star beside a crescent, which its horns pass.
     const notch =
