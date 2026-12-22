@@ -444,5 +444,114 @@ describe("lines aslant across a large design", () => {
     assert.deepEqual(webSpots(plan, 1.5), []);
     assert.deepEqual(crossings(plan), [["one", "two"]]);
     assert.deepEqual(doubleLines(plan), []);
+    // Two that cross, whose boxes meet first in a corner that neither passes.
+    const falling: Line[] = [
+      {
+        id: "a",
+        points: [
+          [0, 100],
+          [100, 0],
+          [101, 0],
+        ],
+        closed: true,
+      },
+      {
+        id: "b",
+        points: [
+          [0, 90],
+          [100, 8],
+          [101, 8],
+        ],
+        closed: true,
+      },
+    ];
+    assert.deepEqual(crossings(falling), [["a", "b"]]);
+  });
+});
+
+describe("fine paths, whose lines are less than a thousandth of a mm long", () => {
+  /** A ring of 1.4 mm of so many points, its middle at x, y. */
+  const ring = (id: string, x: number, y: number, count = 8000): Line => ({
+    id,
+    closed: true,
+    points: Array.from({ length: count }, (_, at): Point => {
+      const angle = (at / count) * 2 * Math.PI;
+      return [x + 0.7 * Math.cos(angle), y + 0.7 * Math.sin(angle)];
+    }),
+  });
+  const met = (lines: readonly Line[]) =>
+    meetings(
+      lines.map((line) => ({ ...line, part: line.id, crossable: true })),
+      1,
+    );
+
+  it("are searched by the runs of their lines, not each line against all in its cell", () => {
+    // Beside each other 0.6 mm apart, two that cross, and one on another.
+    const lines = [
+      ...Array.from({ length: 7 }, (_, at) => ring(`r${at}`, 2 * at, 0)),
+      ring("r7", 14, 0, 1000),
+      ring("over", 0.5, 0),
+      ring("twice", 14, 0, 1000),
+    ];
+    const started = performance.now();
+    const { crossings: crossed, approaches } = met(lines);
+    assert.deepEqual(
+      crossed.map(({ ids }) => ids),
+      [["over", "r0"]],
+    );
+    assert.deepEqual(
+      approaches
+        .map(({ ids, distance }) => [...ids, Math.round(distance * 100) / 100])
+        .sort(),
+      [
+        ["over", "r1", 0.1],
+        ["r0", "r1", 0.6],
+        ["r1", "r2", 0.6],
+        ["r2", "r3", 0.6],
+        ["r3", "r4", 0.6],
+        ["r4", "r5", 0.6],
+        ["r5", "r6", 0.6],
+        ["r6", "r7", 0.6],
+        ["r6", "twice", 0.6],
+        ["r7", "twice", 0],
+      ],
+    );
+    assert.deepEqual(doubleLines(lines), [["r7", "twice"]]);
+    assert.deepEqual(finerThan(lines, 0.3), ["r0", "r1", "over"]);
+    // It took a quarter of a minute while every two lines in a cell of 5 mm were held together.
+    assert.ok(performance.now() - started < 10_000);
+  });
+
+  it("name the first of several places as near, as coarse ones do", () => {
+    // Two combs whose teeth end 0.5 mm apart at each of ten places.
+    const comb = (id: string, y: number, way: number, parts: number): Line => ({
+      id,
+      closed: true,
+      points: [
+        ...Array.from({ length: 10 }, (_, at): Point[] => [
+          [at * 4, y],
+          [at * 4 + 1, y],
+          // The end of a tooth in as many lines as the parts say.
+          ...Array.from(
+            { length: parts + 1 },
+            (_, part): Point => [at * 4 + 1 + part / parts, y + 2 * way],
+          ),
+          [at * 4 + 2, y],
+        ]).flat(),
+        [40, y],
+        [40, y - 4 * way],
+        [0, y - 4 * way],
+      ],
+    });
+    for (const parts of [1, 200]) {
+      const [nearest, ...others] = met([
+        comb("a", 0, 1, parts),
+        comb("b", 4.5, -1, parts),
+      ]).approaches;
+      assert.deepEqual(others, []);
+      assert.equal(nearest?.distance, 0.5);
+      assert.ok((nearest?.at[0] ?? 9) <= 2, `${nearest?.at}`);
+      assert.equal(nearest?.at[1], 2.25);
+    }
   });
 });

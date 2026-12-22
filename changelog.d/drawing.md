@@ -139,3 +139,5 @@
 - The window no longer stands still while a file for the laser makes up for the kerf, for which a detailed design took seconds, nor while letters get the bridges of a stencil or are joined: a stencil of 60 letters took five seconds in the window. Workers do it beside it, and a stencil takes a sixth of the time.
 - Snapping to the points of other objects keeps up with the pointer in a drawing of 10,000 objects. With many detailed paths, each move of the pointer took a tenth of a second, and the first after each change over a second.
 - *Change only this* takes a few megabytes for its steps to undo, where a large photo took over a gigabyte, and undo goes back to the first mark.
+- The first check of small, fine paths, such as traced ornaments of a few mm with thousands of points,
+  takes well under a second for fifty of them, where it took up to 40 seconds.
