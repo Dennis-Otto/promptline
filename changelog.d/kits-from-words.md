@@ -5,5 +5,7 @@
 
 ### Bug fixes
 
+- **A divider that went missing:** a tray in one piece whose dividers lie nearly in one plane lost one of them where the model stood at an angle in its file. It comes with all of them now.
+- **Dividers that cross on a floor** get half a slot each, as an egg crate has them. One of them was cut through almost to its top before.
 - **A tip that breaks off:** where a wall slopes at a joint, what is left of it there next to nothing high goes with the joint.
 - The line that says how many edges of a 3D model got fingers counts each edge once, also where another board runs through it.

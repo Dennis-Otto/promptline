@@ -745,10 +745,30 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
             remove(sideB, from, to);
           }
         } else if (kind === "cross") {
-          // Whether a board goes on past each end of the place that both take, where a slot
-          // of its own would be closed and the other could not slide in.
+          // Past each end of the place that both take: after a board that both end on
+          // there, as the floor below two dividers, whose place is no more of theirs.
+          const past = ([-1, 1] as const).map((way) => {
+            const end = (way < 0 ? from : to) + way * BESIDE;
+            const point = plus(base, times(line, end));
+            const floor = boards.find(
+              (each) =>
+                each !== a &&
+                each !== b &&
+                Math.abs(dot(line, each.plane.normal)) > 0.1 &&
+                Math.abs(dot(point, each.plane.normal) - midOf(each)) <
+                  each.thickness / 2 &&
+                inZone(each.loops, onPlane(each.plane, point)),
+            );
+            return floor
+              ? end +
+                  (way * (floor.thickness + BESIDE)) /
+                    Math.abs(dot(line, floor.plane.normal))
+              : end;
+          });
+          // Whether a board goes on there, where a slot of its own would be closed and the
+          // other could not slide in.
           const closed = (side: Side) =>
-            [from - BESIDE, to + BESIDE].map((end) =>
+            past.map((end) =>
               [1, -1].some((way) => {
                 const out = times(side.away, way);
                 return goesOn(

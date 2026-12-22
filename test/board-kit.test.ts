@@ -452,6 +452,37 @@ describe("make_board_kit, the tool of the chat", () => {
     assert.equal(space.history.document.assembly?.thickness, 5);
   });
 
+  it("crosses dividers of an organizer with half a slot each, though they stand on its floor", async () => {
+    const { call, space } = spaceOf();
+    const made = await call("make_board_kit", {
+      name: "Kasten",
+      boards: [
+        { name: "Boden", seen: "top", rect: [0, 0, 200, 120], at: [0] },
+        { name: "Wand", seen: "front", rect: [0, 0, 200, 80], at: [0, 117] },
+        { name: "Seite", seen: "side", rect: [0, 0, 120, 80], at: [0, 197] },
+        {
+          name: "Trennwand",
+          seen: "side",
+          rect: [0, 0, 120, 70],
+          at: [60, 130],
+        },
+        { name: "Steg", seen: "front", rect: [0, 0, 200, 60], at: [60] },
+      ],
+    });
+    assert.ok(
+      made.notes.includes("2 pairs of boards that cross got half a slot each."),
+      made.notes.join(),
+    );
+    // The slot of a divider opens downward and ends halfway up, so that it slides over the other.
+    const divider = made.parts.find(({ name }) => name === "Trennwand 1");
+    const drawn = space.history.document.objects[divider?.id as string];
+    assert.ok(drawn?.kind === "path");
+    const [outline] = outlinesOfData(drawn.d).loops as [Point[]];
+    const middle = outline.filter(([x]) => Math.abs(x - 58.5) < 3);
+    const deepest = Math.min(...middle.map(([, y]) => y));
+    assert.ok(deepest > 35 && deepest < 45, `${deepest} mm from its top`);
+  });
+
   it("leaves no tip where the top of a wall slopes at a joint", async () => {
     const { call, space } = spaceOf();
     const made = await call("make_board_kit", {
