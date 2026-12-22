@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { contextMenu } from "../src/renderer/menu.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
+import { followPoint } from "../src/shared/document/follow.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -24,6 +25,7 @@ import {
   staircaseOf,
   staircaseSteps,
 } from "../src/shared/document/smooth-path.ts";
+import { cpuTime } from "./cpu-time.ts";
 
 type Point = [number, number];
 
@@ -292,6 +294,37 @@ describe("smoothing paths in a document", () => {
     assert.ok(offCircle(smooth, 50, 50, 10) < 0.1);
   });
 
+  it("keeps a hole that follows an edge in its place, on the edge that is one line then", () => {
+    // Stairs of 1 mm up a slope, whose sides are each a step, and a hole on one of them.
+    const steps = Array.from(
+      { length: 30 },
+      (_, at) => `L${at + 1} ${at} L${at + 1} ${at + 1}`,
+    );
+    const document = drawn(path("slope", `M0 0 ${steps.join(" ")} L0 30 Z`), {
+      ...path("hole", ""),
+      kind: "ellipse",
+      radiusX: 1,
+      radiusY: 1,
+      transform: [1, 0, 0, 1, 15, 14.5],
+      follows: { id: "slope", side: 29, at: 0.5 },
+    } as DrawObject);
+    const made = smoothEdit(document, ["slope"], 1);
+    const after = applyAll(document, made?.operations ?? []).document;
+    const place = followPoint(
+      after,
+      after.objects.hole?.follows as NonNullable<DrawObject["follows"]>,
+    ) as Point;
+    const before = followPoint(document, {
+      id: "slope",
+      side: 29,
+      at: 0.5,
+    }) as Point;
+    assert.ok(
+      Math.hypot(place[0] - before[0], place[1] - before[1]) < 1,
+      `${place} for ${before}`,
+    );
+  });
+
   it("takes a tolerance where given, and has nothing to smooth without a path", () => {
     const document = drawn(path("stairs", pixelCircle(50, 50, 10)));
     assert.equal(smoothEdit(document, ["stairs"], 0.3)?.tolerance, 0.3);
@@ -381,11 +414,16 @@ describe("many paths made smooth", () => {
       ]),
     );
     const document: Document = { ...createDocument(), objects };
-    const started = performance.now();
-    const made = smoothEdit(document, Object.keys(objects));
+    let made: ReturnType<typeof smoothEdit> = null;
+    const took = cpuTime(() => {
+      made = smoothEdit(document, Object.keys(objects));
+    });
     // Before, each point went through a grid of all the lines near it: 7 seconds.
-    assert.ok(performance.now() - started < 3_500);
-    assert.equal(made?.done.smoothed, 400);
-    assert.equal(made?.done.steps.after, 0);
+    assert.ok(took < 3_500, `${took} ms`);
+    const { done } = made as unknown as NonNullable<
+      ReturnType<typeof smoothEdit>
+    >;
+    assert.equal(done.smoothed, 400);
+    assert.equal(done.steps.after, 0);
   });
 });

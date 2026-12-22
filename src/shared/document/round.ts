@@ -6,7 +6,8 @@
  * ends of an open part. Plain functions on the points of a path, for the window and
  * the chat alike.
  */
-import type { Document, DrawObject, Id } from "./model.ts";
+import { followedAnew } from "./follow.ts";
+import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import {
   type Anchor,
@@ -92,7 +93,8 @@ export function roundCorners(
 /**
  * The step that rounds the sharp corners of the paths named by a radius, on the
  * artboard, each path's transform applied to its points; a polygon or a star becomes a
- * plain path. Null where no path among them has a sharp corner to round.
+ * plain path, whose points no constraint holds any more, and what follows a side of it
+ * stays on that side. Null where no path among them has a sharp corner to round.
  */
 export function roundEdit(
   document: Document,
@@ -100,7 +102,7 @@ export function roundEdit(
   radius: number,
 ): { label: string; operations: Operation[] } | null {
   let rounded = 0;
-  const operations: Operation[] = ids.flatMap((id) => {
+  const operations = ids.flatMap((id): Operation[] => {
     const object = document.objects[id] as DrawObject | undefined;
     const parts = object?.kind === "path" ? parsePath(object.d) : null;
     if (!(object && parts)) {
@@ -124,16 +126,17 @@ export function roundEdit(
       return [];
     }
     rounded += made.rounded;
+    const changed = {
+      d: toPathData(made.parts),
+      transform: IDENTITY,
+    };
     return [
       {
         type: "update-object",
         id,
-        patch: {
-          d: toPathData(made.parts),
-          transform: [1, 0, 0, 1, 0, 0],
-          generator: undefined,
-        },
-      } as Operation,
+        patch: { ...changed, generator: undefined, constraints: undefined },
+      },
+      ...followedAnew(document, id, changed, radius),
     ];
   });
   return operations.length === 0

@@ -19,6 +19,7 @@ import {
   unknownName,
 } from "../src/shared/document/refs.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuTime } from "./cpu-time.ts";
 
 /** The welcome document with its star and circle grouped as Shapes. */
 function grouped(): Document {
@@ -252,18 +253,19 @@ describe("the tools with groups", () => {
 
   it("change and move thousands of objects at once in a moment", () => {
     const { space, call } = workspace(many(6_000, ["a", "b"]));
-    const started = performance.now();
-    call("update_object", {
-      id: "layer-1",
-      stroke: "#e03131",
-      left: 5,
-      width: 300,
+    const took = cpuTime(() => {
+      call("update_object", {
+        id: "layer-1",
+        stroke: "#e03131",
+        left: 5,
+        width: 300,
+      });
+      call("add_layer", { name: "Other", process: "score" });
+      call("move_objects", { ids: ["a"], layer: "Other" });
+      call("move_objects", { ids: ["dot-0", "dot-1"], layer: "Other" });
     });
-    call("add_layer", { name: "Other", process: "score" });
-    call("move_objects", { ids: ["a"], layer: "Other" });
-    call("move_objects", { ids: ["dot-0", "dot-1"], layer: "Other" });
     // A document after each of them took ten seconds and more.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(took < 5_000, `${took} ms`);
     const { layers, objects } = space.history.document;
     assert.equal(layers[0]?.objects.length, 2_999);
     // One that lies there already goes up to the top, then the next upon it.

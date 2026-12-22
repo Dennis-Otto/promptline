@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import { boxOf } from "../src/shared/document/check.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -94,6 +95,95 @@ describe("rounding corners", () => {
       object: curve,
     }).document;
     assert.equal(roundEdit(curved, ["p"], 1), null);
+  });
+
+  it("keeps what follows a side in its place, and lets go what held the points", () => {
+    // A panel drawn at half its size and mirrored, a slot at the middle of its bottom
+    // edge, 3 mm in, and a pin at its corner.
+    const panel = {
+      id: "panel",
+      kind: "path",
+      name: "Panel",
+      transform: [-2, 0, 0, 2, 210, 20],
+      style: DEFAULT_STYLE,
+      process: "cut",
+      d: "M0 0 L50 0 L50 30 L0 30 Z",
+      constraints: [{ kind: "horizontal", from: 0 }],
+    } as DrawObject;
+    const rider = (id: string, follows: DrawObject["follows"]) =>
+      ({
+        id,
+        kind: "rect",
+        name: id,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: DEFAULT_STYLE,
+        process: "cut",
+        width: 4,
+        height: 4,
+        cornerRadius: 0,
+        follows,
+      }) as DrawObject;
+    const history = new History(
+      applyAll(
+        createDocument(),
+        [
+          panel,
+          rider("slot", {
+            id: "panel",
+            side: 2,
+            at: 0.5,
+            offset: 1.5,
+            turn: 90,
+          }),
+          rider("pin", { id: "panel", side: 0, at: 0 }),
+          {
+            ...rider("other", undefined),
+            centres: { id: "slot" },
+          } as DrawObject,
+        ].map((object, index) => ({
+          type: "add-object" as const,
+          layer: "layer-1",
+          index,
+          object,
+        })),
+      ).document,
+    );
+    const by = { kind: "user" } as const;
+    // A step first, which puts each to its side.
+    history.commit({
+      label: "Name",
+      author: by,
+      operations: [
+        { type: "update-object", id: "panel", patch: { name: "Side" } },
+      ],
+    });
+    const place = (id: string) => {
+      const box = boxOf(history.document.objects[id] as DrawObject);
+      assert.ok(box);
+      return [box.x + box.width / 2, box.y + box.height / 2].map(
+        (value) => Math.round(value * 1000) / 1000,
+      );
+    };
+    assert.deepEqual(
+      [place("slot"), place("pin")],
+      [
+        [160, 77],
+        [210, 20],
+      ],
+    );
+    const edit = roundEdit(history.document, ["panel"], 4);
+    assert.ok(edit);
+    history.commit({ ...edit, author: by });
+    // The slot stays; the pin goes onto the arc where its corner was.
+    assert.deepEqual(place("slot"), [160, 77]);
+    const [x, y] = place("pin") as [number, number];
+    assert.ok(Math.hypot(x - 210, y - 20) < 3, `${x}, ${y}`);
+    const { objects } = history.document;
+    assert.equal(objects.slot?.follows?.turn, 90);
+    assert.equal(
+      (objects.panel as { constraints?: unknown }).constraints,
+      undefined,
+    );
   });
 
   it("stands in the inspector of a selection with a path", () => {

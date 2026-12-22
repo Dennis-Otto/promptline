@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { contextMenu } from "../src/renderer/menu.ts";
 import { breakApartEdit } from "../src/shared/document/break.ts";
+import { followedAnew } from "../src/shared/document/follow.ts";
 import {
   createDocument,
   type Document,
@@ -276,6 +277,60 @@ describe("the subpaths of a path", () => {
     assert.equal(
       removeSubpathsEdit(document, ["drawing"], { at: [[10, 35]] }),
       null,
+    );
+  });
+
+  it("keep what follows a side of a part that stays, and let go what followed one that goes", () => {
+    const follower = (id: string, side: number, of = "drawing") =>
+      ({
+        id,
+        kind: "rect",
+        width: 2,
+        height: 2,
+        cornerRadius: 0,
+        follows: { id: of, side, at: 0.25 },
+      }) as Partial<DrawObject>;
+    const document = drawing([
+      { id: "drawing", d: STARS },
+      // On the outline of the right star, on the hole of the left one, and on another path.
+      follower("right", 10),
+      follower("hole", 5),
+      { id: "else", d: square(0, 50, 20) },
+      follower("apart", 1, "else"),
+    ]);
+    const made = removeSubpathsEdit(document, ["drawing"], { at: [[10, 10]] });
+    const after = applyAll(document, made?.edit.operations ?? []).document;
+    // Four points fewer before it: the bottom of the right star.
+    assert.deepEqual(after.objects.right?.follows, {
+      id: "drawing",
+      side: 6,
+      at: 0.25,
+    });
+    assert.equal(after.objects.hole?.follows, undefined);
+    assert.equal(after.objects.apart, document.objects.apart);
+    // A path that a transform has squeezed flat says of no point where it lies on it.
+    const flat = drawing([
+      { id: "drawing", d: STARS, transform: [1, 0, 0, 0, 0, 0] },
+      follower("right", 10),
+    ]);
+    assert.deepEqual(
+      followedAnew(
+        flat,
+        "drawing",
+        { d: STARS, transform: [1, 0, 0, 0, 0, 0] },
+        1,
+      ),
+      [],
+    );
+    // One whose path has no sides left follows none.
+    assert.deepEqual(
+      followedAnew(
+        document,
+        "drawing",
+        { d: "M0 0", transform: [1, 0, 0, 1, 0, 0] },
+        1,
+      ).map((operation) => "patch" in operation && operation.patch),
+      [{ follows: undefined }, { follows: undefined }],
     );
   });
 
