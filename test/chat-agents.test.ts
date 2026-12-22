@@ -236,6 +236,68 @@ describe("Codex as the agent of the chat", () => {
       images: [],
     });
     assert.equal(quick[quick.indexOf("model_reasoning_effort=low") - 1], "-c");
+    // The web where the user lets the chat onto it: OpenAI's index of it.
+    assert.ok(quick.includes("web_search=disabled"));
+    const searching = codexChatArgs({
+      url: "http://127.0.0.1:1/mcp",
+      session: null,
+      model: "",
+      images: [],
+      web: true,
+    });
+    assert.ok(searching.includes("web_search=cached"));
+  });
+
+  it("shows a search of the web by what it looked for, or by the page that it opened", () => {
+    const line = (type: string, item: object) =>
+      parseCodexLine(
+        JSON.stringify({ type, item: { type: "web_search", ...item } }),
+      );
+    assert.deepEqual(
+      line("item.started", { id: "w-1", query: "", action: { type: "other" } }),
+      [{ type: "calling", id: "w-1", name: "web_search" }],
+    );
+    assert.deepEqual(
+      line("item.completed", {
+        id: "w-1",
+        query: "nest box",
+        action: { type: "search", query: "nest box" },
+        results: [{ url: "https://a.test/" }, null, { url: "https://b.test/" }],
+      }),
+      [
+        {
+          type: "tool",
+          id: "w-1",
+          name: "web_search",
+          input: { query: "nest box" },
+        },
+        {
+          type: "tool-result",
+          id: "w-1",
+          ok: true,
+          text: "https://a.test/\nhttps://b.test/",
+        },
+      ],
+    );
+    assert.deepEqual(
+      line("item.completed", {
+        id: "w-2",
+        action: { type: "other" },
+        results: [{ url: "https://a.test/" }],
+      })[0],
+      {
+        type: "tool",
+        id: "w-2",
+        name: "web_search",
+        input: { url: "https://a.test/" },
+      },
+    );
+    for (const item of [
+      { id: "w-3" },
+      { id: "w-3", action: { type: "search" } },
+    ]) {
+      assert.deepEqual(line("item.completed", item), []);
+    }
   });
 
   it("reads its stream as the events of the chat", () => {

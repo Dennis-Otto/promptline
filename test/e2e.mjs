@@ -49,6 +49,7 @@ import { rotarySteps } from "./e2e-rotary.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
 import { textSteps } from "./e2e-text.mjs";
+import { webSteps } from "./e2e-web.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
@@ -6439,6 +6440,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await previewSteps(page);
   await previewPhotoSteps(page);
   await stallSteps(page, app);
+  await webSteps(page, app, { expect, mcpClient, callTool, useFakeClaude });
   await phoneSteps(page, app);
   await phoneLargeDrawingSteps(page, app, { expect, pairPhone, unpairPhone });
   await phonePageSteps((address) => phoneWindow(app, address), { expect });
