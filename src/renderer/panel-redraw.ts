@@ -115,6 +115,11 @@ interface Held {
   readonly key: string;
   /** What the field says that the drawing doesn't, or null. */
   readonly value: string | null;
+  /**
+   * What the drawing said there: once it says something else, a value that was taken
+   * shows as the drawing writes it, as 0.5 where 0,5 was typed.
+   */
+  readonly drawn: string | null;
   /** Whether the user typed it and hasn't taken it yet. */
   readonly typed: boolean;
   /** How long the text of the field was, and the selection in it; null where it has none. */
@@ -253,6 +258,7 @@ export class PanelRedraw {
     return {
       key,
       value,
+      drawn: field?.defaultValue ?? null,
       typed: value !== null && this.#typing === active,
       length,
       // A field of another selection is ready to be typed over.
@@ -271,7 +277,10 @@ export class PanelRedraw {
     if (!isInput(control)) {
       return;
     }
-    if (held.value !== null) {
+    if (
+      held.value !== null &&
+      (held.typed || held.drawn === control.defaultValue)
+    ) {
       control.value = held.value;
     }
     if (held.typed) {

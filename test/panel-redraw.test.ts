@@ -263,6 +263,16 @@ describe("a panel drawn anew", () => {
     equal(next.value, "60");
   });
 
+  it("shows a value that was taken as the drawing writes it", () => {
+    const redraw = new PanelRedraw();
+    const kerf = field("kerf", "").typed("0,5", redraw);
+    // As the layers do, whose field still says what was typed.
+    redraw.taken();
+    const next = field("kerf", "0.5");
+    equal(new Panel(kerf).draw(redraw, kerf, [next]), next);
+    deepEqual([next.value, next.focused], ["0.5", 1]);
+  });
+
   it("keeps a value that the field refused, with why", () => {
     const redraw = new PanelRedraw();
     const width = field("width", "40").typed("wide", redraw);
