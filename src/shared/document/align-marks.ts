@@ -346,7 +346,9 @@ function removed(marks: MarkGroup): Operation[] {
  * The step that places alignment marks around the design of a plate: three marks on a
  * layer of their own that prints, the first one there is or a new one on top, in a
  * group that knows what they frame. Marks there already stay where they lie on the
- * design that they frame, else they go and the new ones take their place.
+ * design that they frame, else they go and the new ones take their place; so do those
+ * of several designs, such as of a design and its copy, as a photo wouldn't tell the
+ * marks of the one from those of the other.
  */
 export function marksEdit(
   document: Document,
@@ -358,9 +360,12 @@ export function marksEdit(
     return { result: "nothing" };
   }
   const places = markPlaces(framed.bounds);
-  const before = marksOn(document, plate);
+  const there = markGroups(document).filter((marks) => marks.plate === plate);
+  const [before] = there;
   if (
-    before?.centres.every(
+    before &&
+    there.length === 1 &&
+    before.centres.every(
       ([x, y], at) =>
         Math.hypot(
           x - (places[at] as MarkPoint)[0],
@@ -389,10 +394,10 @@ export function marksEdit(
     return { result: "no-room", by: Math.ceil(off * 10) / 10 };
   }
   // The marks there go first, so that the new ones may take their ids.
-  const operations = before ? removed(before) : [];
+  const operations = there.flatMap(removed);
   const fresh = newIds(document);
-  const gone = new Set<Id>(before ? before.objects : []);
-  for (const id of before ? [...before.objects, before.id] : []) {
+  const gone = new Set<Id>(there.flatMap((marks) => marks.objects));
+  for (const id of [...gone, ...there.map((marks) => marks.id)]) {
     fresh.free(id);
   }
   const known = document.layers.find((each) => MARK_LAYERS.includes(each.name));

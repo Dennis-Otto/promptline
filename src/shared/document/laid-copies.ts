@@ -2,14 +2,16 @@
  * Copies of a design, each laid where a matrix lays it, such as onto each blank or each
  * part that a scan of the O1's board found: turned, turned over or made smaller with
  * it, the references of its objects to each other kept among each copy's own, and
- * each copy of more than one object a group of its own. The design itself may take
- * the first matrix. Plain functions, which the window and the chat share.
+ * each copy of more than one object a group of its own, with its alignment marks as
+ * another beside it. The design itself may take the first matrix. Plain functions, which
+ * the window and the chat share.
  */
-import { type Copying, copiedObject } from "./copied-relations.ts";
+import { type Copying, copiedGroup, copiedObject } from "./copied-relations.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
+  type Group,
   type Id,
   layerHolding,
   type Matrix,
@@ -58,6 +60,19 @@ export function laidCopies(
   // How many objects each layer holds as the step goes on, where the next goes on top.
   const heights = new Map<Id, number>();
   const top = topOpenLayer(document);
+  // The groups of alignment marks among the objects. The marks of a copy stay a group of
+  // their own, which knows the copy that they frame: in one group with its print and its
+  // cut, a cutter wouldn't find them, nor leave out what is printed.
+  const design = new Set(objects.map((object) => object.id));
+  const marked = new Map<Id, Group>();
+  for (const object of objects) {
+    const kept = document.groups?.[object.group ?? ""];
+    if (kept?.marks?.frames.some((id) => design.has(id))) {
+      marked.set(kept.id, kept);
+    }
+  }
+  const inMarks = (object: DrawObject) => marked.has(object.group ?? "");
+  const whole = objects.filter((object) => !inMarks(object)).length > 1;
   const copies: Id[][] = [];
   matrices.forEach((matrix, at) => {
     if (at === 0 && move) {
@@ -65,7 +80,7 @@ export function laidCopies(
       copies.push(objects.map((object) => object.id));
       return;
     }
-    const group = objects.length > 1 ? fresh.next("group") : null;
+    const group = whole ? fresh.next("group") : null;
     if (group) {
       operations.push({
         type: "add-group",
@@ -83,8 +98,21 @@ export function laidCopies(
       matrix,
       stays: false,
     };
+    const marks = new Map<Id, Id>();
+    for (const kept of marked.values()) {
+      const id = fresh.next("group");
+      marks.set(kept.id, id);
+      operations.push({
+        type: "add-group",
+        group: {
+          ...copiedGroup(kept, copying.copyOf),
+          id,
+          name: `${kept.name} ${at + 1}`,
+        },
+      });
+    }
     for (const object of objects) {
-      const { group: _group, ...copy } = copiedObject(
+      const { group: old, ...copy } = copiedObject(
         document.objects,
         object,
         copying,
@@ -98,13 +126,14 @@ export function laidCopies(
       }
       const index = heights.get(layer.id) ?? layer.objects.length;
       heights.set(layer.id, index + 1);
+      const into = marks.get(old ?? "") ?? group;
       operations.push({
         type: "add-object",
         layer: layer.id,
         index,
         object: {
           ...copy,
-          ...(group ? { group } : {}),
+          ...(into ? { group: into } : {}),
           id: ids.get(object.id) as Id,
           name: `${object.name} ${at + 1}`,
         } as DrawObject,

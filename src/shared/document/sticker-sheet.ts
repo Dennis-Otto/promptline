@@ -10,6 +10,7 @@
  * sheet let the camera of the C1 lay the cuts onto the print. Plain functions, so that
  * the window and the chat fill the same sheet.
  */
+import { type Copying, copiedObject } from "./copied-relations.ts";
 import { CUT_STYLE } from "./folding.ts";
 import {
   CUT_MODES,
@@ -23,6 +24,7 @@ import {
   processOf,
   stacked,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import {
@@ -411,27 +413,6 @@ const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 const QUARTER: Matrix = [0, 1, -1, 0, 0, 0];
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
-function times(one: Matrix, two: Matrix): Matrix {
-  const [a, b, c, d, e, f] = one;
-  const [g, h, i, j, k, l] = two;
-  return [
-    tidy(a * g + c * h),
-    tidy(b * g + d * h),
-    tidy(a * i + c * j),
-    tidy(b * i + d * j),
-    tidy(a * k + c * l + e),
-    tidy(b * k + d * l + f),
-  ];
-}
-
-/**
- * The links of an object to another, which a copy keeps to the copy of the other. One to
- * an object that has no copy goes, as it would take each copy back onto that one, or
- * onto the next shape drawn with its id; only the radius that a text bends by stays,
- * which moves nothing.
- */
-const LINKS = ["follows", "centres", "along", "arcFrom"] as const;
-
 /**
  * The step that fills a sticker sheet with copies of a sticker, at the top left of
  * the artboard: as many as fit within the edges of the sheet, the block of them in
@@ -584,20 +565,7 @@ export function stickerSheetEdit(
     sheet.cut === "kiss" || peel !== "none"
       ? kissLayerBelow(steps, names, through)
       : null;
-  const next = new Map<string, number>();
-  const fresh = (prefix: string): Id => {
-    const now = steps.document();
-    let n = next.get(prefix) ?? 1;
-    while (
-      now.objects[`${prefix}-${n}`] ||
-      now.groups?.[`${prefix}-${n}`] ||
-      now.layers.some((layer) => layer.id === `${prefix}-${n}`)
-    ) {
-      n += 1;
-    }
-    next.set(prefix, n + 1);
-    return `${prefix}-${n}`;
-  };
+  const fresh = newIds(steps.document());
   const layerOf = (id: Id) =>
     document.layers.find((layer) => layer.objects.includes(id)) as Layer;
   const added: Id[] = [];
@@ -616,7 +584,7 @@ export function stickerSheetEdit(
     const number = at + 1;
     const [tx, ty] = [tidy(x + moveX), tidy(y + moveY)];
     const place: Matrix = [turn[0], turn[1], turn[2], turn[3], tx, ty];
-    const group = fresh("group");
+    const group = fresh.next("group");
     steps.run({
       type: "add-group",
       group: { id: group, name: `${names.sticker} ${number}` },
@@ -625,35 +593,25 @@ export function stickerSheetEdit(
     const copies = new Map(
       (peel === "tab" ? prints : sticker.objects).map((id) => [
         id,
-        fresh((document.objects[id] as DrawObject).kind),
+        fresh.next((document.objects[id] as DrawObject).kind),
       ]),
     );
+    const copying: Copying = {
+      copyOf: (id) => copies.get(id),
+      matrix: place,
+      stays: false,
+      // The sticker gives way to its copies, so that nothing is left of a contour with a tab.
+      there: (id) => !sticker.objects.includes(id),
+    };
     const copy = (id: Id, style?: DrawObject["style"]): DrawObject => {
       const object = document.objects[id] as DrawObject;
-      const { formulas, ...plain } = object;
-      const { x: _x, y: _y, ...sized } = formulas ?? {};
-      const links = Object.fromEntries(
-        LINKS.flatMap((key) => {
-          const link = (object as unknown as Record<string, { id: Id }>)[key];
-          const other =
-            link &&
-            (copies.get(link.id) ??
-              (key === "arcFrom" && !sticker.objects.includes(link.id)
-                ? link.id
-                : undefined));
-          return link
-            ? [[key, other ? { ...link, id: other } : undefined]]
-            : [];
-        }),
-      );
+      const made = copiedObject(document.objects, object, copying);
       return {
-        ...plain,
-        ...links,
-        ...(Object.keys(sized).length > 0 ? { formulas: sized } : {}),
+        ...made,
         ...(style ? { style, process: null } : {}),
         id: copies.get(id) as Id,
         name: `${object.name} ${number}`,
-        transform: times(place, object.transform),
+        transform: made.transform.map(tidy) as unknown as Matrix,
         group,
       } as DrawObject;
     };
@@ -669,7 +627,7 @@ export function stickerSheetEdit(
         d: string,
         transform: Matrix,
       ): DrawObject => ({
-        id: fresh("path"),
+        id: fresh.next("path"),
         kind: "path",
         name,
         transform,
@@ -720,7 +678,7 @@ export function stickerSheetEdit(
     });
   });
   // The sheet as a line that only helps to draw, and the border of a kiss-cut sheet.
-  const sheetGroup = fresh("group");
+  const sheetGroup = fresh.next("group");
   steps.run({
     type: "add-group",
     group: { id: sheetGroup, name: names.sheet },
@@ -731,7 +689,7 @@ export function stickerSheetEdit(
     [left, top, right, bottom]: readonly number[],
     helper: boolean,
   ): DrawObject => ({
-    id: fresh("rect"),
+    id: fresh.next("rect"),
     kind: "rect",
     name,
     transform: [1, 0, 0, 1, tidy(left as number), tidy(top as number)],

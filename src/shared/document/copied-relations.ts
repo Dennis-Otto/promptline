@@ -1,10 +1,12 @@
 /**
  * What a copy of an object keeps of the relations of its original: a label that stays in
  * the middle of its plaque stays in the middle of the plaque's copy where both are
- * copied. The history brings each object to where its relation says after every step, so
- * a copy that kept the original's relation went back onto the original. One place for
- * every step that copies: duplicate and paste, repeat, the copies laid onto blanks and
- * into a jig, and a series.
+ * copied, and alignment marks frame the copy of the print that they lie round. The
+ * history brings each object to where its relation says after every step, so a copy that
+ * kept the original's relation went back onto the original; and a link left as it was
+ * names an object of the original, or whatever object of another drawing has its id. One
+ * place for every step that copies: duplicate and paste, repeat, the copies laid onto
+ * blanks and into a jig, a series, a sticker sheet, a template and variants.
  */
 import { boxSeen } from "./check.ts";
 import type { SideConstraint } from "./constraints.ts";
@@ -18,6 +20,7 @@ import {
   type Matrix,
   type Text as TextObject,
 } from "./model.ts";
+import type { ObjectPatch } from "./operations.ts";
 import { movedPath } from "./text.ts";
 import { multiply } from "./transform.ts";
 
@@ -33,7 +36,16 @@ export interface Copying {
    * the copy back onto the original.
    */
   readonly stays: boolean;
+  /**
+   * Whether an object that isn't copied along is there beside the copies, so that what
+   * only names it, and moves nothing, goes on naming it; every one is unless this says
+   * otherwise. None is in another drawing, nor one that the step takes away.
+   */
+  readonly there?: (id: Id) => boolean;
 }
+
+/** The picture of a depth map whose own stayed behind; no object gets this id. */
+export const LEFT_OUT: Id = "left-out";
 
 /** The objects that relations name, by their ids, as a document keeps them. */
 type Originals = Readonly<Record<Id, DrawObject>>;
@@ -135,17 +147,20 @@ function letGo(text: TextObject): TextObject {
 /**
  * An object laid by a matrix, with its relations to other objects as its copy keeps
  * them: to the copies of those copied along, and to no other, unless the copy lies where
- * its original does. The radius that a text takes from another object stays in any case,
- * as it moves nothing. Its id, its name and its group are the caller's.
+ * its original does. The radius that a text takes from another object and the picture
+ * that a depth map was made from stay as long as that one is there, as they move nothing;
+ * a depth map stays one without its picture too. Its id, its name and its group are the
+ * caller's.
  */
 export function relatedCopy(
   originals: Originals,
   object: DrawObject,
   copying: Copying,
 ): DrawObject {
-  const { copyOf, matrix, stays } = copying;
+  const { copyOf, matrix, stays, there = () => true } = copying;
   const { follows, centres, ...plain } = object;
   const other = (id: Id) => copyOf(id) ?? (stays ? id : undefined);
+  const named = (id: Id) => copyOf(id) ?? (there(id) ? id : undefined);
   const side = follows && other(follows.id);
   const centre = centres && other(centres.id);
   const copy = {
@@ -159,15 +174,17 @@ export function relatedCopy(
   if (copy.kind === "path" && copy.constraints?.some((each) => each.on)) {
     return { ...copy, constraints: repinned(copy.constraints, copying) };
   }
+  if (copy.kind === "image" && copy.depth) {
+    const from = named(copy.depth.from) ?? LEFT_OUT;
+    return { ...copy, depth: { ...copy.depth, from } };
+  }
   if (copy.kind !== "text") {
     return copy;
   }
   const { along, arcFrom, ...loose } = copy;
-  const text: TextObject = arcFrom
-    ? {
-        ...loose,
-        arcFrom: { ...arcFrom, id: copyOf(arcFrom.id) ?? arcFrom.id },
-      }
+  const round = arcFrom && named(arcFrom.id);
+  const text: TextObject = round
+    ? { ...loose, arcFrom: { ...arcFrom, id: round } }
     : loose;
   const curve = along && other(along.id);
   if (curve) {
@@ -192,14 +209,56 @@ export function copiedObject(
   return Object.keys(kept).length > 0 ? { ...copy, formulas: kept } : copy;
 }
 
+/** What relatedCopy changes of an object beside its transform. */
+const RELATED = [
+  "follows",
+  "centres",
+  "along",
+  "arcFrom",
+  "constraints",
+  "d",
+  "depth",
+] as const;
+
+/**
+ * The change that lays an object itself by a matrix, related as relatedCopy says, for a
+ * step that moves a design or takes a part of it away. It says each relation that the
+ * object keeps too, as an object that a step only moves slides along what it follows.
+ */
+export function relatedPatch(
+  originals: Originals,
+  object: DrawObject,
+  copying: Copying,
+): ObjectPatch {
+  const laid = relatedCopy(originals, object, copying);
+  const [before, after] = [object, laid] as unknown as [
+    Record<string, unknown>,
+    Record<string, unknown>,
+  ];
+  return {
+    transform: laid.transform,
+    ...Object.fromEntries(
+      RELATED.filter((key) => before[key] !== after[key]).map((key) => [
+        key,
+        after[key],
+      ]),
+    ),
+  };
+}
+
 /**
  * A group as its copy keeps it: its dimension lines measure the copies of what they
- * measured, and alignment marks frame nothing, as the print that they frame stays where
- * it is. Its id and its name are the caller's.
+ * measured, and its alignment marks frame the copies of what they framed. Marks whose
+ * design has no copy become plain shapes, as they would align nothing. Its id and its
+ * name are the caller's.
  */
 export function copiedGroup(group: Group, copyOf: Copying["copyOf"]): Group {
-  const { marks: _marks, measures, ...rest } = group;
-  return measures
-    ? { ...rest, measures: measures.flatMap((id) => copyOf(id) ?? []) }
-    : rest;
+  const { marks, measures, ...rest } = group;
+  const copied = (ids: readonly Id[]) => ids.flatMap((id) => copyOf(id) ?? []);
+  const frames = copied(marks?.frames ?? []);
+  return {
+    ...rest,
+    ...(measures ? { measures: copied(measures) } : {}),
+    ...(frames.length > 0 ? { marks: { frames } } : {}),
+  };
 }

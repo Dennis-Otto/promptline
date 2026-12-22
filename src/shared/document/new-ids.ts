@@ -7,10 +7,13 @@ import type { Document, Id } from "./model.ts";
 
 /** Gives the ids of a step, and takes note of the objects that the step takes away. */
 export interface NewIds {
-  /** The next id for an object, a group or a layer of a kind, as newId would give it. */
-  next(prefix: string): Id;
+  /**
+   * The next id for an object, a group or a layer of a kind, as newId would give it. A
+   * step that only adds takes this alone: `const { next } = newIds(document)`.
+   */
+  readonly next: (prefix: string) => Id;
   /** Tells that the step took an object or a group of the document away, whose id is free again. */
-  free(id: Id): void;
+  readonly free: (id: Id) => void;
 }
 
 /** The new ids of a step on a document. */

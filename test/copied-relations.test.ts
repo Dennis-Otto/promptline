@@ -469,7 +469,7 @@ describe("the relations of copies", () => {
     assert.equal(new Set(places).size, 3);
   });
 
-  it("measure the copies with copied dimension lines, and frame nothing with copied marks", () => {
+  it("measure the copies with copied dimension lines, and frame them with copied marks", () => {
     const measured = dimensionEdit(
       plaque(),
       ["plaque"],
@@ -486,18 +486,24 @@ describe("the relations of copies", () => {
     assert.ok(copied && copied !== measured.group);
     assert.deepEqual(dimensionsOf(after, ["plaque"]), [measured.group]);
     const copies = new Map([["a", "b"]]);
-    assert.deepEqual(
+    const copy = (frames: Id[]) =>
       copiedGroup(
         {
           id: "g",
           name: "Size",
           measures: ["a", "c"],
-          marks: { frames: ["a"] },
+          marks: { frames },
         },
         (id) => copies.get(id),
-      ),
-      { id: "g", name: "Size", measures: ["b"] },
-    );
+      );
+    assert.deepEqual(copy(["a", "c"]), {
+      id: "g",
+      name: "Size",
+      measures: ["b"],
+      marks: { frames: ["b"] },
+    });
+    // Marks whose design has no copy are plain shapes.
+    assert.deepEqual(copy(["c"]), { id: "g", name: "Size", measures: ["b"] });
   });
 });
 
@@ -618,6 +624,32 @@ describe("the new ids of a step", () => {
       [early.next("path"), early.next("path"), early.next("path")],
       ["path-1", "path-3", "path-4"],
     );
+  });
+
+  it("come from the function alone, each looked for from the last of its kind", () => {
+    const document = applyAll(
+      drawing(rect("path-2", 0, 0, 1, 1), rect("path-4", 0, 0, 1, 1)),
+      [{ type: "add-group", group: { id: "path-1", name: "Set" } }],
+    ).document;
+    const { next } = newIds(document);
+    assert.deepEqual(
+      ["path", "layer", "path", "rect", "path", "layer"].map(next),
+      ["path-3", "layer-2", "path-5", "rect-1", "path-6", "layer-3"],
+    );
+    let looked = 0;
+    const counted = newIds({
+      ...document,
+      objects: new Proxy(document.objects, {
+        get: (objects, id) => {
+          looked += 1;
+          return objects[id as Id];
+        },
+      }),
+    });
+    const ids = Array.from({ length: 5000 }, () => counted.next("path"));
+    assert.equal(ids.at(-1), "path-5003");
+    // Once for each number, those of the two objects among them; the group is no object.
+    assert.equal(looked, 5003);
   });
 
   it("gives the copies of a paste onto a locked or missing layer the top open one", () => {
