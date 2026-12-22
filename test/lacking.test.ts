@@ -13,20 +13,11 @@ import {
 } from "../src/shared/document/lacking.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
-import {
-  SINGLE_LINE_FAMILIES,
-  singleLineFont,
-} from "../src/shared/document/single-line.ts";
-import {
-  missingCharacters,
-  type OutlineFont,
-  textOutline,
-} from "../src/shared/document/text.ts";
+import { missingCharacters, textOutline } from "../src/shared/document/text.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
 const inter = mainFont();
-const hershey = singleLineFont("Hershey Sans") as OutlineFont;
 
 /** The welcome drawing whose title says other words, in a font. */
 const titled = (words: string, fontFamily = "Inter"): Document =>
@@ -67,24 +58,6 @@ describe("the characters that a font lacks", () => {
     assert.equal(word("A\u202fB"), word("A B"));
     assert.equal(word("A\r\nB\rC"), word("A\nB\nC"));
     assert.equal(word("\t"), null);
-  });
-
-  it("have a stand-in in the fonts of single strokes where they are marks of print", () => {
-    const line = (words: string) => textOutline(hershey, words, 10);
-    assert.equal(line("Anna’s"), line("Anna's"));
-    assert.equal(line("5 − 3 …"), line("5 - 3 ..."));
-    // The low quotation marks stand on the line, as high ones moved down.
-    const ys = (words: string) =>
-      (line(words)?.match(/-?\d+(?:\.\d+)?/g) ?? [])
-        .map(Number)
-        .filter((_, at) => at % 2 === 1);
-    assert.ok(Math.min(...ys("„")) > Math.max(...ys('"')));
-    for (const family of SINGLE_LINE_FAMILIES) {
-      const font = singleLineFont(family) as OutlineFont;
-      assert.deepEqual(missingCharacters(font, "„‚‘’…•′″−‑“”–—€"), []);
-      assert.ok(textOutline(font, "„‚‘’…•′″−‑", 10));
-      assert.deepEqual(missingCharacters(font, "Ω"), ["Ω"]);
-    }
   });
 
   it("leave a line of a text on an arc that would lie on its centre round it, rather than nowhere", () => {

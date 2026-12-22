@@ -11,7 +11,6 @@
 - **An SVG comes in at its true size.** Shapes measured in mm or %, such as a rectangle 80mm wide, came in as pixels, a quarter as large; drawings whose transform makes them very small or very large came in up to a tenth too large, or as nothing; a drawing inside another, and one of other proportions than its page, now lie where a browser shows them.
 - **Every colour of an SVG is read**, by all names of CSS, with a transparency or by its hue. A line in *tomato* or *brown* came in invisible.
 - **You hear when a font lacks a letter.** Inter has no *Ł*, *ř* or *→* and drew an empty box in their place, which the laser engraved, without a word. The inspector now says beside the text which letters its font lacks, and the chat hears it with its answer.
-- **The single-line fonts write ’, „ and …**, which they left out: *Anna’s* came out as *Anna s*.
 - **A tab or a narrow space in a text no longer draws a box**, and two lines on an arc as small as they are apart no longer make the text vanish.
 - **A stretched path stays stretched.** Where a side was kept at a length, the next point moved put the path back to its old size.
 - **Turning a shape keeps its size.** Each turn made it a hair smaller, a plate of 300 mm by 0.14 mm in a full round of steps of 15°.

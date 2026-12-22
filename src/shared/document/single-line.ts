@@ -37,47 +37,6 @@ export function isSingleLine(family: string): boolean {
   return Object.hasOwn(FACES, family);
 }
 
-/**
- * What the fonts draw in place of a character that they lack, as people and agents write
- * them: the apostrophe and the quotation marks of print by the straight ones, how far
- * below them where they stand on the line, and an ellipsis by three points.
- */
-const INSTEAD: ReadonlyMap<string, readonly [string, number]> = new Map([
-  ["’", ["'", 0]],
-  ["‘", ["'", 0]],
-  ["‚", ["'", -560]],
-  ["„", ['"', -560]],
-  ["…", ["...", 0]],
-  ["•", ["·", 0]],
-  ["′", ["'", 0]],
-  ["″", ['"', 0]],
-  ["−", ["-", 0]],
-  ["‑", ["-", 0]],
-]);
-
-/** The advance and the strokes of a character of a face, its own or those that stand in for it; undefined for one it lacks. */
-function strokesOf(
-  face: SingleLineFace,
-  character: string,
-): readonly [number, string] | undefined {
-  const own = face[character];
-  const instead = INSTEAD.get(character);
-  if (own || !instead) {
-    return own;
-  }
-  const [characters, up] = instead;
-  let across = 0;
-  const strokes: string[] = [];
-  for (const each of characters) {
-    // Every face has the marks that stand in for others, as a test holds.
-    const [advance, d] = face[each] as readonly [number, string];
-    const left = across;
-    strokes.push(movedPath(d, (x, y) => [x + left, y + up]));
-    across += advance;
-  }
-  return [across, strokes.join(" ")];
-}
-
 const made = new Map<string, OutlineFont>();
 
 /** The font of a single-line family, made once; null for another family. */
@@ -92,7 +51,7 @@ export function singleLineFont(family: string): OutlineFont | null {
     const glyphOf = (character: string): OutlineGlyph => {
       let glyph = glyphs.get(character);
       if (!glyph) {
-        const [advance, d] = strokesOf(face, character) ?? [MISSING, ""];
+        const [advance, d] = face[character] ?? [MISSING, ""];
         glyph = {
           advanceWidth: advance,
           getPath: (x, y, fontSize) => {
@@ -126,8 +85,7 @@ export function singleLineFont(family: string): OutlineFont | null {
       },
       charToGlyph: glyphOf,
       getKerningValue: () => 0,
-      hasChar: (character) =>
-        Object.hasOwn(face, character) || INSTEAD.has(character),
+      hasChar: (character) => Object.hasOwn(face, character),
     };
     made.set(family, font);
   }
