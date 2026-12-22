@@ -19794,8 +19794,8 @@ async function sizesSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .map((folder) => path.join(attachments, folder, "Kugel.svg"))
@@ -20302,8 +20302,8 @@ async function pdfSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const kept = (name) =>
     readdirSync(attachments)
@@ -20423,8 +20423,8 @@ async function xcsChatSteps(page, app) {
   await page.evaluate(() => document.activeElement?.blur());
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .map((folder) => path.join(attachments, folder, "Flieger.xcs"))
@@ -20567,8 +20567,8 @@ async function webpSteps(page, app) {
   // The chat kept it as a JPEG or a PNG by its bytes, no longer a WebP.
   const attachments = path.join(
     await app.evaluate(({ app }) => app.getPath("userData")),
-    "agent",
-    "attachments",
+    "chat-files",
+    "sent",
   );
   const sent = readdirSync(attachments)
     .flatMap((folder) =>
