@@ -38,6 +38,12 @@ import {
   templatePlan,
 } from "../src/shared/document/iron-template.ts";
 import {
+  DEFAULT_MODULES,
+  type Material,
+  materialOf,
+  type ProcessModules,
+} from "../src/shared/document/materials.ts";
+import {
   createDocument,
   type Document,
   type DrawObject,
@@ -640,7 +646,48 @@ describe("the step that makes the templates", () => {
       material: "plywood",
     });
     const after = applyAll(document, plywood.operations).document;
-    assert.equal(after.layers.at(-1)?.cutMode, undefined);
+    const cutting = after.layers.at(-1);
+    assert.equal(cutting?.cutMode, undefined);
+    // With what the laser does on the plywood of the template, whatever the drawing is of.
+    assert.deepEqual(
+      [cutting?.laser, cutting?.kerf, cutting?.module],
+      [{ power: 60, speed: 12, passes: 1 }, 0.15, undefined],
+    );
+    const layerOf = (
+      material: "card" | "plywood" | "acrylic",
+      library?: readonly Material[],
+      cut: ProcessModules["cut"] = "55@co2",
+    ) => {
+      const made = ironTemplateEdit(
+        document,
+        { ...kids, material },
+        undefined,
+        library,
+        { ...DEFAULT_MODULES, cut },
+      );
+      return applyAll(document, made.operations).document.layers.at(-1);
+    };
+    assert.equal(layerOf("card")?.laser, undefined);
+    // The user's own values for it, on the module that the settings choose; the CO2 cuts
+    // acrylic, which the diode has no values for, and an entry without a cut counts for none.
+    const mine = {
+      ...(materialOf("plywood-3") as Material),
+      laser: { cut: { power: 71, speed: 9, passes: 2 } },
+    };
+    const { kerf: _kerf, ...plain } = mine;
+    assert.equal(layerOf("plywood", [mine])?.laser?.power, 71);
+    assert.equal(layerOf("plywood", [plain])?.kerf, undefined);
+    assert.equal(
+      layerOf("plywood", [{ ...mine, laser: {} }])?.laser?.power,
+      60,
+    );
+    assert.deepEqual(layerOf("plywood", undefined, "20@blue")?.laser, {
+      power: 100,
+      speed: 20,
+      passes: 3,
+    });
+    const acrylic = layerOf("acrylic", undefined, "20@blue");
+    assert.deepEqual([acrylic?.laser?.power, acrylic?.module], [75, "55@co2"]);
     assert.ok(
       after.plateMachines?.slice(2).every((machine) => machine === "x1"),
     );

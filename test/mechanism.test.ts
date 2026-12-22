@@ -4,7 +4,9 @@ import { generatorPath } from "../src/shared/document/generator.ts";
 import {
   CLEARANCE,
   flexWeb,
+  freeRadius,
   keptMechanism,
+  kitRefusal,
   livingHinge,
   livingHingeProblem,
   MECHANISM_DEFAULTS,
@@ -249,6 +251,25 @@ describe("the webs and the numbers of a mechanism", () => {
         error instanceof RangeError && /4\.9 mm at least/.test(error.message),
     );
     assert.throws(() => mechanismFits({ ...LOCK, code: "" }), RangeError);
+  });
+});
+
+describe("a kerf as wide as a hole", () => {
+  it("is refused, as it would turn the hole inside out, though a drawing may hold it", () => {
+    const thin = { ...LATCH, thickness: 0.5, kerf: 0.5 } as const;
+    assert.deepEqual(kitRefusal(thin), {
+      says: "The kerf of 0.5 mm is as wide as the holes of 0.5 mm: give the width of the cut, such as 0.15 mm.",
+      key: "mechanism.refused.wideKerf",
+      values: { most: 0.5 },
+    });
+    assert.equal(mechanismProblem(thin), null);
+    assert.equal(kitRefusal({ ...thin, kerf: 0.3 }), null);
+    // The hole of a bought pin may be narrower than the material is thick.
+    assert.equal(kitRefusal({ ...HINGE, pin: 0.8, kerf: 0.7 }), null);
+    assert.equal(
+      kitRefusal({ ...HINGE, pin: 0.8, kerf: 0.8 })?.key,
+      "mechanism.refused.wideKerf",
+    );
   });
 });
 
@@ -775,33 +796,69 @@ describe("a living hinge by its bend", () => {
       generator: {
         type: "hinge",
         width: 18.0642,
-        height: 44,
-        slit: 12.9333,
+        height: 50,
+        slit: 14.9333,
         bridge: 2.6,
-        spacing: 1.2,
+        // 15 gaps in 18.06 mm, each a hair wider than the 1.2 mm that 3 mm keeps whole.
+        spacing: 1.2043,
       },
       flex: 18.0642,
-      margin: 3,
     });
     // Each column has at least two slits, none longer than 20 mm.
     const narrow = livingHinge({
       thickness: 3,
       radius: 3,
       angle: 180,
-      across: 19,
+      across: 13,
       spacing: 2,
       bridge: 2.6,
     });
     assert.equal(narrow.generator.slit, 5.2);
-    assert.equal(narrow.margin, 3);
     const wide = livingHinge({
       thickness: 3,
       radius: 20,
       angle: 45,
       across: 200,
     });
-    assert.equal(wide.generator.slit, 19.2444);
-    assert.ok(generatorPath(wide.generator).startsWith("M0 0 L0 19.2444 "));
+    assert.equal(wide.generator.slit, 19.9111);
+    assert.ok(generatorPath(wide.generator).startsWith("M0 0 L0 19.9111 "));
+  });
+
+  it("keeps its columns the spacing apart however short the bend is", () => {
+    for (const angle of [16, 20, 25, 30, 45, 90, 180]) {
+      const { generator } = livingHinge({
+        thickness: 3,
+        radius: 3,
+        angle,
+        across: 60,
+      });
+      const places = [
+        ...new Set(
+          [...generatorPath(generator).matchAll(/M(\S+) /g)].map(([, x]) =>
+            Number(x),
+          ),
+        ),
+      ];
+      assert.ok(places.length >= 2);
+      assert.ok(
+        places.slice(1).every((x, at) => x - (places[at] as number) > 1.1999),
+        `${angle}°: ${places.join(" ")}`,
+      );
+    }
+  });
+
+  it("says from which radius on its slits leave room for the bend", () => {
+    // 3 mm material, columns 1.2 mm apart, cut 0.15 mm wide: a strip turns against the
+    // next by 1.2 / (radius + 1.5), which brings their edges 3 mm times that nearer.
+    assert.equal(freeRadius(3), 23);
+    assert.ok((3 * 1.2) / (23 + 1.5) <= 0.15);
+    assert.ok((3 * 1.2) / (22 + 1.5) > 0.15);
+    assert.equal(freeRadius(3, 1.2, 0.2), 17);
+    assert.equal(freeRadius(3, 2.4), 47);
+    // Without a kerf, by that of 3 mm plywood; never tighter than the material bends.
+    assert.equal(freeRadius(3, 1.2, 0), 23);
+    assert.equal(freeRadius(0.5, 1, 0.5), 1);
+    assert.equal(freeRadius(3, 0.1, 0.2), 3);
   });
 
   it("refuses a bend that the material doesn't take, and webs that break, with the least that works", () => {
@@ -831,8 +888,12 @@ describe("a living hinge by its bend", () => {
         "The bridges of 1 mm are thinner than the 2.6 mm that 3 mm material keeps whole: bridges of 2.6 mm at least.",
       ],
       [
-        { thickness: 3, radius: 10, angle: 90, across: 15 },
-        "The part is 15 mm across the bend, less than the 19 mm that two slits in a column, their bridge and the edges take: 19 mm across at least.",
+        { thickness: 3, radius: 10, angle: 90, across: 12 },
+        "The part is 12 mm across the bend, less than the 13 mm that two slits in a column and their bridge take: 13 mm across at least.",
+      ],
+      [
+        { thickness: 3, radius: 3, angle: 10, across: 50 },
+        "The bend is 0.79 mm long, less than the 1.2 mm between two columns of slits: bend it further, or round a larger radius.",
       ],
       [
         { thickness: 3, radius: 1000, angle: 360, across: 2000 },

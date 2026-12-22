@@ -203,6 +203,7 @@ describe("the tools of the materials", () => {
       {
         material: "own-kork",
         process: "engrave-vector",
+        module: "55@co2",
         preset: { id: "preset-1", name: "Dunkel" },
       },
     );
@@ -322,6 +323,66 @@ describe("the tools of the materials", () => {
       { removed: "Sehr dunkel" },
     );
     assert.equal(store.find("own-kork").presets, undefined);
+  });
+
+  it("keep a preset for the module that ran it, and set no layer of another to it", () => {
+    const { space, store, call } = workspace();
+    call("set_material", { material: "plywood-3" });
+    const cut = { power: 100, speed: 20, passes: 4 };
+    call("update_layer", { id: "layer-1", module: "20@blue", laser: cut });
+    assert.equal(
+      call("save_preset", { layer: "layer-1", name: "Deep" }).module,
+      "20@blue",
+    );
+    // Back on the CO2, the cut of the diode would burn it.
+    call("update_layer", { id: "layer-1", module: null });
+    assert.throws(
+      () => call("apply_preset", { layers: ["layer-1"], preset: "deep" }),
+      /The preset deep of Birch plywood 3 mm is for the Diode 20 W, and the CO₂ 55 W runs/,
+    );
+    // The same name for the CO2 is a preset of its own.
+    call("update_layer", {
+      id: "layer-1",
+      laser: { power: 70, speed: 12, passes: 1 },
+    });
+    call("save_preset", { layer: "layer-1", name: "Deep" });
+    assert.deepEqual(
+      store
+        .find("plywood-3")
+        .presets?.cut?.map(({ id, name, module }) => [id, name, module]),
+      [
+        ["preset-1", "Deep", "20@blue"],
+        ["preset-2", "Deep", "55@co2"],
+      ],
+    );
+    call("apply_preset", { layers: ["layer-1"], preset: "Deep" });
+    assert.equal(space.history.document.layers[0]?.laser?.power, 70);
+    call("update_layer", { id: "layer-1", module: "20@blue" });
+    call("apply_preset", { layers: ["layer-1"], preset: "Deep" });
+    assert.deepEqual(space.history.document.layers[0]?.laser, cut);
+    // The list names the module, and the chat takes one away by its id.
+    const { materials } = call("list_materials") as {
+      materials: {
+        id: string;
+        processes: Record<string, { preset: string; module?: string }[]>;
+      }[];
+    };
+    assert.deepEqual(
+      materials
+        .find(({ id }) => id === "plywood-3")
+        ?.processes.cut?.map(({ preset, module }) => [preset, module]),
+      [
+        ["standard", undefined],
+        ["Deep", "20@blue"],
+        ["Deep", "55@co2"],
+      ],
+    );
+    call("rename_preset", {
+      process: "cut",
+      preset: "preset-1",
+      remove: true,
+    });
+    assert.equal(store.find("plywood-3").presets?.cut?.length, 1);
   });
 
   it("say why a preset can't be kept or applied", () => {

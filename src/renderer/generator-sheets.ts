@@ -6,6 +6,7 @@
 
 export { keepSlotsEdit } from "../shared/document/keep-slots.ts";
 export { livingHingeEdit } from "../shared/document/living-hinge.ts";
+export { boxOfIds } from "../shared/document/measure.ts";
 export {
   mechanismEdit,
   mechanismRebuild,

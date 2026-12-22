@@ -65,6 +65,7 @@ import {
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { needsWindow } from "../shared/document/image.ts";
+import { withMaterialValues } from "../shared/document/material-library.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -92,6 +93,7 @@ import {
   TEXT_LONGEST,
   TEXT_QUIET,
 } from "../shared/document/text-read.ts";
+import { modulesOn } from "../shared/document/x1-rotary.ts";
 import {
   type Locale,
   resolveLocale,
@@ -5057,6 +5059,14 @@ export function startApp(
       work,
     );
     project.modules = () => modulesOf(settings);
+    // A layer that a step adds for the laser takes the power of the drawing's material.
+    history.completed = (document, operations) =>
+      withMaterialValues(
+        document,
+        operations,
+        modulesOn(document.artboard, modulesOf(settings)),
+        materials.list(),
+      );
     // A project just opened goes to the window as the thread read it, and what the
     // thread worked out ahead of it follows, which the window then needn't work out.
     project.opened = (document, json) => feed.opened(document, json);

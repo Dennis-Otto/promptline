@@ -286,18 +286,34 @@ export function boxProblem(size: unknown): string | null {
   }
 }
 
+/** How wide the narrowest finger or slot of a box is, in mm. */
+function narrowestSlot(size: BoxSize): number {
+  const { thickness, finger = 3 * thickness, kerf = 0 } = size;
+  return Math.min(
+    ...boxPanels(size)
+      .flatMap(({ width, height }) => [width - kerf, height - kerf])
+      .map((side) => side / segmentsOf(side, finger, thickness)),
+  );
+}
+
 /**
  * Why no box is made of numbers, or null for numbers that make one: those that a drawing
- * can't hold, and fingers narrower than the material is thick, which a corner can't
- * have. A drawing of an older Promptline may hold them, and still opens.
+ * can't hold, fingers narrower than the material is thick, which a corner can't have, and
+ * a kerf as wide as a slot, which the outline would close and turn inside out. A drawing
+ * of an older Promptline may hold them, and still opens.
  */
 export function boxRefusal(size: BoxSize): string | null {
-  return (
-    boxProblem(size) ??
-    ((size.finger ?? size.thickness) < size.thickness
-      ? `The fingers are at least as wide as the material is thick: ${size.thickness} mm or more.`
-      : null)
-  );
+  const problem = boxProblem(size);
+  if (problem) {
+    return problem;
+  }
+  if ((size.finger ?? size.thickness) < size.thickness) {
+    return `The fingers are at least as wide as the material is thick: ${size.thickness} mm or more.`;
+  }
+  const slot = narrowestSlot(size);
+  return (size.kerf ?? 0) >= slot
+    ? `The kerf of ${size.kerf} mm is as wide as the slots of ${tidy(slot)} mm between the fingers: give the width of the cut, such as 0.15 mm.`
+    : null;
 }
 
 /** The most fingers along an edge. */

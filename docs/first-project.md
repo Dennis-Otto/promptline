@@ -33,7 +33,7 @@ A new tab asks *What do you want to make?*
 </picture>
 
 - **With the chat:** click into the field and write, for instance: *A tool chest of 220 × 140 × 90 mm with finger joints and a lid, from 4 mm poplar plywood.* Enter sends it.
-- **By hand:** choose *Box with Finger Joints* below, type its width, depth and height and the thickness of the material, tick *With a lid*, and click *Make*.
+- **By hand:** choose *Box with Finger Joints* below, type its width, depth and height, check the thickness of the material, tick *With a lid*, and click *Make*.
 
 ## 3. Watch, and steer
 

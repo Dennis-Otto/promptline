@@ -303,6 +303,7 @@ export async function kerfEdit(
         !(kerf > 0 && (object.process ?? layer.process) === "cut") ||
         (group?.box?.kerf ?? group?.mechanism?.kerf ?? 0) > 0 ||
         group?.inlay ||
+        group?.test?.kind === "kerf" ||
         (object.kind === "path" && object.generator?.type === "comb") ||
         !closed(object)
       ) {

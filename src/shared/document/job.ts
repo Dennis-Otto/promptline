@@ -133,9 +133,11 @@ function timeOf(document: Document, own: readonly Machine[]): JobTime {
       const area =
         process === "engrave-raster" ||
         (process === "engrave-vector" && object.style.fill !== null);
-      // A picture at its own lines, as it is engraved; a filled shape at the machine's.
-      const lines =
-        object.kind === "image" && object.raster
+      // At the lines per cm of the layer, which xTool Studio engraves at; without them a
+      // picture at its own lines, and a filled shape at the machine's.
+      const lines = laser.lines
+        ? laser.lines / 10
+        : object.kind === "image" && object.raster
           ? linesOf(object.raster, machine)
           : (machine?.linesPerMm ?? DOTS_PER_MM);
       const length = area

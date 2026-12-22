@@ -9780,6 +9780,30 @@ describe("the library of materials in the app", () => {
     // A new material takes the values of the one shown.
     const copied = call("material-add", "Probe", "slate");
     assert.equal(copied.added, "own-probe");
+    // A layer that a step adds for the laser takes the power of the drawing's material.
+    const edit = (...operations: Operation[]) =>
+      call("edit", { label: "Add a jig", operations });
+    edit({
+      type: "set-material",
+      material: { id: "plywood-6", name: "Birch plywood 6 mm" },
+    });
+    edit({
+      type: "add-layer",
+      layer: {
+        id: "jig",
+        name: "Jig",
+        visible: true,
+        locked: false,
+        process: "cut",
+        objects: [],
+      },
+      index: 0,
+    });
+    const jig = history.document.layers.find(({ id }) => id === "jig");
+    assert.deepEqual(
+      [jig?.laser, jig?.kerf],
+      [{ power: 85, speed: 6, passes: 1 }, 0.2],
+    );
     assert.equal(
       copied.materials.find(({ id }) => id === "own-probe")?.thickness,
       5,

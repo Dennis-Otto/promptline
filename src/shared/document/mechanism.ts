@@ -408,13 +408,26 @@ function numbersProblem(m: Mechanism): KitRefusal | null {
 
 /**
  * Why numbers make no mechanism that moves, as the window and the chat refuse them
- * alike: a web thinner than the material keeps, or a part that turns or slides with too
- * little play to move; null for a kit that works.
+ * alike: a web thinner than the material keeps, a kerf as wide as a hole, or a part that
+ * turns or slides with too little play to move; null for a kit that works.
  */
 export function kitRefusal(m: Mechanism): KitRefusal | null {
   const problem = numbersProblem(m);
   if (problem) {
     return problem;
+  }
+  // The holes are drawn narrower by the kerf: one as wide as the kerf would be turned
+  // inside out. The narrowest are the square ones that take the material's thickness.
+  const narrowest = Math.min(
+    m.thickness,
+    (m.kind === "pin-hinge" ? m.pin : undefined) ?? m.thickness,
+  );
+  if ((m.kerf ?? 0) >= narrowest) {
+    return {
+      says: `The kerf of ${mm(m.kerf as number)} mm is as wide as the holes of ${mm(narrowest)} mm: give the width of the cut, such as 0.15 mm.`,
+      key: "mechanism.refused.wideKerf",
+      values: { most: narrowest },
+    };
   }
   const tight = mechanismFits(m).filter((fit) => fit.verdict === "tight");
   return tight.length > 0
@@ -1585,26 +1598,55 @@ export interface LivingHinge {
   readonly generator: Extract<Generator, { type: "hinge" }>;
   /** How long the bend is along the part, the width of the slits: the length of the middle of the material round the bend. */
   readonly flex: number;
-  /** How far the slits stay inside each edge of the part along the bend: they lie from (bend − flex / 2, margin). */
-  readonly margin: number;
 }
 
 /** How long a slit of a living hinge is at most, in mm. */
 const LONGEST_SLIT = 20;
 
+/** The kerf that a living hinge reckons with where nothing says another, in mm: that of 3 mm plywood. */
+const LIVING_KERF = 0.15;
+
+/**
+ * The inside radius from which on the slits of a living hinge leave room for its bend, in
+ * mm. Each strip between two columns turns against the next by the angle that the bend
+ * takes over the spacing, spacing / (radius + thickness / 2), and on the inside of the
+ * bend their edges come nearer by the thickness times that angle, for which a slit has
+ * the width of its cut. A tighter bend closes the slits, and the material strains.
+ */
+export function freeRadius(
+  thickness: number,
+  spacing = flexWeb(thickness),
+  kerf = LIVING_KERF,
+): number {
+  return Math.max(
+    thickness,
+    Math.ceil((thickness * spacing) / (kerf || LIVING_KERF) - thickness / 2),
+  );
+}
+
+/** How long a bend is along the part, in mm: the middle of the material round it. */
+export function livingLength({
+  thickness,
+  radius,
+  angle,
+}: Pick<LivingNumbers, "thickness" | "radius" | "angle">): number {
+  return tidy(((radius + thickness / 2) * angle * Math.PI) / 180);
+}
+
 function livingNumbers(numbers: LivingNumbers) {
   const t = numbers.thickness;
   const spacing = numbers.spacing ?? flexWeb(t);
   const bridge = numbers.bridge ?? minWeb(t);
-  const margin = round1(Math.max(bridge, t));
+  const flex = livingLength(numbers);
   return {
     t,
     spacing,
     bridge,
-    margin,
-    least: ceil1(5 * bridge + 2 * margin),
-    flex: tidy(((numbers.radius + t / 2) * numbers.angle * Math.PI) / 180),
-    height: tidy(numbers.across - 2 * margin),
+    least: ceil1(5 * bridge),
+    flex,
+    // The generator rounds the number of its columns, which could bring them nearer to
+    // each other than the spacing: as many as keep it, spread over the bend.
+    step: Math.max(spacing, flex / Math.floor(flex / spacing + 1e-9)),
   };
 }
 
@@ -1623,7 +1665,7 @@ export function livingHingeProblem(raw: unknown): string | null {
   ) {
     return "A living hinge takes the thickness of its material, 0.5 to 20 mm, the radius of its bend in mm, its angle up to 360 degrees and how wide the part is across it in mm.";
   }
-  const { t, spacing, bridge, least } = livingNumbers(numbers);
+  const { t, spacing, bridge, least, flex } = livingNumbers(numbers);
   if (numbers.radius < t) {
     return `A bend of ${mm(numbers.radius)} mm radius is tighter than ${mm(t)} mm material bends: a radius of ${mm(t)} mm at least.`;
   }
@@ -1634,7 +1676,10 @@ export function livingHingeProblem(raw: unknown): string | null {
     return `The bridges of ${mm(bridge)} mm are thinner than the ${mm(minWeb(t))} mm that ${mm(t)} mm material keeps whole: bridges of ${mm(minWeb(t))} mm at least.`;
   }
   if (numbers.across < least) {
-    return `The part is ${mm(numbers.across)} mm across the bend, less than the ${mm(least)} mm that two slits in a column, their bridge and the edges take: ${mm(least)} mm across at least.`;
+    return `The part is ${mm(numbers.across)} mm across the bend, less than the ${mm(least)} mm that two slits in a column and their bridge take: ${mm(least)} mm across at least.`;
+  }
+  if (flex < spacing) {
+    return `The bend is ${mm(flex)} mm long, less than the ${mm(spacing)} mm between two columns of slits: bend it further, or round a larger radius.`;
   }
   const problem = generatorProblem(livingSlits(numbers).generator);
   return problem
@@ -1643,7 +1688,8 @@ export function livingHingeProblem(raw: unknown): string | null {
 }
 
 function livingSlits(numbers: LivingNumbers): LivingHinge {
-  const { spacing, bridge, margin, flex, height } = livingNumbers(numbers);
+  const { bridge, flex, step } = livingNumbers(numbers);
+  const height = tidy(numbers.across);
   // At least two slits in each column, none longer than LONGEST_SLIT.
   const slits = Math.max(
     2,
@@ -1656,18 +1702,19 @@ function livingSlits(numbers: LivingNumbers): LivingHinge {
       height,
       slit: tidy((height - (slits - 1) * bridge) / slits),
       bridge,
-      spacing,
+      spacing: tidy(step),
     },
     flex,
-    margin,
   };
 }
 
 /**
  * The slits of a living hinge that bends a part by an angle round a radius: as wide as
  * the middle of the material is long round the bend, (radius + thickness / 2) · angle,
- * and as high as the part across it less a margin at each edge, in columns the spacing
- * apart with at least two slits each. Throws a RangeError for numbers that make none.
+ * and as high as the part across it, in columns at least the spacing apart with at least
+ * two slits each. The first and the last slit of each column run out over the edges of
+ * the part: a strip left whole along an edge would have to bend as solid material, which
+ * breaks. Throws a RangeError for numbers that make none.
  */
 export function livingHinge(numbers: LivingNumbers): LivingHinge {
   const problem = livingHingeProblem(numbers);

@@ -13,10 +13,10 @@
  * cut of a material whose kerf nobody measured, the check of the chat offers a kerf test
  * (kerfTestHint). Plain functions, so that the window and the chat do it alike.
  */
-import { boxPanels, keptBox } from "./box.ts";
+import { boxPanels, boxRefusal, keptBox } from "./box.ts";
 import { type Drawn, drawnMembers } from "./drawn-order.ts";
 import { chosenMaterial } from "./material-library.ts";
-import type { Material } from "./materials.ts";
+import { type Material, ownLayers } from "./materials.ts";
 import { keptMechanism, kitPaths, mechanismRefusal } from "./mechanism.ts";
 import type { Document, Group, Id } from "./model.ts";
 import type { Operation } from "./operations.ts";
@@ -70,10 +70,6 @@ function withKerf<T extends { readonly kerf?: number | undefined }>(
 ): T {
   return { ...numbers, kerf: kerf > 0 ? kerf : undefined };
 }
-
-/** Whether a group is a material test or an inlay, whose layers keep their own kerf. */
-const keepsItsOwn = (group: Group | undefined) =>
-  !!(group?.test || group?.inlay);
 
 /**
  * The step that brings the design to a kerf, in mm, 0 for none: the boxes and the kits
@@ -138,10 +134,14 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
     const kit = group.mechanism;
     if (box && (box.kerf ?? 0) > 0 && box.kerf !== kerf) {
       const size = keptBox(withKerf(box, kerf));
-      redraw(group, "box", box.kerf as number, boxPanels(box), () => ({
-        patch: { box: size },
-        paths: boxPanels(size),
-      }));
+      redraw(
+        group,
+        "box",
+        box.kerf as number,
+        boxPanels(box),
+        () =>
+          boxRefusal(size) ?? { patch: { box: size }, paths: boxPanels(size) },
+      );
     } else if (kit && (kit.kerf ?? 0) > 0 && kit.kerf !== kerf) {
       const m = keptMechanism(withKerf(kit, kerf));
       redraw(group, "mechanism", kit.kerf as number, kitPaths(kit), () => {
@@ -152,15 +152,7 @@ export function kerfPlan(document: Document, kerf: number): KerfPlan {
   }
   // The layers of a test or of an inlay keep theirs: a kerf test is cut without one,
   // and the inserts of an inlay are of another material.
-  const own = new Set(
-    document.layers
-      .filter((layer) =>
-        layer.objects.some((id) =>
-          keepsItsOwn(document.groups?.[document.objects[id]?.group ?? ""]),
-        ),
-      )
-      .map((layer) => layer.id),
-  );
+  const own = ownLayers(document);
   for (const layer of document.layers) {
     const before = layer.kerf ?? 0;
     if (

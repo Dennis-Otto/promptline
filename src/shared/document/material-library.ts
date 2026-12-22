@@ -9,10 +9,13 @@
  */
 import type { Surface } from "../camera/recognise.ts";
 import { documentMaterial } from "./look.ts";
+import { isO1 } from "./machines.ts";
 import {
   BEAMS,
   DEFAULT_MODULE,
   DEFAULT_MODULES,
+  isModule,
+  keepsLaser,
   LASER_MODULES,
   type Laser,
   type LaserField,
@@ -28,6 +31,7 @@ import {
   materialLaser,
   moduleKind,
   moduleOf,
+  ownLayers,
   PRICE_UNITS,
   type Preset,
   type ProcessModules,
@@ -167,7 +171,9 @@ function presetFrom(raw: unknown): Preset | null {
     !ID.test(preset.id) ||
     preset.id === STANDARD ||
     !name ||
-    !laser
+    !laser ||
+    // The values of a module that this Promptline doesn't know are for none that it does.
+    !(preset.module === undefined || isModule(preset.module))
   ) {
     return null;
   }
@@ -175,6 +181,7 @@ function presetFrom(raw: unknown): Preset | null {
     id: preset.id,
     name,
     laser,
+    ...(preset.module === undefined ? {} : { module: preset.module }),
     ...(kerfOk(preset.kerf) ? { kerf: preset.kerf } : {}),
   };
 }
@@ -306,12 +313,11 @@ export function materialFrom(raw: unknown): Material | null {
       given[process],
       presetFrom,
       MAX_PRESETS,
-      (preset) => preset.name,
-    ).map((preset) =>
+      // Two modules may each have a preset of one name.
+      (preset) => `${preset.module ?? ""} ${preset.name}`,
+    ).map(({ kerf, ...preset }) =>
       // Only a cut has a kerf.
-      process === "cut" || preset.kerf === undefined
-        ? preset
-        : { id: preset.id, name: preset.name, laser: preset.laser },
+      process === "cut" && kerf !== undefined ? { ...preset, kerf } : preset,
     );
     if (own.length > 0) {
       presets[process] = own;
@@ -491,7 +497,9 @@ export function newMaterialId(name: string, taken: readonly string[]): string {
 
 /**
  * A new material of the user's under a name, with the values given, such as those of
- * the material it starts from: its thickness, its standard values and its kerf.
+ * the material it starts from: its thickness, its standard values and its kerf. Not those
+ * of the other modules, which the sheet of the materials doesn't show: the user who makes
+ * cork of plywood wouldn't see that the diode still burns it as plywood.
  */
 export function newMaterial(
   name: string,
@@ -532,12 +540,22 @@ export interface ProcessPreset {
   readonly id: string;
   readonly name: string | null;
   readonly laser: Laser;
+  readonly module?: LaserModule;
   readonly kerf?: number;
 }
 
+/** Whether a preset holds the values of a module, or may, as one of an older Promptline. */
+export function presetOn(
+  preset: Pick<Preset, "module">,
+  module: LaserModule,
+): boolean {
+  return preset.module === undefined || preset.module === module;
+}
+
 /**
- * The presets of a material for a process: first its standard values, with its kerf for
- * a cut, where it has values for the process, then the user's own.
+ * The presets of a material for a process on a module: first its standard values, with
+ * its kerf for a cut, where it has values for the process, then the user's own of that
+ * module, never those of another.
  */
 export function presetsOf(
   material: Material,
@@ -558,7 +576,9 @@ export function presetsOf(
           },
         ]
       : []),
-    ...(material.presets?.[process] ?? []),
+    ...(material.presets?.[process] ?? []).filter((preset) =>
+      presetOn(preset, module),
+    ),
   ];
 }
 
@@ -646,12 +666,38 @@ export function presetEdit(
   };
 }
 
-/** Why a preset can't take a name: none, the word of the standard values, or another's; null where it can. */
+/**
+ * The preset of a process of the user's by its id or its name in any case, whichever
+ * module it is for, as the chat names one to rename or to delete it; undefined for none.
+ */
+export function ownPresetNamed(
+  material: Material,
+  process: Process,
+  name: string,
+): Preset | undefined {
+  const wanted = name.trim().toLowerCase();
+  const presets = material.presets?.[process] ?? [];
+  return (
+    presets.find((preset) => preset.id === wanted) ??
+    presets.find((preset) => preset.name.toLowerCase() === wanted)
+  );
+}
+
+/** Whether two presets are for one module, or one of them may be for any. */
+export function sameModule(
+  one: LaserModule | undefined,
+  two: LaserModule | undefined,
+): boolean {
+  return one === undefined || two === undefined || one === two;
+}
+
+/** Why a preset for a module can't take a name: none, the word of the standard values, or another's of that module; null where it can. */
 function presetNameProblem(
   material: Material,
   process: Process,
   name: string,
   self: string | null,
+  module: LaserModule | undefined,
 ): string | null {
   if (!name) {
     return "A preset needs a name.";
@@ -661,7 +707,9 @@ function presetNameProblem(
   }
   const other = (material.presets?.[process] ?? []).find(
     (each) =>
-      each.id !== self && each.name.toLowerCase() === name.toLowerCase(),
+      each.id !== self &&
+      sameModule(each.module, module) &&
+      each.name.toLowerCase() === name.toLowerCase(),
   );
   return other
     ? `${material.name.en} has a preset ${other.name} for ${process} already.`
@@ -669,9 +717,10 @@ function presetNameProblem(
 }
 
 /**
- * The material with values kept as a preset of a process under a name, in place of one
- * of the same name: all that the laser does, the lines, the dots and the beam of an
- * engraving too; the kerf only for a cut. A DocumentError says why not.
+ * The material with values kept as a preset of a process under a name, for the module
+ * that ran them, in place of one of the same name for that module: all that the laser
+ * does, the lines, the dots and the beam of an engraving too; the kerf only for a cut. A
+ * DocumentError says why not.
  */
 export function withPreset(
   material: Material,
@@ -679,13 +728,21 @@ export function withPreset(
   name: string,
   laser: Laser,
   kerf?: number,
+  module: LaserModule = DEFAULT_MODULE,
 ): { material: Material; preset: Preset } {
   const tidy = presetName(name);
   const presets = material.presets?.[process] ?? [];
   const same = presets.find(
-    (each) => each.name.toLowerCase() === tidy.toLowerCase(),
+    (each) =>
+      presetOn(each, module) && each.name.toLowerCase() === tidy.toLowerCase(),
   );
-  const problem = presetNameProblem(material, process, tidy, same?.id ?? null);
+  const problem = presetNameProblem(
+    material,
+    process,
+    tidy,
+    same?.id ?? null,
+    module,
+  );
   if (problem) {
     throw new DocumentError(problem);
   }
@@ -703,6 +760,7 @@ export function withPreset(
     id: same?.id ?? newPresetId(material),
     name: tidy,
     laser: laserOnly(laser),
+    module,
     ...(process === "cut" && kerfOk(kerf) ? { kerf } : {}),
   };
   return {
@@ -764,7 +822,7 @@ export function renamedPreset(
 ): Material {
   const { preset, presets } = ownPreset(material, process, id);
   const tidy = presetName(name);
-  const problem = presetNameProblem(material, process, tidy, id);
+  const problem = presetNameProblem(material, process, tidy, id, preset.module);
   if (problem) {
     throw new DocumentError(problem);
   }
@@ -856,12 +914,87 @@ export function chosenMaterial(
 }
 
 /**
+ * Whether the laser does the process of a new layer of a drawing for a machine: nothing
+ * for the C1, whose blade, pens and ink do it, and only to cut and to score for the O1,
+ * as for the jig that the X1 cuts for its board, as it prints what others engrave.
+ */
+function lasered(machine: string | undefined, process: Process): boolean {
+  return (
+    machine !== "c1" &&
+    (!isO1(machine) || process === "cut" || process === "score")
+  );
+}
+
+/**
+ * The operations of a step with what the drawing's material says on each layer that they
+ * add for the laser and that says nothing of its own: the values of its process on the
+ * module that runs it, and to cut its kerf, as the choice of the material sets them on
+ * the layers that are there. So a puzzle, a jig or a folding that brings its own layer
+ * goes to xTool Studio with the power of the material that the user chose, not with none.
+ * As they are where the drawing names no material or the library lacks it, for layers of
+ * the C1's tools, and for a material test and an inlay, whose layers keep what they were
+ * made with: a kerf test is cut without a kerf, and an inlay is of two materials.
+ */
+export function withMaterialValues(
+  document: Document,
+  operations: readonly Operation[],
+  modules: ProcessModules,
+  library: readonly Material[],
+): readonly Operation[] {
+  // The material that the step itself chooses comes before the one of the drawing.
+  const choice = operations.findLast(
+    (operation) => operation.type === "set-material",
+  );
+  const chosen = choice ? choice.material : document.material;
+  const material = library.find((each) => each.id === chosen?.id);
+  if (
+    !material ||
+    operations.some(
+      (operation) =>
+        operation.type === "add-group" &&
+        (operation.group.test || operation.group.inlay),
+    )
+  ) {
+    return operations;
+  }
+  return operations.map((operation) => {
+    if (operation.type !== "add-layer") {
+      return operation;
+    }
+    const { layer } = operation;
+    const laser =
+      layer.laser ||
+      layer.cutMode ||
+      layer.c1 ||
+      layer.ironOn ||
+      layer.vinyl ||
+      !lasered(document.artboard.machine, layer.process)
+        ? undefined
+        : materialLaser(material, layer.process, moduleOf(layer, modules));
+    if (!laser) {
+      return operation;
+    }
+    return {
+      ...operation,
+      layer: {
+        ...layer,
+        laser,
+        ...(layer.process === "cut" && layer.kerf === undefined && material.kerf
+          ? { kerf: material.kerf }
+          : {}),
+      },
+    };
+  });
+}
+
+/**
  * The step that has the layers of some kinds of work run on the modules that the
  * settings choose for them, as the settings or the chat change them: a layer with a
  * module of its own follows the settings again, and each takes the values of the
  * drawing's material for its module where the material has them. Also the layers set,
- * and those that keep values that the material has none for on their module; no
- * operations where the drawing stays as it is.
+ * and those that keep values that the material has none for on their module, or that are
+ * their own, as those of the cells of a material test; no operations where the drawing
+ * stays as it is.
  */
 export function modulesEdit(
   document: Document,
@@ -880,6 +1013,7 @@ export function modulesEdit(
   const layers: string[] = [];
   const kept: string[] = [];
   const unsuited: string[] = [];
+  const own = ownLayers(document);
   for (const layer of document.layers) {
     const kind = moduleKind(layer.process);
     if (!(kind && kinds.includes(kind))) {
@@ -889,9 +1023,10 @@ export function modulesEdit(
     if (material && unsuitedModule(material, modules[kind])) {
       unsuited.push(layer.id);
     }
-    const values = material
-      ? materialLaser(material, layer.process, modules[kind])
-      : undefined;
+    const values =
+      material && !keepsLaser(own.get(layer.id), layer)
+        ? materialLaser(material, layer.process, modules[kind])
+        : undefined;
     const patch: Record<string, unknown> = {};
     if (layer.module !== undefined) {
       patch.module = undefined;

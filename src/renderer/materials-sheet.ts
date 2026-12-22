@@ -22,8 +22,10 @@ import {
   newPresetId,
   presetName,
   STANDARD,
+  sameModule,
 } from "../shared/document/material-library.ts";
 import {
+  DEFAULT_MODULE,
   type Laser,
   type LaserField,
   type LaserModule,
@@ -32,6 +34,7 @@ import {
   laserProblem,
   type Material,
   type MaterialPrice,
+  MODULE_NAMES,
   PRICE_UNITS,
   type Preset,
 } from "../shared/document/materials.ts";
@@ -150,7 +153,12 @@ function processHtml(
         );
         return (
           `<div class="material-preset" data-preset="${escapeHtml(preset.id)}">` +
-          `<input class="material-input small" name="${process}:${escapeHtml(preset.id)}:name" value="${name}" maxlength="${MAX_PRESET_NAME}" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.presetName"))}">` +
+          `<span class="material-preset-name"><input class="material-input small" name="${process}:${escapeHtml(preset.id)}:name" value="${name}" maxlength="${MAX_PRESET_NAME}" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.presetName"))}">` +
+          // The module that the values are for, where it is another than the CO2 of the standard values.
+          (preset.module === undefined || preset.module === DEFAULT_MODULE
+            ? ""
+            : `<small class="material-preset-module">${escapeHtml(MODULE_NAMES[preset.module])}</small>`) +
+          "</span>" +
           laserFields(
             `${process}:${escapeHtml(preset.id)}`,
             preset.laser,
@@ -349,24 +357,27 @@ export function sheetMaterial(
     if (standard) {
       laser[process] = standard;
     }
-    const names = new Set<string>([STANDARD]);
     const kept: Preset[] = [];
     for (const preset of material.presets?.[process] ?? []) {
       const prefix = `${process}:${preset.id}`;
       // A preset that came after the fields were drawn, as by an agent, stays as it is.
       if (values[`${prefix}:name`] === undefined) {
         kept.push(preset);
-        names.add(preset.name.toLowerCase());
         continue;
       }
       const own = presetName(read(`${prefix}:name`));
-      if (!own || names.has(own.toLowerCase())) {
+      // Two modules may each have a preset of one name.
+      const taken = kept.some(
+        (each) =>
+          sameModule(each.module, preset.module) &&
+          each.name.toLowerCase() === own.toLowerCase(),
+      );
+      if (!own || own.toLowerCase() === STANDARD || taken) {
         return {
           refused: "materials.refused.presetName",
           field: `${prefix}:name`,
         };
       }
-      names.add(own.toLowerCase());
       const typed = typedLaser(read, prefix, preset.laser);
       if (typed === null || typed === "wrong") {
         return { refused: "refused.laser", field: `${prefix}:power` };
@@ -443,10 +454,9 @@ export function presetAdded(
   while (names.has(text("materials.newPreset", { number }).toLowerCase())) {
     number += 1;
   }
-  const laser =
-    material.laser[process] ??
-    presets[presets.length - 1]?.laser ??
-    FIRST_LASER;
+  const standard = material.laser[process];
+  const last = standard ? undefined : presets[presets.length - 1];
+  const laser = standard ?? last?.laser ?? FIRST_LASER;
   return {
     ...material,
     presets: {
@@ -457,6 +467,7 @@ export function presetAdded(
           id: newPresetId(material),
           name: text("materials.newPreset", { number }),
           laser,
+          module: last?.module ?? DEFAULT_MODULE,
         },
       ],
     },
@@ -531,12 +542,17 @@ export function presetNameFree(
   renamed: string | null,
 ): boolean {
   const tidy = presetName(name).toLowerCase();
+  const presets = material.presets?.[process] ?? [];
+  const module = presets.find((each) => each.id === renamed)?.module;
   return (
     tidy !== "" &&
     tidy !== STANDARD &&
     (renamed === null ||
-      !(material.presets?.[process] ?? []).some(
-        (each) => each.id !== renamed && each.name.toLowerCase() === tidy,
+      !presets.some(
+        (each) =>
+          each.id !== renamed &&
+          sameModule(each.module, module) &&
+          each.name.toLowerCase() === tidy,
       ))
   );
 }

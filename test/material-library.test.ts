@@ -17,6 +17,7 @@ import {
   materialPriceFrom,
   newMaterial,
   newMaterialId,
+  ownPresetNamed,
   presetEdit,
   presetName,
   presetNamed,
@@ -25,6 +26,7 @@ import {
   restoredLibrary,
   surfaceFrom,
   withMaterial,
+  withMaterialValues,
   withoutMaterial,
   withoutPreset,
   withoutSample,
@@ -32,11 +34,19 @@ import {
   withSample,
 } from "../src/shared/document/material-library.ts";
 import {
+  DEFAULT_MODULES,
+  type LaserModule,
   MATERIALS,
   type Material,
   type Sample,
 } from "../src/shared/document/materials.ts";
-import { applyAll } from "../src/shared/document/operations.ts";
+import type {
+  Document,
+  DocumentMaterial,
+  Group,
+  Layer,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { germanRefusal } from "./refused.ts";
 
@@ -493,13 +503,22 @@ describe("the presets of a material", () => {
 
   it("tell the presets of pictures and areas apart by their dots, lines and beam", () => {
     const values = { power: 30, speed: 100, passes: 1 };
-    const kept = (name: string, more: object) => (material: Material) =>
-      withPreset(material, "engrave-raster", name, { ...values, ...more })
-        .material;
+    const kept =
+      (name: string, more: object, module: LaserModule = "20@blue") =>
+      (material: Material) =>
+        withPreset(
+          material,
+          "engrave-raster",
+          name,
+          { ...values, ...more },
+          undefined,
+          module,
+        ).material;
     const material = [
       kept("Fine", { dot: 100, dpi: 500 }),
       kept("Coarse", { dot: 400, dpi: 200 }),
       kept("Straight", { lines: 140, beam: "vertical" }),
+      kept("Plain", { lines: 140 }, "55@co2"),
     ].reduce((made, keep) => keep(made), cork());
     const named = (more: object, module: "20@blue" | "55@co2" = "20@blue") =>
       matchingPreset(
@@ -516,7 +535,7 @@ describe("the presets of a material", () => {
     assert.equal(named({ lines: 140, beam: "vertical" }), "Straight");
     assert.equal(named({ lines: 150, beam: "vertical" }), undefined);
     // The CO2 engraves a picture by its speed and its lines.
-    assert.equal(named({ lines: 140 }, "55@co2"), "Straight");
+    assert.equal(named({ lines: 140 }, "55@co2"), "Plain");
   });
 
   it("find a preset by its id or its name in any case", () => {
@@ -565,6 +584,7 @@ describe("the presets of a material", () => {
       id: "preset-1",
       name: "Light",
       laser: light,
+      module: "55@co2",
     });
     assert.deepEqual(first.material.presets, {
       "engrave-vector": [first.preset],
@@ -575,7 +595,12 @@ describe("the presets of a material", () => {
       power: 14,
     });
     assert.deepEqual(again.material.presets?.["engrave-vector"], [
-      { id: "preset-1", name: "light", laser: { ...light, power: 14 } },
+      {
+        id: "preset-1",
+        name: "light",
+        laser: { ...light, power: 14 },
+        module: "55@co2",
+      },
     ]);
     const cut = withPreset(
       again.material,
@@ -588,6 +613,7 @@ describe("the presets of a material", () => {
       id: "preset-2",
       name: "Through",
       laser: { power: 80, speed: 8, passes: 1 },
+      module: "55@co2",
       kerf: 0.2,
     });
     // The lines, the dots and the beam of an engraving are kept as well.
@@ -608,6 +634,61 @@ describe("the presets of a material", () => {
     assert.equal(
       "kerf" in withPreset(cork(), "score", "Line", light, 0.2).preset,
       false,
+    );
+  });
+
+  it("belong to the module that ran them, and go onto no layer of another", () => {
+    const hot = { power: 100, speed: 20, passes: 3 };
+    const mild = { power: 60, speed: 12, passes: 1 };
+    const diode = withPreset(PLYWOOD, "cut", "Deep", hot, 0.1, "20@blue");
+    const both = withPreset(diode.material, "cut", "deep", mild).material;
+    const names = (module?: LaserModule) =>
+      presetsOf(both, "cut", module).map((each) => each.id);
+    assert.deepEqual(names("20@blue"), ["standard", "preset-1"]);
+    assert.deepEqual(names(), ["standard", "preset-2"]);
+    assert.deepEqual(names("30@red"), []);
+    assert.deepEqual(presetNamed(both, "cut", "Deep", "20@blue")?.laser, hot);
+    assert.equal(presetNamed(both, "cut", "Deep")?.id, "preset-2");
+    assert.equal(ownPresetNamed(both, "cut", "preset-2")?.module, "55@co2");
+    assert.equal(ownPresetNamed(both, "cut", " DEEP ")?.id, "preset-1");
+    assert.equal(ownPresetNamed(both, "score", "Deep"), undefined);
+    assert.throws(
+      () =>
+        presetEdit(welcomeDocument(), "layer-1", both, "preset-1", undefined),
+      /no preset preset-1 for cut/,
+    );
+    // A file keeps the module and both of the name; one of a module unknown here goes,
+    // and one of an older Promptline, which kept none, is for any.
+    const old = { id: "preset-3", name: "Old", laser: mild };
+    const read = materialFrom({
+      ...both,
+      presets: {
+        cut: [
+          ...(both.presets?.cut ?? []),
+          { id: "preset-9", name: "New", laser: hot, module: "90@green" },
+          old,
+        ],
+      },
+    });
+    assert.deepEqual(read?.presets?.cut, [...(both.presets?.cut ?? []), old]);
+    const aged = { ...both, presets: { cut: [old] } };
+    assert.equal(presetsOf(aged, "cut", "20@blue").at(-1), old);
+    assert.equal(presetsOf(aged, "cut").at(-1), old);
+    // Kept again under its name, it is the module's from then on.
+    const renewed = withPreset(aged, "cut", "Old", hot, undefined, "20@blue");
+    assert.deepEqual(renewed.material.presets?.cut, [
+      { ...old, laser: hot, module: "20@blue" },
+    ]);
+    // Renamed, two of one module can't share a name, two of different modules can.
+    const third = withPreset(both, "cut", "Other", mild).material;
+    assert.throws(
+      () => renamedPreset(third, "cut", "preset-3", "deep"),
+      /has a preset deep for cut already/,
+    );
+    const fourth = withPreset(both, "cut", "Mine", hot, 0, "30@red").material;
+    assert.equal(
+      renamedPreset(fourth, "cut", "preset-3", "Deep").presets?.cut?.[2]?.name,
+      "Deep",
     );
   });
 
@@ -700,6 +781,142 @@ describe("the example photos of a material", () => {
     const one = withSample(cork(), sample("sample-1"));
     assert.deepEqual(withoutSample(one, "sample-1"), cork());
     assert.deepEqual(withoutSample(cork(), "sample-1"), cork());
+  });
+});
+
+describe("the layers that a step adds", () => {
+  const layer = (more: Partial<Layer> = {}): Layer => ({
+    id: "new",
+    name: "New",
+    visible: true,
+    locked: false,
+    process: "cut",
+    objects: [],
+    ...more,
+  });
+  const drawing = (more: Partial<Document> = {}): Document => ({
+    ...welcomeDocument(),
+    material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+    ...more,
+  });
+  const added = (
+    more: Partial<Layer> = {},
+    document = drawing(),
+    modules = DEFAULT_MODULES,
+  ) => {
+    const operations: Operation[] = [
+      { type: "set-plates", plates: 1 },
+      { type: "add-layer", layer: layer(more), index: 0 },
+    ];
+    const made = withMaterialValues(document, operations, modules, MATERIALS);
+    assert.equal(made[0], operations[0]);
+    const own = made[1] as Extract<Operation, { type: "add-layer" }>;
+    return [own.layer.laser, own.layer.kerf];
+  };
+
+  it("take what the drawing's material says for their process and module, and its kerf to cut", () => {
+    assert.deepEqual(added(), [PLYWOOD.laser.cut, 0.15]);
+    assert.deepEqual(added({ process: "score" }), [
+      PLYWOOD.laser.score,
+      undefined,
+    ]);
+    // The material that the same step chooses, before the one of the drawing.
+    const chosen = (material: DocumentMaterial | null) =>
+      (
+        withMaterialValues(
+          drawing(),
+          [
+            { type: "set-material", material },
+            { type: "add-layer", layer: layer(), index: 0 },
+          ],
+          DEFAULT_MODULES,
+          MATERIALS,
+        )[1] as Extract<Operation, { type: "add-layer" }>
+      ).layer.laser;
+    assert.deepEqual(
+      chosen({ id: "acrylic-3", name: "Acrylic" }),
+      MATERIALS.find(({ id }) => id === "acrylic-3")?.laser.cut,
+    );
+    assert.equal(chosen(null), undefined);
+    // On the module of the settings, or its own.
+    const diode = PLYWOOD.modules?.["20@blue"]?.cut;
+    assert.deepEqual(
+      added({}, drawing(), { ...DEFAULT_MODULES, cut: "20@blue" }),
+      [diode, 0.15],
+    );
+    assert.deepEqual(added({ module: "20@blue" }), [diode, 0.15]);
+    // A kerf of its own stays, and a material without one gives none.
+    assert.deepEqual(added({ kerf: 0.3 }), [PLYWOOD.laser.cut, 0.3]);
+    const { kerf: _kerf, ...plain } = PLYWOOD;
+    const [made] = withMaterialValues(
+      drawing(),
+      [{ type: "add-layer", layer: layer(), index: 0 }],
+      DEFAULT_MODULES,
+      [plain],
+    ) as [Extract<Operation, { type: "add-layer" }>];
+    assert.deepEqual(
+      [made.layer.laser, "kerf" in made.layer],
+      [PLYWOOD.laser.cut, false],
+    );
+  });
+
+  it("stay as they come where they say it, where nothing is known, and where no laser works", () => {
+    const own = { power: 5, speed: 100, passes: 1 };
+    assert.deepEqual(added({ laser: own }), [own, undefined]);
+    const nothing = [undefined, undefined];
+    assert.deepEqual(added({ process: "none" }), nothing);
+    assert.deepEqual(added({ module: "30@red" }), nothing);
+    // What the C1 or its film says of the layer.
+    assert.deepEqual(added({ cutMode: "kiss" }), nothing);
+    assert.deepEqual(added({ ironOn: "vinyl" }), nothing);
+    assert.deepEqual(added({ vinyl: true }), nothing);
+    assert.deepEqual(added({ c1: {} as never }), nothing);
+    const on = (machine: string) =>
+      drawing({ artboard: { width: 330, height: 420, machine } });
+    assert.deepEqual(added({}, on("c1")), nothing);
+    // The O1 prints what others engrave; the X1 cuts the jig for its board.
+    assert.deepEqual(added({ process: "engrave-raster" }, on("o1")), nothing);
+    assert.deepEqual(added({}, on("o1")), [PLYWOOD.laser.cut, 0.15]);
+    assert.deepEqual(added({ process: "score" }, on("o1")), [
+      PLYWOOD.laser.score,
+      undefined,
+    ]);
+    // No material, or one that this library lacks.
+    const { material: _material, ...bare } = drawing();
+    assert.deepEqual(added({}, bare), nothing);
+    assert.deepEqual(
+      added({}, drawing({ material: { id: "own-oak", name: "Oak" } })),
+      nothing,
+    );
+  });
+
+  it("keep what a kerf test and an inlay made them with", () => {
+    const beside = (group: Group) => {
+      const operations: Operation[] = [
+        { type: "add-group", group },
+        { type: "add-layer", layer: layer(), index: 0 },
+      ];
+      return (
+        withMaterialValues(
+          drawing(),
+          operations,
+          DEFAULT_MODULES,
+          MATERIALS,
+        ) === operations
+      );
+    };
+    // A kerf test measures the kerf only where nothing makes up for it.
+    assert.ok(
+      beside({ id: "g", name: "G", test: { kind: "kerf", kerfs: [0.1] } }),
+    );
+    assert.ok(
+      beside({
+        id: "g",
+        name: "G",
+        inlay: { part: "insert", number: 1, kerf: 0.1 },
+      }),
+    );
+    assert.ok(!beside({ id: "g", name: "G" }));
   });
 });
 

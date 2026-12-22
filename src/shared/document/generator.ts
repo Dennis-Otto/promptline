@@ -311,7 +311,7 @@ function partProblem(raw: Record<string, unknown>): string | null {
 /** The most slits a hinge takes, so that a typo can't make a million. */
 export const MAX_SLITS = 20_000;
 
-/** The columns of a hinge over its width, at most its spacing apart, and the slits of each. */
+/** The columns of a hinge over its width, about its spacing apart, and the slits of each. */
 function hingeColumns(
   width: number,
   height: number,
@@ -598,16 +598,23 @@ function gearPath(gear: Extract<Part, { type: "gear" }>): string {
   const points: (readonly [number, number])[] = [];
   for (let tooth = 0; tooth < teeth; tooth += 1) {
     const middle = (tooth * 2 * Math.PI) / teeth;
-    // The root before it, then up the one flank, over the tip, down the other.
+    // The root before it, then up the one flank, over the tip, down the other. Where the
+    // root lies outside the base circle, from 42 teeth on, the flank begins on the root:
+    // the angle of the tooth on the base circle would lie behind the middle of the gap,
+    // in the tooth before.
     points.push(polar(root, middle - Math.PI / teeth));
-    points.push(polar(root, middle - half));
+    if (root < base) {
+      points.push(polar(root, middle - half));
+    }
     for (const point of flank) {
       points.push(polar(point.radius, middle - half + point.angle));
     }
     for (const point of [...flank].reverse()) {
       points.push(polar(point.radius, middle + half - point.angle));
     }
-    points.push(polar(root, middle + half));
+    if (root < base) {
+      points.push(polar(root, middle + half));
+    }
   }
   const outline = ring(points);
   return gear.bore > 0 ? `${outline} ${circle(0, 0, gear.bore / 2)}` : outline;
