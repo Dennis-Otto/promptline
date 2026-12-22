@@ -413,9 +413,10 @@ async function body(request: IncomingMessage): Promise<unknown> {
 
 /** Starts the server on 127.0.0.1, and resolves once it listens. */
 export async function startMcp(options: McpOptions): Promise<RunningMcp> {
-  const http = createServer(async (request, response) => {
-    const url = new URL(String(request.url), "http://127.0.0.1");
-    if (url.pathname !== PATH) {
+  const serve = async (request: IncomingMessage, response: ServerResponse) => {
+    // A path that is none, such as //, is no URL and names no page of the server.
+    const url = URL.parse(String(request.url), "http://127.0.0.1");
+    if (url?.pathname !== PATH) {
       return answer(response, 404, `Promptline serves MCP at ${PATH} only.`);
     }
     const token = /^Bearer (.+)$/.exec(
@@ -521,6 +522,13 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
     });
     await server.connect(transport);
     await transport.handleRequest(request, response, parsed);
+  };
+  // A client whose request fails here sees its connection end, rather than wait for ever.
+  const http = createServer((request, response) => {
+    serve(request, response).catch((error: Error) => {
+      console.warn("The MCP server failed to answer:", error);
+      response.destroy();
+    });
   });
   const listen = (port: number) =>
     new Promise<number>((resolve, reject) => {
