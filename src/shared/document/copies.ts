@@ -74,10 +74,15 @@ export function freeName(document: Document, base: string): string {
 /** How far a duplicate or a pasted copy lies from its original, in mm, so that it shows. */
 export const COPY_OFFSET = 5;
 
-/** What copy keeps of an object: the object, and the layer that held it. */
+/** What copy keeps of an object: the object, the layer that held it, and its group. */
 export interface Copied {
   readonly object: DrawObject;
   readonly layer: Id;
+  /**
+   * Its group as it was, as another drawing that it is pasted into may have another
+   * group of the same id, whose marks and numbers of a box aren't its own.
+   */
+  readonly group?: Group | undefined;
 }
 
 export function named(count: number, single: string): string {
@@ -102,18 +107,17 @@ function copiedGroups(
       members.set(group, (members.get(group) ?? 0) + 1);
     }
   }
-  const chosen = new Map<Id, number>();
-  for (const { object } of copied) {
-    if (object.group) {
-      chosen.set(object.group, (chosen.get(object.group) ?? 0) + 1);
+  const chosen = new Map<Group, number>();
+  for (const { group } of copied) {
+    if (group) {
+      chosen.set(group, (chosen.get(group) ?? 0) + 1);
     }
   }
   const nameOf = freeNames(document);
   const groups = new Map<Id, Group>();
-  for (const [id, count] of chosen) {
-    const kept = document.groups?.[id];
-    if (kept && members.get(id) === count) {
-      groups.set(id, {
+  for (const [kept, count] of chosen) {
+    if (document.groups?.[kept.id] && members.get(kept.id) === count) {
+      groups.set(kept.id, {
         ...copiedGroup(kept, (each) => copies.get(each)),
         id: ids.next("group"),
         name: nameOf(kept.name.replace(/ \d+$/, "")),
@@ -203,10 +207,14 @@ export function copyOf(document: Document, selection: readonly Id[]): Copied[] {
   return document.layers.flatMap((layer) =>
     layer.objects
       .filter((id) => chosen.has(id))
-      .map((id) => ({
-        object: document.objects[id] as DrawObject,
-        layer: layer.id,
-      })),
+      .map((id) => {
+        const object = document.objects[id] as DrawObject;
+        return {
+          object,
+          layer: layer.id,
+          group: document.groups?.[object.group ?? ""],
+        };
+      }),
   );
 }
 

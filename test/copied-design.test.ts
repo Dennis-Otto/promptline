@@ -9,7 +9,11 @@ import {
 import { alongEdit } from "../src/shared/document/along.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import { LEFT_OUT } from "../src/shared/document/copied-relations.ts";
-import { duplicateEdit } from "../src/shared/document/copies.ts";
+import {
+  copyOf,
+  duplicateEdit,
+  pasteEdit,
+} from "../src/shared/document/copies.ts";
 import { History } from "../src/shared/document/history.ts";
 import { laidCopies } from "../src/shared/document/laid-copies.ts";
 import {
@@ -227,6 +231,104 @@ describe("a design copied as a whole", () => {
     assert.equal((beside.objects["image-4"] as Picture).depth?.from, "image-3");
     const kept = applyAll(source, one.operations).document;
     assert.equal((kept.objects["image-3"] as Picture).depth?.from, "image-1");
+  });
+});
+
+describe("the marks of the copies of a design", () => {
+  const all = (document: Document) => Object.keys(document.objects);
+  const SHIFTED: Matrix = [1, 0, 0, 1, 80, 0];
+  /** What the marks of a drawing frame, each set of them. */
+  const framed = (document: Document) =>
+    markGroups(document).map((marks) => rects(marks.frames));
+
+  it("frame each copy, so that the job of the cutter leaves its print out too", () => {
+    const document = marked();
+    const copies: [string, readonly Operation[] | undefined][] = [
+      ["duplicate", duplicateEdit(document, all(document))?.edit.operations],
+      ["repeat", copiesAt(document, all(document), [SHIFTED]).operations],
+      [
+        "laid",
+        laidCopies(document, all(document), [SHIFTED], () => "Blank 1")
+          .operations,
+      ],
+    ];
+    for (const [name, operations] of copies) {
+      const after = committed(document, { operations: operations ?? [] });
+      assert.deepEqual(
+        framed(after),
+        [
+          ["rect-1", "rect-2"],
+          ["rect-3", "rect-4"],
+        ],
+        name,
+      );
+      assert.deepEqual(rects(printedAlready(after)), ["rect-1", "rect-3"]);
+    }
+  });
+
+  it("stay a group of their own beside each copy laid, of one object too", () => {
+    const document = marked();
+    const places = [SHIFTED, [1, 0, 0, 1, 0, 150] as Matrix];
+    const laid = laidCopies(document, all(document), places, (at) => `B${at}`);
+    const groups = (copy: Id[] | undefined) =>
+      [
+        ...new Set(
+          copy?.map((id) => laid.document.objects[id]?.group ?? undefined),
+        ),
+      ].map((group) => group && laid.document.groups?.[group]?.name);
+    assert.deepEqual(laid.copies.map(groups), [
+      ["B0", "Alignment marks 1"],
+      ["B1", "Alignment marks 2"],
+    ]);
+    // The print alone with its marks needs no group for itself.
+    const marks = markGroups(document)[0]?.objects ?? [];
+    const one = laidCopies(document, ["rect-1", ...marks], [SHIFTED], String);
+    assert.deepEqual(framed(one.document).at(-1), ["rect-3"]);
+    assert.equal(one.document.objects["rect-3"]?.group, undefined);
+    // The marks alone are plain shapes of one group.
+    const bare = laidCopies(document, marks, [SHIFTED], () => "Rings");
+    assert.equal(framed(bare.document).length, 1);
+    assert.equal(
+      bare.document.groups?.[
+        bare.document.objects[bare.copies[0]?.[0] as Id]?.group as Id
+      ]?.name,
+      "Rings",
+    );
+  });
+
+  it("give way to one set round all that the plate prints, as a photo wouldn't tell them apart", () => {
+    const document = marked();
+    const repeated = committed(
+      document,
+      copiesAt(document, all(document), [SHIFTED]),
+    );
+    const placed = marksEdit(repeated, 0);
+    assert.ok(placed.result === "placed" && placed.again);
+    const after = committed(repeated, placed);
+    assert.deepEqual(framed(after), [["rect-1", "rect-3", "rect-2", "rect-4"]]);
+    // No ring of a copy is left on the print, and the new ones take the ids of the old.
+    assert.equal(all(after).length, 4 + 6);
+    assert.equal(all(after).filter((id) => /^path-[123]$/.test(id)).length, 3);
+    assert.equal(marksEdit(after, 0).result, "kept");
+  });
+
+  it("are those of the drawing copied from, not of a group with the same id in the one pasted into", () => {
+    const source = marked();
+    const copied = copyOf(source, all(source));
+    // The other drawing has a set of its own, of the same ids, round one more shape.
+    const other = drawing(
+      [rect("rect-1", 60, "#0000aa"), rect("rect-3", 140, "#0000aa")],
+      [rect("rect-2", 60, null)],
+    );
+    const placed = marksEdit(other, 0);
+    assert.ok(placed.result === "placed");
+    const into = committed(other, placed);
+    assert.deepEqual(Object.keys(into.groups ?? {}), ["group-1"]);
+    const after = committed(into, pasteEdit(into, copied)?.edit ?? null);
+    assert.deepEqual(framed(after), [
+      ["rect-1", "rect-3", "rect-2"],
+      ["rect-4", "rect-5"],
+    ]);
   });
 });
 
