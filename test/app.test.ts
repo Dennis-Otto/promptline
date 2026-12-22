@@ -38,6 +38,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
+import { YES_WAIT } from "../src/main/confirm.ts";
 import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
 import { knownFont } from "../src/main/font.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
@@ -86,6 +87,7 @@ import { tokenCountLine } from "./codex-rollouts.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
+import { smallCodec } from "./picture-codec.ts";
 import { assembledBox } from "./solidcraft-fakes.ts";
 import { tempFolder } from "./temp.ts";
 import { FakeClock } from "./x1-fakes.ts";
@@ -1059,6 +1061,10 @@ describe("startApp", () => {
   it("asks before the X1 moves its head in a window of its own, light or dark as the app is", async (t) => {
     // The window shows when its page says how high it is, not after a while.
     t.mock.timers.enable({ apis: ["setTimeout"] });
+    // A yes counts once the question has shown for a moment (confirm.ts).
+    let read = 0;
+    const started = performance.now();
+    t.mock.method(performance, "now", () => started + read);
     for (const [dark, backgroundColor] of [
       [true, "#28282c"],
       [false, "#f6f6f8"],
@@ -1123,6 +1129,9 @@ describe("startApp", () => {
       fake.ipcListeners.get("confirm-fit")?.(...([event, 180] as never[]));
       assert.equal(question.shown, true);
       assert.deepEqual(question.size, [440, 180]);
+      fake.ipcListeners.get("confirm-answer")?.(...([event, 0] as never[]));
+      assert.equal(question.closed, 0);
+      read += YES_WAIT;
       fake.ipcListeners.get("confirm-answer")?.(...([event, 0] as never[]));
       assert.equal(await asked, true);
       assert.equal(question.closed, 1);
@@ -4148,13 +4157,10 @@ describe("the chat of the app", () => {
     const fake = fakeElectron(false);
     // A codec that reads the picture, then no more.
     let readable = true;
-    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
-      createFromBuffer: () => ({
-        isEmpty: () => !readable,
-        getSize: () => ({ width: 20, height: 10 }),
-        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
-      }),
-    };
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = smallCodec(
+      1,
+      () => readable,
+    );
     const { agents } = host(
       `${JSON.stringify({ type: "thread.started", thread_id: "t-7" })}
 `,
@@ -4275,13 +4281,10 @@ describe("the chat of the app", () => {
     const fake = fakeElectron(false);
     // A codec that makes pictures small while it may.
     let readable = false;
-    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
-      createFromBuffer: () => ({
-        isEmpty: () => !readable,
-        getSize: () => ({ width: 20, height: 10 }),
-        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 2]) }),
-      }),
-    };
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = smallCodec(
+      2,
+      () => readable,
+    );
     const { agents } = host(
       `${JSON.stringify({ type: "thread.started", thread_id: "t-8" })}
 `,
@@ -4663,13 +4666,10 @@ describe("the chat of the app", () => {
     }) as [string, string];
     const fake = fakeElectron(false);
     let readable = true;
-    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
-      createFromBuffer: () => ({
-        isEmpty: () => !readable,
-        getSize: () => ({ width: 20, height: 10 }),
-        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
-      }),
-    };
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = smallCodec(
+      1,
+      () => readable,
+    );
     const { agents, runs, saved } = host(
       `${JSON.stringify({ type: "thread.started", thread_id: "t-8" })}\n`,
     );
@@ -10349,13 +10349,12 @@ describe("models of 3D of pictures in the app", () => {
   /** The app on that crystal, TripoSR's files from a test's host, fal.ai at one of its own. */
   async function started(models?: string, fal?: string) {
     const fake = fakeElectron(false);
-    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
-      createFromBuffer: (bytes: Uint8Array) => ({
-        isEmpty: () => bytes.length < 8,
-        getSize: () => ({ width: 2, height: 2 }),
-        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
-      }),
-    };
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = smallCodec(
+      1,
+      // Anything shorter than a PNG of a pixel isn't a picture.
+      (bytes) => bytes.length >= 8,
+      { width: 2, height: 2 },
+    );
     const keys = new ProviderKeys(null, {
       isEncryptionAvailable: () => true,
       encryptString: (text) => Buffer.from(text, "utf8"),
@@ -10952,14 +10951,12 @@ describe("the pictures of the chat in the app", () => {
     const standIn = path.join(folder, "drawn.png");
     writeFileSync(standIn, PNG);
     const fake = fakeElectron(false);
-    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = smallCodec(
+      1,
       // Anything shorter than a PNG of a pixel isn't a picture.
-      createFromBuffer: (bytes: Uint8Array) => ({
-        isEmpty: () => bytes.length < 8,
-        getSize: () => ({ width: 2, height: 2 }),
-        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
-      }),
-    };
+      (bytes) => bytes.length >= 8,
+      { width: 2, height: 2 },
+    );
     const history = withPicture();
     startApp(
       fake.electron,

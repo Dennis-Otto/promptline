@@ -161,6 +161,20 @@ describe("a project of Atomm, read", () => {
     }
   });
 
+  it("cuts no emoji in half, and reads a project whose date no calendar has", () => {
+    // The API of an agent refuses a whole message for half a character.
+    const fires = "🔥".repeat(150);
+    const { project } = projectOf(link, {
+      title: "A box",
+      createdByName: `x${fires}`,
+      publishedAt: 1e13,
+      editedAt: 253_402_214_400,
+    });
+    assert.equal(project.creator, `x${"🔥".repeat(99)} […]`);
+    assert.equal(project.published, undefined);
+    assert.equal(project.updated, "9999-12-31");
+  });
+
   it("asks Atomm's API without a cookie, by the user's sign-in where given", async () => {
     const fetcher = fakeFetch(projectRoutes());
     const read = await readAtomm(fetcher, link);

@@ -21,35 +21,72 @@ export const SLIDE_PIXELS = 480;
 /** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
 export const AGENT_PIXELS = 384;
 
+/** A picture made small, as the codec of Electron holds it. */
+interface SmallPicture {
+  /** Its pixels, four bytes each, the fourth its alpha, by which the others are dimmed already. */
+  toBitmap(): Buffer;
+  toJPEG(quality: number): Buffer;
+}
+
 /** The codec of pictures of Electron, nativeImage, as far as the app uses it. */
 export interface PictureCodec {
   createFromBuffer(buffer: Buffer): {
     isEmpty(): boolean;
     getSize(): { width: number; height: number };
-    resize(options: { width: number; height: number; quality?: "good" }): {
-      toJPEG(quality: number): Buffer;
-    };
+    resize(options: {
+      width: number;
+      height: number;
+      quality?: "good";
+    }): SmallPicture;
   };
+  createFromBitmap(
+    pixels: Buffer,
+    size: { width: number; height: number },
+  ): Pick<SmallPicture, "toJPEG">;
 }
 
 /**
- * Makes a picture small, as a JPEG whose longer side is at most `longest` pixels; null
- * where the codec can't read it, or where there is no codec, as in the tests.
+ * The pixels of a picture on white, where some of them are clear; null for one that is
+ * opaque. A JPEG keeps no alpha: the codec wrote what is clear as black, so that a
+ * black logo without a background became a black square.
+ */
+export function onWhite(pixels: Buffer): Buffer | null {
+  let made: Buffer | null = null;
+  for (let at = 3; at < pixels.length; at += 4) {
+    const clear = 255 - (pixels[at] as number);
+    if (clear > 0) {
+      made ??= Buffer.from(pixels);
+      for (let part = at - 3; part < at; part += 1) {
+        made[part] = Math.min(255, (pixels[part] as number) + clear);
+      }
+      made[at] = 255;
+    }
+  }
+  return made;
+}
+
+/**
+ * Makes a picture small, as a JPEG whose longer side is at most `longest` pixels, what
+ * is clear of it on white; null where the codec can't read it, or where there is no
+ * codec, as in the tests.
  */
 export function shrinker(
   codec?: PictureCodec,
 ): (bytes: Uint8Array, longest?: number) => Uint8Array | null {
   return (bytes, longest = THUMB_PIXELS) => {
-    const picture = codec?.createFromBuffer(Buffer.from(bytes));
-    if (!picture || picture.isEmpty()) {
+    if (!codec) {
+      return null;
+    }
+    const picture = codec.createFromBuffer(Buffer.from(bytes));
+    if (picture.isEmpty()) {
       return null;
     }
     const { width, height } = picture.getSize();
-    return new Uint8Array(
-      picture
-        .resize({ ...shrunk(width, height, longest), quality: "good" })
-        .toJPEG(80),
-    );
+    const size = shrunk(width, height, longest);
+    const small = picture.resize({ ...size, quality: "good" });
+    const pixels = onWhite(small.toBitmap());
+    const opaque = pixels ? codec.createFromBitmap(pixels, size) : small;
+    return new Uint8Array(opaque.toJPEG(80));
   };
 }
 

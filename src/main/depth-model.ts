@@ -71,6 +71,43 @@ export interface Fetched {
   readonly body: ReadableStream<Uint8Array> | null;
 }
 
+/** How long a download may bring nothing before it counts as broken off, in ms. */
+export const STALL = 60_000;
+
+/**
+ * The pieces of a download as they come. One that brings nothing for `stall` ms breaks
+ * off: it never ended by itself, and each later ask for the model waited for it.
+ */
+export async function* piecesOf(
+  body: ReadableStream<Uint8Array>,
+  stall: number = STALL,
+): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([
+        reader.read(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`nothing came for ${stall / 1000} s`)),
+            stall,
+          );
+        }),
+      ]);
+      clearTimeout(timer);
+      if (done) {
+        return;
+      }
+      yield value;
+    }
+  } finally {
+    clearTimeout(timer);
+    // What is still on its way is for nobody; the end of a whole one changes nothing.
+    reader.cancel().catch(() => undefined);
+  }
+}
+
 /** The files of the folder of models, which the tests stand in for. */
 export interface ModelFiles {
   /** The bytes of a file; null where there is none. */
@@ -91,8 +128,14 @@ export const diskFiles: ModelFiles = {
   },
   write: (file, bytes) => {
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(`${file}.part`, bytes);
-    renameSync(`${file}.part`, file);
+    const part = `${file}.part`;
+    try {
+      writeFileSync(part, bytes);
+      renameSync(part, file);
+    } finally {
+      // Gone already, unless the disk was full or the file is held.
+      rmSync(part, { force: true });
+    }
   },
   remove: (file) => rmSync(file, { force: true }),
 };
@@ -195,13 +238,8 @@ export class DepthModel {
     const chunks: Uint8Array[] = [];
     let received = 0;
     let told = -1;
-    const reader = response.body.getReader();
     try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) {
-          break;
-        }
+      for await (const value of piecesOf(response.body)) {
         chunks.push(value);
         hash.update(value);
         received += value.length;

@@ -47,6 +47,7 @@ import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
+import { sayYes } from "./e2e-question.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
 import { stillsSteps } from "./e2e-stills.mjs";
 import { crowdedTabsSteps } from "./e2e-tabs.mjs";
@@ -1222,9 +1223,7 @@ async function steps(page, app) {
       declinedMove.measured.value === null,
     `The question before the head moves came as ${JSON.stringify(declinedMove)}`,
   );
-  const allowedMove = await askedToMeasure((question) =>
-    question.click("#confirm button.default"),
-  );
+  const allowedMove = await askedToMeasure(sayYes);
   const questionsLeft = await app.evaluate(
     ({ BrowserWindow }) =>
       new Promise((resolve) => {
@@ -9994,14 +9993,13 @@ async function startScanSteps(page, app) {
       { timeout: 15_000 },
     );
     const asked = await question.evaluate(() => document.body.textContent);
-    await (yes
-      ? question.click("#confirm button.default")
-      : question.keyboard.press("Escape")
-    ).catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
+    await (yes ? sayYes(question) : question.keyboard.press("Escape")).catch(
+      (error) => {
+        if (!question.isClosed()) {
+          throw error;
+        }
+      },
+    );
     return { asked, result: await started };
   };
   const textOf = (answer) =>

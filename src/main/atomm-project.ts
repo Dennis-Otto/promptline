@@ -9,6 +9,7 @@
  * user's own sign-in at Atomm where a file is downloaded.
  */
 import { unzipSync } from "fflate";
+import { cutText } from "../shared/cut-text.ts";
 import { DocumentError } from "../shared/document/model.ts";
 import { MAX_XS } from "../shared/document/xs-import.ts";
 import {
@@ -121,7 +122,7 @@ function words(value: unknown, most = 200): string | undefined {
     return undefined;
   }
   const trimmed = value.trim();
-  return trimmed.length > most ? `${trimmed.slice(0, most)} […]` : trimmed;
+  return trimmed.length > most ? `${cutText(trimmed, most)} […]` : trimmed;
 }
 
 /** A finite number, or undefined. */
@@ -140,10 +141,13 @@ function plain(value: unknown, most: number): string | undefined {
   );
 }
 
-/** A day of seconds since 1970, as YYYY-MM-DD; undefined for none. */
+/** The last second that is a day of a year of four digits. */
+const LAST_SECOND = Date.UTC(9999, 11, 31) / 1000;
+
+/** A day of seconds since 1970, as YYYY-MM-DD; undefined for none, or one that no calendar has. */
 function day(value: unknown): string | undefined {
   const seconds = amount(value);
-  return seconds && seconds > 0
+  return seconds && seconds > 0 && seconds <= LAST_SECOND
     ? new Date(seconds * 1000).toISOString().slice(0, 10)
     : undefined;
 }

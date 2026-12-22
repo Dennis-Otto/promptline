@@ -14,7 +14,7 @@ import {
   maskOf,
 } from "../src/shared/camera/blank-bed.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
-import type { BedPhoto, Point } from "../src/shared/document/bed.ts";
+import type { Bed, BedPhoto, Point } from "../src/shared/document/bed.ts";
 import {
   handDrawnOnScan,
   handDrawnRefusal,
@@ -323,6 +323,56 @@ describe("traceBlanks", () => {
     assert.equal(search.scale, 0.1);
     assert.equal(run.shown[0]?.kind, "trace");
     assert.equal(run.shown.at(-1), null);
+  });
+
+  it("adds the outline to the drawing as it is once the blank is found", async () => {
+    let document = scanned([[rectangle(200, 200, 30, 30)]]);
+    const run = deps(document, [blankOf(10, 20, 30, 40)]);
+    /** Traces while the user goes on with the drawing. */
+    const tracing = (meanwhile: () => void) =>
+      traceBlanks({
+        ...run.deps,
+        document: () => document,
+        search: async (search, progress) => {
+          const found = await run.deps.search(search, progress);
+          meanwhile();
+          return found;
+        },
+        commit: (_label, operations) => {
+          document = applyAll(document, operations).document;
+        },
+      });
+    // Where the outline would go, the user draws a path of the same id, and keeps the
+    // bed with the project.
+    const [id] = tracedEdit(document, [blankOf(10, 20, 30, 40)]).ids;
+    const drawn = pathOf(id as string, [rectangle(0, 0, 5, 5)]);
+    const traced = await tracing(() => {
+      document = applyAll(document, [
+        {
+          type: "add-object",
+          layer: document.layers[0]?.id as string,
+          index: 0,
+          object: drawn,
+        },
+        { type: "set-bed", bed: { ...document.bed, kept: true } as Bed },
+      ]).document;
+    });
+    assert.notEqual(traced.blanks[0]?.id, id);
+    assert.equal(document.objects[id as string], drawn);
+    assert.equal(document.bed?.kept, true);
+    assert.equal(document.bed?.pieces?.length, 2);
+    // Another scan came: its blanks lie elsewhere, and it stays.
+    const next = { ...(document.bed?.photo as BedPhoto) };
+    await assert.rejects(
+      tracing(() => {
+        document = {
+          ...document,
+          bed: { ...document.bed, photo: next } as Bed,
+        };
+      }),
+      /The scan under the drawing changed while the blank was traced/,
+    );
+    assert.equal(document.bed?.photo, next);
   });
 
   it("traces every blank without a point, without showing it", async () => {

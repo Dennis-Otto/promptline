@@ -21,6 +21,20 @@ export const FAL_LONGEST = 10 * 60_000;
 /** How often the queue is asked how the model stands, in ms. */
 export const FAL_EVERY = 2000;
 
+/**
+ * How long the answers to a model that is queued may stay away before Promptline gives
+ * it up, in ms: fal.ai makes it, and bills it, whether or not this computer lost its
+ * connection for a moment.
+ */
+export const FAL_LOST = 60_000;
+
+/** How long an answer of the queue may take, and the file of a model, in ms. */
+const ANSWER_TIME = 2 * 60_000;
+const FILE_TIME = 5 * 60_000;
+
+/** The states of HTTP that pass by themselves: too late, too many, or a server on its way. */
+const PASSING = new Set([408, 429, 502, 503, 504]);
+
 /** The most bytes of a model that comes back. */
 const MOST_BYTES = 100 * 1024 * 1024;
 
@@ -40,6 +54,7 @@ export interface FalHost {
       readonly method?: string;
       readonly headers?: Record<string, string>;
       readonly body?: string;
+      readonly signal?: AbortSignal;
     },
   ) => Promise<FalResponse>;
   readonly wait: (ms: number) => Promise<void>;
@@ -52,6 +67,9 @@ export interface FalHost {
 export class FalError extends Error {
   override name = "FalError";
 }
+
+/** Why an answer didn't come that may come in a moment, such as where the connection broke. */
+class PassingError extends FalError {}
 
 /** The queue that the environment names in PROMPTLINE_FAL_URL, as the end-to-end test does with a server of its own; fal.ai's otherwise. */
 export function falQueue(env: NodeJS.ProcessEnv): string {
@@ -115,7 +133,8 @@ function onHost(address: unknown, queue: string, files: boolean): boolean {
 /**
  * The model of 3D of a picture, a data URL, by TRELLIS on fal.ai with the key, as a
  * GLB: the request queued, its state asked every FAL_EVERY ms for at most FAL_LONGEST,
- * then the model fetched. A FalError says why not.
+ * then the model fetched. Once it is queued, an answer that doesn't come is asked for
+ * again for FAL_LOST ms, as the user pays for the model. A FalError says why not.
  */
 export async function falModel(
   host: FalHost,
@@ -127,26 +146,56 @@ export async function falModel(
     Authorization: `Key ${key}`,
     "Content-Type": "application/json",
   };
+  /** The JSON that the queue answers. */
   const ask = async (
     url: string,
     init?: { method: string; body?: string },
-  ): Promise<FalResponse> => {
+  ): Promise<unknown> => {
+    let response: FalResponse;
     try {
-      return await host.fetch(url, { ...init, headers });
+      response = await host.fetch(url, {
+        ...init,
+        headers,
+        signal: AbortSignal.timeout(ANSWER_TIME),
+      });
     } catch (error) {
-      throw new FalError(
+      throw new PassingError(
         `fal.ai couldn't be reached (${(error as Error).message}): check the connection to the internet and try again.`,
       );
     }
+    if (!response.ok) {
+      const why = await refusal(response);
+      throw PASSING.has(response.status) ? new PassingError(why.message) : why;
+    }
+    try {
+      return await response.json();
+    } catch (error) {
+      throw new PassingError(
+        `The answer of fal.ai can't be read (${(error as Error).message}): try again.`,
+      );
+    }
   };
-  const submitted = await ask(`${queue}/${FAL_MODEL}`, {
+  /** Runs a step for a model that is queued again while what stops it may pass. */
+  const patient = async <T>(step: () => Promise<T>): Promise<T> => {
+    const since = host.now();
+    for (;;) {
+      try {
+        return await step();
+      } catch (error) {
+        if (
+          !(error instanceof PassingError) ||
+          host.now() - since >= FAL_LOST
+        ) {
+          throw error;
+        }
+      }
+      await host.wait(FAL_EVERY);
+    }
+  };
+  const request = (await ask(`${queue}/${FAL_MODEL}`, {
     method: "POST",
     body: JSON.stringify({ image_url: picture }),
-  });
-  if (!submitted.ok) {
-    throw await refusal(submitted);
-  }
-  const request = (await submitted.json()) as {
+  })) as {
     status_url?: unknown;
     response_url?: unknown;
     cancel_url?: unknown;
@@ -163,11 +212,7 @@ export async function falModel(
   const responseUrl = request.response_url as string;
   const started = host.now();
   for (;;) {
-    const stated = await ask(statusUrl);
-    if (!stated.ok) {
-      throw await refusal(stated);
-    }
-    const status = (await stated.json()) as {
+    const status = (await patient(() => ask(statusUrl))) as {
       status?: unknown;
       error?: unknown;
     };
@@ -189,11 +234,7 @@ export async function falModel(
     }
     await host.wait(FAL_EVERY);
   }
-  const answered = await ask(responseUrl);
-  if (!answered.ok) {
-    throw await refusal(answered);
-  }
-  const result = (await answered.json()) as {
+  const result = (await patient(() => ask(responseUrl))) as {
     model_mesh?: { url?: unknown; file_size?: unknown };
   };
   const file = result.model_mesh?.url;
@@ -202,21 +243,7 @@ export async function falModel(
       "fal.ai gave no model, or one at an address outside its store, which Promptline doesn't fetch.",
     );
   }
-  // The file comes from fal.ai's store without the key.
-  let fetched: FalResponse;
-  try {
-    fetched = await host.fetch(file as string);
-  } catch (error) {
-    throw new FalError(
-      `The model of fal.ai didn't download (${(error as Error).message}): try again.`,
-    );
-  }
-  if (!fetched.ok) {
-    throw new FalError(
-      `The model of fal.ai didn't download (HTTP ${fetched.status}): try again.`,
-    );
-  }
-  const bytes = new Uint8Array(await fetched.arrayBuffer());
+  const bytes = await patient(() => fileOf(host, file as string));
   const glb =
     bytes.length >= 12 &&
     bytes[0] === 0x67 &&
@@ -227,6 +254,31 @@ export async function falModel(
     throw new FalError(
       "fal.ai gave a file that is no GLB of a size that Promptline reads.",
     );
+  }
+  return bytes;
+}
+
+/** The bytes of a file of fal.ai's store, which is asked without the key. */
+async function fileOf(host: FalHost, url: string): Promise<Uint8Array> {
+  let response: FalResponse;
+  let bytes: Uint8Array;
+  try {
+    response = await host.fetch(url, {
+      signal: AbortSignal.timeout(FILE_TIME),
+    });
+    bytes = response.ok
+      ? new Uint8Array(await response.arrayBuffer())
+      : new Uint8Array();
+  } catch (error) {
+    throw new PassingError(
+      `The model of fal.ai didn't download (${(error as Error).message}): try again.`,
+    );
+  }
+  if (!response.ok) {
+    const why = `The model of fal.ai didn't download (HTTP ${response.status}): try again.`;
+    throw PASSING.has(response.status)
+      ? new PassingError(why)
+      : new FalError(why);
   }
   return bytes;
 }
