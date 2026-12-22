@@ -8,8 +8,26 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { build } from "esbuild";
+import { build as bundle } from "esbuild";
+import { licenseTexts, packagesOf } from "./licenses.ts";
+import { outside } from "./outside.ts";
 import { phoneTexts } from "./phone-texts.ts";
+
+/** The packages of which a bundle or a copy holds a part, whose licenses go along. */
+const packages = new Set([
+  "@fontsource/inter",
+  "lucide-static",
+  "onnxruntime-web",
+  "tesseract.js",
+  "tesseract.js-core",
+]);
+/** Bundles as esbuild does, and keeps in mind the packages that went in. */
+const build = async (options) => {
+  const { metafile } = await bundle({ metafile: true, ...options });
+  for (const name of packagesOf(metafile)) {
+    packages.add(name);
+  }
+};
 
 // What the page imports only once it needs it, such as the sheets that the user opens
 // rarely (src/renderer/later.ts), comes in chunks of its own beside it, which the page
@@ -274,18 +292,15 @@ await build({
 });
 // The main process in one file, over the hundreds of modules that tsc writes, which it
 // would read, resolve and link one by one before the window opens: a start a second
-// sooner. Outside it stay Electron, the updater, which loads only once the app looks
-// for an update, and the packages that find files of their own beside them, such as
-// WebAssembly; the workers of the main process run the files of tsc as before.
+// sooner. Outside it stay Electron and the packages of scripts/outside.ts, which the
+// installers carry.
 // What the main process imports only once the window opens, such as the MCP server
 // with its tools, zod and the MCP SDK (src/main/mcp/later.ts), comes in chunks of its
 // own beside it; the chunks of an earlier build go first.
-const OUTSIDE = [
-  "electron",
-  "electron-updater",
-  "@salusoft89/planegcs",
-  "pdfjs-dist",
-];
+// The packages of CommonJS in it ask for those of Node by require, in each chunk.
+const REQUIRE = {
+  js: 'import { createRequire as bundleRequire } from "node:module";\nconst require = bundleRequire(import.meta.url);',
+};
 rmSync("dist/main/chunks", { recursive: true, force: true });
 await build({
   entryPoints: { index: "src/main/index.ts" },
@@ -297,22 +312,21 @@ await build({
   format: "esm",
   platform: "node",
   target: "node22",
-  // The packages of CommonJS in it ask for those of Node by require, in each chunk.
-  banner: {
-    js: 'import { createRequire as bundleRequire } from "node:module";\nconst require = bundleRequire(import.meta.url);',
-  },
-  plugins: [
-    {
-      name: "outside",
-      setup(build) {
-        build.onResolve({ filter: /^[^./]/ }, ({ path }) =>
-          OUTSIDE.some((name) => path === name || path.startsWith(`${name}/`))
-            ? { path, external: true }
-            : undefined,
-        );
-      },
-    },
-  ],
+  banner: REQUIRE,
+  plugins: [outside],
+  logLevel: "warning",
+});
+// The thread of its long work in one file too, in place of the one that tsc wrote: it
+// starts without reading some 160 modules, and the installers need none of them.
+await build({
+  entryPoints: ["src/main/work/index.ts"],
+  outfile: "dist/main/work/index.js",
+  allowOverwrite: true,
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  target: "node22",
+  banner: REQUIRE,
   logLevel: "warning",
 });
 copyFileSync(
@@ -354,3 +368,6 @@ copyFileSync(
   "node_modules/lucide-static/LICENSE",
   "dist/renderer/icons-LICENSE.txt",
 );
+// The licenses of the packages of which the app holds a part, whose folders the
+// installers leave out.
+writeFileSync("dist/THIRD-PARTY-LICENSES.txt", licenseTexts([...packages]));

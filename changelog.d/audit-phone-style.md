@@ -44,3 +44,6 @@
   before with 5,000 objects, and shows again at once after another tab.
 - The page of the phone is a third as large, and so opens sooner: it brings only the texts that
   it shows. The worker that makes the parts of the 3D view is a sixteenth of its size.
+- Promptline takes some 110 MB less on your disk, and its installer is smaller: the packages that are
+  built into the app no longer lie beside it a second time, and of Chromium's own languages it brings
+  English and German alone.
