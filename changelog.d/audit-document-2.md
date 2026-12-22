@@ -11,6 +11,7 @@
 - *Place* of how many more fit lays the copies on the plate that the part lies on, no longer all on the first.
 - A formula such as `max(10,5)`, which took the comma for a decimal comma and gave 10.5, is refused with the semicolon that parts its values, and the window says why a formula is refused in German too.
 - After *Order the cuts inside out*, a box and a kit still take a measured kerf, keep the outline of each panel under its name when their numbers change, and go together in 3D as before.
+- An object that follows an ellipse stays where it is dropped beside it, where it jumped along the ellipse.
 
 ### Performance
 
@@ -19,3 +20,4 @@
 - The preview of an iron-on template with printed pieces, such as a set of round badges, shows in about a second where it took five.
 - The preview of an inlay of hundreds of shapes shows many times faster, half a second for 500 shapes with their numbers.
 - Finding a free place on material that the camera found, such as slices of a branch, takes a moment where it took seconds.
+- Each step of a drawing with many objects that follow a side or keep a centre leaves them alone where their side stays, instead of moving each four times to where it is.
