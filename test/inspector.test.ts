@@ -384,6 +384,7 @@ describe("a value typed into the inspector", () => {
         ["machine:o1", false],
         ["machine:o1-small", false],
         ["machine:o1-rotary", false],
+        ["machine:x1-rotary", false],
         ["machine:x1-crystal", false],
         ["save-machine", undefined],
         ["swap", undefined],
@@ -555,6 +556,7 @@ describe("a value typed into the inspector", () => {
         ["machine:o1", false],
         ["machine:o1-small", false],
         ["machine:o1-rotary", false],
+        ["machine:x1-rotary", false],
         ["machine:x1-crystal", false],
       ],
     );
@@ -600,6 +602,7 @@ describe("a value typed into the inspector", () => {
         ["machine:o1", false],
         ["machine:o1-small", false],
         ["machine:o1-rotary", false],
+        ["machine:x1-rotary", false],
         ["machine:x1-crystal", false],
         ["machine:own-1", true],
         ["remove-machine", undefined],

@@ -47,6 +47,7 @@ import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { ChatMessage } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
+import type { DeviceTestsState, TestAction } from "../shared/device-tests.ts";
 import type { CarriedDocument } from "../shared/document/carried.ts";
 import type {
   CompareAnswer,
@@ -708,6 +709,18 @@ export interface AppApi {
   onCutterButton(listener: () => void): void;
   /** The user's O1: found, paired by its button, the board in it, a new scan of its board, and its last scan. */
   readonly printer: PrinterCalls & SeriesCalls;
+  /** The guided test of the devices, as the main process keeps it. */
+  readonly deviceTests: {
+    state(): Promise<DeviceTestsState>;
+    /** Does what the user did in the guide; how it stands then. */
+    act(action: TestAction): Promise<DeviceTestsState>;
+    /** Brings the drawing of the test under way to the front; false where it can't come now. */
+    open(): Promise<boolean>;
+    /** The report on the clipboard, or saved where the user chooses: null where they cancel, or why it couldn't be. */
+    report(how: "copy" | "save"): Promise<true | string | null>;
+  };
+  /** Calls the listener as the tests change, in the window or on the phone. */
+  onDeviceTests(listener: (state: DeviceTestsState) => void): void;
   /** Calls the listener when the O1 waits for its button to be pressed. */
   onPrinterButton(listener: () => void): void;
   /** Calls the listener at each step of a scan that the O1 or the C1 runs, for the window or the chat. */
@@ -909,12 +922,35 @@ export function slideSource(picture: SlideShown): string {
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
 
+/** The site of an address, as a reader names it; null for no address. */
+function siteOf(address: unknown): string | null {
+  try {
+    return new URL(String(address)).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The label of a tool of Promptline in the chat, or its own name for another; a call of
- * run_tools also says what its steps do together, by its label, once its input came.
+ * run_tools also says what its steps do together, by its label, once its input came, a
+ * search of the web what it looks for, and a page that is read its site.
  */
 export function toolLabel(name: string, text: Text, input?: unknown): string {
-  const label = (input as { label?: unknown } | null | undefined)?.label;
+  const { label, query, url } = (input ?? {}) as {
+    label?: unknown;
+    query?: unknown;
+    url?: unknown;
+  };
+  if (name === "web_search" || name === "read_web_page") {
+    const site = siteOf(url);
+    if (typeof query === "string" && query.trim()) {
+      return text("chat.web.search", { query: query.trim() });
+    }
+    if (site) {
+      return text("chat.web.read", { site });
+    }
+  }
   if (name === "run_tools" && typeof label === "string" && label.trim()) {
     return text("chat.batch", { label: label.trim() });
   }

@@ -39,6 +39,8 @@ Three tabs at the top switch what it shows:
 - **Canvas** shows the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it, each with its number and its name. When the window or the agent shows another plate, the canvas glides to it. One finger moves it, two zoom it, a double tap fits it, and it stays where you left it while you write in the chat. Tap objects to point at them, see the drawing as lasered, take a photo of the bed, and undo or redo a step.
 - **Live** shows the live video of a camera of the X1, where an X1 is paired. You switch between the overview and the close-up camera, zoom in with two fingers, watch it full screen or in picture in picture over other apps, and stop it.
 
+While the window shows a step of [the guided test of your devices](xtool-devices.md#a-checklist-for-the-first-tests), a card at the top of every tab shows it too: what to do, what to look at, and its answers, for when you stand at the machine. Its command runs on the computer.
+
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. Everything changes on the phone as it changes on the computer, within half a second.
 
 A message that doesn't reach Promptline, as while the computer sleeps or the phone changes its network, comes back into the field with its photos, its sketches and its objects, and a line over the field says why. Tap **Send** again once Promptline is back.

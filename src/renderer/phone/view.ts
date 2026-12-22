@@ -5,6 +5,7 @@
  */
 import { Download, FileText, ListChecks } from "lucide";
 import type { LoggedChip } from "../../shared/chat-log.ts";
+import type { StepView } from "../../shared/device-tests.ts";
 import type { TurnState } from "../../shared/document/history.ts";
 import {
   plateCorner,
@@ -907,6 +908,34 @@ export function pinchView(
     before > 0 ? apart(to) / before : 1,
   );
   return panView(zoomed, middle(from), middle(to));
+}
+
+/**
+ * The step of the guided test of the devices as a card, in the words that the app sends
+ * in its language: what to do, what to look at, a line for what the user saw, and the
+ * answers. Its command runs on the computer, so the card only names it.
+ */
+export function testCardHtml(step: StepView, text: Text): string {
+  const line = (kind: string, words: string) =>
+    `<p class="test-line ${kind}">${escapeHtml(words)}</p>`;
+  return (
+    `<summary>${escapeHtml(step.title)} · ${escapeHtml(text("deviceTest.step", { at: step.at, of: step.of }))} · ${escapeHtml(step.device)}</summary>` +
+    (step.warning ? line("test-warning", step.warning) : "") +
+    line("test-say", step.say) +
+    (step.run
+      ? line("test-run", text("deviceTest.onComputer", { command: step.run }))
+      : "") +
+    (step.look
+      ? line("test-look", step.look) +
+        `<input class="test-note" type="text" maxlength="500" placeholder="${escapeHtml(text("deviceTest.note"))}" aria-label="${escapeHtml(text("deviceTest.note"))}" autocomplete="off">`
+      : "") +
+    `<div class="test-answers">${step.answers
+      .map(
+        ({ answer, label }) =>
+          `<button type="button" class="${answer}" data-answer="${answer}">${escapeHtml(label)}</button>`,
+      )
+      .join("")}</div>`
+  );
 }
 
 /** The projects of the window as the options of a list, the one worked on chosen, each with a dot while it has changes. */

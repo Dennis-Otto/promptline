@@ -1,9 +1,9 @@
 /**
  * The document that Promptline starts with: an empty artboard of the working area of
  * the machine that the settings name, the X1 unless the setup chose another, with a
- * layer to cut and one to engrave, or, for the O1, which only prints, one to print, and
- * for a crystal, which takes only points, one of them, named in the language of the
- * window.
+ * layer to cut and one to engrave, or, for the O1, which only prints, one to print, for
+ * the X1 round a cup, which cuts nothing there, one to engrave, and for a crystal, which
+ * takes only points, one of them, named in the language of the window.
  */
 import { CRYSTAL_DEFAULTS, crystalArtboard } from "./crystal.ts";
 import { isO1, MACHINES, type Machine, sizesItself } from "./machines.ts";
@@ -48,14 +48,16 @@ export function startDocument(
       ],
     ).document;
   }
-  if (isO1(machine.id)) {
+  if (isO1(machine.id) || machine.rotary) {
     return applyAll(
       createDocument({ width: machine.width, height: machine.height, ...own }),
       [
         {
           type: "update-layer",
           id: "layer-1",
-          patch: { name: names.print, process: "print-and-cut" },
+          patch: isO1(machine.id)
+            ? { name: names.print, process: "print-and-cut" }
+            : { name: names.engrave, process: "engrave-vector" },
         },
       ],
     ).document;
