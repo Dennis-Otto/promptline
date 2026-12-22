@@ -1403,6 +1403,32 @@ async function papercraft({ call, say, sent }) {
   await call("set_view", { region: { x: 95, y: 95, width: 130, height: 95 } });
 }
 
+/** A birdhouse that the user sent as a model of 3D, taken apart into boards for the laser. */
+async function birdhouse({ call, say, sent }) {
+  await say(
+    "Your model holds the boards of a birdhouse by their names, 3 mm thick, which run through each other at the corners. I take it apart for the laser, on 3 mm plywood.",
+  );
+  await call("set_material", { material: "plywood-3" });
+  const { parts, placed, plates, bodies, notes } = await call(
+    "make_flat_parts",
+    { file: sent("birdhouse.3mf") },
+  );
+  const perch = bodies.find(({ kind }) => kind === "rod");
+  sure(
+    parts.length === 7 &&
+      placed === 7 &&
+      plates.length === 1 &&
+      notes.length === 1 &&
+      notes[0].startsWith("8 edges"),
+    JSON.stringify({ parts, plates, notes }),
+  );
+  await clean(call);
+  await call("offer_3d_view", { title: "Birdhouse" });
+  await say(
+    `Seven boards on one plate of the X1. The model had no joints, so the ${notes[0].split(" ")[0]} edges where two boards met got fingers, and the holes are round again. The perch is a rod of ${perch.thickness} mm: buy ${Math.max(...perch.size)} mm of it.`,
+  );
+}
+
 /**
  * A gearbox to turn by hand, with four mistakes that one makes: a hole at the edge, two
  * wheels nearly touching, a lever whose outline is open, and a bore drawn twice.
@@ -1653,6 +1679,11 @@ export const SCENES = {
     prompt:
       "Make this lampshade of paper on the C1, each face in its colour, and as large as the mat takes it.",
     draw: papercraft,
+  },
+  "flat-parts": {
+    prompt:
+      "I built this birdhouse as a 3D model. Make it from 3 mm plywood on the X1.",
+    draw: birdhouse,
   },
   crystal: {
     prompt:

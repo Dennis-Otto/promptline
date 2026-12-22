@@ -32,6 +32,9 @@ export const CODEX_TOKEN_VARIABLE = "PROMPTLINE_CHAT_TOKEN";
  */
 export const CODEX_RULES_FILE = "promptline-rules.md";
 
+/** How much of the file with the rules Codex reads at most, in bytes. */
+export const CODEX_RULES_BYTES = 131_072;
+
 /** The features of Codex that the chat leaves off: all that reaches beyond Promptline. */
 const OFF = [
   "shell_tool",
@@ -87,6 +90,9 @@ export function codexChatArgs(turn: CodexTurn): string[] {
     "approval_policy=never",
     "-c",
     `project_doc_fallback_filenames=['${CODEX_RULES_FILE}']`,
+    // Codex cuts it after 32 KB unless told.
+    "-c",
+    `project_doc_max_bytes=${CODEX_RULES_BYTES}`,
     ...(turn.model ? ["--model", turn.model] : []),
     ...(turn.effort ? ["-c", `model_reasoning_effort=${turn.effort}`] : []),
     ...(turn.session ? [turn.session] : ["--sandbox", "read-only"]),

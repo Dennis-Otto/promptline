@@ -67,6 +67,7 @@ describe("the list of commands", () => {
       "dovetail",
       "tslot",
       "slot",
+      "flat-parts",
     ]);
     assert.deepEqual(addCommands("test"), [
       "test-grid",

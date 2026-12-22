@@ -1,0 +1,5 @@
+### Features
+
+- **A 3D model becomes a kit for the laser.** Drop an STL, 3MF, OBJ, AMF, PLY or GLB onto the window, choose *3D Model in Flat Parts…* in the *+* menu, or send the file to the chat: Promptline takes the model apart, lays the parts onto plates, nested, and puts them together again in the 3D view, all in one step. So a model that Claude built in its app, or one from a CAD app, comes out of plywood or acrylic.
+- Boards come out as they are, with their names, their holes and what is carved into them. A box in one piece and boards that run through each other get fingers, tabs in slots and half slots where they meet. A vase, a bowl or an animal comes apart into layers of your material, with the line where the next layer stands, letters that it hides, and holes for pins where you ask for them.
+- The model comes as large as you ask, or so large that its boards are as thick as your material and its own joints fit. What the laser doesn't cut, such as an axle, is named with its size to buy, and boards of another thickness lie on a plate of their own.

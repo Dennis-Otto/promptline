@@ -10,7 +10,9 @@ import type {
 } from "@modelcontextprotocol/sdk/types.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { CLAUDE_ENVIRONMENT } from "../src/main/agents/claude.ts";
+import { CORE_TOOLS } from "../src/main/mcp/core.ts";
 import {
+  chatToolList,
   FIRST_RULES,
   RULES,
   schema2020,
@@ -95,6 +97,48 @@ describe("the rules and the descriptions that an agent reads", () => {
     ]) {
       assert.match(first, rule);
     }
+  });
+});
+
+describe("the tools that a chat has at once", () => {
+  it("are few of all, and those that the first rules name", async () => {
+    const { tools } = await chatToolList();
+    const size = (some: typeof tools) =>
+      some.reduce((sum, tool) => sum + JSON.stringify(tool).length, 0);
+    const core = tools.filter((tool) => CORE_TOOLS.has(tool.name));
+    assert.equal(core.length, CORE_TOOLS.size);
+    assert.ok(
+      size(core) < size(tools) * 0.32,
+      `${size(core)} of ${size(tools)} characters come at once`,
+    );
+    const names = tools.map((tool) => tool.name);
+    const first = RULES.slice(0, FIRST_RULES).match(/\b[a-z]+(_[a-z0-9]+)+\b/g);
+    assert.deepEqual(
+      [...new Set(first)].filter(
+        (word) => names.includes(word) && !CORE_TOOLS.has(word),
+      ),
+      [],
+    );
+  });
+
+  it("are marked for a chat of the window alone, not for another agent of the user", async () => {
+    const running = await startMcp({
+      history: new History(welcomeDocument()),
+      clients: new Map(),
+      allowed: new Map([["token-b", "Claude Desktop"]]),
+      changed: () => {},
+    });
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(running.url), {
+        requestInit: { headers: { authorization: "Bearer token-b" } },
+      }),
+    );
+    const { tools } = await client.listTools();
+    assert.equal(tools.length, TOOLS.length);
+    assert.ok(tools.every((tool) => tool._meta === undefined));
+    await client.close();
+    await running.close();
   });
 });
 
@@ -209,6 +253,12 @@ describe("the list of the tools", () => {
     assert.deepEqual(
       tools.map((tool) => tool.name),
       (await toolList()).tools.map((tool) => tool.name),
+    );
+    // A chat of the window has at once what nearly every chat needs, and looks up the rest.
+    const atOnce = tools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"]);
+    assert.deepEqual(
+      atOnce.map((tool) => tool.name).sort(),
+      [...CORE_TOOLS].sort(),
     );
     const answer = await client.callTool({ name: "get_document" });
     assert.equal(answer.isError, undefined);
