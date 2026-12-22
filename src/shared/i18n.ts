@@ -392,6 +392,8 @@ const EN = {
   "chat.made": "{day}/{month}/{year}, {hours}:{minutes}",
   "chat.sizeKb": "{n} KB",
   "chat.sizeMb": "{whole}.{tenth} MB",
+  // The language of the page itself, as HTML names it.
+  "guide.lang": "en",
   "guide.kind": "Assembly guide",
   "guide.need": "What you need",
   "guide.tools": "Tools and material",
@@ -4443,6 +4445,7 @@ const DE: Record<MessageKey, string> = {
   "chat.made": "{day}.{month}.{year}, {hours}:{minutes}",
   "chat.sizeKb": "{n} KB",
   "chat.sizeMb": "{whole},{tenth} MB",
+  "guide.lang": "de",
   "guide.kind": "Montageanleitung",
   "guide.need": "Was du brauchst",
   "guide.tools": "Werkzeug und Material",

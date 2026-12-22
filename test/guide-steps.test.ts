@@ -1351,7 +1351,7 @@ describe("a guide step by step on the phone", () => {
     assert.match(need, /<small>120 × 80 mm<\/small>/);
     assert.match(
       need,
-      /<span class="guide-letter">B<\/span><b>4×<\/b><\/div><img class="guide-need-outline" src="\/api\/guide\/part\?key=[0-9a-f]+&amp;letter=B" alt="" loading="lazy"><span class="guide-part-name">Peg &lt;small&gt;<\/span><small>5\.3 × 8 mm<\/small>/,
+      /<span class="guide-letter">B<\/span><b>4×<\/b><\/div><img class="guide-need-outline" src="\/api\/guide\/part\?key=[0-9a-f]+&amp;letter=B" alt="" loading="lazy"><span class="guide-part-name">Peg &lt;small&gt;<\/span><small>5,3 × 8 mm<\/small>/,
     );
     assert.match(
       needHtml({ ...guide, tools: [] }, link, en),

@@ -20,7 +20,7 @@ import { memberIds } from "./document/refs.ts";
 import type { Bounds } from "./document/region.ts";
 import { elementOf, svgNumber } from "./document/svg.ts";
 import { simplified } from "./document/trace.ts";
-import { onPlates } from "./guide-plates.ts";
+import { onPlates, partMm } from "./guide-plates.ts";
 import type { Text } from "./i18n.ts";
 import { type SolidPart, solidParts } from "./solid/parts.ts";
 
@@ -545,13 +545,6 @@ function paragraphs(words: string): string {
     .join("");
 }
 
-/** A size in mm as the guide shows it: whole mm, or a tenth below 10 mm. */
-function mm(value: number): string {
-  return value < 10
-    ? String(Math.round(value * 10) / 10)
-    : String(Math.round(value));
-}
-
 /** The look of the guide on A4: clear, calm and easy to follow, in print. */
 const STYLE = `
 @page { size: A4; margin: 14mm 14mm 16mm; }
@@ -654,7 +647,7 @@ export function guideHtml(guide: Guide, text: Text): string {
   const parts = guide.parts
     .map(
       (part) =>
-        `<div class="part"><div class="head"><span class="letter">${part.letter}</span><span class="count">${part.count}×</span></div><div class="shape">${part.picture}</div><div class="name">${escaped(part.name)}</div><div class="size">${escaped([`${mm(part.width)} × ${mm(part.height)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</div></div>`,
+        `<div class="part"><div class="head"><span class="letter">${part.letter}</span><span class="count">${part.count}×</span></div><div class="shape">${part.picture}</div><div class="name">${escaped(part.name)}</div><div class="size">${escaped([`${partMm(part.width, text)} × ${partMm(part.height, text)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</div></div>`,
     )
     .join("");
   const note = (kind: "tip" | "warning" | "hold", words: string | undefined) =>
@@ -697,7 +690,7 @@ export function guideHtml(guide: Guide, text: Text): string {
   const finish = guide.finish
     ? `<div class="finish"><h2>${escaped(text("guide.done"))}</h2>${paragraphs(guide.finish)}</div>`
     : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3>${lettered}<div class="parts">${parts}</div></section>${plates}<section class="steps">${steps}${finish}</section></body></html>`;
+  return `<!doctype html><html lang="${text("guide.lang")}"><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3>${lettered}<div class="parts">${parts}</div></section>${plates}<section class="steps">${steps}${finish}</section></body></html>`;
 }
 
 /** A name for the file of a guide: its title without the characters that a file name can't hold. */
