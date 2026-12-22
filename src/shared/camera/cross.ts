@@ -169,6 +169,58 @@ export function fitted(
   return { scale, shift: [fmx - scale * emx, fmy - scale * emy] };
 }
 
+/** How far a cross may lie from where the others put it, in mm, to agree with them: card bends a little. */
+export const AGREE = 3;
+
+/** The fit of the crosses that agree, how many they are, and how far one of them lies from it at most, in mm. */
+export interface Agreed {
+  readonly fit: Fit;
+  readonly count: number;
+  readonly off: number;
+}
+
+/**
+ * The fit of the crosses that agree with each other within AGREE, the most of them, and
+ * of as many those that agree best: beside a small piece of card, crossNear takes lines of
+ * the honeycomb for a cross up to REACH off, which one fit of all would follow. Null where
+ * no more than half of them agree, as nothing then says which are right.
+ */
+export function agreeing(
+  expected: readonly Point[],
+  found: readonly Point[],
+  centre: Point,
+): Agreed | null {
+  const all = Math.min(expected.length, found.length);
+  let best: Agreed | null = null;
+  // Each choice of the crosses, a bit for each; they are five at most.
+  for (let chosen = 1; chosen < 2 ** all; chosen += 1) {
+    const of = (points: readonly Point[]) =>
+      points.filter((_, at) => at < all && chosen & (1 << at));
+    const [from, to] = [of(expected), of(found)];
+    const count = from.length;
+    if (count * 2 <= all || count < (best?.count ?? 0)) {
+      continue;
+    }
+    const fit = fitted(from, to, centre);
+    const off = Math.max(
+      ...from.map(([x, y], at) => {
+        const [fx, fy] = to[at] as Point;
+        return Math.hypot(
+          fx - centre[0] - fit.scale * (x - centre[0]) - fit.shift[0],
+          fy - centre[1] - fit.scale * (y - centre[1]) - fit.shift[1],
+        );
+      }),
+    );
+    if (
+      off <= AGREE &&
+      (best === null || count > best.count || off < best.off)
+    ) {
+      best = { fit, count, off };
+    }
+  }
+  return best;
+}
+
 /**
  * The step that adds the test cross: a layer of its own that scores the crosses
  * lightly, at their places on the bed, which xTool Studio keeps when it scores them.

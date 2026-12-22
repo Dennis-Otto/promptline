@@ -788,10 +788,11 @@ describe("a build in SolidCraft", () => {
   it("says why it builds nothing: no thickness, or nothing cut out", async () => {
     const { material: _material, ...bare } = boxDocument();
     const fake = fakeLink();
-    await assert.rejects(
-      buildInSolidcraft(fake.link, bare, options(files())),
-      /The thickness of the material isn't known/,
-    );
+    await assert.rejects(buildInSolidcraft(fake.link, bare, options(files())), {
+      name: "DocumentError",
+      refusal: { key: "solidcraft.noThickness" },
+      message: /The thickness of the material isn't known/,
+    });
     const uncut: Document = {
       ...boxDocument(),
       layers: boxDocument().layers.map((layer) => ({
@@ -801,7 +802,11 @@ describe("a build in SolidCraft", () => {
     };
     await assert.rejects(
       buildInSolidcraft(fake.link, uncut, options(files())),
-      { name: "DocumentError", message: /Nothing is cut out/ },
+      {
+        name: "DocumentError",
+        refusal: { key: "solidcraft.nothingCut" },
+        message: /Nothing is cut out/,
+      },
     );
     // Nothing went to SolidCraft.
     assert.deepEqual(fake.asked, []);
@@ -1927,8 +1932,10 @@ describe("the design read back from SolidCraft", () => {
   it("reads the last build where SolidCraft still has it open", async () => {
     const built = path.join(FOLDER, "Box.sc");
     const { host, fake } = readHost([built]);
-    await host.build(boxDocument(), { name: "Box", file: null, library: [] });
-    const read = await host.readBack(boxDocument(), project(saved));
+    // Built before the project had a file, and saved since.
+    const document = boxDocument();
+    await host.build(document, { name: "Box", file: null, library: [] });
+    const read = await host.readBack(document, project(saved));
     // SolidCraft measured no bodies: each part is gone.
     assert.deepEqual(
       read.parts.map((part) => [part.name, part.change]),
@@ -1946,6 +1953,29 @@ describe("the design read back from SolidCraft", () => {
       "inspect.measure",
     ]);
     assert.equal(fake.names().includes("doc.open"), false);
+  });
+
+  it("never reads the last build of another project, whose parts have the same names", async () => {
+    const other = path.resolve("projects", "Other.sc");
+    const { host, fake } = readHost([other, saved]);
+    const shown = () =>
+      fake.asked.findLast((each) => each.tool === "document.activate")?.args;
+    await host.build(boxDocument(), {
+      name: "Other",
+      file: other,
+      library: [],
+    });
+    // Another box, in the tab of its own, though that of the last build is open too.
+    await host.readBack(boxDocument(), project(saved));
+    assert.deepEqual(shown(), { document_id: "d2" });
+    // The project of the last build, opened again since: its file says that it is it.
+    await host.readBack(boxDocument(), project(other));
+    assert.deepEqual(shown(), { document_id: "d1" });
+    // A new drawing without a file has no build.
+    await assert.rejects(
+      host.readBack(boxDocument(), project(null)),
+      /SolidCraft has no build of this design/,
+    );
   });
 
   it("else reads the design beside the project, shown or opened in a new tab", async () => {

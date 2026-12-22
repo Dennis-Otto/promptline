@@ -162,23 +162,19 @@ async function placed(
 }
 
 /**
- * Puts a small file in its place, tried again a few times where the system refuses; it
- * waits here meanwhile, as these files are written at once.
+ * A step with a small file of the app's data, tried again a few times where the system
+ * refuses for a moment; it waits here meanwhile, as these files are read and written at
+ * once.
  */
-function placedSync(
-  part: string,
-  target: string,
-  place: (from: string, to: string) => void,
-  tries: number,
-): void {
+function triedSync<T>(step: () => T, tries: number): T {
   try {
-    place(part, target);
+    return step();
   } catch (error) {
     if (tries === 1 || !refused(error)) {
       throw error;
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-    placedSync(part, target, place, tries - 1);
+    return triedSync(step, tries - 1);
   }
 }
 
@@ -201,7 +197,7 @@ export function writeWholeSync(
   const part = `${target}.part`;
   try {
     writeFileSync(part, text, { mode: 0o600, flush: true });
-    placedSync(part, target, place, 4);
+    triedSync(() => place(part, target), 4);
   } catch (error) {
     rmSync(part, { force: true });
     if (!refused(error)) {
@@ -219,10 +215,14 @@ export function filesPutAside(): string[] {
   return aside.splice(0);
 }
 
+/** How often a small file that the system doesn't let read is tried, 10 ms apart. */
+export const READ_TRIES = 20;
+
 /**
  * What a small file of the app's data holds, as `read` takes it from its text; `empty`
- * for a file that isn't there. One that is there and can't be read, as a crash cut it
- * off, is put aside under a name with the time, so that the next change doesn't write
+ * for a file that isn't there. One that a virus scanner or a backup holds for a moment is
+ * tried again, or the next change would write over what it holds. One that is there and
+ * can't be read, as a crash cut it off, is put aside under a name with the time, so that the next change doesn't write
  * over it.
  */
 export function readKept<T>(
@@ -230,9 +230,10 @@ export function readKept<T>(
   read: (text: string) => T,
   empty: T,
   now: () => Date = () => new Date(),
+  open: (file: string) => string = (name) => readFileSync(name, "utf8"),
 ): T {
   try {
-    return read(readFileSync(file, "utf8"));
+    return read(triedSync(() => open(file), READ_TRIES));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       const time = now().toISOString().slice(0, 19).replace(/:/g, "-");

@@ -103,7 +103,7 @@ Agents read the same tree with `get_feature_tree` before they change a design th
 
 A template of the library keeps the parameters that its formulas need. Those that are numbers are its fields: putting it in, you give each a value or keep its own, and every field that names it is computed from that. Where the drawing has a parameter of the name already, the template brings its own as `width_2`, and its formulas name that one. A template moved to another place lets go of its formulas of x and y, which would put it back.
 
-Agents use `list_templates`, `insert_template` and `save_template`.
+Agents use `list_templates`, `insert_template`, `save_template` and `rename_template`, which deletes one too.
 
 ## Helpers
 

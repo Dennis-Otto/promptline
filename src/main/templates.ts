@@ -10,12 +10,12 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { documentFrom } from "../shared/document/file.ts";
 import { type Document, DocumentError } from "../shared/document/model.ts";
 import { type Template, templateName } from "../shared/document/templates.ts";
+import { writeWholeSync } from "./write-whole.ts";
 
 /** What a file of a template holds. */
 interface TemplateFile {
@@ -113,10 +113,10 @@ export class TemplateLibrary {
       name: template.name,
       document: template.document,
     };
-    writeFileSync(
+    // Whole or not at all: one of the same name may be there, which a full disk keeps.
+    writeWholeSync(
       path.join(this.#folder, `${template.id}.json`),
       `${JSON.stringify(data)}\n`,
-      { mode: 0o600 },
     );
   }
 

@@ -190,7 +190,7 @@ function fakeLaser(
     },
     alignCamera: async (thickness) => {
       calls.push(["align", thickness]);
-      return { found: 5, of: 5, alignment: [67, 33], bedZ: -11 };
+      return { found: 5, of: 5, off: 0.2, alignment: [67, 33], bedZ: -11 };
     },
     measureHeights: async (points) => {
       calls.push(["measureHeights", points]);
@@ -1267,6 +1267,7 @@ describe("the tools of the X1's bed", () => {
     assert.deepEqual(await call("align_camera", { thickness: 1.5 }), {
       found: 5,
       of: 5,
+      off: 0.2,
       alignment: [67, 33],
       bedZ: -11,
     });

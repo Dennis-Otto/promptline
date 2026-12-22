@@ -81,19 +81,21 @@ export class FrameReader {
         ((buffer[at + 2] as number) << 16) |
         ((buffer[at + 3] as number) << 8) |
         (buffer[at + 4] as number);
+      const head =
+        ((buffer[at + 8] as number) << 8) | (buffer[at + 9] as number);
+      // Its header first: the length of a broken one would hold back all that comes after.
+      if (crc16(buffer.subarray(at, at + 8)) !== head) {
+        at += 1;
+        continue;
+      }
       if (at + HEADER + length > buffer.length) {
         break;
       }
-      const head =
-        ((buffer[at + 8] as number) << 8) | (buffer[at + 9] as number);
       const kind = buffer[at + 5] as number;
       const payload = buffer.slice(at + HEADER, at + HEADER + length);
       const sum =
         ((buffer[at + 6] as number) << 8) | (buffer[at + 7] as number);
-      if (
-        crc16(buffer.subarray(at, at + 8)) !== head ||
-        (!(kind & 0x80) && crc16(payload) !== sum)
-      ) {
+      if (!(kind & 0x80) && crc16(payload) !== sum) {
         at += 1;
         continue;
       }

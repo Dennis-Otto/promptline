@@ -304,6 +304,7 @@ const EN = {
   "chat.tool.list_templates": "List my templates",
   "chat.tool.insert_template": "Insert a template",
   "chat.tool.save_template": "Save a template",
+  "chat.tool.rename_template": "Rename a template",
   "chat.tool.start_variants": "Start variants",
   "chat.tool.put_in_variant": "Put into a variant",
   "chat.tool.pick_variant": "Take a variant",
@@ -2609,6 +2610,12 @@ const EN = {
   "solidcraft.missingDetail":
     "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
   "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.noThickness":
+    "Promptline doesn't know how thick the material is. Choose the material of the drawing in the toolbar, then choose Build in SolidCraft again.",
+  "solidcraft.nothingCut":
+    "Nothing is cut out. A part to build is a closed outline on a layer that shows and cuts.",
+  "solidcraft.notStarted":
+    "SolidCraft didn't open its window within {seconds} seconds. Start it yourself, then choose Build in SolidCraft again.",
   "solidcraft.closed":
     "SolidCraft was closed or stopped answering while it built. Choose Build in SolidCraft again.",
   "solidcraft.refused":
@@ -3104,8 +3111,10 @@ const EN = {
   "laser.mosaicOutside":
     "The selection lies beyond the bed of the X1: select something on it, or nothing for the whole bed.",
   "laser.aligned": "Found {found} of {of} crosses; the camera is aligned.",
+  "laser.alignedWithin":
+    "Found {found} of {of} crosses; the camera is aligned, each cross within {off} mm.",
   "laser.alignedNone":
-    "No cross found. Is the scored card under the camera, the lid closed?",
+    "Too few crosses found to align the camera by, so it stays as it was. Does the scored card lie under the crosses, not moved since, the lid closed?",
   "laser.refusedThickness": "The thickness is a number from 0 to 60 mm.",
   "laser.problemUnreachable":
     "The {device} doesn't answer. Is it on and in the same network?",
@@ -3118,6 +3127,8 @@ const EN = {
   "laser.problemRefused": "The {device} refused: {message}",
   "laser.problemFailed": "Promptline couldn't finish this: {message}",
   "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
+  "laser.problemCalibration":
+    "The camera of the {device} has no calibration that Promptline can read. Open the {device} once in xTool Studio, which keeps a copy of it, then try again.",
   "pass.title": "Prints on the O1",
   "pass.none":
     "Prints once: colour on white. Several prints go on the same object at the same place, each with its own ink and mask.",
@@ -4872,6 +4883,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.list_templates": "Meine Vorlagen auflisten",
   "chat.tool.insert_template": "Vorlage einfügen",
   "chat.tool.save_template": "Vorlage sichern",
+  "chat.tool.rename_template": "Vorlage umbenennen",
   "chat.tool.start_variants": "Varianten beginnen",
   "chat.tool.put_in_variant": "In eine Variante legen",
   "chat.tool.pick_variant": "Variante nehmen",
@@ -7206,6 +7218,12 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.missingDetail":
     "Promptline baut die Zeichnung in SolidCraft, dem offenen CAD-Programm, in 3D. Installiere SolidCraft und wähle dann noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.noThickness":
+    "Promptline weiß nicht, wie dick das Material ist. Wähle das Material der Zeichnung in der Symbolleiste und dann noch einmal „In SolidCraft bauen (3D)“.",
+  "solidcraft.nothingCut":
+    "Nichts wird ausgeschnitten. Ein Teil zum Bauen ist ein geschlossener Umriss auf einer sichtbaren Ebene, die schneidet.",
+  "solidcraft.notStarted":
+    "SolidCraft hat sein Fenster nicht innerhalb von {seconds} Sekunden geöffnet. Starte es selbst und wähle dann noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.closed":
     "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.refused":
@@ -7707,8 +7725,10 @@ const DE: Record<MessageKey, string> = {
     "Die Auswahl liegt außerhalb des Betts des X1: Wähle etwas darauf aus, oder nichts für das ganze Bett.",
   "laser.aligned":
     "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet.",
+  "laser.alignedWithin":
+    "{found} von {of} Kreuzen gefunden; die Kamera ist ausgerichtet, jedes Kreuz auf {off} mm genau.",
   "laser.alignedNone":
-    "Kein Kreuz gefunden. Liegt der geritzte Karton unter der Kamera, ist der Deckel zu?",
+    "Zu wenige Kreuze gefunden, um die Kamera danach auszurichten; sie bleibt, wie sie war. Liegt der geritzte Karton unter den Kreuzen, seitdem nicht verschoben, und ist der Deckel zu?",
   "laser.refusedThickness": "Die Dicke ist eine Zahl von 0 bis 60 mm.",
   "laser.problemUnreachable":
     "Der {device} antwortet nicht. Ist er an und im selben Netzwerk?",
@@ -7722,6 +7742,8 @@ const DE: Record<MessageKey, string> = {
   "laser.problemFailed": "Promptline konnte das nicht abschließen: {message}",
   "laser.problemTransfer":
     "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
+  "laser.problemCalibration":
+    "Die Kamera des {device} hat keine Kalibrierung, die Promptline lesen kann. Öffne den {device} einmal in xTool Studio, das eine Kopie davon behält, und versuche es dann noch einmal.",
   "pass.title": "Drucke auf dem O1",
   "pass.none":
     "Druckt einmal: Farbe auf Weiß. Mehrere Drucke gehen auf dasselbe Objekt an dieselbe Stelle, jeder mit eigener Tinte und Maske.",

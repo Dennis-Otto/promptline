@@ -84,7 +84,7 @@ export const KEPT_VERSIONS = 64;
 export const KEPT_OTHERS = 8;
 
 /** Whether two documents are of one drawing: a step leaves some object of it as it was. */
-function related(one: Document, other: Document): boolean {
+export function related(one: Document, other: Document): boolean {
   const ids = Object.keys(one.objects);
   return (
     ids.length === 0 || ids.some((id) => one.objects[id] === other.objects[id])

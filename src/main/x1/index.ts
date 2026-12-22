@@ -14,7 +14,7 @@ import { recordStore, type Sealing } from "../device-record.ts";
 import type { Work } from "../work/jobs.ts";
 import type { Udp } from "./discovery.ts";
 import { Laser, type LaserRecord, workVision } from "./laser.ts";
-import { type Clock, X1Link } from "./link.ts";
+import { type Clock, LaserError, X1Link } from "./link.ts";
 import { LiveVideo } from "./live.ts";
 import { LiveAudience } from "./live-audience.ts";
 import type { LiveHost } from "./live-ipc.ts";
@@ -81,7 +81,10 @@ export function link(ip: string, pinned: string | null) {
         if (pinned && fingerprint !== pinned) {
           socket.destroy();
           reject(
-            new Error("The certificate of the laser changed: pair it again."),
+            new LaserError(
+              "pairing",
+              "The certificate of the laser changed: pair it again.",
+            ),
           );
           return;
         }
@@ -95,7 +98,10 @@ export function link(ip: string, pinned: string | null) {
       socket.once("error", (error) =>
         reject(
           certificateFailed(error)
-            ? new Error(`The laser at ${ip} shows no certificate of xTool's.`)
+            ? new LaserError(
+                "refused",
+                `The laser at ${ip} shows no certificate of xTool's.`,
+              )
             : error,
         ),
       );
@@ -113,7 +119,8 @@ export function link(ip: string, pinned: string | null) {
 
 export function udp(): Udp {
   const socket = createSocket({ type: "udp4", reuseAddr: true });
-  socket.on("error", () => socket.close());
+  // Whoever searches closes it, once: a search that finds nothing says so.
+  socket.on("error", () => undefined);
   socket.bind(0);
   return {
     send: (bytes, port, address) =>

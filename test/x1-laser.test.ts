@@ -18,6 +18,7 @@ import {
 import { CAMERA_LIVE, type LaserError } from "../src/main/x1/link.ts";
 import { LiveVideo } from "../src/main/x1/live.ts";
 import {
+  agreeing,
   CROSSES,
   crossNear,
   crossPath,
@@ -813,8 +814,61 @@ describe("the X1 of the user", () => {
     );
     // No cross on the photo: nothing changes.
     const blank = service(PAIRED);
-    await assert.rejects(blank.laser.alignCamera(3), /No cross/);
+    await assert.rejects(blank.laser.alignCamera(3), problem("no-cross"));
     assert.deepEqual(blank.kept(), PAIRED);
+  });
+
+  it("aligns the camera by the crosses that agree, not by what looks like one beside the card", async () => {
+    const [ax, ay] = ALIGNMENT;
+    const [one, two, three, four, five] = CROSSES as [
+      Point,
+      Point,
+      Point,
+      Point,
+      Point,
+    ];
+    /** What the camera takes for a cross, a little beside where one belongs. */
+    const beside = ([x, y]: Point, dx: number, dy: number): Point => [
+      x + dx,
+      y + dy,
+    ];
+    // The card lies under three crosses; lines of the honeycomb look like the others.
+    const small = service(PAIRED);
+    small.photos.set(
+      1,
+      crossPhoto([ax + 2, ay - 1.5], BED_Z - 3, [
+        one,
+        two,
+        three,
+        beside(four, 13, -9),
+        beside(five, -11, 12),
+      ]),
+    );
+    const aligned = await small.laser.alignCamera(3);
+    assert.deepEqual([aligned.found, aligned.of], [3, 5]);
+    assert.ok(
+      Math.hypot(
+        aligned.alignment[0] - (ax + 2),
+        aligned.alignment[1] - (ay - 1.5),
+      ) < 0.4,
+      `${aligned.alignment}`,
+    );
+    assert.ok(Math.abs(aligned.bedZ - BED_Z) < 1.5, `${aligned.bedZ}`);
+    assert.ok(aligned.off <= 0.5, `${aligned.off}`);
+    // Where most of them disagree, nothing says which are right: nothing changes.
+    const wrong = service(PAIRED);
+    wrong.photos.set(
+      1,
+      crossPhoto(ALIGNMENT, BED_Z - 3, [
+        beside(one, 13, -9),
+        beside(two, -12, 11),
+        beside(three, 9, 14),
+        four,
+        five,
+      ]),
+    );
+    await assert.rejects(wrong.laser.alignCamera(3), problem("no-cross"));
+    assert.deepEqual(wrong.kept(), PAIRED);
   });
 });
 
@@ -846,6 +900,65 @@ describe("the test cross", () => {
         [0, 0],
       ),
       { scale: 2, shift: [2, 0] },
+    );
+  });
+
+  it("agrees with the most crosses that lie as they belong, the closest of as many", () => {
+    const places: Point[] = [
+      [0, 0],
+      [400, 0],
+      [0, 200],
+      [400, 200],
+    ];
+    const moved = (offs: readonly Point[]) =>
+      places.map(
+        ([x, y], at): Point => [
+          x + (offs[at]?.[0] ?? 0) + 1,
+          y + (offs[at]?.[1] ?? 0) - 2,
+        ],
+      );
+    const all = agreeing(places, moved([]), [200, 100]);
+    assert.deepEqual(
+      [all?.count, all?.fit.scale, all?.fit.shift],
+      [4, 1, [1, -2]],
+    );
+    assert.ok((all?.off ?? 1) < 1e-9);
+    // One 15 mm off: the three others.
+    const three = agreeing(places, moved([[0, 15]]), [200, 100]);
+    assert.equal(three?.count, 3);
+    assert.ok((three?.off ?? 1) < 1e-9);
+    // Two of four aren't more than half of them.
+    const apart: Point[] = [
+      [0, 15],
+      [-15, 0],
+    ];
+    assert.equal(agreeing(places, moved(apart), [200, 100]), null);
+    // Of three choices of two among three crosses, the two that lie right.
+    const two = agreeing(
+      places.slice(0, 3),
+      moved([
+        [0, 0],
+        [0, 14],
+      ]).slice(0, 3),
+      [200, 100],
+    );
+    assert.deepEqual([two?.count, two?.fit.shift], [2, [1, -2]]);
+    assert.equal(agreeing([], [], [0, 0]), null);
+    // One alone says the offset; what was found beyond the crosses expected doesn't count.
+    assert.deepEqual(
+      agreeing(
+        [[10, 10]],
+        [
+          [12, 9],
+          [0, 0],
+        ],
+        [0, 0],
+      ),
+      {
+        fit: { scale: 1, shift: [2, -1] },
+        count: 1,
+        off: 0,
+      },
     );
   });
 

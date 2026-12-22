@@ -1073,7 +1073,6 @@ export type JobProgress<Name extends JobName> = Parameters<
   ? Value
   : never;
 
-/** Who runs the jobs: a thread of its own in the app, or the main process itself. */
 /** The pixels of a picture, or the bytes of a PNG that the thread reads itself. */
 export type PassSource = Pixels | { readonly png: Uint8Array };
 
@@ -1242,6 +1241,7 @@ export interface PassPreviewMade {
   readonly onScan: boolean;
 }
 
+/** Who runs the jobs: a thread of its own in the app, or the main process itself. */
 export interface Work {
   run<Name extends JobName>(
     job: Name,

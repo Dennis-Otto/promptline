@@ -73,7 +73,12 @@ const SOLIDCRAFT = [
 ];
 const ORDER = ["personalize_design", "make_series", "save_xtool_files"];
 const IMPORT = ["import_svg", "add_picture", "import_xs"];
-const TEMPLATES = ["list_templates", "insert_template", "save_template"];
+const TEMPLATES = [
+  "list_templates",
+  "insert_template",
+  "save_template",
+  "rename_template",
+];
 
 /** Each action of the window by its key, and its way for the agent. */
 export const PARITY: Readonly<Record<string, Way>> = {
@@ -894,14 +899,10 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "click:data-live": ["live_view"],
   "click:data-icon": ["search_icons", "add_icon"],
+  ...same(["click:data-template-act", "click:data-template"], TEMPLATES),
   ...same(
-    [
-      "click:data-template-act",
-      "click:data-template",
-      "click:data-template-rename",
-      "click:data-template-delete",
-    ],
-    TEMPLATES,
+    ["click:data-template-rename", "click:data-template-delete"],
+    ["rename_template"],
   ),
   "click:data-plate": ["show_plate", "list_plates"],
   "click:data-plate-add": ["add_plate"],
