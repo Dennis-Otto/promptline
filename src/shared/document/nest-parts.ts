@@ -81,6 +81,8 @@ const ON_PART = 0.5;
 interface Piece {
   readonly ids: readonly Id[];
   readonly box: Bounds;
+  /** Whether all of it only helps to draw, as a guide or an area kept free, which nothing makes. */
+  readonly helps: boolean;
   /** Whether any of it cuts, or has no process yet, as an imported drawing. */
   readonly cuts: boolean;
   /** Its closed outlines that bound its material: those it cuts, or where it cuts none, all of them. */
@@ -168,7 +170,9 @@ function boxesAt(boxes: readonly Bounds[]): (point: Point) => number[] {
 /** Whether an object cuts, or does nothing yet, as each of an imported drawing until the user gives its layer a process. */
 function cutting(document: Document, id: Id): boolean {
   const process = processOf(document, id);
-  return process === "cut" || process === "none";
+  return (
+    !document.objects[id]?.helper && (process === "cut" || process === "none")
+  );
 }
 
 /** The outlines of a part, worked out once they are asked for: most parts of a drawing lie apart. */
@@ -201,6 +205,7 @@ function pieceOf(document: Document, ids: readonly Id[], box: Bounds): Piece {
   return {
     ids,
     box,
+    helps: ids.every((id) => document.objects[id]?.helper === true),
     cuts,
     get loops() {
       return made().loops;
@@ -228,8 +233,8 @@ function shareOn(mark: Piece, part: Piece): number {
  * it; and what the laser only marks goes with the part that it lies on by half or more,
  * as a print reaches over the edge that is cut. What lies in a hole of a part is a part
  * of its own, as a small one that a nesting laid there, and so is what fills a hole and
- * has a drawing on it. A part too large for every plate carries nothing: it is the
- * outline of the material, which the user drew the parts on. The part that carries comes
+ * has a drawing on it. A helper carries nothing, nor does a part too large for every
+ * plate: it is the outline of the material, which the user drew the parts on. The part that carries comes
  * first in each list, and the parts keep their order.
  */
 export function withWhatLiesOn(
@@ -263,7 +268,11 @@ export function withWhatLiesOn(
   // innermost, with the edges of each in a grid of its own, made once it is asked for.
   const carriers = pieces
     .flatMap((piece, at) =>
-      piece && piece.box.width > 0 && piece.box.height > 0 && fits(piece)
+      piece &&
+      !piece.helps &&
+      piece.box.width > 0 &&
+      piece.box.height > 0 &&
+      fits(piece)
         ? [at]
         : [],
     )
@@ -312,9 +321,10 @@ export function withWhatLiesOn(
   );
   // What fills a hole and has a drawing on it is no hole: the drawing would fall out.
   const drawnOn = new Set(
-    lies.flatMap((each, at) =>
-      each && !(pieces[at] as Piece).cuts ? [each.on] : [],
-    ),
+    lies.flatMap((each, at) => {
+      const { cuts, helps } = (pieces[at] ?? {}) as Partial<Piece>;
+      return each && !cuts && !helps ? [each.on] : [];
+    }),
   );
   /** The part that one goes with in the end: itself where nothing carries it. */
   const carrier = (at: number): number => {
@@ -322,8 +332,11 @@ export function withWhatLiesOn(
     if (!each || (each.hole && drawnOn.has(at))) {
       return at;
     }
-    // What lies in the hole of another is a part again.
-    const inHole = lies[each.on]?.hole && !drawnOn.has(each.on);
+    // What lies in the hole of another is a part again, but for a helper, as its centre.
+    const inHole =
+      lies[each.on]?.hole &&
+      !drawnOn.has(each.on) &&
+      !(pieces[at] as Piece).helps;
     return inHole ? at : carrier(each.on);
   };
   const loads = new Map<number, Id[]>();

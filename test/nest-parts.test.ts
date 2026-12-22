@@ -252,6 +252,22 @@ describe("what lies on a part", () => {
     ]);
   });
 
+  it("isn't what lies in a helper, which itself goes with the part under it", () => {
+    const guided = drawn({
+      sheet: { d: rectangle(150, 100), more: { helper: true } },
+      tag: { d: rectangle(60, 40), at: [10, 10] },
+      other: { d: rectangle(60, 40), at: [80, 10] },
+      hole: { d: circle(5, 5, 5), at: [20, 20] },
+      // A guide through the hole makes no part of it.
+      middle: { d: rectangle(2, 2), at: [24, 24], more: { helper: true } },
+    });
+    assert.deepEqual(laden(guided), [
+      ["sheet"],
+      ["tag", "hole", "middle"],
+      ["other"],
+    ]);
+  });
+
   it("goes through several of them, and leaves what draws nothing as it is", () => {
     const badge = drawn({
       badge: { d: rectangle(80, 80) },
