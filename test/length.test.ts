@@ -114,6 +114,18 @@ describe("the length of the paths", () => {
     // One that is known already stays.
     seedLength(first, 5);
     assert.equal(outlineLength(first), 1234);
+    // That of a path is known for its data too, as of the same path moved, but not turned.
+    const path = {
+      ...first,
+      id: "path",
+      kind: "path",
+      d: "M0 0 L4321 0",
+    } as unknown as DrawObject;
+    seedLength(path, 4320);
+    const at = (transform: DrawObject["transform"]) =>
+      outlineLength({ ...path, transform });
+    assert.equal(at([1, 0, 0, 1, 70, 80]), 4320);
+    near(at([0, 1, -1, 0, 0, 0]), 4321);
   });
 
   it("adds them up by process, of the selection or of the visible layers", () => {

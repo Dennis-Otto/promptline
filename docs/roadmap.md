@@ -88,7 +88,6 @@ The next release holds what is merged already, as its [release pull request](htt
 
 - The tests of what is still marked *Experimental* on a real X1, O1 and C1, by [the checklist](xtool-devices.md#a-checklist-for-the-first-tests): the red dot, the detail photo, the scans started from Promptline, print passes, alignment marks and the tools of the C1.
 - Assembly guides that check each of their steps against the 3D model.
-- Projects of size L that open faster, as [Performance](performance.md#what-is-left) says.
 
 ## Later
 

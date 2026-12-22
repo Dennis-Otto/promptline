@@ -22,6 +22,9 @@ export const PART_MOST = 100;
 /** How long what follows the drawing waits at most for what the thread that read the project works out, in ms. */
 export const AHEAD_LONGEST = 3000;
 
+/** How long each bit of the rest of the work takes, once the panels show the project, in ms: a scroll or a drag finds its frame between them. */
+export const REST_MS = 8;
+
 /** What a step says where the next needs what the thread that read the project worked out. */
 export const AHEAD = "ahead";
 
@@ -48,6 +51,8 @@ export interface OpeningWork {
   follow(): Iterator<typeof AHEAD | undefined>;
   /** Shows the drawing in the panels too, once all of it is known. */
   settle(): void;
+  /** What a step of all objects would ask of each, worked out while the user looks on, a bit for each step. */
+  rest(): Iterator<undefined>;
 }
 
 /** An opening that goes on. */
@@ -62,6 +67,8 @@ export class Opening {
   readonly #pace: OpeningPace;
   /** The opening that goes on, which ends one that another took the place of. */
   #run: Run | null = null;
+  /** The rest of its work, once it settled. */
+  #rest: Iterator<undefined> | null = null;
   #drawing = false;
   #ahead = false;
   /** How long the frame around the last part took beyond the part, in ms. */
@@ -87,6 +94,7 @@ export class Opening {
   begin(work: OpeningWork): void {
     const run: Run = { work };
     this.#run = run;
+    this.#rest = null;
     this.#drawing = true;
     this.#ahead = false;
     this.#around = 0;
@@ -106,6 +114,7 @@ export class Opening {
   /** Ends without what is left, as another drawing takes its place, which shows whole at once. */
   end(): void {
     this.#run = null;
+    this.#rest = null;
     this.#drawing = false;
   }
 
@@ -150,6 +159,9 @@ export class Opening {
       if (step.done) {
         this.#run = null;
         run.work.settle();
+        const rest = run.work.rest();
+        this.#rest = rest;
+        this.#pace.frame(() => this.#resting(rest));
         return;
       }
       if (step.value === AHEAD) {
@@ -158,6 +170,19 @@ export class Opening {
       }
     } while (!enough());
     this.#pace.soon(() => this.#follow(run, follows));
+  }
+
+  /** The next bit of the rest, a little each time that the page is free. */
+  #resting(rest: Iterator<undefined>): void {
+    const started = this.#pace.now();
+    while (this.#rest === rest) {
+      if (rest.next().done) {
+        this.#rest = null;
+      } else if (this.#pace.now() - started >= REST_MS) {
+        this.#pace.soon(() => this.#resting(rest));
+        return;
+      }
+    }
   }
 
   /** Goes on once what the thread worked out came, or doesn't come for too long. */

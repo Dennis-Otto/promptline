@@ -205,6 +205,6 @@ More: [Agents over MCP](mcp.md).
 
 ## Large projects
 
-A project with thousands of parts and dozens of pictures stays quick to work with, and a check in the CI keeps it so.
+A project with thousands of parts and dozens of pictures opens in a second or two, builds up on the canvas while you already work with it, and stays quick. A check in the CI keeps it so.
 
 More: [Performance](performance.md).

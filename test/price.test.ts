@@ -16,6 +16,7 @@ import { applyAll } from "../src/shared/document/operations.ts";
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
+  measuredAhead,
   pricedAhead,
   priceOf,
 } from "../src/shared/document/price.ts";
@@ -141,7 +142,10 @@ describe("the price of a job", () => {
       steps += 1;
     }
     // Each object once on the drawing, and once on its plate.
-    assert.equal(steps, 2 * Object.keys(document.objects).length);
+    const count = Object.keys(document.objects).length;
+    assert.equal(steps, 2 * count);
+    // Only what all of them together ask of each, once the panels show.
+    assert.equal([...measuredAhead(structuredClone(document))].length, count);
     assert.deepEqual(
       priceOf(document, DEFAULT_RATES, 10),
       priceOf(fresh, DEFAULT_RATES, 10),

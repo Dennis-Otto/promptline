@@ -319,7 +319,11 @@ import {
   takeAhead,
 } from "../shared/document/plates.ts";
 import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
-import { pricedAhead, priceOf } from "../shared/document/price.ts";
+import {
+  measuredAhead,
+  pricedAhead,
+  priceOf,
+} from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
   plateSheet,
@@ -2344,13 +2348,13 @@ function seePlates(shown: Document) {
   const plates = platesOf(shown);
   const seen = platesSeen ?? plates;
   platesSeen = plates;
-  if (plates > seen && opening.settling && view) {
+  if (plates > seen && !opening.settling) {
+    fitArtboard();
+  } else if (plates > seen && view) {
     // A project that was just opened shows whole from its first part on, rather than
     // drawn in the view of the drawing before and then once more in its own.
     gliding += 1;
     view = zoomedView(shown, view, "fit");
-  } else if (plates > seen) {
-    fitArtboard();
   }
 }
 /**
@@ -4392,6 +4396,8 @@ function beginOpening(project: Document, number: number) {
     taking: null,
   };
   openedProject = opened;
+  // The findings of the drawing before are none of this one, whose check comes last.
+  checkButton.dataset.checking = "";
   opening.begin({
     draw() {
       // Not over a drag or a view that moves, which draw the canvas themselves.
@@ -4422,6 +4428,7 @@ function beginOpening(project: Document, number: number) {
         paint(current);
       }
     },
+    rest: () => measuredAhead(project),
   });
 }
 // A shortcut, a click or a drag acts on the newest document, not on one that waits for

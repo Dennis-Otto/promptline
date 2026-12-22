@@ -9,6 +9,7 @@ import {
   PART_MOST,
   PART_MS,
   pagePace,
+  REST_MS,
 } from "../src/renderer/opening.ts";
 
 /** An opening on a clock and frames of its own, which notes what it does. */
@@ -16,6 +17,7 @@ function opening(
   parts: number,
   follows: (typeof AHEAD | undefined)[] = [],
   each = 1,
+  rests = 0,
 ) {
   let time = 0;
   const waiting: [string, () => void][] = [];
@@ -43,6 +45,13 @@ function opening(
     },
     settle() {
       did.push("settled");
+    },
+    *rest() {
+      for (let at = 0; at < rests; at += 1) {
+        time += each;
+        did.push(`rest ${at}`);
+        yield;
+      }
     },
   };
   return {
@@ -81,7 +90,36 @@ describe("a project that opens", () => {
     assert.deepEqual([next(), next()], ["frame", "soon"]);
     assert.deepEqual(did.slice(3), ["bit 0", "bit 1", "settled"]);
     assert.deepEqual([shown.drawing, shown.settling], [false, false]);
-    assert.equal(next(), "nothing");
+    assert.deepEqual([next(), next()], ["frame", "nothing"]);
+  });
+
+  it("does the rest once the panels show it, a little at a time, until another drawing comes", () => {
+    const { shown, work, did, next } = opening(1, [], REST_MS / 2, 5);
+    const begin = () => {
+      shown.begin(work);
+      shown.drew();
+      next();
+      next();
+    };
+    begin();
+    assert.deepEqual(did, ["settled"]);
+    assert.equal(next(), "frame");
+    assert.deepEqual(did, ["settled", "rest 0", "rest 1"]);
+    assert.deepEqual([next(), next(), next()], ["soon", "soon", "nothing"]);
+    assert.equal(did.at(-1), "rest 4");
+    // Another project opened, or another tab chosen meanwhile, ends it.
+    did.length = 0;
+    begin();
+    next();
+    shown.end();
+    assert.deepEqual([next(), next()], ["soon", "nothing"]);
+    assert.deepEqual(did, ["settled", "rest 0", "rest 1"]);
+    did.length = 0;
+    begin();
+    next();
+    shown.begin(work);
+    next();
+    assert.deepEqual(did, ["settled", "rest 0", "rest 1"]);
   });
 
   it("lets the page go on between bits that take long", () => {
@@ -210,6 +248,7 @@ describe("a project that opens", () => {
         yield undefined;
       },
       settle() {},
+      *rest() {},
     });
     for (around of [5, 30, 80, 0, 0]) {
       waiting.shift()?.();

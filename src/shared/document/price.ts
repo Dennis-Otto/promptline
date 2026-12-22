@@ -166,15 +166,28 @@ export function priceOf(
 }
 
 /**
+ * Works out what the frame and the price of a selection of all objects of a drawing ask of
+ * each, and a move of all of them, an object for each step of what it returns: Select All
+ * and the first move after it held up the window for them, half a second at 10,000 objects.
+ */
+export function* measuredAhead(document: Document): Generator<undefined, void> {
+  for (const object of Object.values(document.objects)) {
+    outlineBox(object);
+    // The box of an object that has none yet, as one just moved, comes from its path data,
+    // which is read here for it and kept: the thread that read the project told the boxes
+    // of the objects alone.
+    boxSeen({ ...object });
+    yield;
+  }
+}
+
+/**
  * Works out what the price of a drawing asks of each of its objects, an object for each
  * step of what it returns, so that the window goes on between them: for a drawing of
  * 10,000 objects that was just opened, the price held it up for most of a second.
  */
 export function* pricedAhead(document: Document): Generator<undefined, void> {
-  for (const object of Object.values(document.objects)) {
-    outlineBox(object);
-    yield;
-  }
+  yield* measuredAhead(document);
   for (let at = 0; at < platesOf(document); at += 1) {
     for (const object of Object.values(plateDocument(document, at).objects)) {
       boxSeen(object);

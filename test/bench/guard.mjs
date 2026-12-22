@@ -55,13 +55,13 @@ import {
  */
 export const GUARD_BUDGETS = {
   /** From asking to open the project until the canvas drew the first of its objects. */
-  openFirstMs: 2_000,
+  openFirstMs: 1_500,
   /** From asking to open the project until the canvas drew all of it. */
-  openMs: 3_000,
+  openMs: 2_000,
   /** The longest that the page was busy at once until the panels showed the project too. */
-  openTaskMs: 1_000,
+  openTaskMs: 750,
   /** From asking to open the project until its chat of 500 entries showed. */
-  openChatMs: 3_500,
+  openChatMs: 2_000,
   /** One part moved by the window, until the canvas drew it, the middle of three. */
   editMs: 500,
   /** What the main process sends the page for that edit: a patch, never the document. */
@@ -311,8 +311,9 @@ export async function performanceGuardSteps(page, app, { folder }) {
       { timeout: 120_000, polling: 50 },
     );
     await settled(page);
-    // Nothing to do while nothing happens, once the pictures are drawn.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    // Nothing to do while nothing happens, once the pictures are drawn and the window
+    // worked out what follows an opening, a second or so on a busy machine.
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
     const idle = await idleCpu(probe, 4_000);
     seen.idleCores =
       Math.round((idle.mainCores + idle.pageCores + idle.gpuCores) * 100) / 100;

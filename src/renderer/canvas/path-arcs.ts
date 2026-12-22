@@ -1,9 +1,16 @@
 /**
  * The curves of an arc of path data, as CanvasKit works them out (SkPathBuilder::arcTo),
  * in the same steps with the same floats: a part of a circle or an ellipse as conics of
- * at most a third of its round each. CanvasKit's own reader takes 50 µs for an outline
- * with rounded corners, whose numbers its WebAssembly reads slowly: half a second for a
- * drawing of 10,000 parts, most of what a project took to show.
+ * at most a third of its round each. CanvasKit's own reader takes 40 µs for an outline
+ * with rounded corners, whose numbers its WebAssembly reads slowly: 0.4 s for a drawing
+ * of 10,000 parts, where this and the reader of path-commands.ts take 0.13.
+ *
+ * The steps of the arc are those of Skia (BSD-3-Clause, Copyright 2011 Google Inc.). The
+ * sine, the cosine and the tangents, with their coefficients, are those of musl (MIT),
+ * which has them from FreeBSD: Copyright (C) 1993 by Sun Microsystems, Inc. All rights
+ * reserved. Developed at SunPro, a Sun Microsystems, Inc. business. Permission to use,
+ * copy, modify, and distribute this software is freely granted, provided that this
+ * notice is preserved.
  */
 
 const fround = Math.fround;
