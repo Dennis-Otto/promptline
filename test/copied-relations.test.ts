@@ -13,6 +13,10 @@ import {
   freeName,
   layerCopyEdit,
 } from "../src/shared/document/copies.ts";
+import {
+  dimensionEdit,
+  dimensionsOf,
+} from "../src/shared/document/dimension.ts";
 import { History } from "../src/shared/document/history.ts";
 import { laidCopies } from "../src/shared/document/laid-copies.ts";
 import {
@@ -466,6 +470,21 @@ describe("the relations of copies", () => {
   });
 
   it("measure the copies with copied dimension lines, and frame nothing with copied marks", () => {
+    const measured = dimensionEdit(
+      plaque(),
+      ["plaque"],
+      () => "M0 0 H2 V3 Z",
+      String,
+    );
+    const document = applyAll(plaque(), measured.operations).document;
+    const lines = Object.values(document.objects)
+      .filter((each) => each.group === measured.group)
+      .map((each) => each.id);
+    const made = duplicated(document, ["plaque", ...lines], 100);
+    const after = committed(document, made.operations);
+    const [copied] = dimensionsOf(after, [made.ids[0] as Id]);
+    assert.ok(copied && copied !== measured.group);
+    assert.deepEqual(dimensionsOf(after, ["plaque"]), [measured.group]);
     const copies = new Map([["a", "b"]]);
     assert.deepEqual(
       copiedGroup(
