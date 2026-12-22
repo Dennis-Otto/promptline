@@ -3,24 +3,22 @@
 // name the C1 that was paired; UDP for mDNS to find it; and its record in a file, the
 // token encrypted where the system can. The unit tests cover the Cutter with fakes.
 import { createSocket } from "node:dgram";
-import { readFileSync, writeFileSync } from "node:fs";
 import { Agent, request } from "node:https";
 import path from "node:path";
 import { checkServerIdentity, type PeerCertificate } from "node:tls";
 import type { Rgba } from "../../shared/camera/lens.ts";
+import { recordStore, type Sealing } from "../device-record.ts";
 import type { Work } from "../work/jobs.ts";
 import type { Udp } from "../x1/discovery.ts";
 import { LaserError } from "../x1/link.ts";
 import {
   Cutter,
   type CutterRecord,
-  type CutterStore,
-  type Sealing,
   type UcpLink,
   xtoolHost,
 } from "./cutter.ts";
 import { c1StandInOptions, STAND_IN_C1, StandInC1 } from "./stand-in.ts";
-import { UCP_PORT } from "./ucp.ts";
+import { received, UCP_PORT } from "./ucp.ts";
 
 /** How long a call may take, and a stream such as the pairing, which waits for the button. */
 const CALL_TIME = 15_000;
@@ -76,7 +74,11 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
     body: Uint8Array | null,
     time: number,
   ) =>
-    new Promise<import("node:http").IncomingMessage>((resolve, reject) => {
+    new Promise<{
+      readonly status: number;
+      readonly body: AsyncIterable<Uint8Array>;
+    }>((resolve, reject) => {
+      let late: LaserError | null = null;
       const asked = request(
         {
           host: ip,
@@ -91,23 +93,27 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
             ...(body ? { "content-length": String(body.length) } : {}),
           },
         },
-        resolve,
+        (answer) =>
+          resolve({
+            status: answer.statusCode ?? 0,
+            body: received(answer, () => late),
+          }),
       );
-      const timer = setTimeout(
-        () =>
-          asked.destroy(
-            new LaserError("timeout", `The C1 didn't answer ${where} in time.`),
-          ),
-        time,
-      );
+      const timer = setTimeout(() => {
+        late = new LaserError(
+          "timeout",
+          `The C1 didn't answer ${where} in time.`,
+        );
+        asked.destroy(late);
+      }, time);
       timer.unref();
       asked.once("close", () => clearTimeout(timer));
       asked.once("error", (error) => reject(failed(error, ip)));
       asked.end(body ? Buffer.from(body) : undefined);
     });
-  const bytesOf = async (answer: AsyncIterable<Buffer>) => {
-    const chunks: Buffer[] = [];
-    for await (const chunk of answer) {
+  const bytesOf = async (body: AsyncIterable<Uint8Array>) => {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of body) {
       chunks.push(chunk);
     }
     return new Uint8Array(Buffer.concat(chunks));
@@ -122,32 +128,33 @@ export function ucpLink(ip: string, pinned: string | null): UcpLink {
           new TextEncoder().encode(JSON.stringify(json)),
           CALL_TIME,
         );
-        const text = new TextDecoder().decode(await bytesOf(answer));
+        const text = new TextDecoder().decode(await bytesOf(answer.body));
         let body: unknown = null;
         try {
           body = JSON.parse(text);
         } catch {
           // An answer that isn't JSON says only its status.
         }
-        return { status: answer.statusCode ?? 0, body };
+        return { status: answer.status, body };
       },
       async *stream(where, body, headers) {
         const answer = await call("POST", where, headers, body, STREAM_TIME);
-        if (answer.statusCode !== 200) {
-          answer.resume();
+        if (answer.status !== 200) {
+          // What else it says is for nobody.
+          void bytesOf(answer.body).catch(() => undefined);
           throw new LaserError(
             "pairing",
-            `The C1 refused ${where}: HTTP ${answer.statusCode}.`,
-            answer.statusCode ?? null,
+            `The C1 refused ${where}: HTTP ${answer.status}.`,
+            answer.status,
           );
         }
-        for await (const chunk of answer as AsyncIterable<Buffer>) {
+        for await (const chunk of answer.body) {
           yield new Uint8Array(chunk);
         }
       },
       async get(where, headers) {
         const answer = await call("GET", where, headers, null, 60_000);
-        return { status: answer.statusCode ?? 0, bytes: await bytesOf(answer) };
+        return { status: answer.status, bytes: await bytesOf(answer.body) };
       },
     },
     host: () => seen,
@@ -168,35 +175,6 @@ function udp(): Udp {
   };
 }
 
-/** The record in a file, its token sealed where the system can, otherwise not kept. */
-function store(file: string, sealing: Sealing): CutterStore {
-  return {
-    read() {
-      try {
-        const raw = JSON.parse(readFileSync(file, "utf8")) as CutterRecord & {
-          secret?: string;
-        };
-        const token = raw.secret ? sealing.open(raw.secret) : "";
-        const { secret: _secret, ...record } = raw;
-        return { ...record, token };
-      } catch {
-        return null;
-      }
-    },
-    write(record) {
-      if (!record) {
-        writeFileSync(file, "null\n", { mode: 0o600 });
-        return;
-      }
-      const { token, ...rest } = record;
-      const secret = token ? (sealing.seal(token) ?? undefined) : undefined;
-      writeFileSync(file, `${JSON.stringify({ ...rest, secret }, null, 2)}\n`, {
-        mode: 0o600,
-      });
-    },
-  };
-}
-
 /**
  * The C1 of the user, its record in the folder of the app's data; while the end-to-end
  * test names its words in PROMPTLINE_C1_STAND_IN, a stand-in that is paired already,
@@ -211,7 +189,10 @@ export function c1Cutter(
   sealing: Sealing,
   work?: Work,
 ): Cutter {
-  const kept = store(path.join(userData, "c1.json"), sealing);
+  const kept = recordStore<CutterRecord>(
+    path.join(userData, "c1.json"),
+    sealing,
+  );
   const standIn = () => process.env.PROMPTLINE_C1_STAND_IN;
   let device: { words: string; c1: StandInC1 } | null = null;
   // One stand-in for its words, so that its scans stay from one link to the next.

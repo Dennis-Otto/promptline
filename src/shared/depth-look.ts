@@ -113,6 +113,8 @@ export type DepthLook =
   | { readonly kind: "model3d-done"; readonly method: "local" | "online" }
   /** No model of the picture came, and why, in the words that the agent reads. */
   | { readonly kind: "model3d-failed"; readonly why: string }
+  /** The tab stays, as a device brings a photo or a scan for its project. */
+  | { readonly kind: "tab-kept" }
   /** No depth map came, and why; `why` in the words of the picture model where it said. */
   | {
       readonly kind: "failed";

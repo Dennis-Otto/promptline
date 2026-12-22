@@ -375,8 +375,11 @@ export function laserHandlers(
   // A photo of the bed and its zone, under the drawing as one step of the user, and
   // what it found, as the window shows it; the heights stay with it, which it lies at,
   // and what a height measured with it was measured on, as capture_bed keeps it.
+  // It lies under the plate that showed as the call began: a detail photo takes minutes,
+  // in which the user may look at another.
   const photographed = (
     capture: Capture,
+    plate: number,
     heights = measuredHeights(),
     label = "Photograph the bed",
     on?: MeasuredOn,
@@ -387,7 +390,7 @@ export function laserHandlers(
       capture.zone,
       heights,
       capture.outlines,
-      shown(),
+      plate,
     );
     changed(
       history.commit({
@@ -408,10 +411,13 @@ export function laserHandlers(
   // The thickness of the last photo of the window, which the phone takes where the
   // material of the document has none.
   let lastThickness: number | null = null;
-  const capture = async (camera: BedCamera, thickness: number) =>
-    photographed(
+  const capture = async (camera: BedCamera, thickness: number) => {
+    const plate = shown();
+    return photographed(
       await laser.capture(camera, thickness, heightOf(measuredHeights())),
+      plate,
     );
+  };
   ipcMain.handle("laser-capture", (_event, camera, thickness) =>
     answered(() => {
       const chosen = cameraIn(camera);
@@ -424,6 +430,7 @@ export function laserHandlers(
   // straight for the thickness given.
   ipcMain.handle("laser-capture-measured", (_event, thickness, aim) =>
     answered(async (): Promise<MeasuredShot> => {
+      const plate = shown();
       const before = measuredHeights();
       const given = thicknessIn(thickness);
       const capture = await laser.captureMeasured(
@@ -442,13 +449,13 @@ export function laserHandlers(
           ? // The height keeps what it was measured on, the material of the
             // document, the thickness of the field and the pieces of the photo, so
             // that capture_bed lies a later photo of the same at it without measuring.
-            photographed(capture, heights, PHOTO_MEASURE_LABEL, {
+            photographed(capture, plate, heights, PHOTO_MEASURE_LABEL, {
               height: measured.height,
               material: history.document.material?.id ?? null,
               thickness: given,
               pieces: capture.pieces.map(({ box }) => box),
             })
-          : photographed(capture, heights)),
+          : photographed(capture, plate, heights)),
         measured,
         height: meanHeight(heights),
       };
@@ -460,6 +467,7 @@ export function laserHandlers(
   // under the drawing.
   ipcMain.handle("laser-capture-mosaic", (event, thickness, area) =>
     answered(async (): Promise<MosaicShot> => {
+      const plate = shown();
       let looked = false;
       try {
         // Its photos lie at the heights measured for the document, as a photo's.
@@ -476,7 +484,7 @@ export function laserHandlers(
             event.sender.send("laser-mosaic-progress", done, of);
             if (so) {
               looked = true;
-              look(mosaicLook(history.document, so, shown(), done, of, true));
+              look(mosaicLook(history.document, so, plate, done, of, true));
             }
           },
           heightOf(measuredHeights()),
@@ -487,6 +495,7 @@ export function laserHandlers(
               stops: made.stops,
               ...photographed(
                 made.capture,
+                plate,
                 measuredHeights(),
                 "Take a detail photo",
               ),
@@ -508,6 +517,7 @@ export function laserHandlers(
   // canvas marks them, and the overview camera's last photo lies at their mean, made
   // straight again where the X1 still has it, as xTool Studio does.
   ipcMain.handle("laser-measure", async (_event, raw) => {
+    const plate = shown();
     const points = await answered(() => pointsIn(raw));
     if (!points.ok) {
       return points;
@@ -523,12 +533,12 @@ export function laserHandlers(
         height: values[index] as number,
       }));
       const height = meanHeight(heights) as number;
-      const bed = history.document.bed;
-      const photo = bed?.photo;
+      const photo = history.document.bed?.photo;
       const again =
         photo?.camera === "far"
           ? await laser.straightAgain(photo.taken, height)
           : null;
+      const { bed } = history.document;
       changed(
         history.commit({
           label: MEASURE_LABEL,
@@ -543,11 +553,11 @@ export function laserHandlers(
                     again.zone,
                     heights,
                     again.outlines,
-                    shown(),
+                    plate,
                   )
                 : bedOnPlate(
                     { shown: true, kept: false, ...bed, heights },
-                    shown(),
+                    plate,
                   ),
             },
           ],

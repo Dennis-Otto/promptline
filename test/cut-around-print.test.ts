@@ -327,7 +327,13 @@ describe("the cut around the print on a scan of the O1", () => {
     const two = applyAll(createDocument(), [
       { type: "set-plates", plates: 2 },
     ]).document;
-    const edit = boardCutEdit(two, O1_SCAN, 1, pixels, 1.5, SCAN_CUT_NAMES);
+    const edit = boardCutEdit(
+      two,
+      O1_SCAN,
+      1,
+      scanLoops(O1_SCAN.photo, pixels, 1.5),
+      SCAN_CUT_NAMES,
+    );
     assert.equal(edit.label, "Cut around the print");
     assert.deepEqual(
       edit.operations.slice(0, 2).map((each) => each.type),
@@ -338,7 +344,7 @@ describe("the cut around the print on a scan of the O1", () => {
     assert.deepEqual(groupNames(after), ["Scan cut 1"]);
     assert.equal(edit.ids.length, 2);
     // Nothing printed: the scan alone, under its own label.
-    const bare = boardCutEdit(two, O1_SCAN, 0, () => null, 1.5, SCAN_CUT_NAMES);
+    const bare = boardCutEdit(two, O1_SCAN, 0, [], SCAN_CUT_NAMES);
     assert.equal(bare.label, "Fetch the scan of the O1's board");
     assert.equal(bare.group, null);
   });

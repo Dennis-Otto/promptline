@@ -47,6 +47,8 @@ const EN = {
   "tabs.duplicate": "Duplicate Tab",
   "tabs.closeOthers": "Close Other Tabs",
   "tabs.edited": "Edited",
+  "tabs.kept": "This project stays open for now",
+  "tabs.keptWhy": "A device is still bringing its photo or scan into it.",
   "window.edited": "{name} — Edited",
   // The tools.
   "tools.tools": "Tools",
@@ -1231,7 +1233,8 @@ const EN = {
   "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "phone.look": "As lasered, in the material",
   "phone.project": "Project",
-  "phone.tabRefused": "Not now: an agent is at work, or the tab was closed.",
+  "phone.tabRefused":
+    "Not now: an agent or a device is at work, or the tab was closed.",
   "phone.library": "Recipes and templates",
   "phone.recipes": "Recipes",
   "phone.templates": "Templates",
@@ -2572,6 +2575,8 @@ const EN = {
     "Select the outline of a blank, or lay a blank on the board and scan it.",
   "o1.problemTooLarge": "The blank is too large for a jig on the O1's board.",
   "o1.problemNoPlate": "The drawing takes no plate more: remove one first.",
+  "o1.problemChanged":
+    "The drawing changed while the prints went into place: do it once more.",
   "o1.look.blanks": "Placing on the blanks",
   "o1.look.blanksCount": "{count} blank(s)",
   "o1.look.parts": "Printing onto the cut parts",
@@ -2593,6 +2598,8 @@ const EN = {
     "The C1 has no scan yet: start one with Start scan, at the C1 or in xTool Studio.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
+  "laser.problemBedRaised":
+    "The measurement broke off, and the bed of the {device} may still stand raised. Measure the height again, here or in xTool Studio: that lowers the bed first.",
   "laser.problemLidOpen":
     "The lid of the {device} is open: close it and try again.",
   "laser.problemBusy":
@@ -4112,6 +4119,8 @@ const DE: Record<MessageKey, string> = {
   "tabs.duplicate": "Tab duplizieren",
   "tabs.closeOthers": "Andere Tabs schließen",
   "tabs.edited": "Bearbeitet",
+  "tabs.kept": "Dieses Projekt bleibt vorerst offen",
+  "tabs.keptWhy": "Ein Gerät holt noch sein Foto oder seinen Scan dafür.",
   "window.edited": "{name} — Bearbeitet",
   "tools.tools": "Werkzeuge",
   "shortcuts.title": "Tastenkürzel",
@@ -5303,7 +5312,7 @@ const DE: Record<MessageKey, string> = {
   "phone.look": "Wie gelasert, im Material",
   "phone.project": "Projekt",
   "phone.tabRefused":
-    "Gerade nicht: Ein Agent arbeitet, oder der Tab wurde geschlossen.",
+    "Gerade nicht: Ein Agent oder ein Gerät arbeitet, oder der Tab wurde geschlossen.",
   "phone.library": "Rezepte und Vorlagen",
   "phone.recipes": "Rezepte",
   "phone.templates": "Vorlagen",
@@ -6665,6 +6674,8 @@ const DE: Record<MessageKey, string> = {
     "Der Rohling ist zu groß für eine Schablone auf der Platte des O1.",
   "o1.problemNoPlate":
     "Die Zeichnung fasst keine Platte mehr: Entferne zuerst eine.",
+  "o1.problemChanged":
+    "Die Zeichnung hat sich geändert, während die Drucke an ihren Platz kamen: Mach es noch einmal.",
   "o1.look.blanks": "Setzt auf die Rohlinge",
   "o1.look.blanksCount": "{count} Rohling(e)",
   "o1.look.parts": "Druck auf die geschnittenen Teile",
@@ -6687,6 +6698,8 @@ const DE: Record<MessageKey, string> = {
     "Der C1 hat noch keinen Scan: Starte einen mit „Scan starten“, am C1 oder in xTool Studio.",
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
+  "laser.problemBedRaised":
+    "Die Messung ist abgebrochen, und das Bett des {device} steht vielleicht noch angehoben. Miss die Höhe noch einmal, hier oder in xTool Studio: Das senkt das Bett zuerst ab.",
   "laser.problemLidOpen":
     "Der Deckel des {device} ist offen: Schließe ihn und versuche es noch einmal.",
   "laser.problemBusy":

@@ -239,7 +239,9 @@ describe("the C1's own scan of its mat", () => {
       `${DEVICE_STATUS.capability} ${DEVICE_STATUS.operation}`,
       `${LAST_SCAN.capability} ${LAST_SCAN.operation}`,
     ]);
-    assert.deepEqual(operations(c1).slice(2, 4), [
+    // After the yes, which may take minutes, the C1 is asked the same once more.
+    assert.deepEqual(operations(c1).slice(2, 6), [
+      ...askedAfter,
       `${START_SCAN.capability} ${START_SCAN.operation}`,
       `${LAST_SCAN.capability} ${LAST_SCAN.operation}`,
     ]);
@@ -298,6 +300,63 @@ describe("the C1's own scan of its mat", () => {
     assert.equal(
       operations(c1).some((call) => call.startsWith(START_SCAN.capability)),
       false,
+    );
+  });
+
+  it("starts nothing where the mat went or the C1 began to work while the question stood, and takes no scan made then for its own", async () => {
+    /** The calls of a scan whose C1 answers otherwise once the user was asked. */
+    const meanwhile = async (
+      change: (call: string) => Record<string, unknown> | null,
+    ) => {
+      const c1 = new StandInC1(() => new Uint8Array([0]));
+      const link = c1.link();
+      const { post } = link.transport;
+      let asked = false;
+      link.transport.post = async (path, body, headers) => {
+        const answer = await post(path, body, headers);
+        const result = asked && change(String(body.capabilityId));
+        return result ? { status: 200, body: { result } } : answer;
+      };
+      const cutter = new Cutter({
+        link: () => link,
+        udp: () => ({ send: () => {}, listen: () => {}, close: () => {} }),
+        clock: { wait: async () => {} },
+        store: { read: () => STAND_IN_C1, write: () => {} },
+        codec: memoryCodec(),
+        now: () => new Date(0),
+      });
+      const failed = await cutter
+        .scan(async () => {
+          asked = true;
+          return true;
+        })
+        .then(
+          () => null,
+          (error: LaserError) => error.problem,
+        );
+      return {
+        failed,
+        started: operations(c1).some((call) =>
+          call.startsWith(START_SCAN.capability),
+        ),
+      };
+    };
+    const statusSays = (result: Record<string, unknown>) => (call: string) =>
+      call === DEVICE_STATUS.capability ? result : null;
+    assert.deepEqual(
+      await meanwhile(statusSays({ mode: "idle", material_loaded: false })),
+      { failed: "no-material", started: false },
+    );
+    assert.deepEqual(
+      await meanwhile(statusSays({ mode: "running", material_loaded: true })),
+      { failed: "busy", started: false },
+    );
+    // A scan made at the C1 itself meanwhile isn't the new one, which never comes here.
+    assert.deepEqual(
+      await meanwhile((call) =>
+        call === LAST_SCAN.capability ? { artifact_uri: "artifact:own" } : null,
+      ),
+      { failed: "timeout", started: true },
     );
   });
 

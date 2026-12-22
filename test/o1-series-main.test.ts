@@ -454,6 +454,66 @@ describe("the window's calls of the series on the O1's board", () => {
     assert.equal(unknown.message, "Odd.");
   });
 
+  it("works on the drawing as it is once the blanks are found, and commits nothing where it changed during the glide", async () => {
+    const scan = lastScan([keychain(20, 20), keychain(100, 20)]);
+    const add = (history: History, id: string) => {
+      history.commit({
+        label: "Draw",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            object: rectOf(id, 60, 60, 5, 5),
+            layer: "engrave",
+            index: 0,
+          },
+        ],
+      });
+    };
+    // A rectangle drawn while the blanks are searched takes the id that the first copy
+    // would have had.
+    const searching = watched(drawing([rectOf("logo", 20, 20, 10, 10)]), {
+      lastScan: async () => {
+        add(searching.history, "rect-1");
+        return scan;
+      },
+    });
+    const placed = await placeOnBlanks(searching.deps, {
+      ids: ["logo"],
+      fetch: true,
+    });
+    assert.equal(placed.blanks, 2);
+    assert.equal(searching.history.steps.length, 2);
+    // One drawn while the prints glide: the step was made without it.
+    let frames = 0;
+    const glide = watched(drawing([rectOf("logo", 20, 20, 10, 10)]), {
+      lastScan: async () => scan,
+      wait: async () => {
+        frames += 1;
+        if (frames === 1) {
+          add(glide.history, "rect-1");
+        }
+      },
+    });
+    await assert.rejects(
+      placeOnBlanks(glide.deps, { fetch: true }),
+      /The drawing changed while the prints glided into place/,
+    );
+    assert.equal(glide.history.steps.length, 1);
+    assert.equal(glide.looks.at(-1), null);
+    assert.equal(
+      (
+        windowProblem(
+          new DocumentError(
+            "The drawing changed while the prints glided into place: run it once more.",
+          ),
+          textOf("de"),
+        ) as Error
+      ).message,
+      textOf("de")("o1.problemChanged"),
+    );
+  });
+
   it("places the selection, or the drawing's design, onto the blanks of the newest scan", async () => {
     const scan = lastScan([keychain(20, 20), keychain(100, 20)]);
     const chosen = window(

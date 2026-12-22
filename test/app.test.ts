@@ -4977,6 +4977,8 @@ describe("the chat of the app", () => {
     };
     const taken: unknown[][] = [];
     let lidOpen = true;
+    /** What happens while the X1 takes its photo. */
+    let meanwhile: () => Promise<void> = async () => {};
     const unused = async () => {
       throw new Error("unused");
     };
@@ -4990,6 +4992,7 @@ describe("the chat of the app", () => {
         if (lidOpen) {
           throw new Error("The lid is open");
         }
+        await meanwhile();
         return {
           photo: {
             src: "data:image/jpeg;base64,AAAA",
@@ -5049,6 +5052,27 @@ describe("the chat of the app", () => {
         ["far", 3],
       ]);
       assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
+      // A new tab waits until the photo lies in its project, and the window says why.
+      const newTab = () =>
+        fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+      const tabs = () => {
+        const list = fake.handlers.get("tabs")?.(...([{}] as never[])) as
+          | { tabs: unknown[] }
+          | undefined;
+        return list?.tabs.length;
+      };
+      meanwhile = async () => {
+        await newTab();
+        assert.equal(tabs(), 1);
+      };
+      fake.sent.length = 0;
+      assert.deepEqual(await photo(), { ok: true });
+      assert.deepEqual(
+        fake.sent.find(([channel]) => channel === "depth-progress"),
+        ["depth-progress", { kind: "tab-kept" }],
+      );
+      await newTab();
+      assert.equal(tabs(), 2);
     } finally {
       await phone.quit();
     }
@@ -5166,7 +5190,8 @@ describe("the chat of the app", () => {
       // One that the window can't choose.
       assert.deepEqual(await choose(99), {
         ok: false,
-        message: "Not now: an agent is at work, or the tab was closed.",
+        message:
+          "Not now: an agent or a device is at work, or the tab was closed.",
       });
     } finally {
       await phone.quit();

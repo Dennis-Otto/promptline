@@ -9,8 +9,9 @@
  */
 import { homedir } from "node:os";
 import path from "node:path";
+import { recordStore } from "../device-record.ts";
 import type { WorkThread } from "../work/thread.ts";
-import { clock, link, store, udp } from "../x1/index.ts";
+import { clock, keychain, link, udp } from "../x1/index.ts";
 import type { Codec } from "../x1/laser.ts";
 import { Printer, type PrinterRecord } from "./printer.ts";
 import { STAND_IN_RECORD, StandInO1, standInOptions } from "./stand-in.ts";
@@ -21,7 +22,10 @@ export function o1Printer(
   codec: Pick<Codec, "decode" | "jpeg">,
   work?: Pick<WorkThread, "run">,
 ): Printer {
-  const kept = store<PrinterRecord>(path.join(userData, "o1.json"));
+  const kept = recordStore<PrinterRecord>(
+    path.join(userData, "o1.json"),
+    keychain,
+  );
   const standIn = () => process.env.PROMPTLINE_O1_STAND_IN;
   return new Printer({
     link: (ip, pinned) => {

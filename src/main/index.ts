@@ -44,7 +44,7 @@ import type { Solidcraft } from "./solidcraft/link.ts";
 import type { Updater } from "./updates.ts";
 import { WorkPool } from "./work/thread.ts";
 import { writtenFiles } from "./written-files.ts";
-import { codec, x1Laser, x1Live } from "./x1/index.ts";
+import { codec, keychain, x1Laser, x1Live } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -393,23 +393,10 @@ startApp(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
   ),
-  // The token of the C1's pairing, sealed by the system's keychain, else not kept.
+  // The token of the C1's pairing, sealed by the system's keychain, else kept only while
+  // the app runs.
   marksCutter(
-    c1Cutter(
-      app.getPath("userData"),
-      codec,
-      {
-        seal: (token) =>
-          safeStorage.isEncryptionAvailable()
-            ? safeStorage.encryptString(token).toString("base64")
-            : null,
-        open: (sealed) =>
-          safeStorage.isEncryptionAvailable()
-            ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
-            : "",
-      },
-      work,
-    ),
+    c1Cutter(app.getPath("userData"), codec, keychain, work),
     marksStandIn,
   ),
   problems,
