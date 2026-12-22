@@ -278,7 +278,7 @@ import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
-  BOARD_GREY,
+  greyBoard,
   materialLook,
   pictureShare,
   placedSize,
@@ -286,9 +286,9 @@ import {
 } from "../shared/document/pass-look.ts";
 import {
   colorAt,
+  keptPassMask,
   maskShare,
   maskTint,
-  passMask,
   passPixels,
   smallerSize,
 } from "../shared/document/pass-mask.ts";
@@ -20899,12 +20899,7 @@ async function makePassOverlay(
             small.width,
             small.height,
           )
-        : {
-            ...small,
-            rgba: Uint8Array.from(small.rgba, (_, at) =>
-              at % 4 === 3 ? 255 : (BOARD_GREY[at % 4] as number),
-            ),
-          };
+        : greyBoard(small.width, small.height);
     pixels = materialLook(
       material,
       passes.passes
@@ -20914,7 +20909,7 @@ async function makePassOverlay(
           finish: pass.finish,
           pixels: passPixels(
             small,
-            passMask(small, size, pass.mask),
+            keptPassMask(small, size, pass.mask),
             pass.ink,
             passes.mirror === true,
           ),
@@ -20926,7 +20921,7 @@ async function makePassOverlay(
     if (!pass) {
       return;
     }
-    const mask = passMask(small, size, pass.mask);
+    const mask = keptPassMask(small, size, pass.mask);
     pixels = maskTint(mask, small.width, small.height, tintOf(pass), 120);
     share = String(Math.round(maskShare(mask) * 1000) / 10);
   }

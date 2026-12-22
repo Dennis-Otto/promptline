@@ -5,6 +5,7 @@ import {
   BOARD_GREY,
   boardPoint,
   GOLD,
+  greyBoard,
   INK_WHITE,
   materialLook,
   pictureShare,
@@ -79,6 +80,7 @@ describe("where a picture's pixels lie", () => {
     assert.deepEqual(at(under, 0, 0), [10, 20, 30, 255]);
     assert.deepEqual(at(under, 1, 0), [200, 0, 0, 255]);
     assert.deepEqual(at(under, 0, 1), [...BOARD_GREY, 255]);
+    assert.deepEqual(at(greyBoard(2, 2), 1, 1), [...BOARD_GREY, 255]);
     // Mirrored, the picture's left lies on the right.
     assert.deepEqual(
       at(scanUnder(scan, box, flat, true, 2, 2), 0, 0),

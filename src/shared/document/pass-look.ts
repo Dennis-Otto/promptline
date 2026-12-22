@@ -85,6 +85,19 @@ export interface Box {
 /** The grey of the board where the scan doesn't reach. */
 export const BOARD_GREY = [200, 200, 200] as const;
 
+/** The board where nothing shows it: grey pixels, none of them clear. */
+export function greyBoard(width: number, height: number): Pixels {
+  const rgba = new Uint8Array(width * height * 4);
+  const [red, green, blue] = BOARD_GREY;
+  for (let at = 0; at < rgba.length; at += 4) {
+    rgba[at] = red;
+    rgba[at + 1] = green;
+    rgba[at + 2] = blue;
+    rgba[at + 3] = 255;
+  }
+  return { width, height, rgba };
+}
+
 /**
  * The scan under a picture, on the picture's own grid of `width` × `height` pixels: the
  * pixel of the scan under the middle of each, mirrored as the picture prints.
@@ -97,18 +110,21 @@ export function scanUnder(
   width: number,
   height: number,
 ): Pixels {
-  const rgba = new Uint8Array(width * height * 4);
+  // On grey where the scan doesn't reach.
+  const { rgba } = greyBoard(width, height);
+  const [a, b, c, d, e, f] = picture.transform;
   for (let y = 0; y < height; y += 1) {
+    const down = ((y + 0.5) / height) * picture.height;
     for (let x = 0; x < width; x += 1) {
-      const [bx, by] = boardPoint(picture, mirror, [
-        (x + 0.5) / width,
-        (y + 0.5) / height,
-      ]);
+      // As boardPoint, without a pair of numbers for each of a million pixels.
+      const u = (x + 0.5) / width;
+      const across = (mirror ? 1 - u : u) * picture.width;
+      const bx = a * across + c * down + e;
+      const by = b * across + d * down + f;
       const sx = Math.floor(((bx - box.x) / box.width) * scan.width);
       const sy = Math.floor(((by - box.y) / box.height) * scan.height);
       const to = (y * width + x) * 4;
       if (sx < 0 || sy < 0 || sx >= scan.width || sy >= scan.height) {
-        rgba.set([...BOARD_GREY, 255], to);
         continue;
       }
       const from = (sy * scan.width + sx) * 4;
@@ -147,12 +163,20 @@ export function materialLook(
   white: boolean,
 ): Pixels {
   const rgba = Uint8Array.from(material.rgba);
-  const cover = (i: number, color: readonly number[], share: number) => {
-    for (let c = 0; c < 3; c += 1) {
-      rgba[i + c] = Math.round(
-        (rgba[i + c] as number) * (1 - share) + (color[c] as number) * share,
-      );
-    }
+  const [whiteRed, whiteGreen, whiteBlue] = INK_WHITE;
+  const [goldRed, goldGreen, goldBlue] = GOLD;
+  /** Lays a colour over a pixel by a share, a million times for each print. */
+  const cover = (
+    i: number,
+    red: number,
+    green: number,
+    blue: number,
+    share: number,
+  ) => {
+    const rest = 1 - share;
+    rgba[i] = Math.round((rgba[i] as number) * rest + red * share);
+    rgba[i + 1] = Math.round((rgba[i + 1] as number) * rest + green * share);
+    rgba[i + 2] = Math.round((rgba[i + 2] as number) * rest + blue * share);
   };
   for (const print of prints) {
     const { ink } = print;
@@ -164,29 +188,29 @@ export function materialLook(
         ink === "relief");
     const colour = ink === "color" || ink === "color-white" || ink === "relief";
     const varnish = ink === "varnish" || ink === "raised-varnish";
+    const gold = print.finish === "gold";
+    const under = print.pixels.rgba;
+    /** A channel of what lies there, dyed by the ink over it. */
+    const dyed = (i: number) =>
+      ((rgba[i] as number) * (under[i] as number)) / 255;
     for (let at = 0; at < material.width * material.height; at += 1) {
       const i = at * 4;
-      const m = (print.pixels.rgba[i + 3] as number) / 255;
+      const m = (under[i + 3] as number) / 255;
       if (m === 0) {
         continue;
       }
       if (whiteUnder) {
-        cover(i, INK_WHITE, m * WHITE_COVER);
+        cover(i, whiteRed, whiteGreen, whiteBlue, m * WHITE_COVER);
       }
       if (colour) {
-        const dyed = [0, 1, 2].map(
-          (c) =>
-            ((rgba[i + c] as number) * (print.pixels.rgba[i + c] as number)) /
-            255,
-        );
-        cover(i, dyed, m);
+        cover(i, dyed(i), dyed(i + 1), dyed(i + 2), m);
       }
       if (varnish) {
-        cover(
-          i,
-          print.finish === "gold" ? GOLD : [255, 255, 255],
-          print.finish === "gold" ? m : m * 0.08,
-        );
+        if (gold) {
+          cover(i, goldRed, goldGreen, goldBlue, m);
+        } else {
+          cover(i, 255, 255, 255, m * 0.08);
+        }
       }
     }
   }

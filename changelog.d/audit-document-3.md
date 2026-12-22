@@ -11,3 +11,4 @@
 - Selecting two large groups, such as two imported drawings, no longer freezes the window for seconds to minutes, nor does each move of them.
 - *Clean Up Paths* takes a third to a tenth of the time on drawings of many shapes that stand apart.
 - A step that adds many layers or groups with their objects, such as a material test or a template, takes a twentieth of the time in a drawing of thousands of objects, and so does taking it back.
+- Changing the mask of a print pass, dragging its picture and showing the prints on the material take a fraction of the time, as do the masks of a picture at its full size when it is sent to xTool Studio.
