@@ -218,6 +218,11 @@ export function phoneMediaHtml(media: PhoneMedia, text: Text): string {
   return grid + list;
 }
 
+/** In place of the pictures and the files, where the app can't be reached: why there are none, and the button that asks again. */
+export function mediaAwayHtml(text: Text): string {
+  return `<p class="media-none">${escapeHtml(text("phone.away"))}</p><button type="button" class="media-retry">${escapeHtml(text("phone.awayRetry"))}</button>`;
+}
+
 /** How many answers of the agent the page keeps drawn as HTML, the latest used last. */
 export const KEPT_WORDS = 400;
 /** The answers of the agent drawn as HTML, by their words. */

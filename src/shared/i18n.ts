@@ -1199,6 +1199,7 @@ const EN = {
   "phone.away":
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
+  "phone.failed": "Not done: Promptline on the computer can't be reached.",
   "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
   "phone.notSentAway":
@@ -1247,7 +1248,6 @@ const EN = {
   "phone.back": "Back",
   "phone.close": "Close",
   "phone.runGone": "This recipe or template is gone.",
-  "phone.runFailed": "Promptline didn't answer.",
   "phone.templatePlaced": "{name} is on the canvas.",
   "add.shapes": "Shapes",
   "add.paper": "Cards & paper",
@@ -5267,6 +5267,8 @@ const DE: Record<MessageKey, string> = {
   "phone.away":
     "Promptline auf dem Computer ist nicht erreichbar. Sobald es dort wieder läuft, verbindet sich diese Seite von selbst.",
   "phone.awayRetry": "Erneut versuchen",
+  "phone.failed":
+    "Nicht erledigt: Promptline auf dem Computer ist nicht erreichbar.",
   "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
@@ -5318,7 +5320,6 @@ const DE: Record<MessageKey, string> = {
   "phone.back": "Zurück",
   "phone.close": "Schließen",
   "phone.runGone": "Dieses Rezept oder diese Vorlage gibt es nicht mehr.",
-  "phone.runFailed": "Promptline hat nicht geantwortet.",
   "phone.templatePlaced": "{name} liegt auf der Arbeitsfläche.",
   "add.shapes": "Formen",
   "add.paper": "Karten & Papier",

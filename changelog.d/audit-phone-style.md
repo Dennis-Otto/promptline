@@ -15,6 +15,11 @@
 - The phone says which photos it left out, as a message takes six, or couldn't read, and keeps the
   others. A sketch no longer vanishes when six photos wait: the pad opens only where it has room.
   Send waits for photos that are still being made ready.
+- What a tap on the phone couldn't do shows over the sheet that is open, where it was hidden behind
+  it: *Use This One*, a guide that is gone, Pictures and PDFs without a connection, which now has a
+  button to try again.
+- With Promptline away, the phone says that a tap did nothing, such as **Keep**, another project or
+  **Undo**, and shows what is still so.
 
 ### Performance
 

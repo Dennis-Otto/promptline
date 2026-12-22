@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   downloadCardHtml,
+  mediaAwayHtml,
   phoneMediaHtml,
   savedPictureName,
 } from "../src/renderer/phone/view.ts";
@@ -157,6 +158,13 @@ describe("Pictures and PDFs of the phone", () => {
     } finally {
       await running.close();
     }
+  });
+
+  it("says why it is empty while Promptline is away, with a button that asks again", () => {
+    assert.equal(
+      mediaAwayHtml(text),
+      '<p class="media-none">Promptline on the computer can&#39;t be reached. Once it runs there again, this page connects by itself.</p><button type="button" class="media-retry">Try Again</button>',
+    );
   });
 
   it("shows the pictures in a grid and the files with the older versions folded", () => {

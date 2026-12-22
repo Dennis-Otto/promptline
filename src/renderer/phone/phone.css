@@ -926,7 +926,8 @@ body[data-shown="chat"] .turn-bar .before {
   position: fixed;
   bottom: calc(env(safe-area-inset-bottom) + 96px);
   left: 50%;
-  z-index: 2;
+  /* Above the live video over the whole page, too. */
+  z-index: 11;
   max-width: calc(100% - 24px);
   margin: 0;
   padding: 8px 14px;
@@ -1449,6 +1450,17 @@ body[data-paired="false"] .tabs {
   margin: 32px 8px;
   color: var(--muted);
   text-align: center;
+}
+.media-retry {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
 }
 .media-heading {
   margin: 16px 4px 8px;

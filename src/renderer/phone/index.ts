@@ -2,7 +2,12 @@
 // the code in the address or by the six digits typed, the chat and the canvas as they
 // come, a message with photos, the answers that the agent offers, and the fingers on
 // the canvas. What decides is in view.ts.
-import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
+import {
+  type Locale,
+  type MessageKey,
+  plateTitle,
+  textOf,
+} from "../../shared/i18n.ts";
 import {
   canvasPictureAddress,
   changedLines,
@@ -20,6 +25,7 @@ import {
   type PhoneGuide,
   type PhoneMedia,
   type PhoneOlder,
+  type PhonePictures,
   type PhoneShortcut,
   type PhoneState,
   pictureAddress,
@@ -73,6 +79,7 @@ import {
   installHint,
   linePatch,
   lookSvg,
+  mediaAwayHtml,
   movedBy,
   objectChipsHtml,
   pairCodeOf,
@@ -1022,15 +1029,11 @@ function showProjects() {
   }
 }
 projects.addEventListener("change", () => {
-  void post("/api/act", { type: "tab", id: Number(projects.value) })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then((acted) => {
-      if (!acted.ok) {
-        toast(acted.message ?? "");
-      }
-      projects.blur();
-      showProjects();
-    });
+  void act({ type: "tab", id: Number(projects.value) }).then(() => {
+    // The project that is open, which is the one of before where it wasn't changed.
+    projects.blur();
+    showProjects();
+  });
 });
 
 // The recipes of the chat and the user's templates, run with a tap: one that asks for
@@ -1068,29 +1071,23 @@ function runShortcut(chosen: PhoneShortcut) {
     ),
   );
   library.close();
-  void post("/api/act", {
+  void act({
     type: "run",
     kind: chosen.kind,
     shortcut: chosen.id,
     values,
-  })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then(
-      (acted) => {
-        if (!acted.ok) {
-          toast(acted.message ?? "");
-          return;
-        }
-        // A recipe goes on in the chat, a template lies on the canvas.
-        if (chosen.kind === "template") {
-          toast(text("phone.templatePlaced", { name: chosen.name }));
-        }
-        $<HTMLButtonElement>(
-          `[data-tab="${chosen.kind === "recipe" ? "chat" : "canvas"}"]`,
-        ).click();
-      },
-      () => toast(text("phone.runFailed")),
-    );
+  }).then((acted) => {
+    if (!acted.ok) {
+      return;
+    }
+    // A recipe goes on in the chat, a template lies on the canvas.
+    if (chosen.kind === "template") {
+      toast(text("phone.templatePlaced", { name: chosen.name }));
+    }
+    $<HTMLButtonElement>(
+      `[data-tab="${chosen.kind === "recipe" ? "chat" : "canvas"}"]`,
+    ).click();
+  });
 }
 libraryButton.addEventListener("click", () => {
   library.showModal();
@@ -1140,7 +1137,11 @@ function showTurn() {
 }
 $<HTMLButtonElement>(".turn-bar .keep").addEventListener("click", () => {
   turnBar.hidden = true;
-  void post("/api/act", { type: "keep" });
+  void act({ type: "keep" }).then((acted) => {
+    if (acted.away) {
+      showTurn();
+    }
+  });
 });
 $<HTMLButtonElement>(".turn-bar .discard").addEventListener("click", () => {
   const turn = extras?.turn?.turn;
@@ -1148,14 +1149,35 @@ $<HTMLButtonElement>(".turn-bar .discard").addEventListener("click", () => {
     void undoAnswer(turn);
   }
 });
-/** What the app answers to an action of the phone; not done where it can't be reached. */
-async function act(action: PhoneAction): Promise<PhoneActed> {
-  try {
-    const answer = await post("/api/act", action);
-    return (await answer.json()) as PhoneActed;
-  } catch {
-    return { ok: false };
+/** What came of an action, and whether Promptline couldn't be reached for it. */
+type Acted = PhoneActed & { readonly away?: true };
+/**
+ * Has the app do what a tap asks for, and says so in a line where it didn't: why, as the
+ * app said it or as `failed` says where it said nothing, or that it can't be reached.
+ */
+async function act(
+  action: PhoneAction,
+  failed: MessageKey | null = null,
+): Promise<Acted> {
+  const acted: Acted = await post("/api/act", action)
+    .then((answer) => {
+      if (!answer.ok) {
+        throw new Error(`${answer.status}`);
+      }
+      return answer.json() as Promise<PhoneActed>;
+    })
+    .catch(() => ({ ok: false, away: true }));
+  const why = acted.away
+    ? text("phone.failed")
+    : acted.message || (failed ? text(failed) : "");
+  if (!acted.ok && why) {
+    toast(why);
   }
+  return acted;
+}
+/** Asks the app for a step that needs no answer, such as Undo; a line says where it can't be reached. */
+async function step(path: string) {
+  await post(path).catch(() => toast(text("phone.failed")));
 }
 /**
  * Takes back the steps of an answer as one step, as in the window: where steps came
@@ -1201,7 +1223,8 @@ beforeButton.addEventListener("pointerdown", (event) => {
         showPlateNames(before);
         placeCanvas();
       }
-    });
+    })
+    .catch(() => toast(text("phone.failed")));
 });
 for (const name of ["pointerup", "pointercancel"] as const) {
   beforeButton.addEventListener(name, () => {
@@ -1217,12 +1240,28 @@ beforeButton.addEventListener("contextmenu", (event) => event.preventDefault());
 const toastLine = $<HTMLElement>(".toast");
 let toastTimer: number | undefined;
 function toast(message: string) {
+  // An open sheet and the whole screen lie over everything outside of them.
+  const sheets = document.querySelectorAll("dialog[open]");
+  (
+    document.fullscreenElement ??
+    sheets[sheets.length - 1] ??
+    document.body
+  ).append(toastLine);
   toastLine.textContent = message;
   toastLine.hidden = false;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastLine.hidden = true;
   }, 4000);
+}
+
+// A line said over a sheet stays as the sheet closes.
+for (const sheet of document.querySelectorAll("dialog")) {
+  sheet.addEventListener("close", () => {
+    if (toastLine.parentElement === sheet) {
+      document.body.append(toastLine);
+    }
+  });
 }
 
 /** Whether the page is paired: the chat and the canvas, or the pairing alone. */
@@ -1748,21 +1787,12 @@ viewerChoose.addEventListener("click", () => {
     return;
   }
   viewerChoose.disabled = true;
-  void post("/api/act", { type: "choose", key })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then(
-      (acted) => {
-        if (acted.ok) {
-          viewer.close();
-        } else {
-          toast(acted.message || text("phone.chooseFailed"));
-        }
-      },
-      () => toast(text("phone.chooseFailed")),
-    )
-    .finally(() => {
-      viewerChoose.disabled = false;
-    });
+  void act({ type: "choose", key }, "phone.chooseFailed").then((acted) => {
+    if (acted.ok) {
+      viewer.close();
+    }
+    viewerChoose.disabled = false;
+  });
 });
 // A job of pictures in the chat: the time it runs, every second while one runs, and its
 // button that cancels it, as in the window. No timer wakes the phone while none runs.
@@ -1791,10 +1821,11 @@ messages.addEventListener("click", (event) => {
     return;
   }
   cancel.disabled = true;
-  void post("/api/act", {
-    type: "cancel-pictures",
-    id: cancel.dataset.cancelJob,
-  });
+  void act({ type: "cancel-pictures", id: cancel.dataset.cancelJob }).then(
+    (acted) => {
+      cancel.disabled = !acted.away;
+    },
+  );
 });
 
 // How new pictures come, under the field as in the window: a style for the laser,
@@ -1839,10 +1870,15 @@ function pictureChoice(changes: { style?: string; clear?: boolean }) {
   if (!pictures) {
     return;
   }
-  void post("/api/act", {
+  void act({
     type: "picture-style",
-    style: changes.style ?? pictures.style,
+    style: (changes.style ?? pictures.style) as PhonePictures["style"],
     clear: changes.clear ?? pictures.clear,
+  }).then((acted) => {
+    if (!acted.ok) {
+      pictureStyle.blur();
+      showPictureOptions();
+    }
   });
 }
 pictureStyle.addEventListener("change", () =>
@@ -1874,13 +1910,15 @@ styleBody.addEventListener("change", (event) => {
     "[data-style-use]",
   );
   if (use) {
-    void post("/api/act", { type: "style-reference", use: use.checked });
+    void act({ type: "style-reference", use: use.checked }).then((acted) => {
+      use.checked = acted.ok ? use.checked : !use.checked;
+    });
   }
 });
 styleBody.addEventListener("click", (event) => {
   if ((event.target as Element).closest("[data-style-remove]")) {
     styleSheet.close();
-    void post("/api/act", { type: "style-reference", remove: true });
+    void act({ type: "style-reference", remove: true });
   }
 });
 
@@ -1891,15 +1929,13 @@ viewerStyle.addEventListener("click", () => {
     return;
   }
   viewerStyle.disabled = true;
-  void post("/api/act", { type: "style-reference", key })
-    .then((answer) => answer.json() as Promise<PhoneActed>)
-    .then((acted) => {
-      if (acted.ok) {
-        viewerStyle.textContent = text("chat.styleReference");
-      } else {
-        viewerStyle.disabled = false;
-      }
-    });
+  void act({ type: "style-reference", key }).then((acted) => {
+    if (acted.ok) {
+      viewerStyle.textContent = text("chat.styleReference");
+    } else {
+      viewerStyle.disabled = false;
+    }
+  });
 });
 
 // Change only this, from the viewer: the picture with the spot marked by finger, and
@@ -2137,7 +2173,11 @@ async function loadMedia() {
     media = (await answer.json()) as PhoneMedia;
     showMedia();
   } catch {
-    toast(text("phone.away"));
+    if (media) {
+      toast(text("phone.away"));
+    } else {
+      mediaList.innerHTML = mediaAwayHtml(text);
+    }
   } finally {
     mediaLoading = false;
     if (mediaAgain && mediaSheet.open) {
@@ -2154,6 +2194,9 @@ $<HTMLButtonElement>(".media-close").addEventListener("click", () =>
   mediaSheet.close(),
 );
 mediaList.addEventListener("click", (event) => {
+  if ((event.target as Element).closest(".media-retry")) {
+    void loadMedia();
+  }
   const key = (event.target as Element).closest<HTMLElement>("[data-picture]")
     ?.dataset.picture;
   if (!(key && media)) {
@@ -2505,7 +2548,7 @@ input.addEventListener("keydown", (event) => {
   }
 });
 input.addEventListener("input", growInput);
-stopButton.addEventListener("click", () => void post("/api/stop"));
+stopButton.addEventListener("click", () => void step("/api/stop"));
 
 /** A photo of the phone, shrunk to at most 2048 pixels, as JPEG. */
 async function shrink(file: File): Promise<{ name: string; data: string }> {
@@ -3032,7 +3075,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
           button.removeAttribute("aria-busy");
         });
     } else {
-      void post(`/api/${act}`);
+      void step(`/api/${act}`);
     }
   });
 }

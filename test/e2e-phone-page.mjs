@@ -406,6 +406,68 @@ async function liveStep(phone, fake, expect) {
   }
 }
 
+/**
+ * Taps while Promptline is away: a line says that nothing was done, over the sheet that is
+ * open too, and what they would have changed stays as it is: the project that is open,
+ * the bar of the steps. Pictures and PDFs say why they are empty, and Try Again fills them.
+ */
+async function awayStep(phone, fake, expect) {
+  /** The line at the bottom, where nothing lies over it. */
+  const said = () =>
+    phone.evaluate(() => {
+      const line = document.querySelector(".toast");
+      const box = line.getBoundingClientRect();
+      const top = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      );
+      return line.contains(top) ? line.textContent : null;
+    });
+  fake.away.add("/api/act").add("/api/undo").add("/api/media");
+  await phone.selectOption(".projects select", "2");
+  await phone.waitForFunction(() => !document.querySelector(".toast").hidden);
+  const project = await phone.inputValue(".projects select");
+  const line = await said();
+  await phone.click(".turn-bar .keep");
+  await phone.waitForSelector(".turn-bar .keep", { state: "visible" });
+  expect(
+    project === "1" && /^Not done/.test(line),
+    `After a project that wasn't opened the phone names ${project} and says ${JSON.stringify(line)}.`,
+  );
+  await phone.click(".media-open");
+  await phone.waitForSelector("#media .media-retry");
+  fake.away.delete("/api/media");
+  fake.answers["/api/media"] = {
+    body: JSON.stringify({ pictures: ["1-a", "1-b"], files: [] }),
+  };
+  await phone.click("#media .media-retry");
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#media .chat-picture").length === 2,
+  );
+  await phone.click("#media .media-close");
+  await phone.waitForFunction(
+    () => document.querySelector(".toast").hidden,
+    null,
+    {
+      timeout: 10_000,
+    },
+  );
+  // Use This One, over the picture that fills the screen.
+  await phone.click("#messages .slides .chat-picture");
+  await phone.click(".viewer-choose");
+  await phone.waitForFunction(() => !document.querySelector(".toast").hidden);
+  const over = await said();
+  await phone.click(".viewer-close");
+  await phone.waitForFunction(
+    () => document.querySelector(".toast").parentElement === document.body,
+  );
+  const after = await said();
+  expect(
+    /^Not done/.test(over) && over === after,
+    `Over the viewer the phone says ${JSON.stringify(over)}, and once it closed ${JSON.stringify(after)}.`,
+  );
+}
+
 /** Where the first square stands on the screen, how wide it is, and what the page points at. */
 const square = (phone) =>
   phone.evaluate(() => {
@@ -567,6 +629,25 @@ export async function phonePageSteps(
     [photosStep],
     [writingStep],
     [liveStep, { extras: extras({ live: LIVE }) }],
+    [
+      awayStep,
+      {
+        chat: chatOf([
+          { type: "user", prompt: "Draw three", chips: [] },
+          { type: "pictures", keys: ["1-a", "1-b"] },
+        ]),
+        extras: extras({
+          turn: { turn: "t1", count: 2 },
+          tabs: {
+            active: 1,
+            list: [
+              { id: 1, name: "Clock", dirty: false },
+              { id: 2, name: "Box", dirty: true },
+            ],
+          },
+        }),
+      },
+    ],
     [canvasStep, { canvas: canvasOf(60, { plates: 2, names: ["Front", ""] }) }],
   ];
   for (const [step, first, size] of steps) {
