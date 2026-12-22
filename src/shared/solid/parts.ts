@@ -14,6 +14,7 @@
  */
 import { inZone } from "../document/bed.ts";
 import { closedOutlines } from "../document/clip-part.ts";
+import { linesBytes } from "../document/dxf.ts";
 import { anchorArea, fewerLines } from "../document/fewer-lines.ts";
 import {
   type Document,
@@ -161,7 +162,7 @@ const KEPT_LOOPS = 20_000;
  * as its objectKey; each names the object that they were first read from, which is the
  * same as this one but for its identity.
  */
-const keptLoops = keptBy(objectKey, readLoops, KEPT_LOOPS);
+const keptLoops = keptBy(objectKey, readLoops, KEPT_LOOPS, linesBytes);
 
 /** The closed outlines that an object cuts, in mm on the artboard; none for a picture. */
 function loopsOf(object: DrawObject): readonly CutLoop[] {

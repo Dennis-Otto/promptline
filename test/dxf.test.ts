@@ -6,15 +6,20 @@ import { type Dialogs, Project } from "../src/main/project.ts";
 import {
   documentDxf,
   dxfName,
+  linesBytes,
   polylines,
   STEP,
   withoutPixels,
 } from "../src/shared/document/dxf.ts";
 import { History } from "../src/shared/document/history.ts";
-import type { DrawObject } from "../src/shared/document/model.ts";
+import {
+  DEFAULT_STYLE,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { movedBy, plateLeft } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { KEPT_BYTES } from "../src/shared/kept.ts";
 import { tempFolder } from "./temp.ts";
 
 const welcome = welcomeDocument();
@@ -234,5 +239,51 @@ describe("the export of DXF", () => {
     for (const id of ids) {
       assert.doesNotMatch(second, new RegExp(` id="${id}"`));
     }
+  });
+});
+
+describe("the outlines that are kept", () => {
+  /** The outlines of a path of its data, as each copy of it that a thread gets asks. */
+  const linesOf = (d: string) =>
+    polylines({
+      id: "p",
+      kind: "path",
+      name: "p",
+      transform: [1, 0, 0, 1, 0, 0],
+      style: DEFAULT_STYLE,
+      process: null,
+      d,
+    });
+
+  it("hold a drawing of twice the objects of the largest known, each read once", () => {
+    // As many paths as the largest project of the benchmark has, of twice its points.
+    const data = Array.from(
+      { length: 19_000 },
+      (_, at) => `M${at} 0 C ${at} 7 ${at + 3} 7 ${at + 3} 0 Z`,
+    );
+    const lines = data.map(linesOf);
+    const points = lines.reduce(
+      (sum, each) => sum + (each?.[0]?.points.length ?? 0),
+      0,
+    );
+    assert.ok(points > 1_000_000, `${points}`);
+    assert.ok(linesBytes(lines.flatMap((each) => each ?? [])) < KEPT_BYTES);
+    // The very same lists again, from the first to the last.
+    assert.ok(data.every((d, at) => linesOf(d) === lines[at]));
+  });
+
+  it("let go of the outlines of steps long past", () => {
+    // 300 long curves, of 256 points each.
+    const path = (step: number) =>
+      `M0 ${step} ${`C 0 100 100 100 100 ${step} `.repeat(300)}`;
+    const first = linesOf(path(0));
+    assert.equal(linesOf(path(0)), first);
+    // Each of these takes some 4 MB of the 128 that are kept.
+    for (let step = 1; step <= 40; step += 1) {
+      linesOf(path(step));
+    }
+    assert.notEqual(linesOf(path(0)), first);
+    assert.deepEqual(linesOf(path(0)), first);
+    assert.equal(linesBytes(null), 0);
   });
 });

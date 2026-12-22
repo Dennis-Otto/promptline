@@ -19,3 +19,4 @@
 - **The check of a sheet with thousands of groups**, such as a sticker each, takes a fraction of a second, where it took four.
 - **Ungrouping a large drawing** of 500 groups takes a tenth of a second instead of three.
 - **Engraving a large photo is three to five times as fast**, cutting it to a part and clearing its background five times. A photo of 12 million pixels took three to seven seconds for its dots, now about one.
+- **Promptline no longer takes more and more memory** while large paths are scaled or changed. 200 paths of 2,000 points took 70 MB more with every step and never gave them back, until the memory was full.

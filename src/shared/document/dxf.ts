@@ -6,7 +6,7 @@
  * texts without an outline stay out, and the export says which.
  */
 
-import { kept } from "../kept.ts";
+import { kept, POINT_BYTES } from "../kept.ts";
 import type { Document, DrawObject, Id, Matrix, Process } from "./model.ts";
 import { parsePath } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
@@ -144,6 +144,16 @@ const linesOf = new WeakMap<
   { points: Point[]; closed: boolean }[] | null
 >();
 
+/** About how many bytes outlines take, by their points; none for what draws none. */
+export function linesBytes(
+  lines: readonly { readonly points: readonly unknown[] }[] | null,
+): number {
+  return (lines ?? []).reduce(
+    (sum, { points }) => sum + points.length * POINT_BYTES,
+    0,
+  );
+}
+
 /**
  * How many outlines of path data polylines keeps, by their data: the inspector, the
  * check and the nesting ask for the same paths again and again, and a move or a turn
@@ -151,16 +161,20 @@ const linesOf = new WeakMap<
  * frozen, as each caller shares them.
  */
 const KEPT_LINES = 20_000;
-const keptLines = kept((d) => {
-  const lines = pathLines(d);
-  return lines
-    ? (Object.freeze(
-        lines.map((line) =>
-          Object.freeze({ ...line, points: Object.freeze(line.points) }),
-        ),
-      ) as unknown as { points: Point[]; closed: boolean }[])
-    : null;
-}, KEPT_LINES);
+const keptLines = kept(
+  (d) => {
+    const lines = pathLines(d);
+    return lines
+      ? (Object.freeze(
+          lines.map((line) =>
+            Object.freeze({ ...line, points: Object.freeze(line.points) }),
+          ),
+        ) as unknown as { points: Point[]; closed: boolean }[])
+      : null;
+  },
+  KEPT_LINES,
+  linesBytes,
+);
 
 /** The polylines of path data; null for data that isn't a path of SVG. */
 function pathLines(d: string): { points: Point[]; closed: boolean }[] | null {

@@ -19,7 +19,7 @@ import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
 import { deviceFindings } from "./device-check.ts";
 import { type Made, madeBy } from "./device-route.ts";
-import { polylines } from "./dxf.ts";
+import { linesBytes, polylines } from "./dxf.ts";
 import {
   type Approach,
   doubleLineSpots,
@@ -267,7 +267,9 @@ export const FINEST = 0.1;
 const KEPT = 20_000;
 
 /** What the box of path data comes from, kept for the next box of the same data elsewhere. */
-const keptHull = kept(hullOf, KEPT);
+const keptHull = kept(hullOf, KEPT, (hull) =>
+  hull ? hull.points.byteLength + hull.curves.byteLength : 0,
+);
 
 /**
  * The outlines of each object on the artboard by all that they come from, as its
@@ -275,7 +277,7 @@ const keptHull = kept(hullOf, KEPT);
  * objects are new but for the most part as they were, and each keeps the same lines,
  * so that what the searches of fabrication.ts keep of them holds.
  */
-const keptPlaced = keptBy(objectKey, readPlacedLines, KEPT);
+const keptPlaced = keptBy(objectKey, readPlacedLines, KEPT, linesBytes);
 
 /** The outlines of an object on the artboard, as polylines in mm; shared, never to be changed. */
 function placedLines(object: DrawObject): readonly Line[] {
