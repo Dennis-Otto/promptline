@@ -6,7 +6,7 @@
  * and the sample. A plain function, so that the tests run it without a page.
  */
 
-import type { IconNode } from "lucide";
+import { ArrowUp, type IconNode } from "lucide";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { ADD_ICONS } from "./add-menu.ts";
@@ -22,6 +22,7 @@ export const START_IDEAS = [
   "sticker",
   "series",
   "ornament",
+  "organizer",
 ] as const;
 export type StartIdea = (typeof START_IDEAS)[number];
 
@@ -78,7 +79,7 @@ export function startPageHtml(
           .join("")}</ul></section>`;
   return (
     `<h2>${escapeHtml(text("start.title"))}</h2>` +
-    `<button type="button" class="start-chat" data-start="chat">${escapeHtml(text("start.chat"))}</button>` +
+    `<button type="button" class="start-chat" data-start="chat"><span>${escapeHtml(text("start.chat"))}</span><b class="start-go" aria-hidden="true">${iconSvg(ArrowUp).replace('class="lucide"', 'class="lucide start-go-icon"')}</b></button>` +
     `<h3 class="start-heading">${escapeHtml(text("start.withChat"))}</h3>` +
     `<div class="ideas">${ideas}</div>` +
     `<h3 class="start-heading">${escapeHtml(text("start.atOnce"))}</h3>` +

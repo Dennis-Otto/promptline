@@ -516,20 +516,6 @@ export function layerRows(
           processOption(process, layer.process, text, printer),
         ).join("") +
         "</select>" +
-        // How the knife of the C1 cuts a layer that cuts: a kiss cut or through the
-        // backing too; the kerf of a laser's, which the export makes up for.
-        (layer.process === "cut" && c1 && c1ToolOf(layer) === "fine-cut"
-          ? `<select class="cut-mode" data-act="cut-mode" aria-label="${escapeHtml(text("layers.cutModeOf", { name: layer.name }))}" title="${escapeHtml(text("layers.cutModeHint"))}">` +
-            ([undefined, ...CUT_MODES] as const)
-              .map(
-                (mode) =>
-                  `<option value="${mode ?? ""}"${mode === layer.cutMode ? " selected" : ""}>${escapeHtml(text(`layers.cutMode.${mode ?? "material"}`))}</option>`,
-              )
-              .join("") +
-            "</select>"
-          : layer.process === "cut" && !c1
-            ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf === undefined ? "" : numberText(text, layer.kerf)}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
-            : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
         // The presets of the material for the process, which set what the laser does.
         (material &&
@@ -566,6 +552,20 @@ export function layerRows(
                 )
                   .map((key) => laserFieldHtml(layer, key, text))
                   .join("")) +
+            // How the knife of the C1 cuts a layer that cuts: a kiss cut or through the
+            // backing too; the kerf of a laser's, which the export makes up for.
+            (layer.process === "cut" && c1 && c1ToolOf(layer) === "fine-cut"
+              ? `<select class="cut-mode c1-choice" data-act="cut-mode" aria-label="${escapeHtml(text("layers.cutModeOf", { name: layer.name }))}" title="${escapeHtml(text("layers.cutModeHint"))}">` +
+                ([undefined, ...CUT_MODES] as const)
+                  .map(
+                    (mode) =>
+                      `<option value="${mode ?? ""}"${mode === layer.cutMode ? " selected" : ""}>${escapeHtml(text(`layers.cutMode.${mode ?? "material"}`))}</option>`,
+                  )
+                  .join("") +
+                "</select>"
+              : layer.process === "cut" && !c1
+                ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><span class="value-name">${escapeHtml(text("layers.kerf"))}</span><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf === undefined ? "" : numberText(text, layer.kerf)}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
+                : "") +
             "</span>") +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
         "</li>" +
@@ -608,7 +608,7 @@ function laserFieldHtml(layer: Layer, key: LaserField, text: Text): string {
     );
   }
   const value = layer.laser?.[key];
-  return `<label><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : numberText(text, value)}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
+  return `<label><span class="value-name">${escapeHtml(text(`layers.${key}`))}</span><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : numberText(text, value)}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
 }
 
 /**

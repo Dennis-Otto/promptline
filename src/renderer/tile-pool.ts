@@ -134,7 +134,13 @@ export function tilePool(start: () => TileWorker, lanes: number): TilePool {
         return idle;
       }
       if (slots.length < lanes) {
-        return open();
+        const opened = open();
+        // No worker, so none comes free after this tile: the next one that waits fails
+        // as well, or tries again, rather than wait for ever.
+        if (!opened) {
+          queued.shift()?.();
+        }
+        return opened;
       }
       await new Promise<void>((resolve) => queued.push(resolve));
     }

@@ -210,7 +210,8 @@
         data-i18n-label="check.title"
         data-i18n-title="check.title"
       >
-        <i data-lucide="shield-check"></i><span class="count"></span>
+        <i data-lucide="shield-check"></i><span class="count"></span
+        ><span class="word"></span>
       </button>
       <span class="divider"></span>
       <!-- The plates of the drawing, each with its parts and its time, and the one that adds a plate. -->
@@ -299,12 +300,14 @@
         <button
           type="button"
           data-command="open-in-xtool"
-          aria-label="Open in xTool Studio"
+          class="to-studio"
           title="Open in xTool Studio"
-          data-i18n-label="xtool.open"
           data-i18n-title="xtool.open"
         >
-          <i data-lucide="send"></i>
+          <i data-lucide="send"></i
+          ><span class="to-studio-name" data-i18n="xtool.open"
+            >Open in xTool Studio</span
+          >
         </button>
         <button
           type="button"
@@ -875,95 +878,95 @@
     <!-- A box with finger joints, as a sheet above the window. -->
     <!-- A QR code of a text, as a path to engrave, as a sheet above the window. -->
     <!-- Report a problem: the last errors, scrubbed, to read and to copy. -->
-    <dialog id="problem-sheet" class="glass" aria-labelledby="problem-title">
+    <dialog id="problem-sheet" class="glass sheet" aria-labelledby="problem-title">
       <header>
         <h2 id="problem-title" data-i18n="problem.title">Report a Problem</h2>
       </header>
       <form id="problem-form" method="dialog"></form>
     </dialog>
     <!-- A sketch by hand for the chat: its tools, its paper over the view of the canvas or blank, and Add to Chat. -->
-    <dialog id="sketch-sheet" class="glass" aria-labelledby="sketch-title">
+    <dialog id="sketch-sheet" class="glass sheet" aria-labelledby="sketch-title">
       <header>
         <h2 id="sketch-title" data-i18n="sketch.title">Sketch</h2>
       </header>
       <form id="sketch-form" method="dialog"></form>
     </dialog>
-    <dialog id="region-sheet" class="glass" aria-labelledby="region-title">
+    <dialog id="region-sheet" class="glass sheet" aria-labelledby="region-title">
       <header>
         <h2 id="region-title" data-i18n="region.title">Change only this</h2>
       </header>
       <form id="region-form" method="dialog"></form>
     </dialog>
-    <dialog id="code-sheet" class="glass" aria-labelledby="code-title">
+    <dialog id="code-sheet" class="glass sheet" aria-labelledby="code-title">
       <header>
         <h2 id="code-title" data-i18n="code.title">QR code or barcode</h2>
       </header>
       <form id="code-form" method="dialog"></form>
     </dialog>
-    <dialog id="stamp-sheet" class="glass" aria-labelledby="stamp-title">
+    <dialog id="stamp-sheet" class="glass sheet" aria-labelledby="stamp-title">
       <header>
         <h2 id="stamp-title" data-i18n="stamp.title">Rubber Stamp</h2>
       </header>
       <form id="stamp-form" method="dialog"></form>
     </dialog>
     <!-- Weeding of vinyl: the margin of the frame and the lines, and which way they run. -->
-    <dialog id="weeding-sheet" class="glass" aria-labelledby="weeding-title">
+    <dialog id="weeding-sheet" class="glass sheet" aria-labelledby="weeding-title">
       <header>
         <h2 id="weeding-title" data-i18n="weeding.title">Weeding</h2>
       </header>
       <form id="weeding-form" method="dialog"></form>
     </dialog>
     <!-- Vinyl in colours: how the colours meet, the weeding, and iron-on vinyl. -->
-    <dialog id="vinyl-sheet" class="glass" aria-labelledby="vinyl-title">
+    <dialog id="vinyl-sheet" class="glass sheet" aria-labelledby="vinyl-title">
       <header>
         <h2 id="vinyl-title" data-i18n="vinyl.title">Cut in Vinyl</h2>
       </header>
       <form id="vinyl-form" method="dialog"></form>
     </dialog>
     <!-- The iron-on template: the garment, its size, the place and what it is of. -->
-    <dialog id="iron-template-sheet" class="glass" aria-labelledby="iron-template-title">
+    <dialog id="iron-template-sheet" class="glass sheet" aria-labelledby="iron-template-title">
       <header>
         <h2 id="iron-template-title" data-i18n="ironTemplate.title">Iron-on Template</h2>
       </header>
       <form id="iron-template-form" method="dialog"></form>
     </dialog>
     <!-- A sticker sheet: its size, the gap, the cut, the peel help and the marks. -->
-    <dialog id="sticker-sheet" class="glass" aria-labelledby="sticker-sheet-title">
+    <dialog id="sticker-sheet" class="glass sheet" aria-labelledby="sticker-sheet-title">
       <header>
         <h2 id="sticker-sheet-title" data-i18n="stickerSheet.title">Sticker sheet</h2>
       </header>
       <form id="sticker-sheet-form" method="dialog"></form>
     </dialog>
     <!-- A folding box, a greeting card or an envelope: the few numbers of each. -->
-    <dialog id="folding-sheet" class="glass" aria-labelledby="folding-title">
+    <dialog id="folding-sheet" class="glass sheet" aria-labelledby="folding-title">
       <header>
         <h2 id="folding-title">Folding box</h2>
       </header>
       <form id="folding-form" method="dialog"></form>
     </dialog>
     <!-- Papercraft: a 3D model unfolded into paper, its machine, sheet and folds. -->
-    <dialog id="papercraft-sheet" class="glass" aria-labelledby="papercraft-title">
+    <dialog id="papercraft-sheet" class="glass sheet" aria-labelledby="papercraft-title">
       <header>
         <h2 id="papercraft-title" data-i18n="papercraft.title">Papercraft</h2>
       </header>
       <form id="papercraft-form" method="dialog"></form>
     </dialog>
     <!-- A model of 3D taken apart into flat parts: its file, its size, the sheet, boards or layers. -->
-    <dialog id="flat-sheet" class="glass" aria-labelledby="flat-title">
+    <dialog id="flat-sheet" class="glass sheet" aria-labelledby="flat-title">
       <header>
         <h2 id="flat-title" data-i18n="flat.title">3D Model in Flat Parts</h2>
       </header>
       <form id="flat-form" method="dialog"></form>
     </dialog>
     <!-- The icons of the library: a search, the size and the layer, and a grid to click. -->
-    <dialog id="icon-sheet" class="glass" aria-labelledby="icon-title">
+    <dialog id="icon-sheet" class="glass sheet" aria-labelledby="icon-title">
       <header>
         <h2 id="icon-title" data-i18n="icons.title">Icons</h2>
       </header>
       <form id="icon-form" method="dialog"></form>
     </dialog>
     <!-- The sheet of the user's templates: saved, chosen, filled in and put in. -->
-    <dialog id="template-sheet" class="glass" aria-labelledby="template-title">
+    <dialog id="template-sheet" class="glass sheet" aria-labelledby="template-title">
       <header>
         <h2 id="template-title" data-i18n="templates.title">My Templates</h2>
       </header>
@@ -971,7 +974,7 @@
     </dialog>
     <!-- The materials of the library: the list, and the details of the one chosen with
          its presets of each process and its example photos. -->
-    <dialog id="materials-sheet" class="glass" aria-labelledby="materials-title">
+    <dialog id="materials-sheet" class="glass sheet" aria-labelledby="materials-title">
       <header>
         <h2 id="materials-title" data-i18n="materials.title">Materials</h2>
       </header>
@@ -984,7 +987,7 @@
       >
     </dialog>
     <!-- A preset of the values of a layer: its name, to keep them by or to rename it. -->
-    <dialog id="preset-sheet" class="glass" aria-labelledby="preset-title">
+    <dialog id="preset-sheet" class="glass sheet" aria-labelledby="preset-title">
       <form id="preset-form" method="dialog"></form>
     </dialog>
     <!-- The menu of the "+": what it adds, in groups, each with what it is for. -->
@@ -997,14 +1000,14 @@
       hidden
     ></div>
     <!-- The material test: what the laser does, its powers and speeds, and the squares. -->
-    <dialog id="grid-sheet" class="glass" aria-labelledby="grid-title">
+    <dialog id="grid-sheet" class="glass sheet" aria-labelledby="grid-title">
       <header>
         <h2 id="grid-title" data-i18n="grid.title">Material test</h2>
       </header>
       <form id="grid-form" method="dialog"></form>
     </dialog>
     <!-- The kerf test: the material, the kerfs of the slots, the tab. -->
-    <dialog id="kerf-sheet" class="glass" aria-labelledby="kerf-title">
+    <dialog id="kerf-sheet" class="glass sheet" aria-labelledby="kerf-title">
       <header>
         <h2 id="kerf-title" data-i18n="kerf.title">Kerf test</h2>
       </header>
@@ -1146,7 +1149,7 @@
       <form id="vector-form" method="dialog"></form>
     </dialog>
     <!-- The raster methods of a picture side by side, as they engrave; a click takes one. -->
-    <dialog id="compare-sheet" class="glass" aria-labelledby="compare-title">
+    <dialog id="compare-sheet" class="glass sheet" aria-labelledby="compare-title">
       <header>
         <h2 id="compare-title" data-i18n="compare.title">
           Compare Raster Methods
@@ -1504,41 +1507,41 @@
         </div>
       </form>
     </dialog>
-    <dialog id="box-sheet" class="glass" aria-labelledby="box-title">
+    <dialog id="box-sheet" class="glass sheet" aria-labelledby="box-title">
       <header>
         <h2 id="box-title" data-i18n="box.title">Box with finger joints</h2>
       </header>
       <form id="box-form" method="dialog"></form>
     </dialog>
-    <dialog id="topper-sheet" class="glass" aria-labelledby="topper-title">
+    <dialog id="topper-sheet" class="glass sheet" aria-labelledby="topper-title">
       <header>
         <h2 id="topper-title" data-i18n="topper.title">Cake topper</h2>
       </header>
       <form id="topper-form" method="dialog"></form>
     </dialog>
     <!-- A pin hinge, a sliding latch or a number lock, sized by the material: docs/mcp.md -->
-    <dialog id="mechanism-sheet" class="glass" aria-labelledby="mechanism-title">
+    <dialog id="mechanism-sheet" class="glass sheet" aria-labelledby="mechanism-title">
       <header>
         <h2 id="mechanism-title" data-i18n="mechanism.title">Hinge or lock</h2>
       </header>
       <form id="mechanism-form" method="dialog"></form>
     </dialog>
     <!-- The cuts of a living hinge across a part, as long as its bend takes. -->
-    <dialog id="living-sheet" class="glass" aria-labelledby="living-title">
+    <dialog id="living-sheet" class="glass sheet" aria-labelledby="living-title">
       <header>
         <h2 id="living-title" data-i18n="living.title">Living hinge by its bend</h2>
       </header>
       <form id="living-form" method="dialog"></form>
     </dialog>
     <!-- A path longer or shorter at a cut, such as the stakes of a cake topper. -->
-    <dialog id="stretch-sheet" class="glass" aria-labelledby="stretch-title">
+    <dialog id="stretch-sheet" class="glass sheet" aria-labelledby="stretch-title">
       <header>
         <h2 id="stretch-title" data-i18n="stretch.title">Stretch</h2>
       </header>
       <form id="stretch-form" method="dialog"></form>
     </dialog>
     <!-- A kit scaled while its slots keep the thickness of the material. -->
-    <dialog id="slots-sheet" class="glass" aria-labelledby="slots-title">
+    <dialog id="slots-sheet" class="glass sheet" aria-labelledby="slots-title">
       <header>
         <h2 id="slots-title" data-i18n="slots.title">Scale keeping the slots</h2>
       </header>

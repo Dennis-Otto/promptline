@@ -12722,6 +12722,8 @@ function applySettings(next: Settings) {
     startShown = false;
     if (current) {
       showLayers(current);
+      // The words of its button.
+      showCheck(current);
     }
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
@@ -15599,6 +15601,13 @@ function showFindings(shown: Document, found: Finding[], accepted = 0) {
   (checkButton.querySelector(".count") as HTMLElement).textContent = count
     ? String(count)
     : "";
+  // In words as well, and to a screen reader, which would hear only what it is for.
+  const word = text(count ? "check.look" : "check.ready");
+  (checkButton.querySelector(".word") as HTMLElement).textContent = word;
+  checkButton.setAttribute(
+    "aria-label",
+    `${text("check.title")}: ${count ? `${count} ` : ""}${word}`,
+  );
   if (!checkList.hidden) {
     checkList.innerHTML = checkListHtml(
       findings,
@@ -15990,7 +15999,9 @@ layerList.addEventListener("drop", (event) => {
   draggedNode = null;
   if (id && target && current) {
     event.preventDefault();
-    void commit(dropEdit(current, id, target));
+    // One of the selection takes the others along, as a drag on the canvas does.
+    const ids = selection.includes(id) ? stillThere(current, selection) : [id];
+    void commit(dropEdit(current, ids, target));
   }
 });
 layerList.addEventListener("dragend", () => {

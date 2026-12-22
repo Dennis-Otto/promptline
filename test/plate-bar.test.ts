@@ -43,6 +43,11 @@ describe("the bar of the plates", () => {
       html,
       /^<button type="button" class="plate-add" data-plate-add/,
     );
+    // Alone at the end of the status bar, a plus says in a word what it adds.
+    assert.match(
+      html,
+      /<b class="plate-plus" aria-hidden="true">\+<\/b><span class="word">Plate<\/span><\/button>$/,
+    );
     assert.doesNotMatch(html, /data-plate="/);
     assert.match(
       plateBarHtml([], 0, "de"),
@@ -64,7 +69,10 @@ describe("the bar of the plates", () => {
       ["1"],
     );
     assert.match(html, /Remove the empty plate 2/);
-    assert.match(html, /class="plate-add"[^>]*>\+<\/button>$/);
+    assert.match(
+      html,
+      /class="plate-add"[^>]*><b class="plate-plus" aria-hidden="true">\+<\/b><\/button>$/,
+    );
     // The plates scroll in a track between two arrows; the button that adds one stays
     // outside it, in sight.
     assert.match(

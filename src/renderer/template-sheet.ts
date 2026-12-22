@@ -20,7 +20,7 @@ export function templateSheetHtml(locale: Locale, selected: number): string {
     `<div class="template-save">` +
     `<input name="template-name" maxlength="${MAX_TEMPLATE_NAME}" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("templates.name"))}" placeholder="${escapeHtml(text("templates.name"))}">` +
     `<button type="button" data-template-act="save">${escapeHtml(text(selected > 0 ? "templates.saveSelection" : "templates.saveAll"))}</button></div>` +
-    `<div class="template-grid" role="listbox" aria-label="${escapeHtml(text("templates.title"))}"></div>` +
+    `<div class="template-grid" role="group" aria-label="${escapeHtml(text("templates.title"))}"></div>` +
     '<div class="template-fields"></div>' +
     '<p class="refusal" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-template-act="cancel">${escapeHtml(text("file.cancel"))}</button>` +
@@ -57,7 +57,7 @@ export function templateGridHtml(
           : `<span>${name}</span>`;
       return (
         `<div class="template-tile${template.id === chosen ? " chosen" : ""}">` +
-        `<button type="button" role="option" aria-selected="${template.id === chosen}" data-template="${id}" title="${name}"><img class="template-preview" src="${svgSource(template.preview)}" alt=""></button>` +
+        `<button type="button" aria-pressed="${template.id === chosen}" data-template="${id}" title="${name}"><img class="template-preview" src="${svgSource(template.preview)}" alt=""></button>` +
         label +
         `<span class="template-actions">` +
         `<button type="button" class="icon-button" data-template-rename="${id}" title="${escapeHtml(text("templates.rename", { name: template.name }))}" aria-label="${escapeHtml(text("templates.rename", { name: template.name }))}">${iconSvg(Pencil)}</button>` +
