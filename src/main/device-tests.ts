@@ -269,6 +269,12 @@ export class DeviceTests {
       if (devices) {
         this.#keep({ devices });
       }
+    } else if (action.do === "forget" && isText(action.test)) {
+      const { [action.test]: gone, ...results } = this.#kept.results;
+      if (gone) {
+        this.#dropPhoto(action.test);
+        this.#keep({ results });
+      }
     } else if (action.do === "said" && now && isText(action.text)) {
       const { step } = now;
       this.#keep({
@@ -350,15 +356,20 @@ export class DeviceTests {
     return path.join(this.#host.folder as string, `${id}.${ending}`);
   }
 
-  /** Keeps the photo or the scan under the drawing with a test, or takes an older one away; whether it is kept. */
-  #keepPhoto(id: string, wanted: boolean): boolean {
-    const { folder } = this.#host;
+  /** Takes the photo kept with a test away, where there is one. */
+  #dropPhoto(id: string): void {
     this.#photos.delete(id);
-    if (folder) {
+    if (this.#host.folder) {
       for (const ending of ["jpg", "png"]) {
         rmSync(this.#photoFile(id, ending), { force: true });
       }
     }
+  }
+
+  /** Keeps the photo or the scan under the drawing with a test in place of an older one; whether it is kept. */
+  #keepPhoto(id: string, wanted: boolean): boolean {
+    const { folder } = this.#host;
+    this.#dropPhoto(id);
     const src = this.#host.document().bed?.photo?.src;
     const picture = wanted && src ? pictureOf(src) : null;
     if (!picture) {

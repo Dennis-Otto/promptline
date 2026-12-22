@@ -203,7 +203,11 @@ function aboutHtml(
         })}${result.note ? ` ${escapeHtml(result.note)}` : ""}</p>`
       : "") +
     messageHtml(panel) +
-    `<div class="device-test-answers">${button("start", say(result ? "deviceTest.startAgain" : "deviceTest.start"), "device-test-large primary")}${button("answer:skipped", say("deviceTest.skip"), "device-test-large")}</div></div>`
+    `<div class="device-test-answers">${button("start", say(result ? "deviceTest.startAgain" : "deviceTest.start"), "device-test-large primary")}${button("answer:skipped", say("deviceTest.skip"), "device-test-large")}</div>${
+      result
+        ? `<div class="device-test-foot">${button(`forget:${test.id}`, say("deviceTest.forget"))}</div>`
+        : ""
+    }</div>`
   );
 }
 

@@ -169,6 +169,11 @@ describe("the results of the tests of the devices", () => {
     assert.equal(again.state().shows, null);
     // Made again with a PNG, the photo of before goes; without one, none is kept.
     state.document = drawing(PNG);
+    // A slip: the result taken back leaves the test open, and its photo goes.
+    again.act({ do: "forget", test: "x1-photo" });
+    assert.equal(again.state().results["x1-photo"], undefined);
+    assert.deepEqual(readdirSync(folder), ["results.json"]);
+    again.act({ do: "forget", test: "x1-photo" });
     again.act({ do: "show", test: "x1-photo" });
     again.act({ do: "answer", answer: "fails", photo: true });
     assert.deepEqual(readdirSync(folder).sort(), [

@@ -218,6 +218,11 @@ export async function deviceTestSteps(
     await page.click('#laser-sheet [data-laser="close"]');
   } finally {
     await page.evaluate(async (before) => {
+      // The marks of the sheet stand as they did, for the steps after these.
+      const { results } = await window.app.deviceTests.state();
+      for (const test of Object.keys(results)) {
+        await window.app.deviceTests.act({ do: "forget", test });
+      }
       await window.app.deviceTests.act({
         do: "devices",
         devices: ["x1", "c1", "o1"],

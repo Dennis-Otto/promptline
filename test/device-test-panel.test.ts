@@ -158,6 +158,11 @@ describe("the panel of the tests of the devices", () => {
     );
     assert.match(photo, />Test Again</);
     assert.match(
+      photo,
+      /data-device-test="forget:x1-live"[^>]*>Discard Result</,
+    );
+    assert.doesNotMatch(html, /forget:/);
+    assert.match(
       deviceTestPanelHtml(
         panel({
           shows: "test",

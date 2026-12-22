@@ -22318,6 +22318,8 @@ testSection.addEventListener("click", (event) => {
     void actInTests({ do: what });
   } else if (what === "show" && of) {
     void actInTests({ do: "show", test: of });
+  } else if (what === "forget" && of) {
+    void actInTests({ do: "forget", test: of });
   } else if (what === "answer") {
     // A command that still waits for a click on the canvas is given up with its step.
     if (measurePicking) {

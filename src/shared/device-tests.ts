@@ -321,6 +321,8 @@ export type TestAction =
   | { readonly do: "show"; readonly test?: string }
   /** The devices that the user tests. */
   | { readonly do: "devices"; readonly devices: readonly TestDevice[] }
+  /** Takes the result of a test back, as after a slip: it is open again, and its photo goes. */
+  | { readonly do: "forget"; readonly test: string }
   /** What Promptline said as a command of the step ended. */
   | { readonly do: "said"; readonly text: string; readonly failed: boolean }
   | {
