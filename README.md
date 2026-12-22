@@ -176,6 +176,7 @@ npm start
 
 ## What's new
 
+- **[1.47](https://github.com/Dennis-Otto/promptline/releases/tag/v1.47.0):** an assembly guide that checks each step, says what to hold, maps the plates and shows the finished piece on its cover.
 - **[1.46](https://github.com/Dennis-Otto/promptline/releases/tag/v1.46.0):** pictures through OpenRouter, signed in with a click, and the text of a picture read on your computer and written in its place.
 - **[1.45](https://github.com/Dennis-Otto/promptline/releases/tag/v1.45.0):** pictures by Nano Banana of Google, what each picture costs, and a budget of the month.
 - **[1.44](https://github.com/Dennis-Otto/promptline/releases/tag/v1.44.0):** clear requests about a picture that run at once without the agent, one object cut out by a right click, photos drawn as lines, and papercraft of a photo.
