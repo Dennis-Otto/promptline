@@ -109,6 +109,12 @@ export async function keysSteps(page, app, { expect, recordMenus }) {
   };
   const chooseTab = async (tab, objects) => {
     await page.click(`#doc-tabs [data-tab="${tab}"] .doc-name`);
+    // Its tab shows as chosen at once, its drawing once the main process has it.
+    await page.waitForFunction(
+      async (tab) => (await window.app.tabs()).active === tab,
+      tab,
+      { timeout: 10_000 },
+    );
     await shows(tab, objects);
   };
   const select = async (id) => {
@@ -374,12 +380,13 @@ export async function keysSteps(page, app, { expect, recordMenus }) {
       { timeout: 5_000 },
     );
     await chooseTab(second, 2);
-    expect(
-      (await page.evaluate(
-        () => document.querySelector("#canvas").dataset.cropping,
-      )) === undefined,
-      "Cropping went on in the other tab.",
-    );
+    await page
+      .waitForFunction(
+        () => document.querySelector("#canvas").dataset.cropping === undefined,
+        null,
+        { timeout: 5_000 },
+      )
+      .catch(() => expect(false, "Cropping went on in the other tab."));
 
     // The search closes the tab that shows, though the menu of the first was open last.
     await recordMenus(app);
