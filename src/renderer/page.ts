@@ -1345,7 +1345,7 @@ export function chatEntryHtml(
   entries: readonly ChatEntry[],
   at: number,
   context: ChatContext,
-  text: Text = ENGLISH,
+  text: Text,
 ): string {
   const entry = entries[at] as ChatEntry;
   switch (entry.type) {
@@ -1432,21 +1432,6 @@ export function progressHtml(progress: Progress, text: Text = ENGLISH): string {
       ? `<p class="progress-done">${escapeHtml(text("progress.done", { items: progress.done.join("; ") }))}</p>`
       : "";
   return `<li class="progress-row">${left}${done}</li>`;
-}
-
-/**
- * The whole chat of a project as HTML in one piece: each tool in one row with how it
- * ended, as its result marked it while the agent worked. The window draws a long chat
- * from its newest end instead, in blocks (chat-rows.ts).
- */
-export function chatLogHtml(
-  entries: readonly ChatEntry[],
-  text: Text = ENGLISH,
-): string {
-  const context = chatContext(entries);
-  return entries
-    .map((_, at) => chatEntryHtml(entries, at, context, text))
-    .join("");
 }
 
 /**

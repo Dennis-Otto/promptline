@@ -65,7 +65,6 @@ import {
   accentOf,
   canvasColors,
   chatEventHtml,
-  chatLogHtml,
   escapeHtml,
   fileForKey,
   historyForKey,
@@ -100,6 +99,7 @@ import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
 import { packedModel } from "../src/shared/solid/packed.ts";
+import { wholeChat } from "./whole-chat.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -3169,7 +3169,7 @@ describe("the chat", () => {
       { type: "done", ok: true, text: "" },
       { type: "user", prompt: "Faster", chips: [], steered: true },
     ];
-    const html = chatLogHtml(entries);
+    const html = wholeChat(entries);
     assert.equal(
       html,
       userMessageHtml("Draw a <frame>", [], textOf("en")) +
@@ -3179,8 +3179,8 @@ describe("the chat", () => {
         chatEventHtml({ type: "text", text: "Done" }) +
         userMessageHtml("Faster", [], textOf("en"), true),
     );
-    assert.match(chatLogHtml(entries, textOf("de")), /Form hinzufügen/);
-    assert.equal(chatLogHtml([]), "");
+    assert.match(wholeChat(entries, textOf("de")), /Form hinzufügen/);
+    assert.equal(wholeChat([]), "");
   });
 
   it("offers the answers of the agent's last message until the user writes or the turn fails", () => {
