@@ -12,6 +12,9 @@
   the least slip of the second tap undid it.
 - The canvas of the phone stays where you moved and zoomed it while you write in the chat, instead of
   fitting itself each time you come back.
+- The phone says which photos it left out, as a message takes six, or couldn't read, and keeps the
+  others. A sketch no longer vanishes when six photos wait: the pad opens only where it has room.
+  Send waits for photos that are still being made ready.
 
 ### Performance
 

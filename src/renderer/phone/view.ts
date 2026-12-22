@@ -1020,14 +1020,26 @@ export function pairCodeOf(hash: string): string | null {
   return /^#([A-Za-z0-9_-]{16,64})$/.exec(hash)?.[1] ?? null;
 }
 
-/** The photos that go with the next message, each with a button that takes it off. */
-export function photosHtml(names: readonly string[], text: Text): string {
-  return names
-    .map(
-      (name, at) =>
-        `<li class="photo-chip"><span class="file-name">${escapeHtml(name)}</span><button type="button" data-drop="${at}" aria-label="${escapeHtml(text("phone.dropPhoto", { name }))}">×</button></li>`,
+/**
+ * The photos that go with the next message, each with a button that takes it off, then
+ * a ring for each of the `coming`, which are still being made small.
+ */
+export function photosHtml(
+  names: readonly string[],
+  text: Text,
+  coming = 0,
+): string {
+  return (
+    names
+      .map(
+        (name, at) =>
+          `<li class="photo-chip"><span class="file-name">${escapeHtml(name)}</span><button type="button" data-drop="${at}" aria-label="${escapeHtml(text("phone.dropPhoto", { name }))}">×</button></li>`,
+      )
+      .join("") +
+    `<li class="photo-coming" role="img" aria-label="${escapeHtml(text("phone.photoComing"))}"></li>`.repeat(
+      coming,
     )
-    .join("");
+  );
 }
 
 /** The box of an element of the drawing on the screen, in CSS pixels from the corner of the canvas. */

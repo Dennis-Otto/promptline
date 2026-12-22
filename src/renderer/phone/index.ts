@@ -9,6 +9,7 @@ import {
   guideAddress,
   guidePictureAddress,
   PHONE_ENTRIES,
+  PHONE_FILES,
   type PhoneActed,
   type PhoneAction,
   type PhoneCanvas,
@@ -169,6 +170,10 @@ let shownBox: { width: number; height: number } | null = null;
 const turnBar = $<HTMLElement>(".turn-bar");
 /** The photos for the next message, shrunk, as base64 of JPEG, and the sketches as PNG with their notes. */
 let photos: readonly DraftFile[] = [];
+/** How many photos were chosen for it that are still being made small. */
+let coming = 0;
+/** Whether the user sent the message while photos were on their way, which it waits for. */
+let sendOnceReady = false;
 /** The objects of the drawing that the next message points at, by their ids. */
 let picked: readonly string[] = [];
 const ask = $<HTMLButtonElement>(".ask");
@@ -794,6 +799,7 @@ function showPhotos() {
     photosHtml(
       photos.map((photo) => photo.name),
       text,
+      coming,
     );
 }
 
@@ -2481,7 +2487,12 @@ function setDraft(draft: Draft) {
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
   const draft = draftNow();
-  if (emptyDraft(draft)) {
+  sendOnceReady = coming > 0;
+  if (sendOnceReady || emptyDraft(draft)) {
+    return;
+  }
+  if (photos.length > PHONE_FILES) {
+    toast(text("phone.filesFull", { count: PHONE_FILES }));
     return;
   }
   setDraft({ prompt: "", files: [], objects: [] });
@@ -2520,11 +2531,48 @@ async function shrink(file: File): Promise<{ name: string; data: string }> {
     data: url.slice(url.indexOf(",") + 1),
   };
 }
+/** Whether the message has room for one more file; a line says so where it has none. */
+function roomForFile(): boolean {
+  const room = photos.length + coming < PHONE_FILES;
+  if (!room) {
+    toast(text("phone.filesFull", { count: PHONE_FILES }));
+  }
+  return room;
+}
+// One photo after the other, as several large ones at once take more memory than an
+// older phone gives a page.
 photoInput.addEventListener("change", async () => {
   const chosen = [...(photoInput.files ?? [])];
   photoInput.value = "";
-  photos = [...photos, ...(await Promise.all(chosen.map(shrink)))].slice(0, 6);
+  const taken = chosen.slice(
+    0,
+    Math.max(0, PHONE_FILES - photos.length - coming),
+  );
+  const left = chosen.length - taken.length;
+  if (left > 0) {
+    toast(text("phone.filesLeft", { left, count: PHONE_FILES }));
+  }
+  coming += taken.length;
   showPhotos();
+  let unread = 0;
+  for (const file of taken) {
+    const photo = await shrink(file).catch(() => null);
+    coming -= 1;
+    if (photo) {
+      photos = [...photos, photo];
+    } else {
+      unread += 1;
+    }
+    showPhotos();
+  }
+  if (unread > 0) {
+    // The message waits for the user, who sent it with these.
+    sendOnceReady = false;
+    toast(text("phone.filesUnread", { count: unread }));
+  }
+  if (sendOnceReady && coming === 0) {
+    composer.requestSubmit();
+  }
 });
 photoList.addEventListener("click", (event) => {
   const drop = (event.target as Element).closest<HTMLElement>("[data-drop]");
@@ -2806,15 +2854,16 @@ async function openSketch(start?: { key: string; still: SketchStill | null }) {
   });
   sketchSheet.showModal();
 }
-$<HTMLButtonElement>(".sketch-open").addEventListener(
-  "click",
-  () => void openSketch(),
-);
+$<HTMLButtonElement>(".sketch-open").addEventListener("click", () => {
+  if (roomForFile()) {
+    void openSketch();
+  }
+});
 // Draw on It: the pad over the picture that the viewer shows, of an animation the
 // frame shown now.
 $<HTMLButtonElement>(".viewer-draw").addEventListener("click", () => {
   const key = viewed?.keys[viewed.at];
-  if (!key) {
+  if (!(key && roomForFile())) {
     return;
   }
   void stillOf(key).then((still) => {
@@ -2868,7 +2917,7 @@ sketchForm.addEventListener("submit", async (event) => {
       data: base64Of(made.data),
       sketch: made.note,
     },
-  ].slice(0, 6);
+  ];
   showPhotos();
   input.focus();
 });

@@ -30,6 +30,7 @@ import type { Locale } from "../../shared/i18n.ts";
 import {
   canvasChange,
   type PairedPhone,
+  PHONE_FILES,
   type PhoneActed,
   type PhoneAction,
   type PhoneCanvas,
@@ -173,7 +174,7 @@ export const MAX_ACT = 2 * 1024 * 1024;
 export const MAX_MASK_TEXT = MAX_ACT - 8 * 1024;
 /** The longest message, and the most files with it. */
 export const MAX_PROMPT = 20_000;
-export const MAX_FILES = 6;
+export const MAX_FILES = PHONE_FILES;
 /** The most objects of the drawing that a message points at, and the longest id. */
 export const MAX_OBJECTS = 50;
 const MAX_ID = 100;

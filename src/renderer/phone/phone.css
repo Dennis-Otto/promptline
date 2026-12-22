@@ -830,6 +830,23 @@ body[data-shown="chat"] .turn-bar .before {
   background: var(--line);
 }
 
+/* A photo that is still being made small, as a ring that turns. */
+.photo-coming {
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  margin: 0 6px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
 /* The canvas, which fills its tab; a finger moves it and two zoom it. While they do, the
    drawing moves as one picture, which the phone does not draw anew, until they lift or
    zoomed it far. */

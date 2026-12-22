@@ -1527,6 +1527,12 @@ describe("the page of the phone", () => {
     assert.deepEqual(shrunk(4096, 3072), { width: 2048, height: 1536 });
     assert.deepEqual(shrunk(800, 600), { width: 800, height: 600 });
     assert.deepEqual(shrunk(0, 0), { width: 1, height: 1 });
+    assert.doesNotMatch(photosHtml(["a.jpg"], text), /photo-coming/);
+    // A ring for each photo that is still being made small.
+    assert.equal(
+      photosHtml([], text, 2).match(/class="photo-coming"/g)?.length,
+      2,
+    );
     const html = photosHtml(["a<b>.jpg"], text);
     assert.match(html, /a&lt;b&gt;\.jpg/);
     assert.match(html, /data-drop="0"/);

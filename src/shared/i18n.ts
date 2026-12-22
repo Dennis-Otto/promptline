@@ -1180,6 +1180,12 @@ const EN = {
   "phone.pairHint":
     "This phone isn't paired. In Promptline on your computer, choose File → Phone…, then scan the QR code or type its six digits here.",
   "phone.dropPhoto": "Remove {name}",
+  "phone.photoComing": "A photo is being made ready",
+  "phone.filesFull":
+    "A message takes {count} photos and sketches at most. Take one away first.",
+  "phone.filesLeft":
+    "Left out: {left}. A message takes {count} photos and sketches at most.",
+  "phone.filesUnread": "Photos that this browser can't read: {count}",
   "phone.typeCode": "Or type this code on the phone:",
   "phone.codeLabel": "The code from the computer",
   "phone.pairButton": "Pair",
@@ -5242,6 +5248,12 @@ const DE: Record<MessageKey, string> = {
   "phone.pairHint":
     "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
   "phone.dropPhoto": "{name} entfernen",
+  "phone.photoComing": "Ein Foto wird vorbereitet",
+  "phone.filesFull":
+    "Eine Nachricht fasst höchstens {count} Fotos und Skizzen. Nimm zuerst eines weg.",
+  "phone.filesLeft":
+    "Weggelassen: {left}. Eine Nachricht fasst höchstens {count} Fotos und Skizzen.",
+  "phone.filesUnread": "Fotos, die dieser Browser nicht lesen kann: {count}",
   "phone.typeCode": "Oder tippe diesen Code auf dem Handy ein:",
   "phone.codeLabel": "Der Code vom Computer",
   "phone.pairButton": "Koppeln",

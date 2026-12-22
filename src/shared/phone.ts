@@ -591,6 +591,9 @@ export function turnNote(
   };
 }
 
+/** The most photos and sketches that go with a message of the phone. */
+export const PHONE_FILES = 6;
+
 /** A photo or a file that the phone sends with a message, or a sketch drawn there with its note. */
 export interface PhoneFile {
   readonly name: string;

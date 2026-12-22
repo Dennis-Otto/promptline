@@ -275,6 +275,63 @@ async function unsentStep(phone, fake, expect) {
 }
 
 /**
+ * More photos than a message takes, and one that no browser reads: those that fit come,
+ * and a line says what was left out; a full message opens no pad for a sketch, which
+ * would be lost, and says why. Sent at once, a message waits for its photos.
+ */
+async function photosStep(phone, fake, expect) {
+  const said = () =>
+    phone.evaluate(() => {
+      const line = document.querySelector(".toast");
+      return line.checkVisibility() ? line.textContent : null;
+    });
+  const broken = {
+    name: "photo.heic",
+    mimeType: "image/heic",
+    buffer: Buffer.from("no picture"),
+  };
+  await phone.setInputFiles(PHOTO_INPUT, [broken, PHOTO]);
+  await phone.waitForFunction(
+    () =>
+      document.querySelectorAll("#photos .photo-chip").length === 1 &&
+      document.querySelectorAll("#photos .photo-coming").length === 0,
+  );
+  const unread = await said();
+  await phone.setInputFiles(
+    PHOTO_INPUT,
+    Array.from({ length: 7 }, () => PHOTO),
+  );
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#photos .photo-chip").length === 6,
+  );
+  const left = await said();
+  await phone.click(".sketch-open");
+  await phone.waitForTimeout(300);
+  const full = await said();
+  const open = await phone.evaluate(
+    () => document.querySelector("#sketch").open,
+  );
+  expect(
+    /can't read: 1/.test(unread) &&
+      /Left out: 2/.test(left) &&
+      /6 photos and sketches at most/.test(full) &&
+      !open,
+    `The photos of the phone said ${JSON.stringify({ unread, left, full, open })}.`,
+  );
+  await phone.click("#photos [data-drop]");
+  await phone.setInputFiles(PHOTO_INPUT, [PHOTO]);
+  await phone.click("#composer .send");
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#photos .photo-chip").length === 0,
+  );
+  const sent = fake.asks("/api/chat").map((each) => each.body.files.length);
+  expect(
+    sent.length === 1 && sent[0] === 6,
+    `The messages went with ${JSON.stringify(sent)} photos.`,
+  );
+}
+
+/**
  * The stream breaks off while the agent writes, as on a phone that sleeps, and the
  * answer ends meanwhile: the phone then shows the answer once, not its half below it.
  */
@@ -507,6 +564,7 @@ export async function phonePageSteps(
   const started = Date.now();
   const steps = [
     [unsentStep],
+    [photosStep],
     [writingStep],
     [liveStep, { extras: extras({ live: LIVE }) }],
     [canvasStep, { canvas: canvasOf(60, { plates: 2, names: ["Front", ""] }) }],
