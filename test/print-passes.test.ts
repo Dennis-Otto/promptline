@@ -343,6 +343,21 @@ describe("the passes of a picture", () => {
     });
   });
 
+  it("bleed over the edge by up to 100 mm, and never by nothing", () => {
+    const document = onO1([picture("photo")]);
+    const bleeding = (bleed: number) =>
+      applyAll(document, [
+        { type: "update-object", id: "photo", patch: { bleed } },
+      ]).document.objects.photo as Picture;
+    assert.equal(bleeding(100).bleed, 100);
+    for (const wrong of [0, -1, 100.5, Number.NaN]) {
+      assert.throws(
+        () => bleeding(wrong),
+        /The bleed of the object photo is above 0 and at most 100 mm\./,
+      );
+    }
+  });
+
   it("go with a picture of the document, and wrong ones are refused", () => {
     const document = onO1([picture("photo")]);
     const passes = presetPasses("acrylic");

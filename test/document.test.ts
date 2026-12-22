@@ -635,6 +635,23 @@ describe("the artboard", () => {
       /width of the artboard is -3/,
     );
   });
+
+  it("takes the id of a machine, and nothing else", () => {
+    const document = sample();
+    const artboard = { width: 300, height: 200 };
+    assert.equal(
+      roundTrip(document, {
+        type: "set-artboard",
+        artboard: { ...artboard, machine: "x1" },
+      }).artboard.machine,
+      "x1",
+    );
+    refuses(
+      document,
+      { type: "set-artboard", artboard: { ...artboard, machine: "X 1" } },
+      /The machine of the artboard is X 1; it is the id of a machine/,
+    );
+  });
 });
 
 /** The commands of the property tests, which operationOf makes operations of. */

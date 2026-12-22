@@ -25,6 +25,7 @@ import {
   findingKey,
   reservedOutlines,
   sourceKeys,
+  standsAmong,
 } from "../src/shared/document/check.ts";
 import {
   approaches,
@@ -1692,5 +1693,19 @@ describe("the tools of the check", () => {
       space.history.document.check?.source?.[0],
       findingKey("open-cut", [found[0]?.ids[0] as string]),
     );
+  });
+});
+
+describe("the places where a finding was let stand", () => {
+  it("count each on its own, also two of a kind close to each other", () => {
+    // Both lie in the same cell of 2 mm, and each reaches where the other doesn't.
+    const stands = standsAmong([
+      { kind: "outside", x: 0.1, y: 0.1 },
+      { kind: "outside", x: 1.9, y: 1.9 },
+    ]);
+    assert.equal(stands("outside", [-1.5, 0.1]), true);
+    assert.equal(stands("outside", [3.5, 1.9]), true);
+    assert.equal(stands("outside", [4.5, 1.9]), false);
+    assert.equal(stands("hidden", [3.5, 1.9]), false);
   });
 });
