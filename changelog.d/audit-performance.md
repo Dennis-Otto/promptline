@@ -3,3 +3,4 @@
 - The check of a design with thousands of findings, such as parts laid too close to each other, no longer takes seconds: 5,000 such parts take 0.2 instead of 3 seconds.
 - The 3D pictures of an assembly guide take 2 to 3 seconds, however busy the window is. While an answer streamed or a live video ran, the pictures of 38 steps took up to 45 seconds. Product pictures, sketches, marked regions and pasted WebP pictures no longer wait either.
 - Promptline opens its window about a tenth of a second sooner: the tools of the crystals load only once they are needed.
+- The check in the window is ready soon after many quick steps in a large drawing, such as those of the agent. It checks the newest drawing next, not every one on the way: after 20 steps in a drawing of 10,000 objects 5 instead of 49 seconds later.

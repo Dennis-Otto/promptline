@@ -2,8 +2,9 @@
  * The check for the machine off the page: in a large design it takes longer than a
  * frame, so a worker runs it a moment after the last change, while the user goes on
  * editing. The page hands it the document without its pictures and gets the findings
- * back; only the answer to the newest document counts. Where no worker starts, or one
- * fails, the page checks itself, as before.
+ * back; only the answer to the newest document counts, so the worker gets one document
+ * at a time and next the newest, not each of a run of steps. Where no worker starts, or
+ * one fails, the page checks itself, as before.
  */
 
 import { keysOf } from "../shared/document/acknowledge.ts";
@@ -81,6 +82,9 @@ export function checker(
     readonly job: CheckJob;
     readonly done: (findings: Finding[], accepted: number) => void;
   } | null = null;
+  // Whether the worker is at a document, and whether the newest waits for its answer.
+  let running = false;
+  let due = false;
   const answered = (answer: CheckAnswer) => {
     if (waiting && answer.id === waiting.job.id) {
       const { done } = waiting;
@@ -88,10 +92,21 @@ export function checker(
       done(answer.findings, answer.accepted);
     }
   };
+  const post = (to: CheckWorker, job: CheckJob) => {
+    running = true;
+    to.postMessage(job);
+  };
   const begin = (): CheckWorker | null => {
     try {
       const started = start();
-      started.onmessage = ({ data }) => answered(data);
+      started.onmessage = ({ data }) => {
+        running = false;
+        answered(data);
+        if (due && waiting) {
+          due = false;
+          post(started, waiting.job);
+        }
+      };
       started.onerror = () => {
         started.terminate();
         worker = null;
@@ -112,6 +127,7 @@ export function checker(
       machines,
     };
     waiting = { job, done };
+    due = false;
     if (timer !== null) {
       forget(timer);
     }
@@ -120,8 +136,10 @@ export function checker(
       if (worker === undefined) {
         worker = begin();
       }
-      if (worker) {
-        worker.postMessage(job);
+      if (worker && running) {
+        due = true;
+      } else if (worker) {
+        post(worker, job);
       } else {
         answered(answerCheck(job));
       }
