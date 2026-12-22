@@ -8,7 +8,7 @@
 
 ### Performance
 
-- Orders and series of many copies are made about a hundred times faster: the sheet of the order no longer freezes for seconds to half a minute with 200 to 500 rows.
+- An order of 500 copies is laid out in about a second, where its sheet froze for half a minute after each key, and a series of many names is made as quickly.
 - The sheets that weed vinyl and cut a design in vinyl take a fraction of the time with thousands of shapes, and weed drawings with any number of points.
 - The preview of a sheet that takes long, such as an order of hundreds or the weeding of thousands of shapes, waits until you pause typing, and its button takes what the preview made.
 - The pen and the shape tools keep up with the pointer in drawings of thousands of objects, such as imported ones whose paths are named Path 1, Path 2 and so on.
