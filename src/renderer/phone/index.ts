@@ -223,6 +223,7 @@ function localize() {
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
     [".guide-close", "phone.close"],
     [".guide-need-close", "phone.close"],
+    ["#drawing", "phone.canvas"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }

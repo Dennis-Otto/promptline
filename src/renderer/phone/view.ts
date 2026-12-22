@@ -246,8 +246,11 @@ export function wordsHtml(words: string): string {
   return html;
 }
 
-/** How the row of the words that the agent writes now starts. */
-export const WRITING_ROW = '<li class="message agent writing">';
+/**
+ * How the row of the words that the agent writes now starts. A screen reader hears them
+ * once, as the message that they become: this row is drawn anew many times a second.
+ */
+export const WRITING_ROW = '<li class="message agent writing" aria-live="off">';
 
 /** The row of the words that the agent writes now, as they stream. */
 export function writingRowHtml(writing: string): string {

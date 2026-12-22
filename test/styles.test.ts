@@ -174,6 +174,41 @@ describe("the colours of the words", () => {
     }
   });
 
+  it("can be read on the phone, on its page, its bars and its messages, light and dark", () => {
+    for (const look of ["light", "dark"]) {
+      const properties = propertiesOf(STYLES.phone, look === "dark");
+      const grounds = [["var(--bg)"], ["var(--panel)"], ["var(--agent)"]];
+      readable(
+        properties,
+        ["var(--text)", "var(--muted)", "var(--accent-text)"],
+        grounds,
+        look,
+      );
+      readable(
+        properties,
+        ["var(--failure)"],
+        [["var(--bg)"], ["var(--panel)"]],
+        look,
+      );
+      readable(
+        properties,
+        ["var(--user-text)"],
+        [["var(--user)"], ["var(--accent)"], ["var(--stop)"], ["var(--done)"]],
+        look,
+      );
+      // The dots, as controls: 3 to 1.
+      readable(
+        properties,
+        ["var(--fine)", "var(--coming)", "var(--failure)"],
+        [["var(--bg)"], ["var(--panel)"]],
+        look,
+        3,
+      );
+    }
+    // The accent as an area, never as the colour of words, which is a darker one.
+    assert.doesNotMatch(STYLES.phone, /[;{\s]color: var\(--accent\);/);
+  });
+
   it("stand in the window in a fixed colour only on a ground of their own", () => {
     for (const [, selectors, body] of STYLES.window.matchAll(
       /([^{}]+)\{([^{}]*)\}/g,

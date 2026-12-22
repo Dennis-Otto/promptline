@@ -200,6 +200,19 @@ async function phoneOf(open, fake, { width = 390, height = 760, scheme } = {}) {
   });
 }
 
+/** An assembly guide in German, as the app tells the phone of it. */
+const GUIDE = {
+  title: "Uhr mit Pendel und Zahnrädern",
+  language: "de",
+  tools: ["Holzleim"],
+  parts: [{ letter: "A", name: "Rückwand", count: 2, width: 200, height: 150 }],
+  steps: [1, 2, 3].map((step) => ({
+    text: `Schritt ${step}: Stecke die Rückwand in die Seitenteile, bis die Zinken ganz einrasten.`,
+    pictures: [],
+    parts: ["A"],
+  })),
+};
+
 /** A small PNG that the browser reads, as a photo of the phone. */
 const PHOTO = {
   name: "photo.png",
@@ -607,12 +620,105 @@ async function canvasStep(phone, fake, expect) {
   );
 }
 
+/** How a page of 320 pixels, the least, or of an ordinary phone shows what it has in German. */
+async function narrowStep(phone, _fake, expect) {
+  const seen = () =>
+    phone.evaluate(() => {
+      const wide = window.innerWidth;
+      const shown = [
+        ...document.querySelectorAll("button, a, select, textarea"),
+      ].filter((each) => each.checkVisibility());
+      const named = (each) =>
+        `${each.className || each.dataset.tab} ${each.textContent.trim().slice(0, 20)}`;
+      return {
+        scrolls: document.documentElement.scrollWidth - wide,
+        out: shown
+          .filter((each) => {
+            const box = each.getBoundingClientRect();
+            return box.left < 0 || box.right > wide;
+          })
+          .map(named),
+        broken: shown
+          .filter(
+            (each) =>
+              each.matches(".download-card *, .turn-bar *, .guide-nav *") &&
+              each.getBoundingClientRect().height > 56,
+          )
+          .map(named),
+      };
+    });
+  const looks = {};
+  await phone.waitForSelector(".download-card");
+  looks.chat = await seen();
+  const field = await phone.evaluate(
+    () => document.querySelector("#composer textarea").clientWidth,
+  );
+  for (const tab of ["canvas", "live"]) {
+    await phone.click(`[data-tab="${tab}"]`);
+    looks[tab] = await seen();
+  }
+  await phone.click('[data-tab="chat"]');
+  await phone.click(".download-steps");
+  await phone.waitForSelector("#guide[open]");
+  looks.guide = await seen();
+  for (const [name, { scrolls, out, broken }] of Object.entries(looks)) {
+    expect(
+      scrolls <= 0 && out.length === 0 && broken.length === 0,
+      `The phone in German at ${await phone.evaluate(() => innerWidth)} px, ${name}: ${JSON.stringify({ scrolls, out, broken })}.`,
+    );
+  }
+  expect(field > 150, `The field of the phone is ${field} px wide.`);
+  // A swipe across the words of a step goes on, which the browser leaves to the page.
+  const words = await phone.locator(".guide-words").boundingBox();
+  const from = [words.x + words.width - 30, words.y + 20];
+  await phone.drag(from, [from[0] - 160, from[1]]);
+  await phone.waitForFunction(
+    () => /2 von 3/.test(document.querySelector(".guide-count").textContent),
+    null,
+    { timeout: 5_000 },
+  );
+}
+
 /** The X1's live video as the app tells the phone of it, which nobody watches yet. */
 const LIVE = {
   paired: true,
   state: "off",
   camera: "far",
   asked: { n: 0, on: false, camera: "far" },
+};
+
+/** A phone in German with all that its bars can hold, while the agent works. */
+const FULL = {
+  locale: "de",
+  chat: chatOf(
+    [
+      { type: "user", prompt: "Mach mir eine Box mit Fingerzinken", chips: [] },
+      { type: "text", text: "Die Box ist fertig." },
+      { type: "changes", turn: "t1", count: 4 },
+      {
+        type: "download",
+        name: "Montageanleitung Uhr mit Pendel.pdf",
+        size: 1_234_567,
+        link: "/file/0123456789abcdef01234567/x.pdf",
+        guide: true,
+      },
+    ],
+    { working: true },
+  ),
+  extras: extras({
+    live: LIVE,
+    turn: { turn: "t1", count: 4 },
+    turns: { t1: "done" },
+    tabs: {
+      active: 1,
+      list: [
+        { id: 1, name: "Uhr", dirty: true },
+        { id: 2, name: "Box", dirty: false },
+      ],
+    },
+    shortcuts: [{ kind: "recipe", id: "r", name: "Anhänger", fields: [] }],
+    pictures: { style: "", clear: true, reference: null },
+  }),
 };
 
 /**
@@ -649,10 +755,13 @@ export async function phonePageSteps(
         }),
       },
     ],
+    [narrowStep, FULL, { width: 320, height: 568 }],
+    [narrowStep, FULL, { width: 390, height: 760 }],
     [canvasStep, { canvas: canvasOf(60, { plates: 2, names: ["Front", ""] }) }],
   ];
   for (const [step, first, size] of steps) {
     const fake = await standIn(folder, firstOf(first));
+    fake.answers["/api/guide"] = { body: JSON.stringify(GUIDE) };
     let phone = null;
     try {
       phone = await phoneOf(open, fake, size);

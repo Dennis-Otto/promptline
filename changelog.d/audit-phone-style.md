@@ -28,6 +28,13 @@
   dark red on dark grey, and the limits of your plan in the light one.
 - With a light accent of the system, such as yellow or gold, the words on it are black instead of
   white on yellow, and links and rings of the focus are dark enough to see.
+- On a narrow phone, or one whose display is set large, nothing runs over the edge any more: the bell,
+  **Discard** and **Next** of a guide were cut off, and German words of the card of a guide broke in
+  the middle. The field to write in keeps its room while the agent works.
+- A swipe across the words of a guide's step goes to the next step on a phone, too.
+- The phone has colours that can be read in both looks, small buttons take a finger beside them, nothing
+  pulses where the phone asks for less motion, and a screen reader hears an answer once, not again
+  with each word.
 
 ### Performance
 
