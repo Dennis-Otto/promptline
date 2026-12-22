@@ -29,6 +29,7 @@ describe("the sheet of a model in flat parts", () => {
       "up",
       "fit",
       "sheet",
+      "adapt",
       "way",
       "fingers",
       "across",
@@ -51,12 +52,16 @@ describe("the sheet of a model in flat parts", () => {
     assert.ok(fieldsOf({ ...WITH_FILE, fit: "size" }).includes("size"));
     const boards = fieldsOf({ ...WITH_FILE, way: "boards" });
     assert.ok(!boards.includes("across") && !boards.includes("pins"));
-    assert.ok(!fieldsOf({ ...WITH_FILE, way: "layers" }).includes("fingers"));
+    const layers = fieldsOf({ ...WITH_FILE, way: "layers" });
+    assert.ok(!layers.includes("fingers") && !layers.includes("adapt"));
+    // A model as large as its boards need fits the sheet already.
+    assert.ok(!fieldsOf({ ...WITH_FILE, fit: "sheet" }).includes("adapt"));
     const german = flatSheetHtml(
-      { ...WITH_FILE, material: 3.2, fingers: false },
+      { ...WITH_FILE, material: 3.2, fingers: false, adapt: false },
       "de",
     );
     assert.match(german, /Dicke des Materials/);
+    assert.match(german, /Verbindungen ans Material anpassen/);
     assert.match(german, /placeholder="3,2"/);
     assert.match(german, /Box\.stl/);
     assert.doesNotMatch(german, / checked/);
@@ -74,6 +79,7 @@ describe("the sheet of a model in flat parts", () => {
       across: "x",
       up: "y",
       fingers: "false",
+      adapt: "false",
       pins: "3",
       letters: "none",
     });
@@ -89,6 +95,7 @@ describe("the sheet of a model in flat parts", () => {
       across: "x",
       up: "y",
       fingers: false,
+      adapt: false,
       pins: "3",
       letters: "none",
     });
@@ -149,6 +156,14 @@ describe("the sheet of a model in flat parts", () => {
       }),
       { source: { kind: "solidcraft" }, way: "boards", names, fingers: true },
     );
+    assert.deepEqual(flatSheetAsk({ ...WITH_FILE, sheet: "4", adapt: false }), {
+      source: { kind: "file" },
+      way: "auto",
+      names,
+      keep: true,
+      fingers: true,
+      sheet: 4,
+    });
     assert.equal(
       flatSheetAsk({ ...WITH_FILE, fit: "size" }),
       "Longest side is a number from 5 to 5000.",

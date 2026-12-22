@@ -53,6 +53,14 @@ export interface Board {
     readonly (readonly Point[])[],
     readonly (readonly Point[])[],
   ];
+  /**
+   * Of a board that takes another sheet, which of what its plane holds is its own, and the
+   * lines where that changes (resheet.ts).
+   */
+  readonly own?: {
+    readonly at: (point: Point) => boolean;
+    readonly lines: readonly (readonly Point[])[];
+  };
   /** Whether its edges lean or are rounded in the model, where the laser cuts them upright. */
   readonly slanted: boolean;
 }
@@ -77,6 +85,11 @@ export const MOST_BOARD = 25;
 
 /** How far two boards may differ in thickness and still be of one sheet, in mm. */
 export const SAME_THICKNESS = 0.05;
+
+/** Whether a board is as thick as another. */
+export function isAsThick(one: number, other: number): boolean {
+  return Math.abs(one - other) <= SAME_THICKNESS;
+}
 
 /** How many directions of a body its faces are tried along, the largest first. */
 const MOST_WAYS = 6;

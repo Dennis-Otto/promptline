@@ -4078,7 +4078,7 @@ const EN = {
   "flat.fit": "Size",
   "flat.fit.file": "As in the file",
   "flat.fit.size": "By the longest side",
-  "flat.fit.sheet": "Boards fit the sheet",
+  "flat.fit.sheet": "By its boards",
   "flat.size": "Longest side",
   "flat.sheet": "Thickness of the sheet",
   "flat.sheetHint": "Auto",
@@ -4097,6 +4097,7 @@ const EN = {
   "flat.up.y": "Y",
   "flat.up.x": "X",
   "flat.fingers": "Fingers and tabs",
+  "flat.adapt": "Fit the joints to the sheet",
   "flat.pins": "Holes for pins",
   "flat.pinsHint": "None",
   "flat.letters": "Letters on hidden faces",
@@ -4120,6 +4121,12 @@ const EN = {
     "{count} {count:edge|edges} of a board that {count:ends|end} on another got tabs, and the other board slots.",
   "flat.note.crossings":
     "{count} {count:pair|pairs} of boards that cross got half a slot each.",
+  "flat.note.passes":
+    "{count} {count:board goes|boards go} through a slot of another.",
+  "flat.note.resheeted":
+    "The model is drawn for boards of {boards} mm. They are {sheet} mm thick now, and the model stays as large.",
+  "flat.note.adapted":
+    "The model is drawn for boards of {boards} mm. They are {sheet} mm thick now, with fingers and slots made anew for it, and the model stays as large.",
   "flat.note.both":
     "Carved on both faces, of which only the laser side is engraved: {names}.",
   "flat.note.slanted":
@@ -8652,7 +8659,7 @@ const DE: Record<MessageKey, string> = {
   "flat.fit": "Größe",
   "flat.fit.file": "Wie in der Datei",
   "flat.fit.size": "Nach der längsten Seite",
-  "flat.fit.sheet": "Bretter passen zum Material",
+  "flat.fit.sheet": "Nach seinen Brettern",
   "flat.size": "Längste Seite",
   "flat.sheet": "Dicke des Materials",
   "flat.sheetHint": "Auto",
@@ -8671,6 +8678,7 @@ const DE: Record<MessageKey, string> = {
   "flat.up.y": "Y",
   "flat.up.x": "X",
   "flat.fingers": "Zinken und Zapfen",
+  "flat.adapt": "Verbindungen ans Material anpassen",
   "flat.pins": "Löcher für Stifte",
   "flat.pinsHint": "Keine",
   "flat.letters": "Buchstaben auf verdeckten Seiten",
@@ -8694,6 +8702,12 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Kante|Kanten}, mit {count:der|denen} ein Brett an ein anderes stößt, {count:hat|haben} Zapfen bekommen, das andere Brett Schlitze.",
   "flat.note.crossings":
     "{count} {count:Paar|Paare} Bretter, die sich kreuzen, {count:hat|haben} je einen halben Schlitz bekommen.",
+  "flat.note.passes":
+    "{count} {count:Brett geht|Bretter gehen} durch einen Schlitz eines anderen.",
+  "flat.note.resheeted":
+    "Das Modell ist für {boards} mm dicke Bretter gezeichnet. Sie sind jetzt {sheet} mm dick; das Modell bleibt so groß.",
+  "flat.note.adapted":
+    "Das Modell ist für {boards} mm dicke Bretter gezeichnet. Sie sind jetzt {sheet} mm dick und haben neue, passende Zinken und Schlitze; das Modell bleibt so groß.",
   "flat.note.both":
     "Auf beiden Seiten vertieft, graviert wird nur die Laserseite: {names}.",
   "flat.note.slanted":
