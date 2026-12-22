@@ -14,6 +14,7 @@ import {
   type AgentProcess,
   agentTurn,
   type ChatEvent,
+  decoded,
   lines,
   SERVER,
 } from "./claude.ts";
@@ -248,6 +249,12 @@ export async function* askCodex(
     const before = asked.session
       ? ((await rollouts?.thread(asked.session))?.totals ?? null)
       : { input: 0, cached: 0, output: 0 };
+    // Stopped before it runs, as while the links of the message or the rollouts were
+    // read: a signal that ended already tells nobody, so it is asked.
+    if (signal?.aborted) {
+      yield { type: "done", ok: false, text: "" };
+      return;
+    }
     const cut = new AbortController();
     const running = new Set<string>();
     // Only once its turn started does the session hold the message.
@@ -385,8 +392,8 @@ export async function codexModels(child: AgentProcess): Promise<CodexModel[]> {
     }
   })();
   let json = "";
-  for await (const chunk of child.stdout) {
-    json += chunk.toString();
+  for await (const text of decoded(child.stdout)) {
+    json += text;
   }
   await drained;
   await exit;

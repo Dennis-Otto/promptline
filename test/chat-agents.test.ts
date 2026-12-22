@@ -772,6 +772,39 @@ describe("what the user writes while Codex works", () => {
     assert.equal(steering.waiting, 1);
   });
 
+  it("runs nothing where the stop button comes before it, as while the links or the rollouts are read", async () => {
+    for (const early of [true, false]) {
+      const stopping = new AbortController();
+      if (early) {
+        stopping.abort();
+      }
+      let started = 0;
+      const events: unknown[] = [];
+      for await (const event of askCodex(
+        () => {
+          started += 1;
+          return killableProcess([THREAD, BEGIN, message("Drawn."), END]).child;
+        },
+        "Draw",
+        turn,
+        textOf("en"),
+        stopping.signal,
+        undefined,
+        {
+          thread: async () => null,
+          latest: async () => {
+            stopping.abort();
+            return null;
+          },
+        },
+      )) {
+        events.push(event);
+      }
+      assert.equal(started, 0);
+      assert.deepEqual(events, [{ type: "done", ok: false, text: "" }]);
+    }
+  });
+
   it("goes on with nothing where the stop button ends it too", async () => {
     // Stopped while a tool runs: it ends there.
     for (const stopAt of ["tool", "tool-result"]) {

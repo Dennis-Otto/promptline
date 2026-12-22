@@ -198,7 +198,8 @@ export function picturesIn(folder: string): string[] {
 
 /**
  * Asks Codex for pictures and gives their files, as the run saved them; why not
- * where it made none, in the words of Codex or of its process.
+ * where it made none, in the words of Codex or of its process; none where it was
+ * cancelled before it ran.
  */
 export async function generatePictures(
   spawn: Spawn,
@@ -208,6 +209,11 @@ export async function generatePictures(
   list: (folder: string) => string[] = picturesIn,
   signal?: AbortSignal,
 ): Promise<{ files: string[] } | { why: string }> {
+  // Cancelled before it runs, as while the program of Codex was looked up: a signal
+  // that ended already tells nobody, so it is asked.
+  if (signal?.aborted) {
+    return { files: [] };
+  }
   const child = spawn(codexArgs(folder, job.references));
   const stop = () => child.kill();
   signal?.addEventListener("abort", stop, { once: true });
