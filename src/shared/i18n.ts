@@ -701,6 +701,7 @@ const EN = {
   "chat.ended": "Claude Code ended with {code}.",
   "chat.noServer":
     "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
+  "chat.brokeOff": "This message broke off: {why}",
   "chat.endedWith": "Claude Code ended with {code}: {detail}.",
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
@@ -4759,6 +4760,7 @@ const DE: Record<MessageKey, string> = {
   "chat.ended": "Claude Code endete mit {code}.",
   "chat.noServer":
     "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
+  "chat.brokeOff": "Diese Nachricht ist abgebrochen: {why}",
   "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",

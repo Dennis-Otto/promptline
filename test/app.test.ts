@@ -2193,6 +2193,130 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("ends a message that breaks off with a word, and keeps neither the tabs nor the next one from going on", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    let full = true;
+    const failing: AgentHost = {
+      ...agents,
+      attachments: (files) => {
+        if (full) {
+          throw new Error("ENOSPC: no space left on device, write");
+        }
+        return agents.attachments(files);
+      },
+    };
+    const problems = new Problems(null);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      failing,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      problems,
+    );
+    await fake.becomeReady();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const notes = [{ name: "notes.txt", data: new Uint8Array([65]) }];
+    const chat = fake.handlers.get("chat");
+    assert.deepEqual(
+      await chat?.(...([event, "Look at this", notes] as never[])),
+      [],
+    );
+    const why =
+      "This message broke off: ENOSPC: no space left on device, write";
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "error", message: why },
+    ]);
+    assert.deepEqual(chatOf(fake).entries.at(-1), {
+      type: "error",
+      message: why,
+    });
+    assert.match(problems.list().at(-1)?.message ?? "", /ENOSPC/);
+    // The tabs go on, and so does the chat; two messages at once go one after the other.
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(tabsOf(fake).length, 2);
+    full = false;
+    await Promise.all([
+      chat?.(...([event, "Look at this", notes] as never[])),
+      chat?.(...([event, "And at that", []] as never[])),
+    ]);
+    assert.equal(runs.length, 2);
+    assert.deepEqual(
+      chatOf(fake).entries.map((entry) => entry.type),
+      [
+        ...["user", "tool", "tool-result", "text", "done"],
+        ...["user", "tool", "tool-result", "text", "done"],
+      ],
+    );
+  });
+
+  it("lets an agent end its turn where the window closed meanwhile, and marks all of its steps", async () => {
+    const fake = fakeElectron(false);
+    const history = new History(createDocument({ width: 100, height: 100 }));
+    const { agents } = host(recording);
+    const place = (id: string, client?: string) =>
+      history.commit({
+        label: `Add ${id}`,
+        author: client ? { kind: "agent", client } : { kind: "user" },
+        operations: [
+          {
+            type: "add-object",
+            layer: "layer-1",
+            index: 0,
+            object: {
+              id,
+              kind: "rect",
+              name: id,
+              transform: [1, 0, 0, 1, 0, 0],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 10,
+              height: 10,
+              cornerRadius: 0,
+            },
+          },
+        ],
+      });
+    place("one");
+    place("two");
+    const drawing: AgentHost = {
+      ...agents,
+      spawn: (...args) => {
+        // The user takes back what they drew, and then the agent draws.
+        history.undo();
+        history.undo();
+        place("a", "Claude Code");
+        place("b", "Claude Code");
+        return agents.spawn(...args);
+      },
+    };
+    startApp(fake.electron, paths, "darwin", history, fake.mcp, {}, drawing);
+    await fake.becomeReady();
+    const event = {
+      sender: {
+        send: () => {
+          throw new TypeError("Object has been destroyed");
+        },
+      },
+    };
+    await fake.handlers.get("chat")?.(...([event, "Two parts"] as never[]));
+    const changes = chatOf(fake).entries.find(
+      (entry) => entry.type === "changes",
+    );
+    assert.equal(changes?.type === "changes" && changes.count, 2);
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(tabsOf(fake).length, 2);
+  });
+
   it("marks a project as changed once the user said something in its chat, and asks as it closes", async () => {
     const fake = fakeElectron(false);
     const { agents } = host(recording);
@@ -2317,6 +2441,111 @@ describe("the chat of the app", () => {
     await chat;
     await until(() => names()[1] === "Later");
     assert.deepEqual(names(), ["Untitled", "Later"]);
+  });
+
+  it("stops a request that runs here at once, keeps its tab meanwhile, and marks no step of the user as its own", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    const photo = {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Hund",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 10,
+        height: 10,
+        src: "data:image/png;base64,AAAA",
+      },
+    };
+    const history = new History(
+      applyAll(createDocument({ width: 100, height: 100 }), [photo] as never)
+        .document,
+    );
+    const models = tempFolder("promptline-local-");
+    startApp(
+      fake.electron,
+      { ...paths, models },
+      "linux",
+      history,
+      fake.mcp,
+      {
+        PROMPTLINE_DEPTH_MODEL_URL: "https://example.com/tiny.onnx",
+        PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+          .update("file")
+          .digest("hex"),
+      },
+      agents,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    type Asked = [string, { id: number; request: { kind: string } }];
+    const asked = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    const answer = (at: number, given: unknown) =>
+      fake.ipcListeners.get("geometry-answer")?.(
+        ...([
+          { sender: window.webContents },
+          asked()[at]?.[1].id,
+          given,
+        ] as never[]),
+      );
+    const event = { sender: { send: () => {} } };
+    const say = (prompt: string) =>
+      fake.handlers.get("chat")?.(...([event, prompt] as never[]));
+    const drawing = say("Strichzeichnung");
+    await until(() => asked().length === 1);
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    assert.equal(tabsOf(fake).length, 1);
+    fake.handlers.get("chat-stop")?.();
+    await drawing;
+    assert.deepEqual(chatOf(fake).entries.at(-1), {
+      type: "done",
+      ok: false,
+      text: "",
+    });
+    assert.equal(runs.length, 0);
+    // What the window made of it all the same changes nothing.
+    const steps = history.steps.length;
+    answer(0, {
+      label: "Draw Hund as lines",
+      operations: [
+        { type: "update-object", id: "photo", patch: { name: "Lines" } },
+      ],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(history.steps.length, steps);
+    // A depth map is made here too, while the user draws on.
+    const depth = say("Tiefenkarte");
+    await until(() => asked().length === 2);
+    assert.equal(asked()[1]?.[1].request.kind, "depth");
+    fake.handlers.get("edit")?.(
+      ...([
+        {},
+        {
+          label: "Rename",
+          operations: [
+            { type: "update-object", id: "photo", patch: { name: "Dog" } },
+          ],
+        },
+      ] as never[]),
+    );
+    answer(1, {
+      label: "Depth map of Hund",
+      operations: [{ ...photo, object: { ...photo.object, id: "depth" } }],
+    });
+    await depth;
+    assert.equal(runs.length, 0);
+    const changes = chatOf(fake).entries.findLast(
+      (entry) => entry.type === "changes",
+    );
+    assert.equal(changes?.type === "changes" && changes.count, 1);
   });
 
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {

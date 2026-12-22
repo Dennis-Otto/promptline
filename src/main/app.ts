@@ -307,7 +307,7 @@ import { inlayShown } from "./inlay.ts";
 import { checkKey } from "./key-check.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
-import { localAnswer, localRequestOf } from "./local-turn.ts";
+import { localAnswer, localRequestOf, untilStopped } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { putModel } from "./mcp/crystal-tools.ts";
@@ -2339,15 +2339,18 @@ export function startApp(
       image3dOf(image3dHost, src, method);
     // What runs here on the computer, without an agent: the button of the inspector, and
     // a clear request of the chat. Each takes the models of the window, as a tool does,
-    // and what comes back once the user is in another tab waits for its own.
-    const workHere = (): Workspace => ({
+    // and what comes back once the user is in another tab waits for its own; once the
+    // signal stopped it, nothing of it changes the drawing.
+    const workHere = (signal?: AbortSignal): Workspace => ({
       history,
       client: "Promptline",
       changed,
-      geometry: ownDrawing.own(askGeometry),
-      work: { run: ownDrawing.own(work.run.bind(work)) as Work["run"] },
-      image3d: ownDrawing.own(image3d),
-      readText: ownDrawing.own(readText),
+      geometry: ownDrawing.own(askGeometry, signal),
+      work: { run: ownDrawing.own(work.run.bind(work), signal) as Work["run"] },
+      image3d: ownDrawing.own(image3d, signal),
+      readText: ownDrawing.own(readText, signal),
+      depthModel: depthHost.depthModel,
+      showDepth,
       shownPlate: () => opened.plate,
     });
     // The lines of a picture written as texts in its place, by the menu, as one step of
@@ -3540,17 +3543,70 @@ export function startApp(
       }
       return true;
     }
+    /** Ends the turn: the ids of the messages written meanwhile that its agent didn't read. */
+    const endTurn = (): string[] => {
+      turn = null;
+      attempt = null;
+      writing = "";
+      steering = null;
+      const unread = waiting.map((each) => each.id);
+      waiting = [];
+      return unread;
+    };
+    /**
+     * Runs a message of the chat as the turn, from its first step on, so that Stop ends
+     * it and the tab stays. The turn ends with it whatever breaks, such as a file that
+     * can't be written, which the chat says: the tabs and the chat stayed locked before.
+     */
+    const inTurn =
+      (
+        run: (
+          stopping: AbortController,
+          tell: (chat: unknown) => void,
+          ...asked: unknown[]
+        ) => Promise<readonly string[] | undefined>,
+      ) =>
+      async (
+        event: { readonly sender: Pick<Electron.WebContents, "send"> },
+        ...asked: unknown[]
+      ) => {
+        const tell = (chat: unknown) => {
+          try {
+            event.sender.send("chat-event", chat);
+          } catch {
+            // Its window closed meanwhile, as on macOS, where the app goes on.
+          }
+        };
+        // One after the other, as where the page loaded again while an agent worked.
+        while (turn !== null) {
+          await atRest();
+        }
+        const stopping = new AbortController();
+        turn = stopping;
+        try {
+          return await run(stopping, tell, ...asked);
+        } catch (error) {
+          problems.record("app", error);
+          const unread = turn === stopping ? endTurn() : [];
+          const chat = {
+            type: "error",
+            message: text("chat.brokeOff", { why: (error as Error).message }),
+          };
+          chatLog = logged(chatLog, chat);
+          tell(chat);
+          phones?.update();
+          return unread;
+        } finally {
+          if (turn === stopping) {
+            endTurn();
+          }
+        }
+      };
     // A message of the chat: the agent that the chat chose works on it, Claude Code or
     // Codex, and the page shows each event.
     ipcMain.handle(
       "chat",
-      async (
-        event,
-        prompt: unknown,
-        raw: unknown,
-        pointed: unknown,
-        picked: unknown,
-      ) => {
+      inTurn(async (stopping, tell, prompt, raw, pointed, picked) => {
         const files = attachmentsOf(raw, text);
         if (
           !agents ||
@@ -3565,7 +3621,7 @@ export function startApp(
         const emit = (raw: unknown) => {
           const chat = withReplies(raw);
           chatLog = logged(chatLog, chat);
-          event.sender.send("chat-event", chat);
+          tell(chat);
           writing = writingAfter(writing, raw);
           phones?.update();
         };
@@ -3586,15 +3642,24 @@ export function startApp(
           const tool = TOOLS.find(
             (each) => each.name === local.tool,
           ) as (typeof TOOLS)[number];
-          const before = history.steps.length;
-          try {
-            const result = await tool.run(workHere(), local.input as never);
+          const before = new Set(history.steps);
+          const saidHere = () => {
             chatLog = logged(chatLog, {
               type: "user",
               local: true,
               prompt: prompt.trim(),
               chips: references.map(({ name, kind }) => ({ name, kind })),
             });
+            showTitles();
+          };
+          try {
+            const result = await untilStopped(
+              Promise.resolve(
+                tool.run(workHere(stopping.signal), local.input as never),
+              ),
+              stopping.signal,
+            );
+            saidHere();
             const id = `local-${Date.now().toString(36)}`;
             emit({ type: "tool", id, name: local.tool, input: local.input });
             emit({
@@ -3607,7 +3672,10 @@ export function startApp(
               type: "text",
               text: localAnswer(text, local, result),
             });
-            const made = history.steps.slice(before);
+            // What the user drew meanwhile is no step of the answer.
+            const made = history.steps.filter(
+              (step) => !before.has(step) && step.author.kind === "agent",
+            );
             if (made.length > 0) {
               answers += 1;
               const turn = `turn-${Date.now().toString(36)}-${answers}`;
@@ -3619,6 +3687,11 @@ export function startApp(
             emit({ type: "done", ok: true, text: "" });
             return;
           } catch (error) {
+            if (stopping.signal.aborted) {
+              saidHere();
+              emit({ type: "done", ok: false, text: "" });
+              return;
+            }
             triedNote = `\n\nPromptline ran ${local.tool} on ${local.picture.name} here on the computer first, for this message, which failed: ${(error as Error).message}`;
           }
         }
@@ -3694,8 +3767,6 @@ export function startApp(
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
         }
-        const stopping = new AbortController();
-        turn = stopping;
         const steers = new Steering();
         // A window of the limits that runs short, which the chat says once, and the note
         // that the agent reads of it: to keep its state and note what is left.
@@ -3744,7 +3815,7 @@ export function startApp(
               steered: true,
             });
             showTitles();
-            event.sender.send("chat-event", { type: "steered", id, ...said });
+            tell({ type: "steered", id, ...said });
           }
         };
         // The addresses that the user wrote, loaded for the agent, which has no web.
@@ -3777,7 +3848,7 @@ export function startApp(
           ]),
         );
         const resumed = sessionOf(chatLog, agent);
-        const before = history.steps.length;
+        const before = new Set(history.steps);
         const drawn = history.document;
         let done = false;
         // Whether a turn of the agent ended well, which shows that no limit stops it.
@@ -3879,7 +3950,7 @@ export function startApp(
             // That it says nothing goes to the window alone, as what a try that the
             // user ended says as it ends.
             if (chat.type === "stalled") {
-              event.sender.send("chat-event", chat);
+              tell(chat);
               continue;
             }
             // What a turn cost counts for the task, that of a try ended too.
@@ -3977,22 +4048,15 @@ export function startApp(
               told.add(place.key);
             }
           }
-          event.sender.send("chat-event", {
-            type: "review",
-            count: problems.length,
-          });
+          tell({ type: "review", count: problems.length });
           message = reviewPrompt(problems, history.document) + language;
           images = [];
           blocks = [];
         }
-        turn = null;
-        writing = "";
-        steering = null;
         // What the agent didn't read, as the turn was stopped, goes back into the field
         // of the window, which learns it by the answer: what the agent read may reach
         // the window only after it.
-        const unread = waiting.map((each) => each.id);
-        waiting = [];
+        const unread = endTurn();
         pushTurn();
         // What the task cost, under its last answer, once, where the agent told any of
         // it, not after one that didn't start; and the limits for the next start. A fixed
@@ -4013,12 +4077,12 @@ export function startApp(
         }
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
-        const made = history.steps
-          .slice(before)
-          .filter(
-            (step) =>
-              step.author.kind === "agent" && step.author.client === client,
-          );
+        const made = history.steps.filter(
+          (step) =>
+            !before.has(step) &&
+            step.author.kind === "agent" &&
+            step.author.client === client,
+        );
         if (made.length > 0) {
           // The steps of the answer, marked by its id, which the chat keeps with it and
           // takes back as one.
@@ -4072,7 +4136,7 @@ export function startApp(
           });
         }
         return unread;
-      },
+      }),
     );
     // The user's X1: found, paired by its button, and its photos of the bed, which a
     // phone asks for too.
