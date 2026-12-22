@@ -4872,6 +4872,11 @@ async function steps(page, app) {
     name,
     { timeout: 5_000 },
   );
+  const tabNames = () =>
+    page.evaluate(async () =>
+      (await window.app.tabs()).tabs.map((tab) => tab.name).join(),
+    );
+  const openTabsFirst = await tabNames();
   await page.evaluate(() => window.app.project("new"));
   await page.waitForFunction(
     () => document.querySelector("#title")?.textContent === "Untitled",
@@ -4890,10 +4895,10 @@ async function steps(page, app) {
     name,
     { timeout: 5_000 },
   );
-  const row = await page.evaluate(() => window.app.tabs());
+  const openTabsThen = await tabNames();
   expect(
-    row.tabs.length === 1,
-    `The project opened again shows beside ${row.tabs.length - 1} other tab(s).`,
+    openTabsThen === openTabsFirst,
+    `The project opened again changed the tabs from ${openTabsFirst} to ${openTabsThen}.`,
   );
 
   // A picture of the project goes into the file as an entry of its own, its bytes
