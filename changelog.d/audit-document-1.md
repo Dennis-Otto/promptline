@@ -18,3 +18,4 @@
 - **Break Apart and a right click on a traced picture are quick again.** A picture of 5,000 parts took 10 seconds to break apart, and a second for each right click.
 - **The check of a sheet with thousands of groups**, such as a sticker each, takes a fraction of a second, where it took four.
 - **Ungrouping a large drawing** of 500 groups takes a tenth of a second instead of three.
+- **Engraving a large photo is three to five times as fast**, cutting it to a part and clearing its background five times. A photo of 12 million pixels took three to seven seconds for its dots, now about one.
