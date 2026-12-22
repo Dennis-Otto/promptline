@@ -620,6 +620,40 @@ const EN = {
   "model3d.look.online": "fal.ai makes the 3D model…",
   "model3d.look.done": "3D model made",
   "model3d.look.doneOnline": "3D model made by fal.ai",
+  // Why a model made nothing of a picture, in the bar above the canvas.
+  "look.why.liner": "The model of line drawings",
+  "look.why.unsaid": "it didn't say why",
+  "look.why.offline":
+    "{model} didn't load from {host} ({why}): check the connection to the internet.",
+  "look.why.damaged": "{model} came damaged: try again later.",
+  "look.why.noModel": "The model didn't load: {why}",
+  "look.why.stopped": "{model} stopped: {why}",
+  "look.why.late": "It took too long: try again later.",
+  "look.why.subject":
+    "The subject doesn't stand alone in the picture, and ISNet, which cuts it out, didn't load: take a picture with a clear background.",
+  "look.why.cutting":
+    "The subject has to be cut out first, and ISNet didn't load: {why}",
+  "look.why.nothingCut":
+    "ISNet found no subject that stands out from what is round it.",
+  "look.why.nothingSeen":
+    "TripoSR found no body in the picture: take one of a whole object, seen from a little above.",
+  "look.why.nothingAtPoint":
+    "SAM found no object there: right-click the middle of the object.",
+  "look.why.nothingLeft":
+    "The object that SAM found couldn't be cut out of the picture.",
+  "look.why.notPlaced": "The line drawing couldn't be made a picture.",
+  "look.why.unread": "Tesseract couldn't read the picture: {why}",
+  "look.why.falOffline":
+    "fal.ai can't be reached ({why}): check the connection to the internet.",
+  "look.why.falKey": "fal.ai doesn't take the key: check it in the settings.",
+  "look.why.falNoKey":
+    "fal.ai needs a key of your own: save it in the settings.",
+  "look.why.falCredit": "The account of the key at fal.ai has no credit.",
+  "look.why.falStatus": "fal.ai answered with HTTP {why}",
+  "look.why.falNone": "fal.ai made no model: {why}",
+  "look.why.falDownload": "The model didn't load from fal.ai: {why}",
+  "look.why.falWrong":
+    "fal.ai gave an answer that Promptline can't use: try again later.",
   "model3d.look.failed": "No 3D model",
   "cutout.look.cutting": "ISNet cuts the subject out…",
   "cutout.look.cpu": "on the processor",
@@ -4731,6 +4765,41 @@ const DE: Record<MessageKey, string> = {
   "model3d.look.online": "fal.ai erstellt das 3D-Modell …",
   "model3d.look.done": "3D-Modell erstellt",
   "model3d.look.doneOnline": "3D-Modell von fal.ai erstellt",
+  "look.why.liner": "Das Modell für Strichzeichnungen",
+  "look.why.unsaid": "ohne Angabe von Gründen",
+  "look.why.offline":
+    "{model} ließ sich nicht von {host} laden ({why}): Prüfe die Internetverbindung.",
+  "look.why.damaged": "{model} kam beschädigt an: Versuche es später erneut.",
+  "look.why.noModel": "Das Modell ließ sich nicht laden: {why}",
+  "look.why.stopped": "{model} ist abgebrochen: {why}",
+  "look.why.late": "Es hat zu lange gedauert: Versuche es später erneut.",
+  "look.why.subject":
+    "Das Motiv steht nicht allein im Bild, und ISNet zum Freistellen ließ sich nicht laden: Nimm ein Bild mit transparentem Hintergrund.",
+  "look.why.cutting":
+    "Das Motiv muss zuerst freigestellt werden, und ISNet ließ sich nicht laden: {why}",
+  "look.why.nothingCut":
+    "ISNet hat kein Motiv gefunden, das sich von seiner Umgebung abhebt.",
+  "look.why.nothingSeen":
+    "TripoSR hat im Bild keinen Körper gefunden: Nimm eines von einem ganzen Gegenstand, leicht von oben gesehen.",
+  "look.why.nothingAtPoint":
+    "SAM hat dort kein Objekt gefunden: Klicke mit rechts in die Mitte des Objekts.",
+  "look.why.nothingLeft":
+    "Das Objekt, das SAM gefunden hat, ließ sich nicht aus dem Bild ausschneiden.",
+  "look.why.notPlaced": "Aus der Strichzeichnung ließ sich kein Bild machen.",
+  "look.why.unread": "Tesseract konnte das Bild nicht lesen: {why}",
+  "look.why.falOffline":
+    "fal.ai ist nicht erreichbar ({why}): Prüfe die Internetverbindung.",
+  "look.why.falKey":
+    "fal.ai nimmt den Schlüssel nicht an: Prüfe ihn in den Einstellungen.",
+  "look.why.falNoKey":
+    "fal.ai braucht einen eigenen Schlüssel: Speichere ihn in den Einstellungen.",
+  "look.why.falCredit":
+    "Das Konto des Schlüssels bei fal.ai hat kein Guthaben.",
+  "look.why.falStatus": "fal.ai hat mit HTTP {why} geantwortet",
+  "look.why.falNone": "fal.ai hat kein Modell gemacht: {why}",
+  "look.why.falDownload": "Das Modell ließ sich nicht von fal.ai laden: {why}",
+  "look.why.falWrong":
+    "Mit der Antwort von fal.ai kann Promptline nichts anfangen: Versuche es später erneut.",
   "model3d.look.failed": "Kein 3D-Modell",
   "cutout.look.cutting": "ISNet stellt das Motiv frei …",
   "cutout.look.cpu": "auf dem Prozessor",
