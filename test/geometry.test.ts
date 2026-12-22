@@ -646,14 +646,14 @@ describe("the tools of geometry", () => {
     assert.deepEqual(await call("trace_picture", { id: "Photo" }), {
       id: "path-1",
     });
-    await call("trace_picture", { id: "photo", threshold: 200 });
+    await call("trace_picture", { id: "photo", threshold: 200, specks: 0.5 });
     assert.deepEqual(await call("trace_picture", { id: "photo", colors: 4 }), {
       id: "path-3",
       ids: ["path-3"],
     });
     assert.deepEqual(asked, [
       { kind: "trace", ids: ["photo"], threshold: null },
-      { kind: "trace", ids: ["photo"], threshold: 200 },
+      { kind: "trace", ids: ["photo"], threshold: 200, speck: 0.5 },
       { kind: "trace", ids: ["photo"], threshold: null, colors: 4 },
     ]);
     assert.ok(space.history.document.objects["path-1"]);
