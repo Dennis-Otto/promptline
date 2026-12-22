@@ -8012,7 +8012,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_material_test",
     title: "Make a material test",
     description:
-      "Lays out a material test as one step, as xTool Studio's material test array does: a cell of each power with each speed, each on a layer of its own whose laser has those values, so that the export to xTool Studio and the SVG keep them; the powers down the side and the speeds along the top as engraved labels, under the material's name. An engraving fills squares, a score draws them, a cut cuts circles. Unless given, the ranges go from half to one and a half times the standard values of the material, the drawing's unless named, in 5 steps each; without a material, wide ranges. Promptline never lasers it: the user does in xTool Studio and names the best cell, whose values save_preset keeps by its cell id. Returns the group and each cell with its id, power, speed and passes.",
+      "Lays out a material test as one step, as xTool Studio's material test array does: a cell of each power with each speed, each on a layer of its own whose laser has those values, so that the export to xTool Studio and the SVG keep them; the powers down the side and the speeds along the top as engraved labels, under the material's name. An engraving fills squares, a score draws them, a cut cuts circles. Unless given, the ranges go from half to one and a half times the standard values of the material, the drawing's unless named, in 5 steps each; without a material, wide ranges. Promptline never lasers it: the user does in xTool Studio and names the best cell, whose values save_preset keeps by its cell id. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, and each cell with its id, power, speed and passes.",
     input: {
       process: z
         .enum(TEST_PROCESSES)
@@ -8074,11 +8074,13 @@ export const TOOLS: readonly Tool[] = [
               decimal: locale === "de" ? "," : ".",
             }),
             (words, size) => outlineOf(font, words, size, {}),
+            shownPlate(workspace),
           );
           step(workspace, made.label, made.operations);
           const document = workspace.history.document;
           return {
             group: made.group,
+            plate: made.plate + 1,
             cells: made.cells.map((id) => {
               const { laser } = testCellOf(document, id) as TestCell;
               return { id, ...laser };
@@ -8091,7 +8093,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_kerf_test",
     title: "Make a kerf test",
     description:
-      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, the comb, the tab and the kerfs of the slots.",
     input: {
       material: z
         .string()
@@ -8138,10 +8140,12 @@ export const TOOLS: readonly Tool[] = [
             workspace.history.document,
             test,
             (words, size) => outlineOf(font, words, size, {}),
+            shownPlate(workspace),
           );
           step(workspace, made.label, made.operations);
           return {
             group: made.group,
+            plate: made.plate + 1,
             comb: made.comb,
             tab: made.tab,
             kerfs: test.kerfs,

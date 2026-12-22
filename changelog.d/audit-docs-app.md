@@ -5,3 +5,4 @@
 ### Bug fixes
 
 - The material preview and the product pictures burn an engraving in greys as deep as each colour is dark and keep its gradients: day, twilight and night of the sample project show as three tones, where every grey burned as dark as the laser can.
+- A material test and a kerf test no longer land on the design: they lie in the largest free area of the plate shown, and on a new plate where that has no room for them.

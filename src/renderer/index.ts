@@ -17190,6 +17190,15 @@ function drawingMaterial(): string | null {
     ? (chosenMaterial(current, library.materials)?.material?.id ?? null)
     : null;
 }
+/** What the sheet of a test makes: the step with its plate, or why it can't. */
+type TestMade = (Edit & { readonly plate: number }) | string | null;
+/** Shows the plate that a test took anew, as the one shown had no room for it, once its step came. */
+function showTestPlate(made: { readonly plate: number } | null) {
+  if (made && made.plate !== plateShown) {
+    plateComing = made.plate;
+    void window.app.plate(made.plate);
+  }
+}
 /** Opens the sheet of a material test, of a process and a material, with the ranges they start with. */
 async function openGridSheet(
   process: Process = "engrave-vector",
@@ -17223,7 +17232,7 @@ gridForm.addEventListener("click", (event) => {
   }
 });
 /** The grid that the sheet makes, or why it can't. */
-function gridMade(): Edit | string | null {
+function gridMade(): TestMade {
   if (!current) {
     return null;
   }
@@ -17234,12 +17243,17 @@ function gridMade(): Edit | string | null {
   );
   return typeof read === "string"
     ? read
-    : testGridEdit(current, read, (words, size) => outline(words, size));
+    : testGridEdit(
+        current,
+        read,
+        (words, size) => outline(words, size),
+        plateShown,
+      );
 }
 const showGridPreview = previewSheet(gridSheet, gridForm, gridMade);
 gridForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  sheetDone(gridSheet, gridForm, gridMade(), addedObjects);
+  showTestPlate(sheetDone(gridSheet, gridForm, gridMade(), addedObjects));
 });
 /** Opens the sheet of a kerf test, of the drawing's material where the laser cuts it. */
 async function openKerfSheet() {
@@ -17263,7 +17277,7 @@ kerfForm.addEventListener("click", (event) => {
   }
 });
 /** The kerf test that the sheet makes, or why it can't. */
-function kerfMade(): Edit | string | null {
+function kerfMade(): TestMade {
   if (!current) {
     return null;
   }
@@ -17274,12 +17288,17 @@ function kerfMade(): Edit | string | null {
   );
   return typeof read === "string"
     ? read
-    : kerfTestEdit(current, read, (words, size) => outline(words, size));
+    : kerfTestEdit(
+        current,
+        read,
+        (words, size) => outline(words, size),
+        plateShown,
+      );
 }
 const showKerfPreview = previewSheet(kerfSheet, kerfForm, kerfMade);
 kerfForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  sheetDone(kerfSheet, kerfForm, kerfMade(), addedObjects);
+  showTestPlate(sheetDone(kerfSheet, kerfForm, kerfMade(), addedObjects));
 });
 // The sheet of the user's xTool devices: the list of the X1 and the C1, each chosen to
 // set the drawing up for it, paired by its button or removed. Below it, what the device
