@@ -29,6 +29,7 @@ import {
   undone,
   withStroke,
 } from "../../shared/sketch.ts";
+import { type CanvasFile, pageFile } from "../canvas-file.ts";
 import { sketchCursor } from "../cursors.ts";
 
 /** The pad that a sheet shows. */
@@ -68,6 +69,8 @@ export interface PadGround {
 export interface PadOptions extends PadGround {
   /** Called after each change, with whether the pad is empty now. */
   readonly changed: (empty: boolean) => void;
+  /** Writes the picture as a file; on the thread of the page unless given, as on the phone. */
+  readonly write?: CanvasFile;
 }
 
 /** The least length in pixels of a dimension, so that a tap draws none. */
@@ -355,10 +358,7 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
           context.drawImage(back, 0, 0);
         }
         context.drawImage(ink, 0, 0);
-        const blob = await new Promise<Blob | null>((done) =>
-          out.toBlob(done, "image/png"),
-        );
-        return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+        return (options.write ?? pageFile)(out, "image/png");
       };
       const marks = sketchMarks(sketch.strokes);
       const written = marks.length > 0 ? { marks } : {};

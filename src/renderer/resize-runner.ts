@@ -4,8 +4,9 @@
  * every pixel is opaque and a PNG where not, so that the window keeps answering for
  * the seconds that a large picture takes. Workers of the same kind decode the pictures
  * of the canvas at the size that it shows them, which took the page most of a second
- * for each picture of 500 PPI whole. The worker gives its memory back a while after
- * the last picture.
+ * for each picture of 500 PPI whole. They write the canvases of the page as files as
+ * well (canvas-file.ts). The worker gives its memory back a while after the last
+ * picture.
  */
 
 import { base64Bytes } from "../shared/base64.ts";
@@ -13,7 +14,7 @@ import type { Resize } from "../shared/document/ppi.ts";
 import { lanczosResized, unsharp } from "../shared/document/sharp-upscale.ts";
 import type { Pixels } from "../shared/png.ts";
 
-/** A message to the worker: pixels to make another size, or to encode. */
+/** A message to the worker: pixels to make another size or to encode, a picture to decode, or one to write as a file. */
 export type ResizeMessage =
   | {
       readonly type: "resize";
@@ -32,6 +33,15 @@ export type ResizeMessage =
       /** The pixels that it comes at, which the browser makes smaller in high quality. */
       readonly width: number;
       readonly height: number;
+    }
+  | {
+      readonly type: "write";
+      readonly id: number;
+      /** The picture, which moves to the worker. */
+      readonly bitmap: ImageBitmap;
+      /** The type of the file, such as image/jpeg, and its quality from 0 to 1. */
+      readonly file: string;
+      readonly quality: number;
     };
 
 /** A picture encoded: its bytes and their type. */
@@ -40,10 +50,11 @@ export interface Encoded {
   readonly type: "image/jpeg" | "image/png";
 }
 
-/** The worker's answer: the pixels, made another size or decoded, the picture encoded, or why there is none. */
+/** The worker's answer: the pixels, made another size or decoded, the picture encoded or written, or why there is none. */
 export type ResizeReply =
   | { readonly id: number; readonly pixels: Pixels }
   | { readonly id: number; readonly encoded: Encoded }
+  | { readonly id: number; readonly written: Uint8Array }
   | { readonly id: number; readonly error: string };
 
 /** How the worker encodes pixels, by the canvas of the worker. */
@@ -60,6 +71,13 @@ export type Decode = (
   height: number,
 ) => Promise<Pixels>;
 
+/** How the worker writes a picture as the bytes of a file of a type, by a canvas of the worker. */
+export type Write = (
+  bitmap: ImageBitmap,
+  file: string,
+  quality: number,
+) => Promise<Uint8Array>;
+
 /** The type and the bytes of a picture as a data URL in base64. */
 function bytesOfSrc(src: string): { type: string; bytes: Uint8Array } {
   const comma = src.indexOf(",");
@@ -70,13 +88,23 @@ function bytesOfSrc(src: string): { type: string; bytes: Uint8Array } {
   return { type, bytes: base64Bytes(src.slice(comma + 1)) };
 }
 
-/** The worker's answer to a message: Lanczos, a little sharper where asked, or the encoding. */
+/** The worker's answer to a message: Lanczos, a little sharper where asked, the encoding, the decoding or the file. */
 export async function answerResize(
   message: ResizeMessage,
   encode: Encode,
   decode?: Decode,
+  write?: Write,
 ): Promise<ResizeReply> {
   try {
+    if (message.type === "write") {
+      if (!write) {
+        throw new Error("This worker writes no files");
+      }
+      return {
+        id: message.id,
+        written: await write(message.bitmap, message.file, message.quality),
+      };
+    }
     if (message.type === "encode") {
       return { id: message.id, encoded: await encode(message.pixels) };
     }
@@ -118,6 +146,12 @@ export interface Resizer {
   encode(pixels: Pixels): Promise<Encoded | null>;
   /** The pixels of a picture of a data URL at a size, or null where the worker failed. */
   decode(src: string, width: number, height: number): Promise<Pixels | null>;
+  /** A picture as the bytes of a file of a type, or null where the worker failed. */
+  write(
+    bitmap: ImageBitmap,
+    file: string,
+    quality: number,
+  ): Promise<Uint8Array | null>;
 }
 
 /**
@@ -185,10 +219,14 @@ export function resizeRunner(
     next += 1;
     return new Promise((resolve) => {
       waiting.set(id, resolve);
-      // The pixels move to the worker, not copied.
+      // The pixels and the picture move to the worker, not copied.
       running.postMessage(
         { ...message, id } as ResizeMessage,
-        "pixels" in message ? [message.pixels.rgba.buffer as ArrayBuffer] : [],
+        "pixels" in message
+          ? [message.pixels.rgba.buffer as ArrayBuffer]
+          : "bitmap" in message
+            ? [message.bitmap]
+            : [],
       );
     });
   };
@@ -213,6 +251,10 @@ export function resizeRunner(
     async decode(src, width, height) {
       const reply = await ask({ type: "decode", src, width, height });
       return reply && "pixels" in reply ? reply.pixels : null;
+    },
+    async write(bitmap, file, quality) {
+      const reply = await ask({ type: "write", bitmap, file, quality });
+      return reply && "written" in reply ? reply.written : null;
     },
   };
 }

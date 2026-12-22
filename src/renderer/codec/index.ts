@@ -34,6 +34,21 @@ export async function encodePixels(pixels: Pixels): Promise<Encoded> {
   return { bytes: new Uint8Array(await blob.arrayBuffer()), type };
 }
 
+/** A picture as the bytes of a file of a type, by a canvas of the worker, which takes the picture over. */
+export async function writePicture(
+  bitmap: ImageBitmap,
+  file: string,
+  quality: number,
+): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext(
+    "bitmaprenderer",
+  ) as ImageBitmapRenderingContext;
+  context.transferFromImageBitmap(bitmap);
+  const blob = await canvas.convertToBlob({ type: file, quality });
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 /** The pixels of a picture of the browser, unpremultiplied, by a canvas of the worker. */
 function pixelsOf(bitmap: ImageBitmap): Pixels {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);

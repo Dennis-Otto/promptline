@@ -63,6 +63,7 @@ import {
   VIDEO_CODECS,
   webmOf,
 } from "../../shared/solid/video.ts";
+import { canvasFile } from "../canvas-file/index.ts";
 import {
   facePixels,
   type PictureLayer,
@@ -142,13 +143,12 @@ async function encoded(
   canvas: HTMLCanvasElement,
   type: "image/jpeg" | "image/png",
 ): Promise<Uint8Array> {
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, type, 0.93),
-  );
-  if (!blob) {
+  // In a worker: on the page, it would wait until the page rests.
+  const bytes = await canvasFile(canvas, type, 0.93);
+  if (!bytes) {
     throw new Error("The page made no file of the picture.");
   }
-  return new Uint8Array(await blob.arrayBuffer());
+  return bytes;
 }
 
 /** A canvas made smaller, its longer side at most so many pixels, on white. */

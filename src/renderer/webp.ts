@@ -6,12 +6,16 @@
  * picture and to draw it off the page, so that the tests give theirs.
  */
 
+import type { CanvasFile } from "./canvas-file.ts";
+
 /** How the page reads a picture and draws it off the page. */
 export interface PicturePage {
   /** The picture of the bytes of a file, as createImageBitmap reads it. */
   read(blob: Blob): Promise<ImageBitmap>;
-  /** A canvas of a size off the page, which writes its picture as a file. */
+  /** A canvas of a size off the page. */
   canvas(width: number, height: number): OffscreenCanvas;
+  /** Writes what a canvas shows as the bytes of a file, off the thread of the page. */
+  readonly file: CanvasFile;
 }
 
 /** The quality of the JPEG that a lossy WebP becomes, so that it keeps what it showed. */
@@ -34,8 +38,10 @@ export async function webpAs(
       0,
     );
     bitmap.close();
-    const written = await canvas.convertToBlob({ type, quality: JPEG_QUALITY });
-    return new Uint8Array(await written.arrayBuffer());
+    return (
+      (await page.file(canvas, type, JPEG_QUALITY)) ??
+      "the window made no file of the WebP"
+    );
   } catch (error) {
     return `the window couldn't read the WebP: ${(error as Error).message}`;
   }
