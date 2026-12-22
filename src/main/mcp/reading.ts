@@ -646,13 +646,6 @@ export function objectPage(
   };
 }
 
-/**
- * What get_document gives: a page of objects where the call names a layer, a group,
- * ids, a page or fields, or asks for detail; the summary of a large document, of one
- * whose short view is longer than ANSWER_CHARS, or where asked; else the whole
- * document as the short view gives it, with every property of every object at once
- * only with detail and summary false.
- */
 /** Whether a call asks for a page of objects rather than the drawing as a whole. */
 function asksPage(request: ReadRequest): boolean {
   // Every property of every object comes a page at a time, as those of a layer do.
@@ -667,6 +660,13 @@ function asksPage(request: ReadRequest): boolean {
   );
 }
 
+/**
+ * What get_document gives: a page of objects where the call names a layer, a group,
+ * ids, a page or fields, or asks for detail; the summary of a large document, of one
+ * whose short view is longer than ANSWER_CHARS, or where asked; else the whole
+ * document as the short view gives it, with every property of every object at once
+ * only with detail and summary false.
+ */
 export function readDocument<Base extends object>(
   document: Document,
   request: ReadRequest,

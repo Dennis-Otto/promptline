@@ -1416,7 +1416,6 @@ function cutSource(document: Document): "c1" | "o1" | "photo" {
   return camera === "board" || isO1(document.artboard.machine) ? "o1" : "c1";
 }
 
-/** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
 /**
  * A step in words, as the agent reads it, such as "step 1, the O1 prints": a step that
  * waits, or shares its plate with another device, is always on a device of xTool.
@@ -1491,6 +1490,7 @@ function stepsNow(document: Document): {
   };
 }
 
+/** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
 function shownPlate(workspace: Workspace): number {
   return Math.min(
     workspace.shownPlate?.() ?? 0,
@@ -1625,16 +1625,16 @@ function scanLook(workspace: Workspace): BlankLook | undefined {
 }
 
 /**
- * A plate as list_plates gives it: counted from 1, with its name where it has one, x
- * and y of its top left corner on the canvas in mm, the ids of its objects and how
- * long the laser runs it, in seconds.
- */
-/**
  * How many ids of its objects a plate lists among the others: the thousands of L made
  * list_plates 119 KB, more than an agent takes; list_plates with the plate lists all.
  */
 export const LISTED_PLATE_OBJECTS = 200;
 
+/**
+ * A plate as list_plates gives it: counted from 1, with its name where it has one, x
+ * and y of its top left corner on the canvas in mm, the ids of its objects and how
+ * long the laser runs it, in seconds.
+ */
 function plateEntry(document: Document, plate: PlateSummary, all = false) {
   const artboard = plateArtboard(document, plate.at);
   const objects = plateObjects(document, plate.at);
@@ -2247,13 +2247,13 @@ function settledPictures(workspace: Workspace): Promise<boolean> | null {
   return workspace.ppi?.busy() ? workspace.ppi.settled(PPI_EXPORT_WAIT) : null;
 }
 
-/** The SVG of the drawing or of the objects named, or the user's save of it. */
 /**
  * The longest SVG that export_svg gives as text, about 20,000 tokens of path data: an
  * agent takes no more from a tool, and the SVG of L is 3.9 MB without its pictures.
  */
 export const SVG_ANSWER_CHARS = 50_000;
 
+/** The SVG of the drawing or of the objects named, or the user's save of it. */
 function exportSvg(
   workspace: Workspace,
   {
@@ -2499,7 +2499,6 @@ async function noPartsOnHolders(workspace: Workspace): Promise<void> {
   }
 }
 
-/** A picture of the chat as a data URL, read by the attachments of the workspace. */
 /**
  * Refuses a build or a view of the model while layers that the agent hid itself hold
  * what the laser makes: the agent hid the engraved pictures for clearer views, and the
@@ -2792,6 +2791,7 @@ function noUnchosenPictures(
   );
 }
 
+/** A picture of the chat as a data URL, read by the attachments of the workspace. */
 function chatPicture(
   workspace: Workspace,
   file: string,
@@ -3918,7 +3918,6 @@ const topperInput = {
     .describe("Whether a bar runs along the line under the letters"),
 };
 
-/** The height of the capitals of a text, which sets its size of font in its font. */
 /** A plate that a call names: by its number, counted from 1, or by its name. */
 const plateInput = z.union([
   z.number().int().min(1),
@@ -3996,6 +3995,7 @@ function freePlace(
   };
 }
 
+/** The height of the capitals of a text, which sets its size of font in its font. */
 const capHeight = mm(
   "How high the capitals of a text are, as letters 12 mm high on a sign mean: sets the size of the font that gives it in the font, in place of fontSize",
 )
@@ -17748,12 +17748,6 @@ export const TOOLS: readonly Tool[] = [
   ...atommTools(() => TOOLS),
 ];
 
-/**
- * A step of geometry that the window computes, as the main process has no CanvasKit:
- * the shapes named by ids or names, the step committed as one of the agent. Where
- * nothing would change, the error says why: the message given, or for shapes combined
- * or a contour what the document shows, such as shapes that don't overlap.
- */
 /** The English name of a new code of each kind. */
 const CODE_NAMES: Readonly<Record<CodeType, string>> = {
   qr: "QR code",
@@ -17978,6 +17972,12 @@ async function drawHere(
   }
 }
 
+/**
+ * A step of geometry that the window computes, as the main process has no CanvasKit:
+ * the shapes named by ids or names, the step committed as one of the agent. Where
+ * nothing would change, the error says why: the message given, or for shapes combined
+ * or a contour what the document shows, such as shapes that don't overlap.
+ */
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
