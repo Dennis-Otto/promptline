@@ -272,6 +272,11 @@ describe("the checks of the settings", () => {
       settings: DEFAULT_SETTINGS,
       refused: [],
     });
+    // Names that every object has are none of the settings.
+    assert.deepEqual(
+      check(JSON.parse('{"__proto__": 1, "toString": "a", "constructor": {}}')),
+      { settings: DEFAULT_SETTINGS, refused: [] },
+    );
     assert.deepEqual(check(null).settings, DEFAULT_SETTINGS);
     assert.deepEqual(check("theme=dark").settings, DEFAULT_SETTINGS);
   });
