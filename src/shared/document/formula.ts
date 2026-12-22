@@ -196,6 +196,16 @@ export function namesOf(text: string): string[] {
 }
 
 /**
+ * Every name that a formula reads, that of a constant too, such as Pi: where a parameter
+ * has that name, its value counts, as evaluate takes it.
+ */
+export function readsOf(text: string): string[] {
+  return [...partsOf(parseFormula(text))].flatMap((node) =>
+    node.kind === "name" ? [node.name] : [],
+  );
+}
+
+/**
  * Refuses a formula, as the user or an agent writes it, that reads but means another
  * one: max(10,5) takes the one value 10.5, as its comma is a decimal comma. One that a
  * drawing keeps from before is computed as it was, so that its file still opens.
@@ -288,6 +298,10 @@ export function parameterValues(
       return;
     }
     if (visiting.includes(name)) {
+      // One named as a constant that comes back to itself reads the constant there.
+      if (namesOf(name).length === 0) {
+        return;
+      }
       const loop = [...visiting.slice(visiting.indexOf(name)), name];
       throw new FormulaError(
         `The parameters refer to each other in a loop: ${loop.join(" → ")}.`,
@@ -296,7 +310,7 @@ export function parameterValues(
     // Only the names of the map come here, which each have an expression.
     const expression = expressions.get(name) as string;
     visiting.push(name);
-    for (const each of namesOf(expression)) {
+    for (const each of readsOf(expression)) {
       if (expressions.has(each)) {
         visit(each);
       }

@@ -7,7 +7,12 @@
  */
 import { boxOf } from "./check.ts";
 import { type Copying, copiedGroup, relatedCopy } from "./copied-relations.ts";
-import { checkWritten, type FormulaError, namesOf } from "./formula.ts";
+import {
+  checkWritten,
+  type FormulaError,
+  namesOf,
+  readsOf,
+} from "./formula.ts";
 import {
   type Document,
   DocumentError,
@@ -102,7 +107,7 @@ export function templateOf(document: Document, ids: readonly Id[]): Document {
   // The parameters that the formulas name, and those that these name in turn.
   const parameters: Record<string, Parameter> = {};
   const need = (formula: string) => {
-    for (const name of namesOf(formula)) {
+    for (const name of readsOf(formula)) {
       const parameter = document.parameters?.[name];
       if (parameter && !parameters[name]) {
         parameters[name] = parameter;
@@ -267,7 +272,7 @@ export function insertTemplateEdit(
       if (given) {
         checkWritten(given);
       }
-      needs = namesOf(expression);
+      needs = readsOf(expression);
     } catch (error) {
       return `${parameter.name}: ${(error as FormulaError).message}`;
     }

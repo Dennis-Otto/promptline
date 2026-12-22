@@ -17,6 +17,7 @@ import {
   namesOf,
   parameterValues,
   parseFormula,
+  readsOf,
 } from "../src/shared/document/formula.ts";
 import {
   type Generator,
@@ -232,6 +233,30 @@ describe("formulas", () => {
       () => parameterValues(new Map([["a", "zz"]])),
       /no parameter zz/,
     );
+  });
+
+  it("take a parameter named as a constant for it, in whatever order they come", () => {
+    for (const order of [
+      ["round", "Pi"],
+      ["Pi", "round"],
+    ]) {
+      const all: Record<string, string> = { round: "Pi * 2", Pi: "3" };
+      const computed = parameterValues(
+        new Map(order.map((name) => [name, all[name] as string])),
+      );
+      assert.equal(computed.get("round"), 6, order.join());
+    }
+    // One that comes back to itself reads the constant, as a file of before may have it.
+    assert.equal(
+      parameterValues(new Map([["pi", "pi / 2"]])).get("pi"),
+      Math.PI / 2,
+    );
+    assert.deepEqual(readsOf("=Breite * PI + max(Breite; pi)"), [
+      "Breite",
+      "PI",
+      "Breite",
+      "pi",
+    ]);
   });
 });
 

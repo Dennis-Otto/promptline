@@ -137,6 +137,20 @@ describe("a template of a drawing", () => {
     ]);
     assert.equal("fonts" in template, false);
     assert.deepEqual(template.artboard, sign().artboard);
+    // And one named as a constant, whose value counts for it.
+    const own = applyAll(sign(), [
+      {
+        type: "set-parameter",
+        name: "Pi",
+        parameter: { name: "Pi", expression: "3" },
+      },
+      {
+        type: "set-parameter",
+        name: "Rand",
+        parameter: { name: "Rand", expression: "Pi * 2" },
+      },
+    ]).document;
+    assert.ok("Pi" in (templateOf(own, ["frame"]).parameters ?? {}));
   });
 
   it("lets go of a relation to an object left out, and keeps all objects where none are named", () => {

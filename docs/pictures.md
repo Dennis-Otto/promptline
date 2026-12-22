@@ -72,6 +72,7 @@ The menu writes each line that it is sure of as a text in its place, right above
 
 - **The lines per mm** are those of the machine of the artboard, else 10, unless you set others. xTool Studio takes the dots one to one. A picture that you make larger or smaller is engraved again the same way at its new size, as part of the same step, so that its dots never grow or shrink with it.
 - **Adjustments.** Brightness, contrast, gamma and sharpen have a slider each, which shows the picture live and makes one step when you let it go. They stay on the picture, which keeps itself as it came, so you can change them again at any time. *Optimise for Engraving* sets what suits most photos, *Auto Levels* stretches the greys, and *Invert* swaps light and dark, as for slate.
+- **What is clear stays clear.** The laser never burns the clear background of a cut-out, whatever the adjustments, also inverted. To burn the ground around a motif, give it a picture whose background is white.
 - **Compare.** *Compare…* shows the picture in each method side by side, in the colours of the material, whole, at its actual size, or zoomed until the dots show. A click on one takes it, with the adjustments. A large picture is compared on its middle. In the chat, `compare_engraving` shows them and leaves the choice to you.
 
   <picture>
