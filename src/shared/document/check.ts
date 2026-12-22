@@ -484,6 +484,13 @@ export function boxSeen(object: DrawObject): Readonly<ObjectBox> | null {
   return box;
 }
 
+/** The box of an object as boxSeen gives it, where it is known already; undefined where it would be worked out. */
+export function boxKnown(
+  object: DrawObject,
+): Readonly<ObjectBox> | null | undefined {
+  return boxes.get(object);
+}
+
 /** How many numbers boxesOf gives for each object: whether it has a box, and the box. */
 const BOX_NUMBERS = 5;
 
@@ -506,20 +513,11 @@ export function boxesOf(document: Document): Float64Array {
   return numbers;
 }
 
-/**
- * Takes the boxes of the objects of a document as boxesOf gave them for the same one,
- * for each object whose box isn't known yet; none where their number isn't that of the
- * objects.
- */
+/** Takes the boxes of the objects of a document as boxesOf gave them for the same one; what is known already stays. */
 export function seedBoxes(document: Document, numbers: Float64Array): void {
-  const ids = Object.keys(document.objects);
-  if (numbers.length !== ids.length * BOX_NUMBERS) {
-    return;
-  }
-  ids.forEach((id, at) => {
-    const object = document.objects[id] as DrawObject;
-    const from = at * BOX_NUMBERS;
+  Object.values(document.objects).forEach((object, at) => {
     if (!boxes.has(object)) {
+      const from = at * BOX_NUMBERS;
       boxes.set(
         object,
         numbers[from] === 1

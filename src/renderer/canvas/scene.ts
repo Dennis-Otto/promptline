@@ -264,6 +264,11 @@ export class Scenes {
       : null;
   }
 
+  /** The picture of the last drawing on a surface, whatever it shows and in whatever view; null for none. */
+  latest(surface: Surface): Scene | null {
+    return this.#scene?.surface === surface ? this.#scene : null;
+  }
+
   /** The picture of all but the objects that a drag moves, where it shows the same; else null. */
   under(surface: Surface, shows: readonly unknown[]): Scene | null {
     return fits(this.#under, surface, shows) ? this.#under : null;
@@ -308,7 +313,7 @@ export class Scenes {
 export function drawScene(
   kit: Kit,
   canvas: Canvas,
-  scene: Scene,
+  scene: Pick<Scene, "image" | "view">,
   view: View,
   background: string,
   hole: Hole | null = null,

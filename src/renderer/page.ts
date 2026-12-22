@@ -57,7 +57,10 @@ import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
 import type { DepthMethod, Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
-import type { DocumentMessage } from "../shared/document/patch.ts";
+import type {
+  AheadMessage,
+  DocumentMessage,
+} from "../shared/document/patch.ts";
 import type { PersonalLayout } from "../shared/document/personal-job.ts";
 import type {
   PersonalAsk,
@@ -130,6 +133,8 @@ export interface AppApi {
    * whole or what the step changed in it, which a DocumentStream applies.
    */
   onDocumentChanged(listener: (message: DocumentMessage) => void): void;
+  /** What the thread that read a project just opened worked out ahead of it. */
+  onOpenedAhead(listener: (message: AheadMessage) => void): void;
   /** The document whole, for a page that got a change of a document it doesn't have. */
   documentWhole(): Promise<DocumentMessage>;
   /**

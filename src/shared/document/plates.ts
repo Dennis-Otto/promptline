@@ -9,8 +9,9 @@
  * alike.
  */
 import type { Box } from "./align.ts";
-import { boxOf, boxSeen } from "./check.ts";
-import { jobTime } from "./job.ts";
+import { boxesOf, boxOf, boxSeen } from "./check.ts";
+import { type JobTime, jobTime, seedJobTime } from "./job.ts";
+import { lengthsOf, seedLength } from "./length.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import {
   backAt,
@@ -321,6 +322,50 @@ export function plateSummaries(document: Document): PlateSummary[] {
   });
   summaries.set(document, all);
   return all;
+}
+
+/**
+ * What the panels ask first of a drawing that was just opened, worked out by the thread
+ * that read it: the lengths of the outlines of its objects, as lengthsOf gives them, and
+ * how long the laser runs each of its plates. The boxes of its objects come before it, as
+ * boxesOf gives them, since a click asks for them.
+ */
+export interface OpenedAhead {
+  readonly lengths: Float64Array;
+  readonly times: readonly JobTime[];
+}
+
+/** What is asked first of a drawing, worked out ahead; its boxes told as soon as they are known. */
+export function workedAhead(
+  document: Document,
+  told: (boxes: Float64Array) => void,
+): OpenedAhead {
+  told(boxesOf(document));
+  return {
+    lengths: lengthsOf(document),
+    times: Array.from({ length: platesOf(document) }, (_, at) =>
+      jobTime(plateDocument(document, at)),
+    ),
+  };
+}
+
+/**
+ * Takes what the thread worked out ahead of the same drawing, whose paths the window and
+ * the main process read for it half a second each at 10,000 objects: the lengths first,
+ * then the plates, one after each step of what it returns, so that the window goes on
+ * between them.
+ */
+export function* takeAhead(
+  document: Document,
+  ahead: OpenedAhead,
+): Generator<undefined, void> {
+  for (const [at, object] of Object.values(document.objects).entries()) {
+    seedLength(object, ahead.lengths[at] as number);
+  }
+  for (const [at, time] of ahead.times.entries()) {
+    yield;
+    seedJobTime(plateDocument(document, at), time);
+  }
 }
 
 /** An edit of the drawing: its label for the history and its steps. */

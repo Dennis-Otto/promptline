@@ -1,0 +1,75 @@
+/**
+ * The entries of a project file read from its zip. fflate's unzipSync copies every
+ * picture out of the file and unpacks the JSON in JavaScript, a fifth of the time that
+ * opening a drawing of 10,000 paths took before it reached the window: here an entry
+ * that is stored as it is stays a view of the file, and node:zlib unpacks the others.
+ */
+import { inflateRawSync } from "node:zlib";
+import { strFromU8, unzipSync } from "fflate";
+
+/** The signatures of the end of a zip, of an entry of its directory and of the entry itself. */
+const END = 0x06054b50;
+const LISTED = 0x02014b50;
+const ENTRY = 0x04034b50;
+
+/** How long the end of a zip is without its comment, and the longest with one, in bytes. */
+const END_SIZE = 22;
+const END_MOST = END_SIZE + 0xffff;
+
+/** What stands in the fields of a zip that is too large for them, whose sizes stand elsewhere. */
+const ELSEWHERE = 0xffffffff;
+
+/** Where the end of a zip starts, looked for from its last byte; an error for none. */
+function endOf(view: DataView): number {
+  const from = view.byteLength - END_SIZE;
+  const least = Math.max(0, view.byteLength - END_MOST);
+  for (let at = from; at >= least; at -= 1) {
+    if (view.getUint32(at, true) === END) {
+      return at;
+    }
+  }
+  throw new Error("The zip has no end.");
+}
+
+/**
+ * The files in a zip by their names; an error for what is no zip. A stored one is a
+ * view of the bytes given, which stay as they are. A zip of more than 4 GB, or of more
+ * than 65,534 files, is left to fflate.
+ */
+export function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = endOf(view);
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  if (at === ELSEWHERE || count === 0xffff) {
+    return unzipSync(bytes);
+  }
+  const files: Record<string, Uint8Array> = {};
+  for (let entry = 0; entry < count; entry += 1) {
+    const start = view.getUint32(at + 42, true);
+    if (
+      view.getUint32(at, true) !== LISTED ||
+      view.getUint32(start, true) !== ENTRY
+    ) {
+      throw new Error("The zip lists what it doesn't hold.");
+    }
+    const packing = view.getUint16(at + 10, true);
+    const size = view.getUint32(at + 20, true);
+    const named = at + 46 + view.getUint16(at + 28, true);
+    // The name is Latin 1 where the entry doesn't say that it is UTF-8.
+    const latin = (view.getUint16(at + 8, true) & 0x800) === 0;
+    const name = strFromU8(bytes.subarray(at + 46, named), latin);
+    const from =
+      start +
+      30 +
+      view.getUint16(start + 26, true) +
+      view.getUint16(start + 28, true);
+    const data = bytes.subarray(from, from + size);
+    if (data.length !== size || (packing !== 0 && packing !== 8)) {
+      throw new Error(`The zip holds no ${name} that can be read.`);
+    }
+    files[name] = packing === 0 ? data : inflateRawSync(data);
+    at = named + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return files;
+}

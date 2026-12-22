@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld("app", {
             listener(message),
         );
     },
+    // What the thread that read a project just opened worked out ahead of it.
+    onOpenedAhead: (listener: (message: unknown) => void): void => {
+        ipcRenderer.on("opened-ahead", (_event, message) => listener(message));
+    },
     // The document whole, for a page that got a change of one it doesn't have.
     documentWhole: (): Promise<unknown> => ipcRenderer.invoke("document-whole"),
     // What a nesting tries while it searches, then null, which the page shows.

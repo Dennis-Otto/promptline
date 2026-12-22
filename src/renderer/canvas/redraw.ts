@@ -432,14 +432,16 @@ export function liftedRegion(
 }
 
 /**
- * The part of a canvas of a size where the pictures of a document lie whose data came
+ * The parts of a canvas of a size where the pictures of a document lie whose data came
  * decoded since the canvas drew: there the drawing is drawn anew, with them as they
- * came. Null where the whole drawing is drawn anew: where data came that no picture of
- * the document shows, such as the photo of the bed, where a drawing of variants or of
- * a turned front shows objects apart from themselves, or where the part would be most
- * of the canvas.
+ * came. A part for each picture, or for several that touch, as the plates of a large
+ * drawing have a few each: one part around them all was most of the canvas, and drew
+ * every path of the drawing again each time some of its pictures came. Null where the
+ * whole drawing is drawn anew: where data came that no picture of the document shows,
+ * such as the photo of the bed, where a drawing of variants or of a turned front shows
+ * objects apart from themselves, or where the parts would be most of the canvas.
  */
-export function picturesRegion(
+export function pictureRegions(
   document: Document,
   came: ReadonlySet<string>,
   view: View,
@@ -447,24 +449,105 @@ export function picturesRegion(
   lineWidth: number,
   width: number,
   height: number,
-): Region | null {
+): Region[] | null {
   if (
     (document.plateBacks ?? []).length > 0 ||
     variantsOf(document).length > 0
   ) {
     return null;
   }
-  const reach = new Reach();
   const shown = new Set<string>();
+  const covers: Region[] = [];
+  let left: Region[] = [];
   for (const object of Object.values(document.objects)) {
-    if (object.kind === "image" && came.has(object.src)) {
-      shown.add(object.src);
-      reach.add(coverOf(object, view, boxOf, lineWidth));
+    if (object.kind === "image") {
+      const cover = coverOf(object, view, boxOf, lineWidth) as Region;
+      if (came.has(object.src)) {
+        shown.add(object.src);
+        covers.push(cover);
+      } else {
+        left.push(cover);
+      }
     }
   }
-  return shown.size === came.size
-    ? reach.region(document, view, boxOf, lineWidth, width, height)
-    : null;
+  if (shown.size < came.size) {
+    return null;
+  }
+  const regions: Region[] = [];
+  let area = 0;
+  left = [...covers, ...left];
+  for (let at = 0; at < covers.length; at += 1) {
+    const first = covers[at] as Region;
+    if (!left.includes(first)) {
+      continue;
+    }
+    // A picture that reaches in is drawn anew whole, as in the part of a step.
+    const reach = new Reach();
+    reach.add(first);
+    for (let found = 1; found > 0; ) {
+      const around = reach.whole();
+      const touching = left.filter((cover) => overlap(cover, around));
+      for (const cover of touching) {
+        reach.add(cover);
+      }
+      left = left.filter((cover) => !touching.includes(cover));
+      found = touching.length;
+    }
+    const region = reach.within(width, height);
+    if (region.width > 0 && region.height > 0) {
+      regions.push(region);
+      area += region.width * region.height;
+    }
+  }
+  return area > MOST_REDRAWN * width * height ? null : regions;
+}
+
+/** A part of the canvas as a drawing of its own: the document with nothing but the objects that reach into it, each in its place among the others. */
+export interface RegionDrawing {
+  readonly region: Region;
+  readonly document: Document;
+  readonly redraw: ReadonlySet<Id>;
+}
+
+/**
+ * The drawings of several parts of the canvas, such as those of pictureRegions, from one
+ * look at the objects of the document rather than one for each part.
+ */
+export function regionDrawings(
+  document: Document,
+  regions: readonly Region[],
+  view: View,
+  boxOf: (object: DrawObject) => Box | null,
+  lineWidth: number,
+): RegionDrawing[] {
+  const lists = regions.map(() => document.layers.map((): Id[] => []));
+  for (const [place, layer] of document.layers.entries()) {
+    for (const id of layer.visible ? layer.objects : []) {
+      const object = document.objects[id];
+      const cover = object && coverOf(object, view, boxOf, lineWidth);
+      if (cover) {
+        for (const [at, region] of regions.entries()) {
+          if (overlap(cover, region)) {
+            lists[at]?.[place]?.push(id);
+          }
+        }
+      }
+    }
+  }
+  return regions.map((region, at) => {
+    const layers = lists[at] as Id[][];
+    return {
+      region,
+      document: {
+        ...document,
+        layers: document.layers.map((layer, place) => ({
+          ...layer,
+          objects: layers[place] as Id[],
+        })),
+      },
+      redraw: new Set(layers.flat()),
+    };
+  });
 }
 
 /** Where the drawings of some objects reach on the canvas, together. */
@@ -482,6 +565,28 @@ class Reach {
       this.right = Math.max(this.right, cover.x + cover.width);
       this.bottom = Math.max(this.bottom, cover.y + cover.height);
     }
+  }
+
+  /** All that it covers, in pixels of the canvas. */
+  whole(): Region {
+    return {
+      x: this.left,
+      y: this.top,
+      width: this.right - this.left,
+      height: this.bottom - this.top,
+    };
+  }
+
+  /** What it covers of a canvas of a size, in whole pixels. */
+  within(width: number, height: number): Region {
+    const x = Math.max(0, Math.floor(this.left));
+    const y = Math.max(0, Math.floor(this.top));
+    return {
+      x,
+      y,
+      width: Math.max(0, Math.min(width, Math.ceil(this.right)) - x),
+      height: Math.max(0, Math.min(height, Math.ceil(this.bottom)) - y),
+    };
   }
 
   /**
@@ -503,12 +608,7 @@ class Reach {
     }
     // A picture that reaches in is drawn anew whole, not cut by the edge of the part:
     // the GPU samples a picture that a clip cuts a little otherwise, by a shade.
-    const reached = {
-      x: this.left,
-      y: this.top,
-      width: this.right - this.left,
-      height: this.bottom - this.top,
-    };
+    const reached = this.whole();
     for (const layer of document.layers) {
       for (const id of layer.objects) {
         const object = document.objects[id] as DrawObject;
@@ -519,14 +619,7 @@ class Reach {
         }
       }
     }
-    const x = Math.max(0, Math.floor(this.left));
-    const y = Math.max(0, Math.floor(this.top));
-    const region = {
-      x,
-      y,
-      width: Math.max(0, Math.min(width, Math.ceil(this.right)) - x),
-      height: Math.max(0, Math.min(height, Math.ceil(this.bottom)) - y),
-    };
+    const region = this.within(width, height);
     return region.width * region.height > MOST_REDRAWN * width * height
       ? null
       : region;

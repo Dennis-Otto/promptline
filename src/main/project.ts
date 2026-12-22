@@ -7,6 +7,7 @@
 
 import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fromJson, inTexts } from "../shared/as-json.ts";
 import { type ChatLog, EMPTY_CHAT, saidMore } from "../shared/chat-log.ts";
 import {
   addedIds,
@@ -40,10 +41,10 @@ import {
   plateArtboard,
   withOnly,
   withoutHelpers,
-  withVouched,
 } from "../shared/document/model.ts";
 import { newIds } from "../shared/document/new-ids.ts";
 import { applyAll, type Operation } from "../shared/document/operations.ts";
+import type { AheadMessage, OpenedJson } from "../shared/document/patch.ts";
 import {
   notesOf,
   type PdfRead,
@@ -54,12 +55,14 @@ import {
   plateDocument,
   plateObjects,
   platesOf,
+  takeAhead,
 } from "../shared/document/plates.ts";
 import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { stepDocument } from "../shared/document/step-job.ts";
 import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import type { SvgImport } from "../shared/document/svg-import.ts";
+import { withVouched } from "../shared/document/vouched.ts";
 import { XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
 import {
@@ -288,6 +291,10 @@ export class Project {
   convertWebp: ConvertWebp = async () => ({
     unavailable: "the window of Promptline isn't open",
   });
+  /** Hears of a project just read from its file, before its document takes the place of the one worked on, as the thread that read it gave it. */
+  opened: (document: Document, json: OpenedJson) => void = () => {};
+  /** Hears what the thread worked out ahead of a project that it read, by the number of its opening; null where it couldn't. */
+  ahead: (worked: AheadMessage) => void = () => {};
   /**
    * @param changed called with the document after it was replaced, by opening or
    *   starting one, and after each save, so that the windows draw it and its title.
@@ -1632,12 +1639,12 @@ export class Project {
     file: string,
   ): Promise<{ document: Document; chat: ChatLog } | null> {
     try {
-      const opened = await this.#work.run(
-        "open",
-        new Uint8Array(await readFile(file)),
-      );
-      void this.#seedBoxes(opened);
-      return opened;
+      const read = await this.#work.run("open", file);
+      const json = inTexts(read.json);
+      const document = fromJson<Document>(json);
+      this.opened(document, { ...json, opening: read.opening });
+      void this.#lookAhead(document, read.opening);
+      return { document, chat: fromJson<ChatLog>(inTexts(read.chat)) };
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
@@ -1648,23 +1655,24 @@ export class Project {
   }
 
   /**
-   * The boxes of the objects of a document just opened, which the thread that opened
-   * it works out meanwhile: the first question about its plates, such as the check of
-   * open_in_xtool, then finds them. Where the thread can't, they are worked out here as
-   * they are asked, as before.
+   * What is asked first of a document just opened, such as the boxes of its objects,
+   * which the thread that read it works out meanwhile: the first question about its
+   * plates, such as the check of open_in_xtool, then finds it. Where the thread can't,
+   * it is worked out here as it is asked, as before.
    */
-  async #seedBoxes(opened: {
-    readonly document: Document;
-    readonly opening: number;
-  }): Promise<void> {
-    const bytes = await this.#work
-      .run("openedBoxes", opened.opening)
+  async #lookAhead(document: Document, opening: number): Promise<void> {
+    const ahead = await this.#work
+      .run("openedAhead", opening, (boxes) => {
+        this.ahead({ opening, boxes });
+        seedBoxes(document, boxes);
+      })
       .catch(() => null);
-    if (bytes) {
-      seedBoxes(
-        opened.document,
-        new Float64Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 8),
-      );
+    this.ahead({ opening, ahead });
+    if (ahead) {
+      // Between the plates, the main process answers whatever else comes.
+      for (const _ of takeAhead(document, ahead)) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
     }
   }
 

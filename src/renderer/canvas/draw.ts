@@ -815,6 +815,61 @@ export interface Shown {
 }
 
 /**
+ * A drawing of a document that goes on where it stopped: a project that was just opened,
+ * whose thousands of paths CanvasKit has yet to read, shows as much of itself as a frame
+ * may take, and the rest with the frames after it. All its parts together draw what
+ * drawDocument draws at once, step by step in the same order.
+ */
+export interface DrawingRun {
+  /** Draws on, an object at a time, until all is drawn or `enough` says so after one; whether all is drawn. */
+  go(enough: () => boolean): boolean;
+  /** What it drew so far. */
+  readonly drawn: Drawn;
+  /** Gives up what is left of it, and frees what it holds. */
+  stop(): void;
+}
+
+/** What drawDocument takes. */
+type DrawArguments = Parameters<typeof drawingSteps>;
+
+/** The drawing of a document as drawDocument draws it, to be drawn in parts. */
+export function drawingRun(...of: DrawArguments): DrawingRun {
+  const steps = drawingSteps(...of);
+  let drawn: Drawn = { objects: 0, skipped: 0 };
+  let done = false;
+  return {
+    go(enough) {
+      while (!done) {
+        const step = steps.next();
+        drawn = step.value;
+        done = step.done === true;
+        if (!done && enough()) {
+          break;
+        }
+      }
+      return done;
+    },
+    get drawn() {
+      return drawn;
+    },
+    stop() {
+      steps.return(drawn);
+      done = true;
+    },
+  };
+}
+
+/** Draws a document at once, as drawingSteps says, and says what it drew. */
+export function drawDocument(...of: DrawArguments): Drawn {
+  const steps = drawingSteps(...of);
+  let step = steps.next();
+  while (!step.done) {
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/**
  * Draws the document in the view onto the canvas, and says what it drew; in the outline
  * view each shape as its hairline, in its own colour or, by "process", in the colour of
  * its process. With a part, only those objects: those that a drag moves come without
@@ -822,9 +877,10 @@ export interface Shown {
  * what was found on it under the drawing, or as the toggles show them. With a line width, in pixels
  * of the canvas, no line shows thinner, as on the phone: a cut of 0.1 mm stays a clear
  * line at any zoom; made of its material, a line keeps its own width. With the objects
- * that the canvas shows, only those.
+ * that the canvas shows, only those. It stops before each object that it draws, and says
+ * what it drew so far.
  */
-export function drawDocument(
+function* drawingSteps(
   kit: Kit,
   canvas: Canvas,
   document: Document,
@@ -839,7 +895,7 @@ export function drawDocument(
   hole: Hole | null = null,
   lineWidth = 0,
   shown: Shown | null = null,
-): Drawn {
+): Generator<Drawn, Drawn> {
   const toScreen = viewMatrix(view);
   const redraw = part && "redraw" in part ? part.redraw : null;
   // A new drawing: the pictures that the one before showed may go from now on. Not
@@ -875,6 +931,8 @@ export function drawDocument(
     skipped += 1;
     skips.add(id);
   };
+  const soFar = (): Drawn =>
+    skips.size > 0 ? { objects, skipped, skips } : { objects, skipped };
   /** Where the canvas draws, in its pixels, read at the first picture. */
   let clip: ArrayLike<number> | undefined;
   // The outlines that a laser cuts or scores come last, over every fill: whatever the
@@ -916,151 +974,157 @@ export function drawDocument(
     each.delete();
     return drawn;
   };
-  for (const layer of document.layers) {
-    if (!layer.visible) {
-      continue;
-    }
-    for (const id of layer.objects) {
-      const own = document.objects[id];
-      if (!own || (drawsOnly ? !drawsOnly.has(id) : skip?.has(id))) {
+  try {
+    for (const layer of document.layers) {
+      if (!layer.visible) {
         continue;
       }
-      // Made of its material: in the colours of the burn, and only what is made.
-      const object = look
-        ? lookedObject(own, own.process ?? layer.process, look)
-        : own;
-      if (!object) {
-        continue;
-      }
-      if (shown && !shown.within.has(id)) {
-        if (shown.drawable(object)) {
-          objects += 1;
-        } else {
-          skipOne(id);
-        }
-        continue;
-      }
-      // The outline view: each shape as the hairline of its outline, a picture as its
-      // frame; one that only helps to draw is such a hairline in every view, in purple.
-      if ((outline && !look) || object.helper) {
-        const color = object.helper
-          ? colors.helper
-          : outline === "process"
-            ? PROCESS_LINES[object.process ?? layer.process]
-            : (object.style.stroke ??
-              object.style.gradient?.stops[0]?.color ??
-              object.style.fill ??
-              colors.edge);
-        const outlined =
-          object.kind === "image"
-            ? ({
-                ...object,
-                kind: "rect",
-                cornerRadius: 0,
-              } as unknown as Exclude<DrawObject, Picture>)
-            : tabbed(object);
-        // An area kept free shows the place it keeps, tinted in purple.
-        if (isReserved(object)) {
-          const tint = paint(kit, colors.helper, "fill");
-          tint.setAlphaf(RESERVED_TINT);
-          drawOnce(outlined, tint);
-        }
-        const shown = draw(
-          outlined,
-          paintOf(color, "stroke", widthOf(outlined, 0)),
-        );
-        if (shown) {
-          objects += 1;
-        } else {
-          skipOne(id);
-        }
-        continue;
-      }
-      if (object.kind === "image") {
-        const matrix = multiply(toScreen, object.transform);
-        // A picture beyond what the canvas shows needs none of its pixels.
-        clip ??= canvas.getDeviceClipBounds();
-        if (outside(matrix, object.width, object.height, clip)) {
-          objects += 1;
+      for (const id of layer.objects) {
+        const own = document.objects[id];
+        if (!own || (drawsOnly ? !drawsOnly.has(id) : skip?.has(id))) {
           continue;
         }
-        canvas.save();
-        canvas.concat(rows(matrix));
-        // A depth map lies on the photo that it came from, which its clear light would
-        // show: on a sheet of its own, it shows the relief alone. Made of its material,
-        // the photo isn't made, so the burn shows on the material there.
-        if (object.depth && !look) {
-          const sheet = paint(kit, colors.artboard, "fill");
-          canvas.drawRect(
-            kit.XYWHRect(0, 0, object.width, object.height),
-            sheet,
-          );
-          sheet.delete();
+        // Made of its material: in the colours of the burn, and only what is made.
+        const object = look
+          ? lookedObject(own, own.process ?? layer.process, look)
+          : own;
+        if (!object) {
+          continue;
         }
-        const [a, b, c, d] = object.transform;
-        const shown = drawPicture(
-          kit,
-          canvas,
-          object,
-          look !== null,
-          view.scale * Math.sqrt(Math.abs(a * d - b * c)),
-          object.id,
-        );
-        canvas.restore();
-        if (shown) {
+        if (shown && !shown.within.has(id)) {
+          if (shown.drawable(object)) {
+            objects += 1;
+          } else {
+            skipOne(id);
+          }
+          continue;
+        }
+        yield soFar();
+        // The outline view: each shape as the hairline of its outline, a picture as its
+        // frame; one that only helps to draw is such a hairline in every view, in purple.
+        if ((outline && !look) || object.helper) {
+          const color = object.helper
+            ? colors.helper
+            : outline === "process"
+              ? PROCESS_LINES[object.process ?? layer.process]
+              : (object.style.stroke ??
+                object.style.gradient?.stops[0]?.color ??
+                object.style.fill ??
+                colors.edge);
+          const outlined =
+            object.kind === "image"
+              ? ({
+                  ...object,
+                  kind: "rect",
+                  cornerRadius: 0,
+                } as unknown as Exclude<DrawObject, Picture>)
+              : tabbed(object);
+          // An area kept free shows the place it keeps, tinted in purple.
+          if (isReserved(object)) {
+            const tint = paint(kit, colors.helper, "fill");
+            tint.setAlphaf(RESERVED_TINT);
+            drawOnce(outlined, tint);
+          }
+          const shown = draw(
+            outlined,
+            paintOf(color, "stroke", widthOf(outlined, 0)),
+          );
+          if (shown) {
+            objects += 1;
+          } else {
+            skipOne(id);
+          }
+          continue;
+        }
+        if (object.kind === "image") {
+          const matrix = multiply(toScreen, object.transform);
+          // A picture beyond what the canvas shows needs none of its pixels.
+          clip ??= canvas.getDeviceClipBounds();
+          if (outside(matrix, object.width, object.height, clip)) {
+            objects += 1;
+            continue;
+          }
+          canvas.save();
+          canvas.concat(rows(matrix));
+          // A depth map lies on the photo that it came from, which its clear light would
+          // show: on a sheet of its own, it shows the relief alone. Made of its material,
+          // the photo isn't made, so the burn shows on the material there.
+          if (object.depth && !look) {
+            const sheet = paint(kit, colors.artboard, "fill");
+            canvas.drawRect(
+              kit.XYWHRect(0, 0, object.width, object.height),
+              sheet,
+            );
+            sheet.delete();
+          }
+          const [a, b, c, d] = object.transform;
+          const shown = drawPicture(
+            kit,
+            canvas,
+            object,
+            look !== null,
+            view.scale * Math.sqrt(Math.abs(a * d - b * c)),
+            object.id,
+          );
+          canvas.restore();
+          if (shown) {
+            objects += 1;
+          } else {
+            skipOne(id);
+          }
+          continue;
+        }
+        const process = object.process ?? layer.process;
+        const cuts = process === "cut" || process === "score";
+        let drawn = true;
+        if (object.style.gradient) {
+          drawn = drawOnce(
+            object,
+            gradientPaint(kit, object, object.style.gradient),
+          );
+        } else if (object.style.fill) {
+          drawn = draw(object, paintOf(object.style.fill, "fill"));
+        }
+        if (object.style.stroke && cuts) {
+          outlines.push({ id, object, drawn });
+          continue;
+        }
+        if (object.style.stroke) {
+          // A stroke of 0 mm is a hairline, as thin as the screen draws.
+          const stroke = paintOf(
+            object.style.stroke,
+            "stroke",
+            widthOf(object, object.style.strokeWidth),
+          );
+          drawn = draw(tabbed(object), stroke) && drawn;
+        }
+        if (drawn) {
           objects += 1;
         } else {
           skipOne(id);
         }
-        continue;
       }
-      const process = object.process ?? layer.process;
-      const cuts = process === "cut" || process === "score";
-      let drawn = true;
-      if (object.style.gradient) {
-        drawn = drawOnce(
-          object,
-          gradientPaint(kit, object, object.style.gradient),
-        );
-      } else if (object.style.fill) {
-        drawn = draw(object, paintOf(object.style.fill, "fill"));
-      }
-      if (object.style.stroke && cuts) {
-        outlines.push({ id, object, drawn });
-        continue;
-      }
-      if (object.style.stroke) {
-        // A stroke of 0 mm is a hairline, as thin as the screen draws.
-        const stroke = paintOf(
-          object.style.stroke,
-          "stroke",
-          widthOf(object, object.style.strokeWidth),
-        );
-        drawn = draw(tabbed(object), stroke) && drawn;
-      }
-      if (drawn) {
+    }
+    for (const { id, object, drawn } of outlines) {
+      yield soFar();
+      const stroke = paintOf(
+        object.style.stroke as string,
+        "stroke",
+        widthOf(object, object.style.strokeWidth),
+      );
+      if (draw(tabbed(object), stroke) && drawn) {
         objects += 1;
       } else {
         skipOne(id);
       }
     }
-  }
-  for (const { id, object, drawn } of outlines) {
-    const stroke = paintOf(
-      object.style.stroke as string,
-      "stroke",
-      widthOf(object, object.style.strokeWidth),
-    );
-    if (draw(tabbed(object), stroke) && drawn) {
-      objects += 1;
-    } else {
-      skipOne(id);
+  } finally {
+    // Also where the drawing is given up before its end.
+    for (const each of paints.values()) {
+      each.delete();
     }
   }
-  for (const each of paints.values()) {
-    each.delete();
-  }
-  return skips.size > 0 ? { objects, skipped, skips } : { objects, skipped };
+  return soFar();
 }
 
 /**

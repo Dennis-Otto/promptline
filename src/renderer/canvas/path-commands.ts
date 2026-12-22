@@ -4,21 +4,25 @@
  * than of the text of its data, whose numbers its WebAssembly reads slowly. A traced
  * picture of 1.7 MB of path data took the canvas a quarter of a second to read; this
  * takes a twentieth. The path is the very one, as the same points come in the same
- * float numbers through the same calls (moveTo, lineTo, quadTo, cubicTo, close), so it
- * draws the same pixels. Data that this doesn't read for sure, such as an arc, whose
- * curves CanvasKit works out itself, or a number written oddly, goes to CanvasKit's
- * reader as before.
+ * float numbers through the same calls (moveTo, lineTo, quadTo, conicTo, cubicTo, close),
+ * so it draws the same pixels; the curves of an arc are worked out as CanvasKit works
+ * them out (path-arcs.ts). Data that this doesn't read for sure, such as a flag of an
+ * arc that is none, goes to CanvasKit's reader as before.
  */
+
 import type { Kit, Path } from "./kit.ts";
+import { type ArcCurves, arcTo } from "./path-arcs.ts";
 
 /** The commands of CanvasKit's paths, as Path.MakeFromCmds takes them. */
 export const MOVE = 0;
 export const LINE = 1;
 export const QUAD = 2;
+export const CONIC = 3;
 export const CUBIC = 4;
 export const CLOSE = 5;
 
 /** The letters of the commands, upper case, by their codes. */
+const A = 65;
 const M = 77;
 const L = 76;
 const H = 72;
@@ -149,15 +153,23 @@ class Reader {
     }
     return fround(value);
   }
+
+  /** A flag of an arc, one digit of 0 or 1 that may stand right before what follows, and the separators after it; null for none. */
+  flag(): boolean | null {
+    const code = this.code();
+    if (code !== 48 && code !== 49) {
+      return null;
+    }
+    this.at += 1;
+    this.skipSeparators();
+    return code === 49;
+  }
 }
 
 /** The commands of CanvasKit as they come, in a buffer that grows. */
 class Commands {
-  buffer: Float32Array;
+  buffer = new Float32Array(4096);
   size = 0;
-  constructor(length: number) {
-    this.buffer = new Float32Array(Math.max(16, Math.ceil(length / 3)));
-  }
 
   push(value: number): void {
     if (this.size === this.buffer.length) {
@@ -174,16 +186,24 @@ class Commands {
   }
 }
 
+/** The one buffer of the reader, which each path begins anew: the thousands of paths of a drawing would each make their own. */
+const commands = new Commands();
+
 /**
  * Path data as the commands of CanvasKit, step by step as SkParsePath::FromSVGString
  * takes it, with its floats; null where this can't say for sure what CanvasKit makes of
- * it: arcs, data that isn't a path, or a number that isn't plain.
+ * it: data that isn't a path, or an arc beyond the floats. The next path takes their
+ * place, so what keeps them takes a copy.
  */
 export function pathCommands(d: string): Float32Array | null {
   const read = new Reader(d);
-  const out = new Commands(d.length);
+  const out = commands;
+  out.size = 0;
   // The point the path is at, the start of its part, and the last handle, which S and T mirror.
   let [x, y, firstX, firstY, handleX, handleY] = [0, 0, 0, 0, 0, 0];
+  // Where the last move went: where a part begins, though data that starts without a move
+  // has its first point elsewhere.
+  let moved: readonly [number, number] = [0, 0];
   let op = 0;
   let previous = 0;
   let relative = false;
@@ -213,6 +233,29 @@ export function pathCommands(d: string): Float32Array | null {
     const value = read.number();
     read.skipSeparators();
     return relative ? fround(value + from) : value;
+  };
+  /** The curves of an arc into the commands. */
+  const curves: ArcCurves = {
+    line(toX, toY) {
+      out.push(LINE);
+      out.push(toX);
+      out.push(toY);
+    },
+    quad(toHandleX, toHandleY, toX, toY) {
+      out.push(QUAD);
+      out.push(toHandleX);
+      out.push(toHandleY);
+      out.push(toX);
+      out.push(toY);
+    },
+    conic(toHandleX, toHandleY, toX, toY, weight) {
+      out.push(CONIC);
+      out.push(toHandleX);
+      out.push(toHandleY);
+      out.push(toX);
+      out.push(toY);
+      out.push(weight);
+    },
   };
   for (;;) {
     read.skipSpaces();
@@ -245,6 +288,7 @@ export function pathCommands(d: string): Float32Array | null {
         out.push(points[0] as number);
         out.push(points[1] as number);
         [x, y] = [points[0] as number, points[1] as number];
+        moved = [x, y];
         // More pairs after a move are lines; a part starts here.
         previous = 0;
         op = L;
@@ -336,12 +380,47 @@ export function pathCommands(d: string): Float32Array | null {
         [x, y] = [points[0] as number, points[1] as number];
         break;
       }
+      case A: {
+        const radiusX = read.number();
+        read.skipSeparators();
+        const radiusY = read.number();
+        read.skipSeparators();
+        const degrees = read.number();
+        read.skipSeparators();
+        const large = read.flag();
+        const clockwise = read.flag();
+        if (
+          Number.isNaN(radiusX + radiusY + degrees) ||
+          large === null ||
+          clockwise === null ||
+          !pairs(1)
+        ) {
+          return null;
+        }
+        const end = [points[0] as number, points[1] as number] as const;
+        if (
+          !arcTo(
+            // After a close, an arc goes on from where the part began.
+            previous === Z ? moved : [x, y],
+            [radiusX, radiusY],
+            degrees,
+            large,
+            clockwise,
+            end,
+            curves,
+          )
+        ) {
+          return null;
+        }
+        [x, y] = end;
+        break;
+      }
       case Z:
         out.push(CLOSE);
         [x, y] = [firstX, firstY];
         break;
       default:
-        // An arc, or what isn't a command of this reader.
+        // What isn't a command.
         return null;
     }
     if (previous === 0) {
@@ -362,8 +441,8 @@ export function readingFast<
   const paths = kit.Path;
   const slow = paths.MakeFromSVGString.bind(paths);
   paths.MakeFromSVGString = (d: string): Path | null => {
-    const commands = pathCommands(d);
-    return commands ? paths.MakeFromCmds(commands) : slow(d);
+    const read = pathCommands(d);
+    return read ? paths.MakeFromCmds(read) : slow(d);
   };
   return kit;
 }
