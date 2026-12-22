@@ -67,6 +67,7 @@ import {
   type Box,
   canvasPictureAt,
   canvasSvg,
+  drawnTooFar,
   fitView,
   installHint,
   linePatch,
@@ -270,8 +271,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
     document.body.dataset.shown = tab.dataset.tab;
     liveView.shown(tab.dataset.tab === "live");
     if (tab.dataset.tab === "canvas") {
-      view = null;
-      showCanvas();
+      openCanvas();
     }
   });
 }
@@ -519,8 +519,10 @@ toEndRow.addEventListener("click", () => {
   });
 });
 
+/** The panel of the canvas, which the drawing fills and which stays while the drawing moves. */
+const canvasPanel = $<HTMLElement>("#canvas");
 function box() {
-  const rect = drawing.getBoundingClientRect();
+  const rect = canvasPanel.getBoundingClientRect();
   return { width: rect.width, height: rect.height };
 }
 
@@ -529,10 +531,45 @@ let looking = false;
 let lookVersion = 0;
 let lookTimer: number | undefined;
 
+/**
+ * What the page last drew: a canvas in a language, or its look by its version; null for
+ * nothing of it, as while it shows the drawing of before.
+ */
+let drawn: {
+  readonly canvas: PhoneCanvas;
+  readonly locale: Locale;
+  readonly look: number | null;
+} | null = null;
+/** Whether the view fits the canvas, as it does until the user moves or zooms it. */
+let fitted = true;
+
+/**
+ * The tab of the canvas opens where the user left it, as after a message to the agent. A
+ * drawing of thousands of paths is drawn anew only where it changed meanwhile.
+ */
+function openCanvas() {
+  if (fitted) {
+    // The phone may have been turned meanwhile.
+    view = null;
+  }
+  if (
+    drawn?.canvas === canvas &&
+    drawn?.locale === locale &&
+    drawn.look === (looking ? lookVersion : null)
+  ) {
+    placeCanvas();
+    showPicks();
+  } else {
+    showCanvas();
+  }
+}
+
 function showCanvas() {
-  if (!canvas || $<HTMLElement>("#canvas").hidden) {
+  // The drawing of before the turn stays while it is held.
+  if (!canvas || holding || $<HTMLElement>("#canvas").hidden) {
     return;
   }
+  drawn = { canvas, locale, look: looking ? lookVersion : null };
   drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : waitingPictures(canvasSvg(canvas))}<g class="picks"></g>`;
   showPlateNames(looking ? null : canvas);
   placeCanvas();
@@ -556,7 +593,11 @@ function takeCanvasChange(change: PhoneCanvasChange) {
   const before = canvasLines ?? canvas.svg.split("\n");
   const lines = changedLines(before, change);
   const { svg: _svg, version: _version, ...frame } = canvas;
-  const same = JSON.stringify(frame) === JSON.stringify(change.canvas);
+  // Drawn alone only into the drawing that it changes: another tab may have hidden that
+  // while it changed before, or the drawing of before the turn shows.
+  const same =
+    drawn?.canvas === canvas &&
+    JSON.stringify(frame) === JSON.stringify(change.canvas);
   canvasLines = lines;
   canvas = { ...change.canvas, svg: lines.join("\n"), version: change.version };
   if (looking) {
@@ -564,6 +605,7 @@ function takeCanvasChange(change: PhoneCanvasChange) {
   } else if (!same || !drawChange(before, change)) {
     showCanvas();
   } else {
+    drawn = { canvas, locale, look: null };
     if (picked.length > 0) {
       showPicks();
     }
@@ -756,24 +798,27 @@ function showPhotos() {
 }
 
 /**
- * The view that the canvas draws, by its viewBox: while a finger moves it, the drawing
- * as drawn moves by a transform, which costs no drawing of its thousands of paths, until
- * the gesture ends and it draws the view anew. A zoom draws anew at once, as a drawing
- * scaled up by a transform is drawn again larger all the same; the pictures fit to the
- * view once the gesture ends.
+ * The view that the canvas draws, by its viewBox: while fingers move and zoom it, the
+ * drawing as drawn moves by a transform, on a layer of its own, which costs no drawing
+ * of its thousands of paths, until the gesture ends or zooms too far and it draws the
+ * view anew; the pictures fit to the view once the gesture ends. A glide to a plate
+ * draws each of its few views, as it shows what lay outside of the first.
  */
 let placed: View | null = null;
 /** The wheel that zooms, which draws the view once it rests. */
 let wheelTimer: number | undefined;
 
-/** The canvas in its view; `moving` while a gesture or a glide goes on. */
-function placeCanvas(moving = false) {
+/** The canvas in its view; `moving` while fingers or a glide move it. */
+function placeCanvas(moving: "fingers" | "glide" | null = null) {
   const size = box();
   // A tab that is hidden has no size: its view waits until it shows.
   if (!canvas || size.width === 0 || size.height === 0) {
     return;
   }
-  view ??= fitView(size, canvas);
+  if (!view) {
+    view = fitView(size, canvas);
+    fitted = true;
+  }
   if (
     moving &&
     placed &&
@@ -781,7 +826,7 @@ function placeCanvas(moving = false) {
     shownBox.height === size.height
   ) {
     drawing.classList.add("moving");
-    if (view.scale === placed.scale) {
+    if (moving === "fingers" && !drawnTooFar(placed, view)) {
       drawing.classList.add("panning");
       drawing.style.transform = movedBy(placed, view);
     } else {
@@ -815,6 +860,12 @@ function placeCanvas(moving = false) {
   }
 }
 
+/** The whole artboard with its plates in the view, as a double tap and its button show it. */
+function fitCanvas() {
+  view = null;
+  placeCanvas();
+}
+
 /** The names of the plates of a canvas over it, or none, as while it shows how it looks lasered. */
 function showPlateNames(shown: PhoneCanvas | null) {
   named = shown;
@@ -832,6 +883,7 @@ function glideToPlate(at: number) {
   }
   const from = view;
   const to = plateView(size, canvas, at);
+  fitted = false;
   gliding += 1;
   const mine = gliding;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -847,7 +899,7 @@ function glideToPlate(at: number) {
     }
     const share = Math.min(1, (now - start) / 260);
     view = viewBetween(from, to, share);
-    placeCanvas(share < 1);
+    placeCanvas(share < 1 ? "glide" : null);
     if (share < 1) {
       requestAnimationFrame(step);
     } else {
@@ -1138,6 +1190,7 @@ beforeButton.addEventListener("pointerdown", (event) => {
     .then((answer) => (answer.ok ? answer.json() : null))
     .then((before: PhoneCanvas | null) => {
       if (holding && before) {
+        drawn = null;
         drawing.innerHTML = waitingPictures(canvasSvg(before));
         showPlateNames(before);
         placeCanvas();
@@ -2832,8 +2885,7 @@ ask.addEventListener("click", () => {
 // The canvas: one finger moves it, two zoom it, a double tap fits it, and a tap points
 // at an object for the next message, or no more; the buttons undo and redo a step,
 // and fit it.
-const canvasPanel = $<HTMLElement>("#canvas");
-/** Where an event is on the canvas, from the corner of its panel, which stays while the drawing moves. */
+/** Where an event is on the canvas, from the corner of its panel. */
 const spotOf = (event: MouseEvent): Spot => {
   const rect = canvasPanel.getBoundingClientRect();
   return [event.clientX - rect.left, event.clientY - rect.top];
@@ -2842,16 +2894,14 @@ const fingers = new CanvasFingers({
   view: () => view,
   move: (next) => {
     view = next;
-    placeCanvas(true);
+    fitted = false;
+    placeCanvas("fingers");
   },
   rest: () => {
     placeCanvas();
     showPicks();
   },
-  fit: () => {
-    view = null;
-    placeCanvas();
-  },
+  fit: fitCanvas,
   tap: (at) => {
     const id = pickAt(boxesOf(pickable()), at);
     if (id) {
@@ -2887,7 +2937,8 @@ drawing.addEventListener(
     gliding += 1;
     if (view) {
       view = zoomView(view, spotOf(event), Math.exp(-event.deltaY / 300));
-      placeCanvas(true);
+      fitted = false;
+      placeCanvas("fingers");
       window.clearTimeout(wheelTimer);
       wheelTimer = window.setTimeout(() => {
         placeCanvas();
@@ -2903,8 +2954,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   button.addEventListener("click", () => {
     const act = button.dataset.act;
     if (act === "fit") {
-      view = null;
-      placeCanvas();
+      fitCanvas();
     } else if (act === "look") {
       looking = !looking;
       lookVersion += 1;

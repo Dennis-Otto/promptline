@@ -365,9 +365,10 @@ const square = (phone) =>
  * The canvas under real fingers: it goes as far as one moves, the name of its plate with
  * it, also while the finger is down; a tap points at an object; a double tap fits the
  * canvas and points at nothing, even where the second touch slips by a pixel; and two
- * quick moves are no double tap.
+ * quick moves are no double tap. Another tab and back leaves it where it was, with what
+ * changed meanwhile.
  */
-async function canvasStep(phone, _fake, expect) {
+async function canvasStep(phone, fake, expect) {
   await phone.click('[data-tab="canvas"]');
   await phone.waitForSelector("#o0");
   const fitted = await square(phone);
@@ -409,6 +410,54 @@ async function canvasStep(phone, _fake, expect) {
   expect(
     Math.abs(zoomed.width - 2 * fitted.width) < 0.5,
     `Two fingers zoomed the canvas from ${fitted.width} to ${zoomed.width} px a square.`,
+  );
+  // Another tab and back: the canvas is where it was, and isn't drawn anew.
+  await phone.evaluate(() => {
+    document.querySelector("#o0").kept = true;
+  });
+  await phone.click('[data-tab="chat"]');
+  await phone.click('[data-tab="canvas"]');
+  const back = await square(phone);
+  const kept = await phone.evaluate(
+    () => document.querySelector("#o0").kept === true,
+  );
+  expect(
+    back.left === zoomed.left && back.width === zoomed.width && kept,
+    `After another tab the canvas shows ${JSON.stringify(back)}, not ${JSON.stringify(zoomed)}, its drawing ${kept ? "kept" : "made anew"}.`,
+  );
+  // What changed while the chat showed is there once the canvas shows again.
+  await phone.click('[data-tab="chat"]');
+  const { svg, version, ...frame } = fake.first.canvas;
+  const change = (at, name) =>
+    fake.send({
+      canvasChange: {
+        base: version + at,
+        version: version + at + 1,
+        canvas: frame,
+        hunks: [
+          {
+            from: 1,
+            drop: 1,
+            lines: [svg.split("\n")[1].replace("Square 0", name)],
+          },
+        ],
+      },
+    });
+  change(0, "Once");
+  change(1, "Twice");
+  await phone.waitForTimeout(100);
+  await phone.click('[data-tab="canvas"]');
+  const named = () =>
+    phone.evaluate(() => document.querySelector("#o0").dataset.name);
+  expect(
+    (await named()) === "Twice",
+    `After two changes behind the chat, the first square is called ${await named()}.`,
+  );
+  change(2, "Three times");
+  await phone.waitForFunction(
+    () => document.querySelector("#o0").dataset.name === "Three times",
+    null,
+    { timeout: 5_000 },
   );
   for (const slip of [0, 1]) {
     await phone.tap(200, 400);

@@ -816,6 +816,20 @@ export function movedBy(from: View, to: View): string {
   return `translate(${tidy(to.x - factor * from.x)}px, ${tidy(to.y - factor * from.y)}px) scale(${tidy(factor)})`;
 }
 
+/** How much larger or smaller than drawn a canvas shows before it is drawn anew. */
+const COARSE = 2;
+const BARE = 0.75;
+
+/**
+ * Whether two fingers zoomed a canvas so far from the view that it was drawn in that it
+ * is drawn anew under them: larger, its lines grow coarse; smaller, the screen around it
+ * stays bare. Until then its picture is scaled, which costs no drawing of its paths.
+ */
+export function drawnTooFar(drawn: View, shown: View): boolean {
+  const factor = shown.scale / drawn.scale;
+  return factor > COARSE || factor < BARE;
+}
+
 /** The view that shows the whole artboard in a box, with its plates beside it, and a margin around. */
 export function fitView(
   box: { readonly width: number; readonly height: number },

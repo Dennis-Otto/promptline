@@ -10,3 +10,10 @@
   the names of the plates ran ahead. Two quick moves no longer fit it.
 - A double tap on the canvas of the phone fits it and nothing else: it also pointed at an object, and
   the least slip of the second tap undid it.
+- The canvas of the phone stays where you moved and zoomed it while you write in the chat, instead of
+  fitting itself each time you come back.
+
+### Performance
+
+- The canvas of the phone zooms smoothly under two fingers in a large drawing, four times as fast as
+  before with 5,000 objects, and shows again at once after another tab.

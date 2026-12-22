@@ -831,7 +831,8 @@ body[data-shown="chat"] .turn-bar .before {
 }
 
 /* The canvas, which fills its tab; a finger moves it and two zoom it. While they do, the
-   drawing moves as one picture, which the phone does not draw anew, until they lift. */
+   drawing moves as one picture, which the phone does not draw anew, until they lift or
+   zoomed it far. */
 .drawing-view {
   flex: 1;
   width: 100%;
