@@ -67,6 +67,7 @@ import {
   type CrystalView,
   crystalPicture,
 } from "../../shared/crystal/render.ts";
+import { type Box3, tightBox } from "../../shared/crystal/solid.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
   boxesOf,
@@ -784,12 +785,21 @@ export interface ModelMade {
   readonly size: readonly [number, number, number];
   readonly vertices?: number;
   readonly triangles?: number;
+  /** The box of what a solid fills as it lies, in its own mm. */
+  readonly box?: Box3;
 }
 
-/** The picture of a model's front and its size. */
+/**
+ * The picture of a model's front and its size; of a solid also the box of what it fills,
+ * which its picture shows and its frame has for its size.
+ */
 function modelMade(model: ModelOf, longest: number): ModelMade {
-  const made = model3dOf(model);
+  const loose = model3dOf(model);
+  const made = loose.field
+    ? { field: loose.field, box: tightBox(loose.field, loose.box) }
+    : loose;
   return {
+    ...(loose.field ? { box: made.box } : {}),
     png: encodePng(modelPicture(made, longest)),
     size: modelSize(made).map((side) => Math.round(side * 1000) / 1000) as [
       number,

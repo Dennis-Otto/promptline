@@ -103,7 +103,7 @@ export function model3dOf(model: ModelOf): Model3d {
     const meshes = model.meshes ?? [];
     return {
       field: fieldOf(node, (mesh) => meshFieldOfUrl(meshes[mesh] as string)),
-      box: boxOf(node),
+      box: model.box ?? boxOf(node),
     };
   }
   const mesh = meshOfUrl(model.src as string);

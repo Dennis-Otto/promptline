@@ -65,6 +65,8 @@ export type SolidNode = (
       readonly size: Triple;
       readonly mesh?: number;
       readonly solid?: SolidNode;
+      /** The box of what the solid fills, which `size` stretches; that of boxOf without. */
+      readonly box?: Box3;
     }
 ) & {
   /** Where its middle stands. */
@@ -400,7 +402,10 @@ function modelField(
   } | null = null;
   const make = () => {
     const source = node.solid
-      ? { field: fieldOf(node.solid, meshes), box: boxOf(node.solid) }
+      ? {
+          field: fieldOf(node.solid, meshes),
+          box: node.box ?? boxOf(node.solid),
+        }
       : meshes(node.mesh as number);
     const { min, max } = source.box;
     const scale = node.size.map(
@@ -596,6 +601,107 @@ export function boxOf(node: SolidNode): Box3 {
   return box;
 }
 
+/** How finely tightBox finds how far a solid reaches, as a share of the longest side of its box. */
+const REACH_SHARE = 1 / 128;
+
+/** How many cells tightBox looks into at most for each side of the box. */
+const MOST_CELLS = 100_000;
+
+/** How much farther than the distance that a field gives a surface may lie at least, as some fields are only near it. */
+const FIELD_SLACK = 1.2;
+
+/** A cube of space: its middle and half its side. */
+type Cell = readonly [x: number, y: number, z: number, half: number];
+
+/**
+ * How far a field reaches one way along an axis within a box, a hair more at most; null
+ * where nothing of it is found, or not in as many cells as MOST_CELLS.
+ */
+function reachOf(
+  field: Field,
+  box: Box3,
+  axis: 0 | 1 | 2,
+  way: 1 | -1,
+  hair: number,
+): number | null {
+  const middle = [0, 1, 2].map(
+    (each) => ((box.min[each] as number) + (box.max[each] as number)) / 2,
+  ) as [number, number, number];
+  let best = -Infinity;
+  // The cell that reaches farthest is looked into first, so that those that reach no
+  // farther than what is found are left out at once.
+  const cells: Cell[] = [[...middle, longestSide(box) / 2]];
+  for (let count = 0; cells.length > 0; count += 1) {
+    const [x, y, z, half] = cells.pop() as Cell;
+    const along = way * ([x, y, z][axis] as number);
+    if (along + half <= best + hair) {
+      continue;
+    }
+    if (count >= MOST_CELLS) {
+      return null;
+    }
+    const distance = field(x, y, z);
+    if (distance > half * Math.sqrt(3) * FIELD_SLACK) {
+      continue;
+    }
+    if (half <= hair / 2) {
+      // The smallest cells count as filled, though the body may only touch them.
+      best = along + half - hair;
+      continue;
+    }
+    if (distance <= 0) {
+      best = Math.max(best, along);
+    }
+    const part = half / 2;
+    const parts = [0, 1, 2, 3, 4, 5, 6, 7].map(
+      (corner): Cell => [
+        x + (corner & 1 ? part : -part),
+        y + (corner & 2 ? part : -part),
+        z + (corner & 4 ? part : -part),
+        part,
+      ],
+    );
+    // The half that reaches farther last, which comes off the pile first.
+    cells.push(
+      ...parts.sort(
+        (a, b) => way * ((a[axis] as number) - (b[axis] as number)),
+      ),
+    );
+  }
+  return best === -Infinity ? null : best + hair;
+}
+
+/** The longest side of a box. */
+function longestSide({ min, max }: Box3): number {
+  return Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+}
+
+/**
+ * The box of what a field fills within a box that is a little too large where unsure, as
+ * boxOf gives it: how far its body reaches to each side, a hundredth more at most. A soft
+ * join, a turned shape or an outline beside its middle leave that box half empty, and a
+ * solid made 40 mm wide by it came out 22 mm wide in the glass.
+ */
+export function tightBox(field: Field, box: Box3): Box3 {
+  let tight = box;
+  // Outward to a ten-thousandth of a mm, as a document keeps it, without the dust of sines.
+  const rounded = (value: number) => Math.ceil(value * 1e4 - 1e-6) / 1e4;
+  // Twice, as the box found first is smaller, and so are the cells that fill it.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const within = tight;
+    const hair = longestSide(within) * REACH_SHARE;
+    const side = (way: 1 | -1) =>
+      ([0, 1, 2] as const).map((axis) => {
+        const loose = way > 0 ? within.max[axis] : -within.min[axis];
+        const reach = reachOf(field, within, axis, way, hair);
+        const far = rounded(reach === null ? loose : Math.min(loose, reach));
+        return way * far + 0;
+      }) as unknown as Triple;
+    tight = { min: side(-1), max: side(1) };
+  }
+  return tight;
+}
+
 const finite = (value: unknown): value is number =>
   typeof value === "number" &&
   Number.isFinite(value) &&
@@ -616,6 +722,20 @@ const outline = (value: unknown) =>
       point.length === 2 &&
       point.every((each) => finite(each)),
   );
+
+/** Whether a value is a box in mm: three numbers, and three that are each more. */
+export function isBox(raw: unknown): boolean {
+  const { min, max } = (raw ?? {}) as { min?: unknown; max?: unknown };
+  const three = (value: unknown): value is number[] =>
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((each) => typeof each === "number" && Number.isFinite(each));
+  return (
+    three(min) &&
+    three(max) &&
+    min.every((value, axis) => value < (max[axis] as number))
+  );
+}
 
 /** Why a shape of a solid is wrong, or null where it is right; `meshes` is how many meshes it may join. */
 export function solidProblem(
@@ -693,6 +813,12 @@ export function solidProblem(
         return wrong(
           `the number of one of the ${meshes} meshes that it may join`,
         );
+      }
+      if (
+        node.box !== undefined &&
+        !(node.solid !== undefined && isBox(node.box))
+      ) {
+        return wrong("a box of its solid of the least and the most x, y and z");
       }
       const problem =
         node.solid === undefined
