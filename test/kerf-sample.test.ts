@@ -146,7 +146,7 @@ async function exported(document: Document): Promise<Record<string, Lines>> {
 
 describe("the kerf of the sample project", () => {
   it("leaves as many holes and tabs in every file as it has without, each cut on the side of its waste", async () => {
-    const whole = await sampleDocument();
+    const whole = await sampleDocument("en");
     const cut = whole.layers.find((layer) => layer.process === "cut");
     const sample = withOnly(whole, cut?.objects ?? []);
     assert.equal(cut?.kerf, KERF);

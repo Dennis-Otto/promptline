@@ -80,6 +80,8 @@ export interface Price {
    * where the O1 or the C1 makes any of it; none where a laser makes all.
    */
   readonly devices?: readonly DevicePrice[];
+  /** The markup on all of it, in %. */
+  readonly margin: number;
   /** All of it with the markup, and that of a piece. */
   readonly total: number;
   readonly each: number;
@@ -185,6 +187,7 @@ function priceAnew(
     setup: rates.setupCost,
     ink,
     ...(devices ? { devices } : {}),
+    margin: rates.margin,
     total,
     each: total / pieces,
   };

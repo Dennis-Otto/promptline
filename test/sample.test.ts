@@ -25,6 +25,7 @@ import {
   unpackProjectFile,
 } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import type { Document } from "../src/shared/document/model.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -34,7 +35,7 @@ async function sampleFile(): Promise<string> {
     tempFolder("promptline-sample-"),
     "Promptline.promptline",
   );
-  writeFileSync(file, packProject(await sampleDocument(), "sample"));
+  writeFileSync(file, packProject(await sampleDocument("en"), "sample"));
   return file;
 }
 
@@ -68,7 +69,7 @@ async function sampleAt(now: number, zone: string, epoch?: string) {
   process.env.TZ = zone;
   mock.timers.enable({ apis: ["Date"], now });
   try {
-    return await sampleProject(epoch);
+    return await sampleProject("en", epoch);
   } finally {
     mock.timers.reset();
     process.env.TZ = before;
@@ -92,7 +93,7 @@ describe("the file of the sample project", () => {
     assert.equal(entryTime(plain), "1980-01-01 00:00:00");
     assert.deepEqual(
       unpackProjectFile(plain).document,
-      JSON.parse(JSON.stringify(await sampleDocument())),
+      JSON.parse(JSON.stringify(await sampleDocument("en"))),
     );
   });
 
@@ -114,12 +115,12 @@ describe("the file of the sample project", () => {
 
 describe("the sample project", () => {
   it("is the same each time it is made, and its file opens", async () => {
-    const made = await sampleDocument();
+    const made = await sampleDocument("en");
     assert.deepEqual(
       unpackProjectFile(new Uint8Array(readFileSync(await sampleFile())))
         .document,
       // As its file keeps it: without the fields that are undefined.
-      JSON.parse(JSON.stringify(await sampleDocument())),
+      JSON.parse(JSON.stringify(await sampleDocument("en"))),
     );
     // An astronomical clock on the working area of the X1: the name on the bob of
     // the pendulum, twice twelve hours, four processes and a hidden layer for the
@@ -148,7 +149,7 @@ describe("the sample project", () => {
     const gears = parts.filter((each) => each.generator?.type === "gear");
     assert.equal(gears.length, 6);
     assert.equal(
-      gears.filter((each) => each.formulas?.module === "Modul").length,
+      gears.filter((each) => each.formulas?.module === "Module").length,
       5,
     );
     assert.ok(gears.some((each) => each.transform[1] !== 0));
@@ -156,11 +157,53 @@ describe("the sample project", () => {
       parts.some(
         (each) =>
           each.generator?.type === "comb" &&
-          each.formulas?.material === "Dicke",
+          each.formulas?.material === "Thickness",
       ),
     );
     // Ready for the laser: the check finds nothing, also where the wheels mesh.
     assert.deepEqual(checkDocument(made), []);
+  });
+
+  it("is the same drawing in English and in German, each with its own names", async () => {
+    const [english, german] = [
+      await sampleDocument("en"),
+      await sampleDocument("de"),
+    ];
+    const words = ({ parameters, layers, objects }: Document) => [
+      ...Object.entries(parameters ?? {}).flatMap(([name, { description }]) => [
+        name,
+        description as string,
+      ]),
+      ...layers.map((layer) => layer.name),
+      ...Object.values(objects).map((object) => object.name),
+    ];
+    const [ours, theirs] = [words(english), words(german)];
+    assert.equal(ours.length, theirs.length);
+    // Only the text on the bob is called the same in both.
+    assert.deepEqual(
+      ours.filter((name, at) => name === theirs[at]),
+      ["Name"],
+    );
+    // No name of one is in the other, and no letter that only German has.
+    assert.deepEqual(
+      [...new Set(ours)].filter(
+        (name) => name !== "Name" && theirs.includes(name),
+      ),
+      [],
+    );
+    assert.doesNotMatch(ours.join(" "), /[äöüßÄÖÜ]/);
+    // With the names of the German one, the English one is the German one: the same
+    // shapes, places, layers and formulas.
+    const translated = ours.reduce(
+      (text, name, at) =>
+        text.replaceAll(JSON.stringify(name), JSON.stringify(theirs[at])),
+      JSON.stringify(english),
+    );
+    assert.deepEqual(
+      JSON.parse(translated),
+      JSON.parse(JSON.stringify(german)),
+    );
+    assert.deepEqual(checkDocument(german), []);
   });
 
   it("projects the sky of an astrolabe", () => {
@@ -260,6 +303,7 @@ describe("the sample project", () => {
   it("opens from the menu as a copy without a file, once the changes are safe", async () => {
     const history = new History(startDocument());
     const { dialogs, asked } = fakeDialogs();
+    const file = await sampleFile();
     const project = new Project(
       history,
       dialogs,
@@ -270,7 +314,7 @@ describe("the sample project", () => {
       undefined,
       undefined,
       undefined,
-      await sampleFile(),
+      () => file,
     );
     assert.equal(await project.run("sample"), true);
     assert.equal(project.file, null);
@@ -316,7 +360,7 @@ describe("the sample project", () => {
       undefined,
       undefined,
       undefined,
-      broken,
+      () => broken,
     );
     assert.equal(await failing.openSample(), false);
     assert.match(asked.at(-1) as string, /^failed Promptline\.promptline/);

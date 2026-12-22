@@ -1,25 +1,26 @@
 /**
- * The sample project of Promptline, which the build writes to
- * dist/examples/Promptline.promptline and the menu opens: the kit of an astronomical
- * clock on the working area of the xTool X1, 615 × 320 mm, to cut from 3 mm birch
- * plywood. On the left the dial: the lines of an astrolabe for 50° north, drawn by
- * the stereographic projection, the horizon, the circles of equal altitude and of
- * equal azimuth, the tropics, the equator and the line of twilight, scored; day,
- * twilight and night engraved in greys; and a ring of twice twelve Roman hours. On
- * the right a train of wheels with involute teeth that mesh, each turned so that its
- * teeth stand in the gaps of the next, whose module a parameter drives, the large ones
- * with curved spokes; a Graham escape wheel, the pendulum with the name on its bob,
- * the hands of the sun and the moon, and a comb that tests the kerf. It is made with
- * the tools that an agent calls: layers with their processes, parameters and
- * formulas, parametric parts, turns, holding tabs, gradients engraved in greys,
- * objects that keep to the centre of another and a text on the radius of a circle.
- * scripts/sample-project.ts writes the file again.
+ * The sample project of Promptline, which the build writes to dist/examples/ with its
+ * names in English and in German, and which the menu opens in the language of the
+ * window: the kit of an astronomical clock on the working area of the xTool X1, 615 ×
+ * 320 mm, to cut from 3 mm birch plywood. On the left the dial: the lines of an
+ * astrolabe for 50° north, drawn by the stereographic projection, the horizon, the
+ * circles of equal altitude and of equal azimuth, the tropics, the equator and the
+ * line of twilight, scored; day, twilight and night engraved in greys; and a ring of
+ * twice twelve Roman hours. On the right a train of wheels with involute teeth that
+ * mesh, each turned so that its teeth stand in the gaps of the next, whose module a
+ * parameter drives, the large ones with curved spokes; a Graham escape wheel, the
+ * pendulum with the name on its bob, the hands of the sun and the moon, and a comb
+ * that tests the kerf. It is made with the tools that an agent calls: layers with
+ * their processes, parameters and formulas, parametric parts, turns, holding tabs,
+ * gradients engraved in greys, objects that keep to the centre of another and a text
+ * on the radius of a circle. scripts/sample-project.ts writes the files again.
  */
 
 import { archiveTime, packProject } from "../shared/document/file.ts";
 import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { startDocument } from "../shared/document/start.ts";
+import type { Locale } from "../shared/i18n.ts";
 import { mainLayout } from "./font.ts";
 import { TOOLS, type Workspace } from "./mcp/tools.ts";
 
@@ -474,10 +475,10 @@ export type ToolCall = (
   args: Record<string, unknown>,
 ) => Promise<Record<string, unknown>>;
 
-/** The sample project, made step by step as an agent would make it. */
-export async function sampleDocument(): Promise<Document> {
+/** The sample project in a language, made step by step as an agent would make it. */
+export async function sampleDocument(language: Locale): Promise<Document> {
   // On the working area of the X1, which a new document has.
-  const history = new History(startDocument("de"));
+  const history = new History(startDocument(language));
   history.layout = mainLayout;
   const workspace: Workspace = {
     history,
@@ -492,7 +493,7 @@ export async function sampleDocument(): Promise<Document> {
       string,
       unknown
     >;
-  });
+  }, language);
   return history.document;
 }
 
@@ -527,9 +528,15 @@ const ROMAN = [
 /**
  * The steps of the sample project, each a call of a tool of Promptline, on a new
  * document: the same steps that an agent takes over the MCP server, as the pictures
- * of the README show (test/pictures/demo-agent.mjs).
+ * of the README show (test/pictures/demo-agent.mjs). The language is that of the names
+ * alone; the drawing is the same in each.
  */
-export async function drawSample(call: ToolCall): Promise<void> {
+export async function drawSample(
+  call: ToolCall,
+  language: Locale,
+): Promise<void> {
+  const named = (english: string, german: string) =>
+    language === "de" ? german : english;
   const id = async (name: string, args: Record<string, unknown>) =>
     (await call(name, args)).id as string;
   const [cx, cy] = DIAL;
@@ -555,31 +562,49 @@ export async function drawSample(call: ToolCall): Promise<void> {
 
   // The layers: the parts are cut, the rings and the numerals engraved as lines, the
   // lines of the sky scored, and day, twilight and night engraved in greys beneath.
-  await call("update_layer", { id: "layer-1", name: "Teile" });
-  await call("update_layer", { id: "engrave", name: "Zifferblatt" });
-  const score = await id("add_layer", { name: "Himmel", process: "score" });
+  await call("update_layer", { id: "layer-1", name: named("Parts", "Teile") });
+  await call("update_layer", {
+    id: "engrave",
+    name: named("Dial", "Zifferblatt"),
+  });
+  const score = await id("add_layer", {
+    name: named("Sky", "Himmel"),
+    process: "score",
+  });
   const raster = await id("add_layer", {
-    name: "Tag und Nacht",
+    name: named("Day and night", "Tag und Nacht"),
     process: "engrave-raster",
   });
   await call("move_layer", { id: raster, position: 3 });
 
   // The parameters that the parts follow: the module of the teeth, the arbors that
   // the wheels turn on, and the thickness of the plywood, which the comb tests.
+  const module = named("Module", "Modul");
+  const arbors = named("Arbor", "Achse");
+  const thickness = named("Thickness", "Dicke");
   await call("set_parameter", {
-    name: "Modul",
+    name: module,
     expression: String(MODULE),
-    description: "The module of the teeth of every wheel, in mm",
+    description: named(
+      "The module of the teeth of every wheel, in mm",
+      "Der Modul der Zähne aller Räder, in mm",
+    ),
   });
   await call("set_parameter", {
-    name: "Achse",
+    name: arbors,
     expression: "4",
-    description: "The diameter of the arbors",
+    description: named(
+      "The diameter of the arbors",
+      "Der Durchmesser der Achsen",
+    ),
   });
   await call("set_parameter", {
-    name: "Dicke",
+    name: thickness,
     expression: "3",
-    description: "The thickness of the plywood",
+    description: named(
+      "The thickness of the plywood",
+      "Die Dicke des Sperrholzes",
+    ),
   });
 
   // The dial, held in the sheet by four tabs, and the bore of its arbor.
@@ -589,7 +614,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: cy,
     radiusX: RADIUS,
     radiusY: RADIUS,
-    name: "Zifferblatt",
+    name: named("Dial", "Zifferblatt"),
   });
   await call("update_object", { id: dial, tabs: { count: 4, width: 0.6 } });
   const arbor = await cut({
@@ -598,11 +623,11 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: cy,
     radiusX: 2,
     radiusY: 2,
-    name: "Bohrung Zifferblatt",
+    name: named("Dial bore", "Bohrung Zifferblatt"),
   });
   await call("update_object", {
     id: arbor,
-    formulas: { width: "Achse", height: "Achse" },
+    formulas: { width: arbors, height: arbors },
   });
 
   // Day, twilight and night: the plate light, the sky below the horizon darker, and
@@ -615,7 +640,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: cy,
     radiusX: PLATE,
     radiusY: PLATE,
-    name: "Tag",
+    name: named("Day", "Tag"),
     layer: raster,
     stroke: null,
     gradient: {
@@ -627,8 +652,8 @@ export async function drawSample(call: ToolCall): Promise<void> {
     },
   });
   for (const [name, circle, color] of [
-    ["Dämmerung", plate.horizon, "#a8845a"],
-    ["Nacht", twilight, "#4a2c14"],
+    [named("Twilight", "Dämmerung"), plate.horizon, "#a8845a"],
+    [named("Night", "Nacht"), twilight, "#4a2c14"],
   ] as const) {
     await call("add_shape", {
       kind: "path",
@@ -654,7 +679,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     d: Array.from({ length: 17 }, (_, k) =>
       arcsInside(cx, cy, plate.almucantar(5 * (k + 1)), onPlate),
     ).join(" "),
-    name: "Höhenkreise",
+    name: named("Circles of altitude", "Höhenkreise"),
   });
   // Each vertical circle holds an azimuth and the one opposite; the meridian is a line.
   const meridianFoot = plate.horizon.dy - plate.horizon.radius;
@@ -668,26 +693,33 @@ export async function drawSample(call: ToolCall): Promise<void> {
         arcsInside(cx, cy, plate.azimuth(angle), aboveHorizon),
       ),
     ].join(" "),
-    name: "Azimutbögen",
+    name: named("Arcs of azimuth", "Azimutbögen"),
   });
   await line(score, 0.2, {
     d: arcsInside(cx, cy, twilight, onPlate, 720, 6),
-    name: "Dämmerungslinie",
+    name: named("Line of twilight", "Dämmerungslinie"),
   });
-  await line(score, 0.12, { d: rosette(cx, cy, 30, 5, 4.5), name: "Pol" });
+  await line(score, 0.12, {
+    d: rosette(cx, cy, 30, 5, 4.5),
+    name: named("Pole", "Pol"),
+  });
 
   // Engraved: the horizon, the tropics, the equator and the edge of the plate, and
   // the ring of twice twelve hours around it, with its quarters.
   await line("engrave", 0.6, {
     d: arcsInside(cx, cy, plate.horizon, onPlate),
-    name: "Horizont",
+    name: named("Horizon", "Horizont"),
   });
   for (const [name, r, width] of [
-    ["Wendekreis des Krebses", plate.cancer, 0.35],
-    ["Äquator", plate.equator, 0.35],
-    ["Wendekreis des Steinbocks", plate.capricorn, 0.6],
-    ["Stundenring innen", 124, 0.35],
-    ["Stundenring außen", 146, 0.7],
+    [named("Tropic of Cancer", "Wendekreis des Krebses"), plate.cancer, 0.35],
+    [named("Equator", "Äquator"), plate.equator, 0.35],
+    [
+      named("Tropic of Capricorn", "Wendekreis des Steinbocks"),
+      plate.capricorn,
+      0.6,
+    ],
+    [named("Inner ring of hours", "Stundenring innen"), 124, 0.35],
+    [named("Outer ring of hours", "Stundenring außen"), 146, 0.7],
   ] as const) {
     await call("add_shape", {
       kind: "ellipse",
@@ -704,7 +736,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
   }
   await line("engrave", 0.35, {
     d: `${ticks(cx, cy, 96, 142.5, 146, 2)} ${ticks(cx, cy, 48, 139.5, 146, 2)}`,
-    name: "Viertelstunden",
+    name: named("Quarter hours", "Viertelstunden"),
   });
   for (const [hour, numeral] of [...ROMAN, ...ROMAN].entries()) {
     const text = await id("add_text", {
@@ -712,7 +744,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
       x: cx,
       y: cy,
       fontSize: 8.5,
-      name: `Stunde ${hour + 1}`,
+      name: `${named("Hour", "Stunde")} ${hour + 1}`,
       layer: "engrave",
       fill: INK,
     });
@@ -723,14 +755,16 @@ export async function drawSample(call: ToolCall): Promise<void> {
   // The train of wheels, each turned so that its teeth stand in the gaps of the
   // next, whose module and arbors follow the parameters; the large wheels with
   // curved spokes, their counts of teeth engraved on their hubs.
+  const wheelName = named("Wheel", "Rad");
+  const pinionName = named("Pinion", "Trieb");
   const wheels = train(
     [400, 80],
     [
-      { name: "Rad 80", teeth: 80, angle: 0, spokes: 6 },
-      { name: "Trieb 16", teeth: 16, angle: 115 },
-      { name: "Rad 64", teeth: 64, angle: 150, spokes: 5 },
-      { name: "Trieb 12", teeth: 12, angle: 235 },
-      { name: "Rad 48", teeth: 48, angle: 200, spokes: 5 },
+      { name: `${wheelName} 80`, teeth: 80, angle: 0, spokes: 6 },
+      { name: `${pinionName} 16`, teeth: 16, angle: 115 },
+      { name: `${wheelName} 64`, teeth: 64, angle: 150, spokes: 5 },
+      { name: `${pinionName} 12`, teeth: 12, angle: 235 },
+      { name: `${wheelName} 48`, teeth: 48, angle: 200, spokes: 5 },
     ],
     MODULE,
     PLAY,
@@ -748,7 +782,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
       id: gear,
       name: wheel.name,
       rotation: n2(wheel.turn),
-      formulas: { module: "Modul", bore: "Achse" },
+      formulas: { module, bore: arbors },
     });
     if (wheel.spokes) {
       const root = (MODULE * wheel.teeth) / 2 - 1.25 * MODULE;
@@ -758,14 +792,14 @@ export async function drawSample(call: ToolCall): Promise<void> {
         d: crossings(x, y, hub, root - 5, wheel.spokes, 3, 0.7),
         x: 0,
         y: 0,
-        name: `${wheel.name} Speichen`,
+        name: `${wheel.name} ${named("spokes", "Speichen")}`,
       });
       const label = await id("add_text", {
         text: `z ${wheel.teeth}`,
         x,
         y,
         fontSize: 2.4,
-        name: `${wheel.name} Zahl`,
+        name: `${wheel.name} ${named("number", "Zahl")}`,
         layer: "engrave",
         fill: INK,
       });
@@ -780,7 +814,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     d: `${escapeWheel(ex, ey, 30, 26, 21.5)} ${crossings(ex, ey, 6, 17.5, 4, 2.8, 0.9)}`,
     x: 0,
     y: 0,
-    name: "Hemmungsrad",
+    name: named("Escape wheel", "Hemmungsrad"),
   });
   const escapeBore = await cut({
     kind: "ellipse",
@@ -788,11 +822,11 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: ey,
     radiusX: 2,
     radiusY: 2,
-    name: "Bohrung Hemmungsrad",
+    name: named("Escape wheel bore", "Bohrung Hemmungsrad"),
   });
   await call("update_object", {
     id: escapeBore,
-    formulas: { width: "Achse", height: "Achse" },
+    formulas: { width: arbors, height: arbors },
   });
 
   // The pendulum: a ring to hang it, a rod and the bob, which carries the name and,
@@ -803,7 +837,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     d: pendulum(px, top, length, 4, 6, bob),
     x: 0,
     y: 0,
-    name: "Pendel",
+    name: named("Pendulum", "Pendel"),
   });
   await cut({
     kind: "ellipse",
@@ -811,7 +845,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: top + 6,
     radiusX: 2,
     radiusY: 2,
-    name: "Pendel Aufhängung",
+    name: named("Pendulum hole", "Pendel Aufhängung"),
   });
   const bobCentre = top + 6 + length;
   const rim = await id("add_shape", {
@@ -820,7 +854,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: bobCentre,
     radiusX: bob - 2,
     radiusY: bob - 2,
-    name: "Linse",
+    name: named("Bob", "Linse"),
     layer: "engrave",
     fill: null,
     stroke: INK,
@@ -837,7 +871,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
   });
   await call("centre_on", { id: name, on: rim, dy: -1 });
   const guides = await id("add_layer", {
-    name: "Hilfslinien",
+    name: named("Guides", "Hilfslinien"),
     process: "none",
   });
   const helper = await id("add_shape", {
@@ -846,7 +880,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: bobCentre,
     radiusX: 8.5,
     radiusY: 8.5,
-    name: "Hilfskreis",
+    name: named("Guide circle", "Hilfskreis"),
     layer: guides,
     fill: null,
     stroke: "#adb5bd",
@@ -859,7 +893,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
     y: bobCentre + 4,
     fontSize: 2.6,
     letterSpacing: 0.5,
-    name: "Jahr",
+    name: named("Year", "Jahr"),
     layer: "engrave",
     fill: INK,
   });
@@ -870,8 +904,26 @@ export async function drawSample(call: ToolCall): Promise<void> {
   // The hands of the sun and the moon, ring, leaf and disc in one outline each, with
   // the bores of their arbors, and the sun and the moon engraved on their discs.
   for (const [label, x, y, handLength, breadth, ring, disc, sign] of [
-    ["Sonnenzeiger", 345, 293, 118, 3.6, 5.5, { at: 0.74, radius: 8 }, "sun"],
-    ["Mondzeiger", 480, 262, 84, 4.2, 6, { at: 0.78, radius: 6.5 }, "moon"],
+    [
+      named("Sun hand", "Sonnenzeiger"),
+      345,
+      293,
+      118,
+      3.6,
+      5.5,
+      { at: 0.74, radius: 8 },
+      "sun",
+    ],
+    [
+      named("Moon hand", "Mondzeiger"),
+      480,
+      262,
+      84,
+      4.2,
+      6,
+      { at: 0.78, radius: 6.5 },
+      "moon",
+    ],
   ] as const) {
     await cut({
       kind: "path",
@@ -886,12 +938,12 @@ export async function drawSample(call: ToolCall): Promise<void> {
       y,
       radiusX: 1.5,
       radiusY: 1.5,
-      name: `${label} Bohrung`,
+      name: `${label} ${named("bore", "Bohrung")}`,
     });
     const [sx, sr] = [x + disc.at * handLength, disc.radius];
     await call("add_shape", {
       layer: "engrave",
-      name: `${label} Bild`,
+      name: `${label} ${named("picture", "Bild")}`,
       fill: INK,
       stroke: null,
       ...(sign === "sun"
@@ -930,8 +982,8 @@ export async function drawSample(call: ToolCall): Promise<void> {
   });
   await call("update_object", {
     id: moonDisc,
-    name: "Mondphasenscheibe",
-    formulas: { bore: "Achse" },
+    name: named("Moon phase disc", "Mondphasenscheibe"),
+    formulas: { bore: arbors },
   });
   for (const [index, side] of [-1, 1].entries()) {
     await call("add_shape", {
@@ -940,7 +992,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
       y: my,
       radiusX: 8.5,
       radiusY: 8.5,
-      name: `Mond ${index + 1}`,
+      name: `${named("Moon", "Mond")} ${index + 1}`,
       layer: raster,
       stroke: null,
       gradient: {
@@ -974,7 +1026,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
         );
       })
       .join(" "),
-    name: "Sterne",
+    name: named("Stars", "Sterne"),
     layer: "engrave",
     fill: INK,
     stroke: null,
@@ -990,8 +1042,8 @@ export async function drawSample(call: ToolCall): Promise<void> {
   });
   await call("update_object", {
     id: comb,
-    name: "Testkamm",
-    formulas: { material: "Dicke" },
+    name: named("Test comb", "Testkamm"),
+    formulas: { material: thickness },
   });
 
   // What the X1 does on each layer, for 3 mm birch plywood.
@@ -1002,13 +1054,16 @@ export async function drawSample(call: ToolCall): Promise<void> {
 }
 
 /**
- * The file of the sample project, as the build writes it: its entries carry the time of
- * the epoch given, in seconds, never of the moment, so that the same source always
- * makes the same bytes.
+ * The file of the sample project in a language, as the build writes it: its entries
+ * carry the time of the epoch given, in seconds, never of the moment, so that the same
+ * source always makes the same bytes.
  */
-export async function sampleProject(epoch?: string): Promise<Uint8Array> {
+export async function sampleProject(
+  language: Locale,
+  epoch?: string,
+): Promise<Uint8Array> {
   return packProject(
-    await sampleDocument(),
+    await sampleDocument(language),
     "sample",
     undefined,
     archiveTime(epoch),

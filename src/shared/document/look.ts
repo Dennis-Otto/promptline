@@ -152,6 +152,30 @@ export function lookOf(material: string | null): Look {
   return (material && LOOKS[material]) || (LOOKS["plywood-3"] as Look);
 }
 
+/** A colour as #rrggbb between two others, by a share from the first. */
+export function mixColour(from: string, to: string, share: number): string {
+  const channel = (color: string, at: number) =>
+    Number.parseInt(color.slice(1 + at * 2, 3 + at * 2), 16);
+  return `#${[0, 1, 2]
+    .map((at) =>
+      Math.round(
+        channel(from, at) + (channel(to, at) - channel(from, at)) * share,
+      )
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+/**
+ * The colour that an engraving in greys leaves of a colour of the drawing: black burns as
+ * dark as the laser burns, white stays the sheet, and a grey between burns as deep as it
+ * is dark. A colour that doesn't read burns whole.
+ */
+function shade(color: string, look: Look): string {
+  return mixColour(look.sheet, look.engrave, 1 - luminance(color) / 255);
+}
+
 /**
  * An object as it looks made: its style in the colours of the look by its process, or
  * null for one that isn't made, a helper or one of no process.
@@ -185,6 +209,30 @@ export function lookedObject(
       style: { ...style, stroke: look.cut, strokeWidth: 0.3 },
     };
   }
+  if (process === "engrave-raster") {
+    // An engraving in greys: each colour burns as deep as it is dark, also each stop of
+    // a gradient, as the raster of the laser burns it.
+    const { gradient } = style;
+    return {
+      ...object,
+      style: {
+        fill: style.fill === null ? null : shade(style.fill, look),
+        stroke: style.stroke === null ? null : shade(style.stroke, look),
+        strokeWidth: Math.max(style.strokeWidth, 0.15),
+        ...(gradient
+          ? {
+              gradient: {
+                ...gradient,
+                stops: gradient.stops.map((stop) => ({
+                  ...stop,
+                  color: shade(stop.color, look),
+                })),
+              },
+            }
+          : {}),
+      },
+    };
+  }
   // An engraving: its area and its line in the colour of the burn; a light colour,
   // white by the custom of the workshop, stays the material, as over another engraving.
   // A gradient that was taken away leaves null, and no area where there is no fill.
@@ -203,12 +251,17 @@ export function lookedObject(
 
 /** Whether a colour as #rrggbb is light, as white and near it, which the laser leaves. */
 export function light(color: string): boolean {
-  const value = Number.parseInt(color.slice(1, 7), 16);
+  return luminance(color) > 0.8 * 255;
+}
+
+/** How bright a colour as #rrggbb is, from 0 for black to 255 for white; 0 for any other text. */
+function luminance(color: string): number {
   if (!/^#[0-9a-f]{6}$/i.test(color)) {
-    return false;
+    return 0;
   }
+  const value = Number.parseInt(color.slice(1), 16);
   const [red, green, blue] = [value >> 16, (value >> 8) & 255, value & 255];
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.8 * 255;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 const tidy = (value: number) => Math.round(value * 100) / 100;

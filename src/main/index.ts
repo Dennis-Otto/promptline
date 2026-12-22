@@ -351,7 +351,10 @@ startApp(
   },
   {
     renderer: path.join(here, "..", "renderer"),
-    sample: path.join(here, "..", "examples", "Promptline.promptline"),
+    sample: {
+      en: path.join(here, "..", "examples", "Promptline.promptline"),
+      de: path.join(here, "..", "examples", "Promptline.de.promptline"),
+    },
     preload: path.join(here, "..", "preload", "index.cjs"),
     confirmPreload: path.join(here, "..", "preload", "confirm.cjs"),
     settings: path.join(app.getPath("userData"), "settings.json"),

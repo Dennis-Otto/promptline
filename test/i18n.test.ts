@@ -31,6 +31,14 @@ const de = textOf("de");
 const bounds = () => [0, 0, 10, 10] as const;
 
 describe("the languages", () => {
+  it("quotes a command whose name ends in dots before a full stop", () => {
+    for (const [locale, messages] of Object.entries(MESSAGES)) {
+      for (const [key, message] of Object.entries(messages)) {
+        assert.doesNotMatch(message, /…\./, `${locale} ${key}`);
+      }
+    }
+  });
+
   it("have every text in both, with the same values in braces", () => {
     const names = (text: string) =>
       [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

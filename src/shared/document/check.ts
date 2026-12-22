@@ -15,6 +15,7 @@ import { buildParts } from "../solid/build.ts";
 import { pinFits } from "../solid/fit.ts";
 import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
+import { helpsToBuild } from "../solid/upright.ts";
 import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
 import { deviceFindings } from "./device-check.ts";
@@ -32,6 +33,7 @@ import {
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
 import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
+import { type BurntMark, marksOnCuts } from "./mark-on-cut.ts";
 import { MATERIALS } from "./materials.ts";
 import { mirrorable } from "./mirror-pixels.ts";
 import type {
@@ -80,6 +82,7 @@ export const FINDINGS = [
   "crossing",
   "too-fine",
   "thin-web",
+  "mark-on-cut",
   "pin-tight",
   "pin-loose",
   "tiny",
@@ -151,6 +154,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   crossing: "warning",
   "too-fine": "warning",
   "thin-web": "warning",
+  "mark-on-cut": "warning",
   "pin-tight": "warning",
   "pin-loose": "warning",
   tiny: "warning",
@@ -197,6 +201,7 @@ export const SOURCE_KINDS: readonly FindingKind[] = [
   "crossing",
   "too-fine",
   "thin-web",
+  "mark-on-cut",
   "tiny",
 ];
 
@@ -235,6 +240,13 @@ const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
 
 /** The processes whose machine follows the lines once each, so that a shared line runs twice. */
 const FOLLOWING: readonly Process[] = ["cut", "score", "print-and-cut"];
+
+/** The processes that a laser burns a mark with. */
+const BURNING: readonly Process[] = [
+  "engrave-vector",
+  "engrave-raster",
+  "score",
+];
 
 /**
  * The processes of a machine that cut, and those that follow the lines: on the O1,
@@ -1004,6 +1016,9 @@ export function checkReport(
   const later: Item[] = [];
   // The objects to cut between whose outlines webs of material stay.
   const webbed = new Map<Id, WebObject>();
+  // The closed outlines that cut parts and holes out, and the marks that a laser burns.
+  const cutOut: Line[] = [];
+  const burnt: BurntMark[] = [];
   for (const layer of document.layers) {
     const objects = layer.objects.map(
       (id) => document.objects[id] as DrawObject,
@@ -1157,7 +1172,25 @@ export function checkReport(
             kerf: finest,
             group: object.group ?? null,
           });
+          if (applied === "cut") {
+            cutOut.push(...placed.filter((line) => line.closed));
+          }
         }
+      } else if (
+        // A group is a part of its own above, which overlaps those that it crosses.
+        !object.group &&
+        BURNING.includes(applied) &&
+        !(isO1(last.device) || last.device === "c1") &&
+        (object.kind === "text" ||
+          (applied !== "score" &&
+            placed.length > 0 &&
+            placed.every((line) => line.closed)))
+      ) {
+        burnt.push({
+          id: object.id,
+          text: object.kind === "text",
+          lines: placed,
+        });
       }
       const off =
         zone && plate === zonePlate ? offZonePoint(object, zone) : null;
@@ -1238,6 +1271,12 @@ export function checkReport(
   );
   for (const id of onEach) {
     webbed.delete(id);
+  }
+  for (const { ids, at } of marksOnCuts(burnt, cutOut)) {
+    // One to glue or to place parts by hides once the piece is put together.
+    if (!helpsToBuild(document, document.objects[ids[0]] as DrawObject)) {
+      add("mark-on-cut", ids, at);
+    }
   }
   const thickness = checkThickness(document);
   items.push(

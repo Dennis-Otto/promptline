@@ -145,6 +145,41 @@ describe("the price of a job", () => {
     assert.doesNotMatch(inspectorHtml(inspection, "de"), /class="price"/);
   });
 
+  it("names the markup, so that what it shows adds up to the total", () => {
+    const amounts = (margin: number, quantity: number) => {
+      const price = priceOf(
+        sheet(),
+        { ...DEFAULT_RATES, hourlyRate: 61.3, margin },
+        quantity,
+      );
+      assert.ok(price);
+      assert.equal(price.margin, margin);
+      return [
+        ...priceHtml(price).matchAll(/<dt>([^<]+)<\/dt><dd>([\d.]+) €<\/dd>/g),
+      ].map(([, label, amount]) => [label, Number(amount)] as const);
+    };
+    for (const quantity of [1, 3, 7, 40]) {
+      const rows = amounts(32.5, quantity);
+      assert.deepEqual(
+        rows.map(([label]) => label),
+        [
+          "Material",
+          "Laser time",
+          "Setup",
+          "Markup (32.5 %)",
+          "Per piece",
+          "Total",
+        ],
+      );
+      const parts = rows
+        .slice(0, 4)
+        .reduce((sum, [, amount]) => sum + amount, 0);
+      assert.equal(parts.toFixed(2), rows.at(-1)?.[1].toFixed(2));
+    }
+    // Without a markup there is none to name.
+    assert.ok(amounts(0, 1).every(([label]) => !label?.startsWith("Markup")));
+  });
+
   it("takes its rates from the settings", () => {
     assert.equal(DEFAULT_SETTINGS.hourlyRate, DEFAULT_RATES.hourlyRate);
     const checked = checkSettings(DEFAULT_SETTINGS, {

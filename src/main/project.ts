@@ -221,8 +221,8 @@ export class Project {
   readonly #chat: ChatHolder;
   readonly #kerf: MakeUpForKerf;
   readonly #xtool: OpenInXtool;
-  /** The sample project that the menu opens as a copy, if the app brings one. */
-  #sample: string | null;
+  /** The sample project that the menu opens as a copy, in the language of the window, if the app brings one. */
+  #sample: () => string | null;
   /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
   #plate = 0;
   /** Who packs and reads the project files, off the main process in the app. */
@@ -257,7 +257,7 @@ export class Project {
     chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
     kerf: MakeUpForKerf = async (document) => document,
     xtool: OpenInXtool = () => "xTool Studio isn't available here.",
-    sample: string | null = null,
+    sample: () => string | null = () => null,
     work: Work = inlineWork,
   ) {
     this.#work = work;
@@ -1449,10 +1449,11 @@ export class Project {
    * are safe, so that saving it asks where and its own file stays as it is.
    */
   async openSample(): Promise<boolean> {
-    if (!(this.#sample && (await this.mayLeave()))) {
+    const sample = this.#sample();
+    if (!(sample && (await this.mayLeave()))) {
       return false;
     }
-    const opened = await this.#read(this.#sample);
+    const opened = await this.#read(sample);
     if (!opened) {
       return false;
     }

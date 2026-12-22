@@ -15,6 +15,7 @@ import {
   lookedObject,
   lookOf,
   type Look as MaterialLook,
+  mixColour,
 } from "../document/look.ts";
 import type { Document, DrawObject, Id, Process } from "../document/model.ts";
 import { radiusOf, unionOf } from "./aim.ts";
@@ -516,21 +517,6 @@ export function productPlan(
     delay,
     turning: true,
   };
-}
-
-/** A colour as #rrggbb between two others, by a share from the first. */
-export function mixColour(from: string, to: string, share: number): string {
-  const channel = (color: string, at: number) =>
-    Number.parseInt(color.slice(1 + at * 2, 3 + at * 2), 16);
-  return `#${[0, 1, 2]
-    .map((at) =>
-      Math.round(
-        channel(from, at) + (channel(to, at) - channel(from, at)) * share,
-      )
-        .toString(16)
-        .padStart(2, "0"),
-    )
-    .join("")}`;
 }
 
 /**

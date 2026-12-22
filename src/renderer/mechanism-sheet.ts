@@ -82,9 +82,10 @@ function fieldHtml(
   label: string,
   hint: string | null,
 ): string {
+  // The code of a lock is digits, no number for arrows to step, which lose its first 0.
   const kind =
     field.name === "code"
-      ? ' inputmode="numeric" maxlength="6"'
+      ? ' maxlength="6"'
       : field.unit === ""
         ? ' inputmode="numeric"'
         : ' inputmode="decimal"';

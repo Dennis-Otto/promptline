@@ -61,6 +61,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { presetPasses } from "../src/shared/document/print-passes.ts";
+import { startDocument } from "../src/shared/document/start.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { RESUME_MARGIN } from "../src/shared/limit-stop.ts";
@@ -6137,8 +6138,12 @@ describe("the project of the app", () => {
 
   it("starts with one new document, and gives back each tab that a crash left", async () => {
     const folder = tempFolder("promptline-tabs-");
-    const sample = path.join(folder, "Promptline.promptline");
-    writeFileSync(sample, packProject(welcomeDocument(), "sample"));
+    const sample = {
+      en: path.join(folder, "Promptline.promptline"),
+      de: path.join(folder, "Promptline.de.promptline"),
+    };
+    writeFileSync(sample.en, packProject(welcomeDocument(), "sample"));
+    writeFileSync(sample.de, packProject(startDocument("de"), "sample"));
     const recovery = path.join(folder, "recovery.promptline");
     const one = packProject(welcomeDocument(), "0.1.0");
     writeFileSync(
@@ -6194,6 +6199,9 @@ describe("the project of the app", () => {
       list().tabs.map((tab) => `${tab.name} ${tab.dirty}`),
       ["Untitled true", "Untitled true", "Sample Project false"],
     );
+    const shown = () =>
+      fake.handlers.get("document")?.(...([{}] as never[])) as Document;
+    assert.equal(shown().layers[0]?.name, welcomeDocument().layers[0]?.name);
     // A tab is chosen and closed by its id; the page names only numbers.
     const select = fake.handlers.get("tab-select");
     const close = fake.handlers.get("tab-close");
@@ -6215,12 +6223,29 @@ describe("the project of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
     // A project opened comes in a tab of its own, beside those with changes.
     (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
-      async () => ({ canceled: false, filePaths: [sample] });
+      async () => ({ canceled: false, filePaths: [sample.en] });
     await fake.handlers.get("project")?.(...([{}, "open"] as never[]));
     assert.deepEqual(
       list().tabs.map((tab) => tab.name),
       ["Untitled", "Promptline", "Untitled", "Untitled"],
     );
+    // In a German window, the sample comes with its German names.
+    await fake.handlers.get("set-settings")?.(
+      ...([{}, { language: "de" }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "sample"] as never[]));
+    await until(() => list().tabs.length >= 5);
+    assert.deepEqual(
+      list().tabs.map((tab) => tab.name),
+      [
+        "Ohne Titel",
+        "Promptline",
+        "Beispielprojekt",
+        "Ohne Titel",
+        "Ohne Titel",
+      ],
+    );
+    assert.equal(shown().layers[0]?.name, "Schnitt");
     // The menu bar of macOS runs the commands of the tabs too.
     const ran: string[] = [];
     for (const menu of menuBar(
