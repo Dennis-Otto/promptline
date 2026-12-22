@@ -5,6 +5,7 @@ import {
   BOARD_GREY,
   boardPoint,
   GOLD,
+  greyBoard,
   INK_WHITE,
   materialLook,
   pictureShare,
@@ -79,6 +80,7 @@ describe("where a picture's pixels lie", () => {
     assert.deepEqual(at(under, 0, 0), [10, 20, 30, 255]);
     assert.deepEqual(at(under, 1, 0), [200, 0, 0, 255]);
     assert.deepEqual(at(under, 0, 1), [...BOARD_GREY, 255]);
+    assert.deepEqual(at(greyBoard(2, 2), 1, 1), [...BOARD_GREY, 255]);
     // Mirrored, the picture's left lies on the right.
     assert.deepEqual(
       at(scanUnder(scan, box, flat, true, 2, 2), 0, 0),
@@ -254,6 +256,63 @@ describe("a picture laid onto its print on the scan", () => {
     const found = registerOnScan(left, placed, false, scan, box);
     assert.ok(found);
     assert.deepEqual([found.dx, found.dy, found.residual], [1, 1, 0]);
+  });
+
+  it("finds a photo that fills its frame on a light board and on a dark one", () => {
+    // Soft waves of grey without an edge: the strongest edge on the scan is that of the
+    // print on the board, which the picture doesn't show.
+    const photo = drawn(400, 300, (x, y) => {
+      const v = Math.round(
+        150 +
+          30 * Math.sin(x / 23) * Math.cos(y / 31) +
+          25 * Math.sin((x + 2 * y) / 47) +
+          12 * Math.cos((x - y) / 11),
+      );
+      return [v, v, v, 255];
+    });
+    const truth = turnedAbout(placed.transform, [50, 55], 1, 3, -2);
+    for (const board of [235, 40]) {
+      const scan = drawn(400, 400, (x, y) => {
+        const share = pictureShare({ ...placed, transform: truth }, false, [
+          (x + 0.5) / 4,
+          (y + 0.5) / 4,
+        ]);
+        const at = share
+          ? (Math.min(299, Math.floor(share[1] * 300)) * 400 +
+              Math.min(399, Math.floor(share[0] * 400))) *
+            4
+          : -1;
+        const v = at < 0 ? board : (photo.rgba[at] as number);
+        return [v, v, v, 255];
+      });
+      const found = registerOnScan(photo, placed, false, scan, box);
+      assert.ok(found, `on a board of ${board}`);
+      assert.deepEqual([found.dx, found.dy, found.residual], [3, -2, 0]);
+      assert.ok(Math.abs(found.turn - 1) < 0.15, `turn ${found.turn}`);
+      assert.ok(found.likeness > 0.9, `likeness ${found.likeness}`);
+    }
+  });
+
+  it("goes by all of a picture too small to leave its rim out", () => {
+    const small = { ...placed, width: 16, height: 12 };
+    const truth = turnedAbout(small.transform, [38, 46], 0, 2, 1);
+    const scan = drawn(400, 400, (x, y) => {
+      const share = pictureShare({ ...small, transform: truth }, false, [
+        (x + 0.5) / 4,
+        (y + 0.5) / 4,
+      ]);
+      const i = share
+        ? (Math.min(299, Math.floor(share[1] * 300)) * 400 +
+            Math.min(399, Math.floor(share[0] * 400))) *
+          4
+        : -1;
+      return i >= 0 && source.rgba[i + 3]
+        ? [...source.rgba.slice(i, i + 3), 255]
+        : [210, 200, 190, 255];
+    });
+    const found = registerOnScan(source, small, false, scan, box);
+    assert.ok(found);
+    assert.ok(Math.abs(found.dx - 2) < 0.4 && Math.abs(found.dy - 1) < 0.4);
   });
 
   it("finds a mirrored print, and none where the scan shows nothing like it", () => {

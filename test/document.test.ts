@@ -7,6 +7,7 @@ import {
   propose,
   type Transaction,
 } from "../src/shared/document/history.ts";
+import { changedSince } from "../src/shared/document/lineage.ts";
 import {
   checkObject,
   createDocument,
@@ -833,6 +834,36 @@ describe("applyAll", () => {
       { type: "move-object", id: "x", layer: "layer-1", index: 0 },
       /No layer holds the object x/,
     );
+  });
+
+  it("copies the objects once in a step that adds layers and groups between them", () => {
+    const start = sample();
+    const names = Array.from({ length: 30 }, (_, at) => `part ${at}`);
+    const { document, inverses } = applyAll(
+      start,
+      names.flatMap((name, at): Operation[] => [
+        { type: "add-layer", index: at, layer: layer(name) },
+        { type: "add-group", group: { id: `group ${at}`, name } },
+        {
+          type: "add-object",
+          object: rect(name, { group: `group ${at}` }),
+          layer: name,
+          index: 0,
+        },
+        { type: "update-layer", id: name, patch: { kerf: 0.1 } },
+      ]),
+    );
+    // A record made by more than sixteen copies tells no more what changed since the first.
+    assert.deepEqual(changedSince(start.objects, document.objects), names);
+    assert.deepEqual(
+      document.layers.slice(0, 30).map((each) => [...each.objects, each.kerf]),
+      names.map((name) => [name, 0.1]),
+    );
+    assert.deepEqual(document.layers.slice(30), start.layers);
+    assert.deepEqual(applyAll(document, inverses).document, {
+      ...start,
+      groups: {},
+    });
   });
 
   it("takes a time in the number of objects of a step, not in its square", () => {

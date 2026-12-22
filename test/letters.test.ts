@@ -406,6 +406,18 @@ describe("letters welded into one piece", () => {
     assert.equal(connectors.length, 1);
   });
 
+  it("joins pieces that only touch by a level connector as long as it is wide", () => {
+    const pieces = piecesOf([square(0, 0, 10), square(10, 0, 10)]);
+    assert.deepEqual(connectorsOf(pieces, 10, 1), [
+      [
+        [9.5, 9.5],
+        [10.5, 9.5],
+        [10.5, 8.5],
+        [9.5, 8.5],
+      ],
+    ]);
+  });
+
   it("joins a dot with nothing below it to the nearest piece on the line", () => {
     const pieces = piecesOf([
       square(0, 0, 10),

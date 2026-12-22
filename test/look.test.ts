@@ -111,6 +111,12 @@ describe("the look of a material", () => {
       stroke: wood.engrave,
       strokeWidth: 0.15,
     });
+    // Nor has one whose gradient was taken away, as the inspector leaves it.
+    assert.deepEqual(
+      lookedObject(shape({ gradient: null } as never), "engrave-vector", wood)
+        ?.style,
+      { fill: null, stroke: wood.engrave, strokeWidth: 0.15 },
+    );
     assert.equal(light("#f5f0e6"), true);
     assert.equal(light("#808080"), false);
     assert.equal(light("red"), false);

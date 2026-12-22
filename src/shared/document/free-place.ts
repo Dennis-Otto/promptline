@@ -13,6 +13,7 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
+  plateArtboard,
   plateLeft,
   plateTop,
   withoutHelpers,
@@ -468,7 +469,8 @@ export function plateGrid(
   plate: number,
   cells = FREE_CELLS,
 ): FreeGrid {
-  const { width, height } = document.artboard;
+  // Its own size, where the plate is made on another machine than the artboard's.
+  const { width, height } = plateArtboard(document, plate);
   const left = plateLeft(document, plate);
   const top = plateTop(document, plate);
   const grid = new FreeGrid({ x: left, y: top, width, height }, cells);

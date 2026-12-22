@@ -67,6 +67,21 @@ describe("matrices and boxes of outlines", () => {
       [0, 0, 10, 750],
     );
     assert.equal(boxOfSubpaths([]), null);
+    // More points than Math.min takes at once.
+    const long: Subpath = {
+      start: [0, 0],
+      segments: Array.from({ length: 300_000 }, (_, at) => ({
+        kind: "L",
+        to: [at % 500, -at],
+      })),
+      closed: false,
+    };
+    assert.deepEqual(boxOfSubpaths([long, curve]), {
+      x: 0,
+      y: -299_999,
+      width: 499,
+      height: 300_006.5,
+    });
     const a = { x: 0, y: 0, width: 5, height: 5 };
     assert.equal(boxesMeet(a, { x: 5, y: 5, width: 1, height: 1 }), true);
     assert.equal(boxesMeet(a, { x: 6, y: 0, width: 1, height: 1 }), false);
@@ -173,6 +188,24 @@ describe("a convex clip", () => {
     // A part with no segments is wholly where its start is.
     const point: Subpath = { start: [1, 1], segments: [], closed: false };
     assert.equal(clipToConvex([point], clip, false)[0], point);
+  });
+
+  it("leaves out a curve that only touches an edge from outside, as in its middle", () => {
+    // Down to y = 0 at its middle and back up, above a square whose top edge is there.
+    const arch: Subpath = {
+      start: [2, -6],
+      segments: [{ kind: "C", c1: [4, 2], c2: [6, 2], to: [8, -6] }],
+      closed: false,
+    };
+    const edges = convexPolygon([square(0, 0, 10)]) as Point[];
+    assert.deepEqual(clipToConvex([arch], edges, false), []);
+    // Of one that lies inside and touches the edge, all stays.
+    const inside: Subpath = {
+      start: [2, 6],
+      segments: [{ kind: "C", c1: [4, -2], c2: [6, -2], to: [8, 6] }],
+      closed: false,
+    };
+    assert.deepEqual(clipToConvex([inside], edges, false), [inside]);
   });
 
   it("splits curves where they cross its edges", () => {

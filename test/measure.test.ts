@@ -370,6 +370,118 @@ describe("how far apart two parts are", () => {
     assert.equal(apart(document, ["a"], ["missing"]), null);
   });
 
+  it("overlaps where a part lies on a group, however many of its outlines are round it", () => {
+    const plaque = drawing([
+      rect("plaque", 0, 0, 100, 60),
+      rect("frame", 5, 5, 90, 50),
+      rect("on it", 45, 25, 10, 10),
+      // A ring whose hole is as wide as the frame, and what lies in the hole.
+      pathOf("ring", [[0, 0]], true, {
+        d: "M200 0 h60 v60 h-60 Z M210 10 v40 h40 v-40 Z",
+      }),
+      rect("in the hole", 225, 25, 10, 10),
+    ]);
+    const group = ["plaque", "frame"];
+    assert.equal(apart(plaque, group, ["on it"])?.overlap, true);
+    assert.equal(apart(plaque, ["on it"], group)?.overlap, true);
+    assert.equal(apart(plaque, group, ["on it"])?.outline, 20);
+    const hole = apart(plaque, ["ring"], ["in the hole"]);
+    assert.equal(hole?.overlap, false);
+    assert.equal(hole?.outline, 15);
+  });
+
+  it("finds the least distance among many outlines, and between long ones", () => {
+    // Circles of many points and of few, beside each other in rows, the nearest two in
+    // the middle of both groups.
+    const circles = (id: string, left: number, points: number, inner: number) =>
+      Array.from({ length: 12 }, (_, at) => {
+        const [x, y] = [left + (at % 3) * 20, Math.floor(at / 3) * 20];
+        const r = at === inner ? 9 : 6;
+        return pathOf(
+          `${id}${at}`,
+          Array.from({ length: points }, (_, n): [number, number] => [
+            x + r * Math.cos((2 * Math.PI * n) / points),
+            y + r * Math.sin((2 * Math.PI * n) / points),
+          ]),
+          true,
+        );
+      });
+    for (const points of [8, 400]) {
+      const document = drawing([
+        ...circles("a", 0, points, 5),
+        ...circles("b", 70, points, 3),
+      ]);
+      const ids = Object.keys(document.objects);
+      const [one, other] = ["a", "b"].map((id) =>
+        ids.filter((each) => each.startsWith(id)),
+      ) as [string[], string[]];
+      // Between the middles at 40, 20 and 70, 20, each of a radius of 9 mm.
+      near(apart(document, one, other)?.outline as number, 12, 1e-9);
+      near(apart(document, other, one)?.outline as number, 12, 1e-9);
+      assert.equal(apart(document, one, other)?.overlap, false);
+    }
+  });
+
+  it("goes by the teeth of two long outlines, and by the nearest of several shapes", () => {
+    // Two zigzags one under the other, whose teeth reach far into each other.
+    const zigzag = (id: string, y: number) =>
+      pathOf(
+        id,
+        Array.from({ length: 200 }, (_, at): [number, number] => [
+          at,
+          y + (at % 2) * 20,
+        ]),
+        false,
+      );
+    const teeth = drawing([zigzag("lower", 105), zigzag("upper", 100)]);
+    near(
+      apart(teeth, ["lower"], ["upper"])?.outline as number,
+      5 / Math.hypot(1, 20),
+      1e-9,
+    );
+    // One to the right, and one across the corner that is farther.
+    const boxes = drawing([
+      rect("a", 0, 0, 10, 10),
+      rect("right", 22, 0, 10, 10),
+      rect("corner", 20, 20, 10, 10),
+    ]);
+    assert.equal(apart(boxes, ["a"], ["right", "corner"])?.outline, 12);
+    // One between the shapes of the other part, and one that crosses the farther of them.
+    const crossed = drawing([
+      rect("between", 40, 0, 5, 5),
+      rect("on it", 95, 0, 10, 10),
+      rect("left", 0, 0, 10, 10),
+      rect("far", 100, 0, 10, 10),
+    ]);
+    const both = apart(crossed, ["between", "on it"], ["left", "far"]);
+    assert.equal(both?.outline, 0);
+    assert.equal(both?.overlap, true);
+  });
+
+  it("measures two groups of thousands of shapes at once", () => {
+    const shapes = (id: string, left: number) =>
+      Array.from({ length: 3000 }, (_, at) =>
+        pathOf(
+          `${id}${at}`,
+          circlePoints(
+            left + (at % 60) * 5,
+            Math.floor(at / 60) * 5,
+            2,
+            0,
+            360,
+            15,
+          ),
+        ),
+      );
+    const document = drawing([...shapes("a", 0), ...shapes("b", 310)]);
+    const ids = Object.keys(document.objects);
+    const started = performance.now();
+    const between = apart(document, ids.slice(0, 3000), ids.slice(3000));
+    near(between?.outline as number, 11, 1e-9);
+    // Each outline of one part against every point of the other took half a minute.
+    assert.ok(performance.now() - started < 2000);
+  });
+
   it("is kept for a selection of two parts, as the inspector shows it", () => {
     const welcome = grouped();
     // The star and the circle are one group, and so one part.
@@ -456,6 +568,21 @@ describe("the largest empty rectangle", () => {
     // The second plate begins 330 mm across, the space beside a plate of 300 mm.
     near(free.x, 430, 0.75 * 2);
     near(free.x + free.width, 630, 1e-9);
+  });
+
+  it("is that of the plate's own machine, with its share of it", () => {
+    const free = freeRectangle(
+      drawing([rect("there", 365, 0, 330, 210)], {
+        plates: 2,
+        plateMachines: ["", "o1"],
+      }),
+      1,
+    );
+    // Below what covers the upper half of the O1's board of 330 × 420 mm.
+    assert.equal(free?.x, 365);
+    assert.equal(free?.width, 330);
+    near(free?.height as number, 210, (2 * 420) / 400);
+    near(free?.share as number, 0.5, 0.005);
   });
 });
 

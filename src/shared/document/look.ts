@@ -4,6 +4,7 @@
  * colour that the laser burns or frosts, cuts as the dark line of a burnt edge or the
  * bright one of polished acrylic, and nothing of helpers or of layers the laser leaves.
  */
+import { keptBy } from "../kept.ts";
 import { MATERIALS } from "./materials.ts";
 import type { Document, DrawObject, Process } from "./model.ts";
 
@@ -186,7 +187,8 @@ export function lookedObject(
   }
   // An engraving: its area and its line in the colour of the burn; a light colour,
   // white by the custom of the workshop, stays the material, as over another engraving.
-  const filled = style.fill !== null || style.gradient !== undefined;
+  // A gradient that was taken away leaves null, and no area where there is no fill.
+  const filled = style.fill !== null || Boolean(style.gradient);
   const burn = (color: string | null) =>
     color !== null && light(color) ? look.sheet : look.engrave;
   return {
@@ -216,18 +218,16 @@ const tidy = (value: number) => Math.round(value * 100) / 100;
  * few mm apart, each bending in its own way, the same for the same size.
  */
 export function grainPath(width: number, height: number): string {
-  const key = `${width}×${height}`;
-  const known = grains.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const made = grainOf(width, height);
-  grains.set(key, made);
-  return made;
+  return grains({ width, height });
 }
 
-/** The grain of each size of sheet, which stays as it is. */
-const grains = new Map<string, string>();
+/** The grain of the sizes of sheet shown last, some 80 KB each, as while one is dragged to its size. */
+const grains = keptBy(
+  ({ width, height }: { width: number; height: number }) =>
+    `${width}×${height}`,
+  ({ width, height }) => grainOf(width, height),
+  8,
+);
 
 function grainOf(width: number, height: number): string {
   // A small generator of numbers, so that the grain stays as it is.

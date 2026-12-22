@@ -11,6 +11,7 @@ import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plates.ts";
@@ -291,6 +292,28 @@ describe("the free space of a plate and of a part", () => {
       1,
     ).largest() as { width: number };
     near(later.width, 300, 1e-9);
+  });
+
+  it("is that of the plate's own machine, where it has one", () => {
+    // The X1's area beside the O1's board of 330 × 420 mm and its small one of 122 mm.
+    const document = {
+      ...createDocument({ width: 615, height: 320, machine: "x1" }),
+      plates: 3,
+      plateMachines: ["", "o1", "o1-small"],
+    } as Document;
+    for (const [at, width, height] of [
+      [0, 615, 320],
+      [1, 330, 420],
+      [2, 330, 122],
+    ] as const) {
+      const [left, top] = plateCornerOf(document, at);
+      const grid = plateGrid(document, at);
+      assert.deepEqual(grid.largest(), { x: left, y: top, width, height });
+      const placed = grid.place(200, 100, "bottom-right", 5);
+      assert.ok(placed);
+      near(placed.x - left, width - 205, grid.cell);
+      near(placed.y - top, height - 105, grid.cell);
+    }
   });
 
   it("is a part's: inside its outline, off its holes and what is engraved on it", () => {

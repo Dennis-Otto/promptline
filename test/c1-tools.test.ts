@@ -38,7 +38,8 @@ import {
   PRINT_EFFECTS,
   TIPS,
 } from "../src/shared/document/c1-tools.ts";
-import { checkDocument } from "../src/shared/document/check.ts";
+import { checkDocument, leanDocument } from "../src/shared/document/check.ts";
+import { dataUrlOf } from "../src/shared/document/image.ts";
 import {
   createDocument,
   type Document,
@@ -50,6 +51,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 
 const text = textOf("en");
 
@@ -395,6 +397,35 @@ describe("the check of the C1", () => {
       c1Items(paper, () => true).map((item) => item.kind),
       ["iron-on", "iron-on-picture"],
     );
+    // A PNG can, also where the check has its size alone, as in the window and the chat.
+    const png = encodePng({
+      width: 4,
+      height: 4,
+      rgba: new Uint8Array(64).fill(200),
+    });
+    const found = (bytes: Uint8Array) => {
+      const printed = onC1(
+        "print-and-cut",
+        [{ ...jpeg, src: dataUrlOf(bytes, "image/png") } as DrawObject],
+        { ironOn: "light-paper" },
+      );
+      const kinds = checkDocument(printed).map((each) => each.kind);
+      assert.deepEqual(
+        checkDocument(leanDocument(printed)).map((each) => each.kind),
+        kinds,
+      );
+      return kinds.includes("iron-on-picture");
+    };
+    assert.equal(found(png), false);
+    // One of 4 bits, or interlaced, isn't read by its pixels.
+    for (const [at, value] of [
+      [24, 4],
+      [28, 1],
+    ] as const) {
+      const other = Uint8Array.from(png);
+      other[at] = value;
+      assert.equal(found(other), true);
+    }
     for (const kind of [
       "iron-on",
       "iron-on-picture",
