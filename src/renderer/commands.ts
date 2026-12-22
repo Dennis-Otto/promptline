@@ -438,8 +438,8 @@ export const COMMANDS: readonly Command[] = [
     acts: ["background"],
     words: "words.background",
   }),
+  // Only the menu of a right click offers it, whose point says which object.
   menu("cut-out-object", "menu.cutOutObject", "picture", {
-    acts: ["background"],
     words: "words.background",
   }),
   menu("read-text", "menu.readText", "picture", {
