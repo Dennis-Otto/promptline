@@ -5,9 +5,11 @@
  * it: two walls whose slots sit ten mm apart have the same area and the same length, but
  * the piece takes each only in its own place; and the discs of a number lock are one
  * outline turned about its middle, but each has its notch at another of its digits, so
- * that a lock with two of them swapped opens at another code. Plain functions, so that
+ * that a lock with two of them swapped opens at another code. One of 5 mm is no copy of
+ * one of 3 mm either, as each fits only the slots made for it. Plain functions, so that
  * both tell copies alike.
  */
+import { checkThickness } from "../document/check.ts";
 import { fewerLines } from "../document/fewer-lines.ts";
 import type { Document, DrawObject, Process } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
@@ -317,7 +319,7 @@ function coincide(
 }
 
 /**
- * Whether two parts of a document are copies of one: as much material, as long lines,
+ * Whether two parts of a document are copies of one: as thick, as much material, as long lines,
  * spread as far, and holes as large, each within a share of itself, and lying on each
  * other within that share of their size, at least LEAST_APART, with the same marks.
  */
@@ -332,7 +334,13 @@ export function areCopies(
   }
   const near = (a: number, b: number) =>
     Math.abs(a - b) <= share * Math.max(a, b) + 0.01;
-  if (one.holes !== other.holes || !near(one.area, other.area)) {
+  const sheetOf = (part: SolidPart) =>
+    document.assembly?.parts[part.id]?.thickness ?? checkThickness(document);
+  if (
+    sheetOf(one) !== sheetOf(other) ||
+    one.holes !== other.holes ||
+    !near(one.area, other.area)
+  ) {
     return false;
   }
   const [a, b] = [shapeOf(one), shapeOf(other)];

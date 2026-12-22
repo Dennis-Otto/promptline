@@ -1,7 +1,7 @@
 /**
  * The triangles of a part of the 3D view: its laser side and its back, each its outline
  * with its holes, and the walls round the outline and in each hole, as thick as the
- * material, where the part lies in the world. The laser side and the back each take the
+ * material or its own sheet, where the part lies in the world. The laser side and the back each take the
  * marks of their face as a picture, by coordinates that put each mark where the plate
  * shows it, the right side outward; the walls are the dark edge that the laser cuts.
  *
@@ -19,6 +19,7 @@ import {
   type Flip,
   type Frame,
   frameOf,
+  thickOf,
   type Vector,
 } from "../../shared/document/assembly.ts";
 import type { Point } from "../../shared/document/path-data.ts";
@@ -360,7 +361,7 @@ function meshOf(
   };
 }
 
-/** The triangles of a part where it lies, as thick as the material. */
+/** The triangles of a part where it lies, as thick as the material or its own sheet. */
 export function partMesh(part: ModelPart, thickness: number): PartMesh {
   return meshOf(
     {
@@ -370,7 +371,7 @@ export function partMesh(part: ModelPart, thickness: number): PartMesh {
       flip: part.back?.flip ?? "sideways",
     },
     part.frame,
-    thickness,
+    thickOf(part, thickness),
     null,
   );
 }

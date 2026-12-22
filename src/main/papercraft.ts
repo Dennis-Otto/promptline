@@ -13,6 +13,7 @@ import {
   readModel,
 } from "../shared/crystal/mesh.ts";
 import { model3dOf } from "../shared/crystal/model3d.ts";
+import { thickOf } from "../shared/document/assembly.ts";
 import {
   type Document,
   DocumentError,
@@ -361,7 +362,11 @@ export function designModel(model: SolidModel, part?: string): Mesh {
         `The 3D view has no part ${part}: ${model.parts.map((each) => each.name).join(", ") || "none"}.`,
       );
     }
-    return plateMesh(found.outline, model.thickness, found.frame);
+    return plateMesh(
+      found.outline,
+      thickOf(found, model.thickness),
+      found.frame,
+    );
   }
   if (!model.assembled || model.parts.length === 0) {
     throw new DocumentError(
@@ -369,7 +374,7 @@ export function designModel(model: SolidModel, part?: string): Mesh {
     );
   }
   const points = model.parts.flatMap((each) =>
-    [0, model.thickness].flatMap((depth) =>
+    [0, thickOf(each, model.thickness)].flatMap((depth) =>
       hullPoints(each.outline).map(
         ([x, y]) =>
           [0, 1, 2].map(

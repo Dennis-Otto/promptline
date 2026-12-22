@@ -432,6 +432,49 @@ describe("make_board_kit, the tool of the chat", () => {
     assert.equal(space.history.document.assembly?.thickness, 5);
   });
 
+  it("stands a board of another sheet in 3D with its own thickness, its slots as wide as what goes through", async () => {
+    const { space, call } = spaceOf();
+    const made = await call("make_board_kit", {
+      name: "Kasten",
+      boards: [
+        {
+          name: "Boden",
+          seen: "top",
+          rect: [-10, -10, 110, 80],
+          at: [0],
+          thickness: 5,
+        },
+        { name: "Wand", seen: "front", rect: [0, 0, 100, 45], at: [0, 67] },
+        { name: "Seite", seen: "side", rect: [0, 0, 70, 45], at: [0, 97] },
+      ],
+    });
+    assert.equal(made.placed, 5);
+    const { document } = space.history;
+    const [bottom, ...walls] = made.parts.map(
+      ({ id }) => document.assembly?.parts[id],
+    );
+    assert.equal(bottom?.thickness, 5);
+    assert.deepEqual(
+      walls.map((wall) => wall?.thickness),
+      [undefined, undefined, undefined, undefined],
+    );
+    assert.equal(document.assembly?.thickness, 3);
+    // Every slot of the bottom is as wide as a wall is thick, and the tabs go through all of it.
+    const floor = document.objects[made.parts[0]?.id as string];
+    assert.ok(floor?.kind === "path");
+    const [, ...slots] = outlinesOfData(floor.d).loops as Point[][];
+    assert.ok(slots.length >= 8);
+    for (const slot of slots) {
+      const spans = [0, 1].map((axis) => {
+        const along = slot.map((point) => point[axis] as number);
+        return Math.max(...along) - Math.min(...along);
+      });
+      assert.ok(Math.abs(Math.min(...spans) - 3) < 0.02, spans.join());
+    }
+    // They go together, as the check of a build finds.
+    assert.ok(!("fit" in made));
+  });
+
   it("crosses dividers of an organizer with half a slot each, though they stand on its floor", async () => {
     const { call, space } = spaceOf();
     const made = await call("make_board_kit", {

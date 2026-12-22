@@ -270,6 +270,7 @@ describe("a guide kept beside its PDF", () => {
         ...part,
         objects: [`o${at}`],
         plates: [1, 2],
+        sheets: [3, 5],
       })),
       plates: [{ number: 2, name: "", svg: "<svg></svg>" }],
       chapters: [{ title: "Frame", picture: TWO }],
@@ -302,6 +303,7 @@ describe("a guide kept beside its PDF", () => {
     });
     assert.deepEqual(guidePictureNames(full), [ONE, TWO, THREE, FOUR]);
     assert.deepEqual(phoneGuide(full).parts[0]?.plates, [1, 2]);
+    assert.deepEqual(phoneGuide(full).parts[0]?.sheets, [3, 5]);
     assert.deepEqual(
       guide.steps.map(({ counts, hold }) => ({ counts, hold })),
       [
@@ -325,6 +327,8 @@ describe("a guide kept beside its PDF", () => {
       { ...full, parts: [{ ...part, plates: 1 }] },
       { ...full, parts: [{ ...part, plates: [0] }] },
       { ...full, parts: [{ ...part, plates: ["1"] }] },
+      { ...full, parts: [{ ...part, sheets: 3 }] },
+      { ...full, parts: [{ ...part, sheets: ["3"] }] },
       { ...full, piece: "piece.png" },
       { ...full, chapters: "Frame" },
       { ...full, chapters: [null] },

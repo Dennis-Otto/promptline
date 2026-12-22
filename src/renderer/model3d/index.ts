@@ -42,7 +42,11 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import type { Flip, Vector } from "../../shared/document/assembly.ts";
+import {
+  type Flip,
+  thickOf,
+  type Vector,
+} from "../../shared/document/assembly.ts";
 import type { Locale, Text } from "../../shared/i18n.ts";
 import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
 import { WOOD } from "../../shared/solid/build.ts";
@@ -159,6 +163,8 @@ interface ShapeMade {
   readonly width: number;
   readonly height: number;
   readonly flip: Flip;
+  /** How thick it is, in mm. */
+  readonly thickness: number;
   readonly coloured: boolean;
   /** Its geometry for meshes of their own, once made. */
   geometry: BufferGeometry | null;
@@ -1263,12 +1269,12 @@ export function mountModel(
         width: made.width,
         height: made.height,
         flip: made.flip,
+        thickness: made.thickness,
         coloured: made.coloured,
       }),
     );
     maker.make(
       job,
-      model.thickness,
       colours,
       (at, mesh) => madeNow(wanted[at] as ShapeMade, mesh),
       () => undefined,
@@ -1285,9 +1291,10 @@ export function mountModel(
     wanted: ShapeMade[],
   ): ShapeMade => {
     const flip = part.back?.flip ?? "sideways";
+    const thickness = thickOf(part, model.thickness);
     const key = marked
-      ? `own|${model.thickness}|${flip}|${part.form}`
-      : `batch|${model.thickness}|${part.form}`;
+      ? `own|${thickness}|${flip}|${part.form}`
+      : `batch|${thickness}|${part.form}`;
     const list = shapes.get(key) ?? [];
     const found = list.find(
       (made) => made.shape === part.shape || sameShape(made.shape, part.shape),
@@ -1301,6 +1308,7 @@ export function mountModel(
       width: part.width,
       height: part.height,
       flip,
+      thickness,
       coloured: !marked,
       geometry: null,
       batched: -1,
@@ -1337,7 +1345,11 @@ export function mountModel(
         shown = kept;
       } else {
         const made = shapeOf(part, marked, wanted);
-        const bounds = worldBounds(part.shape, part.frame, model.thickness);
+        const bounds = worldBounds(
+          part.shape,
+          part.frame,
+          thickOf(part, model.thickness),
+        );
         if (kept && kept.made === made && kept.marked === marked) {
           // The same shape elsewhere: it moves.
           before.delete(part.id);

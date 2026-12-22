@@ -16,6 +16,8 @@ import {
 /** A shape to make, for a mesh of its own or for the batch of plain parts, which has colours. */
 export interface MeshShape extends ShapeInput {
   readonly coloured: boolean;
+  /** How thick it is, in mm. */
+  readonly thickness: number;
 }
 
 /** What the page asks of the worker: to make the meshes of shapes, or to stop making those of a job. */
@@ -23,7 +25,6 @@ export type MeshMessage =
   | {
       readonly kind: "make";
       readonly id: number;
-      readonly thickness: number;
       readonly colours: MeshColours;
       readonly shapes: readonly MeshShape[];
     }
@@ -114,7 +115,7 @@ export class MeshQueue {
     do {
       const shape = job.shapes[job.next] as MeshShape;
       meshes.push(
-        shapeMesh(shape, job.thickness, shape.coloured ? job.colours : null),
+        shapeMesh(shape, shape.thickness, shape.coloured ? job.colours : null),
       );
       job.next += 1;
     } while (
@@ -152,7 +153,6 @@ export interface Mesher {
    */
   make(
     shapes: readonly MeshShape[],
-    thickness: number,
     colours: MeshColours,
     each: (at: number, mesh: PartMesh) => void,
     done: () => void,
@@ -178,7 +178,6 @@ export function mesher(
 ): Mesher {
   interface Running {
     readonly shapes: readonly MeshShape[];
-    readonly thickness: number;
     readonly colours: MeshColours;
     readonly each: (at: number, mesh: PartMesh) => void;
     readonly done: () => void;
@@ -238,7 +237,6 @@ export function mesher(
         onPage().take({
           kind: "make",
           id,
-          thickness: job.thickness,
           colours: job.colours,
           shapes: job.shapes.slice(rest),
         });
@@ -249,15 +247,15 @@ export function mesher(
     get offPage() {
       return worker !== null;
     },
-    make(shapes, thickness, colours, each, done) {
+    make(shapes, colours, each, done) {
       const id = next;
       next += 1;
       if (shapes.length === 0) {
         done();
         return { cancel() {} };
       }
-      running.set(id, { shapes, thickness, colours, each, done, next: 0 });
-      send({ kind: "make", id, thickness, colours, shapes });
+      running.set(id, { shapes, colours, each, done, next: 0 });
+      send({ kind: "make", id, colours, shapes });
       return {
         cancel() {
           if (running.delete(id)) {

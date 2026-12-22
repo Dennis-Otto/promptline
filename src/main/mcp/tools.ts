@@ -409,6 +409,7 @@ import {
   MAX_GUIDES,
   MAX_KERF,
   MAX_PLATE_NAME,
+  MAX_PLATES,
   newId,
   noSuchLayer,
   ownPlateMachine,
@@ -864,6 +865,7 @@ import {
   MAX_LEFT_REASON,
   MIN_TILT_AXIS,
   type Placement,
+  thickOf,
   tiltedPoint,
   unitAxis,
   worldBox,
@@ -941,6 +943,11 @@ import {
   TURN_SECONDS,
   VIDEO_FPS,
 } from "../../shared/solid/product.ts";
+import {
+  ownThicknesses,
+  plateSheets,
+  type SheetAsked,
+} from "../../shared/solid/sheets.ts";
 import {
   newParts,
   orderGaps,
@@ -1696,6 +1703,7 @@ function plateEntry(document: Document, plate: PlateSummary, all = false) {
   const cut = !all && objects.length > LISTED_PLATE_OBJECTS;
   const back = backOf(document, plate.at) ?? backAt(document, plate.at);
   const blank = back ? blankOf(document, back) : null;
+  const sheet = plateSheets(document, solidParts(document)).get(plate.at);
   return {
     plate: plate.at + 1,
     ...(plate.name ? { name: plate.name } : {}),
@@ -1720,6 +1728,7 @@ function plateEntry(document: Document, plate: PlateSummary, all = false) {
           more: `the first ${LISTED_PLATE_OBJECTS} of ${objects.length} objects: list_plates with plate ${plate.at + 1} lists all`,
         }
       : {}),
+    ...(sheet === undefined ? {} : { sheet }),
     seconds: Math.round(plate.seconds),
   };
 }
@@ -2047,6 +2056,12 @@ function quoteEntry(
         amount: Math.round(plate.use.amount * 1000) / 1000,
         cost: inCurrency(plate.use.cost),
       },
+      ...(plate.sheets
+        ? {
+            sheets: plate.sheets,
+            note: `Its parts are ${plate.sheets.join(" and ")} mm thick, while the quote reckons them at the price of the drawing's material: tell the user.`,
+          }
+        : {}),
       machines: plate.machines.map((machine) => ({
         device: machine.device,
         seconds: Math.round(machine.seconds),
@@ -3267,7 +3282,7 @@ function partEntries(
                 middle: worldPoint(
                   frameOf(placement),
                   [x + width / 2 - part.box.x, y + height / 2 - part.box.y],
-                  (thickness ?? 0) / 2,
+                  thickOf(placement, thickness ?? 0) / 2,
                 ).map(round),
               }
             : {}),
@@ -4346,6 +4361,70 @@ function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
 }
 
 const mm = (what: string) => z.number().describe(`${what}, in mm`);
+
+/** The parts cut from other sheets than the material, as place_parts and assemble_parts take them. */
+const sheetsInput = z
+  .array(
+    z.object({
+      thickness: mm("How thick they are; null for as thick as the material")
+        .positive()
+        .max(MAX_ASSEMBLY_THICKNESS)
+        .nullable(),
+      parts: z
+        .array(z.string())
+        .max(MAX_ASSEMBLY_PARTS)
+        .optional()
+        .describe("Their ids, as list_parts gives them"),
+      plate: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "Instead of ids, the plate that they are cut from, counted from 1: all of its parts",
+        ),
+    }),
+  )
+  .max(MAX_PLATES)
+  .optional()
+  .describe(
+    "Parts of another thickness than the material, each sheet with its parts or its plate, such as a base of 5 mm under walls of 3 mm, or a front of 2 mm acrylic. A slot takes the part that is as thick as the slot is wide, so name the sheets before parts are put together. A part keeps its thickness however it is placed again, and one placed later from a plate of such parts takes theirs",
+  );
+
+/**
+ * The sheets that a tool names, for the parts that it takes: a DocumentError where one
+ * names no part of them, by its ids or its plate.
+ */
+function sheetsAsked(
+  sheets: z.infer<typeof sheetsInput>,
+  parts: readonly SolidPart[],
+  what: string,
+): SheetAsked[] {
+  const ids = new Set(parts.map((part) => part.id));
+  return (sheets ?? []).map(({ thickness, parts: named, plate }) => {
+    const unknown = (named ?? []).filter((id) => !ids.has(id));
+    if (unknown.length > 0) {
+      throw new DocumentError(
+        `The sheets name parts that aren't ${what}: ${unknown.join(", ")}. list_parts gives the ids of the parts.`,
+      );
+    }
+    if (
+      !named?.length &&
+      !parts.some((part) => plate !== undefined && part.plate === plate - 1)
+    ) {
+      throw new DocumentError(
+        plate === undefined
+          ? "Each sheet names its parts by their ids, or their plate."
+          : `No part of plate ${plate} is ${what}.`,
+      );
+    }
+    return {
+      thickness,
+      parts: named,
+      plate: plate === undefined ? undefined : plate - 1,
+    };
+  });
+}
 
 /** How far the print of a sticker reaches beyond its cut. */
 const bleedInput = mm(
@@ -10197,14 +10276,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      // The parts by the letters that label_parts scored on them, where it did.
-      const lettering = guideLettering(
-        document,
+      const thickness =
         buildThickness(document, libraryOf(workspace)) ??
-          checkThickness(document),
-        args.parts,
-      );
-      const parts = guideParts(document, lettering.parts);
+        checkThickness(document);
+      // The parts by the letters that label_parts scored on them, where it did.
+      const lettering = guideLettering(document, thickness, args.parts);
+      const parts = guideParts(document, lettering.parts, thickness);
       // Each reason at once: the agent tried seven times, mending one reason a time.
       const reasons: string[] = [];
       if (lettering.mismatches.length > 0) {
@@ -10831,7 +10908,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The parts are in the order that one puts them in, as they were placed first, which the 3D pictures and the views of a guide count; order puts parts placed already in another, such as a windscreen before the bonnet that leaves it no room to go in, without placing them again. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, where more than ${LISTED_PLACED} are placed those of this call alone, each with its place in the order, and how many in all (total), the parts left out with why, marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do, none where all show; and fit: what the fit of the placed parts shows, as the check of a build finds it, such as a finger or a stem inside another part, slots that stay empty or a part that touches none, each in words: place such a part again where its fingers go into the slots that they are for, as a windscreen with its stems in the notches of the side walls and its top edge flush with the roof, before you go on; none where all fit.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material, or as sheets says of parts cut from another. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The parts are in the order that one puts them in, as they were placed first, which the 3D pictures and the views of a guide count; order puts parts placed already in another, such as a windscreen before the bonnet that leaves it no room to go in, without placing them again. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, where more than ${LISTED_PLACED} are placed those of this call alone, each with its place in the order, and how many in all (total), the parts left out with why, marks: what the assembled piece now covers or shows the wrong way of the engravings, texts and pictures, as check_document finds them, each in words with what to do, none where all show; and fit: what the fit of the placed parts shows, as the check of a build finds it, such as a finger or a stem inside another part, slots that stay empty or a part that touches none, each in words: place such a part again where its fingers go into the slots that they are for, as a windscreen with its stems in the notches of the side walls and its top edge flush with the roof, before you go on; none where all fit.`,
     input: {
       parts: z
         .array(
@@ -10952,8 +11029,9 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Placed parts by their ids in the order that one puts them in: from the place of the first of them now on, they come in this order, and the others after them in theirs",
         ),
+      sheets: sheetsInput,
       thickness: mm(
-        "The thickness of the material, where the material of the drawing doesn't say it, or another",
+        "The thickness of the material, where the material of the drawing doesn't say it, or another; that of every part without a sheet of its own",
       )
         .positive()
         .max(MAX_ASSEMBLY_THICKNESS)
@@ -10962,7 +11040,15 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (
       workspace,
-      { parts = [], leave_out = [], remove = [], clear, order = [], thickness },
+      {
+        parts = [],
+        leave_out = [],
+        remove = [],
+        clear,
+        order = [],
+        sheets,
+        thickness,
+      },
     ) => {
       const document = workspace.history.document;
       const known = new Map(
@@ -11045,6 +11131,26 @@ export const TOOLS: readonly Tool[] = [
           ...(part.on === undefined ? {} : { on: part.on }),
         };
       }
+      // How thick each is where that isn't the material: as asked, as it was, or as the
+      // parts of its plate.
+      const all = [...known.values()];
+      const own = ownThicknesses(
+        document,
+        all,
+        thickness ?? buildThickness(document, libraryOf(workspace)),
+        sheetsAsked(
+          sheets,
+          all.filter((part) => kept[part.id]),
+          "placed",
+        ),
+      );
+      let thicker = 0;
+      for (const [id, placement] of Object.entries(kept)) {
+        const thick = own.get(id);
+        thicker += placement.thickness === thick ? 0 : 1;
+        const { thickness: _, ...place } = placement;
+        kept[id] = thick === undefined ? place : { ...place, thickness: thick };
+      }
       // A part glued on another stays glued on it while both stay placed, never round in a ring.
       for (const [id, placement] of Object.entries(kept)) {
         if (placement.on !== undefined && !kept[placement.on]) {
@@ -11119,7 +11225,9 @@ export const TOOLS: readonly Tool[] = [
             ? `Leave ${leave_out.length} part${leave_out.length === 1 ? "" : "s"} out of 3D`
             : order.length > 0
               ? "Change the order of the parts in 3D"
-              : "Change the parts in 3D",
+              : sheets && thicker > 0
+                ? `Set the thickness of ${thicker} part${thicker === 1 ? "" : "s"} in 3D`
+                : "Change the parts in 3D",
         [{ type: "set-assembly", assembly }],
       );
       const thick = buildThickness(after, libraryOf(workspace));
@@ -11149,6 +11257,9 @@ export const TOOLS: readonly Tool[] = [
             (known.get(id) as SolidPart).box,
             thick ?? 0,
           ),
+          ...(placement.thickness === undefined
+            ? {}
+            : { thickness: placement.thickness }),
           ...(placement.tilt
             ? {
                 at: placement.at,
@@ -11464,6 +11575,7 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Which box each kit goes on; unless given, a hinge goes on the first box whose lid is hinged, a latch or a lock on the first box with a lid",
         ),
+      sheets: sheetsInput,
       title: z
         .string()
         .min(1)
@@ -11480,7 +11592,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: async (workspace, { on = [], title, solidcraft }) => {
+    run: async (workspace, { on = [], sheets, title, solidcraft }) => {
       // What SolidCraft needs, before the parts are assembled as a step.
       const solid = solidcraft ? workspace.solidcraft : null;
       if (solidcraft) {
@@ -11526,6 +11638,7 @@ export const TOOLS: readonly Tool[] = [
         document: withoutPixels(document),
         thickness,
         on: mounts,
+        sheets: sheetsAsked(sheets, parts, "cut out"),
       });
       sameDesign(workspace, document, "its parts were put together");
       const after = step(workspace, "Assemble the parts in 3D", [
@@ -17875,7 +17988,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_flat_parts",
     title: "Take a 3D model apart into flat parts",
     description:
-      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together in the 3D view, in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as one of them first), the model that an object of the drawing holds (picture, as add_3d_model made it), a round body that you describe as shapes (solid), or the body that SolidCraft has open (solidcraft; body names one of several). Each board becomes a part with its outline, its holes and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards; boards that take the same place get fingers at corners, tabs in slots where one ends on another, or half a slot each where they cross. A body that is no board, such as a vase, comes apart into layers as thick as the sheet, each with the line where the next one stands. sheet is the thickness of the material in mm: the drawing's, else that of the model's boards, unless given; boards drawn for another become as thick as it, their fingers and slots made anew, while the model stays as large; keep leaves them as drawn and glues one as thick as two sheets of them. size makes the model so long along its longest side; scale makes all of it so large that its boards are as thick as sheet. letters scores each part's letter where the piece hides it, as label_parts does; for layers unless given. A part of another thickness goes onto a plate of its own and stays out of the 3D view; a rod is named to buy. Refuses a model whose parts are larger than the plate, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user. The parts stand together already: offer_3d_view and make_assembly_guide take them without assemble_parts.",
+      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together in the 3D view, in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as one of them first), the model that an object of the drawing holds (picture, as add_3d_model made it), a round body that you describe as shapes (solid), or the body that SolidCraft has open (solidcraft; body names one of several). Each board becomes a part with its outline, its holes and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards; boards that take the same place get fingers at corners, tabs in slots where one ends on another, or half a slot each where they cross. A body that is no board, such as a vase, comes apart into layers as thick as the sheet, each with the line where the next one stands. sheet is the thickness of the material in mm: the drawing's, else that of the model's boards, unless given; boards drawn for another become as thick as it, their fingers and slots made anew, while the model stays as large; keep leaves them as drawn and glues one as thick as two sheets of them. size makes the model so long along its longest side; scale makes all of it so large that its boards are as thick as sheet. letters scores each part's letter where the piece hides it, as label_parts does; for layers unless given. A part of another thickness goes onto a plate of its own; a rod is named to buy. Refuses a model whose parts are larger than the plate, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user. The parts stand together already: offer_3d_view and make_assembly_guide take them without assemble_parts.",
     input: {
       file: z
         .string()

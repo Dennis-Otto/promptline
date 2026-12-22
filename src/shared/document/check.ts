@@ -14,7 +14,9 @@ import { contentKey, kept, keptBy, objectKey } from "../kept.ts";
 import { buildParts } from "../solid/build.ts";
 import { pinFits } from "../solid/fit.ts";
 import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
+import { layerOfObjects } from "../solid/marks.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
+import { objectSheets } from "../solid/sheets.ts";
 import { helpsToBuild } from "../solid/upright.ts";
 import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
@@ -113,6 +115,8 @@ export const FINDINGS = [
   "print-limit",
   "too-thick",
   "step-order",
+  // The sheets of the parts (solid/sheets.ts).
+  "other-sheet",
   // A cup on the rotary attachment of the X1 (x1-rotary.ts).
   "rotary-co2",
   "rotary-size",
@@ -190,6 +194,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "print-limit": "error",
   "too-thick": "error",
   "step-order": "warning",
+  "other-sheet": "warning",
   "rotary-co2": "error",
   "rotary-size": "warning",
   "rotary-taper": "warning",
@@ -1328,8 +1333,10 @@ export function checkReport(
     }
   }
   const thickness = checkThickness(document);
+  const sheets = objectSheets(document, thickness);
   items.push(
-    ...webItems(webbed, thickness),
+    ...webItems(webbed, thickness, sheets),
+    ...sheetItems(document, thickness, sheets),
     ...assemblyItems(document, thickness),
   );
   // Outlines to cut that cross are parts on each other as well, nearer than any gap.
@@ -1374,7 +1381,12 @@ export function checkReport(
   // Across the devices of a project made on several, as xTool Studio checks them.
   const known =
     document.assembly?.thickness ?? materialThickness(document, MATERIALS);
-  for (const found of deviceFindings(document, projectSteps(drawn), known)) {
+  for (const found of deviceFindings(
+    document,
+    projectSteps(drawn),
+    known,
+    sheets,
+  )) {
     add(
       found.kind,
       found.ids,
@@ -1555,20 +1567,24 @@ const ON_EACH: readonly FindingKind[] = [
 
 /**
  * The webs of material between the cuts of a part narrower than webWidth for the
- * thickness and the kerfs of their objects, the narrowest place of each pair of objects:
+ * thickness of their part and the kerfs of their objects, the narrowest place of each pair of objects:
  * between a hole and the edge of its part, or between two holes. A web narrower than the
  * kerf is too fine already, and the outlines of two groups or two parts share none.
  */
 function webItems(
   objects: ReadonlyMap<Id, WebObject>,
   thickness: number,
+  sheets: ReadonlyMap<Id, number>,
 ): Item[] {
   if (objects.size === 0) {
     return [];
   }
   // The search goes as wide as the widest web of any layer, each pair to its own.
   const widest = webWidth(
-    thickness,
+    [...sheets.values()].reduce(
+      (most, sheet) => Math.max(most, sheet),
+      thickness,
+    ),
     [...objects.values()].reduce((most, each) => Math.max(most, each.kerf), 0),
   );
   return keptWebs(
@@ -1580,7 +1596,7 @@ function webItems(
       WebObject,
     ];
     const kerf = Math.max(one.kerf, two.kerf);
-    const least = webWidth(thickness, kerf);
+    const least = webWidth(sheets.get(spot.ids[0]) ?? thickness, kerf);
     return spot.width >= least ||
       spot.width < kerf ||
       (one.group !== null && two.group !== null && one.group !== two.group)
@@ -1595,6 +1611,54 @@ function webItems(
           },
         ];
   });
+}
+
+/**
+ * The parts of another sheet than the material that the laser cuts by the same values as
+ * parts of another thickness: a base of 5 mm on the layer of its walls of 3 mm, or on
+ * one with the same power and speed, as a material sets them for every layer, doesn't
+ * come out of its sheet. One on a layer with values of its own is left alone.
+ */
+function sheetItems(
+  document: Document,
+  thickness: number,
+  sheets: ReadonlyMap<Id, number>,
+): Item[] {
+  if (sheets.size === 0) {
+    return [];
+  }
+  const layers = layerOfObjects(document);
+  const outlines = solidParts(document).map((part) => {
+    const id = (part.sources[0] as { object: Id }).object;
+    const layer = layers.get(id) as Layer;
+    return {
+      id,
+      layer: layer.id,
+      values: JSON.stringify([layer.laser, layer.module, layer.c1]),
+      thickness: sheets.get(id) ?? thickness,
+      box: part.box,
+    };
+  });
+  const cut = new Map<string, Set<number>>();
+  for (const { values, thickness } of outlines) {
+    cut.set(values, (cut.get(values) ?? new Set()).add(thickness));
+  }
+  const items = outlines.flatMap(({ id, layer, values, thickness, box }) =>
+    sheets.has(id) && (cut.get(values) as Set<number>).size > 1
+      ? [
+          {
+            kind: "other-sheet" as const,
+            key: findingKey("other-sheet", [id]),
+            ids: [id],
+            at: centre(box),
+            layer,
+            size: thickness,
+          },
+        ]
+      : [],
+  );
+  // An object that gives several parts counts once.
+  return [...new Map(items.map((item) => [item.key, item])).values()];
 }
 
 /**

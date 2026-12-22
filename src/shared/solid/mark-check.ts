@@ -18,6 +18,7 @@
 import {
   type Frame,
   frameOf,
+  thickOf,
   type Vector,
   worldBox,
   worldPoint,
@@ -146,16 +147,17 @@ const INTO = 0.01;
 /** How much room a text needs beyond its length, in mm, to stand turned on a face. */
 const ROOM = 2;
 
-/** A part as the rays meet it: a slab of its outline and holes, as thick as the material. */
+/** A part as the rays meet it: a slab of its outline and holes, as thick as it is. */
 interface Slab {
   readonly id: Id;
   readonly name: string;
   readonly frame: Frame;
   /** Its outline and holes, in mm from the top left corner of its box, each with its box. */
   readonly loops: readonly Loop[];
-  /** Its width and height. */
+  /** Its width, its height and how thick it is. */
   readonly width: number;
   readonly height: number;
+  readonly thickness: number;
   readonly min: Vector;
   readonly max: Vector;
 }
@@ -317,18 +319,13 @@ function throughMaterial(
 }
 
 /** Whether a segment of the world runs through the material of a part. */
-function hitsSlab(
-  slab: Slab,
-  thickness: number,
-  from: Vector,
-  to: Vector,
-): boolean {
+function hitsSlab(slab: Slab, from: Vector, to: Vector): boolean {
   const a = inFrame(slab.frame, from);
   const b = inFrame(slab.frame, to);
   // The stretch of the segment within the box of the part, as deep as its material.
   let start = 0;
   let end = 1;
-  const sizes = [slab.width, slab.height, thickness - INTO];
+  const sizes = [slab.width, slab.height, slab.thickness - INTO];
   for (const axis of [0, 1, 2]) {
     const low = axis === 2 ? INTO : 0;
     const high = sizes[axis] as number;
@@ -431,13 +428,7 @@ function axes(of: (axis: 0 | 1 | 2) => number): [number, number, number] {
  * by the cells of the grid that it passes through, one after the other, as Amanatides
  * and Woo walk a grid.
  */
-function blocked(
-  grid: Grid,
-  own: Slab,
-  thickness: number,
-  from: Vector,
-  to: Vector,
-): boolean {
+function blocked(grid: Grid, own: Slab, from: Vector, to: Vector): boolean {
   grid.rays += 1;
   const ray = grid.rays;
   const cell = cellOf(grid, from);
@@ -466,7 +457,7 @@ function blocked(
     ] as Slab[]) {
       if (slab !== own && grid.met.get(slab) !== ray) {
         grid.met.set(slab, ray);
-        if (hitsSlab(slab, thickness, from, to)) {
+        if (hitsSlab(slab, from, to)) {
           return true;
         }
       }
@@ -500,6 +491,7 @@ function slabsOf(chosen: readonly ChosenPart[], thickness: number): Slab[] {
       loops,
       width: part.box.width,
       height: part.box.height,
+      thickness: thickOf(placement, thickness),
       min: box.min,
       max: box.max,
     };
@@ -634,8 +626,9 @@ export interface PartFace {
 export function partFaces(
   document: Document,
   { part, placement }: Pick<ChosenPart, "part" | "placement">,
-  thickness: number,
+  material: number,
 ): readonly [PartFace, PartFace] {
+  const thickness = thickOf(placement, material);
   const frame = frameOf(placement);
   const local = ([x, y]: Point): Point => [x - part.box.x, y - part.box.y];
   const front: PartFace = {
@@ -864,7 +857,7 @@ function sightOf(
       for (const way of ways) {
         const from = plus(point, way, OFF);
         const to = plus(point, way, span);
-        if (!blocked(grid, own, thickness, from, to)) {
+        if (!blocked(grid, own, from, to)) {
           out += 1;
           if (out >= rays * enough) {
             return out / rays;
@@ -929,7 +922,7 @@ export function pieceSight(
       const from = plus(start, face.normal, OFF);
       const to = plus(start, face.normal, cover);
       const by = slabs.findIndex(
-        (each, other) => other !== at && hitsSlab(each, thickness, from, to),
+        (each, other) => other !== at && hitsSlab(each, from, to),
       );
       return by < 0 ? null : by;
     },
@@ -1049,7 +1042,7 @@ export function markProblems(
       const start = face.world(point);
       const from = plus(start, face.normal, OFF);
       const front = others.find((each) =>
-        hitsSlab(each, thickness, from, plus(start, face.normal, cover)),
+        hitsSlab(each, from, plus(start, face.normal, cover)),
       );
       if (!front) {
         free.push(point);
@@ -1057,7 +1050,7 @@ export function markProblems(
       }
       const counted = by.get(front) ?? { hit: 0, touch: 0 };
       counted.hit += 1;
-      if (hitsSlab(front, thickness, from, plus(start, face.normal, TOUCH))) {
+      if (hitsSlab(front, from, plus(start, face.normal, TOUCH))) {
         counted.touch += 1;
       }
       by.set(front, counted);
@@ -1095,7 +1088,7 @@ export function markProblems(
     );
     return marks.length > 0 ? [{ ...face, marks }] : [];
   });
-  const turned = turnedOver(document, shown, thickness, lit);
+  const turned = turnedOver(document, shown, lit);
   for (const face of shown) {
     const { slab } = face;
     // (1) A face that faces into the piece while the other side of its part shows:
@@ -1188,7 +1181,6 @@ export function markProblems(
 function turnedOver(
   document: Document,
   faces: readonly MarkedFace[],
-  thickness: number,
   lit: (
     own: Slab,
     points: readonly Vector[],
@@ -1225,7 +1217,7 @@ function turnedOver(
           lit(
             face.slab,
             points.map((point) =>
-              plus(face.world(point), face.normal, -thickness),
+              plus(face.world(point), face.normal, -face.slab.thickness),
             ),
             lookingOut(scaled(face.normal, -1)),
           ) -

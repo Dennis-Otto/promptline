@@ -16,12 +16,15 @@
  * the pin and narrow the slot and the hole, so in the drawing they overlap by as much as
  * the kerf, and the material gives PIN_TOLERANCE besides.
  *
- * Plain functions, so that the check and the tests take the same fit.
+ * Each part is as thick as the material that these functions are given, or as its own
+ * sheet, which its placement says. Plain functions, so that the check and the tests take
+ * the same fit.
  */
 import {
   type Frame,
   frameOf,
   type Joint,
+  thickOf,
   type Vector,
   worldBox,
   worldPoint,
@@ -126,6 +129,7 @@ export function within(
   thickness: number,
   point: Vector,
 ): boolean {
+  const thick = thickOf(chosen.placement, thickness);
   const { origin, x, down, normal } = frame;
   const dx = point[0] - origin[0];
   const dy = point[1] - origin[1];
@@ -133,7 +137,7 @@ export function within(
   const depth = -(dx * normal[0] + dy * normal[1] + dz * normal[2]);
   return (
     depth > 0.01 &&
-    depth < thickness - 0.01 &&
+    depth < thick - 0.01 &&
     material(chosen, [
       dx * x[0] + dy * x[1] + dz * x[2] + chosen.part.box.x,
       dx * down[0] + dy * down[1] + dz * down[2] + chosen.part.box.y,
@@ -261,6 +265,19 @@ export function slotsOf(
   return slot;
 }
 
+/**
+ * How thick the parts of an assembly are, each thickness once: the slots of a part are
+ * as deep as the part that goes into them is thick, not as the part itself.
+ */
+export function sheetsOf(
+  placed: readonly ChosenPart[],
+  thickness: number,
+): number[] {
+  return [
+    ...new Set(placed.map((each) => thickOf(each.placement, thickness))),
+  ].sort((a, b) => a - b);
+}
+
 /** A box in the world, in mm. */
 type WorldBox = { readonly min: Vector; readonly max: Vector };
 
@@ -339,9 +356,9 @@ export function boxesHolding(
 
 /**
  * How far round a part's box the parts lie whose material its fit looks at, in mm, by
- * the thickness: the points along its edges, half the thickness in from them, which a
- * part thinner than that has outside its box, those beside them past a press fit, and
- * the parts that it touches, with room to spare.
+ * the thickest of them: the points along its edges, half that thickness in from them,
+ * which a part thinner than that has outside its box, those beside them past a press fit,
+ * and the parts that it touches, with room to spare.
  */
 function fitReach(thickness: number): number {
   return thickness / 2 + FIT_PRESS + 0.5;
@@ -379,7 +396,9 @@ export function partFits(
     places[at] ??= contentKey((placed[at] as ChosenPart).placement);
     return places[at];
   };
-  const reach = fitReach(thickness);
+  const sheets = sheetsOf(placed, thickness);
+  const reach = fitReach(Math.max(...sheets));
+  const thicknesses = contentKey([thickness, sheets]);
   const indices = only === undefined ? placed.map((_, index) => index) : [only];
   return indices.map((index) => {
     const chosen = placed[index] as ChosenPart;
@@ -391,7 +410,7 @@ export function partFits(
         box.max.map((value) => value + reach),
       )
       .filter((at) => at !== index);
-    const key = `${contentKey(thickness)}|${placeOf(index)}|${others
+    const key = `${thicknesses}|${placeOf(index)}|${others
       .map(
         (at) => `${partNumber((placed[at] as ChosenPart).part)}:${placeOf(at)}`,
       )
@@ -409,13 +428,18 @@ export function partFits(
             holding,
             others,
             thickness,
+            sheets,
           );
     keptPartFits.set(chosen.part, { key, fit });
     return { name: chosen.name, ...fit };
   });
 }
 
-/** How a placed part fits among the parts near it, each by its place in the list. */
+/**
+ * How a placed part fits among the parts near it, each by its place in the list. Its
+ * edges are looked at once for each thickness that the assembly has, as deep as a part
+ * of that thickness goes into them; a step of an edge counts once.
+ */
 function fitAmong(
   chosen: ChosenPart,
   index: number,
@@ -425,15 +449,17 @@ function fitAmong(
   holding: (point: Vector) => number[],
   others: readonly number[],
   thickness: number,
+  sheets: readonly number[],
 ): Omit<PartFit, "name"> {
   const frame = frames[index] as Frame;
   const box = boxes[index] as WorldBox;
+  const own = thickOf(chosen.placement, thickness);
   // Whether another part's material holds a point: of those whose box holds it.
   const filled = (point: Point) => {
     const world = worldPoint(
       frame,
       [point[0] - chosen.part.box.x, point[1] - chosen.part.box.y],
-      thickness / 2,
+      own / 2,
     );
     return holding(world).some(
       (at) =>
@@ -445,42 +471,56 @@ function fitAmong(
   let empty = 0;
   let inside = 0;
   const jointed = squareShare(chosen.part.outline) >= SQUARE_SHARE;
-  const deep = edgePoints(chosen, thickness * 1.5);
-  const near = edgePoints(chosen, thickness * 0.15);
-  edgePoints(chosen, thickness / 2).forEach((edge, side) => {
-    const solid = edge.map((point) => material(chosen, point));
-    // A gap: no material where the fingers of another part go in, but material
-    // behind it, as a finger is as long as the material is thick.
-    const gap = edge.map(
-      (_, at) =>
-        jointed &&
-        !solid[at] &&
-        material(chosen, (deep[side] as Point[])[at] as Point),
-    );
-    const slot = slotsOf(gap, solid, (at) =>
-      material(chosen, (near[side] as Point[])[at] as Point),
-    );
-    edge.forEach((point, at) => {
-      if (slot[at]) {
-        slots += FIT_STEP;
-        empty += filled(point) ? 0 : FIT_STEP;
-      } else if (
-        solid[at] &&
-        filled(point) &&
-        // Beside it along the edge too, past the overlap of a press fit.
-        [-FIT_PRESS, FIT_PRESS].every((by) =>
-          filled(
-            side < 2 ? [point[0] + by, point[1]] : [point[0], point[1] + by],
-          ),
-        )
-      ) {
+  // What each step along each edge is, by the thickness of the parts that may go in.
+  const steps = sheets.map((thick) => {
+    const deep = edgePoints(chosen, thick * 1.5);
+    const near = edgePoints(chosen, thick * 0.15);
+    return edgePoints(chosen, thick / 2).map((edge, side) => {
+      const solid = edge.map((point) => material(chosen, point));
+      // A gap: no material where the fingers of another part go in, but material
+      // behind it, as a finger is as long as the other part is thick.
+      const gap = edge.map(
+        (_, at) =>
+          jointed &&
+          !solid[at] &&
+          material(chosen, (deep[side] as Point[])[at] as Point),
+      );
+      const slot = slotsOf(gap, solid, (at) =>
+        material(chosen, (near[side] as Point[])[at] as Point),
+      );
+      return edge.map((point, at): "empty" | "filled" | "inside" | null => {
+        if (slot[at]) {
+          return filled(point) ? "filled" : "empty";
+        }
+        return solid[at] &&
+          filled(point) &&
+          // Beside it along the edge too, past the overlap of a press fit.
+          [-FIT_PRESS, FIT_PRESS].every((by) =>
+            filled(
+              side < 2 ? [point[0] + by, point[1]] : [point[0], point[1] + by],
+            ),
+          )
+          ? "inside"
+          : null;
+      });
+    });
+  });
+  (steps[0] as (typeof steps)[number]).forEach((edge, side) => {
+    edge.forEach((_, at) => {
+      const found = steps.map((sides) => (sides[side] as typeof edge)[at]);
+      if (found.includes("inside")) {
         inside += FIT_STEP;
+      } else if (found.includes("filled")) {
+        slots += FIT_STEP;
+      } else if (found.includes("empty")) {
+        slots += FIT_STEP;
+        empty += FIT_STEP;
       }
     });
   });
   // Along the outline away from the edges of its box and their fingers as well, past
   // a press fit.
-  for (const { at, along } of outlinePoints(chosen, thickness / 2, thickness)) {
+  for (const { at, along } of outlinePoints(chosen, own / 2, own)) {
     if (
       filled(at) &&
       [-FIT_PRESS, FIT_PRESS].every((by) =>
@@ -639,7 +679,7 @@ export function holeFits(
       worldPoint(
         frame,
         [x - base.part.box.x, y - base.part.box.y],
-        thickness / 2,
+        thickOf(base.placement, thickness) / 2,
       );
     // Only a part whose box meets that of this one may pass through its holes.
     const others = placed.flatMap((other, at) =>
@@ -881,7 +921,7 @@ function runsThrough(joint: Joint, fit: HoleFit, thickness: number): boolean {
     worldPoint(
       frame,
       [fit.at[0] - part.box.x, fit.at[1] - part.box.y],
-      thickness / 2,
+      thickOf(placement, thickness) / 2,
     ),
     frame.normal,
     Math.min(width, height) / 2,

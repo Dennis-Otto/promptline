@@ -42,6 +42,7 @@ const REVIEWED: readonly FindingKind[] = [
   "print-height",
   "print-limit",
   "too-thick",
+  "other-sheet",
   "rotary-co2",
   ...MARK_KINDS,
 ];
@@ -126,6 +127,8 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     "is engraved by the CO2 module round a cup on the rollers of the X1's rotary attachment, where it doesn't work: give its layer another module, or hold the cup in the chuck (set_cup with grip outside)",
   "too-thick": (problem) =>
     `are made by the ${problem.machine} of material thicker than the ${problem.size} mm that it takes`,
+  "other-sheet": (problem) =>
+    `are ${problem.size} mm thick, but the laser cuts them by the same values as parts of another thickness: put them on a layer of their own that cuts, with values for ${problem.size} mm, as those of a material so thick in the library`,
 };
 
 /** The message that gives the agent the problems of its turn back. */

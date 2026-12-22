@@ -2,9 +2,9 @@
  * The design as a 3D model that the user turns in Promptline itself, in the window and
  * on the phone, without SolidCraft, as decision 0449 says: each part that the laser cuts
  * out, where place_parts placed it, or flat as on its plates while none is placed, its
- * outline and holes pressed into the material as thick as the material, what is marked
- * on its faces from the bottom up, the drawings as SVG and each picture by its key, and
- * the joints that move the parts.
+ * outline and holes pressed into the material as thick as the material or its own sheet,
+ * what is marked on its faces from the bottom up, the drawings as SVG and each picture by
+ * its key, and the joints that move the parts.
  *
  * The same parts, placements and marks as the build in SolidCraft, from the same plain
  * functions, so that both show the design alike. Plain data, which the window takes by
@@ -20,6 +20,7 @@ import {
   type Frame,
   frameOf,
   type Joint,
+  thickOf,
   type Vector,
 } from "../document/assembly.ts";
 import {
@@ -94,6 +95,8 @@ export interface ModelPart {
   readonly frame: Frame;
   /** Which way its laser side faces. */
   readonly facing: Facing;
+  /** How thick it is, in mm, where it is cut from another sheet than the rest; else as thick as the model says. */
+  readonly thickness?: number;
   /** The marks on its laser side, on its box; null without. */
   readonly front: readonly FaceLayer[] | null;
   /** The marks on its back, on its box turned over, and how it was turned; null without. */
@@ -115,7 +118,7 @@ export interface SolidModel {
   readonly parts: readonly ModelPart[];
   /** The joints whose parts the model has. */
   readonly joints: readonly ModelJoint[];
-  /** The thickness of the material, in mm. */
+  /** The thickness of the material, in mm: that of each part without one of its own. */
   readonly thickness: number;
   /** Whether the assembly or the material says the thickness; else SHOWN_THICKNESS stands in. */
   readonly thicknessKnown: boolean;
@@ -213,7 +216,7 @@ export function faceLayers(
 const partNumbers = new WeakMap<SolidPart, number>();
 let lastNumber = 0;
 
-/** The key of a part's shape where it lies, as thick as the material. */
+/** The key of a part's shape where it lies, as thick as the material or as its placement says. */
 function partKey(
   part: SolidPart,
   placement: unknown,
@@ -286,6 +289,9 @@ function madePart(
       holes: lines.holes,
       frame: frameOf(placement),
       facing: placement.facing,
+      ...(placement.thickness === undefined
+        ? {}
+        : { thickness: placement.thickness }),
       front: faceLayers(document, frontArea(part)),
       back: back && backLayers ? { layers: backLayers, flip: back.flip } : null,
       on,
@@ -341,6 +347,18 @@ export function solidModel(
   };
 }
 
+/** How many parts of the model are how thick, where not all are as thick as the material. */
+function sheetCounts(model: SolidModel): { mm: number; parts: number }[] {
+  const counts = new Map<number, number>();
+  for (const part of model.parts) {
+    const mm = thickOf(part, model.thickness);
+    counts.set(mm, (counts.get(mm) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort(([a], [b]) => a - b)
+    .map(([mm, parts]) => ({ mm, parts }));
+}
+
 /** A number of mm to a tenth. */
 function tenth(value: number): number {
   return Math.round(value * 10) / 10;
@@ -348,8 +366,8 @@ function tenth(value: number): number {
 
 /**
  * What the user sees of the model, for the agent: how many parts, how large, whether
- * they are assembled, each face with marks and which way it faces, and the joints that
- * the user can move, each with the parts that it moves, those of the joints on it too.
+ * they are assembled, how many are how thick where they aren't all alike, each face with
+ * marks and which way it faces, and the joints that the user can move, each with the parts that it moves, those of the joints on it too.
  */
 export function modelReport(model: SolidModel) {
   const names = new Map(model.parts.map((part) => [part.id, part.name]));
@@ -378,6 +396,9 @@ export function modelReport(model: SolidModel) {
     ),
     thickness: model.thickness,
     thicknessKnown: model.thicknessKnown,
+    ...(model.parts.some((part) => part.thickness !== undefined)
+      ? { sheets: sheetCounts(model) }
+      : {}),
     marked: model.parts.flatMap((part) => {
       // A tilted part faces its way no longer straight: the normal says where it looks.
       const normal = part.frame.normal;

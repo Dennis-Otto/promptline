@@ -6,6 +6,7 @@
  * functions, so that the tests run them without a window; the main process prints the
  * page. docs/mcp.md
  */
+import { checkThickness } from "./document/check.ts";
 import { innerSpot } from "./document/inlay.ts";
 import { boxOfIds } from "./document/measure.ts";
 import type { Document, DrawObject } from "./document/model.ts";
@@ -20,10 +21,11 @@ import { memberIds } from "./document/refs.ts";
 import type { Bounds } from "./document/region.ts";
 import { elementOf, svgNumber } from "./document/svg.ts";
 import { simplified } from "./document/trace.ts";
-import { onPlates, partMm } from "./guide-plates.ts";
+import { onPlates, partSize } from "./guide-plates.ts";
 import type { Text } from "./i18n.ts";
 import { areCopies } from "./solid/copies.ts";
 import { type SolidPart, solidParts } from "./solid/parts.ts";
+import { ownThicknesses } from "./solid/sheets.ts";
 
 /** The colours of the parts: the outline of each, and the fill and line of those a step takes. */
 const OUTLINE = "#4a4a52";
@@ -145,6 +147,8 @@ export interface GuidePart {
   readonly objects?: readonly string[] | undefined;
   /** The numbers of the plates that its pieces are cut from, where the design has several. */
   readonly plates?: readonly number[] | undefined;
+  /** How thick its pieces are, in mm, each thickness once, where the parts of the guide aren't all alike. */
+  readonly sheets?: readonly number[] | undefined;
 }
 
 /** How many of each of its parts a step puts on, by their letters, as its view shows them new. */
@@ -281,15 +285,20 @@ function drawnOf(
  * as a part of its own, with its holes, and not where place_parts left all its parts
  * out of the piece, as a test cut; those that draw nothing left out. Each drawn with
  * its holes; one of copies of one outline at its own size, with how many there are
- * where the ask doesn't say.
+ * where the ask doesn't say; and how thick each is where they aren't all alike, those
+ * without a thickness of their own as thick as the material, whose thickness the check
+ * takes unless given.
  */
 export function guideParts(
   document: Document,
   asked?: readonly PartAsked[],
+  material = checkThickness(document),
 ): GuidePart[] {
   // The parts that the laser cuts by the object of their outline, once for all.
   const cut = new Map<string, SolidPart[]>();
-  for (const part of solidParts(document)) {
+  const solids = solidParts(document);
+  const own = ownThicknesses(document, solids, material);
+  for (const part of solids) {
     const { object } = part.sources[0] as { object: string };
     cut.set(object, [...(cut.get(object) ?? []), part]);
   }
@@ -318,6 +327,14 @@ export function guideParts(
         ids.flatMap((id) => (cut.get(id) ?? []).map((part) => part.plate + 1)),
       ),
     ].sort((a, b) => a - b);
+  const sheetsOf = (ids: readonly string[]) =>
+    [
+      ...new Set(
+        ids.flatMap((id) =>
+          (cut.get(id) ?? []).map((part) => own.get(part.id) ?? material),
+        ),
+      ),
+    ].sort((a, b) => a - b);
   const parts = named
     .flatMap((part) => {
       const drawn = drawnOf(document, part.ids, cut);
@@ -334,9 +351,14 @@ export function guideParts(
       objects: memberIds(document, part.ids, { layers: true }),
     }));
   const plates = parts.map((part) => platesOf(part.objects));
-  return new Set(plates.flat()).size > 1
-    ? parts.map((part, at) => ({ ...part, plates: plates[at] as number[] }))
-    : parts;
+  const sheets = parts.map((part) => sheetsOf(part.objects));
+  const several = (each: readonly number[][]) => new Set(each.flat()).size > 1;
+  const [onSeveral, ofSeveral] = [several(plates), several(sheets)];
+  return parts.map((part, at) => ({
+    ...part,
+    ...(onSeveral ? { plates: plates[at] as number[] } : {}),
+    ...(ofSeveral ? { sheets: sheets[at] as number[] } : {}),
+  }));
 }
 
 /**
@@ -673,7 +695,7 @@ export function guideHtml(guide: Guide, text: Text): string {
   const parts = guide.parts
     .map(
       (part) =>
-        `<div class="part"><div class="head"><span class="letter">${part.letter}</span><span class="count">${part.count}×</span></div><div class="shape">${part.picture}</div><div class="name">${escaped(part.name)}</div><div class="size">${escaped([`${partMm(part.width, text)} × ${partMm(part.height, text)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</div></div>`,
+        `<div class="part"><div class="head"><span class="letter">${part.letter}</span><span class="count">${part.count}×</span></div><div class="shape">${part.picture}</div><div class="name">${escaped(part.name)}</div><div class="size">${escaped([partSize(part, text), onPlates(part.plates, text)].filter(Boolean).join(" · "))}</div></div>`,
     )
     .join("");
   const chapters = chaptersOf(guide.steps).map(({ title, from, to }) => ({
@@ -891,6 +913,14 @@ function partFrom(raw: unknown): GuidePart | null {
               : null,
           GUIDE_LIMITS.plates,
         );
+  const sheets =
+    part.sheets === undefined
+      ? undefined
+      : listOf(
+          part.sheets,
+          (sheet) => (Number.isFinite(sheet) ? (sheet as number) : null),
+          GUIDE_LIMITS.plates,
+        );
   return textUpTo(part.letter, 2) &&
     textUpTo(part.name, 80) &&
     Number.isSafeInteger(part.count) &&
@@ -899,7 +929,8 @@ function partFrom(raw: unknown): GuidePart | null {
     Number.isFinite(part.width) &&
     Number.isFinite(part.height) &&
     objects !== null &&
-    plates !== null
+    plates !== null &&
+    sheets !== null
     ? {
         letter: part.letter,
         name: part.name,
@@ -909,6 +940,7 @@ function partFrom(raw: unknown): GuidePart | null {
         height: part.height as number,
         ...(objects === undefined ? {} : { objects }),
         ...(plates === undefined ? {} : { plates }),
+        ...(sheets === undefined ? {} : { sheets }),
       }
     : null;
 }

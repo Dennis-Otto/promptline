@@ -398,19 +398,14 @@ export async function makeFlat(
         run(named.operations);
       }
     }
-    const assembly = kitAssembly(document, kit, drawn.outlines, main, names);
+    const assembly = kitAssembly(document, kit, drawn.outlines, main, known);
     run([{ type: "set-assembly", assembly }]);
-    // The 3D view takes one thickness for all of its parts.
-    const shown = known ?? (assembly.thickness as number);
-    if (!sameSheet(shown, main)) {
-      notes.push(note("flat.note.view", { shown, sheet: main }));
-    }
     let letters = 0;
     if (ask.letters ?? kit.bodies.some(({ kind }) => kind === "layers")) {
       const placed = drawn.outlines.filter((id) => assembly.parts[id]);
       const edit = await host.work.run("letters", {
         document: withoutPixels(document),
-        thickness: shown,
+        thickness: assembly.thickness ?? (known as number),
         request: { parts: placed },
       });
       letters = edit.places.filter(({ spot }) => spot).length;

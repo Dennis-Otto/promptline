@@ -199,7 +199,7 @@ describe("the sheet of a model in flat parts", () => {
       "Shelf: 2 parts on 2 plates, from a sheet of 3 mm.",
       "Axle is a rod, 6.1 mm across and 100 mm long: buy it, the laser doesn't cut it.",
       "Knob is no board and stays out.",
-      "Plate 2 takes a sheet of 5 mm; its parts stay out of the 3D view.",
+      "Plate 2 takes a sheet of 5 mm.",
       "1 edge where two boards take the same place got fingers.",
     ]);
     assert.deepEqual(

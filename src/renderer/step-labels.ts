@@ -304,6 +304,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   // The parts of the design in 3D, the blanks, the jigs and the cut parts.
   [/^Place (\d+) parts? in 3D$/, (a) => `${count(a, "Teil")} in 3D platzieren`],
   [
+    /^Set the thickness of (\d+) parts? in 3D$/,
+    (a) => `Dicke von ${a === "1" ? "1 Teil" : `${a} Teilen`} in 3D setzen`,
+  ],
+  [
     /^Leave (\d+) parts? out of 3D$/,
     (a) => `${count(a, "Teil")} in 3D weglassen`,
   ],
