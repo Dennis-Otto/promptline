@@ -112,12 +112,12 @@ The buttons of the status bar switch the views; the same are in the context menu
 
 ## Templates and recipes
 
-- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template, the bin deletes it.
+- **A template** is a design to use again in any project, such as a door sign. *My Templates…* in the + menu keeps the selection, or the whole drawing, under a name. A text that says `{Name}` and a parameter that is a number become its fields, which you fill in when you put it in; it comes as a group of its name, in one step. The pencil renames a template. The bin deletes it for good, and saving under a name that a template has already replaces that one; both ask first.
 - **A recipe** is a message to the chat to send again, such as *a name plate of oak for {Name}*. The bookmark on a message of yours keeps it under a name, with the messages after it where you tick that. The words in braces are asked for each time. Your recipes wait on the start page, in the search of the commands, and on the phone.
 
 ## Projects, tabs and files
 
-- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
+- **Tabs.** Each project has a tab in the title bar; a dot marks one with changes that aren't saved. Ctrl+Tab goes to the next, though not under an open sheet, which works on the drawing behind it. A right click has *Close Other Tabs* and *Duplicate Tab*, and *Reopen Closed Tab* brings one back.
 - **One file.** *Save* writes a `.promptline`, which holds the drawing, its pictures and its chats. A double click opens it.
 - **One tab for a file.** A project that is open already shows in its tab, with its changes, however you open it again. Where its file was changed elsewhere since, such as on another computer through a synced folder, *Save* asks first: under another name, over it, or not at all.
 - **Earlier versions.** *Save* also keeps what it wrote in the data of Promptline on this computer, and what lay in the file before where another computer or an older Promptline wrote it. *Earlier Versions* in the menu *File* lists them by day and time. One opens in a tab of its own, without a file, so that the project stays as it is until you save over it. The last five saves all stay, of older ones the last of each hour and then of each day, up to 1 GB for all projects together. They go once you haven't saved the project for a month. Where a project no longer opens, Promptline offers the last version.

@@ -1456,6 +1456,12 @@ const EN = {
   "plates.nested": "Nested onto {plates} plates.",
   "plates.nestedOne": "Nested onto one plate.",
   "templates.taken": "The library has a template {name} already.",
+  "templates.deleteDetail":
+    "The template goes for good. The drawings that it is in stay as they are.",
+  "templates.replaceAsk": "Replace the template “{name}”?",
+  "templates.replaceDetail":
+    "A template of this name is there already; what it holds now goes for good.",
+  "templates.replace": "Replace",
   "grid.title": "Material test",
   "grid.hint":
     "A cell for each power and speed, each on a layer of its own with its values. Laser it once in xTool Studio on a rest of the material, then click the best cell and choose “Save as Preset…”.",
@@ -3112,6 +3118,8 @@ const EN = {
     "There is nothing to place: draw or select a design first.",
   "laser.onMaterialNoPiece":
     "No material was found on the bed, so nothing was placed.",
+  "laser.onMaterialRefused":
+    "The drawing changed meanwhile, so nothing was placed or opened in xTool Studio. Try it again.",
   "laser.mosaicAsk": "Take a detail photo with the close camera?",
   "laser.mosaicDetail":
     "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
@@ -3849,6 +3857,7 @@ const EN = {
   "recipe.run": "Run the recipe",
   "recipe.values": "Values of the recipe",
   "recipe.delete": "Delete the recipe {name}",
+  "recipe.deleteDetail": "Its messages go for good.",
   "recipe.saved": "Saved the recipe “{name}”.",
   "recipe.stopped":
     "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
@@ -6080,6 +6089,12 @@ const DE: Record<MessageKey, string> = {
   "plates.nested": "Auf {plates} Platten verschachtelt.",
   "plates.nestedOne": "Auf eine Platte verschachtelt.",
   "templates.taken": "Eine Vorlage „{name}“ gibt es schon.",
+  "templates.deleteDetail":
+    "Die Vorlage wird endgültig gelöscht. Zeichnungen, in denen sie steckt, bleiben, wie sie sind.",
+  "templates.replaceAsk": "Vorlage „{name}“ ersetzen?",
+  "templates.replaceDetail":
+    "Eine Vorlage mit diesem Namen gibt es schon; ihr bisheriger Inhalt geht endgültig verloren.",
+  "templates.replace": "Ersetzen",
   "grid.title": "Materialtest",
   "grid.hint":
     "Ein Feld für jede Leistung und Geschwindigkeit, jedes auf einer eigenen Ebene mit seinen Werten. Lasere es einmal in xTool Studio auf einem Rest des Materials, klicke dann auf das schönste Feld und wähle „Als Preset speichern …“.",
@@ -7760,6 +7775,8 @@ const DE: Record<MessageKey, string> = {
     "Es gibt nichts zu platzieren: Zeichne oder wähle zuerst ein Design.",
   "laser.onMaterialNoPiece":
     "Auf dem Bett wurde kein Material gefunden, deshalb wurde nichts platziert.",
+  "laser.onMaterialRefused":
+    "Die Zeichnung hat sich inzwischen geändert, deshalb wurde nichts platziert und nichts in xTool Studio geöffnet. Versuch es noch einmal.",
   "laser.mosaicAsk": "Detailfoto mit der Nahkamera aufnehmen?",
   "laser.mosaicDetail":
     "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
@@ -8518,6 +8535,7 @@ const DE: Record<MessageKey, string> = {
   "recipe.run": "Rezept ausführen",
   "recipe.values": "Werte des Rezepts",
   "recipe.delete": "Rezept {name} löschen",
+  "recipe.deleteDetail": "Seine Nachrichten werden endgültig gelöscht.",
   "recipe.saved": "Rezept „{name}“ gespeichert.",
   "recipe.stopped":
     "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",

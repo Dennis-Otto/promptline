@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   type FormField,
+  type ListButton,
   redrawn,
+  relisted,
   rewritten,
 } from "../src/renderer/redraw-form.ts";
 
@@ -79,6 +81,71 @@ describe("a form that is written anew", () => {
     );
     assert.equal(page.active, root.fields[0]);
     assert.equal(page.cursor, null);
+  });
+});
+
+describe("a list of buttons that is written anew", () => {
+  /** A list whose buttons say what they stand for, and which one has the focus. */
+  const listOf = (steps: readonly Record<string, string>[]) => {
+    const page: { active: unknown } = { active: null };
+    const buttonOf = (dataset: Record<string, string>): ListButton => {
+      const button: ListButton = {
+        dataset,
+        focus: (options) => {
+          assert.deepEqual(options, { preventScroll: true });
+          page.active = button;
+        },
+      };
+      return button;
+    };
+    const list = {
+      buttons: steps.map(buttonOf),
+      querySelectorAll: () => list.buttons,
+    };
+    const write = (next: readonly Record<string, string>[]) => () => {
+      list.buttons = next.map(buttonOf);
+    };
+    return { page, list, write };
+  };
+  const marks = ["step", "checkpoint"];
+
+  it("keeps the keyboard on the step that it went to", () => {
+    const { page, list, write } = listOf([{ step: "2" }, { step: "1" }]);
+    const again = relisted(
+      list,
+      write([{ step: "3" }, { step: "2" }, { step: "1" }]),
+      list.buttons[1],
+      marks,
+    );
+    assert.equal(again, list.buttons[2]);
+    assert.equal(page.active, list.buttons[2]);
+  });
+
+  it("tells a checkpoint from a step", () => {
+    const { page, list, write } = listOf([{ checkpoint: "1" }]);
+    relisted(
+      list,
+      write([{ step: "1" }, { checkpoint: "1" }]),
+      list.buttons[0],
+      marks,
+    );
+    assert.equal(page.active, list.buttons[1]);
+  });
+
+  it("takes the focus of nothing else", () => {
+    const { page, list, write } = listOf([{ step: "1" }, { moreSteps: "" }]);
+    // The focus was elsewhere, on a button that stands for nothing, or on one that is gone.
+    assert.equal(relisted(list, write([{ step: "1" }]), {}, marks), null);
+    list.buttons = listOf([{ moreSteps: "" }]).list.buttons;
+    assert.equal(
+      relisted(list, write([{ step: "1" }]), list.buttons[0], marks),
+      null,
+    );
+    assert.equal(
+      relisted(list, write([{ step: "2" }]), list.buttons[0], marks),
+      null,
+    );
+    assert.equal(page.active, null);
   });
 });
 
