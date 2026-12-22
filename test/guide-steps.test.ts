@@ -10,6 +10,7 @@ import { ChatPictures } from "../src/main/chat-pictures.ts";
 import {
   chatGuidePictures,
   type GuideDraft,
+  type GuidePictureRef,
   guideDraftFrom,
   guidePictureFile,
   savedGuide,
@@ -65,7 +66,9 @@ import {
   editRefusals,
   GUIDE_LIMITS,
   type GuideSource,
+  type GuideStepSource,
   guideOf,
+  guidePictureNames,
   guideRefusals,
   guideSourceFrom,
   isGuidePicture,
@@ -220,6 +223,84 @@ describe("a guide kept beside its PDF", () => {
     }
   });
 
+  it("keeps what each step counts and holds, the objects of its parts and its plates", () => {
+    const full: GuideSource = {
+      ...SOURCE,
+      piece: TWO,
+      parts: SOURCE.parts.map((part, at) => ({
+        ...part,
+        objects: [`o${at}`],
+        plates: [1, 2],
+      })),
+      plates: [{ number: 2, name: "", svg: "<svg></svg>" }],
+      steps: [
+        { ...(SOURCE.steps[0] as GuideStepSource), counts: { A: 1 } },
+        {
+          ...(SOURCE.steps[1] as GuideStepSource),
+          counts: { B: GUIDE_LIMITS.count },
+          hold: "Halte B.",
+        },
+        SOURCE.steps[2] as GuideStepSource,
+      ],
+    };
+    const kept = JSON.parse(JSON.stringify(full));
+    assert.deepEqual(guideSourceFrom(kept), full);
+    const guide = guideOf(full, (name) => name);
+    assert.deepEqual(guide.plates, full.plates);
+    // Its own picture on the cover, else the finished piece in 3D.
+    assert.deepEqual(guide.cover, { url: ONE });
+    assert.deepEqual(guideOf({ ...full, cover: null }, (name) => name).cover, {
+      url: TWO,
+    });
+    assert.deepEqual(guidePictureNames(full), [ONE, TWO, THREE, FOUR]);
+    assert.deepEqual(phoneGuide(full).parts[0]?.plates, [1, 2]);
+    assert.deepEqual(
+      guide.steps.map(({ counts, hold }) => ({ counts, hold })),
+      [
+        { counts: { A: 1 }, hold: undefined },
+        { counts: { B: GUIDE_LIMITS.count }, hold: "Halte B." },
+        { counts: undefined, hold: undefined },
+      ],
+    );
+    const part = full.parts[0];
+    const step = full.steps[1];
+    const plate = full.plates?.[0];
+    for (const wrong of [
+      { ...full, parts: [{ ...part, objects: "o0" }] },
+      { ...full, parts: [{ ...part, objects: [3] }] },
+      {
+        ...full,
+        parts: [
+          { ...part, objects: Array(GUIDE_LIMITS.objects + 1).fill("o") },
+        ],
+      },
+      { ...full, parts: [{ ...part, plates: 1 }] },
+      { ...full, parts: [{ ...part, plates: [0] }] },
+      { ...full, parts: [{ ...part, plates: ["1"] }] },
+      { ...full, piece: "piece.png" },
+      { ...full, plates: {} },
+      { ...full, plates: [null] },
+      { ...full, plates: [{ ...plate, number: 0 }] },
+      { ...full, plates: [{ ...plate, number: 1.5 }] },
+      { ...full, plates: [{ ...plate, name: 3 }] },
+      { ...full, plates: [{ ...plate, svg: null }] },
+      { ...full, steps: [{ ...step, counts: [1] }] },
+      { ...full, steps: [{ ...step, counts: null }] },
+      { ...full, steps: [{ ...step, counts: "B" }] },
+      { ...full, steps: [{ ...step, counts: { A: 1 } }] },
+      { ...full, steps: [{ ...step, counts: { B: 0 } }] },
+      { ...full, steps: [{ ...step, counts: { B: 1.5 } }] },
+      { ...full, steps: [{ ...step, counts: { B: GUIDE_LIMITS.count + 1 } }] },
+      { ...full, steps: [{ ...step, hold: "" }] },
+      {
+        ...full,
+        steps: [{ ...step, hold: "x".repeat(GUIDE_LIMITS.hold + 1) }],
+      },
+    ]) {
+      assert.equal(guideSourceFrom(wrong), null, JSON.stringify(wrong));
+    }
+  });
+
   it("is a guide to show, its pictures by the address of their names, the cover the design without one", () => {
     const url = (name: string) => `u:${name}`;
     const guide = guideOf(SOURCE, url);
@@ -259,7 +340,7 @@ describe("a guide kept beside its PDF", () => {
       source: SOURCE,
       pictures: new Map([[ONE, new Uint8Array([1, 2])]]),
     });
-    assert.match(html, /<h3>Schritt 1<\/h3>/);
+    assert.match(html, /<div class="progress">Schritt 1 von /);
     assert.match(html, /<img src="data:image\/png;base64,AQI=" alt="">/);
     assert.match(html, /<img src="data:image\/jpeg;base64," alt="">/);
   });
@@ -614,6 +695,63 @@ describe("a guide edited in the window, as the main process takes it", () => {
     }
   });
 
+  it("keeps what each step counts and holds, from the guide through the editor to the guide saved", () => {
+    const counted: GuideSource = {
+      ...SOURCE,
+      steps: [
+        {
+          ...(SOURCE.steps[0] as GuideStepSource),
+          counts: { A: 1 },
+          hold: "Halte A.",
+        },
+        // Of the pictures that the guide it came from has.
+        { text: "Steck B ein.", parts: ["B"], pictures: [TWO] },
+      ],
+    };
+    const editor = editorOf("/chat/guide/Box.pdf", counted);
+    assert.deepEqual(
+      editor.steps.map(({ counts, hold }) => ({ counts, hold })),
+      [
+        { counts: { A: 1 }, hold: "Halte A." },
+        { counts: undefined, hold: undefined },
+      ],
+    );
+    const sent = draftOf(editor);
+    assert.deepEqual(sent.steps[0]?.counts, { A: 1 });
+    assert.equal(sent.steps[0]?.hold, "Halte A.");
+    assert.deepEqual(guideDraftFrom(JSON.parse(JSON.stringify(sent))), sent);
+    const saved = savedGuide({ ...from, source: counted }, sent, chat);
+    assert.ok("kept" in saved);
+    // The finished piece stays with it, for the cover without another; gone, it says so.
+    const pieced = savedGuide(
+      { ...from, source: { ...counted, piece: TWO } },
+      sent,
+      chat,
+    );
+    assert.ok("kept" in pieced);
+    assert.equal(pieced.kept.source.piece, TWO);
+    assert.ok(pieced.kept.pictures.has(TWO));
+    assert.deepEqual(
+      savedGuide({ ...from, source: { ...counted, piece: FOUR } }, sent, chat),
+      { refused: [{ kind: "gone" }] },
+    );
+    assert.deepEqual(saved.kept.source.steps[0], counted.steps[0]);
+    assert.equal(saved.kept.source.steps[1]?.counts, undefined);
+    const step = sent.steps[0];
+    for (const wrong of [
+      { ...sent, steps: [{ ...step, counts: { B: 1 } }] },
+      { ...sent, steps: [{ ...step, counts: { A: 0 } }] },
+      { ...sent, steps: [{ ...step, parts: 3, counts: { A: 1 } }] },
+      { ...sent, steps: [{ ...step, hold: 3 }] },
+      {
+        ...sent,
+        steps: [{ ...step, hold: "x".repeat(GUIDE_LIMITS.hold + 1) }],
+      },
+    ]) {
+      assert.equal(guideDraftFrom(wrong), null, JSON.stringify(wrong));
+    }
+  });
+
   it("reads a picture of the chat as a PNG or a JPEG, an animation by its still", () => {
     const files: Record<string, Uint8Array> = {
       [path.join("/v", "still.jpg")]: png("still"),
@@ -801,7 +939,7 @@ describe("the editor of a guide in the window", () => {
     assert.doesNotMatch(stepsHtml(full, url, en), /guide-edit-add-step/);
   });
 
-  it("shows the cover, its picture or the whole design, and the pictures of the chat to choose from", () => {
+  it("shows the cover, its picture or the whole piece, and the pictures of the chat to choose from", () => {
     assert.match(
       coverHtml(editor, url, en),
       /^<button type="button" class="guide-edit-cover" aria-label="Change the cover picture" title="Change the cover picture"><img class="guide-edit-cover-picture" src="data:one" alt=""><span>Change the cover picture<\/span><\/button>$/,
@@ -809,26 +947,35 @@ describe("the editor of a guide in the window", () => {
     const design = { ...editor, cover: null };
     assert.match(
       coverHtml(design, url, en),
-      /<img class="guide-edit-cover-picture" src="data:image\/svg\+xml;charset=utf-8,%3Csvg%3E%3C%2Fsvg%3E" alt=""><span>The whole design<\/span>/,
+      /<img class="guide-edit-cover-picture" src="data:image\/svg\+xml;charset=utf-8,%3Csvg%3E%3C%2Fsvg%3E" alt=""><span>The parts on their plates<\/span>/,
+    );
+    // A guide that has the finished piece in 3D shows that.
+    const piece = { ...design, piece: TWO };
+    const seen = (picture: GuidePictureRef) =>
+      "name" in picture ? `n:${picture.name}` : "";
+    assert.match(
+      coverHtml(piece, seen, en),
+      new RegExp(`src="n:${TWO}" alt=""><span>The finished piece in 3D</span>`),
+    );
+    assert.match(
+      pickerHtml(choices, { kind: "cover" }, piece, seen, en),
+      new RegExp(
+        `data-design="true"><img class="guide-pick-picture" src="n:${TWO}" alt=""><span>The finished piece in 3D</span>`,
+      ),
     );
     assert.doesNotMatch(
       coverHtml({ ...design, design: null }, url, en),
       /<img/,
     );
-    const cover = pickerHtml(choices, { kind: "cover" }, "<svg></svg>", en);
+    const cover = pickerHtml(choices, { kind: "cover" }, design, url, en);
     assert.match(
       cover,
-      /^<h3 class="guide-pick-title">Choose a picture of the chat<\/h3><ul class="guide-pick-grid"><li><button type="button" class="guide-pick" data-design="true"><img class="guide-pick-picture" src="data:image\/svg\+xml;[^"]*" alt=""><span>The whole design<\/span><\/button><\/li><li><button type="button" class="guide-pick" data-pick="0" aria-label="[^"]*"><img class="guide-pick-picture" src="data:fox" alt=""><\/button><\/li>/,
+      /^<h3 class="guide-pick-title">Choose a picture of the chat<\/h3><ul class="guide-pick-grid"><li><button type="button" class="guide-pick" data-design="true"><img class="guide-pick-picture" src="data:image\/svg\+xml;[^"]*" alt=""><span>The parts on their plates<\/span><\/button><\/li><li><button type="button" class="guide-pick" data-pick="0" aria-label="[^"]*"><img class="guide-pick-picture" src="data:fox" alt=""><\/button><\/li>/,
     );
-    const step = pickerHtml(
-      choices,
-      { kind: "add", step: 0 },
-      "<svg></svg>",
-      en,
-    );
+    const step = pickerHtml(choices, { kind: "add", step: 0 }, design, url, en);
     assert.doesNotMatch(step, /data-design/);
     assert.match(
-      pickerHtml([], { kind: "cover" }, null, en),
+      pickerHtml([], { kind: "cover" }, { ...design, design: null }, url, en),
       /<p class="guide-pick-none">[^<]+<\/p><ul class="guide-pick-grid"><\/ul>$/,
     );
   });
@@ -1157,6 +1304,33 @@ describe("a guide step by step on the phone", () => {
       /guide-finish/,
     );
     assert.equal(stepHtml(guide, link, 7, en), "");
+  });
+
+  it("counts what a step puts on, marks the parts that lie there from before, and says what to hold", () => {
+    const counted = phoneGuide({
+      ...SOURCE,
+      parts: SOURCE.parts.map((part) => ({ ...part, plates: [2] })),
+      steps: [
+        {
+          text: "Steck zwei B in A.",
+          parts: ["B", "A"],
+          counts: { B: 2 },
+          pictures: [],
+          hold: "Halte B.",
+          tip: "Gerade.",
+        },
+        { text: "Leg A hin.", parts: ["A"], counts: { A: 1 }, pictures: [] },
+      ],
+    });
+    assert.equal(
+      stepHtml(counted, link, 0, de).replace(/<img [^>]*>/g, ""),
+      '<h3 class="guide-step-title">Schritt 1</h3><div class="guide-words" lang="de"><p class="guide-paragraph">Steck zwei B in A.</p></div><ul class="guide-uses"><li class="guide-part"><span class="guide-letter">B</span><span class="guide-part-name">Peg &lt;small&gt; <b>2×</b></span><small>Platte 2</small></li><li class="guide-part before"><span class="guide-letter">A</span><span class="guide-part-name">Base</span></li></ul><p class="guide-note hold"><b>Festhalten</b><span>Halte B.</span></p><p class="guide-note tip"><b>Tipp</b><span>Gerade.</span></p>',
+    );
+    // One piece of a step that counts is counted too.
+    assert.match(
+      stepHtml(counted, link, 1, de),
+      /<li class="guide-part"><span class="guide-letter">A<\/span>.*<span class="guide-part-name">Base <b>1×<\/b><\/span>/,
+    );
   });
 
   it("shows the pictures of a step as small buttons where it has more than one", () => {
