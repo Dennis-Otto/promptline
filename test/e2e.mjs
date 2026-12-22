@@ -45,6 +45,7 @@ import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { openLargeSteps } from "./e2e-open-large.mjs";
 import { panelFieldSteps } from "./e2e-panel-fields.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
+import { partsSteps } from "./e2e-parts.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { phonePageSteps } from "./e2e-phone-page.mjs";
 import { rotarySteps } from "./e2e-rotary.mjs";
@@ -2378,8 +2379,11 @@ async function steps(page, app) {
   );
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied === "A **box** of 3 mm", `The reply copied as "${copied}".`);
-  // A screen reader says the whole message, from a status beside the list.
-  const said = await page.$eval("#chat-status", (status) => status.textContent);
+  // A screen reader says the whole message, from a log beside the list.
+  const said = await page.$eval(
+    "#chat-status > :last-child",
+    (line) => line.textContent,
+  );
   expect(said === "A box of 3 mm", `The screen reader says "${said}".`);
   // A chat longer than its panel shows the newest reply whole, with the space below it,
   // apart from the dots of the agent at work.
@@ -6489,6 +6493,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await personalizeSteps(page, app);
   await commandSteps(page);
   await keysSteps(page, app, { expect, recordMenus });
+  await partsSteps(page, app, { expect });
   await crowdedTabsSteps(page, app, { expect });
   await pointerSteps(page, app);
   await bedSteps(page, app);

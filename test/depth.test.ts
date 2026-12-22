@@ -816,12 +816,23 @@ describe("the worker of depth maps", () => {
       undefined,
       1,
     );
+    // A failure that nobody listens for is quiet, and ends the worker at once.
+    const failed = estimate(new Uint8Array(4), 1, 1, false);
+    await tick();
+    worker.answer({ id: 1, error: "quietly" });
+    assert.equal(await failed, null);
+    assert.equal(worker.ended, 1);
     const first = estimate(new Uint8Array(4), 1, 1, false);
     await tick();
-    worker.answer({ id: 1, rgba: new Uint8Array(4), width: 1, height: 1 });
+    worker.answer({ id: 2, rgba: new Uint8Array(4), width: 1, height: 1 });
     await first;
+    // The next comes before the worker rested, and keeps it.
+    const second = estimate(new Uint8Array(4), 1, 1, false);
+    await tick();
+    worker.answer({ id: 3, rgba: new Uint8Array(4), width: 1, height: 1 });
+    await second;
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(worker.ended, 1);
+    assert.equal(worker.ended, 2);
   });
 });
 

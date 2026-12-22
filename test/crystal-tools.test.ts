@@ -634,6 +634,8 @@ describe("the tool place_in_crystal", () => {
     assert.equal(middle.objects[0]?.warning, undefined);
     // Nearer to the front, less: 2 mm to each side of 4 mm.
     assert.deepEqual((await fit({ z: 4 })).objects[0]?.reaches, [2, 6]);
+    // It keeps that depth, by which it fits again.
+    assert.deepEqual((await fit()).objects[0]?.reaches, [2, 6]);
     // A depth of its own doesn't follow the size, so the front alone counts.
     const deep = await fit({ z: 6, depth: 5 });
     assert.deepEqual(deep.box, { x: 12, y: 2, width: 36, height: 36 });
