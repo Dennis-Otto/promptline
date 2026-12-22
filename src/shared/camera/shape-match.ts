@@ -732,17 +732,43 @@ function paired(candidates: readonly Pair[]): Pair[] {
   return taken;
 }
 
-/** The ways to choose `many` of `count` places, each in order. */
-export function combinations(count: number, many: number): number[][] {
+/** The sum of `many` areas from a place on. */
+const sumOf = (areas: readonly number[], from: number, many: number) =>
+  areas.slice(from, from + many).reduce((sum, each) => sum + each, 0);
+
+/**
+ * Whether some `many` of areas, the largest first, from a place on, make an area
+ * together, up to a slack. It looks no further where even the largest left make too
+ * little or the smallest too much, nor twice at areas alike: of a hundred parts, four
+ * million ways to choose four would come to be tried else.
+ */
+export function makeUp(
+  areas: readonly number[],
+  many: number,
+  area: number,
+  slack: number,
+  from = 0,
+): boolean {
   if (many === 0) {
-    return [[]];
+    return Math.abs(area) <= slack;
   }
-  return Array.from({ length: Math.max(0, count - many + 1) }, (_, first) =>
-    combinations(count - first - 1, many - 1).map((rest) => [
-      first,
-      ...rest.map((index) => index + first + 1),
-    ]),
-  ).flat();
+  if (
+    from + many > areas.length ||
+    sumOf(areas, from, many) < area - slack ||
+    sumOf(areas, areas.length - many, many) > area + slack
+  ) {
+    return false;
+  }
+  const largest = areas[from] as number;
+  let next = from + 1;
+  while (areas[next] === largest) {
+    next += 1;
+  }
+  // With the largest, or without it and all alike.
+  return (
+    makeUp(areas, many - 1, area - largest, slack, from + 1) ||
+    makeUp(areas, many, area, slack, next)
+  );
 }
 
 /**
@@ -751,17 +777,12 @@ export function combinations(count: number, many: number): number[][] {
  */
 function heldBy(shape: Loops, areas: readonly number[]): number | null {
   const area = areaOf(shape[0] as Point[]);
+  // Copies of a part, whose areas differ by their sums alone, count as alike.
+  const sorted = areas
+    .map((each) => Math.round(each * 1e6) / 1e6)
+    .sort((one, two) => two - one);
   return (
-    [2, 3, 4].find((many) =>
-      combinations(areas.length, many).some(
-        (chosen) =>
-          Math.abs(
-            chosen.reduce((sum, index) => sum + (areas[index] as number), 0) -
-              area,
-          ) <=
-          0.12 * area,
-      ),
-    ) ?? null
+    [2, 3, 4].find((many) => makeUp(sorted, many, area, 0.12 * area)) ?? null
   );
 }
 

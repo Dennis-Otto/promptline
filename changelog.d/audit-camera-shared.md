@@ -2,3 +2,7 @@
 
 - **Print onto cut parts** lays the print of a tag, a ring or a plate with screw holes as the part was cut. Before, a part that looks the same turned round took its print turned at random or, where Promptline took it for turned over, none at all. **Place on blanks** no longer turns a design on such blanks either.
 - Parts larger than some 7 cm that touch each other on the O1's board are told apart again, instead of ending with "Maximum call stack size exceeded".
+
+### Performance
+
+- **Print onto cut parts** tells the parts on the board by their outline some 6 times faster, and copies of one part a hundred times faster, so that the window no longer stands still for seconds. An offcut on the board no longer costs seconds and gigabytes where many parts of the design are missing.
