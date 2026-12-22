@@ -24,6 +24,10 @@
   saves a recipe offers the messages after it only where there are some.
 - The sheets for a quote, for a crystal and for the offset between two devices have their buttons
   again, which stood there as plain words, and the steps of the offset no longer run out of the sheet.
+- Errors, warnings and the processes of the layers can be read in the dark look too, where they stood
+  dark red on dark grey, and the limits of your plan in the light one.
+- With a light accent of the system, such as yellow or gold, the words on it are black instead of
+  white on yellow, and links and rings of the focus are dark enough to see.
 
 ### Performance
 
