@@ -25611,15 +25611,27 @@ async function longChatSteps(page, app) {
     });
     const id = await tabOf("Langer Chat");
     if (id !== undefined) {
-      await page.evaluate((tab) => window.app.closeTab(Number(tab)), id);
+      // The chat that the phone went on with asks before it goes; one only read doesn't.
+      await page.evaluate((tab) => {
+        void window.app.closeTab(Number(tab));
+      }, id);
+      const gone = () =>
+        ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+          (name) => name.textContent === "Langer Chat",
+        );
       await page.waitForFunction(
         () =>
+          document.querySelector("#alert[open]") ||
           ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
             (name) => name.textContent === "Langer Chat",
           ),
         null,
         { timeout: 10_000 },
       );
+      if (await page.$("#alert[open]")) {
+        await page.click('#alert button[data-answer="1"]');
+      }
+      await page.waitForFunction(gone, null, { timeout: 10_000 });
     }
     rmSync(folder, { recursive: true, force: true });
   }
