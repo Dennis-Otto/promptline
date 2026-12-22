@@ -41,7 +41,9 @@ function picture(
     at % 4 === 3
       ? next() < 0.8
         ? 255
-        : next() * 256
+        : next() < 0.5
+          ? 0
+          : next() * 256
       : plain && next() < 0.8
         ? Math.min(255, (base[at % 4] as number) + next() * 12)
         : next() * 256,
@@ -135,17 +137,19 @@ describe("the work on the pixels of a picture", () => {
           levels: next() < 0.5,
           sharpen: next() * 3,
           contrast: next() * 60 - 30,
+          invert: next() < 0.5,
         };
-        const read = greys(rgba, width, height);
+        const read = greys(rgba, width, height, raster.invert ? 0 : 255);
+        // What is clear stays so, whatever the greys around it.
         const grey = adjust(
           plainlySharpened(
-            raster.levels ? levelled(read) : read,
+            raster.levels ? levelled(read, rgba) : read,
             width,
             height,
             raster.sharpen as number,
           ),
           raster,
-        );
+        ).map((value, at) => (rgba[at * 4 + 3] === 0 ? 255 : value));
         const made = engrave(rgba, width, height, raster);
         assert.deepEqual(
           Array.from(made).filter((_, at) => at % 4 === 3),

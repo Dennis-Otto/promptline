@@ -148,6 +148,11 @@ describe("the export of DXF", () => {
     ]).document;
     const { dxf, skipped } = documentDxf(document);
     assert.match(dxf, /2\nCut_2\n/);
+    // Nor by capitals alone, which the programs that read DXF don't tell apart.
+    const capitals = applyAll(welcome, [
+      { type: "update-layer", id: "engrave", patch: { name: "CUT" } },
+    ]).document;
+    assert.match(documentDxf(capitals).dxf, /2\nCUT_2\n|2\nCut_2\n/);
     assert.deepEqual(skipped, ["Photo"]);
     // Without the pixels of its pictures, its fonts and its photo, as the thread gets
     // it, the drawing makes the same DXF.

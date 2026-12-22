@@ -77,6 +77,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
   - The first page lands on the plate shown, each further page on a plate of its own, up to 50 plates. What a hidden layer of the PDF holds stays out.
   - What Promptline changes it says in one message: dashed lines come in solid, patterns black, and gradients, vertical text and pictures over 40 megapixels stay out.
 - **Drawings from other programs:** an SVG or a project filled by the rule of even and odd keeps its holes open. Promptline turns each part inside an odd number of others against its outline, so that the canvas, the SVG and xTool Studio, which fill by the winding, leave the holes open, and every inner outline stays a line to cut. On a layer that cuts or scores, a drawing comes in as lines without a fill.
+- **A DXF** comes in by its units, such as mm, inches or mils: its lines, polylines with their arcs, circles, arcs, ellipses and splines, as curves where path data has one for them, and the entities of its blocks wherever the drawing inserts them, turned, scaled, mirrored and in rows. Texts, hatches and dimensions stay out, which Promptline says.
 - **Paths made clean:** *Clean Up Paths* in the context menu, or `normalize_paths` in the chat, does the same for paths that are there already, joins open parts whose ends meet, and takes away lines that lie on others of the same process, so that the laser runs along each line once. A cut stays beside an engraving of the same shape, and a locked path stays as it is.
 
 ### AI features for making things

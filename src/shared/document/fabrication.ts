@@ -718,8 +718,10 @@ function crossingPoint(p: Point, q: Point, r: Point, s: Point): Point {
  * The objects with a detail or a gap narrower than the width: a point of an outline
  * that lies nearer than the width to another part of an outline, of the same object
  * far enough along it, as across a thin web, or of another object, as across a narrow
- * gap, and across the line. Lines that touch or run along each other are left to the
- * other checks, and a sharp corner counts only where it is sharper than about 30°.
+ * gap, and across the line; and an outline that is narrower as a whole, such as a speck
+ * of a trace, which is too short for two parts of it to lie far along it. Lines that
+ * touch or run along each other are left to the other checks, and a sharp corner counts
+ * only where it is sharper than about 30°.
  */
 export function finerThan(lines: readonly Line[], width: number): Id[] {
   return [...new Set(narrowSpots(lines, width).map((spot) => spot.id))];
@@ -731,6 +733,24 @@ export interface NarrowSpot {
   /** The object across the narrow place, the same one across a web. */
   readonly other: Id;
   readonly at: Point;
+}
+
+/** How many widths along its outline two parts of it lie at least for the place between them to count. */
+const FAR_ALONG = 4;
+
+/**
+ * The middle of an outline that is narrower than a width as a whole and too short for
+ * the search along it to tell; null for any other, and for one without a length.
+ */
+function speckOf({ points }: Line, width: number): Point | null {
+  const round = lengthsOf(points).reduce((sum, length) => sum + length, 0);
+  if (round < HAIR || round > 2 * FAR_ALONG * width) {
+    return null;
+  }
+  const [left, top, right, bottom] = boundsOf(points);
+  return Math.min(right - left, bottom - top) < width - HAIR
+    ? middle([left, top], [right, bottom])
+    : null;
 }
 
 /**
@@ -784,7 +804,7 @@ export function narrowSpots(
         if (
           start.line === segment.line &&
           Math.max(here - start.along, last.along + last.length - here) <
-            4 * width - HAIR
+            FAR_ALONG * width - HAIR
         ) {
           // The line on either side of the point, all of it too near along the outline:
           // of a fine curve, thousands of lines.
@@ -840,7 +860,10 @@ export function narrowSpots(
           if (near.line === segment.line) {
             // Along the same outline only far enough along it, past the corners nearby.
             const apart = Math.abs(near.along + near.length * there - here);
-            if (Math.min(apart, segment.perimeter - apart) <= 4 * width) {
+            if (
+              Math.min(apart, segment.perimeter - apart) <=
+              FAR_ALONG * width
+            ) {
               continue;
             }
           }
@@ -854,6 +877,12 @@ export function narrowSpots(
           break;
         }
       }
+    }
+  }
+  for (const line of closed) {
+    const at = found.has(line.id) ? null : speckOf(line, width);
+    if (at) {
+      found.set(line.id, { id: line.id, other: line.id, at });
     }
   }
   const order = firstLines(lines);
@@ -896,8 +925,19 @@ function signedArea(points: readonly Point[]): number {
 /** How many cells of Around the box of an outline covers each way, about, at most. */
 const MOST_ACROSS = 250;
 
-/** The box of an outline: its least and its greatest x and y. */
+/** The box of an outline: its least x and y, then its greatest. */
 type Bounds = readonly [number, number, number, number];
+
+const boundsOf = (points: readonly Point[]): Bounds =>
+  points.reduce<Bounds>(
+    ([x0, y0, x1, y1], [x, y]) => [
+      Math.min(x0, x),
+      Math.min(y0, y),
+      Math.max(x1, x),
+      Math.max(y1, y),
+    ],
+    [Infinity, Infinity, -Infinity, -Infinity],
+  );
 
 /**
  * The closed outlines around a point, found by the boxes of their points in a grid of
@@ -913,17 +953,7 @@ class Around {
 
   constructor(lines: readonly Line[], least: number) {
     this.#lines = lines;
-    this.#boxes = lines.map(({ points }) =>
-      points.reduce<Bounds>(
-        ([x0, y0, x1, y1], [x, y]) => [
-          Math.min(x0, x),
-          Math.min(y0, y),
-          Math.max(x1, x),
-          Math.max(y1, y),
-        ],
-        [Infinity, Infinity, -Infinity, -Infinity],
-      ),
-    );
+    this.#boxes = lines.map(({ points }) => boundsOf(points));
     const size = this.#boxes.reduce(
       (most, [x0, y0, x1, y1]) =>
         Math.max(most, (x1 - x0) / MOST_ACROSS, (y1 - y0) / MOST_ACROSS),
