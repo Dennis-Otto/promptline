@@ -490,14 +490,16 @@ export function matchShape(
     };
   });
   const least = Math.min(...scored.map((each) => each.error));
-  const best = scored
-    .filter(
-      (each) =>
-        each.error <= least + (each.slack ?? Math.max(SAME, least * 0.3)),
-    )
+  const good = scored.filter(
+    (each) => each.error <= least + (each.slack ?? Math.max(SAME, least * 0.3)),
+  );
+  // The holes only confirm a fit: a square with a hole in its middle fits as well a
+  // quarter round, its hole a few thousandths of a mm nearer or farther by chance.
+  const holed = Math.min(...good.map((each) => each.holed));
+  const best = good
+    .filter((each) => each.holed <= holed + Math.max(SAME, holed * 0.3))
     .sort(
       (one, two) =>
-        one.holed - two.holed ||
         Number(one.pose.flip) - Number(two.pose.flip) ||
         Math.abs(wrapped(one.pose.turn)) - Math.abs(wrapped(two.pose.turn)),
     )[0] as (typeof scored)[number];

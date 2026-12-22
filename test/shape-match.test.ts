@@ -260,6 +260,44 @@ describe("a shape found again", () => {
     assert.equal(still.flipped, false);
   });
 
+  it("lies as it was cut where its holes fit as many ways as its outline", () => {
+    const square = (x: number, y: number, side: number): Point[] => [
+      [x, y],
+      [x + side, y],
+      [x + side, y + side],
+      [x, y + side],
+    ];
+    const hole = (x: number, y: number) => circle(x, y, 4).reverse();
+    // A tag, a plate for four screws, and a ring.
+    const parts: readonly Loops[] = [
+      [square(0, 0, 60), hole(30, 30)],
+      [
+        square(0, 0, 60),
+        hole(8, 8),
+        hole(52, 8),
+        hole(52, 52),
+        hole(8, 52),
+      ],
+      [circle(0, 0, 30, 90), circle(0, 0, 11).reverse()],
+    ];
+    for (const [index, part] of parts.entries()) {
+      for (const [dx, dy] of [
+        [60.3, 70.6],
+        [81.15, 60.35],
+        [100.45, 90.9],
+      ] as const) {
+        const [found] = scanned([laid(part, 0, false, dx, dy)]);
+        const match = matchShape(part, found as Loops, { flip: true });
+        assert.ok(match);
+        assert.equal(match.flipped, false, `Part ${index} at ${dx}`);
+        assert.ok(
+          Math.abs(match.turn) <= 1,
+          `Part ${index} at ${dx} turned ${match.turn}°`,
+        );
+      }
+    }
+  });
+
   it("refuses a decoy and a shape of another size", () => {
     // A disc of the area of the boot, and the boot made larger by a fifth.
     const decoy: Loops = [
