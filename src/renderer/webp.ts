@@ -1,10 +1,13 @@
 /**
  * A WebP written again by the page as a PNG or a JPEG: Chromium reads WebP, and the
  * main process reads none, as the document keeps PNG and JPEG and Electron's
- * nativeImage reads no other. The main process asks for it as a WebP comes in; the
+ * nativeImage reads no other. A JPEG that its Exif says to turn is written upright the
+ * same way, as Chromium shows it. The main process asks for it as a WebP comes in; the
  * example photo of a material comes this way too. The page gives its ways to read a
  * picture and to draw it off the page, so that the tests give theirs.
  */
+
+import { turnedJpeg } from "../shared/document/image.ts";
 
 /** How the page reads a picture and draws it off the page. */
 export interface PicturePage {
@@ -17,7 +20,7 @@ export interface PicturePage {
 /** The quality of the JPEG that a lossy WebP becomes, so that it keeps what it showed. */
 export const JPEG_QUALITY = 0.92;
 
-/** A WebP as a file of `type`, image/png or image/jpeg; why not where the page can't read it. */
+/** A WebP, or a JPEG to be turned, as a file of `type`, image/png or image/jpeg; why not where the page can't read it. */
 export async function webpAs(
   bytes: Uint8Array,
   type: string,
@@ -25,7 +28,9 @@ export async function webpAs(
 ): Promise<Uint8Array | string> {
   try {
     const bitmap = await page.read(
-      new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/webp" }),
+      new Blob([bytes as Uint8Array<ArrayBuffer>], {
+        type: turnedJpeg(bytes) ? "image/jpeg" : "image/webp",
+      }),
     );
     const canvas = page.canvas(bitmap.width, bitmap.height);
     (canvas.getContext("2d") as OffscreenCanvasRenderingContext2D).drawImage(

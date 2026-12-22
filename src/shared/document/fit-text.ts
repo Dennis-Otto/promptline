@@ -85,17 +85,32 @@ export function fitPair(
   document: Document,
   ids: readonly Id[],
 ): { text: Id; shape: Id } | null {
+  // The inspector asks at each redraw, of a selection of thousands of paths too, whose
+  // outlines nothing reads for it.
+  if (ids.length !== 2) {
+    return null;
+  }
   const objects = ids.map((id) => document.objects[id]);
   const text = objects.find((each) => fittableText(each));
   const shape = objects.find((each) => each !== text && closedShape(each));
-  return ids.length === 2 && text && shape
-    ? { text: text.id, shape: shape.id }
-    : null;
+  return text && shape ? { text: text.id, shape: shape.id } : null;
+}
+
+/** How much narrower, in mm, a way to break words has to be to count as better. */
+const NARROWER = 1e-9;
+
+/** Words from one on broken into lines: where the lines after the first begin, and the widest. */
+interface Broken {
+  readonly breaks: readonly number[];
+  readonly widest: number;
 }
 
 /**
  * The words of a text in a number of lines, as even as they go: of all the places to
- * break them, those that leave the widest line the narrowest.
+ * break them, those that leave the widest line the narrowest, and of places as good the
+ * first. The first line grows with each word that it takes and the rest shrinks, so the
+ * place where the one passes the other is found by halving: measuring every way took
+ * seconds for a page of text.
  */
 export function brokenLines(
   font: OutlineFont,
@@ -105,23 +120,46 @@ export function brokenLines(
 ): string {
   const width = (from: number, to: number) =>
     textWidth(font, words.slice(from, to).join(" "), 10, layout);
-  let best: number[] = [];
-  let widest = Number.POSITIVE_INFINITY;
-  /** Each way to break the words from a word on into a number of lines. */
-  const walk = (from: number, left: number, breaks: number[], most: number) => {
-    if (left === 1) {
-      const all = Math.max(most, width(from, words.length));
-      if (all < widest - 1e-9) {
-        widest = all;
-        best = breaks;
+  const last = words.length;
+  /**
+   * The words from one on in a number of lines, each at least a word, below lines of
+   * which the widest is `above`: no line narrower than that makes them better.
+   */
+  const broken = (from: number, lines: number, above: number): Broken => {
+    if (lines === 1) {
+      return { breaks: [], widest: Math.max(above, width(from, last)) };
+    }
+    const at = (place: number) => {
+      const first = width(from, place);
+      const rest = broken(place, lines - 1, Math.max(above, first));
+      return {
+        breaks: [place, ...rest.breaks],
+        widest: rest.widest,
+        firstIsWider: first >= rest.widest,
+      };
+    };
+    // The first place at which the first line is the wider: it or the one before.
+    let low = from + 1;
+    let high = last - lines + 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (at(middle).firstIsWider) {
+        high = middle;
+      } else {
+        low = middle + 1;
       }
-      return;
     }
-    for (let at = from + 1; at <= words.length - left + 1; at += 1) {
-      walk(at, left - 1, [...breaks, at], Math.max(most, width(from, at)));
+    let best = at(low);
+    for (let place = low - 1; place > from; place -= 1) {
+      const before = at(place);
+      if (before.widest > best.widest + NARROWER) {
+        break;
+      }
+      best = before;
     }
+    return best;
   };
-  walk(0, count, [], 0);
+  const best = broken(0, count, 0).breaks;
   return [0, ...best]
     .map((from, at) => words.slice(from, best[at] ?? words.length).join(" "))
     .join("\n");

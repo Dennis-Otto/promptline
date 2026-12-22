@@ -185,6 +185,7 @@ import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import type { Task } from "./commands.ts";
 import { type FitsState, fitsHtml } from "./fits-view.ts";
+import { formulaRefusal } from "./formula-refusals.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
@@ -3263,7 +3264,8 @@ export function fieldEdit(
     ) {
       return text("refused.formulaSize");
     }
-    return formulaEdit(document, selected, formulaKey, typed);
+    const made = formulaEdit(document, selected, formulaKey, typed);
+    return typeof made === "string" ? formulaRefusal(made, locale) : made;
   }
   // A plain number takes the place of a formula.
   const dropped =
@@ -3798,7 +3800,7 @@ export function parameterRows(
   try {
     values = valuesOf(document);
   } catch (error) {
-    problem = (error as FormulaError).message;
+    problem = formulaRefusal((error as FormulaError).message, locale);
   }
   return Object.values(document.parameters ?? {})
     .sort((a, b) => a.name.localeCompare(b.name))

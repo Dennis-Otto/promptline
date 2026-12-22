@@ -8,7 +8,7 @@ A design in Promptline keeps its relations, not only its numbers, so that "make 
 
 ## Parameters and formulas
 
-The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. Every field of a number in the inspector takes a formula that starts with `=`, such as `=width/2 - kerf`. The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop.
+The document has named parameters, such as `thickness = 3` or `width = 120`, each a number or a formula of others. Every field of a number in the inspector takes a formula that starts with `=`, such as `=width/2 - kerf`. A formula has `+ - * / ^`, brackets, `pi`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan`, in degrees, and `min` and `max`, whose values a semicolon parts, as a comma writes a decimal number: `max(10; width/2)`. The object keeps the formula and follows every change of a parameter in the same step of the history. The button with the brackets next to a field inserts a parameter. A formula that refers to itself, directly or through others, is refused with the chain that makes the loop.
 
 The numbers of a parametric shape or part take formulas too: the sides and the radius of a polygon, the points of a star, the length and the width of a slot, the teeth of a gear, and every other number of a part of the + menu. The outline is drawn again from them; a count, such as the teeth, is rounded to a whole number, and a value that makes no shape is refused.
 

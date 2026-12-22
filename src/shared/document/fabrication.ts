@@ -121,6 +121,13 @@ function segmentsOf(lines: readonly Line[]): Segment[] {
 }
 
 /**
+ * How many cells the box of a segment covers at most to lie in all of them: one that
+ * lies aslant over more lies only in those that its line passes, about as many as the
+ * box is long, where the box of a line across the bed covers 200,000 cells of a mm.
+ */
+const MOST_BOXED = 64;
+
+/**
  * A grid of square cells, each with the segments that pass near it. Each segment keeps
  * the range of cells that it passes and the number of its object, so that a pair of
  * segments is visited once, in the first cell they share, and never within one object,
@@ -130,6 +137,7 @@ function segmentsOf(lines: readonly Line[]): Segment[] {
 class Grid {
   readonly #cells = new Map<number, number[]>();
   readonly #size: number;
+  readonly #reach: number;
   /** The first and last column and row of the cells of each segment, four to a segment. */
   readonly #ranges: Int32Array;
   /**
@@ -141,6 +149,10 @@ class Grid {
   readonly #left: number;
   readonly #top: number;
   readonly #rows: number;
+  /** The segments that lie only in the cells that their line passes (MOST_BOXED), in order. */
+  readonly #aslant: number[] = [];
+  /** Whether each segment is one of them: 1 where it is. */
+  readonly #isAslant: Uint8Array;
   /** The number of the object of each segment, counted from 0 in the order of the segments. */
   readonly objects: Int32Array;
   /** How many objects the segments belong to. */
@@ -150,8 +162,10 @@ class Grid {
   constructor(segments: readonly Segment[], size: number, reach: number) {
     this.segments = segments;
     this.#size = size;
+    this.#reach = reach;
     const ranges = new Int32Array(segments.length * 4);
     this.#ranges = ranges;
+    this.#isAslant = new Uint8Array(segments.length);
     this.objects = new Int32Array(segments.length);
     const objects = new Map<Id, number>();
     let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
@@ -187,16 +201,21 @@ class Grid {
     // The cells of each segment in its order, so that the cells keep the order in
     // which they come.
     for (let index = 0; index < segments.length; index += 1) {
-      for (
-        let cx = ranges[index * 4] as number;
-        cx <= (ranges[index * 4 + 1] as number);
-        cx += 1
-      ) {
-        for (
-          let cy = ranges[index * 4 + 2] as number;
-          cy <= (ranges[index * 4 + 3] as number);
-          cy += 1
-        ) {
+      const first = ranges[index * 4] as number;
+      const last = ranges[index * 4 + 1] as number;
+      let low = ranges[index * 4 + 2] as number;
+      let high = ranges[index * 4 + 3] as number;
+      const [wide, tall] = [last - first + 1, high - low + 1];
+      const aslant = Math.min(wide, tall) > 2 && wide * tall > MOST_BOXED;
+      if (aslant) {
+        this.#aslant.push(index);
+        this.#isAslant[index] = 1;
+      }
+      for (let cx = first; cx <= last; cx += 1) {
+        if (aslant) {
+          [low, high] = this.#rowsAt(index, cx);
+        }
+        for (let cy = low; cy <= high; cy += 1) {
           const key = this.#keyOf(cx, cy);
           const cell = this.#cells.get(key);
           if (cell) {
@@ -226,6 +245,32 @@ class Grid {
       : cellOf(key);
   }
 
+  /**
+   * The first and the last row of the cells of a column that the line of a segment
+   * aslant passes within the reach, and a hair for the rounding, of those of its box.
+   */
+  #rowsAt(index: number, cx: number): [number, number] {
+    const { from, to } = this.segments[index] as Segment;
+    const reach = this.#reach + HAIR;
+    const slope = (to[1] - from[1]) / (to[0] - from[0]);
+    const least = Math.min(from[0], to[0]);
+    const most = Math.max(from[0], to[0]);
+    const at = (x: number) =>
+      from[1] + (Math.min(most, Math.max(least, x)) - from[0]) * slope;
+    const one = at(cx * this.#size - reach);
+    const two = at((cx + 1) * this.#size + reach);
+    return [
+      Math.max(
+        this.#ranges[index * 4 + 2] as number,
+        Math.floor((Math.min(one, two) - reach) / this.#size),
+      ),
+      Math.min(
+        this.#ranges[index * 4 + 3] as number,
+        Math.floor((Math.max(one, two) + reach) / this.#size),
+      ),
+    ];
+  }
+
   /** The indices of the segments that pass near a point of a segment, each once. */
   near(x: number, y: number): number[] {
     // A point of a segment lies in a cell that the segment passes.
@@ -235,15 +280,111 @@ class Grid {
   }
 
   /**
-   * Visits each pair of segments of two objects that share a cell once, the lower
-   * index first: in the first cell of both, where the ranges of their cells overlap.
+   * Visits each pair of segments of two objects that come as near as `within` once, the
+   * lower index first, and may visit some that don't; `within` is at most twice the
+   * reach of the grid, and a hair where it has none. In the order of the first cell of
+   * both, where the boxes of their cells overlap, also of segments aslant.
    */
-  forEachPair(visit: (a: number, b: number) => void): void {
+  forEachPair(within: number, visit: (a: number, b: number) => void): void {
+    if (this.#aslant.length === 0) {
+      this.#boxedPairs(visit);
+      return;
+    }
+    const pairs: [number, number][] = [];
+    const take = (a: number, b: number) => {
+      if (
+        !apart(this.segments[a] as Segment, this.segments[b] as Segment, within)
+      ) {
+        pairs.push([a, b]);
+      }
+    };
+    this.#boxedPairs(take);
+    this.#aslantPairs(take);
+    for (const [a, b] of this.#inOrder(pairs)) {
+      visit(a, b);
+    }
+  }
+
+  /** The pairs of two objects with a segment aslant that lie in a cell together, each once. */
+  #aslantPairs(take: (a: number, b: number) => void): void {
+    const ranges = this.#ranges;
+    // The segment aslant that each was taken with last.
+    const taken = new Int32Array(this.segments.length).fill(-1);
+    for (const a of this.#aslant) {
+      const last = ranges[a * 4 + 1] as number;
+      for (let cx = ranges[a * 4] as number; cx <= last; cx += 1) {
+        const [low, high] = this.#rowsAt(a, cx);
+        for (let cy = low; cy <= high; cy += 1) {
+          for (const b of this.#cells.get(this.#keyOf(cx, cy)) as number[]) {
+            if (
+              taken[b] !== a &&
+              this.objects[a] !== this.objects[b] &&
+              (this.#isAslant[b] === 0 || a < b)
+            ) {
+              taken[b] = a;
+              take(Math.min(a, b), Math.max(a, b));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Pairs in the order in which a grid visits them whose segments lie in every cell of
+   * their box, as those of a design without a line aslant do: by the first segment in
+   * the first cell of both, then by the column and the row of that cell. So which of
+   * several places is found first doesn't depend on how the cells are kept.
+   */
+  #inOrder(pairs: [number, number][]): [number, number][] {
+    const ranges = this.#ranges;
+    const firsts = new Map<number, number>();
+    const firstIn = (cx: number, cy: number): number => {
+      const key = this.#keyOf(cx, cy);
+      let first = firsts.get(key);
+      if (first === undefined) {
+        const covers = (index: number) =>
+          cx >= (ranges[index * 4] as number) &&
+          cx <= (ranges[index * 4 + 1] as number) &&
+          cy >= (ranges[index * 4 + 2] as number) &&
+          cy <= (ranges[index * 4 + 3] as number);
+        first = Math.min(
+          this.#cells.get(key)?.[0] ?? Number.POSITIVE_INFINITY,
+          this.#aslant.find(covers) ?? Number.POSITIVE_INFINITY,
+        );
+        firsts.set(key, first);
+      }
+      return first;
+    };
+    return pairs
+      .map((pair) => {
+        const [a, b] = pair;
+        const cx = Math.max(ranges[a * 4] as number, ranges[b * 4] as number);
+        const cy = Math.max(
+          ranges[a * 4 + 2] as number,
+          ranges[b * 4 + 2] as number,
+        );
+        return { pair, first: firstIn(cx, cy), cx, cy };
+      })
+      .sort(
+        (one, two) =>
+          one.first - two.first ||
+          one.cx - two.cx ||
+          one.cy - two.cy ||
+          one.pair[0] - two.pair[0] ||
+          one.pair[1] - two.pair[1],
+      )
+      .map(({ pair }) => pair);
+  }
+
+  /** Visits each pair of segments of two objects that share a cell once, but those aslant. */
+  #boxedPairs(visit: (a: number, b: number) => void): void {
     const ranges = this.#ranges;
     const objects = this.objects;
     // Whether each segment of a cell starts in its column (2) and in its row (1): the
     // first cell of two lies in the column and the row where the later starts, so where
-    // one of them starts in the column of this cell and one in its row.
+    // one of them starts in the column of this cell and one in its row. One aslant (4)
+    // makes no such pair.
     let starts = new Uint8Array(16);
     for (const [key, cell] of this.#cells) {
       const [cx, cy] = this.#cellOf(key);
@@ -253,7 +394,10 @@ class Grid {
       for (let i = 0; i < cell.length; i += 1) {
         const a = cell[i] as number;
         starts[i] =
-          (ranges[a * 4] === cx ? 2 : 0) | (ranges[a * 4 + 2] === cy ? 1 : 0);
+          this.#isAslant[a] === 1
+            ? 4
+            : (ranges[a * 4] === cx ? 2 : 0) |
+              (ranges[a * 4 + 2] === cy ? 1 : 0);
       }
       for (let i = 0; i < cell.length; i += 1) {
         const a = cell[i] as number;
@@ -352,7 +496,7 @@ export function doubleLineSpots(lines: readonly Line[]): Spot[] {
   const segments = segmentsOf(lines);
   const grid = new Grid(segments, 5, SAME);
   const shared = new Map<string, { length: number; at: Point }>();
-  grid.forEachPair((i, j) => {
+  grid.forEachPair(2 * SAME, (i, j) => {
     const a = segments[i] as Segment;
     const b = segments[j] as Segment;
     // Segments whose boxes lie further apart than twice SAME share no stretch, and most
@@ -510,10 +654,21 @@ export function narrowSpots(
       }
     }
   }
-  const order = lines.map((line) => line.id);
+  const order = firstLines(lines);
   return [...found.values()].sort(
-    (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
+    (a, b) => (order.get(a.id) as number) - (order.get(b.id) as number),
   );
+}
+
+/** The place of the first line of each object among the lines. */
+function firstLines(lines: readonly Line[]): Map<Id, number> {
+  const order = new Map<Id, number>();
+  lines.forEach((line, index) => {
+    if (!order.has(line.id)) {
+      order.set(line.id, index);
+    }
+  });
+  return order;
 }
 
 /** A thin web of material between two closed outlines: the objects on either side, its width and its middle. */
@@ -536,12 +691,17 @@ function signedArea(points: readonly Point[]): number {
   return twice / 2;
 }
 
+/** How many cells of Around the box of an outline covers each way, about, at most. */
+const MOST_ACROSS = 250;
+
 /** The box of an outline: its least and its greatest x and y. */
 type Bounds = readonly [number, number, number, number];
 
 /**
  * The closed outlines around a point, found by the boxes of their points in a grid of
- * cells, so that a design of many outlines asks only those nearby.
+ * cells, so that a design of many outlines asks only those nearby. The cells are as
+ * large as given, or larger where the design is, so that no box covers more than about
+ * MOST_ACROSS of them each way.
  */
 class Around {
   readonly #cells = new Map<number, number[]>();
@@ -549,9 +709,8 @@ class Around {
   readonly #lines: readonly Line[];
   readonly #size: number;
 
-  constructor(lines: readonly Line[], size: number) {
+  constructor(lines: readonly Line[], least: number) {
     this.#lines = lines;
-    this.#size = size;
     this.#boxes = lines.map(({ points }) =>
       points.reduce<Bounds>(
         ([x0, y0, x1, y1], [x, y]) => [
@@ -563,6 +722,12 @@ class Around {
         [Infinity, Infinity, -Infinity, -Infinity],
       ),
     );
+    const size = this.#boxes.reduce(
+      (most, [x0, y0, x1, y1]) =>
+        Math.max(most, (x1 - x0) / MOST_ACROSS, (y1 - y0) / MOST_ACROSS),
+      least,
+    );
+    this.#size = size;
     this.#boxes.forEach(([x0, y0, x1, y1], index) => {
       for (let cx = Math.floor(x0 / size); cx <= x1 / size; cx += 1) {
         for (let cy = Math.floor(y0 / size); cy <= y1 / size; cy += 1) {
@@ -707,12 +872,7 @@ export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
       }
     }
   }
-  const order = new Map<Id, number>();
-  lines.forEach((line, index) => {
-    if (!order.has(line.id)) {
-      order.set(line.id, index);
-    }
-  });
+  const order = firstLines(lines);
   // The first line of either object first.
   const first = (spot: WebSpot) =>
     Math.min(
@@ -850,7 +1010,7 @@ export function meetings(lines: readonly MeetLine[], reach: number): Meetings {
   const sharp = segments.filter(
     (segment) => (lines[segment.line] as MeetLine).crossable,
   );
-  new Grid(sharp, 5, 0).forEachPair((i, j) => {
+  new Grid(sharp, 5, 0).forEachPair(HAIR, (i, j) => {
     const a = sharp[i] as Segment;
     const b = sharp[j] as Segment;
     const key = keyOf(a, b);
@@ -949,22 +1109,25 @@ function nearestGap(
   reach: number,
 ): Omit<Approach, "ids"> | null {
   let best: Omit<Approach, "ids"> | null = null;
-  new Grid(segments, Math.max(1, reach * 4), reach).forEachPair((i, j) => {
-    const a = segments[i] as Segment;
-    const b = segments[j] as Segment;
-    // Boxes further apart than the reach, or than the nearest found, come no nearer;
-    // and a crossing found is as near as they come.
-    if (best?.crossing || apart(a, b, best ? best.distance : reach)) {
-      return;
-    }
-    const gap = segmentGap(a.from, a.to, b.from, b.to);
-    if (
-      gap.distance < reach &&
-      (best === null || gap.crossing || gap.distance < best.distance)
-    ) {
-      best = gap;
-    }
-  });
+  new Grid(segments, Math.max(1, reach * 4), reach).forEachPair(
+    reach,
+    (i, j) => {
+      const a = segments[i] as Segment;
+      const b = segments[j] as Segment;
+      // Boxes further apart than the reach, or than the nearest found, come no nearer;
+      // and a crossing found is as near as they come.
+      if (best?.crossing || apart(a, b, best ? best.distance : reach)) {
+        return;
+      }
+      const gap = segmentGap(a.from, a.to, b.from, b.to);
+      if (
+        gap.distance < reach &&
+        (best === null || gap.crossing || gap.distance < best.distance)
+      ) {
+        best = gap;
+      }
+    },
+  );
   return best;
 }
 

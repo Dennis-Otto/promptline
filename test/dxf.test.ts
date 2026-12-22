@@ -7,18 +7,21 @@ import {
   documentDxf,
   dxfName,
   linesBytes,
+  outlinesToMake,
   polylines,
   STEP,
   withoutPixels,
 } from "../src/shared/document/dxf.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  createDocument,
   DEFAULT_STYLE,
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { movedBy, plateLeft } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
 import { KEPT_BYTES } from "../src/shared/kept.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -83,6 +86,44 @@ describe("the export of DXF", () => {
     assert.equal(dxfName("Gravur & Schnitt"), "Gravur_Schnitt");
     assert.equal(dxfName("!!!"), "_");
     assert.equal(dxfName(""), "Layer");
+  });
+
+  it("writes a text made larger in lines as short as any other, for xTool Studio too", () => {
+    // A circle of 80 mm, as a text of 4 mm scaled by 20 on the canvas.
+    const [r, k] = [2, 2 * 0.5522847498];
+    const circle = `M${r} 0 C${r} ${k} ${k} ${r} 0 ${r} C${-k} ${r} ${-r} ${k} ${-r} 0 C${-r} ${-k} ${-k} ${-r} 0 ${-r} C${k} ${-r} ${r} ${-k} ${r} 0 Z`;
+    const drawn = applyAll(createDocument(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "o",
+          kind: "text",
+          name: "O",
+          transform: [20, 0, 0, 20, 50, 50],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: "cut",
+          text: "o",
+          fontFamily: "Inter",
+          fontSize: 4,
+          d: circle,
+        },
+      },
+    ]).document;
+    const [outline] = outlinesToMake(drawn.objects.o as DrawObject) ?? [];
+    const points = (outline?.points ?? []).map(([x, y]) => [x * 20, y * 20]);
+    const lengths = points.map(([x = 0, y = 0], at) => {
+      const [nx = 0, ny = 0] = points[(at + 1) % points.length] ?? [];
+      return Math.hypot(nx - x, ny - y);
+    });
+    assert.ok(Math.max(...lengths) < 0.3, `${Math.max(...lengths)}`);
+    assert.equal(
+      documentDxf(drawn).dxf.split("\nVERTEX\n").length - 1,
+      points.length,
+    );
+    const file = documentXs(drawn, "O", 0, () => "id").bytes;
+    assert.ok(file.length > 0);
   });
 
   it("names two layers of one name apart, leaves hidden ones and pictures out", () => {

@@ -5,10 +5,18 @@
  * message of the chat, loaded from a link, made by the picture model or imported, is
  * read by the page of the window, whose Chromium reads WebP, and written again: as a
  * JPEG where it was lossy and opaque already, else as a PNG. Where the window can't,
- * the WebP stays as it came, and the tools that place it say why.
+ * the WebP stays as it came, and the tools that place it say why. A JPEG that its Exif
+ * says to turn, as an upright photo of a phone, comes the same way: written again as it
+ * shows, so that its size, the canvas and every other reader agree.
  */
 import type * as Electron from "electron";
-import { isWebp, pictureSize, webpHeader } from "../shared/document/image.ts";
+import {
+  needsWindow,
+  pictureSize,
+  turnedJpeg,
+  type WebpHeader,
+  webpHeader,
+} from "../shared/document/image.ts";
 import { MOST_PIXELS } from "../shared/png.ts";
 import { askPage, type Unavailable } from "./page.ts";
 
@@ -18,10 +26,16 @@ export interface Readable {
   readonly ending: "png" | "jpg";
 }
 
-/** Makes a WebP a PNG or a JPEG; why not where the window can't. */
+/** Makes a WebP a PNG or a JPEG, and a JPEG to be turned an upright one; why not where the window can't. */
 export type ConvertWebp = (
   bytes: Uint8Array,
 ) => Promise<Readable | Unavailable>;
+
+/** The size of a picture that the window writes again, and what it becomes; null for none that it does. */
+function headerOf(bytes: Uint8Array): WebpHeader | null {
+  const size = turnedJpeg(bytes) ? pictureSize(bytes) : null;
+  return size ? { ...size, becomes: "jpeg" } : webpHeader(bytes);
+}
 
 /** How long the page has to read a WebP and write it again, in milliseconds. */
 export const WEBP_TIMEOUT = 30_000;
@@ -48,7 +62,7 @@ export function pageWebp(
     timeout,
   );
   return async (bytes) => {
-    const header = webpHeader(bytes);
+    const header = headerOf(bytes);
     if (!header) {
       return { unavailable: "it is no WebP that Promptline reads" };
     }
@@ -75,14 +89,14 @@ interface NamedFile {
 
 /**
  * A file whose bytes are a WebP as the PNG or the JPEG that the window makes of it,
- * its name with the ending of its new type; any other file, and a WebP that the
- * window can't read, as it is.
+ * its name with the ending of its new type, and a JPEG to be turned as an upright one;
+ * any other file, and one that the window can't read, as it is.
  */
 export async function readableFile<File extends NamedFile>(
   file: File,
   convert: ConvertWebp,
 ): Promise<File> {
-  if (!isWebp(file.data)) {
+  if (!needsWindow(file.data)) {
     return file;
   }
   const made = await convert(file.data);
@@ -95,7 +109,7 @@ export async function readableFile<File extends NamedFile>(
       };
 }
 
-/** The files of a message, each WebP among them as the window makes it a PNG or a JPEG. */
+/** The files of a message, each WebP and each JPEG to be turned as the window writes it again. */
 export function readableFiles<File extends NamedFile>(
   files: readonly File[],
   convert: ConvertWebp,

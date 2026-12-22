@@ -17,8 +17,11 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  plateLeft,
+  plateTop,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import { plateOf } from "../src/shared/document/plate-objects.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
 
 const STYLE = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
@@ -115,6 +118,47 @@ describe("how many more fit", () => {
     );
     // Placed, no more fit.
     assert.equal(countFits(after, ["sq"], boxOf)?.count, 0);
+  });
+
+  it("lays them on the plate that the part lies on, beside what lies there", () => {
+    const plates: Operation[] = [{ type: "set-plates", plates: 2 }];
+    const empty = board([], plates);
+    const [left, top] = [plateLeft(empty, 1), plateTop(empty, 1)];
+    const here = board([square("sq", 50, 3, 3)]);
+    const there = board(
+      [square("sq", 50, left + 3, top + 3), square("full", 194, 3, 3)],
+      plates,
+    );
+    const fits = countFits(there, ["sq"], boxOf);
+    assert.ok(fits);
+    // As many and in the same places as on the first plate alone.
+    assert.equal(fits.count, 14);
+    // Both parts lie 3 mm from the corner of their plate, so each copy moves as far.
+    assert.deepEqual(fits.matrices, countFits(here, ["sq"], boxOf)?.matrices);
+    const after = applyAll(there, fits.operations).document;
+    assert.ok(fits.ids.every((id) => plateOf(after, id) === 1));
+    // The zone of the material counts for the plate that the photo of the bed lies under.
+    const zoned = {
+      ...there,
+      bed: {
+        shown: false,
+        kept: false,
+        zone: [
+          [
+            [0, 0],
+            [110, 0],
+            [110, 60],
+            [0, 60],
+          ],
+        ] as [number, number][][],
+      },
+    };
+    assert.equal(countFits(zoned, ["sq"], boxOf)?.count, 14);
+    assert.equal(
+      countFits({ ...zoned, bed: { ...zoned.bed, plate: 1 } }, ["sq"], boxOf)
+        ?.count,
+      1,
+    );
   });
 
   it("leaves the room of what lies on the artboard and of helpers, but not of hidden layers", () => {

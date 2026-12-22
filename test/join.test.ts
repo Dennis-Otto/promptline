@@ -185,6 +185,74 @@ describe("joining paths", () => {
     assert.equal(after.objects[made.id]?.group, document.objects.a?.group);
   });
 
+  it("keeps helpers helpers, and the lines of a variant in it, where all of them are", () => {
+    const lines = withPaths(["a", "M0 0 L10 0"], ["b", "M10 0 L10 10"]);
+    const kept = (...patches: Partial<DrawObject>[]) => {
+      const document = applyAll(
+        lines,
+        ["a", "b"].map((id, at) => ({
+          type: "update-object" as const,
+          id,
+          patch: patches[at] ?? {},
+        })),
+      ).document;
+      const made = joinEdit(document, ["a", "b"]);
+      assert.ok(made);
+      const { helper, variant } = applyAll(document, made.edit.operations)
+        .document.objects[made.id] as DrawObject;
+      return { helper, variant };
+    };
+    assert.deepEqual(
+      kept({ helper: true, variant: "B" }, { helper: true, variant: "B" }),
+      { helper: true, variant: "B" },
+    );
+    assert.deepEqual(kept({ helper: true, variant: "B" }, { variant: "C" }), {
+      helper: undefined,
+      variant: undefined,
+    });
+  });
+
+  it("asks a hinge of 20,000 slits at once, and joins as many lines", () => {
+    const slits = Array.from(
+      { length: 20_000 },
+      (_, at) => `M${at % 200} ${Math.floor(at / 200) * 3} v2`,
+    );
+    const started = performance.now();
+    assert.equal(
+      joinable(withPaths(["hinge", slits.join(" ")]), ["hinge"]),
+      false,
+    );
+    // The last of them reaches the one below it.
+    const meeting = withPaths(["hinge", `${slits.join(" ")} M0 2 v1`]);
+    assert.equal(joinable(meeting, ["hinge"]), true);
+    const chain = Array.from(
+      { length: 20_000 },
+      (_, at): Draft => ({
+        closed: false,
+        anchors: [{ at: [at, 0] }, { at: [at + 1, 0] }],
+      }),
+    );
+    for (const order of [chain, [...chain].reverse()]) {
+      const made = joinParts(order);
+      assert.equal(made.joins, 19_999);
+      assert.equal(made.parts[0]?.anchors.length, 20_001);
+      assert.deepEqual(made.parts[0]?.anchors[0]?.at, [0, 0]);
+    }
+    // It took half a minute while each part was looked at for each other.
+    assert.ok(performance.now() - started < 8000);
+  });
+
+  it("joins only ends on one point without a tolerance, and a part that meets itself", () => {
+    const near = parts("M0 0 L10 0 M10.01 0 L20 0 M20 0 L30 0");
+    assert.equal(joinParts(near, 0).joins, 1);
+    assert.equal(joinParts(near).joins, 2);
+    const ring = withPaths(["ring", "M0 0 L10 0 L10 10 L0 0.02"]);
+    assert.equal(joinable(ring, ["ring"]), true);
+    // Two ends of one short line are no ring, and no two parts.
+    const short = withPaths(["short", "M0 0 L0.02 0"]);
+    assert.equal(joinable(short, ["short"]), false);
+  });
+
   it("stands in the context menu where it changes something, and on Ctrl+J", () => {
     const labels = (joinable: boolean) =>
       contextMenu({

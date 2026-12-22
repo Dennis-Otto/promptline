@@ -17,6 +17,7 @@ import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
   isWebp,
+  needsWindow,
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -234,7 +235,7 @@ export class Project {
   decodePicture: PictureDecoder = pictureDecoder();
   /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
   settled: () => Promise<unknown> = async () => {};
-  /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it. */
+  /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it, and a JPEG to be turned an upright one. */
   convertWebp: ConvertWebp = async () => ({
     unavailable: "the window of Promptline isn't open",
   });
@@ -429,14 +430,16 @@ export class Project {
         return this.importPdf(name, new Uint8Array(data), fail);
       }
       // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
-      // the window makes of it; anything else is read as SVG.
+      // the window makes of it, and an upright photo of a phone, which is stored lying,
+      // as an upright one; anything else is read as SVG.
       let bytes: Uint8Array = new Uint8Array(data);
-      if (isWebp(bytes)) {
+      if (needsWindow(bytes)) {
         const made = await this.convertWebp(bytes);
-        if ("unavailable" in made) {
+        if (!("unavailable" in made)) {
+          bytes = made.bytes;
+        } else if (isWebp(bytes)) {
           return fail(this.#text("file.webpUnread", { why: made.unavailable }));
         }
-        bytes = made.bytes;
       }
       const picture = pictureSize(bytes);
       if (picture) {

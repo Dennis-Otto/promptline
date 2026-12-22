@@ -10,7 +10,7 @@ import { dataUrlBytes } from "../base64.ts";
 import { printedAlready } from "./align-marks.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { c1ExportType, c1ExportValues } from "./c1-tools.ts";
-import { polylines } from "./dxf.ts";
+import { outlinesToMake } from "./dxf.ts";
 import { pictureSize } from "./image.ts";
 import { ironedDocument } from "./iron-on.ts";
 import {
@@ -34,7 +34,6 @@ import type {
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
 import type { PrintPass } from "./print-passes.ts";
-import { tabbedPolylines } from "./tabs.ts";
 import { inkKey, inkProcessing, inkValues, RELIEF_PRINT } from "./xs-inks.ts";
 
 /**
@@ -500,9 +499,7 @@ function display(
   const fills =
     process === "engrave-vector" ||
     (processing === O1_PROCESSING && process === "print-and-cut");
-  const outlines = object.tabs
-    ? tabbedPolylines(object, object.tabs)
-    : polylines(object);
+  const outlines = outlinesToMake(object);
   if (!outlines || object.kind === "image") {
     return null;
   }

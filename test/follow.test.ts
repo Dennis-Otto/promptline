@@ -490,6 +490,142 @@ describe("an object that follows a side of a path", () => {
     );
   });
 
+  it("stays the same object in a step that doesn't move its side", () => {
+    // A third of a slanted side, whose place no number of a few digits meets.
+    const start = applyAll(plate(), [
+      {
+        type: "update-object",
+        id: "panel",
+        patch: { d: "M0 0 L100 0 L50 77 Z" } as never,
+      },
+      {
+        type: "update-object",
+        id: "hole",
+        patch: { follows: { id: "panel", side: 1, at: 1 / 3 } },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 2,
+        object: {
+          id: "label",
+          kind: "rect",
+          name: "Label",
+          transform: [1, 0, 0, 1, 0, 0],
+          width: 7.77777,
+          height: 3.33333,
+          cornerRadius: 0,
+          centres: { id: "hole", dx: 1 / 3 },
+          ...base,
+        } as never,
+      },
+    ]).document;
+    const history = new History(start);
+    const author = { kind: "user" } as const;
+    history.commit({
+      label: "Settle",
+      author,
+      operations: [
+        { type: "update-object", id: "label", patch: { name: "Name" } },
+      ],
+    });
+    const settled = history.document;
+    history.commit({
+      label: "Add a line",
+      author,
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 3,
+          object: {
+            id: "line",
+            kind: "path",
+            name: "Line",
+            transform: [1, 0, 0, 1, 0, 0],
+            d: "M0 0 L1 1",
+            ...base,
+          } as never,
+        },
+      ],
+      joins: "words",
+    });
+    assert.equal(history.steps.at(-1)?.operations.length, 1);
+    assert.equal(history.document.objects.hole, settled.objects.hole);
+    assert.equal(history.document.objects.label, settled.objects.label);
+    // So a step that takes away what it added leaves no step behind.
+    const steps = history.steps.length;
+    history.commit({
+      label: "Take it away",
+      author,
+      operations: [{ type: "remove-object", id: "line" }],
+      joins: "words",
+    });
+    assert.equal(history.steps.length, steps - 1);
+  });
+
+  it("stays where it is dropped beside an ellipse, however long that is", () => {
+    const start = applyAll(plate(), [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 2,
+        object: {
+          id: "plaque",
+          kind: "ellipse",
+          name: "Plaque",
+          transform: [1, 0, 0, 1, 100, 100],
+          radiusX: 50,
+          radiusY: 10,
+          ...base,
+        } as never,
+      },
+      {
+        type: "update-object",
+        id: "hole",
+        patch: { follows: { id: "plaque", side: 0, at: 0 } },
+      },
+    ]).document;
+    const history = new History(start);
+    for (const [x, y] of [
+      [140, 130],
+      [60, 108],
+      [120, 85],
+      [155, 99],
+      [130, 104],
+      [100, 130],
+    ] as const) {
+      history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "update-object",
+            id: "hole",
+            patch: { transform: [1, 0, 0, 1, x, y] },
+          },
+        ],
+      });
+      const [cx, cy] = centre(history.document, "hole") as [number, number];
+      // To a thousandth of the way round, as its place is kept.
+      assert.ok(Math.hypot(cx - x, cy - y) < 0.2, `${x}, ${y}: ${cx}, ${cy}`);
+    }
+    // A line of an ellipse without a height, whose ends are its sides.
+    const flat = applyAll(start, [
+      {
+        type: "update-object",
+        id: "plaque",
+        patch: { radiusY: 0.001 } as never,
+      },
+    ]).document;
+    assert.ok(
+      Math.abs(
+        (nearestSide(flat.objects.plaque as DrawObject, [120, 105])?.distance ??
+          0) - 5,
+      ) < 0.01,
+    );
+  });
+
   it("follows the way round a circle, clockwise from its right, and spreads round it", () => {
     const document = applyAll(plate(), [
       {

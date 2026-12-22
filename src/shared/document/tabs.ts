@@ -3,7 +3,8 @@
  * the material until it is broken out, as a laser user leaves them for small parts or
  * for a second job on them. The shape keeps its form and its numbers; the canvas, the
  * export and the check take its outline with the gaps, spread evenly along each closed
- * outline, each gap centred on its place. Plain functions, as the export needs them.
+ * outline that has room for them, each gap centred on its place. Plain functions, as the
+ * export needs them.
  */
 import { polylines } from "./dxf.ts";
 import type { DrawObject } from "./model.ts";
@@ -79,24 +80,34 @@ function between(points: readonly Point[], from: number, to: number): Point[] {
 }
 
 /**
- * The outlines of a shape with its tabs, in its own coordinates, each as a line of
- * points that doesn't close; an open outline keeps no tabs. Null for a shape without
- * outlines, or with outlines too short for its gaps.
+ * The outlines of a shape with its tabs, in its own coordinates: a closed outline as
+ * lines of points between its gaps, which don't close; an open one, and a closed one
+ * too short for its gaps, such as a small hole for a screw in a panel, as it is, so
+ * that no outline of a part goes missing for one that has no room. Null for a shape
+ * without outlines.
  */
 export function tabbedPolylines(
   object: DrawObject,
   tabs: Tabs,
 ): { points: Point[]; closed: boolean }[] | null {
+  return tabbed(object, tabs)?.lines ?? null;
+}
+
+/** The outlines of a shape with its tabs, and whether any of them has gaps. */
+function tabbed(
+  object: DrawObject,
+  tabs: Tabs,
+): {
+  lines: { points: Point[]; closed: boolean }[];
+  gaps: boolean;
+} | null {
   const outlines = polylines(object);
   if (!outlines) {
     return null;
   }
-  const result: { points: Point[]; closed: boolean }[] = [];
+  const lines: { points: Point[]; closed: boolean }[] = [];
+  let gaps = false;
   for (const outline of outlines) {
-    if (!outline.closed) {
-      result.push(outline);
-      continue;
-    }
     // Closed: the start once more at the end, so that the outline is walked round.
     const ring = [...outline.points, outline.points[0] as Point];
     let length = 0;
@@ -106,9 +117,11 @@ export function tabbedPolylines(
       length += Math.hypot(x1 - x0, y1 - y0);
     }
     const step = length / tabs.count;
-    if (tabs.width >= step) {
-      return null;
+    if (!outline.closed || tabs.width >= step) {
+      lines.push(outline);
+      continue;
     }
+    gaps = true;
     // Between the gaps, each centred half a step on from the one before.
     for (let at = 0; at < tabs.count; at += 1) {
       const from = (at + 0.5) * step + tabs.width / 2;
@@ -120,20 +133,23 @@ export function tabbedPolylines(
               ...between(ring, from, length),
               ...between(ring, 0, to - length).slice(1),
             ];
-      result.push({ points: piece, closed: false });
+      lines.push({ points: piece, closed: false });
     }
   }
-  return result;
+  return { lines, gaps };
 }
 
-/** The outline of a shape with its tabs as open path data in its own coordinates; null without. */
+/**
+ * The outline of a shape with its tabs as path data in its own coordinates; null for a
+ * shape without gaps, which is then drawn as it is, with its curves.
+ */
 export function tabbedPath(object: DrawObject, tabs: Tabs): string | null {
-  const outlines = tabbedPolylines(object, tabs);
-  return outlines
-    ? outlines
+  const made = tabbed(object, tabs);
+  return made?.gaps
+    ? made.lines
         .map(
-          ({ points }) =>
-            `M${points.map(([x, y]) => `${tidy(x)} ${tidy(y)}`).join(" L")}`,
+          ({ points, closed }) =>
+            `M${points.map(([x, y]) => `${tidy(x)} ${tidy(y)}`).join(" L")}${closed ? " Z" : ""}`,
         )
         .join(" ")
     : null;

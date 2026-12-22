@@ -416,19 +416,30 @@ export function innerSpot(loops: readonly (readonly Point[])[]): {
 } {
   const box = boundsOf(loops) as Bounds;
   const segments = segmentsOf({ loops, lines: [] });
-  const room = (point: Point) =>
-    inZone(loops, point)
-      ? Math.min(...segments.map(([one, two]) => toSegment(point, one, two)))
-      : -1;
+  // How far a point lies from the edges, -1 outside; no further than `enough` looked at,
+  // as a point no better than the best so far is none.
+  const room = (point: Point, enough: number) => {
+    if (!inZone(loops, point)) {
+      return -1;
+    }
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const [one, two] of segments) {
+      nearest = Math.min(nearest, toSegment(point, one, two));
+      if (nearest <= enough) {
+        break;
+      }
+    }
+    return nearest;
+  };
   let best: Point = [box.x + box.width / 2, box.y + box.height / 2];
-  let most = room(best);
+  let most = room(best, -1);
   let step = Math.max(box.width, box.height) / 20;
   let [left, top, count] = [box.x, box.y, 21];
   for (let round = 0; round < 4; round += 1) {
     for (let i = 0; i < count; i += 1) {
       for (let j = 0; j < count; j += 1) {
         const point: Point = [left + i * step, top + j * step];
-        const here = room(point);
+        const here = room(point, most);
         if (here > most) {
           [best, most] = [point, here];
         }
@@ -588,22 +599,25 @@ export function inlayOperations(
   inlay: Inlay,
   names: InlayNames,
 ): InlayMade {
-  // Ids that neither the document nor this step has yet.
-  const taken = new Set<string>();
+  // Ids that neither the document nor this step has yet: the number to go on from by
+  // the prefix, as counting from 1 again for each took seconds for 2,000 shapes.
+  const numbers = new Map<string, number>();
   const fresh = (prefix: string) => {
-    let n = 1;
-    const free = (id: string) =>
-      !(taken.has(id) || document.objects[id] || document.groups?.[id]);
-    while (!free(`${prefix}-${n}`)) {
+    let n = numbers.get(prefix) ?? 1;
+    while (
+      document.objects[`${prefix}-${n}`] ||
+      document.groups?.[`${prefix}-${n}`]
+    ) {
       n += 1;
     }
-    taken.add(`${prefix}-${n}`);
+    numbers.set(prefix, n + 1);
     return `${prefix}-${n}`;
   };
   const plate = platesOf(document);
   const boxes = cuts.map(
     (cut) => boundsOf(outlinesOfData(cut.pocket).loops) as Bounds,
   );
+  const clear = boxes.map((box) => cleared(box));
   const groups: Operation[] = [];
   const made: InlayObjects = {
     pockets: [],
@@ -707,10 +721,7 @@ export function inlayOperations(
         width: document.artboard.width,
         height: document.artboard.height,
       },
-      [
-        ...boxes.filter((_, index) => index !== at).map((box) => cleared(box)),
-        ...labels,
-      ],
+      [...clear.slice(0, at), ...clear.slice(at + 1), ...labels],
     );
     labels.push(
       cleared({
