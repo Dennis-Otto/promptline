@@ -830,7 +830,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "click:data-feature": ["select_objects"],
   "click:data-checkpoint": ["restore_checkpoint"],
-  "click:data-step": ["undo", "redo"],
+  "click:data-step": ["read_history", "undo", "redo"],
   // Reset View of the 3D view turns the camera back and changes nothing of the drawing.
   "click:data-reset": "window",
   // The controls that the page lists one by one under page: and command:.
