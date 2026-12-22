@@ -101,6 +101,89 @@ describe("the single-line fonts", () => {
     }
   });
 
+  it("make the letters with marks that they lack of those that they have, in their own hand", () => {
+    const names = [
+      "Łukasz Jiří Đorđe Şükrü Yıldız İnci Žofie Gergő Ștefan Ďábel Ľuboš ťuk",
+      "Ærø Œuvre Æsop cœur Søren Åse ąęćńśźżłđ ůğăį Ķīļģā ŰŐ",
+      "a\u2010b\u2011c\u2009d\u202Fe 5 − 3 • x",
+    ];
+    for (const family of SINGLE_LINE_FAMILIES) {
+      const font = singleLineFont(family) as OutlineFont;
+      for (const words of names) {
+        assert.deepEqual(missingCharacters(font, words), [], family);
+      }
+      const strokes = (letter: string) => textOutline(font, letter, 100) ?? "";
+      const box = (d: string) => {
+        const numbers = (d.match(/-?\d+(?:\.\d+)?/g) as string[]).map(Number);
+        const xs = numbers.filter((_, at) => at % 2 === 0);
+        const ys = numbers.filter((_, at) => at % 2 === 1);
+        return {
+          left: Math.min(...xs),
+          right: Math.max(...xs),
+          top: Math.min(...ys),
+          bottom: Math.max(...ys),
+        };
+      };
+      for (const [letter, own] of [
+        ["ć", "c"],
+        ["ř", "r"],
+        ["ŵ", "w"],
+        ["ő", "o"],
+        ["ğ", "g"],
+        ["ż", "z"],
+        ["ů", "u"],
+        ["ī", "ı"],
+        ["Ň", "N"],
+      ] as const) {
+        // The letter as it is, and its mark clear above it, over its middle.
+        const [whole, plain] = [strokes(letter), strokes(own)];
+        assert.ok(whole.startsWith(plain), `${family} ${letter}`);
+        assert.doesNotMatch(whole, /[Zz]/);
+        const [mark, under] = [box(whole.slice(plain.length)), box(plain)];
+        assert.ok(mark.bottom < under.top, `${family} ${letter}`);
+        assert.ok(
+          mark.left > under.left - 12 && mark.right < under.right + 12,
+          `${family} ${letter}`,
+        );
+        assert.equal(textWidth(font, letter, 100), textWidth(font, own, 100));
+      }
+      for (const [letter, own] of [
+        ["ș", "s"],
+        ["Ţ", "T"],
+        ["ę", "e"],
+      ] as const) {
+        const [whole, plain] = [strokes(letter), strokes(own)];
+        assert.ok(whole.startsWith(plain), `${family} ${letter}`);
+        assert.ok(box(whole).bottom > box(plain).bottom, `${family} ${letter}`);
+      }
+      // An ı is an i without its dot, and a dotted letter gives it up for its mark.
+      assert.equal(box(strokes("ı")).bottom, box(strokes("i")).bottom);
+      assert.ok(box(strokes("ı")).top > box(strokes("i")).top);
+      // A stroke goes through the letter, and the caron of a tall one stands beside it.
+      for (const [letter, own] of [
+        ["ł", "l"],
+        ["Đ", "D"],
+      ] as const) {
+        assert.equal(
+          strokes(letter).split("M").length - strokes(own).split("M").length,
+          1,
+        );
+        assert.equal(box(strokes(letter)).top, box(strokes(own)).top);
+      }
+      assert.ok(textWidth(font, "ľ", 100) > textWidth(font, "l", 100));
+      // The two letters of an æ meet, no wider than one after the other.
+      assert.ok(textWidth(font, "æ", 100) <= textWidth(font, "ae", 100));
+      // One with two marks, one with a mark that no font of these has, and one of
+      // another script stay missing.
+      assert.deepEqual(missingCharacters(font, "ǖảЖ"), ["ǖ", "ả", "Ж"]);
+    }
+    // The Å of the script is of the script, not that of the sans.
+    const [sans, script] = ["Hershey Sans", "Hershey Script"].map((family) =>
+      textOutline(singleLineFont(family) as OutlineFont, "Åå", 10),
+    );
+    assert.notEqual(sans, script);
+  });
+
   it("stroke a text that goes into one, and fill it again out of it", () => {
     const filled: Style = { fill: "#112233", stroke: null, strokeWidth: 0 };
     assert.equal(paintFor(filled, "Inter", "Arial"), null);
