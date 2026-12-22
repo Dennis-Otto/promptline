@@ -6,15 +6,10 @@
  * caller, as the window measures curves with CanvasKit and the chat from their points.
  */
 import type { BoxOf } from "./align.ts";
-import {
-  type Document,
-  type DrawObject,
-  type Id,
-  type Layer,
-  type Matrix,
-  newId,
-} from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import { type Copying, copiedGroup, copiedObject } from "./copied-relations.ts";
+import type { Document, DrawObject, Id, Matrix } from "./model.ts";
+import { newIds } from "./new-ids.ts";
+import type { Operation } from "./operations.ts";
 
 export type Repeat =
   | {
@@ -100,19 +95,6 @@ function placements(
   });
 }
 
-function times(one: Matrix, two: Matrix): Matrix {
-  const [a, b, c, d, e, f] = one;
-  const [g, h, i, j, k, l] = two;
-  return [
-    tidy(a * g + c * h),
-    tidy(b * g + d * h),
-    tidy(a * i + c * j),
-    tidy(b * i + d * j),
-    tidy(a * k + c * l + e),
-    tidy(b * k + d * l + f),
-  ];
-}
-
 /**
  * The step that repeats the objects, with the ids of the copies; why not where the
  * repeat or the objects make nothing.
@@ -172,51 +154,58 @@ export function copiesAt(
       .filter((id) => chosen.has(id))
       .map((id) => ({ object: document.objects[id] as DrawObject, layer })),
   );
-  let running = document;
+  const fresh = newIds(document);
   const operations: Operation[] = [];
-  const run = (operation: Operation) => {
-    running = apply(running, operation).document;
-    operations.push(operation);
-  };
   const copies: Id[] = [];
+  // How many objects each layer holds as the step goes on, where the next goes on top.
+  const heights = new Map<Id, number>();
   matrices.forEach((matrix, at) => {
     const number = at + first;
+    const copyOf = new Map<Id, Id>();
+    for (const { object } of originals) {
+      copyOf.set(object.id, fresh.next(object.kind));
+    }
+    const copying: Copying = {
+      copyOf: (id) => copyOf.get(id),
+      matrix,
+      stays: false,
+    };
     // Each group of the originals has a copy of its own in each place.
-    const groups = new Map<Id, Id>();
+    const places = new Map<Id, Id>();
     for (const { object, layer } of originals) {
-      let group: Id | undefined;
-      if (object.group) {
-        const kept = document.groups?.[object.group];
-        group = groups.get(object.group);
-        if (!group && kept) {
-          group = newId(running, "group");
-          const { id: _id, ...rest } = kept;
-          run({
-            type: "add-group",
-            group: { ...rest, id: group, name: `${kept.name} ${number}` },
-          });
-          groups.set(object.group, group);
-        }
+      const kept = object.group ? document.groups?.[object.group] : undefined;
+      let group = kept && places.get(kept.id);
+      if (kept && !group) {
+        group = fresh.next("group");
+        operations.push({
+          type: "add-group",
+          group: {
+            ...copiedGroup(kept, copying.copyOf),
+            id: group,
+            name: `${kept.name} ${number}`,
+          },
+        });
+        places.set(kept.id, group);
       }
-      const id = newId(running, object.kind);
-      const target = running.layers.find(
-        (each) => each.id === layer.id,
-      ) as Layer;
-      // A formula of its place would put the copy back onto the original.
-      const { formulas, group: _group, ...plain } = object;
-      const { x: _x, y: _y, ...sized } = formulas ?? {};
-      run({
+      const id = copyOf.get(object.id) as Id;
+      const index = heights.get(layer.id) ?? layer.objects.length;
+      heights.set(layer.id, index + 1);
+      const { group: _group, ...copy } = copiedObject(
+        document.objects,
+        object,
+        copying,
+      );
+      operations.push({
         type: "add-object",
         layer: layer.id,
-        index: target.objects.length,
+        index,
         object: {
-          ...plain,
-          ...(Object.keys(sized).length > 0 ? { formulas: sized } : {}),
+          ...copy,
           id,
           name: `${object.name} ${number}`,
-          transform: times(matrix, object.transform),
+          transform: copy.transform.map(tidy) as unknown as Matrix,
           ...(group ? { group } : {}),
-        },
+        } as DrawObject,
       });
       copies.push(id);
     }

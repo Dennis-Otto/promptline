@@ -56,16 +56,6 @@ export const ALL_PROCESSES: readonly Process[] = [
   "print-and-cut",
 ];
 
-/**
- * The machines of xTool that Promptline is made for, with their working areas as
- * xTool gives them: the X1's; the O1's on its large board, on its small board and round
- * a cup on its rotary attachment, there a straight cup of 100 mm unrolled, about the
- * size that xTool Studio starts with before it measures the cup; and the 12-inch mat of
- * the C1. The finest details are starting
- * values: the kerf of the X1's CO2 laser of about 0.1 mm, the O1's ink at 720 dpi and
- * about 0.5 mm that the C1's blade still cuts cleanly. A test of the material tells
- * better.
- */
 /** What the O1 does: it prints, in colour and white; it cuts nothing. */
 export const O1_PROCESSES: readonly Process[] = [
   "engrave-vector",
@@ -100,6 +90,15 @@ export function isLaserMachine(machine: string | undefined): boolean {
   return machine === "x1" || machine === "x1-crystal";
 }
 
+/**
+ * The machines of xTool that Promptline is made for, with their working areas as
+ * xTool gives them: the X1's; the O1's on its large board, on its small board and round
+ * a cup on its rotary attachment, there a straight cup of 100 mm unrolled, about the
+ * size that xTool Studio starts with before it measures the cup; and the 12-inch mat of
+ * the C1. The finest details are starting values: the kerf of the X1's CO2 laser of about
+ * 0.1 mm, the O1's ink at 720 dpi and about 0.5 mm that the C1's blade still cuts
+ * cleanly. A test of the material tells better.
+ */
 export const MACHINES: readonly Machine[] = [
   {
     id: "x1",

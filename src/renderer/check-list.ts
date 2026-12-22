@@ -19,6 +19,8 @@ import { iconSvg } from "./layers.ts";
 /** The kinds of findings that the list counts by their places, not by their objects. */
 const PLACE_COUNTED: readonly FindingKind[] = [
   "thin-web",
+  // A text or a mark, with the part that it runs over.
+  "mark-on-cut",
   "pin-tight",
   "pin-loose",
   // The marks of the assembled piece, each with its part.
@@ -72,8 +74,8 @@ export function checkListHtml(
   const items = findings.map((finding, index) => {
     const layer = document.layers.find((each) => each.id === finding.layer);
     const message = text(`check.${finding.kind}`, {
-      // The objects on areas kept free, without the areas, which come second; the webs
-      // and the holes by their places, each between two objects.
+      // The objects on areas kept free, without the areas, which come second; the webs,
+      // the marks and the holes by their places, each between two objects.
       count:
         finding.kind === "reserved"
           ? new Set(finding.places.map((place) => place.ids[0])).size

@@ -493,6 +493,7 @@ function placed(
     }
     made1 += count;
   }
+  // The labels in the strip between the pictures and the parts, on none of either.
   for (let at = 0; at < shape.texts; at += 1) {
     const plate = at % shape.plates;
     const [left, top] = plateCornerOf(document, plate);
@@ -507,7 +508,7 @@ function placed(
         0,
         1,
         left + 20 + ((at % 7) * (board.width - 80)) / 6,
-        top + board.height - 20,
+        top + inset(plate) + TALLEST + 3.5,
       ],
       style: { fill: "#000000", stroke: null, strokeWidth: 0 },
       process: null,

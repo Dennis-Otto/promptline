@@ -10,6 +10,8 @@
  * it while it is measured. Plain functions, so that the window and the chat make the
  * same test.
  */
+
+import { type Laid, layOut } from "./free-corner.ts";
 import type { MaterialTest } from "./material-test.ts";
 import { MAX_KERF_SLOTS } from "./material-test.ts";
 import type { Laser, Material } from "./materials.ts";
@@ -38,7 +40,7 @@ export interface KerfTest {
   readonly tab?: number;
   /** How deep the slots go into the comb, in mm. */
   readonly depth?: number;
-  /** Where its top left corner lies, in mm. */
+  /** Where its top left corner lies, in mm; where there is room for it unless said. */
   readonly x?: number;
   readonly y?: number;
   /** The words on the comb under the numbers, such as the material and the unit. */
@@ -146,22 +148,40 @@ export function materialKerfTest(request: KerfRequest): KerfTest | string {
 /** A number of path data, to a ten-thousandth of a mm. */
 const n = (value: number) => String(Math.round(value * 10_000) / 10_000 + 0);
 
+/** The step that adds a kerf test, its group, its comb and its tab. */
+interface KerfTestEdit {
+  readonly label: string;
+  readonly operations: Operation[];
+  readonly group: Id;
+  readonly comb: Id;
+  readonly tab: Id;
+}
+
 /**
- * The step that adds a kerf test at the top left of the artboard, or where it says:
- * the comb and the tab on a new layer to cut without a kerf, the numbers and the
- * title on a layer to engrave, as one group that keeps the kerf of each slot.
+ * The step that adds a kerf test where it says, else where the plate shown, counted from
+ * 0, has room for it (free-corner.ts): the comb and the tab on a new layer to cut without
+ * a kerf, the numbers and the title on a layer to engrave, as one group that keeps the
+ * kerf of each slot.
  */
 export function kerfTestEdit(
   document: Document,
   test: KerfTest,
   outline: Outline,
-): {
-  label: string;
-  operations: Operation[];
-  group: Id;
-  comb: Id;
-  tab: Id;
-} {
+  shown = 0,
+): KerfTestEdit & Laid {
+  return layOut(document, test, shown, (x, y) =>
+    combAt(document, test, outline, x, y),
+  );
+}
+
+/** The step that adds a kerf test whose top left corner lies at a place, in mm. */
+function combAt(
+  document: Document,
+  test: KerfTest,
+  outline: Outline,
+  x0: number,
+  y0: number,
+): KerfTestEdit {
   const { kerfs } = test;
   const tab = test.tab ?? KERF_TAB;
   const depth = test.depth ?? KERF_DEPTH;
@@ -182,8 +202,6 @@ export function kerfTestEdit(
   if (!(depth >= 3 && depth <= 50)) {
     throw new DocumentError("The slots go 3 to 50 mm deep.");
   }
-  const x0 = test.x ?? 10;
-  const y0 = test.y ?? 10;
   const step = stepMaker(document);
   const material = test.material;
   const kept: MaterialTest = {

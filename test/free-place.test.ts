@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   areaGrid,
   FreeGrid,
+  outlinesOfObject,
   placeArea,
   plateGrid,
 } from "../src/shared/document/free-place.ts";
@@ -11,6 +12,7 @@ import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plates.ts";
@@ -240,6 +242,44 @@ describe("the free space of an area", () => {
 });
 
 describe("the free space of a plate and of a part", () => {
+  it("leaves out an area kept free, such as a clamp, on a plate and on a part", () => {
+    const clamp = rect("clamp", 100, 50, 100, 100, {
+      helper: true,
+      reserved: true,
+    });
+    const document = drawing([clamp], [rect("part", 80, 40, 200, 120)]);
+    const off = ({ x, y, width, height }: Bounds) =>
+      x + width <= 100.8 || x >= 199.2 || y + height <= 50.8 || y >= 149.2;
+    const plate = plateGrid(drawing([clamp]), 0).place(40, 40, "centre", 0);
+    assert.ok(plate && off(plate), JSON.stringify(plate));
+    const area = {
+      name: "part",
+      plate: 0,
+      loops: outlinesOfObject(document.objects.part as DrawObject).loops,
+      own: ["part"],
+    };
+    const part = areaGrid(document, area).place(40, 40, "centre", 0);
+    assert.ok(part && off(part), JSON.stringify(part));
+  });
+
+  it("asks a zone of the material of thousands of points at once", () => {
+    // A slice of a branch, whose edge a photo of the bed gives point by point.
+    const slice = Array.from({ length: 4000 }, (_, at): Point => {
+      const angle = (at / 2000) * Math.PI;
+      const radius = 80 + 2 * Math.sin(angle * 40);
+      return [150 + radius * Math.cos(angle), 100 + radius * Math.sin(angle)];
+    });
+    const document = drawing([], [], {
+      bed: { shown: false, kept: false, zone: [slice] },
+    });
+    const started = performance.now();
+    const free = plateGrid(document, 0).largest();
+    // It took 20 seconds while each cell was asked for each of the points.
+    assert.ok(performance.now() - started < 5000);
+    near(free?.width ?? 0, 111, 6);
+    near(free?.height ?? 0, 111, 6);
+  });
+
   it("is a plate's, without what lies on it, within the zone of the material, helpers left out", () => {
     const zone: Point[] = [
       [0, 0],
@@ -291,6 +331,28 @@ describe("the free space of a plate and of a part", () => {
       1,
     ).largest() as { width: number };
     near(later.width, 300, 1e-9);
+  });
+
+  it("is that of the plate's own machine, where it has one", () => {
+    // The X1's area beside the O1's board of 330 × 420 mm and its small one of 122 mm.
+    const document = {
+      ...createDocument({ width: 615, height: 320, machine: "x1" }),
+      plates: 3,
+      plateMachines: ["", "o1", "o1-small"],
+    } as Document;
+    for (const [at, width, height] of [
+      [0, 615, 320],
+      [1, 330, 420],
+      [2, 330, 122],
+    ] as const) {
+      const [left, top] = plateCornerOf(document, at);
+      const grid = plateGrid(document, at);
+      assert.deepEqual(grid.largest(), { x: left, y: top, width, height });
+      const placed = grid.place(200, 100, "bottom-right", 5);
+      assert.ok(placed);
+      near(placed.x - left, width - 205, grid.cell);
+      near(placed.y - top, height - 105, grid.cell);
+    }
   });
 
   it("is a part's: inside its outline, off its holes and what is engraved on it", () => {

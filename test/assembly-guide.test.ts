@@ -49,6 +49,7 @@ import {
   plateLeft,
 } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuTime } from "./cpu-time.ts";
 import { tempFolder } from "./temp.ts";
 
 const rect = (
@@ -500,17 +501,9 @@ describe("the parts of an assembly guide", () => {
           ]),
         ),
       }) as unknown as Document;
-    const best = (work: () => void) =>
-      Math.min(
-        ...[0, 1].map(() => {
-          const started = performance.now();
-          work();
-          return performance.now() - started;
-        }),
-      );
     const [small, large] = [many(1000), many(8000)];
-    const eighth = best(() => guideParts(small));
-    const all = best(() => guideParts(large));
+    const eighth = cpuTime(() => guideParts(small));
+    const all = cpuTime(() => guideParts(large));
     assert.equal(guideParts(large).length, 8000);
     assert.ok(
       all < eighth * 16 + 50,
@@ -552,7 +545,7 @@ describe("the page of an assembly guide", () => {
     const html = guideHtml(full, de);
     assert.match(
       html,
-      /^<!doctype html><html><head><meta charset="utf-8"><title>Box &quot;Mia&quot; &amp; lid<\/title><style>/,
+      /^<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Box &quot;Mia&quot; &amp; lid<\/title><style>/,
     );
     assert.match(html, /@page \{ size: A4;/);
     assert.match(
@@ -576,7 +569,7 @@ describe("the page of an assembly guide", () => {
     // Each part with its letter, its count, its outline, its name and its size.
     assert.match(
       html,
-      /<div class="part"><div class="head"><span class="letter">B<\/span><span class="count">4×<\/span><\/div><div class="shape"><svg[\s\S]*?<\/svg><\/div><div class="name">Peg &lt;small&gt;<\/div><div class="size">5\.3 × 8 mm<\/div><\/div>/,
+      /<div class="part"><div class="head"><span class="letter">B<\/span><span class="count">4×<\/span><\/div><div class="shape"><svg[\s\S]*?<\/svg><\/div><div class="name">Peg &lt;small&gt;<\/div><div class="size">5,3 × 8 mm<\/div><\/div>/,
     );
     assert.match(html, /<div class="size">120 × 80 mm<\/div>/);
     // A step: its number, its words with their lines, its parts known, its pictures
@@ -634,6 +627,8 @@ describe("the page of an assembly guide", () => {
       /<div class="use"><span class="letter">B<\/span><div class="shape">[\s\S]*?<\/div><span>Peg &lt;small&gt;<\/span><span class="many">2×<\/span><span class="from">Platten 1 \+ 2<\/span><\/div><div class="use before"><span class="letter">A<\/span><div class="shape">[\s\S]*?<\/div><span>Base<\/span><\/div>/,
     );
     assert.match(html, /<div class="size">120 × 80 mm · Platte 1<\/div>/);
+    // A tenth below 10 mm, with the comma of the language.
+    assert.match(html, /<div class="size">5,3 × 8 mm · Platten 1 \+ 2<\/div>/);
     // What to hold before the tip, and the plates after what the user needs.
     assert.match(
       html,

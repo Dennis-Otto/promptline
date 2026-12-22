@@ -6,16 +6,17 @@
  * longer side of the area cut into FREE_CELLS, so to a cell's size. Plain functions,
  * for the chat and the measure of the free rest of a plate alike.
  */
-import { inZone } from "./bed.ts";
+import { zoneTestOf } from "./bed.ts";
 import {
   bedPlate,
   type Document,
   DocumentError,
   type DrawObject,
   type Id,
+  isReserved,
+  plateArtboard,
   plateLeft,
   plateTop,
-  withoutHelpers,
 } from "./model.ts";
 import { plateObjects } from "./plates.ts";
 import { namedOf } from "./refs.ts";
@@ -453,10 +454,14 @@ export class FreeGrid {
   }
 }
 
-/** The objects of a plate that take room, helpers left out. */
+/**
+ * The objects of a plate that take room: helpers left out, but for the areas kept free,
+ * such as a clamp, on which the check lets nothing lie.
+ */
 export function drawnOn(document: Document, plate: number): DrawObject[] {
-  const view = withoutHelpers(document);
-  return plateObjects(view, plate).map((id) => view.objects[id] as DrawObject);
+  return plateObjects(document, plate)
+    .map((id) => document.objects[id] as DrawObject)
+    .filter((object) => object.helper !== true || isReserved(object));
 }
 
 /**
@@ -468,14 +473,17 @@ export function plateGrid(
   plate: number,
   cells = FREE_CELLS,
 ): FreeGrid {
-  const { width, height } = document.artboard;
+  // Its own size, where the plate is made on another machine than the artboard's.
+  const { width, height } = plateArtboard(document, plate);
   const left = plateLeft(document, plate);
   const top = plateTop(document, plate);
   const grid = new FreeGrid({ x: left, y: top, width, height }, cells);
   // Off the material, where the photo of the bed lies under the plate.
   const zone = plate === bedPlate(document) ? document.bed?.zone : undefined;
   if (zone) {
-    grid.keepWhere(([x, y]) => inZone(zone, [x - left, y - top]));
+    // Of thousands of points, where a photo of the bed found it, asked for each cell.
+    const inside = zoneTestOf(zone);
+    grid.keepWhere(([x, y]) => inside([x - left, y - top]));
   }
   for (const object of drawnOn(document, plate)) {
     grid.markOutlines(outlinesOfObject(object));

@@ -7,6 +7,7 @@ import type { Edit } from "../src/renderer/tools/shapes.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   boxOfIds,
+  LISTED_BOXES,
   roundOf,
   roundSelected,
 } from "../src/shared/document/measure.ts";
@@ -415,6 +416,24 @@ describe("scaling, mirroring and turning", () => {
       "locked" in reshapeReport(after, { ...done, locked: [] }),
       false,
     );
+  });
+
+  it("gives the boxes of the first of many parts, how many more, and the box of all", () => {
+    const count = LISTED_BOXES + 5;
+    const ids = Array.from({ length: count }, (_, at) => `part-${at}`);
+    const document = drawing(ids.map((id, at) => rect(id, at * 3, 10, 2, 2)));
+    const done = reshapeEdit(document, ids, { scale: 2, each: true });
+    const after = applyAll(document, [...done.operations]).document;
+    const report = reshapeReport(after, done);
+    assert.equal(report.parts.length, LISTED_BOXES);
+    assert.equal(report.parts.at(-1)?.name, `part-${LISTED_BOXES - 1}`);
+    assert.equal(report.more, 5);
+    assert.deepEqual(report.together, {
+      x: -1,
+      y: 9,
+      width: (count - 1) * 3 + 4,
+      height: 4,
+    });
   });
 
   it("refuses two sizes, nothing to do, a point with an anchor, what is locked and what draws nothing", () => {

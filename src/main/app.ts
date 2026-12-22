@@ -63,7 +63,7 @@ import {
 } from "../shared/document/device-offset.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
-import { isWebp } from "../shared/document/image.ts";
+import { needsWindow } from "../shared/document/image.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -76,7 +76,7 @@ import {
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
-import { nestParts, platesOf } from "../shared/document/plates.ts";
+import { looseParts, nestParts, platesOf } from "../shared/document/plates.ts";
 import { keepAtPpiEdit } from "../shared/document/ppi.ts";
 import {
   drawingSheet,
@@ -314,7 +314,6 @@ import { localAnswer, localRequestOf, untilStopped } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { askedNow } from "./mcp/asked.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
-import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
 import { livePause } from "./mcp/live-pause.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
@@ -529,8 +528,11 @@ export interface AppPaths {
    * and the new pictures, in the app's data; never a temporary folder of the system.
    */
   chatFiles: string;
-  /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
-  sample?: string;
+  /**
+   * The sample project in each language, which the menu File opens as a copy in that of
+   * the window; without it, the menu offers none.
+   */
+  sample?: Readonly<Record<Locale, string>>;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
   phones?: string;
   /** The key and certificate of the phone server's HTTPS bridge, which Safari is opened by. */
@@ -2412,6 +2414,8 @@ export function startApp(
       }
       const workspace = workHere();
       try {
+        // Only now, as the tools bring zod, which the window would wait for at each start.
+        const { putModel } = await import("./mcp/crystal-tools.ts");
         const made = await putModel(
           workspace,
           { picture: id, method: method === "online" ? "online" : "local" },
@@ -3511,11 +3515,11 @@ export function startApp(
         picked: unknown,
         raw: unknown,
       ) => {
-        // A WebP among them as the PNG or the JPEG that the window makes of it first,
+        // A WebP among them, or a photo to be turned, as the window writes it first,
         // and the message to the agent where it still works then.
         const sent = attachmentsOf(raw, text);
         return typeof sent !== "string" &&
-          sent.some((file) => isWebp(file.data))
+          sent.some((file) => needsWindow(file.data))
           ? readableFiles(sent, convertWebp).then((files) =>
               steer(id, prompt, pointed, picked, files),
             )
@@ -4367,12 +4371,16 @@ export function startApp(
       );
       // Within the sheet that the O1 and the cutter of the drawing both take.
       const shared = sheet === true ? drawingSheet(document) : undefined;
-      let result: { left: number; plates: number } | null = null;
+      const { parts, kept } = looseParts(document, nestParts(document, found));
+      if (parts.length === 0) {
+        return kept > 0 ? { left: 0, plates: platesOf(document), kept } : null;
+      }
+      let result: { left: number; plates: number; kept: number } | null = null;
       await nestShown(
         nesting,
         history,
         {
-          parts: nestParts(document, found),
+          parts,
           turn: turn === true,
           ...(shared ? { sheet: shared } : {}),
         },
@@ -4381,7 +4389,7 @@ export function startApp(
             look && look.kind === "nesting" ? { ...look, window: true } : look,
           ),
         (made) => {
-          result = { left: made.left, plates: made.plates };
+          result = { left: made.left, plates: made.plates, kept };
           if (made.operations.length > 0) {
             changed(
               history.commit({
@@ -4915,7 +4923,7 @@ export function startApp(
           launchDetached,
           text,
         ),
-      paths.sample ?? null,
+      () => paths.sample?.[locale] ?? null,
       work,
     );
     project.modules = () => modulesOf(settings);

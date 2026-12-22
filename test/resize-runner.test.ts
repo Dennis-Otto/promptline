@@ -156,6 +156,31 @@ describe("the worker's answer to a picture", () => {
     );
   });
 
+  it("writes a picture as a file by the way that it gets", async () => {
+    const bitmap = { width: 2, height: 1 } as ImageBitmap;
+    const asked: unknown[] = [];
+    assert.deepEqual(
+      await answerResize(
+        { type: "write", id: 11, bitmap, file: "image/jpeg", quality: 0.9 },
+        encode,
+        undefined,
+        async (...given) => {
+          asked.push(given);
+          return new Uint8Array([5]);
+        },
+      ),
+      { id: 11, written: new Uint8Array([5]) },
+    );
+    assert.deepEqual(asked, [[bitmap, "image/jpeg", 0.9]]);
+    assert.deepEqual(
+      await answerResize(
+        { type: "write", id: 12, bitmap, file: "image/png", quality: 1 },
+        encode,
+      ),
+      { id: 12, error: "This worker writes no files" },
+    );
+  });
+
   it("says why it couldn't", async () => {
     assert.deepEqual(
       await answerResize({ type: "encode", id: 6, pixels: pixels(1, 1) }, () =>
@@ -220,6 +245,29 @@ describe("pictures made another size off the page", () => {
     worker.reply({ id: 1, pixels: decoded });
     worker.reply({ id: 2, error: "broken" });
     assert.equal(await first, decoded);
+    assert.equal(await second, null);
+  });
+
+  it("writes a picture in the same worker, which takes it over, and gives null where it said why not", async () => {
+    const { resizer, workers } = harness();
+    const bitmap = { width: 2, height: 1 } as ImageBitmap;
+    const first = resizer.write(bitmap, "image/jpeg", 0.9);
+    const second = resizer.write(bitmap, "image/png", 1);
+    const worker = workers[0] as FakeWorker;
+    assert.deepEqual(worker.posted[0], {
+      message: {
+        type: "write",
+        bitmap,
+        file: "image/jpeg",
+        quality: 0.9,
+        id: 1,
+      },
+      transfer: [bitmap],
+    });
+    const written = new Uint8Array([5]);
+    worker.reply({ id: 1, written });
+    worker.reply({ id: 2, error: "no canvas" });
+    assert.equal(await first, written);
     assert.equal(await second, null);
   });
 

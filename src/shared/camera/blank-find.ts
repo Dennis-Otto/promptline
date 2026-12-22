@@ -18,7 +18,14 @@
  * app.
  */
 import type { Rgba } from "./lens.ts";
-import { grownMask, holesOf, type Mask, piecesOf, shrunk } from "./material.ts";
+import {
+  grownMask,
+  holesOf,
+  type Mask,
+  partAround,
+  piecesOf,
+  shrunk,
+} from "./material.ts";
 
 /** A point in mm from the corner of the scan. */
 export type Point = readonly [number, number];
@@ -126,7 +133,18 @@ function median(values: Float32Array | number[]): number {
 /** How many rows or columns on either side the running middle of the stripes takes. */
 const STRIPE_REACH = 10;
 
-/** Offsets of rows or columns, less the running middle of those round each, in place. */
+/**
+ * The most steps of grey that a stripe of the scanner is off. Beside the edge of a blank
+ * nearly as long as the board, all of a row or a column lies in the blank's shadow, whose
+ * middle is no stripe: taken for one, it would draw a line of material down the board,
+ * which joins the blank to what lies beyond it.
+ */
+const MOST_STRIPE = 8;
+
+/**
+ * Offsets of rows or columns, less the running middle of those round each, in place; none
+ * where that is too much for a stripe.
+ */
 function stripesOnly(offsets: Float32Array): void {
   const slow = Float32Array.from(offsets, (_, at) =>
     median(
@@ -136,7 +154,8 @@ function stripesOnly(offsets: Float32Array): void {
     ),
   );
   for (let at = 0; at < offsets.length; at += 1) {
-    offsets[at] = (offsets[at] as number) - (slow[at] as number);
+    const stripe = (offsets[at] as number) - (slow[at] as number);
+    offsets[at] = Math.abs(stripe) <= MOST_STRIPE ? stripe : 0;
   }
 }
 
@@ -977,11 +996,7 @@ function apart(mask: Mask, cells: Cells, look: BoardLook): number[][] {
       result.push(piece);
       continue;
     }
-    const only = new Uint8Array(mask.cells.length);
-    for (const at of piece) {
-      only[at] = 1;
-    }
-    result.push(...grownParts({ ...mask, cells: only }, reaching));
+    result.push(...grownParts({ ...mask, cells: inPiece }, reaching));
   }
   return result;
 }
@@ -996,14 +1011,9 @@ function isBlank(
   if (piece.length < MIN_BLANK * FIND_SCALE * FIND_SCALE) {
     return false;
   }
-  const cells = new Uint8Array(width * height);
-  for (const at of piece) {
-    cells[at] = 1;
-  }
-  return shrunk(
-    { cells, width, height },
-    (core / 2) * FIND_SCALE,
-  ).cells.includes(1);
+  // The piece alone, not all of the board for each of many blanks.
+  const part = partAround(piece, width, height, 1);
+  return shrunk(part, (core / 2) * FIND_SCALE).cells.includes(1);
 }
 
 /**

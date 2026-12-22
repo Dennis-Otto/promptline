@@ -7,13 +7,13 @@
  * the first page onto the plate that the window shows, each further page onto a plate
  * of its own. Plain functions, so that the main process and the tests share them.
  */
+
 import { encodePng } from "../png.ts";
 import { dataUrlOf } from "./image.ts";
 import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
-  freshIds,
   type Id,
   type Layer,
   MAX_PLATES,
@@ -22,6 +22,7 @@ import {
   platesOf,
   type Style,
 } from "./model.ts";
+import { newIds } from "./new-ids.ts";
 import type { Operation } from "./operations.ts";
 import {
   apply,
@@ -251,10 +252,17 @@ export function drawingBox(drawing: PageDrawing): Box | null {
   if (points.length === 0) {
     return null;
   }
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  const [x, y] = [Math.min(...xs), Math.min(...ys)];
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  // Counted one by one: a page of 65,000 paths has more points than a call takes, and
+  // fails for them before the import can say that it has too many paths.
+  let [left, top] = points[0] as Point;
+  let [right, bottom] = [left, top];
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** A page whose drawing goes through a matrix, such as one that scales it, its lines as much wider. */
@@ -465,7 +473,7 @@ export function pdfImportEdit(
   if (shapes.length + pictures.length === 0) {
     throw new Error("It has no shapes that Promptline can draw.");
   }
-  const fresh = freshIds(document);
+  const { next: fresh } = newIds(document);
   const colors = given
     ? []
     : [...new Set(shapes.map((shape) => colorKey(shape.style)))];

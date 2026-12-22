@@ -9,8 +9,7 @@
  * alike.
  */
 import type { Box } from "./align.ts";
-import { bedOnPlate } from "./bed.ts";
-import { boxOf } from "./check.ts";
+import { boxOf, boxSeen } from "./check.ts";
 import { jobTime } from "./job.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import {
@@ -20,6 +19,7 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
+  layerHolding,
   layoutInputs,
   MAX_PLATES,
   ownPlateMachine,
@@ -34,12 +34,15 @@ import {
   tidyPlateName,
   withOnly,
 } from "./model.ts";
+import { laidFormulas } from "./nest.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
+import { renumbered, without } from "./plate-numbers.ts";
 import {
   plateCount,
   plateIndex,
   plateObjects,
   plateOf,
+  same,
 } from "./plate-objects.ts";
 import { isTwoSided, sideJob } from "./sides.ts";
 import { variantsOf } from "./variants.ts";
@@ -56,11 +59,9 @@ export function plateMiddle(
   at: number,
 ): [number, number] | null {
   const boxes = plateObjects(document, at).flatMap((id) => {
-    const shows = document.layers.some(
-      (layer) => layer.visible && layer.objects.includes(id),
-    );
     const object = document.objects[id] as DrawObject;
-    const box = shows && !object.helper ? boxOf(object) : null;
+    const shows = layerHolding(document, id).visible && !object.helper;
+    const box = shows ? boxOf(object) : null;
     return box ? [box] : [];
   });
   if (boxes.length === 0) {
@@ -107,10 +108,9 @@ function plus(at: number, by: number): number {
  */
 function movedPatch(object: DrawObject, by: number, down: number): ObjectPatch {
   const [a, b, c, d, e, f] = object.transform;
-  const { x, y, ...formulas } = object.formulas ?? {};
   return {
     transform: [a, b, c, d, plus(e, by), plus(f, down)],
-    ...(x === undefined && y === undefined ? {} : { formulas }),
+    ...laidFormulas(object),
   };
 }
 
@@ -151,20 +151,22 @@ export function plateDocument(document: Document, at: number): Document {
   // The plate as made for a drawing before, where all that it is made of is the same:
   // a step changes a plate or two of a drawing of many, and what was worked out of the
   // others, such as the time of their jobs, stays known for them.
-  const of = isTwoSided(document, at) ? null : plateInputs(document, at);
+  // A back's job cuts what its front does, so it is made of both plates.
+  const of = [
+    ...(backAt(document, at) ? plateInputs(document, at - 1) : []),
+    ...plateInputs(document, at),
+  ];
   const last = lastPlates.get(at) ?? [];
-  const kept = of ? last.find((one) => same(one.of, of)) : undefined;
+  const kept = last.find((one) => same(one.of, of));
   const plate = kept?.plate ?? plateAlone(document, at);
-  if (of) {
-    // The newest first, the one asked for longest ago going first.
-    lastPlates.set(
-      at,
-      [kept ?? { of, plate }, ...last.filter((one) => one !== kept)].slice(
-        0,
-        KEPT_PLATES,
-      ),
-    );
-  }
+  // The newest first, the one asked for longest ago going first.
+  lastPlates.set(
+    at,
+    [kept ?? { of, plate }, ...last.filter((one) => one !== kept)].slice(
+      0,
+      KEPT_PLATES,
+    ),
+  );
   made.set(at, plate);
   return plate;
 }
@@ -182,18 +184,11 @@ const lastPlates = new Map<
 /** How many plates made of each plate are kept, the drawing's and its steps' jobs. */
 const KEPT_PLATES = 4;
 
-/** Whether two lists hold the very same things in the same order. */
-function same(one: readonly unknown[], other: readonly unknown[]): boolean {
-  return (
-    one.length === other.length && one.every((each, at) => each === other[at])
-  );
-}
-
 /**
- * What a plate of one side is made of alone: every field of the drawing but its layers
+ * What a plate is made of alone: every field of the drawing but its layers
  * and objects, which name its machine, its place and its bed; each layer but its
  * objects, with those of the plate on it; and the objects of the plate in the order of
- * the drawing's. A plate of two sides takes the other side too, and is made anew.
+ * the drawing's. The plate of a back takes its front's too.
  */
 function plateInputs(document: Document, at: number): unknown[] {
   const index = plateIndex(document);
@@ -368,9 +363,8 @@ export function removePlateEdit(
     return null;
   }
   const after = Array.from({ length: plates - at - 1 }, (_, k) => at + 1 + k);
-  // The names and the machines of the plates after it move along with them, the photo
-  // of the bed with the plate that it lies under, and the backs with their plates: a
-  // back whose front or whose own plate goes, goes too.
+  // The names and the machines of the plates after it move along with them, and the backs
+  // with their plates: a back whose front or whose own plate goes, goes too.
   const names = document.plateNames;
   const machines = document.plateMachines?.filter((_, each) => each !== at);
   const backs = document.plateBacks
@@ -378,8 +372,6 @@ export function removePlateEdit(
     .map((back) =>
       back.plate > at ? { ...back, plate: back.plate - 1 } : back,
     );
-  const bed = document.bed;
-  const under = bedPlate(document);
   return {
     label: `Remove plate ${at + 1}`,
     operations: [
@@ -391,9 +383,7 @@ export function removePlateEdit(
           plateTop(document, each - 1) - plateTop(document, each),
         ),
       ),
-      ...(bed && under > at
-        ? [{ type: "set-bed", bed: bedOnPlate(bed, under - 1) } as const]
-        : []),
+      ...renumbered(document, without(at)),
       {
         type: "set-plates",
         plates: plates - 1,
@@ -524,7 +514,12 @@ export function nestParts(
         object.group && !document.groups?.[object.group]?.box
           ? object.group
           : id;
-      groups.set(key, [...(groups.get(key) ?? []), id]);
+      const members = groups.get(key);
+      if (members) {
+        members.push(id);
+      } else {
+        groups.set(key, [id]);
+      }
     }
   }
   const all = [...groups.values()];
@@ -534,6 +529,39 @@ export function nestParts(
     !whole.has(only as Id)
     ? (all[0] as Id[]).map((id) => [id])
     : all;
+}
+
+/**
+ * Whether an object lies on the sheet of a plate of two sides, rather than beside the
+ * plates, where a part waits for its place.
+ */
+function onTwoSides(document: Document, id: Id): boolean {
+  const at = plateOf(document, id);
+  const box = isTwoSided(document, at)
+    ? boxSeen(document.objects[id] as DrawObject)
+    : null;
+  if (!box) {
+    return false;
+  }
+  const { width, height } = plateArtboard(document, at);
+  const x = box.x + box.width / 2 - plateLeft(document, at);
+  const y = box.y + box.height / 2 - plateTop(document, at);
+  return x >= 0 && x <= width && y >= 0 && y <= height;
+}
+
+/**
+ * The parts of a drawing that a nesting may move, and how many stay: those that lie on a
+ * plate of two sides, as its back is drawn onto them. Moved, they would be cut on another
+ * plate without their back, and the back engraved where they no longer lie.
+ */
+export function looseParts(
+  document: Document,
+  parts: readonly Id[][],
+): { parts: Id[][]; kept: number } {
+  const loose = parts.filter(
+    (part) => !part.some((id) => onTwoSides(document, id)),
+  );
+  return { parts: loose, kept: parts.length - loose.length };
 }
 
 /** Of a nesting of a plate's view, the ids that it laid and the steps that put them onto the plate at its corner. */
@@ -590,7 +618,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
   let used = 0;
   let last: Nested | null = null;
   for (let at = from; remaining.length > 0 && at < most; at += 1) {
-    // A plate of two sides keeps its parts where they are, as its back is drawn onto them.
+    // A plate of two sides takes none, as its back is drawn onto the parts that it has.
     if (isTwoSided(working, at)) {
       continue;
     }
@@ -637,8 +665,8 @@ export function* plateNestSteps<T extends Nested = Nested>(
     );
     if (onPlate.length === 0) {
       // A plate that takes nothing of what is left takes nothing on the next one either,
-      // unless what lies on it already is in the way.
-      if (staying.length > 0) {
+      // unless what lies on it already is in the way, or the next one has more room.
+      if (staying.length > 0 || roomLater(document, at, most)) {
         continue;
       }
       break;
@@ -674,6 +702,32 @@ export function* plateNestSteps<T extends Nested = Nested>(
     remnant: last?.remnant ?? null,
     rest: last?.rest ?? null,
   };
+}
+
+/**
+ * Whether a plate after one, counted from 0, may take a part that this one doesn't, both
+ * empty: this one is the piece of material that the camera found on the bed, which the
+ * others aren't, or one of them is made on a machine with a larger working area. Plates
+ * beyond the last are made on the artboard's machine, so the first of them stands for all.
+ */
+function roomLater(document: Document, at: number, most: number): boolean {
+  if (at + 1 >= most) {
+    return false;
+  }
+  if (at === bedPlate(document) && document.bed?.zone) {
+    return true;
+  }
+  const own = plateArtboard(document, at);
+  const last = Math.min(most - 1, Math.max(at + 1, platesOf(document)));
+  return Array.from({ length: last - at }, (_, k) => at + 1 + k).some(
+    (later) => {
+      const { width, height } = plateArtboard(document, later);
+      return (
+        !isTwoSided(document, later) &&
+        (width > own.width || height > own.height)
+      );
+    },
+  );
 }
 
 /** The free rectangle of a nesting of a plate's view, moved onto the plate at its corner. */

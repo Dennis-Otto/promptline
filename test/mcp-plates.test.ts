@@ -349,6 +349,25 @@ describe("plates from the chat", () => {
     assert.ok((each.remnant?.percent ?? 0) > 50);
   });
 
+  it("leaves the parts of a plate of two sides where their back is engraved onto them", async () => {
+    const { space, call } = workspace(3);
+    await call("nest_objects", { ids: ["s0", "s1"], gap: 2, margin: 0 });
+    await call("set_plate_back", { plate: 1 });
+    const made = (await call("nest_objects", {
+      ids: ["s0", "s1", "s2"],
+      gap: 2,
+      margin: 0,
+    })) as { moved: string[]; kept?: number; left: number };
+    assert.deepEqual([made.moved, made.kept, made.left], [["s2"], 2, 0]);
+    const document = space.history.document;
+    assert.deepEqual(plateObjects(document, 0).sort(), ["s0", "s1"]);
+    assert.deepEqual(plateObjects(document, 2), ["s2"]);
+    await assert.rejects(
+      async () => call("nest_objects", { ids: ["s0"] }),
+      /plate of two sides, which keeps its parts/,
+    );
+  });
+
   it("nests in the nestings of the app where it has them, and moves nothing where the user ended it", async () => {
     const asked: NestJob[] = [];
     const result: NestResult = {

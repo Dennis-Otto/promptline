@@ -19,6 +19,7 @@ import {
   type Document,
   type DrawObject,
   type Layer,
+  newId,
   type Path,
   type Picture,
 } from "../src/shared/document/model.ts";
@@ -487,10 +488,23 @@ describe("a sticker sheet", () => {
       (object) => object.name === "Probe 2",
     );
     assert.equal(dot?.centres?.id, own?.id);
-    const far = Object.values(after.objects).find(
-      (object) => object.name === "Fremd 2",
+    // The history puts each object where its link says after every step: one that stays
+    // to an object beside the sticker would lay each copy onto that one.
+    const history = new History(document);
+    history.commit({
+      label: made.label,
+      author: { kind: "user" },
+      operations: made.operations,
+    });
+    const far = Object.values(history.document.objects).filter((object) =>
+      object.name.startsWith("Fremd "),
     );
-    assert.equal(far?.centres?.id, "Rest");
+    assert.equal(far.length, made.count);
+    assert.ok(far.every((object) => object.centres === undefined));
+    assert.equal(
+      new Set(far.map((object) => object.transform.join(" "))).size,
+      made.count,
+    );
     const contour = Object.values(after.objects).find(
       (object) => object.name === "Kontur 2",
     );
@@ -498,6 +512,149 @@ describe("a sticker sheet", () => {
     // The group of the sticker went with it; that of the rest stays.
     assert.equal(after.groups?.Muster, undefined);
     assert.ok(after.groups?.Rest);
+  });
+
+  it("pins a line on its own copy of the sticker, and takes the distance of a dot along as the sticker turns", () => {
+    const document = onC1([
+      [
+        "print",
+        shape("Pfahl", [
+          [10, 10],
+          [20, 10],
+          [20, 20],
+        ]),
+      ],
+      [
+        "print",
+        {
+          ...shape("Linie", []),
+          d: "M50 30 L10 10",
+          constraints: [
+            {
+              kind: "pin",
+              from: 1,
+              at: [10, 10],
+              on: { id: "Pfahl", point: 0 },
+            },
+          ],
+        },
+      ],
+      [
+        "print",
+        shape("Punkt", square(98, 18, 4), {
+          centres: { id: "Kontur", dx: 40 },
+        }),
+      ],
+      [
+        "cut",
+        shape(
+          "Kontur",
+          square(0, 0, 40).map(([x, y]): Point => [x * 3, y]),
+        ),
+      ],
+    ]);
+    const made = stickerSheetEdit(
+      document,
+      ["Pfahl", "Linie", "Punkt", "Kontur"],
+      {
+        ...DEFAULT_STICKER_SHEET,
+        size: "custom",
+        width: 100,
+        height: 300,
+        peel: "none",
+        marks: false,
+      },
+    );
+    assert.equal(made.turned, true);
+    const history = new History(document);
+    history.commit({
+      label: made.label,
+      author: { kind: "user" },
+      operations: made.operations,
+    });
+    const after = Object.values(history.document.objects);
+    const boxes = (name: string) =>
+      after
+        .filter((each) => each.name.startsWith(`${name} `))
+        .map((each) => boxOf(objectLines(each)));
+    const [contours, posts, lines, dots] = [
+      boxes("Kontur"),
+      boxes("Pfahl"),
+      boxes("Linie"),
+      boxes("Punkt"),
+    ];
+    assert.equal(contours.length, 4);
+    // Turned a quarter, what lay to the right lies below, in each copy alike.
+    const lies = (value: number | undefined, at: number) =>
+      assert.ok(Math.abs((value as number) - at) < 1e-3, `${value}, not ${at}`);
+    contours.forEach(({ right, top }, at) => {
+      lies(posts[at]?.right, right - 10);
+      lies(lines[at]?.right, right - 10);
+      lies(lines[at]?.top, top + 10);
+      lies(dots[at]?.top, top + 98);
+      lies(dots[at]?.right, right - 18);
+    });
+  });
+
+  it("links no print to the contour that a peel tab made anew, so that it stays when a shape is drawn after it", () => {
+    const history = new History(
+      onC1([
+        [
+          "print",
+          shape("Punkt", square(58, 58, 4), { centres: { id: "path-1" } }),
+        ],
+        [
+          "print",
+          {
+            ...shape("Wort", square(52, 56, 8)),
+            kind: "text",
+            text: "Hallo",
+            fontFamily: "Inter",
+            fontSize: 5,
+            arc: 12,
+            arcFrom: { id: "Rest" },
+          } as DrawObject,
+        ],
+        ["cut", shape("path-1", circle(60, 60, 12))],
+        ["print", shape("Rest", circle(250, 250, 12))],
+      ]),
+    );
+    const user = { kind: "user" } as const;
+    const made = stickerSheetEdit(history.document, [
+      "Punkt",
+      "Wort",
+      "path-1",
+    ]);
+    history.commit({ label: "", author: user, operations: made.operations });
+    const objects = Object.values(history.document.objects);
+    const dots = objects.filter(({ name }) => name.startsWith("Punkt "));
+    assert.equal(dots.length, made.count);
+    assert.ok(dots.every((dot) => dot.centres === undefined));
+    // The radius that a text bends by moves nothing, so it still comes from the circle.
+    assert.ok(
+      objects.some(
+        (each) => each.kind === "text" && each.arcFrom?.id === "Rest",
+      ),
+    );
+    const places = () =>
+      dots.map(({ id }) => history.document.objects[id]?.transform.join(" "));
+    const before = places();
+    for (let drawn = 0; drawn < 5; drawn += 1) {
+      const id = newId(history.document, "path");
+      history.commit({
+        label: "",
+        author: user,
+        operations: [
+          {
+            type: "add-object",
+            layer: "print",
+            index: 0,
+            object: shape(id, square(280, 280)),
+          },
+        ],
+      });
+    }
+    assert.deepEqual(places(), before);
   });
 
   it("takes ids that no object, group or layer has, and a contour that cuts of its own", () => {

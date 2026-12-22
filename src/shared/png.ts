@@ -62,6 +62,52 @@ const SAMPLES: Readonly<Record<number, number>> = {
   6: 4,
 };
 
+/**
+ * A row as PNG filtered it by one of its filters, made what it was in place, against the
+ * row above it, with `step` bytes a pixel. Each byte wraps at 256 as it is kept. A filter
+ * that PNG doesn't know leaves the row as it is.
+ */
+function unfilter(
+  filter: number,
+  row: Uint8Array,
+  above: Uint8Array,
+  step: number,
+): void {
+  const length = row.length;
+  switch (filter) {
+    case 1:
+      for (let x = step; x < length; x += 1) {
+        row[x] = (row[x] as number) + (row[x - step] as number);
+      }
+      break;
+    case 2:
+      for (let x = 0; x < length; x += 1) {
+        row[x] = (row[x] as number) + (above[x] as number);
+      }
+      break;
+    case 3:
+      for (let x = 0; x < length; x += 1) {
+        const left = x < step ? 0 : (row[x - step] as number);
+        row[x] = (row[x] as number) + ((left + (above[x] as number)) >>> 1);
+      }
+      break;
+    case 4:
+      for (let x = 0; x < length; x += 1) {
+        const near = x >= step;
+        row[x] =
+          (row[x] as number) +
+          paeth(
+            near ? (row[x - step] as number) : 0,
+            above[x] as number,
+            near ? (above[x - step] as number) : 0,
+          );
+      }
+      break;
+    default:
+      break;
+  }
+}
+
 /** The pixels of a PNG, or null where it is none, is broken or of a kind that this doesn't read. */
 export function decodePng(bytes: Uint8Array): Pixels | null {
   if (bytes.length < 8 || !SIGNATURE.every((byte, at) => bytes[at] === byte)) {
@@ -125,41 +171,32 @@ export function decodePng(bytes: Uint8Array): Pixels | null {
     joined.set(each, offset);
     offset += each.length;
   }
+  const step = (samples * depth) / 8;
+  const stride = width * step;
   let raw: Uint8Array;
   try {
-    raw = unzlibSync(joined);
+    // Into as many bytes as the picture has: a broken file can't ask for gigabytes, and
+    // nothing is copied as the output grows.
+    raw = unzlibSync(joined, { out: new Uint8Array(height * (stride + 1)) });
   } catch {
     return null;
   }
-  const step = (samples * depth) / 8;
-  const stride = width * step;
   if (raw.length < height * (stride + 1)) {
     return null;
   }
-  // Each row unfiltered against the one above it.
+  // Each row unfiltered against the one above it, the first against zeros.
   const rows = new Uint8Array(height * stride);
+  let above = new Uint8Array(stride);
   for (let y = 0; y < height; y += 1) {
-    const filter = raw[y * (stride + 1)] as number;
-    const from = y * (stride + 1) + 1;
-    const to = y * stride;
-    for (let x = 0; x < stride; x += 1) {
-      const value = raw[from + x] as number;
-      const left = x >= step ? (rows[to + x - step] as number) : 0;
-      const up = y > 0 ? (rows[to - stride + x] as number) : 0;
-      const corner =
-        y > 0 && x >= step ? (rows[to - stride + x - step] as number) : 0;
-      const predicted =
-        filter === 1
-          ? left
-          : filter === 2
-            ? up
-            : filter === 3
-              ? Math.floor((left + up) / 2)
-              : filter === 4
-                ? paeth(left, up, corner)
-                : 0;
-      rows[to + x] = (value + predicted) & 0xff;
-    }
+    const from = y * (stride + 1);
+    const row = rows.subarray(y * stride, (y + 1) * stride);
+    row.set(raw.subarray(from + 1, from + 1 + stride));
+    unfilter(raw[from] as number, row, above, step);
+    above = row;
+  }
+  // RGBA of 8 bits is what the caller wants already.
+  if (type === 6 && depth === 8) {
+    return { width, height, rgba: rows };
   }
   // Each sample of 16 bits by its high byte.
   const sample = (pixel: number, index: number) =>
@@ -176,6 +213,15 @@ export function decodePng(bytes: Uint8Array): Pixels | null {
         )
       : null;
   const rgba = new Uint8Array(width * height * 4);
+  if (type === 2 && depth === 8 && !key) {
+    for (let from = 0, to = 0; from < rows.length; from += 3, to += 4) {
+      rgba[to] = rows[from] as number;
+      rgba[to + 1] = rows[from + 1] as number;
+      rgba[to + 2] = rows[from + 2] as number;
+      rgba[to + 3] = 255;
+    }
+    return { width, height, rgba };
+  }
   for (let pixel = 0; pixel < width * height; pixel += 1) {
     const out = pixel * 4;
     if (type === 3) {

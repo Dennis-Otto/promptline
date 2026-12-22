@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { LaserStatus } from "../src/main/x1/laser.ts";
+import { steppedNumber } from "../src/renderer/inspector.ts";
 import {
   alignedText,
   bedToggled,
@@ -170,6 +171,19 @@ describe("the list of the xTool devices", () => {
       "c1",
     );
     assert.equal(openingDevice(undefined, NONE, undefined), "x1");
+  });
+
+  it("takes an address as text, which the arrows of a number would spoil", () => {
+    const html = laserSheetHtml(
+      { ...laserSheetState(NONE, null), address: "192.168" },
+      undefined,
+      "en",
+    );
+    const address = /<input name="address"[^>]*>/.exec(html)?.[0] ?? "";
+    assert.match(address, /value="192\.168"/);
+    // The window gives arrows, and the arrow keys, to each field with an inputmode.
+    assert.doesNotMatch(address, /inputmode/);
+    assert.equal(steppedNumber("192.168", "ArrowUp", {}), "193.17");
   });
 
   it("says, for a drawing of several plates, which one the laser runs, paired or not", () => {
@@ -563,7 +577,7 @@ describe("the O1 in the list of the xTool devices", () => {
     );
     assert.equal(
       boardText("o1", "de"),
-      "Im O1 liegt die große Platte: Die Zeichenfläche ist jetzt diese Platte.",
+      "Im O1 liegt die große Platte: Die Arbeitsfläche ist jetzt diese Platte.",
     );
     assert.match(boardText(null, "de"), /etwa die für Textilien/);
     const none = {
@@ -815,7 +829,7 @@ describe("the sheet of the X1", () => {
         undefined,
         { id: "own-cork", name: "Kork", material: null },
       ),
-      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Sammlung\)<\/option>/,
+      /<select name="material" data-picker data-chosen="own-cork" data-missing="Kork" data-none="Anderes"><option value="own-cork" selected disabled>Kork \(nicht in der Materialbibliothek\)<\/option>/,
     );
     assert.match(
       laserSheetHtml({ ...state, material: "own-cork" }, BED),

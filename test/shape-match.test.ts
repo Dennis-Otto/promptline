@@ -4,9 +4,9 @@ import { loopsInMm, MATERIAL_SCALE } from "../src/shared/camera/material.ts";
 import {
   areaOf,
   assignShapes,
-  combinations,
   type Loops,
   lengthOf,
+  makeUp,
   matchShape,
   middleOf,
   type Point,
@@ -204,13 +204,53 @@ describe("the measures of a loop", () => {
     assert.equal(tolerance(10000), 2.5);
   });
 
-  it("chooses places in order", () => {
-    assert.deepEqual(combinations(3, 2), [
-      [0, 1],
-      [0, 2],
-      [1, 2],
-    ]);
-    assert.deepEqual(combinations(2, 3), []);
+  it("knows whether some of many areas make one together", () => {
+    // Each way to choose some of the areas, tried one by one.
+    const tried = (
+      areas: readonly number[],
+      many: number,
+      area: number,
+      slack: number,
+    ): boolean =>
+      many === 0
+        ? Math.abs(area) <= slack
+        : areas.some((each, at) =>
+            tried(areas.slice(at + 1), many - 1, area - each, slack),
+          );
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    let made = 0;
+    for (let round = 0; round < 400; round += 1) {
+      // Whole numbers, some of them more than once.
+      const areas = Array.from({ length: 4 + Math.floor(random() * 5) }, () =>
+        Math.floor(10 + random() * 30),
+      ).sort((one, two) => two - one);
+      const many = 2 + Math.floor(random() * 3);
+      const area = Math.floor(random() * 180);
+      const slack = Math.floor(random() * 4);
+      const wanted = tried(areas, many, area, slack);
+      made += Number(wanted);
+      assert.equal(
+        makeUp(areas, many, area, slack),
+        wanted,
+        `${many} of ${areas.join(", ")} make ${area} ± ${slack}`,
+      );
+    }
+    assert.ok(made > 50 && made < 350);
+  });
+
+  it("looks no longer than it must among many areas", () => {
+    // Four million ways to choose four, each tried before.
+    const areas = Array.from({ length: 100 }, (_, at) => 900 - at * 0.01);
+    const started = performance.now();
+    assert.equal(makeUp(areas, 4, 3500, 420), true);
+    assert.equal(makeUp(areas, 4, 5000, 600), false);
+    assert.equal(makeUp(areas, 3, 1500, 180), false);
+    assert.equal(makeUp(Array(200).fill(900), 4, 3150, 30), false);
+    assert.ok(performance.now() - started < 1000);
   });
 });
 
@@ -258,6 +298,38 @@ describe("a shape found again", () => {
     assert.ok(still);
     assert.equal(still.turn, 0);
     assert.equal(still.flipped, false);
+  });
+
+  it("lies as it was cut where its holes fit as many ways as its outline", () => {
+    const square = (x: number, y: number, side: number): Point[] => [
+      [x, y],
+      [x + side, y],
+      [x + side, y + side],
+      [x, y + side],
+    ];
+    const hole = (x: number, y: number) => circle(x, y, 4).reverse();
+    // A tag, a plate for four screws, and a ring.
+    const parts: readonly Loops[] = [
+      [square(0, 0, 60), hole(30, 30)],
+      [square(0, 0, 60), hole(8, 8), hole(52, 8), hole(52, 52), hole(8, 52)],
+      [circle(0, 0, 30, 90), circle(0, 0, 11).reverse()],
+    ];
+    for (const [index, part] of parts.entries()) {
+      for (const [dx, dy] of [
+        [60.3, 70.6],
+        [81.15, 60.35],
+        [100.45, 90.9],
+      ] as const) {
+        const [found] = scanned([laid(part, 0, false, dx, dy)]);
+        const match = matchShape(part, found as Loops, { flip: true });
+        assert.ok(match);
+        assert.equal(match.flipped, false, `Part ${index} at ${dx}`);
+        assert.ok(
+          Math.abs(match.turn) <= 1,
+          `Part ${index} at ${dx} turned ${match.turn}°`,
+        );
+      }
+    }
   });
 
   it("refuses a decoy and a shape of another size", () => {
@@ -327,6 +399,31 @@ describe("shapes that touch", () => {
     }
   });
 
+  it("are parted however large they are", () => {
+    // Two plates of 100 mm with a neck between them: 330,000 cells to look at.
+    const plates: Loops = [
+      [
+        [0, 0],
+        [100, 0],
+        [100, 46],
+        [100.5, 46],
+        [100.5, 0],
+        [200.5, 0],
+        [200.5, 100],
+        [100.5, 100],
+        [100.5, 54],
+        [100, 54],
+        [100, 100],
+        [0, 100],
+      ],
+    ];
+    const pieces = splitShape(plates, 2);
+    assert.equal(pieces?.length, 2);
+    for (const piece of pieces ?? []) {
+      assert.ok(Math.abs(areaOf(piece[0] as Point[]) - 10_000) < 150);
+    }
+  });
+
   it("are left whole where they never fall apart", () => {
     const square: Loops = [
       [
@@ -388,6 +485,23 @@ describe("the parts of a design on the shapes that a scan found", () => {
         [1, 1],
       ],
     );
+  });
+
+  it("leaves an offcut a stranger where a hundred parts are missing", () => {
+    const parts = Array.from({ length: 100 }, (_, at) =>
+      laid(ELL, 0, false, (at % 10) * 50, Math.floor(at / 10) * 40),
+    );
+    const offcut: Loops = [
+      [
+        [10, 10],
+        [310, 10],
+        [310, 20],
+        [10, 20],
+      ],
+    ];
+    const assignment = assignShapes(parts, [offcut], { flip: true });
+    assert.equal(assignment.missing.length, 100);
+    assert.deepEqual(assignment.strangers, [0]);
   });
 
   it("leaves a shape whole that holds no parts left", () => {

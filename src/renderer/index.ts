@@ -278,7 +278,7 @@ import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
-  BOARD_GREY,
+  greyBoard,
   materialLook,
   pictureShare,
   placedSize,
@@ -286,9 +286,9 @@ import {
 } from "../shared/document/pass-look.ts";
 import {
   colorAt,
+  keptPassMask,
   maskShare,
   maskTint,
-  passMask,
   passPixels,
   smallerSize,
 } from "../shared/document/pass-mask.ts";
@@ -537,6 +537,7 @@ import {
   steppedZoom,
   typedZoom,
   wheelZoom,
+  wheelZooms,
   type ZoomChoice,
   zoomChoices,
   zoomChoicesHtml,
@@ -545,6 +546,7 @@ import {
   zoomShown,
   zoomTyped,
 } from "./canvas/zooming.ts";
+import { canvasFile } from "./canvas-file/index.ts";
 import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
@@ -588,6 +590,8 @@ import {
   combiners,
   combineWeight,
   combineWorkers,
+  OUTLINES_OFF_PAGE,
+  outlinesHere,
 } from "./combiner.ts";
 import {
   type CommandId,
@@ -613,6 +617,7 @@ import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
 import { FontCache } from "./font-cache.ts";
+import { formulaRefusal } from "./formula-refusals.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -1012,7 +1017,9 @@ import {
   spacings,
 } from "./tools/guides.ts";
 import type { InlayEdit } from "./tools/inlay.ts";
+import type { KerfMaker } from "./tools/kerf.ts";
 import {
+  type LettersMaker,
   lettersAnswer,
   stencilEdit,
   topperEdit,
@@ -1065,7 +1072,7 @@ import {
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
-import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
+import { snapPointAt } from "./tools/snap-points.ts";
 import {
   newTextEdit,
   type TypedAhead,
@@ -1417,6 +1424,7 @@ const kit = life.kit;
 const picturePage: PicturePage = {
   read: (blob) => createImageBitmap(blob),
   canvas: (width, height) => new OffscreenCanvas(width, height),
+  file: canvasFile,
 };
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
@@ -3147,6 +3155,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       capOf,
       plateShown,
       !resting,
+      (family) => fonts.get(family) ?? null,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );
@@ -3886,14 +3895,21 @@ async function nestLive(turn: boolean, sheet = false) {
       turn,
       sheet,
     );
+    const stayed = made
+      ? [
+          made.left > 0 ? text("inspector.nestLeft", { count: made.left }) : "",
+          made.kept > 0 ? text("inspector.nestKept", { count: made.kept }) : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "";
     const said =
-      made && made.left > 0
-        ? text("inspector.nestLeft", { count: made.left })
-        : made && made.plates !== platesOf(start)
-          ? made.plates > 1
-            ? text("plates.nested", { plates: made.plates })
-            : text("plates.nestedOne")
-          : null;
+      stayed ||
+      (made && made.plates !== platesOf(start)
+        ? made.plates > 1
+          ? text("plates.nested", { plates: made.plates })
+          : text("plates.nestedOne")
+        : null);
     if (said) {
       nested = { selected, said };
       sayNested(selection.join(" "));
@@ -5122,7 +5138,7 @@ addEventListener("keydown", (event) => {
       nudging = nudgeRun(nudging, selection, performance.now());
       // From where the nudges before it put the objects, though they aren't back yet.
       const from = nudgesSent.from(current, selection);
-      const moved = moveEdit(from, selection, ...nudge);
+      const moved = moveEdit(from, selection, ...nudge, true);
       // The canvas shows the nudge at once, as a drag does; the step and the panels
       // follow once the history has it, which takes a moment for thousands of objects.
       if (moved) {
@@ -5228,24 +5244,16 @@ const pointIn = (event: PointerEvent, shown: View) =>
  * line of the grid.
  */
 let snapMark: [number, number] | null = null;
-let snapCache: { document: Document; without: string; points: Point[] } | null =
-  null;
 const snappedIn = (event: PointerEvent, shown: View) => {
   const point = pointIn(event, shown);
   snapMark = null;
   if (snapping && current) {
-    const without = selection.join("|");
-    if (snapCache?.document !== current || snapCache.without !== without) {
-      snapCache = {
-        document: current,
-        without,
-        points: documentPoints(current, selection),
-      };
-    }
-    const near = nearestPoint(
+    const near = snapPointAt(
+      current,
       point,
-      snapCache.points,
       (6 * window.devicePixelRatio) / shown.scale,
+      measuredBox,
+      new Set(selection),
     );
     if (near) {
       snapMark = [near[0], near[1]];
@@ -6109,10 +6117,10 @@ canvas.addEventListener(
       return;
     }
     const ratio = window.devicePixelRatio;
-    // Pinch and Ctrl with the wheel zoom about the pointer, a notch by 10 %; the wheel
-    // alone pans. Either ends a glide.
+    // Pinch and Ctrl or ⌘ with the wheel zoom about the pointer, a notch by 10 %; the
+    // wheel alone pans. Either ends a glide.
     gliding += 1;
-    view = event.ctrlKey
+    view = wheelZooms(event)
       ? zoom(
           view,
           wheelZoom(event),
@@ -7883,6 +7891,7 @@ async function openSketch(start?: { file: string; still: SketchStill | null }) {
     changed: (empty) => {
       add.disabled = empty;
     },
+    write: canvasFile,
   });
   sketchSheet.showModal();
 }
@@ -7985,6 +7994,7 @@ async function openRegion(file: string, url: string) {
       height: Math.max(200, innerHeight - 340),
     },
     changed: ready,
+    write: canvasFile,
   });
   field.addEventListener("input", ready);
   regionSheet.showModal();
@@ -9089,6 +9099,8 @@ function markTurns() {
       place.innerHTML = turnStateHtml(state, text);
     }
   }
+  // The buttons make a row higher, which the observer of the list doesn't see.
+  keepPinned();
 }
 window.app.onTurnsChanged((turns) => {
   turnStates = turns;
@@ -11499,6 +11511,42 @@ inspector.addEventListener("input", (event) => {
     offerVariables(field);
   }
 });
+/** Whether the outlines of letters are being made, which a second press then leaves be. */
+let changingLetters = false;
+/**
+ * The step of a button of the letters for the selection, whose outlines the workers may
+ * take a while to make: made again where the drawing changed meanwhile. False where
+ * nothing of the selection takes it.
+ */
+async function changeLetters(
+  button: HTMLElement,
+  make: (shown: Document, ids: string[]) => Promise<Edit | string>,
+): Promise<boolean> {
+  if (changingLetters) {
+    return true;
+  }
+  changingLetters = true;
+  button.setAttribute("aria-busy", "true");
+  try {
+    const chosen = selection;
+    let shown = current;
+    while (shown) {
+      const made = await make(shown, stillThere(shown, chosen));
+      if (current === shown) {
+        if (typeof made === "string") {
+          return false;
+        }
+        void commit(made);
+        return true;
+      }
+      shown = current;
+    }
+    return true;
+  } finally {
+    changingLetters = false;
+    button.removeAttribute("aria-busy");
+  }
+}
 inspector.addEventListener("focusout", (event) => {
   if (completing && event.target === completing.field) {
     closeVariables();
@@ -11569,19 +11617,23 @@ inspector.addEventListener("click", (event) => {
         inspector.querySelector<HTMLInputElement>(
           'input[data-act="letters:bar"]',
         )?.checked === true;
-      const ids = stillThere(current, selection);
-      const made =
+      void changeLetters(act, (shown, ids) =>
         what === "letters:stencil"
-          ? stencilEdit(current, ids, width, geometry)
-          : weldEdit(current, ids[0] as string, { bar, width }, geometry);
-      if (typeof made === "string") {
-        act.title = text(
-          what === "letters:stencil" ? "letters.none" : "letters.noWeld",
-        );
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      void commit(made);
+          ? stencilEdit(shown, ids, width, outlinesFor(shown, ids))
+          : weldEdit(
+              shown,
+              ids[0] as string,
+              { bar, width },
+              outlinesFor(shown, ids),
+            ),
+      ).then((changed) => {
+        if (!changed) {
+          act.title = text(
+            what === "letters:stencil" ? "letters.none" : "letters.noWeld",
+          );
+          act.setAttribute("aria-invalid", "true");
+        }
+      });
     } else if (what.startsWith("align:")) {
       void commit(
         alignEdit(
@@ -15055,6 +15107,16 @@ const combining = combiners(
   geometry,
   (why) => console.warn("A worker that combines shapes failed:", why),
 );
+const outlinesOnPage = outlinesHere(geometry);
+/** What makes the outlines of objects for a kerf, a stencil or a weld: the page for a few small ones, else the workers. */
+function outlinesFor(
+  document: Document,
+  ids: readonly Id[],
+): KerfMaker & LettersMaker {
+  return combineWeight(document, ids) < OUTLINES_OFF_PAGE
+    ? outlinesOnPage
+    : combining;
+}
 /**
  * How often the canvas draws the shapes that a combination has so far, at most, in ms;
  * shapes that take long to draw wait four times as long as they took, so that the
@@ -16320,13 +16382,26 @@ async function answerOf(
     edit = strokeEdit(asked, request.ids, geometry);
   } else if (request.kind === "kerf") {
     await sheetsLoaded();
-    edit = kerfEdit(asked, geometry);
+    const cut = asked.layers.flatMap((layer) =>
+      layer.kerf ? layer.objects : [],
+    );
+    edit = await kerfEdit(
+      asked,
+      outlinesFor(asked, request.ids.length > 0 ? request.ids : cut),
+      request.ids,
+      alive,
+    );
   } else if (
     request.kind === "stencil" ||
     request.kind === "weld" ||
     request.kind === "topper"
   ) {
-    edit = lettersAnswer(asked, request, geometry);
+    edit = await lettersAnswer(
+      asked,
+      request,
+      geometry,
+      outlinesFor(asked, "ids" in request ? request.ids : []),
+    );
   } else if (request.kind === "stamp") {
     await sheetsLoaded();
     edit = stampEdit(
@@ -17132,7 +17207,7 @@ function commitParameter(
 ) {
   if (typeof edit === "string") {
     field.setAttribute("aria-invalid", "true");
-    field.title = edit;
+    field.title = formulaRefusal(edit, locale);
     return;
   }
   field.removeAttribute("aria-invalid");
@@ -17832,6 +17907,15 @@ function drawingMaterial(): string | null {
     ? (chosenMaterial(current, library.materials)?.material?.id ?? null)
     : null;
 }
+/** What the sheet of a test makes: the step with its plate, or why it can't. */
+type TestMade = (Edit & { readonly plate: number }) | string | null;
+/** Shows the plate that a test took anew, as the one shown had no room for it, once its step came. */
+function showTestPlate(made: { readonly plate: number } | null) {
+  if (made && made.plate !== plateShown) {
+    plateComing = made.plate;
+    void window.app.plate(made.plate);
+  }
+}
 /** Opens the sheet of a material test, of a process and a material, with the ranges they start with. */
 async function openGridSheet(
   process: Process = "engrave-vector",
@@ -17873,7 +17957,7 @@ gridForm.addEventListener("click", (event) => {
   }
 });
 /** The grid that the sheet makes, or why it can't. */
-function gridMade(): Edit | string | null {
+function gridMade(): TestMade {
   if (!current) {
     return null;
   }
@@ -17884,12 +17968,17 @@ function gridMade(): Edit | string | null {
   );
   return typeof read === "string"
     ? read
-    : testGridEdit(current, read, (words, size) => outline(words, size));
+    : testGridEdit(
+        current,
+        read,
+        (words, size) => outline(words, size),
+        plateShown,
+      );
 }
 const showGridPreview = previewSheet(gridSheet, gridForm, gridMade);
 gridForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  sheetDone(gridSheet, gridForm, gridMade(), addedObjects);
+  showTestPlate(sheetDone(gridSheet, gridForm, gridMade(), addedObjects));
 });
 /** Opens the sheet of a kerf test, of the drawing's material where the laser cuts it. */
 async function openKerfSheet() {
@@ -17913,7 +18002,7 @@ kerfForm.addEventListener("click", (event) => {
   }
 });
 /** The kerf test that the sheet makes, or why it can't. */
-function kerfMade(): Edit | string | null {
+function kerfMade(): TestMade {
   if (!current) {
     return null;
   }
@@ -17924,12 +18013,17 @@ function kerfMade(): Edit | string | null {
   );
   return typeof read === "string"
     ? read
-    : kerfTestEdit(current, read, (words, size) => outline(words, size));
+    : kerfTestEdit(
+        current,
+        read,
+        (words, size) => outline(words, size),
+        plateShown,
+      );
 }
 const showKerfPreview = previewSheet(kerfSheet, kerfForm, kerfMade);
 kerfForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  sheetDone(kerfSheet, kerfForm, kerfMade(), addedObjects);
+  showTestPlate(sheetDone(kerfSheet, kerfForm, kerfMade(), addedObjects));
 });
 // The sheet of the user's xTool devices: the list of the X1 and the C1, each chosen to
 // set the drawing up for it, paired by its button or removed. Below it, what the device
@@ -21597,12 +21691,7 @@ async function makePassOverlay(
             small.width,
             small.height,
           )
-        : {
-            ...small,
-            rgba: Uint8Array.from(small.rgba, (_, at) =>
-              at % 4 === 3 ? 255 : (BOARD_GREY[at % 4] as number),
-            ),
-          };
+        : greyBoard(small.width, small.height);
     pixels = materialLook(
       material,
       passes.passes
@@ -21612,7 +21701,7 @@ async function makePassOverlay(
           finish: pass.finish,
           pixels: passPixels(
             small,
-            passMask(small, size, pass.mask),
+            keptPassMask(small, size, pass.mask),
             pass.ink,
             passes.mirror === true,
           ),
@@ -21624,7 +21713,7 @@ async function makePassOverlay(
     if (!pass) {
       return;
     }
-    const mask = passMask(small, size, pass.mask);
+    const mask = keptPassMask(small, size, pass.mask);
     pixels = maskTint(mask, small.width, small.height, tintOf(pass), 120);
     share = String(Math.round(maskShare(mask) * 1000) / 10);
   }

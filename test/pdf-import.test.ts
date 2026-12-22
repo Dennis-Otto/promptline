@@ -195,6 +195,15 @@ describe("the objects of a page of a PDF", () => {
         ),
       /Page 3 has 20001 paths and pictures/,
     );
+    // One of far more says so too, rather than that a call took too many arguments.
+    const many = page(
+      1,
+      Array.from({ length: 70_000 }, () => shape()),
+    );
+    assert.throws(
+      () => pdfImportEdit(createDocument(), [many], "Plan", 0),
+      /Page 1 has 70000 paths and pictures/,
+    );
   });
 
   it("sort by the colour of the line, else of the fill", () => {

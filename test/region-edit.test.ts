@@ -140,13 +140,8 @@ describe("the new pixels laid into the region", () => {
 
   it("makes pixels another size, each from the four nearest", () => {
     assert.deepEqual(
-      resized(row([0, 0, 0, 0], [255, 255, 255, 255]), 4, 1),
-      row(
-        [0, 0, 0, 0],
-        [64, 64, 64, 64],
-        [191, 191, 191, 191],
-        [255, 255, 255, 255],
-      ),
+      resized(row(BLACK, WHITE), 4, 1),
+      row(BLACK, [64, 64, 64, 255], [191, 191, 191, 255], WHITE),
     );
     assert.deepEqual(
       resized(
@@ -164,6 +159,29 @@ describe("the new pixels laid into the region", () => {
         Array.from({ length: 6 }, () => [10, 20, 30, 40]).flat(),
       ),
     });
+  });
+
+  it("keeps the colour of what lies beside clear pixels, which are black", () => {
+    const CLEAR = [0, 0, 0, 0];
+    // White on a clear ground, made larger: its edge fades out white, not grey.
+    assert.deepEqual(
+      resized(row(CLEAR, WHITE), 4, 1),
+      row(CLEAR, [255, 255, 255, 64], [255, 255, 255, 191], WHITE),
+    );
+    // Higher only: each new pixel lies on one column of the old ones.
+    assert.deepEqual(
+      resized(row(CLEAR, WHITE), 2, 2).rgba,
+      new Uint8Array([...CLEAR, ...WHITE, ...CLEAR, ...WHITE]),
+    );
+    // New white pixels that fade in over a clear ground, and over red half clear.
+    assert.deepEqual(
+      composited(
+        row(CLEAR, CLEAR, [200, 0, 0, 100], CLEAR),
+        row(WHITE, WHITE, [0, 200, 0, 200], CLEAR),
+        new Float32Array([0.25, 1, 0.5, 0.5]),
+      ),
+      row([255, 255, 255, 64], WHITE, [67, 133, 0, 150], CLEAR),
+    );
   });
 
   it("mixes each pixel by its weight, so that one of weight 0 stays exactly", () => {

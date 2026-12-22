@@ -5,7 +5,7 @@
  * Where the user is and the ticks stay on the phone, for each version of a guide.
  * What decides is here, as plain functions; index.ts wires them to the page.
  */
-import { onPlates } from "../../shared/guide-plates.ts";
+import { onPlates, partMm } from "../../shared/guide-plates.ts";
 import type { Text } from "../../shared/i18n.ts";
 import {
   guidePartAddress,
@@ -178,8 +178,6 @@ export function thumbsHtml(
  * and its size in mm, saying where the letters are scored on the parts.
  */
 export function needHtml(guide: PhoneGuide, key: string, text: Text): string {
-  const mm = (value: number) =>
-    String(value < 10 ? Math.round(value * 10) / 10 : Math.round(value));
   const tools =
     guide.tools.length > 0
       ? `<h4 class="guide-need-heading">${escapeHtml(text("guide.tools"))}</h4><ul class="guide-tools">${guide.tools.map((tool) => `<li>${escapeHtml(tool)}</li>`).join("")}</ul>`
@@ -187,7 +185,7 @@ export function needHtml(guide: PhoneGuide, key: string, text: Text): string {
   const parts = guide.parts
     .map(
       (part) =>
-        `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${escapeHtml([`${mm(part.width)} × ${mm(part.height)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</small></li>`,
+        `<li class="guide-need-part"><div class="guide-need-head"><span class="guide-letter">${escapeHtml(part.letter)}</span><b>${part.count}×</b></div><img class="guide-need-outline" src="${escapeHtml(guidePartAddress(key, part.letter))}" alt="" loading="lazy"><span class="guide-part-name">${escapeHtml(part.name)}</span><small>${escapeHtml([`${partMm(part.width, text)} × ${partMm(part.height, text)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</small></li>`,
     )
     .join("");
   const lettered = guide.lettered

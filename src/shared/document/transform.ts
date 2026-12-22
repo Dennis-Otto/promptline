@@ -9,6 +9,7 @@
  * of paths with CanvasKit; elsewhere the path data moves them.
  */
 import { scaledCode } from "./code-spec.ts";
+import { transformedConstraints } from "./constraints.ts";
 import {
   generatorPath,
   generatorProblem,
@@ -69,6 +70,17 @@ function tidyMatrix(matrix: Matrix): Matrix {
 }
 
 /**
+ * How much longer a matrix makes an axis of a shape. The matrix of a turn is kept to
+ * four decimals, so its axes are a hair too long or short: without that hair, as each
+ * turn took it for a scale and made the shape a little smaller, 0.1 mm of 300 mm in a
+ * round.
+ */
+function stretchOf(length: number, own: number): number {
+  const stretch = Math.abs(own - 1) <= 1e-4 ? length / own : length;
+  return Math.abs(stretch - 1) < 1e-9 ? 1 : stretch;
+}
+
+/**
  * The change of an object that a matrix on the artboard makes. Where the matrix
  * turns and scales without shearing, the scale goes into the shape and the turn
  * and the flip stay in its transform; a shear stays in the transform as it is.
@@ -77,23 +89,25 @@ function transformedObject(
   object: DrawObject,
   world: Matrix,
   transformPath: TransformPath,
+  along: (id: Id) => boolean,
 ): ObjectPatch | null {
   const full = multiply(world, object.transform);
   const [a, b, c, d, e, f] = full;
-  const scaleX = Math.hypot(a, b);
+  const [ownA, ownB, ownC, ownD] = object.transform;
+  const scaleX = stretchOf(Math.hypot(a, b), Math.hypot(ownA, ownB));
   const angle = Math.atan2(b, a);
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
-  // The second column in the turned frame: (shear, scaleY), its sign a flip.
+  // The second column in the turned frame: (shear, across), its sign a flip.
   const shear = c * cos + d * sin;
-  const scaleY = -c * sin + d * cos;
+  const across = -c * sin + d * cos;
   const orthogonal =
-    Math.abs(shear) <= 1e-9 * Math.max(1, Math.abs(scaleY)) && scaleX > 0;
+    Math.abs(shear) <= 1e-9 * Math.max(1, Math.abs(across)) && scaleX > 0;
   if (!orthogonal || object.kind === "text") {
     return { transform: tidyMatrix(full) };
   }
-  const flip = scaleY < 0 ? -1 : 1;
-  const sy = Math.abs(scaleY);
+  const flip = across < 0 ? -1 : 1;
+  const sy = stretchOf(Math.abs(across), Math.hypot(ownC, ownD));
   const transform = tidyMatrix([cos, sin, -sin * flip, cos * flip, e, f]);
   switch (object.kind) {
     case "rect":
@@ -116,8 +130,20 @@ function transformedObject(
         height: tidy(object.height * sy),
       };
     case "path": {
+      // The numbers of its constraints go with its points.
+      const constraints = object.constraints
+        ? {
+            constraints: transformedConstraints(
+              object.d,
+              object.constraints,
+              [scaleX, sy],
+              world,
+              along,
+            ),
+          }
+        : {};
       if (scaleX === 1 && sy === 1) {
-        return { transform };
+        return { transform, ...constraints };
       }
       const d = transformPath(object.d, [scaleX, 0, 0, sy, 0, 0]);
       if (d === null) {
@@ -131,7 +157,7 @@ function transformedObject(
         // A code keeps its size, so that its sheet opens it as large as it is.
         return object.code
           ? { transform, d, code: scaledCode(object.code, scaleX, sy) }
-          : { transform, d };
+          : { transform, d, ...constraints };
       }
       if (generator.type === "hinge" || generator.type === "puzzle") {
         const area = {
@@ -164,6 +190,7 @@ export function transformEdit(
   if (ids.length === 0) {
     return null;
   }
+  const chosen = new Set(ids);
   return {
     label,
     operations: ids.map((id) => ({
@@ -173,6 +200,7 @@ export function transformEdit(
         document.objects[id] as DrawObject,
         world,
         transformPath,
+        (other) => chosen.has(other),
       ) as ObjectPatch,
     })),
   };

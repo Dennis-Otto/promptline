@@ -12,6 +12,7 @@
  * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
  */
 import { DEFAULT_SETTINGS } from "../settings.ts";
+import { c1Pace } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
 import type { Offsets } from "./device-offset.ts";
 import { polylines } from "./dxf.ts";
@@ -21,9 +22,12 @@ import { isO1 } from "./machines.ts";
 import {
   type Document,
   type DrawObject,
+  type Layer,
   layerHolding,
   layoutInputs,
+  type Process,
 } from "./model.ts";
+import { pieceLoops } from "./region.ts";
 import { stepDocument } from "./step-job.ts";
 import {
   type DeviceStep,
@@ -83,8 +87,8 @@ export const SWEEP_STEP = 0.87;
 /** What the O1 takes for each print besides its sweeps, in seconds: its axes home and it measures the height. */
 export const PRINT_SETUP = 20;
 
-/** The speed of the C1's blade and of its moves between lines, in mm/s, as xTool Studio starts them (12 000 mm/min). */
-export const BLADE_SPEED = 200;
+/** The speed of the C1's moves between lines, in mm/s, as xTool Studio starts them (12 000 mm/min). */
+export const MOVE_SPEED = 200;
 
 /** The ink of a print in ml, by kind. */
 export interface Ink {
@@ -104,29 +108,41 @@ export interface StepCost {
   readonly inkCost: number;
 }
 
+/**
+ * The area inside the outlines of an object, in mm², its holes taken away by the rule of
+ * even and odd, whichever way each of them turns.
+ */
+function areaInside(object: DrawObject): number {
+  const loops = (polylines(object) ?? []).map((line) => line.points);
+  const [a, b, c, d] = object.transform;
+  const areaOf = (at: number) => {
+    const loop = loops[at] as (typeof loops)[number];
+    let twice = 0;
+    loop.forEach(([x0, y0], from) => {
+      const [x1, y1] = loop[(from + 1) % loop.length] as (typeof loop)[number];
+      twice += x0 * y1 - x1 * y0;
+    });
+    return Math.abs(twice) / 2;
+  };
+  const inside = pieceLoops(loops).reduce(
+    (sum, { outline, holes }) =>
+      sum +
+      areaOf(outline) -
+      holes.reduce((taken, hole) => taken + areaOf(hole), 0),
+    0,
+  );
+  return inside * Math.abs(a * d - b * c);
+}
+
 /** The area that an object covers, in mm²: its filled outlines, its frame for a picture, its line by its width for a stroke alone. */
 export function coveredArea(object: DrawObject): number {
-  const [a, b, c, d] = object.transform;
-  const scale = Math.abs(a * d - b * c);
   if (object.kind === "image") {
-    return object.width * object.height * scale;
+    const [a, b, c, d] = object.transform;
+    return object.width * object.height * Math.abs(a * d - b * c);
   }
-  if (object.style.fill === null) {
-    return (outlineLength(object) ?? 0) * object.style.strokeWidth;
-  }
-  let signed = 0;
-  for (const line of polylines(object) ?? []) {
-    let sum = 0;
-    line.points.forEach(([x0, y0], at) => {
-      const [x1, y1] = line.points[(at + 1) % line.points.length] as [
-        number,
-        number,
-      ];
-      sum += x0 * y1 - x1 * y0;
-    });
-    signed += sum / 2;
-  }
-  return Math.abs(signed) * scale;
+  return object.style.fill === null
+    ? (outlineLength(object) ?? 0) * object.style.strokeWidth
+    : areaInside(object);
 }
 
 /**
@@ -207,33 +223,49 @@ export function printSeconds(
   return PRINT_SETUP + (sweeps * (right - left + 2 * RUN_UP)) / HEAD_SPEED;
 }
 
-/** How long the C1 cuts objects, in seconds: their lines at the speed of its blade, and its moves between them. */
-export function bladeSeconds(objects: readonly DrawObject[]): number {
+/** An object that a job makes, the layer that holds it, and the process that it takes. */
+interface MadeObject {
+  readonly object: DrawObject;
+  readonly layer: Layer;
+  readonly process: Process;
+}
+
+/**
+ * How long the C1 takes over objects, in seconds: the lines of each, or those that fill
+ * it, at the speed of the tool of its layer and as often as it runs, and the moves
+ * between them. What the ink prints takes only the move, as nothing here knows its time.
+ */
+export function bladeSeconds(made: readonly MadeObject[]): number {
   let seconds = 0;
   let at: readonly [number, number] = [0, 0];
-  for (const object of objects) {
+  for (const { object, layer, process } of made) {
     const box = boxOf(object);
     if (!box) {
       continue;
     }
     const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
-    seconds +=
-      ((outlineLength(object) ?? 0) +
-        Math.hypot(middle[0] - at[0], middle[1] - at[1])) /
-      BLADE_SPEED;
+    seconds += Math.hypot(middle[0] - at[0], middle[1] - at[1]) / MOVE_SPEED;
     at = middle;
+    const pace = c1Pace(layer, process);
+    if (pace) {
+      const length = pace.spacing
+        ? areaInside(object) / pace.spacing
+        : (outlineLength(object) ?? 0);
+      seconds += (length * pace.passes) / pace.speed;
+    }
   }
   return seconds;
 }
 
 /** The objects of a job that its machine makes: those of the layers that show, with a process. */
-function madeObjects(job: Document): DrawObject[] {
+function madeObjects(job: Document): MadeObject[] {
   return job.layers
     .filter((layer) => layer.visible)
     .flatMap((layer) =>
       layer.objects.flatMap((id) => {
         const object = job.objects[id] as DrawObject;
-        return (object.process ?? layer.process) === "none" ? [] : [object];
+        const process = object.process ?? layer.process;
+        return process === "none" ? [] : [{ object, layer, process }];
       }),
     );
 }
@@ -247,13 +279,14 @@ export function stepCost(
   offsets: Offsets = {},
 ): StepCost {
   const job = stepDocument(document, step, offsets);
-  const objects = madeObjects(job);
+  const made = madeObjects(job);
+  const objects = made.map(({ object }) => object);
   const inks = step.inks ?? { colour: 1, white: 1, varnish: 0 };
   const ink = isO1(step.device) ? printInk(objects, inks) : null;
   const seconds = isO1(step.device)
     ? printSeconds(objects, inks)
     : step.device === "c1"
-      ? bladeSeconds(objects)
+      ? bladeSeconds(made)
       : jobTime(job).seconds;
   return {
     step,

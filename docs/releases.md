@@ -18,7 +18,7 @@ A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as 
 
 ## The same build again
 
-`npm run build` writes the same bytes for the same commit, in every file of `dist/`, the built app that the installers pack with the few packages that it loads as they are, such as pdf.js and the updater, the sample project `dist/examples/Promptline.promptline` included: its entries carry the time of `SOURCE_DATE_EPOCH`, else of the commit, never of the build, as a test of `test/sample.test.ts` checks in two time zones a day apart. The installers themselves have not been compared byte for byte.
+`npm run build` writes the same bytes for the same commit, in every file of `dist/`, the built app that the installers pack with the few packages that it loads as they are, such as pdf.js and the updater, the sample project in both languages, `dist/examples/Promptline.promptline` and `Promptline.de.promptline`, included: its entries carry the time of `SOURCE_DATE_EPOCH`, else of the commit, never of the build, as a test of `test/sample.test.ts` checks in two time zones a day apart. The installers themselves have not been compared byte for byte.
 
 ## Versions and your files
 

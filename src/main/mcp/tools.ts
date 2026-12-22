@@ -28,7 +28,7 @@ import {
 import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
 import { boardColour, type O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
-import { foundAgain, type OnBed } from "../../shared/camera/found.ts";
+import type { OnBed } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
@@ -205,7 +205,7 @@ import {
   fitTextEdit,
   MAX_FIT_LINES,
 } from "../../shared/document/fit-text.ts";
-import { type Fits, fitSteps } from "../../shared/document/fits.ts";
+import { type Fits, fitsAt } from "../../shared/document/fits.ts";
 import {
   CARD_FOLDS,
   FOLDING_DEFAULTS,
@@ -370,6 +370,7 @@ import {
 import {
   boxOfIds,
   boxReport,
+  LISTED_BOXES,
   measureReport,
 } from "../../shared/document/measure.ts";
 import {
@@ -481,6 +482,7 @@ import {
 import { backEdit, oneSideEdit } from "../../shared/document/plate-sides.ts";
 import {
   addPlateEdit,
+  looseParts,
   namePlateEdit,
   nestParts,
   type PlateSummary,
@@ -916,11 +918,11 @@ import {
   VIDEO_FPS,
 } from "../../shared/solid/product.ts";
 import {
-  looseParts,
   newParts,
   orderGaps,
   type StepView,
   stepLetters,
+  unheldParts,
 } from "../../shared/solid/step-checks.ts";
 import {
   type StillPlan,
@@ -3315,6 +3317,9 @@ function stillShape(parts: string) {
 /** A 3D picture of the model, as render_3d and the view of a step of a guide ask for it. */
 type StillInput = z.infer<ReturnType<typeof stillShape>>;
 
+/** How often count_fits counts again where the drawing changes while it counts. */
+const FIT_TRIES = 3;
+
 /** The input of the words of the user that ask for 3D pictures without the marks on the parts. */
 const bareWords = z
   .string()
@@ -3816,7 +3821,7 @@ function viewedSteps(
     // The new parts that hold only once a later part is on, by the letter of that part.
     const holders = new Map<string, string[]>();
     // Of a view that looks again, only the parts that its step puts on.
-    const groupsOf = looseParts(order, view, laid, contact)
+    const groupsOf = unheldParts(order, view, laid, contact)
       .map(({ ids: found, by }) => ({
         loose: found.filter((id) => ids.includes(id)),
         by,
@@ -4720,20 +4725,26 @@ function shapeNamed(document: Document, ref: string): ClipShape | null {
 
 /**
  * What the photo or the scan under the drawing shows, found again from its pixels: on a
- * scan of the O1's board, its blanks exactly; else as foundAgain finds it. Null where
- * its pixels can't be read.
+ * scan of the O1's board, its blanks exactly; else as foundAgain finds it, in the thread
+ * of the work, as material with many prints takes a second and more. Null where its
+ * pixels can't be read.
  */
 async function foundOnBed(
   workspace: Workspace,
   photo: BedPhoto,
   pixels: (src: string) => Rgba | null,
 ): Promise<OnBed | null> {
-  if (photo.camera !== "board") {
-    return foundAgain(photo, pixels, MACHINES[0] as Machine);
-  }
   const image = pixels(photo.src);
   if (!image) {
     return null;
+  }
+  if (photo.camera !== "board") {
+    const { width, height } = MACHINES[0] as Machine;
+    return (workspace.work ?? inlineWork).run("foundAgain", {
+      photo: { ...photo, src: "" },
+      image,
+      reach: { width, height },
+    });
   }
   const scale = image.width / photo.width;
   const { printer } = workspace;
@@ -4780,14 +4791,12 @@ async function freeOnScan(workspace: Workspace, margin: number) {
 
 /**
  * The material, its pieces and its holders found again on the photo or the scan under
- * the drawing, the bed less its zone given, as one step; the bed after it.
+ * the drawing, as one step; the bed after it.
  */
 async function materialFoundAgain(
   workspace: Workspace,
-  rest: Omit<Bed, "zone">,
 ): Promise<ReturnType<typeof bedSummary>> {
-  const photo = rest.photo;
-  const before = workspace.history.document.bed;
+  const photo = workspace.history.document.bed?.photo;
   // The codec of the window reads the photo, which the C1's link shares.
   const cutter = workspace.cutter;
   const again =
@@ -4799,12 +4808,14 @@ async function materialFoundAgain(
       "The drawing has no photo of the bed under it that Promptline reads: capture_bed takes one.",
     );
   }
-  if (workspace.history.document.bed !== before) {
+  // The bed as it is by now, while the photo looked at still lies there.
+  const { bed: now } = workspace.history.document;
+  if (!(now && now.photo === photo)) {
     throw new DocumentError(
-      "The photo of the bed changed while its material was found, as by the user in the window, so nothing changed: call it again, which takes the photo as it is now.",
+      "The photo under the drawing changed while its material was looked for: try again.",
     );
   }
-  const { pieces: _pieces, holders: _holders, ...bed } = rest;
+  const { zone: _zone, pieces: _pieces, holders: _holders, ...bed } = now;
   step(workspace, "Find the material on the photo", [
     {
       type: "set-bed",
@@ -5619,7 +5630,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -6365,7 +6376,7 @@ export const TOOLS: readonly Tool[] = [
         .nullable()
         .optional()
         .describe(
-          "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; null takes them away",
+          "Holding tabs: gaps in the cut of the closed outlines of a shape that keep it in the material, spread evenly; an outline too short for its gaps, such as a small hole, stays whole; null takes them away",
         ),
       process: process.nullable().optional(),
       ...shapeStyle,
@@ -6609,8 +6620,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "transform_objects",
     title: "Scale, mirror or turn objects",
-    description:
-      "Scales, mirrors or turns objects, groups or the objects of layers, any kind, as one step, about the middle of the box of what they draw unless said. The size: by a factor (scale), or to a width or a height of that box (one alone keeps the proportions, both stretch), or to the diameter of their round part (the circle that fits their largest outline, such as the outer diameter of a bauble without its hanger, as measure finds it). mirror flips them side to side (horizontal), upside down (vertical) or both; rotate turns them by degrees, clockwise on the screen. about keeps a corner or an edge of the box where it is, point a place on the artboard; with each, each object or group changes on its own about its own box, such as several baubles each to 80 mm. A locked object stays as it is. Returns the box of each after it, in mm, and its factors.",
+    description: `Scales, mirrors or turns objects, groups or the objects of layers, any kind, as one step, about the middle of the box of what they draw unless said. The size: by a factor (scale), or to a width or a height of that box (one alone keeps the proportions, both stretch), or to the diameter of their round part (the circle that fits their largest outline, such as the outer diameter of a bauble without its hanger, as measure finds it). mirror flips them side to side (horizontal), upside down (vertical) or both; rotate turns them by degrees, clockwise on the screen. about keeps a corner or an edge of the box where it is, point a place on the artboard; with each, each object or group changes on its own about its own box, such as several baubles each to 80 mm. A locked object stays as it is. Returns the box of each after it, in mm, and its factors; of more than ${LISTED_BOXES}, those of the first, how many more, and the box of them all (together).`,
     input: {
       ids: z
         .array(z.string())
@@ -7184,7 +7194,7 @@ export const TOOLS: readonly Tool[] = [
     name: "insert_template",
     title: "Insert one of my templates",
     description:
-      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers of their processes, or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
+      'Puts a template of the user\'s library into the drawing as one step, such as "take my template Door sign with the name Probe": its texts say the values given where they say {Name} or another field, its parameters take the numbers given, and the rest stays as the template has it. Its objects go onto the open layers that make them alike (the same process, kiss or die cut, tool and material ironed on), or onto new ones, as a group named after it (or in its own groups), with their left edge at x and their top edge at y where given, else where they were. A parameter that the drawing has already comes in under a name with a number, such as width_2. Returns the ids of the objects.',
     input: {
       name: z.string().min(1).describe("The name of the template"),
       values: z
@@ -8070,7 +8080,7 @@ export const TOOLS: readonly Tool[] = [
     name: "estimate_price",
     title: "Estimate the price of the job",
     description:
-      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total, in €, for the quantity.",
+      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts of each plate, a back made of its front's (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total, in €, for the quantity.",
     input: {
       quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
       hourlyRate: z
@@ -8161,7 +8171,7 @@ export const TOOLS: readonly Tool[] = [
     name: "quote_price",
     title: "Quote the price of the job",
     description:
-      "A quote of the design, for what to charge the user's customer, by the figures of the business in the settings of Promptline (under Quote: the machine rate and the labour rate per hour, the extra minutes once per order for setting up, sanding and packing, the margin and the VAT in percent, the currency) and the price of the drawing's material in the library (per sheet of a size, per m² or per piece, which update_material sets). Per plate: the material that its parts take, the rectangle around them with 5 mm all round, by the sheet its share of a sheet (never more than one where they fit on one), by the m² that area, by the piece one for each blank traced or scanned on it, else one; and each machine that makes something on it, its time at the machine rate, and the ink of the O1. Per piece: the assembly at the labour rate, its minutes as given, else from the time of the newest assembly guide of the chat, else none. Then the totals of one piece and of the count, the extra minutes once: costs, margin, net, VAT and the total with it, and per piece; every amount in the currency, each line rounded to a cent. A figure that the settings or the library lack is never made up: needs says what the quote still needs, and its totals are null until then; ask the user for those figures, and set the price of a material with update_material, not the settings, which only the user sets. With pdf, the chat also gets the quote as a sober PDF to download, in the language given: tell the user that it is there. Returns the quote.",
+      "A quote of the design, for what to charge the user's customer, by the figures of the business in the settings of Promptline (under Quote: the machine rate and the labour rate per hour, the extra minutes once per order for setting up, sanding and packing, the margin and the VAT in percent, the currency) and the price of the drawing's material in the library (per sheet of a size, per m² or per piece, which update_material sets). Per plate: the material that its parts take, the rectangle around them with 5 mm all round, by the sheet its share of a sheet (never more than one where they fit on one), by the m² that area, by the piece one for each blank traced or scanned on it, else one, a plate of two sides once, with the time of both; and each machine that makes something on it, its time at the machine rate, and the ink of the O1. Per piece: the assembly at the labour rate, its minutes as given, else from the time of the newest assembly guide of the chat, else none. Then the totals of one piece and of the count, the extra minutes once: costs, margin, net, VAT and the total with it, and per piece; every amount in the currency, each line rounded to a cent. A figure that the settings or the library lack is never made up: needs says what the quote still needs, and its totals are null until then; ask the user for those figures, and set the price of a material with update_material, not the settings, which only the user sets. With pdf, the chat also gets the quote as a sober PDF to download, in the language given: tell the user that it is there. Returns the quote.",
     input: {
       count: z
         .number()
@@ -8577,8 +8587,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "measure",
     title: "Measure objects",
-    description:
-      "Measures what is drawn, without adding anything to the drawing. For each object, group or layer named: its box on the artboard in mm (x of its left edge, y of its top edge, width, height), by its outline, not by the handles of its curves. With diameter, also the diameter of its round part: the circle that fits its largest closed outline best, such as the outer diameter of a bauble without its hanger, with its middle and how round it is (1 for a circle; below 0.6 it isn't round). Several also as one box (together); two also how far apart they are (apart): outline to outline, which is the gap that nesting keeps and 0 where they cross, middle to middle, and whether they overlap. With free, the largest empty upright rectangle of a plate, clear of every object and on the first plate within the material zone, to about a 400th of the plate: whether the rest of the material grew.",
+    description: `Measures what is drawn, without adding anything to the drawing. For each object, group or layer named: its box on the artboard in mm (x of its left edge, y of its top edge, width, height), by its outline, not by the handles of its curves. With diameter, also the diameter of its round part: the circle that fits its largest closed outline best, such as the outer diameter of a bauble without its hanger, with its middle and how round it is (1 for a circle; below 0.6 it isn't round). Of more than ${LISTED_BOXES} named at once, the first, and how many more (more): name the others in a call of their own. Several also as one box (together); two also how far apart they are (apart): outline to outline, which is the gap that nesting keeps and 0 where they cross, middle to middle, and whether they overlap. With free, the largest empty upright rectangle of a plate, clear of every object and on the first plate within the material zone, to about a 400th of the plate: whether the rest of the material grew.`,
     input: {
       ids: z
         .array(z.string())
@@ -8624,7 +8633,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_material_test",
     title: "Make a material test",
     description:
-      "Lays out a material test as one step, as xTool Studio's material test array does: a cell of each power with each speed, each on a layer of its own whose laser has those values, so that the export to xTool Studio and the SVG keep them; the powers down the side and the speeds along the top as engraved labels, under the material's name. An engraving fills squares, a score draws them, a cut cuts circles. Unless given, the ranges go from half to one and a half times the standard values of the material, the drawing's unless named, in 5 steps each; without a material, wide ranges. Promptline never lasers it: the user does in xTool Studio and names the best cell, whose values save_preset keeps by its cell id. Returns the group and each cell with its id, power, speed and passes.",
+      "Lays out a material test as one step, as xTool Studio's material test array does: a cell of each power with each speed, each on a layer of its own whose laser has those values, so that the export to xTool Studio and the SVG keep them; the powers down the side and the speeds along the top as engraved labels, under the material's name. An engraving fills squares, a score draws them, a cut cuts circles. Unless given, the ranges go from half to one and a half times the standard values of the material, the drawing's unless named, in 5 steps each; without a material, wide ranges. Promptline never lasers it: the user does in xTool Studio and names the best cell, whose values save_preset keeps by its cell id. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, and each cell with its id, power, speed and passes.",
     input: {
       process: z
         .enum(TEST_PROCESSES)
@@ -8686,11 +8695,13 @@ export const TOOLS: readonly Tool[] = [
               decimal: locale === "de" ? "," : ".",
             }),
             (words, size) => outlineOf(font, words, size, {}),
+            shownPlate(workspace),
           );
           step(workspace, made.label, made.operations);
           const document = workspace.history.document;
           return {
             group: made.group,
+            plate: made.plate + 1,
             cells: made.cells.map((id) => {
               const { laser } = testCellOf(document, id) as TestCell;
               return { id, ...laser };
@@ -8703,7 +8714,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_kerf_test",
     title: "Make a kerf test",
     description:
-      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Without x and y, it lies in the largest free area of the plate that the window shows, else on a new plate. Returns the group, its plate, counted from 1, the comb, the tab and the kerfs of the slots.",
     input: {
       material: z
         .string()
@@ -8750,10 +8761,12 @@ export const TOOLS: readonly Tool[] = [
             workspace.history.document,
             test,
             (words, size) => outlineOf(font, words, size, {}),
+            shownPlate(workspace),
           );
           step(workspace, made.label, made.operations);
           return {
             group: made.group,
+            plate: made.plate + 1,
             comb: made.comb,
             tab: made.tab,
             kerfs: test.kerfs,
@@ -8870,7 +8883,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
+      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which every export makes up for by moving each outline cut half of it outwards and each hole in one half of it inwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
       id: z.string().describe("The id or the name of the layer"),
       name: z.string().min(1).optional(),
@@ -9045,7 +9058,7 @@ export const TOOLS: readonly Tool[] = [
     name: "align_objects",
     title: "Align or distribute objects",
     description:
-      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved and the box of them all after it, in mm.",
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the plate that it lies on. A locked object stays where it is, and the others line up on it. Returns the ids that moved, those that stayed as they are locked, and the box of them all after it, in mm.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
@@ -9060,8 +9073,10 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const found = idsOf(document, ids);
       const made = alignEdit(document, found, how, boxOf, gap);
+      const held = found.filter((id) => document.objects[id]?.locked);
+      const locked = held.length > 0 ? { locked: held } : {};
       if (!made) {
-        return { moved: [] };
+        return { moved: [], ...locked };
       }
       const after = step(workspace, made.label, made.operations);
       return {
@@ -9069,6 +9084,7 @@ export const TOOLS: readonly Tool[] = [
         moved: made.operations.map(
           (operation) => (operation as { id: string }).id,
         ),
+        ...locked,
         ...boxAfter(after, found),
       };
     },
@@ -9119,7 +9135,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. A locked object stays where it is, and the answer names it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), of more than 200 parts the first (moreParts says how many more; list_plates has them by plate), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. A locked object stays where it is, and the answer names it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; a plate of two sides (set_plate_back) takes no part and keeps those that it has, as its back is engraved onto them there; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took (left), how many stay on a plate of two sides (kept), how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), of more than 200 parts the first (moreParts says how many more; list_plates has them by plate), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
       ids: z
         .array(z.string())
@@ -9187,9 +9203,18 @@ export const TOOLS: readonly Tool[] = [
           return group ? [group.id] : [];
         }),
       );
+      const { parts, kept } = looseParts(
+        document,
+        nestParts(document, found, whole),
+      );
+      if (parts.length === 0) {
+        throw new DocumentError(
+          "All of them lie on a plate of two sides, which keeps its parts where they are, as its back is engraved onto them there: move them by hand with what is drawn on the back, or make the plate one of one side first.",
+        );
+      }
       const shared = sheet ? sharedSheet(sheet) : undefined;
       const ask: NestAsk = {
-        parts: nestParts(document, found, whole),
+        parts,
         gap,
         margin,
         turn,
@@ -9240,6 +9265,7 @@ export const TOOLS: readonly Tool[] = [
           ),
         ]),
         left: made.left,
+        ...(kept > 0 ? { kept } : {}),
         ...(locked.length > 0 ? { locked } : {}),
         turned: made.turned,
         plates: platesOf(after),
@@ -11818,7 +11844,7 @@ export const TOOLS: readonly Tool[] = [
     name: "count_fits",
     title: "Count how many more fit",
     description:
-      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: the material zone of the bed where capture_bed or set_material_zone found one, else the artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows each copy as it is laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
+      "Counts how many more copies of a part fit onto the free material, by their real shapes as nest_objects lays parts, with its gap: on the plate that the part lies on, the material zone of the bed where capture_bed or set_material_zone found one there, else its artboard less its margin. Everything that lies there already, the part itself among it, keeps its room. The part is the objects named, as one, or a group by its id or name; a copy may lie as the part lies or half round, which keeps the grain of wood, or with turn in any step of 15°. The count stops at 200. With place, the copies go there as one step, each a copy of the part, a group of its own for a group. The window shows the copies as they are laid. Returns how many fit, whether the count stopped at its most, and with place the ids of the copies.",
     input: {
       ids: z
         .array(z.string())
@@ -11844,30 +11870,53 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, { ids, gap, margin, turn, place }) => {
-      const document = workspace.history.document;
-      const found = idsOf(document, ids);
+    run: async (workspace, { ids, gap, margin, turn, place }) => {
       const show = workspace.progress;
-      let made: Fits | null;
+      let made: Fits;
       try {
-        const steps = fitSteps(document, found, boxOf, { gap, margin, turn });
-        for (;;) {
-          const next = steps.next();
-          if (next.done) {
-            made = next.value;
+        // In a thread, as a count takes seconds in a large drawing, while the window
+        // answers: again where the user changed the drawing meanwhile.
+        for (let tried = 1; ; tried += 1) {
+          const { document } = workspace.history;
+          const found = idsOf(document, ids);
+          const laid = await (workspace.work ?? inlineWork).run(
+            "fits",
+            {
+              document: leanDocument(document),
+              ids: found,
+              options: { gap, margin, turn },
+            },
+            (matrices) => {
+              if (
+                matrices.length > 0 &&
+                workspace.history.document === document
+              ) {
+                const { operations, count } = fitsAt(
+                  document,
+                  found,
+                  matrices,
+                  false,
+                );
+                show?.({
+                  kind: "fitting",
+                  document: applyAll(document, operations).document,
+                  count,
+                });
+              }
+            },
+          );
+          if (!laid) {
+            throw new DocumentError("None of the objects has a size to count.");
+          }
+          if (workspace.history.document === document) {
+            made = fitsAt(document, found, laid.matrices, laid.capped);
             break;
           }
-          // The setting up comes as a count of 0, which shows nothing new.
-          if (next.value.count > 0) {
-            show?.({
-              kind: "fitting",
-              document: applyAll(document, next.value.operations).document,
-              count: next.value.count,
-            });
+          if (tried === FIT_TRIES) {
+            throw new DocumentError(
+              "The drawing changed each time while this was counted, so nothing was done: call it again.",
+            );
           }
-        }
-        if (!made) {
-          throw new DocumentError("None of the objects has a size to count.");
         }
         if (place && made.count > 0) {
           step(workspace, made.label, made.operations);
@@ -12868,7 +12917,7 @@ export const TOOLS: readonly Tool[] = [
         kept: false,
       };
       if (find) {
-        return materialFoundAgain(workspace, rest);
+        return materialFoundAgain(workspace);
       }
       if (clear) {
         step(workspace, "Clear the material zone", [
@@ -14418,7 +14467,7 @@ export const TOOLS: readonly Tool[] = [
     name: "normalize_paths",
     title: "Clean up paths",
     description:
-      "Cleans up paths for the laser, such as those of an imported SVG or DXF, named by ids or names or by their groups, else all paths of the drawing: turns the parts of each path so that a part inside another is a hole, as the rule of even and odd fills it (for a drawing that shows black where it has holes); joins open parts whose ends meet; and takes away lines that lie on other lines, which the laser would cut twice: a part that others cover along its whole length, such as an outline drawn twice or a short line on a long one, and the stretches of an open line that run along another. Lines that only cross or touch stay. A path left without a line goes. With check, it changes nothing and says what it would do. Returns how many parts it turned and joined, how many duplicate lines and overlapping stretches it took away, the ids of the paths that went, and left: how many lines still lie on others after it, which is 0 when it is done (with check, how many lie on others now).",
+      "Cleans up paths for the laser, such as those of an imported SVG or DXF, named by ids or names or by their groups, else all paths of the drawing: turns the parts of each path so that a part inside another is a hole, as the rule of even and odd fills it (for a drawing that shows black where it has holes); joins open parts whose ends meet; and takes away lines that lie on other lines of the same process, which the laser would cut twice, an engraved or printed area only where another is the same: a part that others cover along its whole length, such as an outline drawn twice or a short line on a long one, and the stretches of an open line that run along another. Lines that only cross or touch stay. A path left without a line goes. With check, it changes nothing and says what it would do. Returns how many parts it turned and joined, how many duplicate lines and overlapping stretches it took away, the ids of the paths that went, and left: how many lines still lie on others after it, which is 0 when it is done (with check, how many lie on others now).",
     input: {
       ids: z
         .array(z.string())
@@ -14533,7 +14582,7 @@ export const TOOLS: readonly Tool[] = [
       const made = breakApartEdit(document, idsOf(document, ids), holes);
       if (!made) {
         throw new DocumentError(
-          "Nothing would change: none of these has several parts.",
+          `Nothing would change: none of these has several parts${holes ? "" : " beside each other; with holes true, each hole becomes a path of its own"}.`,
         );
       }
       step(workspace, made.edit.label, made.edit.operations);
@@ -15732,7 +15781,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
-    description: `Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture is first made clean black on white, in place of the picture, which suits photos: silhouette, one solid black silhouette of its subject, by ISNet; line-art, a clean black line drawing, by the model of line drawings: both here on the computer in seconds, by the picture model only where they can't come. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.`,
+    description: `Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, its dots, as of an ä, as small circles, for line art. With prepare, the picture is first made clean black on white, in place of the picture, which suits photos: silhouette, one solid black silhouette of its subject, by ISNet; line-art, a clean black line drawing, by the model of line drawings: both here on the computer in seconds, by the picture model only where they can't come. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.`,
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
@@ -16517,7 +16566,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_xs",
     title: "Import an xTool Studio project",
     description:
-      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups, each component of xTool Studio as a group of its parts. Every canvas of the project (a tab of xTool Studio) that holds objects comes onto a plate of its own, in the order of the tabs, named as the canvas is (list_plates, name_plate); never draw a canvas again by hand. Into a document without objects, its layers, its plates and the working area of its machine take the place of the old ones; else its layers go on top, named after the file, its first canvas onto the first plate and each further one onto a new plate after the last, as far as the plates go and none while the drawing has variants. Returns the ids of the new layers, how many objects came in, the plates that the canvases came onto (plate, counted from 1, the name of its canvas and how many objects), and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, a model of a canvas in 3D (a type that ends in _3D) or a canvas that no plate took (CANVAS), which you tell the user.",
+      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, for the C1 with its kiss or die cut and its tool, in their groups, each component of xTool Studio as a group of its parts. Every canvas of the project (a tab of xTool Studio) that holds objects comes onto a plate of its own, in the order of the tabs, named as the canvas is (list_plates, name_plate); never draw a canvas again by hand. Into a document without objects, its layers, its plates and the working area of its machine take the place of the old ones; else its layers go on top, named after the file, its first canvas onto the first plate and each further one onto a new plate after the last, as far as the plates go and none while the drawing has variants. Returns the ids of the new layers, how many objects came in, the plates that the canvases came onto (plate, counted from 1, the name of its canvas and how many objects), and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, a model of a canvas in 3D (a type that ends in _3D), inks of the O1 other than colour on white (INK, RAISED INK), whose objects come in as a plain print, or a canvas that no plate took (CANVAS), which you tell the user.",
     input: {
       file: z
         .string()
@@ -17036,7 +17085,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_parameter",
     title: "Set a parameter",
     description:
-      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain.',
+      'Sets a named parameter of the document to a number or a formula of other parameters, such as 4 or thickness*2 + kerf, or takes it away with null. A formula has + - * / ^, brackets, pi, sqrt, abs, round, floor, ceil, sin, cos and tan (in degrees), and min and max, whose values a semicolon parts, as a comma writes a decimal number: max(10; width/2). Every field of an object whose formula names it is computed again in the same step, as decision 0040 decides: a request such as "make it for 4 mm plywood" changes one parameter. A loop among the parameters is refused with its chain.',
     input: {
       name: z
         .string()
@@ -17071,7 +17120,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_finger_box",
     title: "Add a box with finger joints",
     description:
-      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted: glued on by its fingers, or with hinged a plain lid that lies on the walls, flat along their top, for a hinge of add_mechanism. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
+      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted: glued on by its fingers, or with hinged a plain lid that lies on the walls, flat along their top, for a hinge of add_mechanism. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given, never narrower than the thickness, and walls lower than three thicknesses outside meet edge to edge at the corners, without fingers there; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
     input: {
       width: mm("The width"),
       depth: mm("The depth"),

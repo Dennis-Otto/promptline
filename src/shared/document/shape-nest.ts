@@ -967,7 +967,8 @@ export function cover(sheet: Sheet, taken: Taken, raster: Raster): void {
 
 /**
  * The transform of an object of a part laid at x, y in a way: turned about the
- * origin, then moved so that its halo lies where it landed.
+ * origin, then moved so that its halo lies where it landed, on a sheet whose corner
+ * lies at left, top.
  */
 export function laidTransform(
   sheet: Sheet,
@@ -975,13 +976,15 @@ export function laidTransform(
   x: number,
   y: number,
   [a, b, c, d, e, f]: Matrix,
+  left = 0,
+  top = 0,
 ): Matrix {
   const { by, cell } = sheet;
   const angle = (way.degrees * Math.PI) / 180;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   // The part begins a cell inside its raster, which the sheet gives back.
-  const moveX = (x - by - 1) * cell - way.halo.x;
-  const moveY = (y - by - 1) * cell - way.halo.y;
+  const moveX = left + (x - by - 1) * cell - way.halo.x;
+  const moveY = top + (y - by - 1) * cell - way.halo.y;
   return [
     tidy(cos * a - sin * b),
     tidy(sin * a + cos * b),
@@ -1150,7 +1153,12 @@ function partsOf(document: Document, ids: readonly Id[]): Id[][] {
         object.group && !document.groups?.[object.group]?.box
           ? object.group
           : id;
-      groups.set(key, [...(groups.get(key) ?? []), id]);
+      const members = groups.get(key);
+      if (members) {
+        members.push(id);
+      } else {
+        groups.set(key, [id]);
+      }
     }
   }
   // A single group nests its parts, as the panels of a box onto the material.
@@ -1640,7 +1648,12 @@ function rowsOf(
 ): { unit: Unit; spot: Spot }[] {
   const kinds = new Map<string, Unit[]>();
   for (const unit of units) {
-    kinds.set(unit.kind, [...(kinds.get(unit.kind) ?? []), unit]);
+    const alike = kinds.get(unit.kind);
+    if (alike) {
+      alike.push(unit);
+    } else {
+      kinds.set(unit.kind, [unit]);
+    }
   }
   const taken = copyTaken(lying);
   const rowed: { unit: Unit; spot: Spot }[] = [];

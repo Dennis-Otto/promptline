@@ -24,6 +24,7 @@ import {
   worldBox,
 } from "./assembly.ts";
 import { widened } from "./box.ts";
+import { type Drawn, drawnMembers, type Member } from "./drawn-order.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import {
   type Document,
@@ -1138,16 +1139,22 @@ export function mechanismEdit(
   return { label: `Add ${title}`, operations, group, parts };
 }
 
-/** The paths of a group in the order of the layers, which is the order they were added in. */
-function membersOf(document: Document, group: Id): { layer: Id; id: Id }[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects
-      .filter((id) => {
-        const object = document.objects[id] as DrawObject;
-        return object.group === group && object.kind === "path";
-      })
-      .map((id) => ({ layer: layer.id, id })),
+/** The paths that the numbers of a kit draw, each part's outline and then its marks. */
+export function kitPaths(m: Mechanism): Drawn[] {
+  return mechanismParts(m).flatMap(({ name, d, marks }) =>
+    marks
+      ? [
+          { name, d },
+          { name: `${name} marks`, d: marks },
+        ]
+      : [{ name, d }],
   );
+}
+
+/** The paths of the kit of a group, in the order in which its numbers draw them. */
+export function kitMembers(document: Document, group: Id): Member[] {
+  const kit = document.groups?.[group]?.mechanism;
+  return drawnMembers(document, group, kit ? kitPaths(kit) : []);
 }
 
 /**
@@ -1162,7 +1169,7 @@ export function mechanismRebuild(
   m: Mechanism,
 ): { label: string; operations: Operation[] } {
   const kept = document.groups?.[group];
-  const members = membersOf(document, group);
+  const members = kitMembers(document, group);
   const first = members[0];
   if (!(kept?.mechanism && first)) {
     throw new RangeError("The group holds no mechanism with its parts.");

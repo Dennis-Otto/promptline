@@ -11,7 +11,7 @@ import {
   selectSame,
 } from "../src/renderer/tools/edit.ts";
 import type { Edit } from "../src/renderer/tools/shapes.ts";
-import type { Document, Rect } from "../src/shared/document/model.ts";
+import type { Document, Ellipse, Rect } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
@@ -72,6 +72,23 @@ describe("duplicate, copy and paste", () => {
     );
     assert.ok(twice.objects["rect-2"] && twice.objects["ellipse-2"]);
     assert.equal(pasteEdit(welcome, []), null);
+    // The second lies beside the first, not on it, where both would be cut as one.
+    const [x, y] = (welcome.objects.circle as Ellipse).transform.slice(4);
+    for (const [id, by] of [
+      ["ellipse-1", COPY_OFFSET],
+      ["ellipse-2", 2 * COPY_OFFSET],
+    ] as const) {
+      assert.deepEqual((twice.objects[id] as Ellipse).transform.slice(4), [
+        (x as number) + by,
+        (y as number) + by,
+      ]);
+    }
+    // In place, each lies where the original does.
+    const still = after(pasteEdit(twice, copied, 0)?.edit, twice);
+    assert.deepEqual(
+      still.objects["ellipse-3"]?.transform,
+      welcome.objects.circle?.transform,
+    );
   });
 
   it("paste onto the top open layer where the layer of the original is locked or gone", () => {

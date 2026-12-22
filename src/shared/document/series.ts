@@ -5,11 +5,13 @@
  * are nested on the artboard with it, each a group of its own.
  */
 import { boxOf } from "./check.ts";
+import { relatedCopy } from "./copied-relations.ts";
 import {
   type Document,
   DocumentError,
   type DrawObject,
   type Group,
+  IDENTITY,
   type Id,
   type Text as TextObject,
 } from "./model.ts";
@@ -36,6 +38,20 @@ export function placeholders(document: Document, ids: readonly Id[]): string[] {
 }
 
 /**
+ * The lines of a list or a table that say something. In a table split by tabs, a line
+ * keeps those that it begins with: a row copied from a spreadsheet whose first cell is
+ * empty begins with one, and without it its second cell came first, such as a date in
+ * place of the name.
+ */
+export function tableLines(input: string): string[] {
+  const lines = input.split(/\r?\n/).filter((line) => line.trim() !== "");
+  const tabbed = lines.some((line) => line.trim().includes("\t"));
+  return lines.map((line) =>
+    tabbed ? line.replace(/^[^\S\t]+/, "").trimEnd() : line.trim(),
+  );
+}
+
+/**
  * The lines of a list or a table: a table where its first line names a placeholder
  * as a column, split by tabs, semicolons or commas; else each line is the value of
  * the first placeholder.
@@ -44,10 +60,7 @@ export function seriesRows(
   input: string,
   fields: readonly string[],
 ): Record<string, string>[] {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const lines = tableLines(input);
   const first = lines[0] ?? "";
   const separator = first.includes("\t")
     ? "\t"
@@ -64,7 +77,7 @@ export function seriesRows(
     });
   }
   const field = fields[0] ?? "Name";
-  return lines.map((line) => ({ [field]: line }));
+  return lines.map((line) => ({ [field]: line.trim() }));
 }
 
 /** A text with the values of a line in place of its placeholders; one it doesn't name stays. */
@@ -182,7 +195,7 @@ export function* seriesSteps(
       operations.push({ type: "add-group", group: made });
       groups[group] = made;
     }
-    // The copies of the design, their references to each other kept among them.
+    // The copies of the objects of the design, by their originals.
     const copies = new Map<Id, Id>();
     for (const id of ids) {
       copies.set(
@@ -193,18 +206,6 @@ export function* seriesSteps(
     for (const id of ids) {
       const object = document.objects[id] as DrawObject;
       const copy = copies.get(id) as Id;
-      const relink = (other: Id) => copies.get(other) ?? other;
-      // Each reference to another object of the design goes to its copy.
-      const references = Object.fromEntries(
-        (["follows", "centres", "along", "arcFrom"] as const).flatMap((key) => {
-          const reference = (object as unknown as Record<string, { id: Id }>)[
-            key
-          ];
-          return reference
-            ? [[key, { ...reference, id: relink(reference.id) }]]
-            : [];
-        }),
-      );
       if (at === 0) {
         const patch = { ...withText(object, row, at), group };
         operations.push({ type: "update-object", id, patch });
@@ -213,8 +214,12 @@ export function* seriesSteps(
         const layer = layers.get(id) as Id;
         const list = lists.get(layer) as Id[];
         const made = {
-          ...object,
-          ...references,
+          // Each relation to another object of the design goes to its copy.
+          ...relatedCopy(document.objects, object, {
+            copyOf: (other) => copies.get(other),
+            matrix: IDENTITY,
+            stays: false,
+          }),
           ...withText(object, row, at),
           id: copy,
           name: `${object.name} ${at + 1}`,

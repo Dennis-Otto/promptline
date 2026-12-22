@@ -572,9 +572,13 @@ const rounded = (point: SketchPoint): SketchPoint => ({
   y: Math.round(point.y * 10) / 10,
 });
 
-/** The texts and the dimensions of the strokes, the oldest first, as a note carries them. */
+/**
+ * The texts and the dimensions of the strokes, the oldest first, as a note carries them:
+ * MAX_MARKS at most, as a note of more is refused with its whole message. The picture
+ * shows them all.
+ */
 export function sketchMarks(strokes: readonly Stroke[]): SketchMark[] {
-  return strokes.flatMap((stroke): SketchMark[] => {
+  const marks = strokes.flatMap((stroke): SketchMark[] => {
     const [first, second] = stroke.points;
     if (stroke.tool === "text" && first && stroke.text) {
       return [
@@ -598,6 +602,7 @@ export function sketchMarks(strokes: readonly Stroke[]): SketchMark[] {
         ]
       : [];
   });
+  return marks.slice(0, MAX_MARKS);
 }
 
 /** The most mm that a side of a frame takes, so that no number of a page grows without end. */

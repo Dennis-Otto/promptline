@@ -511,6 +511,31 @@ describe("the templates of a design", () => {
     assert.equal(back.garment.edge.kind, "neck");
   });
 
+  it("have an outline that crosses itself nowhere, so that nothing is cut twice", () => {
+    const side = (a: Point, b: Point, c: Point) =>
+      Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    for (const garment of IRON_GARMENTS) {
+      const { outline } = templatePlan(twoColours(), {
+        ...kids,
+        garment,
+        size: defaultGarmentSize(garment),
+      }).sheets[0] as { outline: readonly Point[] };
+      const sides = outline.map((from, at): [Point, Point] => [
+        from,
+        outline[(at + 1) % outline.length] as Point,
+      ]);
+      for (const [at, [a, b]] of sides.entries()) {
+        for (const [c, d] of sides.slice(at + 1)) {
+          assert.ok(
+            side(a, b, c) * side(a, b, d) >= 0 ||
+              side(c, d, a) * side(c, d, b) >= 0,
+            `${garment}: ${a} to ${b} crosses ${c} to ${d}`,
+          );
+        }
+      }
+    }
+  });
+
   it("refuse nothing ironed on and a design too wide", () => {
     assert.throws(
       () => templatePlan(createDocument(C1), kids),
@@ -870,6 +895,20 @@ describe("the edges of the templates", () => {
       [0, 20],
     ];
     assert.ok(fitsWindow(nicked, grown(nicked, 0.5)));
+  });
+
+  it("notches each piece away from the print of its neighbours too, of a hundred as of one", () => {
+    const print = (x: number, y: number) =>
+      objectLines(dot("p", x, y, 13, "#000000"))[0]?.points as Point[];
+    const alone = notched(circle, [print(0, 0)], 0.4) as Point[];
+    // Those far away change nothing, in whatever order they come.
+    const others = Array.from({ length: 100 }, (_, at) =>
+      print(100 + 40 * (at % 10), 40 * Math.floor(at / 10)),
+    );
+    assert.deepEqual(notched(circle, [...others, print(0, 0)], 0.4), alone);
+    // One nearer than the piece's own turns the notch away from it.
+    const [notch] = notched(circle, [print(-8, 0)], 0.4) as Point[];
+    assert.ok((notch as Point)[0] > 0, `${notch}`);
   });
 
   it("notches either way round, by the first place where all are as clear, and around a flat print", () => {

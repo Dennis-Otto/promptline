@@ -524,8 +524,13 @@ function partPath(part: Part): string {
         }
       }
       const outline = ring(corners);
-      return part.hole > 0
-        ? `${outline} ${circle(breadth / 2, breadth / 2, part.hole / 2, 32)}`
+      // The hole as far from the end as from the sides next to it, at the top of a tag
+      // that stands upright, and with 1 mm around it there too, where the numbers of an
+      // older drawing may give it less.
+      const short = Math.min(length, breadth);
+      const hole = Math.min(part.hole, short - 2);
+      return hole > 0
+        ? `${outline} ${circle(short / 2, short / 2, hole / 2, 32)}`
         : outline;
     }
     case "slot": {

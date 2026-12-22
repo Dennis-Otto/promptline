@@ -233,15 +233,17 @@ function distinct<T extends { readonly id: string }>(
   most: number,
   name: (each: T) => string = (each) => each.id,
 ): T[] {
-  const seen = new Set<string>();
+  // Apart, as a preset may have the name that is the id of another.
+  const ids = new Set<string>();
+  const names = new Set<string>();
   return (Array.isArray(raw) ? raw : [])
     .flatMap((each) => {
       const item = from(each);
-      if (!item || seen.has(item.id) || seen.has(name(item).toLowerCase())) {
+      if (!item || ids.has(item.id) || names.has(name(item).toLowerCase())) {
         return [];
       }
-      seen.add(item.id);
-      seen.add(name(item).toLowerCase());
+      ids.add(item.id);
+      names.add(name(item).toLowerCase());
       return [item];
     })
     .slice(0, most);

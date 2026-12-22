@@ -58,6 +58,7 @@ import {
   sameShape,
 } from "../../shared/solid/packed.ts";
 import type { StillDetail, StillPlan } from "../../shared/solid/stills.ts";
+import { canvasFile } from "../canvas-file/index.ts";
 import {
   controlsHtml,
   faceKey,
@@ -463,13 +464,12 @@ function withDetail(
 
 /** A canvas as the bytes of a JPEG. */
 async function jpegOf(canvas: HTMLCanvasElement): Promise<Uint8Array> {
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.92),
-  );
-  if (!blob) {
+  // In a worker: on the page, each would wait until the page rests.
+  const bytes = await canvasFile(canvas, "image/jpeg", 0.92);
+  if (!bytes) {
     throw new Error("The page made no JPEG of the picture.");
   }
-  return new Uint8Array(await blob.arrayBuffer());
+  return bytes;
 }
 
 /**

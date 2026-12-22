@@ -239,7 +239,7 @@ describe("the names of the steps in German", () => {
       ],
       [
         "Set the process of Raster to engrave in raster",
-        "Prozess von Raster auf Raster setzen",
+        "Prozess von Raster auf Rastergravur setzen",
       ],
       ["Set the process of Cut to none", "Prozess von Cut entfernen"],
       ["Set the process of Gravur", "Prozess von Gravur setzen"],

@@ -1274,6 +1274,43 @@ describe("drawDocument", () => {
     );
   });
 
+  it("draws the grid as far as each plate reaches, that of another machine too", () => {
+    const ends = (scale: number, spacing: { minor: number; major: number }) => {
+      const fake = fakeKit(true, [0, 0, 100_000, 100_000]);
+      drawDocument(
+        fake.kit,
+        fake.canvas,
+        {
+          ...createDocument({ width: 615, height: 320, machine: "x1" }),
+          plates: 2,
+          plateMachines: ["", "c1"],
+        },
+        { scale, offsetX: 0, offsetY: 0 },
+        LIGHT,
+        { spacing, strength: 0 },
+        false,
+        null,
+        false,
+        2,
+      );
+      const lines = fake.calls
+        .filter((call) => call.startsWith("line "))
+        .map((call) => call.split(" ").slice(1, 5).map(Number));
+      // The second plate begins 60 mm after the first, 304.8 mm wide and high.
+      const [first, second] = [true, false].map((left) =>
+        lines.filter(([x = 0]) => x < 675 * scale - 2 === left),
+      ) as [number[][], number[][]];
+      const reach = (of: number[][], axis: number) =>
+        Math.max(...of.map((line) => line[axis] ?? 0)) / scale;
+      return [reach(first, 2), reach(second, 2), reach(second, 3)].map(
+        (mm) => Math.round(mm * 10) / 10,
+      );
+    };
+    // The thick lines of a grid of 0.1 mm go on past 400 mm, and stop at each edge.
+    assert.deepEqual(ends(10, { minor: 0.1, major: 1 }), [615.1, 979.8, 304.8]);
+    assert.deepEqual(ends(1, { minor: 10, major: 100 }), [615, 979.8, 304.8]);
+  });
+
   it("draws only the outlines as hairlines in the outline view, a picture as its frame", () => {
     const stops = [
       { offset: 0, color: "#ff0000" },

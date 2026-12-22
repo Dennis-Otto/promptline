@@ -8,7 +8,7 @@
  */
 import { C1_TOOL_INFO, type C1Tool, c1ToolOf } from "./c1-tools.ts";
 import { polylines } from "./dxf.ts";
-import { mirroredPixels } from "./mirror-pixels.ts";
+import { mirrorable } from "./mirror-pixels.ts";
 import type { Document, DrawObject, Id } from "./model.ts";
 import { isSingleLine, SINGLE_LINE_FAMILIES } from "./single-line.ts";
 
@@ -85,8 +85,7 @@ export function c1Items(
         "iron-on-picture",
         objects
           .filter(
-            (object) =>
-              object.kind === "image" && mirroredPixels(object.src) === null,
+            (object) => object.kind === "image" && !mirrorable(object.src),
           )
           .map((object) => object.id),
       );

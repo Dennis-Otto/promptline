@@ -45,7 +45,7 @@ export const IDENTITY = [1, 0, 0, 1, 0, 0] as const;
  */
 export function curveOf(document: Document, along: Along): Curve | null {
   const object = document.objects[along.id];
-  const line = object ? longestLine(object) : null;
+  const line = object ? mostOf(object, lengthOf) : null;
   if (!(object && line && line.points.length >= 2)) {
     return null;
   }
@@ -180,10 +180,12 @@ export function radiusOf(document: Document, id: Id): number | null {
       Math.sqrt(Math.abs(a * d - b * c))
     );
   }
-  // A path bends only where it has curves: a star or a polygon has no radius.
+  // A path bends only where it has curves: a star or a polygon has no radius. Of
+  // several outlines, the one with the most points bends the most, as a curve has one
+  // each quarter of a mm and a straight side none.
   const line =
     object.kind === "path" && /[CcSsQqTtAa]/.test(object.d)
-      ? longestLine(object)
+      ? mostOf(object, ({ points }) => points.length)
       : null;
   if (!line || line.points.length < 3) {
     return null;
@@ -226,18 +228,38 @@ export function takenArc(document: Document, arcFrom: ArcFrom): number | null {
   return taken > 0 ? (arcFrom.down ? -taken : taken) : null;
 }
 
-/** The longest outline of an object, in its own coordinates. */
-function longestLine(
+/** An outline of an object, in its own coordinates. */
+interface Outline {
+  readonly points: Point[];
+  readonly closed: boolean;
+}
+
+/** The outline of an object that measures the most, the first of several alike; null without any. */
+function mostOf(
   object: DrawObject,
-): { points: Point[]; closed: boolean } | null {
-  return (polylines(object) ?? []).reduce<{
-    points: Point[];
-    closed: boolean;
-  } | null>(
-    (best, each) =>
-      !best || each.points.length > best.points.length ? each : best,
-    null,
-  );
+  measure: (line: Outline) => number,
+): Outline | null {
+  let best: Outline | null = null;
+  let most = Number.NEGATIVE_INFINITY;
+  for (const line of polylines(object) ?? []) {
+    const size = measure(line);
+    if (size > most) {
+      best = line;
+      most = size;
+    }
+  }
+  return best;
+}
+
+/** How long an outline is, with the side that closes it. */
+function lengthOf({ points, closed }: Outline): number {
+  let length = 0;
+  for (let at = closed ? 0 : 1; at < points.length; at += 1) {
+    const [x0, y0] = points.at(at - 1) as Point;
+    const [x1, y1] = points[at] as Point;
+    length += Math.hypot(x1 - x0, y1 - y0);
+  }
+  return length;
 }
 
 /**
@@ -389,7 +411,6 @@ function nearestLength(curve: Curve, point: Point): number {
 }
 
 /**
-/**
  * The share of its curve nearest to a point on the artboard, to a thousandth, for the
  * middle of a text that runs along it; null where the curve is gone or has no length.
  */
@@ -404,41 +425,62 @@ export function shareAt(
     : null;
 }
 
+/** The share of a curve, from 0 to 1, nearest to the middle of the box of a text; null for one without a box. */
+function middleShare(curve: Curve, text: DrawObject): number | null {
+  const box = boxOf(text);
+  return (
+    box &&
+    nearestLength(curve, [box.x + box.width / 2, box.y + box.height / 2]) /
+      curve.total
+  );
+}
+
 /**
  * The changes of where texts along a curve run that a step makes when it moves them:
- * each text along a curve that the step moves, without saying where it runs, takes
- * the place on its curve nearest to where its middle is now, so that a drag slides it
- * along the curve.
+ * each text along a curve that the step moves, without saying where it runs, goes as far
+ * along its curve as the place nearest to its middle went, so that a drag slides it
+ * along the curve. The middle of a bent text lies off its place on the curve, so its
+ * place alone would move the text on by a little with every drag; and one moved
+ * together with its curve stays where it is on it.
  */
 export function alongSlides(
   document: Document,
   operations: readonly Operation[],
 ): Operation[] {
-  const moved = new Set(
-    operations.flatMap((operation) =>
-      operation.type === "update-object" &&
-      "transform" in operation.patch &&
-      !("along" in operation.patch)
-        ? [operation.id]
-        : [],
-    ),
-  );
+  const moved = new Set<Id>();
+  const placed = new Set<Id>();
+  for (const operation of operations) {
+    if (operation.type === "update-object" && "transform" in operation.patch) {
+      moved.add(operation.id);
+      if ("along" in operation.patch) {
+        placed.add(operation.id);
+      }
+    }
+  }
   return [...moved].flatMap((id): Operation[] => {
     const object = document.objects[id];
     const along = object?.kind === "text" ? object.along : undefined;
-    const curve = along ? curveOf(document, along) : null;
-    const box = curve ? boxOf(object as DrawObject) : null;
-    if (!(along && curve && box)) {
+    if (!(object && along) || placed.has(id) || moved.has(along.id)) {
       return [];
     }
-    const at =
-      Math.round(
-        (nearestLength(curve, [box.x + box.width / 2, box.y + box.height / 2]) /
-          curve.total) *
-          1000,
-      ) / 1000;
+    const curve = curveOf(document, along);
+    const here = curve && middleShare(curve, object);
+    // Its outline lay on the artboard itself, without a transform, before the step.
+    const before =
+      curve &&
+      middleShare(curve, { ...object, transform: IDENTITY } as DrawObject);
+    if (here === null || before === null) {
+      return [];
+    }
+    const was = along.at ?? 0.5;
+    const share = was + here - before;
+    // Round a closed curve; an open one ends.
+    const on = curve?.closed
+      ? share - Math.floor(share)
+      : Math.min(1, Math.max(0, share));
+    const at = Math.round(on * 1000) / 1000;
     // A move of no more than the rounding of the share leaves it where it is.
-    return Math.abs(at - (along.at ?? 0.5)) < 0.002
+    return Math.abs(at - was) < 0.002
       ? []
       : [{ type: "update-object", id, patch: { along: { ...along, at } } }];
   });

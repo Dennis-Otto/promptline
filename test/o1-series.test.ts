@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { middleOf } from "../src/shared/camera/shape-match.ts";
+import { areaOf, middleOf } from "../src/shared/camera/shape-match.ts";
+import { inZone } from "../src/shared/document/bed.ts";
 import { onBlanksEdit } from "../src/shared/document/blanks.ts";
 import {
   boardScanned,
@@ -595,6 +596,60 @@ describe("a jig for a series", () => {
     assert.equal(stopOutline().length, 6);
   });
 
+  it("draws one pocket round a blank that begins lower in the middle, its notch there", () => {
+    // The head of a cat, whose top lies between its ears, a heart and a U.
+    const blanks: Record<string, Point[]> = {
+      cat: [
+        [0, 0],
+        [12, 10],
+        [28, 10],
+        [40, 0],
+        [40, 28],
+        [30, 40],
+        [10, 40],
+        [0, 28],
+      ],
+      heart: [
+        [0, -12],
+        [10, -22],
+        [25, -25],
+        [40, -18],
+        [48, -5],
+        [45, 10],
+        [0, 45],
+        [-45, 10],
+        [-48, -5],
+        [-40, -18],
+        [-25, -25],
+        [-10, -22],
+      ],
+      u: [
+        [0, 0],
+        [10, 0],
+        [10, 30],
+        [40, 30],
+        [40, 0],
+        [50, 0],
+        [50, 40],
+        [0, 40],
+      ],
+    };
+    for (const [name, outline] of Object.entries(blanks)) {
+      const pocket = pocketOf(outline, 0.3);
+      assert.ok(
+        outline.every((point) => inZone([pocket], point)),
+        `the ${name} lies in its pocket`,
+      );
+      const room = areaOf(pocket) - areaOf(outline);
+      assert.ok(room > 40 && room < 200, `${name}: ${room}`);
+    }
+    // The notch of the cat's head lies between the ears, NOTCH above its forehead.
+    const forehead = pocketOf(blanks.cat as Point[], 0.3)
+      .filter(([x]) => Math.abs(x - 20) < 1)
+      .map(([, y]) => y);
+    assert.ok(Math.abs(Math.min(...forehead) - (9.7 - NOTCH)) < 0.15);
+  });
+
   it("lays out as many pockets as the sheet of both machines takes, turned where more fit", () => {
     const { jig } = jigLayout(blank);
     assert.equal(jig.board, "o1");
@@ -744,6 +799,24 @@ describe("a jig for a series", () => {
           operation.type !== "add-group" || operation.group.name !== ON_BOARD,
       ),
     );
+  });
+
+  it("is filled with prints that are all as large", () => {
+    const logo = rectOf("logo", 400, 150, 21.7, 18.3);
+    const drawn = drawing([logo]);
+    const made = makeJigEdit(drawn, rectangle(0, 0, 30, 20), 0, {});
+    const withJig = applyAll(drawn, made.operations).document;
+    const filled = fillJigEdit(withJig, ["logo"], 0);
+    assert.ok(filled.pockets > 50);
+    assert.equal(filled.smaller, filled.pockets);
+    const after = applyAll(withJig, filled.operations).document;
+    // As large as the 16 mm between the margins of a blank let it be.
+    const heights = filled.copies.map(([id]) => {
+      const box = boxOf(after.objects[id as string] as DrawObject);
+      return Math.min(box?.width ?? 0, box?.height ?? 0);
+    });
+    assert.ok(Math.min(...heights) > 15.99, `${Math.min(...heights)}`);
+    assert.ok(Math.max(...heights) < 16.01, `${Math.max(...heights)}`);
   });
 
   it("is filled where the scan of the board finds it, turned", () => {

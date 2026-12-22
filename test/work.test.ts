@@ -627,7 +627,15 @@ describe("a pool of threads", () => {
     assert.ok(SIDE_THREADS >= 1 && SIDE_THREADS <= 4);
     assert.deepEqual(
       [...SIDE_BY_SIDE],
-      ["deflate", "passPicture", "smooth", "png", "finishedDraft"],
+      [
+        "fits",
+        "deflate",
+        "passPicture",
+        "smooth",
+        "png",
+        "finishedDraft",
+        "tracedShare",
+      ],
     );
     mock.timers.enable({ apis: ["setTimeout"] });
     try {

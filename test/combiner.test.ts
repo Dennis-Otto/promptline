@@ -10,10 +10,13 @@ import {
   combiners,
   combineWeight,
   combineWorkers,
+  outlineOfJob,
+  outlinesHere,
 } from "../src/renderer/combiner.ts";
 import type { Geometry } from "../src/renderer/tools/boolean.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { kitGeometry } from "./kit-geometry.ts";
 
 const welcome = welcomeDocument();
 
@@ -43,10 +46,7 @@ class FakeWorker implements CombineWorker {
     this.onmessage?.({
       data: {
         id: job.id,
-        d:
-          job.kind === "outline"
-            ? named.outline(job.object)
-            : named.combine(job.a, job.b, job.op),
+        d: outlineOfJob(job, named),
       },
     });
   }
@@ -120,6 +120,47 @@ describe("the worker that combines shapes", () => {
       ),
       { id: 2, d: "subtract(a, b)" },
     );
+  });
+
+  it("makes the outlines for a kerf, of a stencil and of welded letters as the page does", async () => {
+    const plate = {
+      id: "p",
+      kind: "path",
+      name: "p",
+      transform: [1, 0, 0, 1, 0, 0],
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      process: null,
+      d: "M0 0H20V20H0Z M5 5V15H15V5Z M30 0H40V20H30Z",
+    } as const;
+    const half = { ...kitGeometry, offset: (d: string) => d };
+    const here = outlinesHere(half);
+    const jobs = [
+      [
+        {
+          id: 1,
+          kind: "kerf",
+          object: plate,
+          inside: [false, false, false],
+          half: 0.1,
+        },
+        here.kerf(plate, [false, false, false], 0.1),
+      ],
+      [
+        { id: 2, kind: "stencil", object: plate, width: 2 },
+        here.stencil(plate, 2),
+      ],
+      [
+        { id: 3, kind: "weld", object: plate, options: { bar: true } },
+        here.weld(plate, { bar: true }),
+      ],
+    ] as const;
+    for (const [job, d] of jobs) {
+      assert.match(String(await d), /^M/);
+      assert.deepEqual(await answerCombine(job, half), {
+        id: job.id,
+        d: await d,
+      });
+    }
   });
 
   it("says why where CanvasKit didn't load or the geometry failed", async () => {
@@ -199,6 +240,24 @@ describe("the workers that combine shapes", () => {
     assert.equal(await again, "exclude(e, f)");
   });
 
+  it("hand on the outlines for a kerf, of a stencil and of welded letters", async () => {
+    const { geometry, workers } = pool(3);
+    const none = { ...star, kind: "image" } as unknown as DrawObject;
+    const made = [
+      geometry.kerf(none, [], 0.1),
+      geometry.stencil(none, 1),
+      geometry.weld(none, {}),
+    ];
+    assert.deepEqual(
+      workers.map((worker) => worker.posted.map(({ kind }) => kind)),
+      [["kerf"], ["stencil"], ["weld"]],
+    );
+    for (const worker of workers) {
+      worker.onmessage?.({ data: { id: worker.posted[0]?.id ?? 0, d: null } });
+    }
+    assert.deepEqual(await Promise.all(made), [null, null, null]);
+  });
+
   it("keep the workers while jobs come, and leave alone an answer that isn't theirs", async () => {
     const { geometry, workers, timers, tick } = pool(1);
     const first = geometry.combine("a", "b", "union");
@@ -267,6 +326,7 @@ describe("the workers that combine shapes", () => {
       },
       1,
       {
+        ...named,
         outline: () => null,
         combine: () => {
           throw new Error("too large");

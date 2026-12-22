@@ -8,6 +8,7 @@
  */
 import { boxOf } from "./check.ts";
 import {
+  checkWritten,
   evaluate,
   type FormulaError,
   NAME,
@@ -121,6 +122,11 @@ export function formulaPatch(
   return null;
 }
 
+/** The fields in the order in which they are computed: the place last. */
+const COMPUTED_KEYS = [...FORMULA_KEYS].sort(
+  (p, q) => Number(p === "x" || p === "y") - Number(q === "x" || q === "y"),
+);
+
 /**
  * The operations that compute every field with a formula again, from the values of
  * the parameters, the place last so that it follows the size.
@@ -131,13 +137,13 @@ export function recompute(
 ): Operation[] {
   const operations: Operation[] = [];
   for (const object of Object.values(document.objects)) {
-    const formulas = object.formulas ?? {};
+    const { formulas } = object;
+    if (!formulas) {
+      continue;
+    }
     let current = object;
     let patch: Record<string, unknown> = {};
-    const order = [...FORMULA_KEYS].sort(
-      (p, q) => Number(p === "x" || p === "y") - Number(q === "x" || q === "y"),
-    );
-    for (const key of order) {
+    for (const key of COMPUTED_KEYS) {
       const formula = formulas[key];
       if (formula === undefined) {
         continue;
@@ -198,6 +204,9 @@ export function parameterEdit(
   let values: Map<string, number>;
   let refreshed: Operation[];
   try {
+    if (expression !== null) {
+      checkWritten(expression);
+    }
     const next = { ...document, parameters };
     values = valuesOf(next);
     refreshed = recompute(next, values);
@@ -227,6 +236,7 @@ export function formulaEdit(
   let computed: number | null = null;
   if (formula !== null) {
     try {
+      checkWritten(formula);
       computed = evaluate(formula, valuesOf(document));
     } catch (error) {
       return (error as FormulaError).message;

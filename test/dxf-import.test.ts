@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { documentDxf } from "../src/shared/document/dxf.ts";
 import { importDxf, splinePoints } from "../src/shared/document/dxf-import.ts";
-import { MAX_ELEMENTS } from "../src/shared/document/svg-import.ts";
+import { boxOfObjects } from "../src/shared/document/measure.ts";
+import type { DrawObject } from "../src/shared/document/model.ts";
+import {
+  type ImportedShape,
+  MAX_ELEMENTS,
+} from "../src/shared/document/svg-import.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** A file of DXF from its sections, each as rows of codes and values apart by spaces. */
@@ -21,6 +26,17 @@ function dxf(sections: Record<string, readonly string[]>): string {
   }
   lines.push("0", "EOF");
   return `${lines.join("\r\n")}\r\n`;
+}
+
+/** The box of what the shapes of an import draw, in mm to a hundredth: left, top, width and height. */
+function boxOfShapes({ shapes }: { shapes: readonly ImportedShape[] }) {
+  const box = boxOfObjects(
+    shapes.map((shape) => ({ ...shape, id: "", process: null }) as DrawObject),
+  );
+  assert.ok(box);
+  return [box.x, box.y, box.width, box.height].map(
+    (value) => Math.round(value * 100) / 100 + 0,
+  );
 }
 
 describe("the import of DXF", () => {
@@ -109,10 +125,105 @@ describe("the import of DXF", () => {
     assert.equal(ellipse?.kind === "ellipse" && ellipse.radiusX, 25.4);
     assert.deepEqual(ellipse?.transform.slice(0, 4), [0, -1, 1, 0]);
     assert.match(d("Spline 1"), / Z$/);
-    // The drawing starts at x = 0 and reaches up to the polyline at 2 inches: it
-    // moves down by those.
-    assert.deepEqual(byName["Line 1"]?.transform, [1, 0, 0, 1, 0, 50.8]);
+    // The drawing reaches an eighth of an inch left of x = 0, where the large arc bulges,
+    // and a quarter above the polyline at 2 inches: it moves right and down by those.
+    assert.deepEqual(
+      byName["Line 1"]?.transform.map((value) => Math.round(value * 100)),
+      [100, 0, 0, 100, 318, 5715],
+    );
     assert.ok(imported.size);
+  });
+
+  it("lays round shapes of polylines whole onto the artboard, by how far they bulge", () => {
+    // A circle as two vertices with half circles between them, and a slot.
+    const circle = importDxf(
+      dxf({
+        ENTITIES: ["0 LWPOLYLINE 90 2 70 1 10 0 20 20 42 1 10 40 20 20 42 1"],
+      }),
+    );
+    assert.deepEqual(boxOfShapes(circle), [0, 0, 40, 40]);
+    assert.deepEqual(circle.size, { width: 40, height: 40 });
+    const slot = importDxf(
+      dxf({
+        ENTITIES: [
+          "0 LWPOLYLINE 90 4 70 1 10 0 20 0 10 50 20 0 42 1 10 50 20 20 10 0 20 20 42 1",
+        ],
+      }),
+    );
+    assert.deepEqual(boxOfShapes(slot), [0, 0, 70, 20]);
+    // A narrow ellipse lies at the corner by itself, not by the circle around it.
+    const ellipse = importDxf(
+      dxf({ ENTITIES: ["0 ELLIPSE 10 9 20 9 11 30 21 0 40 0.2"] }),
+    );
+    assert.deepEqual(boxOfShapes(ellipse), [0, 0, 60, 12]);
+  });
+
+  it("reads mirrored circles, arcs and polylines where they lie", () => {
+    // Each entity once as it is and once as a program of CAD mirrors it: x counted the
+    // other way, with a direction down out of the drawing.
+    const both = (plain: string, mirrored: string) => {
+      const [one, two] = [plain, `${mirrored} 210 0 220 0 230 -1`].map(
+        (entity) => {
+          const { shapes } = importDxf(
+            dxf({
+              ENTITIES: ["0 LINE 10 0 20 0 11 200 21 100", entity],
+            }),
+          );
+          return boxOfShapes({ shapes: shapes.slice(1) });
+        },
+      );
+      assert.deepEqual(one, two, plain);
+    };
+    both("0 CIRCLE 10 150 20 50 40 10", "0 CIRCLE 10 -150 20 50 40 10");
+    // A quarter of a circle to the upper right, which its mirrored angles say from the left.
+    both(
+      "0 ARC 10 100 20 50 40 20 50 0 51 90",
+      "0 ARC 10 -100 20 50 40 20 50 90 51 180",
+    );
+    both(
+      "0 LWPOLYLINE 70 0 10 20 20 20 42 0.5 10 60 20 20",
+      "0 LWPOLYLINE 70 0 10 -20 20 20 42 -0.5 10 -60 20 20",
+    );
+    both(
+      "0 POLYLINE 70 0 0 VERTEX 10 20 20 20 42 0.5 0 VERTEX 10 60 20 20 0 SEQEND",
+      "0 POLYLINE 70 0 210 0 220 0 230 -1 0 VERTEX 10 -20 20 20 42 -0.5 0 VERTEX 10 -60 20 20 0 SEQEND 5 1",
+    );
+  });
+
+  it("takes the colour of the layer where an entity says to, and reads on to the end of the file", () => {
+    const text = dxf({
+      TABLES: ["0 TABLE 2 LAYER 0 LAYER 2 Cut 62 1 0 ENDTAB"],
+      ENTITIES: ["", " 62 256", " 62 0", " 62 5"].map(
+        (colour) => `0 LINE 8 Cut${colour} 10 0 20 0 11 9 21 9`,
+      ),
+    });
+    for (const tail of ["", "\r\n\r\n", "\n\n\n"]) {
+      assert.deepEqual(
+        importDxf(text + tail).shapes.map((shape) => shape.style.stroke),
+        ["#ff0000", "#ff0000", "#ff0000", "#0000ff"],
+      );
+    }
+  });
+
+  it("takes as many arcs and vertices as an import may have", () => {
+    const arcs = importDxf(
+      dxf({
+        ENTITIES: Array.from(
+          { length: 6000 },
+          (_, at) => `0 ARC 10 ${at % 90} 20 5 40 2 50 0 51 90`,
+        ),
+      }),
+    );
+    assert.equal(arcs.shapes.length, 6000);
+    const vertices = Array.from(
+      { length: 130_000 },
+      (_, at) => `10\n${at / 1000}\n20\n${at % 3}\n`,
+    );
+    const [before, after] = dxf({
+      ENTITIES: ["0 LWPOLYLINE 70 0 999 here"],
+    }).split("999\r\nhere\r\n");
+    const long = importDxf(`${before}${vertices.join("")}${after}`);
+    assert.deepEqual(long.size, { width: 129.999, height: 2 });
   });
 
   it("refuses what is no DXF, or too much of it", () => {

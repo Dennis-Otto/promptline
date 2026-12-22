@@ -104,51 +104,63 @@ export function clearedBackground(
   if (!colour) {
     return null;
   }
-  const inside = (pixel: number) =>
-    (rgba[pixel * 4 + 3] as number) < CLEAR ||
-    distance(rgba, pixel, colour) <= reach;
-  const gone = new Uint8Array(width * height);
-  const queue = edgeOf(width, height).filter(inside);
-  for (const pixel of queue) {
-    gone[pixel] = 1;
-  }
-  const neighbours = (pixel: number) => {
-    const [x, y] = [pixel % width, Math.floor(pixel / width)];
-    return [
-      x > 0 ? pixel - 1 : -1,
-      x < width - 1 ? pixel + 1 : -1,
-      y > 0 ? pixel - width : -1,
-      y < height - 1 ? pixel + width : -1,
-    ].filter((next) => next >= 0);
-  };
-  for (let at = 0; at < queue.length; at += 1) {
-    for (const next of neighbours(queue[at] as number)) {
-      if (!gone[next] && inside(next)) {
-        gone[next] = 1;
-        queue.push(next);
-      }
+  const count = width * height;
+  const gone = new Uint8Array(count);
+  // The pixels that went, in the order that they were found, each once.
+  const queue = new Int32Array(count);
+  let found = 0;
+  const take = (pixel: number) => {
+    if (
+      !gone[pixel] &&
+      ((rgba[pixel * 4 + 3] as number) < CLEAR ||
+        distance(rgba, pixel, colour) <= reach)
+    ) {
+      gone[pixel] = 1;
+      queue[found] = pixel;
+      found += 1;
     }
+  };
+  /** Calls with each neighbour of a pixel: on its left, on its right, above and below. */
+  const around = (pixel: number, call: (next: number) => void) => {
+    const x = pixel % width;
+    if (x > 0) {
+      call(pixel - 1);
+    }
+    if (x < width - 1) {
+      call(pixel + 1);
+    }
+    if (pixel >= width) {
+      call(pixel - width);
+    }
+    if (pixel < count - width) {
+      call(pixel + width);
+    }
+  };
+  edgeOf(width, height).forEach(take);
+  for (let at = 0; at < found; at += 1) {
+    around(queue[at] as number, take);
   }
-  // Clear already, they don't count as gone; the edge of the colour of the background does.
-  const went = queue.filter(
-    (pixel) => (rgba[pixel * 4 + 3] as number) >= CLEAR,
-  ).length;
   const made = Uint8Array.from(rgba);
-  for (const pixel of queue) {
-    made[pixel * 4 + 3] = 0;
+  // Clear already, they don't count as gone; the edge of the colour of the background does.
+  let went = 0;
+  for (let at = 0; at < found; at += 1) {
+    const alpha = (queue[at] as number) * 4 + 3;
+    went += (rgba[alpha] as number) >= CLEAR ? 1 : 0;
+    made[alpha] = 0;
   }
   // The line between them partly clear, by how near each pixel along it lies.
-  for (const pixel of queue) {
-    for (const next of neighbours(pixel)) {
-      if (!gone[next]) {
-        const off = distance(rgba, next, colour);
-        const kept = Math.min(1, (off - reach) / reach);
-        made[next * 4 + 3] = Math.min(
-          made[next * 4 + 3] as number,
-          Math.round((rgba[next * 4 + 3] as number) * kept),
-        );
-      }
+  const soften = (next: number) => {
+    if (!gone[next]) {
+      const off = distance(rgba, next, colour);
+      const kept = Math.min(1, (off - reach) / reach);
+      made[next * 4 + 3] = Math.min(
+        made[next * 4 + 3] as number,
+        Math.round((rgba[next * 4 + 3] as number) * kept),
+      );
     }
+  };
+  for (let at = 0; at < found; at += 1) {
+    around(queue[at] as number, soften);
   }
-  return { rgba: made, share: went / (width * height) };
+  return { rgba: made, share: went / count };
 }

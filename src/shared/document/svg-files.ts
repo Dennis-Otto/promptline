@@ -17,7 +17,6 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
-  freshIds,
   type Id,
   type Layer,
   noSuchLayer,
@@ -26,6 +25,7 @@ import {
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
+import { newIds } from "./new-ids.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import { movedBy } from "./plates.ts";
 import { type NestEdit, shapeNestEdit } from "./shape-nest.ts";
@@ -239,7 +239,7 @@ export function svgFilesEdit(
     ...Object.values(document.objects).map((object) => object.name),
     ...Object.values(document.groups ?? {}).map((group) => group.name),
   ]);
-  const idFor = freshIds(document);
+  const { next: idFor } = newIds(document);
   const nameFor = (wanted: string) => {
     let name = wanted;
     for (let n = 2; names.has(name); n += 1) {

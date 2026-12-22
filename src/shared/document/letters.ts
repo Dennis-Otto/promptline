@@ -300,10 +300,16 @@ export function crossings(loop: readonly Point[], y: number): number[] {
   return found;
 }
 
-/** A connector of a width from a point to another, reaching half its width into both. */
+/**
+ * A connector of a width from a point to another, reaching half its width into both;
+ * level where the two are one, as where letters touch in a point.
+ */
 function connector(from: Point, to: Point, width: number): Point[] {
-  const length = Math.max(Math.hypot(to[0] - from[0], to[1] - from[1]), 1e-9);
-  const [ux, uy] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const [ux, uy] =
+    length > 1e-9
+      ? [(to[0] - from[0]) / length, (to[1] - from[1]) / length]
+      : [1, 0];
   const reach = width / 2;
   return band(
     [from[0] - ux * reach, from[1] - uy * reach],

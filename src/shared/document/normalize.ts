@@ -5,8 +5,10 @@
  * lines taken away, so that the laser doesn't run along a line twice: a part that
  * others cover along its whole length, such as an outline drawn twice or a short line
  * on a long one, and the stretches of an open line that run along another. A line
- * that merely crosses or touches another stays. Plain functions, for the window and
- * the chat alike.
+ * that merely crosses or touches another stays, and so does one of other work: the
+ * outline that cuts a part out never goes for the engraving of the same shape, nor an
+ * engraved area for the outlines round it. Plain functions, for the window and the
+ * chat alike.
  */
 import { JOIN_TOLERANCE, joinParts, worldParts } from "./join.ts";
 import {
@@ -14,6 +16,8 @@ import {
   type DrawObject,
   IDENTITY,
   type Id,
+  layerHolding,
+  processOf,
   stacked,
   withoutHelpers,
 } from "./model.ts";
@@ -24,7 +28,7 @@ import {
   type Point,
   toPathData,
 } from "./path-data.ts";
-import { toSegment } from "./region.ts";
+import { type Bounds, boundsOf, toSegment } from "./region.ts";
 import { evenOddParts } from "./winding.ts";
 
 /** The widest angle in degrees between two lines at which one still runs along the other. */
@@ -36,6 +40,41 @@ const STRETCH = 4;
 
 /** The most points that the lines are looked at by, so that a huge drawing stays quick. */
 const MOST_POINTS = 400_000;
+
+/**
+ * What is done with a path, as far as its lines take the place of others: only lines of
+ * the same key do. `lines` where the laser or the blade follows them, so that one line of
+ * several is enough; `paint` where they are drawn, so that the upper covers the lower;
+ * `area` where what they enclose is made, which other outlines round it never make.
+ */
+interface Work {
+  readonly key: string;
+  readonly kind: "lines" | "paint" | "area";
+  /** Whether the path stays as it is, as a locked one does, though others go for it. */
+  readonly fixed: boolean;
+}
+
+/** What is done with a path of a document. */
+function workOf(document: Document, path: DrawObject): Work {
+  const process = processOf(document, path.id);
+  const fixed = path.locked === true;
+  if (process === "cut" || process === "score") {
+    // Whatever their colours; but a kiss cut isn't one through the backing.
+    const { cutMode } = layerHolding(document, path.id);
+    return { key: `${process} ${cutMode ?? ""}`, kind: "lines", fixed };
+  }
+  const { fill, stroke, strokeWidth, gradient } = path.style;
+  const filled = fill !== null || Boolean(gradient);
+  if (process === "engrave-vector" && !filled) {
+    return { key: process, kind: "lines", fixed };
+  }
+  const style = [fill, stroke, strokeWidth, gradient ?? null];
+  return {
+    key: `${process} ${JSON.stringify(style)}`,
+    kind: filled ? "area" : process === "none" ? "lines" : "paint",
+    fixed,
+  };
+}
 
 /** What cleaning the paths did, or would do. */
 export interface Cleaned {
@@ -137,8 +176,12 @@ function lengthOf(part: Draft): number {
   return sum;
 }
 
-/** A part from one point along it to another, as an open part with the handles of its curves. */
-function partBetween(part: Draft, from: Sample, to: Sample): Draft {
+/**
+ * A part from one point along it to another, as an open part with the handles of its
+ * curves; null where the two are the same place, as the end of a segment and the start of
+ * the next are.
+ */
+function partBetween(part: Draft, from: Sample, to: Sample): Draft | null {
   const pieces: Piece[] = [];
   for (let segment = from.segment; segment <= to.segment; segment += 1) {
     const t0 = segment === from.segment ? from.t : 0;
@@ -146,6 +189,10 @@ function partBetween(part: Draft, from: Sample, to: Sample): Draft {
     if (t1 - t0 > 1e-9) {
       pieces.push(pieceBetween(pieceOf(part, segment), t0, t1));
     }
+  }
+  const last = pieces.at(-1);
+  if (!last) {
+    return null;
   }
   const anchors: Anchor[] = [];
   pieces.forEach((piece, index) => {
@@ -156,7 +203,6 @@ function partBetween(part: Draft, from: Sample, to: Sample): Draft {
       ...(piece[4] ? {} : { out: piece[1] }),
     });
   });
-  const last = pieces.at(-1) as Piece;
   anchors.push({ at: last[3], ...(last[4] ? {} : { in: last[2] }) });
   return { closed: false, anchors };
 }
@@ -168,9 +214,12 @@ interface Edge {
   readonly owner: number;
 }
 
+/** How many cells of the grid lie one under the other, by which a cell has one number. */
+const CELLS_DOWN = 2 ** 26;
+
 /** The short lines of the parts sorted into the cells of a grid, so that those near a point are found quickly. */
 class Edges {
-  readonly #cells = new Map<string, Edge[]>();
+  readonly #cells = new Map<number, Edge[]>();
   readonly #size: number;
 
   constructor(size: number) {
@@ -189,7 +238,7 @@ class Edges {
         y <= Math.floor(Math.max(edge.a[1], edge.b[1]) / size);
         y += 1
       ) {
-        const key = `${x},${y}`;
+        const key = x * CELLS_DOWN + y;
         const cell = this.#cells.get(key);
         if (cell) {
           cell.push(edge);
@@ -200,8 +249,8 @@ class Edges {
     }
   }
 
-  /** The lines in the cells within a reach of a point. */
-  *near([x, y]: Point, reach: number): Generator<Edge> {
+  /** Whether a test passes one of the lines in the cells within a reach of a point, asked until one does. */
+  some([x, y]: Point, reach: number, test: (edge: Edge) => boolean): boolean {
     const size = this.#size;
     for (
       let cx = Math.floor((x - reach) / size);
@@ -213,33 +262,88 @@ class Edges {
         cy <= Math.floor((y + reach) / size);
         cy += 1
       ) {
-        yield* this.#cells.get(`${cx},${cy}`) ?? [];
+        for (const edge of this.#cells.get(cx * CELLS_DOWN + cy) ?? []) {
+          if (test(edge)) {
+            return true;
+          }
+        }
       }
     }
+    return false;
   }
+}
+
+/**
+ * Which parts come within a reach of another of the same work, by their boxes: only
+ * those can lie on others, so that the many shapes of a drawing that stand apart cost
+ * no look at their points.
+ */
+function nearOthers(
+  parts: readonly { readonly part: Draft; readonly work: Work }[],
+  reach: number,
+): boolean[] {
+  const near = parts.map(() => false);
+  const boxes = parts.map(({ part, work }, index) => {
+    // The handles too, between which and the points each curve lies.
+    const { x, y, width, height } = boundsOf([
+      part.anchors.flatMap(({ at, in: before, out }) => [
+        at,
+        before ?? at,
+        out ?? at,
+      ]),
+    ]) as Bounds;
+    return {
+      index,
+      key: work.key,
+      left: x - reach,
+      top: y - reach,
+      right: x + width,
+      bottom: y + height,
+    };
+  });
+  boxes.sort((one, other) => one.left - other.left);
+  // The boxes that reach at least to where the next begins.
+  let open: typeof boxes = [];
+  for (const box of boxes) {
+    open = open.filter((other) => other.right >= box.left);
+    for (const other of open) {
+      if (
+        other.key === box.key &&
+        other.top <= box.bottom &&
+        box.top <= other.bottom
+      ) {
+        near[other.index] = true;
+        near[box.index] = true;
+      }
+    }
+    open.push(box);
+  }
+  return near;
 }
 
 /** A part of a path, with the path that it belongs to and the points along it. */
 interface Line {
   readonly owner: number;
   readonly part: Draft;
+  readonly work: Work;
   readonly samples: readonly Sample[];
   gone: boolean;
 }
 
 /**
- * The parts of paths with the lines that lie on others taken away: from the top down,
- * each part that others cover along its whole length, a closed part only by closed
- * parts, so that no fill or hole is lost; then the stretches of open parts that run
- * along another for at least STRETCH tolerances, each cut where the other line ends.
- * How many of each.
+ * The parts of paths with the lines that lie on others of the same work taken away: from
+ * the top down, each part that others cover along its whole length, a closed part only
+ * by closed parts, so that no hole is lost; then the stretches of open parts that run
+ * along another for at least STRETCH tolerances, each cut where the other line ends. An
+ * area goes only where another path above it is the same. How many of each.
  */
 function withoutDoubles(
   paths: readonly (readonly Draft[])[],
+  works: readonly Work[],
   tolerance: number,
 ): { paths: Draft[][]; duplicates: number; overlaps: number } {
   const all = paths.flatMap((parts, owner) =>
-    parts.map((part) => ({ owner, part })),
+    parts.map((part) => ({ owner, part, work: works[owner] as Work })),
   );
   // The points a tolerance apart, or farther where the drawing is huge.
   const length = all.reduce((sum, { part }) => sum + lengthOf(part), 0);
@@ -251,7 +355,13 @@ function withoutDoubles(
   const add = (owner: number, part: Draft) => {
     const samples = samplesOf(part, step);
     const index = lines.length;
-    lines.push({ owner, part, samples, gone: false });
+    lines.push({
+      owner,
+      part,
+      work: works[owner] as Work,
+      samples,
+      gone: false,
+    });
     for (const { at } of part.anchors) {
       corners.add({ a: at, b: at, owner: index });
     }
@@ -266,14 +376,28 @@ function withoutDoubles(
       }
     }
   };
-  for (const { owner, part } of all) {
-    add(owner, part);
-  }
-  /** Which points of a line lie on another line that runs along it. */
-  const covered = (index: number): boolean[] => {
+  // Those that no other comes near stay as they are, without a look at their points.
+  const near = nearOthers(all, 2 * (tolerance + step));
+  all.forEach(({ owner, part, work }, index) => {
+    if (near[index]) {
+      add(owner, part);
+    } else {
+      lines.push({ owner, part, work, samples: [], gone: false });
+    }
+  });
+  /**
+   * Whether a point of a line lies on another line of its work that runs along it, or on
+   * the one given; where lines are drawn, only on one above it, so that nothing between
+   * them shows that didn't.
+   */
+  const covers = (index: number, by?: number) => {
     const line = lines[index] as Line;
     const { samples } = line;
-    return samples.map((sample, at) => {
+    const takes = (other: number) =>
+      by === undefined
+        ? other !== index && (line.work.kind === "lines" || other > index)
+        : other === by;
+    return (sample: Sample, at: number): boolean => {
       // The ways into the point and out of it, which differ at a corner.
       const ways = [samples[at - 1], samples[at + 1]].flatMap((other) => {
         if (!other) {
@@ -286,38 +410,40 @@ function withoutDoubles(
         const size = Math.hypot(...way);
         return size > 0 ? [[way[0] / size, way[1] / size] as Point] : [];
       });
-      for (const edge of edges.near(sample.at, tolerance)) {
-        const other = lines[edge.owner] as Line;
+      return edges.some(sample.at, tolerance, ({ a, b, owner }) => {
+        const other = lines[owner] as Line;
         if (
-          edge.owner === index ||
+          !takes(owner) ||
           other.gone ||
+          other.work.key !== line.work.key ||
           (line.part.closed && !other.part.closed) ||
-          toSegment(sample.at, edge.a, edge.b) > tolerance
+          toSegment(sample.at, a, b) > tolerance
         ) {
-          continue;
+          return false;
         }
-        const [ex, ey] = [edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]];
+        const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
         const size = Math.hypot(ex, ey);
         // A point alone has no way to run; it lies on whatever it lies on.
-        if (
+        return (
           ways.length === 0 ||
           ways.some(
             ([wx, wy]) => Math.abs(wx * ey - wy * ex) <= ALONG_SINE * size,
           )
-        ) {
-          return true;
-        }
-      }
-      return false;
-    });
+        );
+      });
+    };
   };
+  /** Whether a line lies along others of its work, or along the one given, all the way. */
+  const wholly = (index: number, by?: number): boolean =>
+    (lines[index] as Line).samples.every(covers(index, by));
   /**
    * Where a stretch along another line starts or ends on a straight piece: at the point
    * of the piece nearest to a corner or an end of the other line, if one lies within a
    * tolerance of it, else at the point along the line, which lies up to a step off.
    */
   const snapped = (index: number, sample: Sample): Sample => {
-    const piece = pieceOf((lines[index] as Line).part, sample.segment);
+    const line = lines[index] as Line;
+    const piece = pieceOf(line.part, sample.segment);
     if (!piece[4]) {
       return sample;
     }
@@ -326,39 +452,116 @@ function withoutDoubles(
     const squared = Math.max(dx * dx + dy * dy, 1e-12);
     let best = sample;
     let nearest = tolerance + step;
-    for (const corner of corners.near(sample.at, nearest)) {
-      if (corner.owner === index || (lines[corner.owner] as Line).gone) {
-        continue;
+    corners.some(sample.at, nearest, ({ a: [cx, cy], owner }) => {
+      const other = lines[owner] as Line;
+      if (owner !== index && !other.gone && other.work.key === line.work.key) {
+        const t = Math.min(
+          1,
+          Math.max(0, ((cx - a[0]) * dx + (cy - a[1]) * dy) / squared),
+        );
+        const at = lerp(a, b, t);
+        const far = Math.hypot(at[0] - sample.at[0], at[1] - sample.at[1]);
+        if (Math.hypot(cx - at[0], cy - at[1]) <= tolerance && far < nearest) {
+          best = { at, segment: sample.segment, t };
+          nearest = far;
+        }
       }
-      const [cx, cy] = corner.a;
-      const t = Math.min(
-        1,
-        Math.max(0, ((cx - a[0]) * dx + (cy - a[1]) * dy) / squared),
-      );
-      const at = lerp(a, b, t);
-      const far = Math.hypot(at[0] - sample.at[0], at[1] - sample.at[1]);
-      if (Math.hypot(cx - at[0], cy - at[1]) <= tolerance && far < nearest) {
-        best = { at, segment: sample.segment, t };
-        nearest = far;
-      }
-    }
+      return false;
+    });
     return best;
   };
   let duplicates = 0;
+  const take = (index: number) => {
+    (lines[index] as Line).gone = true;
+    duplicates += 1;
+  };
+  /** The lines with the same outline as one, each of the two wholly along the other. */
+  const twinsOf = (index: number): number[] => {
+    const { samples, part, work } = lines[index] as Line;
+    const found = new Set<number>();
+    edges.some((samples[0] as Sample).at, tolerance, ({ owner }) => {
+      const other = lines[owner] as Line;
+      if (
+        owner !== index &&
+        !other.gone &&
+        other.work.key === work.key &&
+        other.part.closed === part.closed
+      ) {
+        found.add(owner);
+      }
+      return false;
+    });
+    return [...found].filter(
+      (other) => wholly(index, other) && wholly(other, index),
+    );
+  };
+  // The areas: a part twice in its own path goes once, and a path goes for one above it
+  // that is the same in all its parts, never for neighbours that each lie along a side.
+  let first = 0;
+  const owned = paths.map((parts) => {
+    const own = parts.map((_, at) => first + at);
+    first += parts.length;
+    return own;
+  });
+  const stay = (owner: number) =>
+    (owned[owner] as number[]).filter((index) => !(lines[index] as Line).gone);
+  const areas = [...works.keys()].filter((owner) => {
+    const { kind, fixed } = works[owner] as Work;
+    return kind === "area" && !fixed;
+  });
+  for (const owner of areas) {
+    for (const index of owned[owner] as number[]) {
+      if (
+        near[index] &&
+        twinsOf(index).some((twin) => (lines[twin] as Line).owner === owner)
+      ) {
+        take(index);
+      }
+    }
+  }
+  for (const owner of areas) {
+    const own = stay(owner);
+    if (own.length === 0 || !own.every((index) => near[index])) {
+      continue;
+    }
+    // The paths above that hold a twin of each part so far, and no part beside them.
+    let same: number[] | null = null;
+    for (const index of own) {
+      const above = twinsOf(index).map((twin) => (lines[twin] as Line).owner);
+      same = (same ?? above).filter(
+        (other) =>
+          other > owner &&
+          above.includes(other) &&
+          stay(other).length === own.length,
+      );
+      if (same.length === 0) {
+        break;
+      }
+    }
+    if (same && same.length > 0) {
+      own.forEach(take);
+    }
+  }
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    if (covered(index).every(Boolean)) {
-      (lines[index] as Line).gone = true;
-      duplicates += 1;
+    const { work } = lines[index] as Line;
+    if (near[index] && work.kind !== "area" && !work.fixed && wholly(index)) {
+      take(index);
     }
   }
   let overlaps = 0;
   const count = lines.length;
   for (let index = count - 1; index >= 0; index -= 1) {
     const line = lines[index] as Line;
-    if (line.gone || line.part.closed) {
+    if (
+      !near[index] ||
+      line.gone ||
+      line.part.closed ||
+      line.work.kind === "area" ||
+      line.work.fixed
+    ) {
       continue;
     }
-    const on = covered(index);
+    const on = line.samples.map(covers(index));
     // The stretches along others that are long enough to cut away.
     const cut: [number, number][] = [];
     let start = -1;
@@ -399,12 +602,14 @@ function withoutDoubles(
         first < line.samples.length
           ? snapped(index, line.samples[first] as Sample)
           : (line.samples.at(-1) as Sample);
-      if (
+      const left =
         first > at &&
         (to.segment > from.segment ||
           (to.segment === from.segment && to.t > from.t))
-      ) {
-        add(line.owner, partBetween(line.part, from, to));
+          ? partBetween(line.part, from, to)
+          : null;
+      if (left) {
+        add(line.owner, left);
       }
       if (last >= 0) {
         from = snapped(index, line.samples[last] as Sample);
@@ -440,8 +645,9 @@ function pathsOf(
     );
 }
 
-/** The parts of paths cleaned, and what that did. */
+/** The parts of paths cleaned, and what that did; a locked path stays as it is. */
 function cleaned(
+  document: Document,
   paths: readonly (DrawObject & { kind: "path" })[],
   tolerance: number,
 ): {
@@ -451,17 +657,22 @@ function cleaned(
   joins: number[];
   done: Cleaned;
 } {
+  const works = paths.map((path) => workOf(document, path));
   const joins: number[] = [];
-  const joined = paths.map((path) => {
+  const joined = paths.map((path, index) => {
     const parts = worldParts(path);
-    const made = joinParts(parts, tolerance);
+    const made = works[index]?.fixed
+      ? { parts, joins: 0 }
+      : joinParts(parts, tolerance);
     joins.push(made.joins);
     return made.joins > 0 ? made.parts : parts;
   });
-  const single = withoutDoubles(joined, tolerance);
+  const single = withoutDoubles(joined, works, tolerance);
   const turns: number[] = [];
-  const parts = single.paths.map((each) => {
-    const made = evenOddParts(each);
+  const parts = single.paths.map((each, index) => {
+    const made = works[index]?.fixed
+      ? { parts: each, turned: 0 }
+      : evenOddParts(each);
     turns.push(made.turned);
     return made.parts;
   });
@@ -489,7 +700,7 @@ export function pathTrouble(
   ids?: readonly Id[],
   tolerance = JOIN_TOLERANCE,
 ): Cleaned {
-  return cleaned(pathsOf(document, ids), tolerance).done;
+  return cleaned(document, pathsOf(document, ids), tolerance).done;
 }
 
 /**
@@ -509,23 +720,27 @@ export function normalizeEdit(
   removed: Id[];
 } | null {
   const paths = pathsOf(document, ids);
-  const { inputs, parts, joins, turns, done } = cleaned(paths, tolerance);
+  const { inputs, parts, joins, turns, done } = cleaned(
+    document,
+    paths,
+    tolerance,
+  );
   if (done.turned + done.joined + done.duplicates + done.overlaps === 0) {
     return null;
   }
   const removed: Id[] = [];
   const operations: Operation[] = paths.flatMap((path, index): Operation[] => {
     const made = parts[index] as Draft[];
-    if (made.length === 0) {
-      removed.push(path.id);
-      return [{ type: "remove-object", id: path.id }];
-    }
     const before = inputs[index] as Draft[];
     const same =
       (joins[index] as number) === 0 &&
       (turns[index] as number) === 0 &&
       made.length === before.length &&
       made.every((part, at) => part === before[at]);
+    if (!same && made.length === 0) {
+      removed.push(path.id);
+      return [{ type: "remove-object", id: path.id }];
+    }
     return same
       ? []
       : [
@@ -542,7 +757,7 @@ export function normalizeEdit(
         ];
   });
   return {
-    label: `Clean up ${paths.length} path(s)`,
+    label: `Clean up ${paths.filter((path) => !path.locked).length} path(s)`,
     operations,
     done,
     removed,

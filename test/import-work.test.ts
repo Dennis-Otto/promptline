@@ -128,7 +128,7 @@ function projectOf(during: Partial<Record<string, () => void>> = {}) {
     undefined,
     undefined,
     undefined,
-    null,
+    undefined,
     work,
   );
   return { history, project, jobs, told };

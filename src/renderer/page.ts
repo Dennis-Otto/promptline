@@ -139,15 +139,15 @@ export interface AppApi {
   onNestProgress(listener: (look: SentLook | null) => void): void;
   /**
    * Nests objects by their shapes beside the main process, as one step of the user:
-   * how many parts no plate took and how many plates the drawing takes; null where it
-   * was ended, or had nothing to nest. With sheet, within the sheet that the O1 and the
+   * how many parts no plate took, how many stay on a plate of two sides, and how many
+   * plates the drawing takes; null where it was ended, or had nothing to nest. With sheet, within the sheet that the O1 and the
    * cutter of the drawing both take, its corners marked.
    */
   nest(
     ids: readonly string[],
     turn: boolean,
     sheet?: boolean,
-  ): Promise<{ left: number; plates: number } | null>;
+  ): Promise<{ left: number; plates: number; kept: number } | null>;
   /** Ends the nesting that searches, of the window or of an agent; whether one did. */
   nestCancel(): Promise<boolean>;
   /** Calls the listener with how a depth map comes along, as the main process makes it. */

@@ -13,13 +13,14 @@ import {
   inspectorHtml,
 } from "../src/renderer/inspector.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
-import { checkDocument } from "../src/shared/document/check.ts";
+import { boxOf, checkDocument } from "../src/shared/document/check.ts";
 import { packProject, unpackProject } from "../src/shared/document/file.ts";
 import {
   FOLDING_DEFAULTS,
   type Folding,
   type FoldingBox,
   foldingEdit,
+  foldingFront,
   foldingLines,
   foldingNames,
   foldingProblem,
@@ -28,13 +29,19 @@ import {
   MAX_FOLDING,
   selectedFolding,
 } from "../src/shared/document/folding.ts";
+import {
+  FOLDING_TEXT_DEFAULTS,
+  foldingWithTextEdit,
+} from "../src/shared/document/folding-text.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   type Document,
+  type DrawObject,
   type Path,
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { transformEdit } from "../src/shared/document/transform.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** The points of path data, as pairs of numbers. */
@@ -296,6 +303,99 @@ describe("adding and changing a folding thing", () => {
     assert.throws(
       () => foldingRebuild(halved, made.group, taller),
       /with its outline and its folds/,
+    );
+  });
+
+  it("keeps the words on the front of a card, as large as they fit, where its size or its fold changes", () => {
+    const card = FOLDING_DEFAULTS.card;
+    const made = foldingWithTextEdit(
+      createDocument(),
+      card,
+      { x: 10, y: 20 },
+      { text: "Anna", ...FOLDING_TEXT_DEFAULTS.card },
+    );
+    const start = applyAll(createDocument(), made.operations).document;
+    const words = made.text as string;
+    /** How far the middle of the words lies from that of the front, and their width. */
+    const placed = (document: Document, folding: Folding) => {
+      const box = boxOf(document.objects[words] as DrawObject);
+      const front = foldingFront(folding);
+      assert.ok(box && front);
+      const [, , , , x, y] = (document.objects[made.ids[0]] as DrawObject)
+        .transform;
+      return {
+        off: Math.hypot(
+          box.x + box.width / 2 - x - front.x - front.width / 2,
+          box.y + box.height / 2 - y - front.y - front.height / 2,
+        ),
+        width: box.width,
+      };
+    };
+    const { width } = placed(start, card);
+    const changed = (folding: Folding, document = start) =>
+      applyAll(
+        document,
+        foldingRebuild(document, made.group, folding).operations,
+      ).document;
+    for (const folding of [
+      { ...card, width: 60, height: 60 },
+      { ...card, fold: "top" as const },
+    ]) {
+      const now = placed(changed(folding), folding);
+      assert.ok(now.off < 0.01, `${now.off} mm off`);
+      assert.ok(Math.abs(now.width - width) < 1e-9);
+    }
+    // On a card too small for them, they become smaller, about its middle.
+    const small = { ...card, width: width / 2 };
+    const fitted = placed(changed(small), small);
+    assert.ok(fitted.off < 0.01, `${fitted.off} mm off`);
+    assert.ok(Math.abs(fitted.width - 0.8 * small.width) < 0.01);
+    // A card turned by a quarter on the canvas carries them along its own way.
+    const turned = applyAll(
+      start,
+      transformEdit(start, [...made.ids, words], [0, 1, -1, 0, 300, 0], "Turn")
+        ?.operations ?? [],
+    ).document;
+    const wider = changed({ ...card, width: 125 }, turned);
+    const middle = (document: Document) => {
+      const box = boxOf(document.objects[words] as DrawObject);
+      assert.ok(box);
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const [before, after] = [middle(turned), middle(wider)];
+    assert.ok(Math.abs((after[0] as number) - (before[0] as number)) < 0.01);
+    assert.ok(
+      Math.abs((after[1] as number) - (before[1] as number) - 30) < 0.01,
+    );
+    // A picture beside them moves as far, at its size; a box has no front.
+    const label: DrawObject = {
+      id: "label",
+      kind: "rect",
+      name: "Label",
+      transform: [1, 0, 0, 1, 200, 100],
+      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: null,
+      group: made.group,
+      width: 200,
+      height: 10,
+      cornerRadius: 0,
+    };
+    const labelled = applyAll(start, [
+      { type: "add-object", layer: "layer-1", index: 0, object: label },
+    ]).document;
+    assert.deepEqual(
+      changed({ ...card, width: 125 }, labelled).objects.label?.transform,
+      [1, 0, 0, 1, 230, 100],
+    );
+    const box = foldingEdit(createDocument(), FOLDING_DEFAULTS.box, {
+      x: 0,
+      y: 0,
+    });
+    const boxed = applyAll(createDocument(), box.operations).document;
+    assert.equal(
+      foldingRebuild(boxed, box.group, { ...FOLDING_DEFAULTS.box, height: 90 })
+        .operations.length,
+      3,
     );
   });
 

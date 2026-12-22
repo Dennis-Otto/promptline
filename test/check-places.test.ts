@@ -156,6 +156,163 @@ function workspace(document: Document, more: Partial<Workspace> = {}) {
   return { space, call };
 }
 
+describe("the check of many groups and findings", () => {
+  /** So many stickers in rows, each a group of a print and its contour to cut. */
+  function sheet(count: number): Document {
+    const objects = Array.from({ length: count }, (_, at) => {
+      const [x, y] = [(at % 50) * 12, Math.floor(at / 50) * 12];
+      const group = `g${at}`;
+      return [
+        rect(`cut${at}`, x, y, 10, 10, { group, process: "cut" }),
+        rect(`print${at}`, x + 1, y + 1, 8, 8, {
+          group,
+          process: "engrave-vector",
+        }),
+      ];
+    }).flat();
+    return applyAll(createDocument({ width: 600, height: 1200 }), [
+      ...Array.from(
+        { length: count },
+        (_, at): Operation => ({
+          type: "add-group",
+          group: { id: `g${at}`, name: `Sticker ${at}` },
+        }),
+      ),
+      ...objects.map(
+        (object, index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object,
+        }),
+      ),
+    ]).document;
+  }
+
+  it("finds the groups that lie on each other, in their order, among many apart", () => {
+    // Three of them go onto the first, one beside the other from the right, whose own
+    // print keeps to its corner.
+    const onto = (
+      id: string,
+      x: number,
+      y: number,
+      size: number,
+    ): Operation => ({
+      type: "update-object",
+      id,
+      patch: { width: size, height: size, transform: [1, 0, 0, 1, x, y] },
+    });
+    const moved = applyAll(sheet(300), [
+      onto("print0", 0.5, 0.5, 0.6),
+      ...[200, 20, 70].flatMap((at, step) => [
+        onto(`cut${at}`, 7 - 2.5 * step, 4, 1.5),
+        onto(`print${at}`, 7.2 - 2.5 * step, 4.2, 1),
+      ]),
+    ]).document;
+    const overlaps = checkDocument(moved).filter(
+      (finding) => finding.kind === "overlap",
+    );
+    assert.deepEqual(
+      overlaps.flatMap((finding) => finding.places.map((place) => place.key)),
+      ["overlap:g0+g20", "overlap:g0+g70", "overlap:g0+g200"],
+    );
+    assert.deepEqual(
+      checkDocument(sheet(300)).filter((each) => each.kind === "overlap"),
+      [],
+    );
+  });
+
+  it("lets thousands of findings stand, and shows them again, at once", () => {
+    const loose = applyAll(createDocument({ width: 600, height: 400 }), [
+      { type: "update-layer", id: "layer-1", patch: { process: "none" } },
+      ...Array.from(
+        { length: MAX_CHECK_MARKS },
+        (_, at): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index: at,
+          object: rect(
+            `r${at}`,
+            (at % 100) * 5,
+            Math.floor(at / 100) * 5,
+            3,
+            3,
+          ),
+        }),
+      ),
+    ]).document;
+    const { findings } = checkReport(loose);
+    const keys = keysOf(findings);
+    assert.equal(keys.length, MAX_CHECK_MARKS);
+    const stands = applyAll(
+      loose,
+      acknowledgeEdit(loose, keys, findings)?.operations ?? [],
+    ).document;
+    const { findings: open, accepted } = checkReport(stands);
+    assert.deepEqual(open, []);
+    const shown = restoreEdit(stands, keys.slice(1), accepted);
+    const after = applyAll(stands, shown?.operations ?? []).document;
+    assert.deepEqual(after.check?.accepted, keys.slice(0, 1));
+    assert.equal(after.check?.places?.length, 1);
+  });
+
+  it("keeps a finding across the devices standing once the design moves", () => {
+    const design = applyAll(
+      createDocument({ width: 330, height: 420, machine: "o1" }),
+      [
+        rect("print", 20, 20, 50, 50, { process: "print-and-cut" }),
+        rect("cut", 20, 20, 60, 60, { process: "cut" }),
+      ].map(
+        (object, index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object,
+        }),
+      ),
+    ).document;
+    const thick: Document = {
+      ...design,
+      workflow: { cutters: ["c1"] },
+      assembly: { parts: {}, thickness: 5 },
+    };
+    const found = checkDocument(thick);
+    assert.deepEqual(keysOf(found), ["too-thick:0:c1"]);
+    const stands = applyAll(
+      thick,
+      acknowledgeEdit(thick, keysOf(found), found)?.operations ?? [],
+    ).document;
+    const moved = applyAll(
+      stands,
+      ["print", "cut"].map((id) => ({
+        type: "update-object",
+        id,
+        patch: { transform: [1, 0, 0, 1, 80, 90] },
+      })),
+    ).document;
+    assert.deepEqual(checkDocument(moved), []);
+    // The step of a plate that the drawing hasn't is of no use.
+    const none = acknowledgeEdit(thick, ["too-thick:4:c1"]);
+    assert.deepEqual(none?.operations, [{ type: "set-check", check: null }]);
+  });
+
+  it("calls no straight cut a part too small", () => {
+    const cut = (object: DrawObject) =>
+      checkDocument(
+        applyAll(createDocument({ width: 100, height: 100 }), [
+          {
+            type: "update-layer",
+            id: "layer-1",
+            patch: { process: "cut", cutMode: "kiss" },
+          },
+          { type: "add-object", layer: "layer-1", index: 0, object },
+        ]).document,
+      ).map((finding) => finding.kind);
+    assert.deepEqual(cut(path("base", "M20 20 H40")), []);
+    assert.ok(cut(path("speck", "M20 20 h0.2 v0.2 h-0.2 Z")).includes("tiny"));
+  });
+});
+
 describe("the places of the check", () => {
   it("finds parts of different layers that lie on each other, each with its place", () => {
     // A cut square and an engraved square of a group of their own that crosses it.

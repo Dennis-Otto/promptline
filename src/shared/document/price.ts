@@ -1,6 +1,6 @@
 /**
  * The price of a job: the material that its parts take, the box around them on the
- * sheet, the time that the laser runs at the rate of an hour of the machine, the
+ * sheet of each plate, the time that the laser runs at the rate of an hour of the machine, the
  * setup once per order, and a markup on all of it, for one piece and for a quantity.
  * Where the O1 prints or the C1 cuts any of it, the time is that of each step on its
  * device, and the ink of the O1 counts as well (device-cost.ts).
@@ -14,7 +14,8 @@ import {
 } from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
 import { jobTime } from "./job.ts";
-import { type Document, withoutHelpers } from "./model.ts";
+import { backAt, type Document, type Id, withoutHelpers } from "./model.ts";
+import { plateOf } from "./plate-objects.ts";
 
 /**
  * What a job costs: an hour of the machine, the setup of an order, a m² of material, all
@@ -65,7 +66,7 @@ export const MAX_QUANTITY = 100_000;
 /** The price of a job in €, each part of it, of a quantity of pieces. */
 export interface Price {
   readonly quantity: number;
-  /** The area of the box around the parts, in mm², and the time of the laser of a piece, in seconds. */
+  /** The area of the boxes around the parts of each plate, in mm², and the time of the laser of a piece, in seconds. */
   readonly area: number;
   readonly seconds: number;
   /** What a piece costs in material and in time of the laser, or of all its devices, and the setup of the order. */
@@ -79,23 +80,49 @@ export interface Price {
    * where the O1 or the C1 makes any of it; none where a laser makes all.
    */
   readonly devices?: readonly DevicePrice[];
+  /** The markup on all of it, in %. */
+  readonly margin: number;
   /** All of it with the markup, and that of a piece. */
   readonly total: number;
   readonly each: number;
 }
 
-type Box = ReturnType<typeof boxAround>;
+/** The area of the parts of each document, which never changes once made. */
+const areas = new WeakMap<Document, number | null>();
 
-/** The box around the parts of each document, which never changes once made. */
-const boxes = new WeakMap<Document, Box>();
-
-/** The box around what the machine makes of a document: no helper, no hidden layer, no layer without a process. */
-function partsBox(document: Document): Box {
+/**
+ * The area of the material of a document in mm², of the box around what the machine
+ * makes on each plate: no helper, no hidden layer, no layer without a process; null where
+ * it makes nothing. A box around all plates would count the space between them. A back
+ * is made of the material of its front, so it takes none of its own.
+ */
+function partsArea(document: Document): number | null {
   const made = withoutHelpers(document);
-  const ids = made.layers
-    .filter((layer) => layer.visible && layer.process !== "none")
-    .flatMap((layer) => layer.objects);
-  return boxAround(made, ids);
+  const byPlate = new Map<number, Id[]>();
+  for (const layer of made.layers) {
+    if (!layer.visible || layer.process === "none") {
+      continue;
+    }
+    for (const id of layer.objects) {
+      const plate = plateOf(made, id);
+      const ids = byPlate.get(plate);
+      if (ids) {
+        ids.push(id);
+      } else {
+        byPlate.set(plate, [id]);
+      }
+    }
+  }
+  const boxes = [...byPlate].flatMap(([plate, ids]) => {
+    const box =
+      backAt(made, plate) && byPlate.has(plate - 1)
+        ? null
+        : boxAround(made, ids);
+    return box ? [box] : [];
+  });
+  return boxes.length === 0
+    ? null
+    : boxes.reduce((area, box) => area + box.width * box.height, 0);
 }
 
 /**
@@ -134,15 +161,14 @@ function priceAnew(
   rates: Rates,
   quantity: number,
 ): Price | null {
-  if (!boxes.has(document)) {
-    boxes.set(document, partsBox(document));
+  if (!areas.has(document)) {
+    areas.set(document, partsArea(document));
   }
-  const box = boxes.get(document) as Box;
-  if (!box) {
+  const area = areas.get(document) as number | null;
+  if (area === null) {
     return null;
   }
   const pieces = Math.min(MAX_QUANTITY, Math.max(1, Math.round(quantity)));
-  const area = box.width * box.height;
   const devices = bySteps(document) ? devicePrices(document, rates) : undefined;
   const seconds = devices
     ? devices.reduce((sum, device) => sum + device.seconds, 0)
@@ -161,6 +187,7 @@ function priceAnew(
     setup: rates.setupCost,
     ink,
     ...(devices ? { devices } : {}),
+    margin: rates.margin,
     total,
     each: total / pieces,
   };

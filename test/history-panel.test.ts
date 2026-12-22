@@ -45,7 +45,7 @@ describe("the list of the history", () => {
     );
     assert.match(
       html,
-      /data-step="1" data-heights title="Zurück oder vor zu „Höhe messen“ und auf der Arbeitsfläche zeigen, wo der rote Punkt gemessen hat"/,
+      /data-step="1" data-heights title="Zurück oder vor zu „Höhe messen“ und auf der Zeichenfläche zeigen, wo der rote Punkt gemessen hat"/,
     );
     // A photo with its height shows it too, a photo alone not.
     assert.match(

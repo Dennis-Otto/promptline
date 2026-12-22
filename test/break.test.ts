@@ -38,15 +38,117 @@ function withPath(d: string): Document {
   }).document;
 }
 
+/** The pieces of path data. */
+const piecesOf = (d: string, holes?: boolean) =>
+  pieces(withPath(d).objects.p as DrawObject, holes);
+
 describe("break apart", () => {
   it("makes a shape of each part, a hole staying with the part around it", () => {
-    assert.deepEqual(pieces(PARTS), [
+    assert.deepEqual(piecesOf(PARTS), [
       "M 0 0 L 10 0 L 10 10 L 0 10 Z M 2 2 L 8 2 L 8 8 L 2 8 Z",
       "M 4 4 L 6 4 L 6 6 L 4 6 Z",
       "M 20 0 L 22 0 L 22 10 L 20 10 Z",
     ]);
-    assert.equal(pieces("M0 0 L1 1"), null);
-    assert.equal(pieces("nonsense"), null);
+    assert.equal(piecesOf("M0 0 L1 1"), null);
+    assert.equal(piecesOf("M0 0 X"), null);
+    assert.equal(piecesOf(PARTS, true)?.length, 4);
+    // A ring is one shape: nothing to break, but for its hole where that is asked.
+    const ring = "M0 0 H20 V20 H0 Z M5 5 H15 V15 H5 Z";
+    assert.equal(piecesOf(ring), null);
+    assert.equal(breakable(withPath(ring), ["p", "gone"]), false);
+    assert.equal(piecesOf(ring, true)?.length, 2);
+  });
+
+  it("keeps apart what lies in the box of another part, but not in it", () => {
+    // A square in the notch of an L, and a star beside a crescent, which its horns pass.
+    const notch =
+      "M0 0 L20 0 L20 40 L60 40 L60 60 L0 60 Z M35 10 L45 10 L45 20 L35 20 Z";
+    const crescent =
+      "M40 0 C -13 0 -13 80 40 80 C 10 70 10 10 40 0 Z M28 36 L36 36 L36 44 L28 44 Z";
+    for (const d of [notch, crescent]) {
+      const document = withPath(d);
+      assert.equal(breakable(document, ["p"]), true);
+      assert.equal(breakApartEdit(document, ["p"])?.ids.length, 2);
+    }
+  });
+
+  it("leaves the pieces of a helper helpers, with their tabs and their group", () => {
+    const document = applyAll(withPath(PARTS), [
+      { type: "add-group", group: { id: "g", name: "G" } },
+      {
+        type: "update-object",
+        id: "p",
+        patch: {
+          group: "g",
+          helper: true,
+          reserved: true,
+          tabs: { count: 3, width: 1 },
+          formulas: { width: "22" },
+        },
+      },
+    ]).document;
+    const made = breakApartEdit(document, ["p"]);
+    assert.ok(made);
+    const after = applyAll(document, made.edit.operations).document;
+    for (const id of made.ids) {
+      const { group, helper, reserved, tabs, formulas, locked } = after.objects[
+        id
+      ] as DrawObject;
+      assert.deepEqual(
+        { group, helper, reserved, tabs, formulas, locked },
+        {
+          group: "g",
+          helper: true,
+          reserved: true,
+          tabs: { count: 3, width: 1 },
+          formulas: undefined,
+          locked: undefined,
+        },
+      );
+    }
+  });
+
+  it("puts the pieces of several paths of a layer each in their place", () => {
+    const two = "M0 0 H1 V1 H0 Z M5 0 H6 V1 H5 Z";
+    const path = (id: string, d: string) => ({
+      ...(withPath(d).objects.p as DrawObject),
+      id,
+      name: id,
+    });
+    const document = applyAll(createDocument(), [
+      ...["path-1", "a", "path-2", "b"].map((id, index) => ({
+        type: "add-object" as const,
+        layer: "layer-1",
+        index,
+        object: path(id, id === "a" || id === "b" ? "M0 0 L1 1" : two),
+      })),
+    ]).document;
+    const made = breakApartEdit(document, ["path-1", "path-2", "a"]);
+    assert.ok(made);
+    const after = applyAll(document, made.edit.operations).document;
+    assert.deepEqual(
+      after.layers[0]?.objects.map((id) => after.objects[id]?.name),
+      ["path-1 1", "path-1 2", "a", "path-2 1", "path-2 2", "b"],
+    );
+  });
+
+  it("asks for thousands of parts at once, and breaks them in a moment", () => {
+    const d = Array.from({ length: 5000 }, (_, at) => {
+      const [x, y] = [(at % 100) * 4, Math.floor(at / 100) * 4];
+      return `M${x} ${y} h3 v3 h-3 Z`;
+    }).join(" ");
+    const document = withPath(d);
+    const start = performance.now();
+    const made = breakApartEdit(document, ["p"]);
+    assert.ok(made);
+    applyAll(document, made.edit.operations);
+    assert.equal(made.ids.length, 5000);
+    // Each right click after it takes the parts that are read already.
+    for (let click = 0; click < 100; click += 1) {
+      assert.equal(breakable(document, ["p"]), true);
+    }
+    // Some 200 ms here; it took 10 s for the pieces, and a second for each click.
+    assert.ok(performance.now() - start < 4000, "It took too long.");
   });
 
   it("puts the pieces in the place of the path, as one step, and selects them", () => {

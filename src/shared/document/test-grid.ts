@@ -12,6 +12,7 @@
  * most 10 cells, as in xTool Studio, so a grid has at most 100 layers of cells.
  */
 import { boxOf } from "./check.ts";
+import { type Laid, layOut } from "./free-corner.ts";
 import type { MaterialTest } from "./material-test.ts";
 import type { Laser, Material } from "./materials.ts";
 import {
@@ -39,7 +40,7 @@ export interface TestGrid {
   readonly gap?: number;
   /** How often the laser runs over each cell, 1 unless said. */
   readonly passes?: number;
-  /** Where its top left corner lies, in mm. */
+  /** Where its top left corner lies, in mm; where there is room for it unless said. */
   readonly x?: number;
   readonly y?: number;
   /** A title over it, such as the material, to tell several grids apart. */
@@ -270,17 +271,39 @@ export function labelNumber(value: number, decimal: "." | "," = "."): string {
   return decimal === "," ? String(value).replace(".", ",") : String(value);
 }
 
+/** The step that adds a test grid, its group and its cells. */
+interface TestGridEdit {
+  readonly label: string;
+  readonly operations: Operation[];
+  readonly group: Id;
+  readonly cells: Id[];
+}
+
 /**
- * The step that adds a test grid at the top left of the artboard, or where it says:
- * a layer of each cell with its laser, and a layer of the labels to engrave lightly.
- * An engraving fills its square, a score draws its outline, and a cut a circle, which
- * falls out where the laser cut through.
+ * The step that adds a test grid where it says, else where the plate shown, counted
+ * from 0, has room for it (free-corner.ts): a layer of each cell with its laser, and a
+ * layer of the labels to engrave lightly. An engraving fills its square, a score draws
+ * its outline, and a cut a circle, which falls out where the laser cut through.
  */
 export function testGridEdit(
   document: Document,
   grid: TestGrid,
   outline: Outline,
-): { label: string; operations: Operation[]; group: Id; cells: Id[] } {
+  shown = 0,
+): TestGridEdit & Laid {
+  return layOut(document, grid, shown, (x, y) =>
+    gridAt(document, grid, outline, x, y),
+  );
+}
+
+/** The step that adds a test grid whose top left corner lies at a place, in mm. */
+function gridAt(
+  document: Document,
+  grid: TestGrid,
+  outline: Outline,
+  x0: number,
+  y0: number,
+): TestGridEdit {
   const { powers, speeds } = grid;
   if (
     powers.length === 0 ||
@@ -354,8 +377,6 @@ export function testGridEdit(
   };
   const number = (value: number) => labelNumber(value, grid.decimal);
   const SIZE = 4;
-  const x0 = grid.x ?? 10;
-  const y0 = grid.y ?? 10;
   const across = speeds.length * (cell + gap) - gap;
   const down = powers.length * (cell + gap) - gap;
   // The word of the powers turned upright at the left, then the powers right-aligned.

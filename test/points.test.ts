@@ -287,6 +287,69 @@ describe("editing the points", () => {
     assert.equal(insertPoint(square, [5, 5], 0.5), null);
   });
 
+  it("adds the point where a side was clicked, all along a side of any length", () => {
+    const plate: Draft[] = [
+      {
+        closed: true,
+        anchors: [
+          { at: [0, 0] },
+          { at: [300, 0] },
+          { at: [300, 20] },
+          { at: [0, 20] },
+        ],
+      },
+    ];
+    for (let x = 1; x < 300; x += 7.3) {
+      const added = insertPoint(plate, [x, 0.2], 0.3);
+      const [px = Number.NaN, py] = added?.parts[0]?.anchors[1]?.at ?? [];
+      assert.ok(Math.abs(px - x) < 1e-9, `${x} became ${px}`);
+      assert.equal(py, 0);
+    }
+    // Beyond an end, the point stays on the side, beside the end; and a side of no
+    // length takes it at its place.
+    const line: Draft[] = [
+      { closed: false, anchors: [{ at: [0, 0] }, { at: [300, 0] }] },
+    ];
+    const [end = Number.NaN] =
+      insertPoint(line, [300.1, -0.1], 1)?.parts[0]?.anchors[1]?.at ?? [];
+    assert.ok(end > 299 && end < 300);
+    const flat: Draft[] = [
+      { closed: false, anchors: [{ at: [5, 5] }, { at: [5, 5] }] },
+    ];
+    assert.deepEqual(insertPoint(flat, [5, 5.1], 1)?.parts[0]?.anchors[1], {
+      at: [5, 5],
+    });
+    // On a curve too, nearer than the places that it is first sought at.
+    const round: Draft[] = [
+      {
+        closed: false,
+        anchors: [
+          { at: [-300, 0], out: [-300, 165.7] },
+          { at: [0, 300], in: [-165.7, 300] },
+        ],
+      },
+    ];
+    for (const degrees of [100.7, 121.3, 145, 178.9]) {
+      const angle = (degrees * Math.PI) / 180;
+      const place = [300 * Math.cos(angle), 300 * Math.sin(angle)] as const;
+      const [x = 0, y = 0] =
+        insertPoint(round, place, 0.2)?.parts[0]?.anchors[1]?.at ?? [];
+      assert.ok(Math.hypot(x - place[0], y - place[1]) < 0.1, `${degrees}`);
+    }
+    // A curve with a handle at one end alone, at its middle.
+    for (const [from, to] of [
+      [{ at: [0, 0], out: [0, 4] }, { at: [8, 0] }],
+      [{ at: [0, 0] }, { at: [8, 0], in: [8, 4] }],
+    ] as const) {
+      const bent = insertPoint(
+        [{ closed: false, anchors: [from, to] }],
+        [4, 1.5],
+        0.5,
+      );
+      assert.ok(bent?.parts[0]?.anchors[1]?.in);
+    }
+  });
+
   it("gives the path its points in one step, and nothing where they stay", () => {
     const converted = applyAll(
       welcome,

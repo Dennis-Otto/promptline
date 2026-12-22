@@ -131,6 +131,33 @@ describe("findBlanks", () => {
     assert.equal(blanks.length, 2);
   });
 
+  it("keeps a blank as long as the board apart from the board's print beyond it", () => {
+    // All along its left edge the columns lie in its shadow, no stripe of the scanner,
+    // which would reach up to the letters that the board has printed above it.
+    const shape = { outline: roundedRect(15, 15, 85, 90, 3), holes: [] };
+    const photo = renderScene({
+      width: 115,
+      height: 115,
+      blanks: [{ shape, material: "wood" }],
+      seed: 3,
+      quality: 0,
+      stripes: 1,
+      noise: 1,
+    });
+    const { blanks } = findBlanks(photo, SCALE, {
+      board: boardColour(photo, SCALE),
+    });
+    assert.equal(blanks.length, 1);
+    const [blank] = blanks as [(typeof blanks)[number]];
+    const { x, y, width, height } = blank.box;
+    assert.deepEqual(
+      [x, y, width, height].map((mm) => Math.round(mm * 10) / 10),
+      [15, 15, 85, 90],
+    );
+    assert.deepEqual(kinds(blank), ["lalalala"]);
+    assert.equal(blank.sure, true);
+  });
+
   it("finds nothing on the bare board", () => {
     const { blanks, stages } = found([], "wood", { size: 50 });
     assert.deepEqual(blanks, []);

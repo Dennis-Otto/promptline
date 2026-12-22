@@ -67,6 +67,14 @@ describe("a series of a design", () => {
       { Name: "Order,Item" },
       { Name: "1,Plate" },
     ]);
+    // An empty first cell copied from a spreadsheet stays empty.
+    assert.deepEqual(seriesRows("Name\tOrt\n\tKöln\r\n", ["Name"]), [
+      { Name: "", Ort: "Köln" },
+    ]);
+    assert.deepEqual(seriesRows("\tAnna\n\tBen", ["Name"]), [
+      { Name: "Anna" },
+      { Name: "Ben" },
+    ]);
     assert.deepEqual(seriesRows("Anna", []), [{ Name: "Anna" }]);
     // A cell that holds the separator stands in quotes, as a spreadsheet writes it.
     assert.deepEqual(seriesRows('Name,"Note"\n"Smith, Jo",x', ["Name"]), [
@@ -155,7 +163,8 @@ describe("a series of a design", () => {
       rim?.centres?.id,
       rects.find((each) => each.name === "Frame 2")?.id,
     );
-    // A text without a placeholder stays as it is; a reference outside the design too.
+    // A text without a placeholder stays as it is. The star follows a frame outside the
+    // design, which would hold each copy at one place: the copies let go of it.
     const fixed = applyAll(document, [
       {
         type: "add-object",
@@ -184,9 +193,10 @@ describe("a series of a design", () => {
         .filter((each) => each.name.startsWith("Fixed"))
         .every((each) => each.kind === "text" && each.text === "Fest"),
     );
+    assert.equal(kept.objects.star?.follows?.id, "frame");
     assert.equal(
-      copies.find((each) => each.name === "Star 2")?.follows?.id,
-      "frame",
+      copies.find((each) => each.name === "Star 2")?.follows,
+      undefined,
     );
     // A design without a size nests nothing.
     const bare = applyAll(document, [

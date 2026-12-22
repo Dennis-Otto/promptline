@@ -207,8 +207,8 @@ export function adjust(grey: Float32Array, raster: Raster): Float32Array {
  */
 export function levelled(grey: Float32Array): Float32Array {
   const counts = new Uint32Array(256);
-  for (const value of grey) {
-    const bin = Math.max(0, Math.min(255, Math.round(value)));
+  for (let at = 0; at < grey.length; at += 1) {
+    const bin = Math.max(0, Math.min(255, Math.round(grey[at] as number)));
     counts[bin] = (counts[bin] as number) + 1;
   }
   const cut = grey.length * 0.005;
@@ -248,26 +248,40 @@ export function sharpened(
     return grey;
   }
   const source = grey.slice();
+  const place = (at: number, mean: number) => {
+    const value = source[at] as number;
+    grey[at] = Math.min(255, Math.max(0, value + amount * (value - mean)));
+  };
   for (let y = 0; y < height; y += 1) {
+    const inner = y > 0 && y < height - 1;
     for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      if (inner && x > 0 && x < width - 1) {
+        // All nine are there, in the order that the loops below take them.
+        const above = at - width;
+        const below = at + width;
+        const sum =
+          (source[above - 1] as number) +
+          (source[above] as number) +
+          (source[above + 1] as number) +
+          (source[at - 1] as number) +
+          (source[at] as number) +
+          (source[at + 1] as number) +
+          (source[below - 1] as number) +
+          (source[below] as number) +
+          (source[below + 1] as number);
+        place(at, sum / 9);
+        continue;
+      }
       let sum = 0;
       let count = 0;
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
-            sum += source[ny * width + nx] as number;
-            count += 1;
-          }
+      for (let ny = Math.max(0, y - 1); ny <= y + 1 && ny < height; ny += 1) {
+        for (let nx = Math.max(0, x - 1); nx <= x + 1 && nx < width; nx += 1) {
+          sum += source[ny * width + nx] as number;
+          count += 1;
         }
       }
-      const at = y * width + x;
-      const value = source[at] as number;
-      grey[at] = Math.min(
-        255,
-        Math.max(0, value + amount * (value - sum / count)),
-      );
+      place(at, sum / count);
     }
   }
   return grey;
@@ -377,6 +391,77 @@ const DIFFUSION: Record<
   stucki: spread(42, [8, 4], [2, 4, 8, 4, 2], [1, 2, 4, 2, 1]),
 };
 
+/**
+ * The greys as dots of black and white by error diffusion, in place: 0 for a dot and 255
+ * for none, the error of each handed to the neighbours after it. A picture of 12 million
+ * pixels took seconds where the neighbours of each pixel were looked at one by one
+ * against the edges: only those near an edge need that.
+ */
+function diffused(
+  grey: Float32Array,
+  width: number,
+  height: number,
+  neighbours: readonly (readonly [number, number, number])[],
+): Float32Array {
+  const count = neighbours.length;
+  const steps = Int32Array.from(neighbours, ([dx, dy]) => dy * width + dx);
+  const shares = Float64Array.from(neighbours, ([, , share]) => share);
+  const aside = Math.max(...neighbours.map(([dx]) => Math.abs(dx)));
+  const below = Math.max(...neighbours.map(([, dy]) => dy));
+  for (let y = 0; y < height; y += 1) {
+    const inner = y + below < height;
+    for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      const value = grey[at] as number;
+      const level = value < 128 ? 0 : 255;
+      const error = value - level;
+      grey[at] = level;
+      if (inner && x >= aside && x + aside < width) {
+        for (let each = 0; each < count; each += 1) {
+          const next = at + (steps[each] as number);
+          grey[next] =
+            (grey[next] as number) + error * (shares[each] as number);
+        }
+        continue;
+      }
+      for (const [dx, dy, share] of neighbours) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && nx < width && ny < height) {
+          const next = ny * width + nx;
+          grey[next] = (grey[next] as number) + error * share;
+        }
+      }
+    }
+  }
+  return grey;
+}
+
+/** How light each grey is engraved, from 0 for black to 255 for nothing, by its place and its value. */
+type Levels = (x: number, y: number, value: number) => number;
+
+/** The levels of the methods that take each pixel by itself. */
+function levelsOf(raster: Raster): Levels {
+  const threshold = raster.threshold ?? 128;
+  // The cell of a halftone in pixels, at the lines per mm that the raster is engraved at.
+  const cell = Math.max(
+    2,
+    (raster.cell ?? HALFTONE_CELL) * (raster.linesPerMm ?? DOTS_PER_MM),
+  );
+  switch (raster.mode) {
+    case "threshold":
+      return (_x, _y, value) => (value < threshold ? 0 : 255);
+    case "ordered":
+      return (x, y, value) =>
+        value < (BAYER[(y % 4) * 4 + (x % 4)] as number) ? 0 : 255;
+    case "halftone":
+      return (x, y, value) => (halftoneBlack(x, y, value, cell) ? 0 : 255);
+    default:
+      // The greys as they are, and the dots of error diffusion, which are black or white.
+      return (_x, _y, value) => Math.round(value);
+  }
+}
+
 /** The pixels engraved as the raster says: black as deep as the laser burns, clear where it leaves the material. */
 export function engrave(
   rgba: Uint8Array,
@@ -395,50 +480,20 @@ export function engrave(
     ),
     raster,
   );
+  const neighbours = Object.hasOwn(DIFFUSION, raster.mode)
+    ? DIFFUSION[raster.mode as keyof typeof DIFFUSION]
+    : null;
+  if (neighbours) {
+    diffused(grey, width, height, neighbours);
+  }
+  const levelOf = levelsOf(raster);
+  // Black where the laser burns, as deep as the grey says; what it leaves is clear, so
+  // that the picture shows no white sheet over the artboard or the material.
   const out = new Uint8Array(width * height * 4);
-  const threshold = raster.threshold ?? 128;
-  // The cell of a halftone in pixels, at the lines per mm that the raster is engraved at.
-  const cell = Math.max(
-    2,
-    (raster.cell ?? HALFTONE_CELL) * (raster.linesPerMm ?? DOTS_PER_MM),
-  );
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const at = y * width + x;
-      const value = grey[at] as number;
-      let level: number;
-      switch (raster.mode) {
-        case "grey":
-          level = Math.round(value);
-          break;
-        case "threshold":
-          level = value < threshold ? 0 : 255;
-          break;
-        case "ordered":
-          level = value < (BAYER[(y % 4) * 4 + (x % 4)] as number) ? 0 : 255;
-          break;
-        case "halftone":
-          level = halftoneBlack(x, y, value, cell) ? 0 : 255;
-          break;
-        default: {
-          level = value < 128 ? 0 : 255;
-          const error = value - level;
-          for (const [dx, dy, share] of DIFFUSION[raster.mode]) {
-            const nx = x + dx;
-            const ny = y + dy;
-            if (nx >= 0 && nx < width && ny < height) {
-              const next = ny * width + nx;
-              grey[next] = (grey[next] as number) + error * share;
-            }
-          }
-        }
-      }
-      // Black where the laser burns, as deep as the grey says; what it leaves is clear,
-      // so that the picture shows no white sheet over the artboard or the material.
-      out[at * 4] = 0;
-      out[at * 4 + 1] = 0;
-      out[at * 4 + 2] = 0;
-      out[at * 4 + 3] = 255 - level;
+      out[at * 4 + 3] = 255 - levelOf(x, y, grey[at] as number);
     }
   }
   return out;

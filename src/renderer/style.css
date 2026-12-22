@@ -3325,6 +3325,8 @@ body.resizing-sidebar {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
+  /* A button centres what it holds; the steps stand below each other at the left. */
+  justify-items: start;
   width: 100%;
   min-height: 26px;
   height: auto;
@@ -3409,6 +3411,8 @@ body.resizing-sidebar {
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 6px;
   align-items: center;
+  /* A button centres what it holds; the names stand below each other at the left. */
+  justify-items: start;
   width: 100%;
   min-height: 26px;
   height: auto;

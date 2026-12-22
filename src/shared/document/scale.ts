@@ -4,7 +4,13 @@
  * what they draw or one given, and each part on its own where asked; and the place of
  * that box. Every kind of object takes them, a path and a text as well as a rectangle.
  */
-import { boxOfIds, boxReport, ROUND, roundOf } from "./measure.ts";
+import {
+  boxOfIds,
+  boxReport,
+  LISTED_BOXES,
+  ROUND,
+  roundOf,
+} from "./measure.ts";
 import {
   type Document,
   DocumentError,
@@ -95,11 +101,11 @@ export interface Reshaped extends TransformStep {
 export function nameOf(document: Document, ids: readonly Id[]): string {
   const first = document.objects[ids[0] as Id] as DrawObject;
   const group = first.group ? document.groups?.[first.group] : undefined;
-  const members = group ? membersOf(document, group.id) : [];
+  const members = new Set(group ? membersOf(document, group.id) : []);
   if (
     group &&
-    members.length === ids.length &&
-    ids.every((id) => members.includes(id))
+    members.size === ids.length &&
+    ids.every((id) => members.has(id))
   ) {
     return group.name;
   }
@@ -234,16 +240,32 @@ export function reshapeEdit(
   };
 }
 
-/** What a change did, as the chat reads it: the box of each part after it and its factors, and what stayed as it was because it is locked. */
+/**
+ * What a change did, as the chat reads it: the box of each part after it and its factors,
+ * of the first LISTED_BOXES and how many more with the box of them all, and what stayed as
+ * it was because it is locked.
+ */
 export function reshapeReport(after: Document, done: Reshaped) {
   const factor = (value: number) => Math.round(value * 10_000) / 10_000;
+  const more = done.parts.length - LISTED_BOXES;
   return {
-    parts: done.parts.map((part) => ({
+    parts: done.parts.slice(0, LISTED_BOXES).map((part) => ({
       name: nameOf(after, part.ids),
       ...boxReport(boxOfIds(after, part.ids) as Bounds),
       scaleX: factor(part.scaleX),
       scaleY: factor(part.scaleY),
     })),
+    ...(more > 0
+      ? {
+          more,
+          together: boxReport(
+            boxOfIds(
+              after,
+              done.parts.flatMap((part) => part.ids),
+            ) as Bounds,
+          ),
+        }
+      : {}),
     ...(done.locked.length > 0 ? { locked: done.locked } : {}),
   };
 }

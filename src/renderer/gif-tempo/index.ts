@@ -317,6 +317,16 @@ function consider(
   const src = picture.getAttribute("src") ?? "";
   const was = mounts.get(picture);
   if (was?.session.src === src) {
+    // Back on the page with its canvas, after its GIF let go of it: it plays on.
+    const { session } = was;
+    if (was.canvas.isConnected && !session.mounts.has(was)) {
+      session.mounts.add(was);
+      seen.observe(was.canvas);
+      if (!sessions.has(session.key)) {
+        remember(sessions, session.key, session, SESSIONS_MOST);
+      }
+      refresh(session);
+    }
     return;
   }
   if (was) {
@@ -356,6 +366,11 @@ function consider(
       texts,
       frame: 0,
     };
+  }
+  // Those that play nowhere any more hold no canvas: a GIF out of sight or paused asks
+  // for no frame, which would tell that its canvases are gone.
+  for (const each of sessions.values()) {
+    prune(each);
   }
   remember(sessions, key, session, SESSIONS_MOST);
   mount(picture, session, place);

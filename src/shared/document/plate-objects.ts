@@ -63,6 +63,19 @@ export function plateOf(document: Document, id: Id): number {
   return plate;
 }
 
+/**
+ * Whether two lists hold the very same things in the same order, such as what a plate
+ * was made of before and what it is made of now.
+ */
+export function same(
+  one: readonly unknown[],
+  other: readonly unknown[],
+): boolean {
+  return (
+    one.length === other.length && one.every((each, at) => each === other[at])
+  );
+}
+
 /** Where the objects of a document lie among its plates. */
 interface PlateIndex {
   /** The objects of each plate, from the bottom layer to the top. */

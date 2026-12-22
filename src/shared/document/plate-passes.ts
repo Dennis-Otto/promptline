@@ -30,10 +30,18 @@ function middleOf(picture: Picture): Point {
   return [a * x + c * y + e, b * x + d * y + f];
 }
 
+/** The machine of the plate that a picture lies on, by its middle; undefined where the plate names none. */
+export function pictureMachine(
+  document: Document,
+  picture: Picture,
+): string | undefined {
+  const [x, y] = middleOf(picture);
+  return plateArtboard(document, plateAt(document, x, y)).machine;
+}
+
 /** Whether a picture lies on a plate of the O1, by its middle. */
 export function onO1Plate(document: Document, picture: Picture): boolean {
-  const [x, y] = middleOf(picture);
-  return isO1(plateArtboard(document, plateAt(document, x, y)).machine);
+  return isO1(pictureMachine(document, picture));
 }
 
 /**

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  filledOut,
   lanczosResized,
   MODEL_SCALE,
   MOST_UPSCALED,
@@ -256,6 +257,85 @@ describe("a picture made larger here on the computer", () => {
 });
 
 describe("how much larger a picture is made", () => {
+  it("draws no dark line round a picture cut out, its border hard or soft", async () => {
+    // A light disc on nothing, whose clear pixels a canvas gives as black.
+    const disc = (soft: number) =>
+      picture(60, 60, (x, y) => {
+        const edge = (18 - Math.hypot(x - 30, y - 30)) / soft + 0.5;
+        const alpha = Math.round(255 * Math.min(1, Math.max(0, edge)));
+        return alpha > 0 ? [230, 200, 170, alpha] : [0, 0, 0, 0];
+      });
+    /** The darkest that it looks on white, of its green. */
+    const darkest = ({ rgba }: Pixels) => {
+      let least = 255;
+      for (let pixel = 0; pixel < rgba.length; pixel += 4) {
+        const alpha = (rgba[pixel + 3] as number) / 255;
+        const green = rgba[pixel + 1] as number;
+        least = Math.min(least, green * alpha + 255 * (1 - alpha));
+      }
+      return Math.round(least);
+    };
+    /** A model that mixes each pixel with those around it, as a real one does. */
+    const mixing: RunTile = async (tensor, width, height) => {
+      const plane = width * height;
+      const mixed = tensor.map((_, at) => {
+        const [channel, own] = [Math.floor(at / plane), at % plane];
+        let sum = 0;
+        for (let step = -2; step <= 2; step += 1) {
+          const near = Math.min(plane - 1, Math.max(0, own + step));
+          sum += tensor[channel * plane + near] as number;
+        }
+        return sum / 5;
+      });
+      return nearest(mixed, width, height);
+    };
+    for (const soft of [0.01, 3]) {
+      const cut = disc(soft);
+      assert.equal(darkest(cut), 200);
+      const made = [
+        lanczosResized(cut, 150, 150),
+        lanczosResized(cut, 37, 37),
+        sharperUpscale(cut, 2),
+        (await modelUpscale(cut, 4, mixing)) as Pixels,
+        (await modelUpscale(cut, 2, mixing)) as Pixels,
+      ];
+      assert.deepEqual(made.map(darkest), [200, 200, 200, 200, 200]);
+    }
+  });
+
+  it("fills what is clear with the colours near it, and shows no more for it", () => {
+    const [red, clear] = [
+      [255, 0, 0, 255],
+      [0, 0, 0, 0],
+    ];
+    const blue = [0, 0, 255, 90];
+    const cut = picture(5, 3, (x, y) =>
+      y !== 1 ? clear : x === 1 ? red : x === 4 ? blue : clear,
+    );
+    const filled = filledOut(cut);
+    assert.deepEqual(
+      [0, 1, 2, 3, 4].map((x) => at(filled, x, 0)),
+      [
+        [255, 0, 0, 0],
+        [255, 0, 0, 0],
+        [255, 0, 0, 0],
+        [0, 0, 255, 0],
+        [0, 0, 255, 0],
+      ],
+    );
+    assert.deepEqual(at(filled, 1, 1), red);
+    assert.deepEqual(at(filled, 4, 1), blue);
+    assert.deepEqual(at(filled, 0, 2), [255, 0, 0, 0]);
+    // The picture itself stays as it was; one without a clear pixel is its own.
+    assert.deepEqual(at(cut, 0, 0), clear);
+    const whole = plain(2, 2, [1, 2, 3, 255]);
+    assert.equal(filledOut(whole), whole);
+    // Nothing shown gives no colour to take.
+    const nothing = plain(2, 2, [0, 0, 0, 0]);
+    assert.deepEqual(filledOut(nothing), nothing);
+    assert.deepEqual(lanczosResized(nothing, 3, 3), plain(3, 3, [0, 0, 0, 0]));
+  });
+
   it("takes the factor asked, a whole one from 2 to 4", () => {
     assert.equal(MODEL_SCALE, 4);
     assert.equal(upscaleFactor(100, 100, 3), 3);

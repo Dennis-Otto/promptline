@@ -6,6 +6,7 @@ import {
   historyList,
   type Transaction,
 } from "../src/shared/document/history.ts";
+import { changedSince } from "../src/shared/document/lineage.ts";
 import {
   checkObject,
   createDocument,
@@ -834,6 +835,36 @@ describe("applyAll", () => {
     );
   });
 
+  it("copies the objects once in a step that adds layers and groups between them", () => {
+    const start = sample();
+    const names = Array.from({ length: 30 }, (_, at) => `part ${at}`);
+    const { document, inverses } = applyAll(
+      start,
+      names.flatMap((name, at): Operation[] => [
+        { type: "add-layer", index: at, layer: layer(name) },
+        { type: "add-group", group: { id: `group ${at}`, name } },
+        {
+          type: "add-object",
+          object: rect(name, { group: `group ${at}` }),
+          layer: name,
+          index: 0,
+        },
+        { type: "update-layer", id: name, patch: { kerf: 0.1 } },
+      ]),
+    );
+    // A record made by more than sixteen copies tells no more what changed since the first.
+    assert.deepEqual(changedSince(start.objects, document.objects), names);
+    assert.deepEqual(
+      document.layers.slice(0, 30).map((each) => [...each.objects, each.kerf]),
+      names.map((name) => [name, 0.1]),
+    );
+    assert.deepEqual(document.layers.slice(30), start.layers);
+    assert.deepEqual(applyAll(document, inverses).document, {
+      ...start,
+      groups: {},
+    });
+  });
+
   it("takes a time in the number of objects of a step, not in its square", () => {
     const many = 20_000;
     const started = performance.now();
@@ -876,6 +907,48 @@ describe("applyAll", () => {
     assert.deepEqual(removed.document, undone.document);
     // A run in the square of 20000 took minutes; in their number, well under a second.
     assert.ok(performance.now() - started < 5_000);
+  });
+
+  it("takes a group away once the run left it empty, and counts its objects as it goes", () => {
+    const grouped = applyAll(sample(), [
+      { type: "add-group", group: { id: "g", name: "G" } },
+      { type: "add-group", group: { id: "h", name: "H" } },
+      { type: "update-object", id: "r", patch: { group: "g" } },
+    ]).document;
+    const gone = (id: string): Operation => ({ type: "remove-group", id });
+    const { document, inverses } = applyAll(grouped, [
+      gone("h"),
+      { type: "add-group", group: { id: "i", name: "I" } },
+      { type: "update-object", id: "r", patch: { group: "i" } },
+      gone("g"),
+      { type: "add-object", object: rect("x"), layer: "layer-1", index: 0 },
+      { type: "update-object", id: "x", patch: { group: "i" } },
+      { type: "remove-object", id: "r" },
+      { type: "update-layer", id: "layer-1", patch: { name: "Front" } },
+      { type: "update-object", id: "x", patch: { group: null } },
+      gone("i"),
+    ]);
+    assert.deepEqual(document.groups, {});
+    assert.deepEqual(applyAll(document, inverses).document, grouped);
+    // One that holds an object, or two that came in the run, stays.
+    assert.throws(
+      () => applyAll(grouped, [gone("h"), gone("g")]),
+      /The group g holds 1 object\(s\); take them out first/,
+    );
+    assert.throws(
+      () =>
+        applyAll(grouped, [
+          gone("h"),
+          {
+            type: "add-object",
+            object: { ...rect("x"), group: "g" },
+            layer: "layer-1",
+            index: 0,
+          },
+          gone("g"),
+        ]),
+      /holds 2 object/,
+    );
   });
 });
 

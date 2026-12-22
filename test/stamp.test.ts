@@ -260,6 +260,33 @@ describe("a stamp of a design", () => {
     assert.equal(after.groups?.[made.group]?.name, "Stempel");
   });
 
+  it("takes away the group that only its design was in", () => {
+    const document = applyAll(drawing(), [
+      { type: "add-group", group: { id: "logo", name: "Logo" } },
+      { type: "add-group", group: { id: "both", name: "Both" } },
+      { type: "update-object", id: "letter", patch: { group: "logo" } },
+      { type: "update-object", id: "photo", patch: { group: "both" } },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 2,
+        object: path("foot", "M80 40 H86 V50 H80 Z", { group: "both" }),
+      },
+    ]).document;
+    const made = stampEdit(
+      document,
+      ["letter", "foot"],
+      DEFAULT_STAMP,
+      kitGeometry,
+    );
+    const { groups } = applyAll(document, made?.operations ?? []).document;
+    // The picture stays, and with it its group.
+    assert.deepEqual(
+      Object.values(groups ?? {}).map(({ name }) => name),
+      ["Both", STAMP_NAMES.group],
+    );
+  });
+
   it("makes nothing where nothing has an area, and refuses wrong values", () => {
     const document = drawing();
     assert.equal(

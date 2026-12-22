@@ -70,6 +70,9 @@ export const OPERATIONS = [
   "run_tools_50",
   "render_preview",
   "check",
+  "many",
+  "count_fits",
+  "import",
   "select_all",
   "drag_selection",
   "drag",
@@ -384,6 +387,81 @@ async function bench(args, size) {
         const tools = await mcp();
         const { text } = await callBenchTool(tools, "check_document", {});
         return { answerKb: Math.round(text.length / 1024) };
+      },
+      // Commands of the window on five hundred parts in their groups of twenty, each
+      // taken back: an edit that costs the size of the drawing for each part of the
+      // selection took seconds here and a minute for all of them.
+      many: async () => {
+        const tools = await mcp();
+        const ids = Array.from(
+          { length: Math.min(500, shape.paths) },
+          (_, at) => `part-${at + 1}`,
+        );
+        const steps = () =>
+          page.evaluate(async () => (await window.app.history()).done.length);
+        const took = { selected: ids.length };
+        for (const command of ["duplicate", "group", "delete"]) {
+          await callBenchTool(tools, "select_objects", { ids });
+          await settled(page);
+          const before = await steps();
+          const asked = performance.now();
+          await app.evaluate(
+            ({ BrowserWindow }, chosen) =>
+              BrowserWindow.getAllWindows()[0]?.webContents.send(
+                "menu-command",
+                chosen,
+              ),
+            command,
+          );
+          while ((await steps()) === before) {
+            if (performance.now() - asked > 900_000) {
+              throw new Error(`${command} made no step in 15 minutes.`);
+            }
+          }
+          await settled(page);
+          took[`${command}Ms`] = Math.round(performance.now() - asked);
+          await page.evaluate(() => window.app.undo());
+          await settled(page);
+        }
+        return took;
+      },
+      // How many more of a part fit, which shows in the longest stall of the main process
+      // whether the window answers meanwhile.
+      count_fits: async () => {
+        const { text } = await callBenchTool(await mcp(), "count_fits", {
+          ids: ["part-1"],
+        });
+        return { count: JSON.parse(text).count };
+      },
+      // An SVG with half as many separate paths as the project has, by the menu File.
+      import: async () => {
+        const count = Math.round(shape.paths / 2);
+        const svg = path.join(folder, "Many paths.svg");
+        writeFileSync(
+          svg,
+          `<svg xmlns="http://www.w3.org/2000/svg" width="600mm" height="300mm" viewBox="0 0 600 300">${Array.from(
+            { length: count },
+            (_, at) =>
+              `<path d="M${(at % 130) * 4.5 + 3} ${Math.floor(at / 130) * 3.9 + 3}h2.4v2.4h-2.4z" fill="none" stroke="#f00"/>`,
+          ).join("")}</svg>`,
+        );
+        const choose = (chosen) =>
+          app.evaluate(({ dialog }, given) => {
+            dialog.showOpenDialog = async () => ({
+              canceled: false,
+              filePaths: [given],
+            });
+          }, chosen);
+        await choose(svg);
+        const asked = performance.now();
+        await page.evaluate(() => window.app.project("import"));
+        await settled(page);
+        const importedMs = Math.round(performance.now() - asked);
+        // The operations after it open the project again.
+        await choose(file);
+        await page.evaluate(() => window.app.undo());
+        await settled(page);
+        return { paths: count, importedMs };
       },
       select_all: async () => {
         await page.click('[data-panel="layers"]');

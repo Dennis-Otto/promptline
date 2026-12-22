@@ -10,6 +10,7 @@ import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
+  plateLeft,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 
@@ -82,6 +83,55 @@ describe("align and distribute", () => {
     const document = three();
     assert.deepEqual(corners(document, "center", ["c"]).c, [135, 5]);
     assert.deepEqual(corners(document, "bottom", ["c"]).c, [100, 180]);
+  });
+
+  it("line one alone up on the plate that it lies on, by the plate's own machine", () => {
+    const document = applyAll(three(), [
+      { type: "set-plates", plates: 2 },
+      {
+        type: "update-object",
+        id: "b",
+        patch: { transform: [1, 0, 0, 1, plateLeft(three(), 1) + 90, 30] },
+      },
+    ]).document;
+    const left = plateLeft(document, 1);
+    // In the middle of the second plate, 300 × 200 mm as the artboard is.
+    assert.deepEqual(corners(document, "center", ["b"]).b, [left + 145, 30]);
+    assert.deepEqual(corners(document, "bottom", ["b"]).b, [left + 90, 190]);
+    // Made on the C1, whose mat is 304.8 mm wide and high.
+    const own = { ...document, plateMachines: ["", "c1"] };
+    const there = plateLeft(own, 1);
+    assert.deepEqual(corners(own, "right", ["b"]).b, [there + 294.8, 30]);
+  });
+
+  it("leave a locked object where it is, and line the others up on it", () => {
+    const document = applyAll(three(), [
+      { type: "update-object", id: "c", patch: { locked: true } },
+    ]).document;
+    // c reaches from 100 to 130 and from 5 to 25.
+    assert.deepEqual(corners(document, "left"), {
+      a: [100, 10],
+      b: [100, 30],
+      c: [100, 5],
+    });
+    assert.deepEqual(corners(document, "middle", ["a", "c"]).a, [10, 10]);
+    assert.deepEqual(corners(document, "center", ["b", "c"]).b, [110, 30]);
+    // Nothing of locked objects alone, and only two are left to distribute.
+    assert.equal(alignEdit(document, ["c"], "left", boxOf), null);
+    assert.equal(
+      alignEdit(document, ["a", "b", "c"], "horizontal", boxOf),
+      null,
+    );
+    assert.deepEqual(
+      alignEdit(
+        document,
+        ["a", "b", "c"],
+        "horizontal",
+        boxOf,
+        5,
+      )?.operations.map((operation) => (operation as { id: string }).id),
+      ["b"],
+    );
   });
 
   it("space three or more evenly between the outer two", () => {
@@ -158,7 +208,7 @@ describe("align and distribute", () => {
     const tool = TOOLS.find((each) => each.name === "align_objects");
     assert.ok(tool);
     const call = (args: Record<string, unknown>) =>
-      tool.run(space, args as never) as { moved: string[] };
+      tool.run(space, args as never) as { moved: string[]; locked?: string[] };
     assert.deepEqual(call({ ids: ["a", "b", "c"], how: "top" }).moved, [
       "a",
       "b",
@@ -170,6 +220,20 @@ describe("align and distribute", () => {
       ["b"],
     );
     assert.equal(space.history.document.objects.b?.transform[4], 30);
+    // A locked one is named, whether another moves or not.
+    space.history.commit({
+      label: "Lock a",
+      author: { kind: "user" },
+      operations: [{ type: "update-object", id: "a", patch: { locked: true } }],
+    });
+    const left = { ids: ["a", "b"], how: "left" };
+    assert.deepEqual(
+      [call(left), call(left)].map(({ moved, locked }) => [moved, locked]),
+      [
+        [["b"], ["a"]],
+        [[], ["a"]],
+      ],
+    );
   });
 
   it("are buttons of the inspector, distributing from three on", () => {

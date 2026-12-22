@@ -240,16 +240,19 @@ export class WorkThread implements Work {
  * The jobs that run side by side, each on the least busy of the threads of a pool after
  * its first, such as the pictures of a project of xTool Studio deflated each on its own,
  * the pictures of print passes and those of the pages of a PDF made each on its own, the
- * drafts of a request for pictures and paths made smooth; every other job runs on the
- * first, one after the other, as on one thread.
+ * drafts of a request for pictures, paths made smooth and the blanks on a scan traced in
+ * shares; every other job runs on the first, one after the other, as on one thread.
  */
 export const SIDE_BY_SIDE: ReadonlySet<JobName> = new Set<JobName>([
+  // Seconds in a large drawing, which the save of a project wouldn't wait for.
+  "fits",
   "deflate",
   "passPicture",
   // Seconds for a trace of many parts, which the save of a project wouldn't wait for.
   "smooth",
   "png",
   "finishedDraft",
+  "tracedShare",
 ]);
 
 /** How many threads work side by side: the cores but one, at least one, at most four. */

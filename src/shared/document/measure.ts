@@ -7,18 +7,24 @@
  * functions, for the chat and the inspector alike.
  */
 
-import { inZone } from "./bed.ts";
+import { zoneTestOf } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { FREE_CELLS, outlinesOfObject, plateGrid } from "./free-place.ts";
-import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  plateArtboard,
+} from "./model.ts";
 import { type Named, namedOf, partsOf } from "./refs.ts";
 import {
   type Bounds,
   boundsOf,
   type Outlines,
-  outlinesOf,
+  ownOutlines,
   type Point,
   SegmentGrid,
+  segmentDistance,
   segmentsOf,
 } from "./region.ts";
 
@@ -44,11 +50,6 @@ function objectsOf(document: Document, ids: readonly Id[]): DrawObject[] {
     }
   }
   return objects;
-}
-
-/** The outlines of objects of a document together. */
-function outlinesOfIds(document: Document, ids: readonly Id[]): Outlines {
-  return outlinesOfObjects(objectsOf(document, ids));
 }
 
 /**
@@ -115,16 +116,15 @@ function ownEdges(
   if (!lines) {
     return null;
   }
-  // The polylines of the same data are the same, as dxf.ts keeps them.
+  // The polylines of the same data at the same size are the same, as dxf.ts keeps them.
   const known = ownEdgesOf.get(lines);
   if (known !== undefined) {
     return known;
   }
-  const own = outlinesOf({ ...object, transform: IDENTITY });
   let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
   let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  for (const line of [...own.loops, ...own.lines]) {
-    for (const [x, y] of line) {
+  for (const { points } of ownOutlines(object)) {
+    for (const [x, y] of points) {
       left = Math.min(left, x);
       top = Math.min(top, y);
       right = Math.max(right, x);
@@ -362,19 +362,23 @@ export interface Apart {
   readonly overlap: boolean;
 }
 
-/** How far a segment lies from a box at least. */
-function boxDistance([a, b]: readonly [Point, Point], box: Bounds): number {
-  const dx = Math.max(
-    box.x - Math.max(a[0], b[0]),
-    Math.min(a[0], b[0]) - (box.x + box.width),
-    0,
+/** The box of a segment. */
+function boxOfSegment([a, b]: readonly [Point, Point]): Bounds {
+  const [x, y] = [Math.min(a[0], b[0]), Math.min(a[1], b[1])];
+  return {
+    x,
+    y,
+    width: Math.max(a[0], b[0]) - x,
+    height: Math.max(a[1], b[1]) - y,
+  };
+}
+
+/** How far two boxes lie apart, 0 where they meet: what they hold is no nearer. */
+function boxGap(one: Bounds, other: Bounds): number {
+  return Math.hypot(
+    Math.max(other.x - one.x - one.width, one.x - other.x - other.width, 0),
+    Math.max(other.y - one.y - one.height, one.y - other.y - other.height, 0),
   );
-  const dy = Math.max(
-    box.y - Math.max(a[1], b[1]),
-    Math.min(a[1], b[1]) - (box.y + box.height),
-    0,
-  );
-  return Math.hypot(dx, dy);
 }
 
 /** At most so many of the points of segments, evenly, for a first guess. */
@@ -383,56 +387,214 @@ function some(segments: readonly [Point, Point][], count: number): Point[] {
   return segments.filter((_, at) => at % step === 0).map(([a]) => a);
 }
 
+/** An object of a part with its box, and its outlines once they are asked for. */
+class Shape {
+  readonly object: DrawObject;
+  readonly box: Bounds;
+  #outlines: Outlines | undefined;
+  #segments: [Point, Point][] | undefined;
+
+  constructor(object: DrawObject, box: Bounds) {
+    this.object = object;
+    this.box = box;
+  }
+
+  get outlines(): Outlines {
+    this.#outlines ??= outlinesOfObject(this.object);
+    return this.#outlines;
+  }
+
+  get segments(): [Point, Point][] {
+    this.#segments ??= segmentsOf(this.outlines);
+    return this.#segments;
+  }
+
+  /** Whether an outline of another begins inside, its holes left out. */
+  holds(other: Shape): boolean {
+    const { loops } = this.outlines;
+    const inside = zoneTestOf(loops);
+    return (
+      loops.length > 0 &&
+      [...other.outlines.loops, ...other.outlines.lines].some((line) =>
+        inside(line[0] as Point),
+      )
+    );
+  }
+}
+
+/** The objects of ids that draw something, with their boxes. */
+function shapesOf(document: Document, ids: readonly Id[]): Shape[] {
+  return objectsOf(document, ids).flatMap((object) => {
+    const box = outlineBox(object);
+    return box ? [new Shape(object, box)] : [];
+  });
+}
+
+/** The most pairs of segments that are measured one by one rather than by a grid. */
+const FEW_PAIRS = 5000;
+
+/**
+ * The least distance between the outlines of two shapes where it is less than the best
+ * so far, else the best: by those of their segments that lie as near to the box of the
+ * other.
+ */
+function nearer(one: Shape, other: Shape, before: number): number {
+  let best = before;
+  if (best === Number.POSITIVE_INFINITY) {
+    // A first guess from some of their points, which the least distance doesn't exceed.
+    const near = some(other.segments, 200);
+    for (const [x, y] of some(one.segments, 200)) {
+      for (const [u, v] of near) {
+        best = Math.min(best, Math.hypot(u - x, v - y));
+      }
+    }
+  }
+  const within = (from: Shape, to: Shape) =>
+    from.segments
+      .map((segment) => ({
+        segment,
+        gap: boxGap(boxOfSegment(segment), to.box),
+      }))
+      .filter(({ gap }) => gap <= best)
+      .sort((a, b) => a.gap - b.gap);
+  const [own, theirs] = [within(one, other), within(other, one)];
+  const grid =
+    own.length * theirs.length > FEW_PAIRS
+      ? new SegmentGrid(
+          theirs.map(({ segment }) => segment),
+          Math.max(best / 2, Math.max(other.box.width, other.box.height) / 64),
+        )
+      : null;
+  for (const { segment, gap } of own) {
+    if (gap > best || best === 0) {
+      break;
+    }
+    if (grid) {
+      best = Math.min(best, grid.distance(...segment, best));
+      continue;
+    }
+    for (const { segment: their, gap: far } of theirs) {
+      if (far > best) {
+        break;
+      }
+      best = Math.min(best, segmentDistance(...segment, ...their));
+    }
+  }
+  return best;
+}
+
+/** Into how many cells the longer side of a part is cut, to find its shapes near a box. */
+const SHAPE_CELLS = 32;
+
+/** The shapes of a part by the cells that their boxes lie in, so that those near a box are found at once. */
+class ShapeGrid {
+  readonly #cells = new Map<number, Shape[]>();
+  readonly #box: Bounds;
+  readonly #cell: number;
+
+  constructor(shapes: readonly Shape[], box: Bounds) {
+    this.#box = box;
+    // A part that is one point has one cell.
+    this.#cell = Math.max(box.width, box.height, 1e-9) / SHAPE_CELLS;
+    for (const shape of shapes) {
+      for (const key of this.#keys(shape.box, 0)) {
+        const cell = this.#cells.get(key);
+        if (cell) {
+          cell.push(shape);
+        } else {
+          this.#cells.set(key, [shape]);
+        }
+      }
+    }
+  }
+
+  /** The numbers of the cells that a box, grown by a reach, lies in. */
+  *#keys(box: Bounds, reach: number): Generator<number> {
+    const cell = (value: number) =>
+      Math.min(SHAPE_CELLS, Math.max(0, Math.floor(value / this.#cell)));
+    const [x, y] = [box.x - this.#box.x, box.y - this.#box.y];
+    for (
+      let row = cell(y - reach);
+      row <= cell(y + box.height + reach);
+      row += 1
+    ) {
+      for (
+        let column = cell(x - reach);
+        column <= cell(x + box.width + reach);
+        column += 1
+      ) {
+        yield row * (SHAPE_CELLS + 1) + column;
+      }
+    }
+  }
+
+  /** The shapes whose boxes may lie within a reach of a box. */
+  near(box: Bounds, reach: number): Set<Shape> {
+    const found = new Set<Shape>();
+    for (const key of this.#keys(box, reach)) {
+      for (const shape of this.#cells.get(key) ?? []) {
+        found.add(shape);
+      }
+    }
+    return found;
+  }
+}
+
 /**
  * How far apart two parts are, each the objects named: the least distance between their
  * outlines, which a nesting gap is, and between the middles of their boxes; null where
- * either draws nothing.
+ * either draws nothing. The inspector asks it at every step for a selection of two
+ * groups, of thousands of shapes each: so only those shapes are measured whose boxes lie
+ * nearer than the best found, from the nearest on, and whether one part lies in the other
+ * is asked only where no outline crosses, of the shapes whose boxes meet.
  */
 export function apart(
   document: Document,
   one: readonly Id[],
   other: readonly Id[],
 ): Apart | null {
-  const first = outlinesOfIds(document, one);
-  const second = outlinesOfIds(document, other);
-  const a = segmentsOf(first);
-  const b = segmentsOf(second);
-  const boxA = boundsOf([...first.loops, ...first.lines]);
-  const boxB = boundsOf([...second.loops, ...second.lines]);
-  if (!boxA || !boxB || a.length === 0 || b.length === 0) {
+  const first = shapesOf(document, one);
+  const second = shapesOf(document, other);
+  const boxA = boxOfObjects(first.map(({ object }) => object));
+  const boxB = boxOfObjects(second.map(({ object }) => object));
+  if (!boxA || !boxB) {
     return null;
   }
   const dx = boxB.x + boxB.width / 2 - (boxA.x + boxA.width / 2);
   const dy = boxB.y + boxB.height / 2 - (boxA.y + boxA.height / 2);
-  // A first guess from some of their points, which the least distance doesn't exceed.
-  const near = some(b, 200);
-  let best = Math.min(
-    ...some(a, 200).map(([x, y]) =>
-      Math.min(...near.map(([u, v]) => Math.hypot(u - x, v - y))),
+  const order = first
+    .map((shape) => ({ shape, gap: boxGap(shape.box, boxB) }))
+    .sort((a, b) => a.gap - b.gap);
+  const nearest = (order[0] as (typeof order)[number]).shape;
+  let best = nearer(
+    nearest,
+    second.reduce((least, shape) =>
+      boxGap(shape.box, nearest.box) < boxGap(least.box, nearest.box)
+        ? shape
+        : least,
     ),
+    Number.POSITIVE_INFINITY,
   );
-  // Only the segments within that guess of the other part count.
-  const own = a.filter((segment) => boxDistance(segment, boxB) <= best);
-  const theirs = b.filter((segment) => boxDistance(segment, boxA) <= best);
-  const grid = new SegmentGrid(
-    theirs,
-    Math.max(best / 2, Math.max(boxB.width, boxB.height) / 64),
-  );
-  for (const [from, to] of own) {
-    best = Math.min(best, grid.distance(from, to, best));
-    if (best === 0) {
+  const grid = new ShapeGrid(second, boxB);
+  let inside = false;
+  for (const { shape, gap } of order) {
+    if (gap > best || best === 0) {
       break;
     }
+    for (const near of grid.near(shape.box, best)) {
+      const between = boxGap(shape.box, near.box);
+      if (between > best) {
+        continue;
+      }
+      best = nearer(shape, near, best);
+      if (best === 0) {
+        break;
+      }
+      // One in the other: each object tells for itself, as a plaque and the frame that is
+      // engraved on it are two outlines round what lies on them, not one and its hole.
+      inside ||= between === 0 && (near.holds(shape) || shape.holds(near));
+    }
   }
-  const inside =
-    (second.loops.length > 0 &&
-      [...first.loops, ...first.lines].some((line) =>
-        inZone(second.loops, line[0] as Point),
-      )) ||
-    (first.loops.length > 0 &&
-      [...second.loops, ...second.lines].some((line) =>
-        inZone(first.loops, line[0] as Point),
-      ));
   return {
     outline: best,
     centres: Math.hypot(dx, dy),
@@ -454,15 +616,15 @@ export function partsApart(
   document: Document,
   ids: readonly Id[],
 ): Apart | null {
-  const parts = partsOf(document, ids);
-  if (parts.length !== 2) {
-    return null;
-  }
   const known = apartKnown.get(document) ?? new Map<string, Apart | null>();
   apartKnown.set(document, known);
   const key = ids.join(" ");
   if (!known.has(key)) {
-    known.set(key, apart(document, parts[0] as Id[], parts[1] as Id[]));
+    const [one, other, ...more] = partsOf(document, ids);
+    known.set(
+      key,
+      one && other && more.length === 0 ? apart(document, one, other) : null,
+    );
   }
   return known.get(key) as Apart | null;
 }
@@ -491,7 +653,7 @@ export function freeRectangle(
   if (!free) {
     return null;
   }
-  const { width, height } = document.artboard;
+  const { width, height } = plateArtboard(document, plate);
   return {
     plate,
     ...free,
@@ -532,9 +694,17 @@ export interface MeasureOptions {
 }
 
 /**
+ * The most boxes that one answer of the chat gives, about 8 kB: those of the 5,000 objects
+ * of a traced drawing were 430 kB, more than an agent keeps in mind, for a question about
+ * a few of them. The answer says how many more there are.
+ */
+export const LISTED_BOXES = 100;
+
+/**
  * What the chat measures of what it names, each an object, a group or a layer: its
- * box, and where asked, its round part; several also as one box, two also how far apart
- * they are; and where asked, the largest empty rectangle of a plate.
+ * box, and where asked, its round part, of the first LISTED_BOXES; several also as one
+ * box, two also how far apart they are; and where asked, the largest empty rectangle of
+ * a plate.
  */
 export function measureReport(
   document: Document,
@@ -542,7 +712,7 @@ export function measureReport(
   options: MeasureOptions = {},
 ) {
   const parts = refs.map((ref) => namedOf(document, ref, { layers: true }));
-  const measured = parts.map((part) => {
+  const measured = parts.slice(0, LISTED_BOXES).map((part) => {
     const box = boxOfIds(document, part.ids);
     return {
       name: part.name,
@@ -568,6 +738,9 @@ export function measureReport(
     options.free === undefined ? null : freeRectangle(document, options.free);
   return {
     ...(refs.length > 0 ? { parts: measured } : {}),
+    ...(parts.length > LISTED_BOXES
+      ? { more: parts.length - LISTED_BOXES }
+      : {}),
     ...(parts.length > 1 && all ? { together: boxReport(all) } : {}),
     ...(between
       ? {

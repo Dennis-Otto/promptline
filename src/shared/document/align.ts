@@ -1,12 +1,20 @@
 /**
  * Align and distribute: objects lined up on an edge or a middle of the box around
  * them all, or spaced evenly between the outer two. A group moves as one, so that the
- * panels of a box stay together; a single one lines up on the artboard, such as the
- * working area of a machine. Plain functions, so that the window and the chat move the
+ * panels of a box stay together; a single one lines up on its plate, such as the
+ * working area of a machine. A locked object stays where it is, and the others line up
+ * on it. Plain functions, so that the window and the chat move the
  * same; each takes the boxes of the objects from its caller, as the window measures
  * curves with CanvasKit and the chat from their points.
  */
-import type { Document, DrawObject, Id } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Id,
+  plateArtboard,
+  plateAt,
+  plateCornerOf,
+} from "./model.ts";
 import type { Operation } from "./operations.ts";
 
 export const ALIGNMENTS = [
@@ -44,28 +52,49 @@ function union(boxes: readonly Box[]): Box {
   };
 }
 
+/** Objects that move as one, with the box around them. */
+interface Unit {
+  readonly ids: Id[];
+  readonly box: Box;
+}
+
 /** The objects as the units that move: each group as one, the others each alone. */
-function unitsOf(
-  document: Document,
-  ids: readonly Id[],
-  boxOf: BoxOf,
-): { ids: Id[]; box: Box }[] {
+function unitsOf(document: Document, ids: readonly Id[], boxOf: BoxOf): Unit[] {
   const units = new Map<Id, Id[]>();
   for (const id of ids) {
-    const object = document.objects[id];
-    if (!object) {
-      continue;
+    const key = document.objects[id]?.group ?? id;
+    const unit = units.get(key);
+    if (unit) {
+      unit.push(id);
+    } else {
+      units.set(key, [id]);
     }
-    const key = object.group ?? id;
-    units.set(key, [...(units.get(key) ?? []), id]);
   }
   return [...units.values()].flatMap((members) => {
-    const boxes = members.flatMap((id) => {
-      const box = boxOf(document.objects[id] as DrawObject);
-      return box ? [box] : [];
-    });
+    const boxes = boxesOf(document, members, boxOf);
     return boxes.length > 0 ? [{ ids: members, box: union(boxes) }] : [];
   });
+}
+
+/** The boxes of objects, those without one left out. */
+function boxesOf(document: Document, ids: readonly Id[], boxOf: BoxOf): Box[] {
+  return ids.flatMap((id) => {
+    const box = boxOf(document.objects[id] as DrawObject);
+    return box ? [box] : [];
+  });
+}
+
+/** The plate that a box lies on by its middle, as a box on the canvas. */
+function plateUnder(document: Document, { x, y, width, height }: Box): Box {
+  const plate = plateAt(document, x + width / 2, y + height / 2);
+  const [left, top] = plateCornerOf(document, plate);
+  const artboard = plateArtboard(document, plate);
+  return {
+    x: left,
+    y: top,
+    width: artboard.width,
+    height: artboard.height,
+  };
 }
 
 /** How far a box moves to line up on an edge or a middle of another. */
@@ -89,7 +118,8 @@ function shift(box: Box, on: Box, how: Alignment): [number, number] {
 /**
  * The step that aligns or distributes the objects; null where nothing moves, as for
  * fewer than three to distribute. With a gap in mm, two or more are spaced by it, the
- * first staying where it is.
+ * first staying where it is. Locked objects stay: the others line up on the box around
+ * them, and are spaced without them.
  */
 export function alignEdit(
   document: Document,
@@ -98,7 +128,13 @@ export function alignEdit(
   boxOf: BoxOf,
   exactGap?: number,
 ): { label: string; operations: Operation[] } | null {
-  const units = unitsOf(document, ids, boxOf);
+  const there = ids.filter((id) => document.objects[id]);
+  const locked = there.filter((id) => document.objects[id]?.locked);
+  const units = unitsOf(
+    document,
+    there.filter((id) => !document.objects[id]?.locked),
+    boxOf,
+  );
   const moves: { ids: Id[]; by: [number, number] }[] = [];
   if (how === "horizontal" || how === "vertical") {
     if (units.length < (exactGap === undefined ? 3 : 2)) {
@@ -131,16 +167,16 @@ export function alignEdit(
     if (units.length === 0) {
       return null;
     }
-    // One alone lines up on the artboard, several on the box around them all.
+    // Several line up on the box around the locked ones among them, else around them
+    // all; one alone on the plate that it lies on, where it stays.
+    const [first, second] = units as [Unit, Unit?];
+    const held = boxesOf(document, locked, boxOf);
     const on =
-      units.length === 1
-        ? {
-            x: 0,
-            y: 0,
-            width: document.artboard.width,
-            height: document.artboard.height,
-          }
-        : union(units.map((unit) => unit.box));
+      held.length > 0
+        ? union(held)
+        : second
+          ? union(units.map((unit) => unit.box))
+          : plateUnder(document, first.box);
     for (const unit of units) {
       moves.push({ ids: unit.ids, by: shift(unit.box, on, how) });
     }

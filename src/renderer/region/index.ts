@@ -6,13 +6,18 @@
  * the picture changes, clear where it stays. What decides lies in
  * src/shared/region-edit.ts in the main process.
  */
+import { type CanvasFile, pageFile } from "../canvas-file.ts";
 import type { RegionTool } from "../region-sheet.ts";
 
 /** The colour of the marks, which the sheet shows half transparent over the picture. */
 const MARK_COLOR = "#ff00ff";
 
-/** How many steps undo goes back. */
-const MOST_UNDO = 30;
+/** A mark as it was drawn: with which tool, how wide, and the points of its way, in pixels of the picture. */
+interface Mark {
+  readonly tool: RegionTool;
+  readonly width: number;
+  readonly points: readonly { readonly x: number; readonly y: number }[];
+}
 
 /** The pad that the sheet shows. */
 export interface RegionPad {
@@ -34,6 +39,8 @@ export interface RegionOptions {
   readonly room: { readonly width: number; readonly height: number };
   /** Called after each change, with whether nothing is marked now. */
   readonly changed: (empty: boolean) => void;
+  /** Writes the marks as a file; on the thread of the page unless given, as on the phone. */
+  readonly write?: CanvasFile;
 }
 
 /** Opens the pad in the markup of regionSheetHtml inside root. */
@@ -59,11 +66,19 @@ export function openRegionPad(
   const inkContext = ink.getContext("2d", {
     willReadFrequently: true,
   }) as CanvasRenderingContext2D;
+  // The marks so far, which the pointer draws the next one over, and what undo draws
+  // them from again: a layer kept for each step took as many bytes as the picture has
+  // pixels, four times.
+  const done = document.createElement("canvas");
+  done.width = width;
+  done.height = height;
+  const doneContext = done.getContext("2d", {
+    willReadFrequently: true,
+  }) as CanvasRenderingContext2D;
+  let marks: readonly (readonly Mark[])[] = [[]];
+  let drawing: Mark | null = null;
   let tool: RegionTool = "brush";
   let share = 0.06;
-  let before: ImageData[] = [];
-  let points: { x: number; y: number }[] = [];
-  let start: ImageData | null = null;
   let nothing = true;
 
   const isEmpty = () => {
@@ -88,40 +103,71 @@ export function openRegionPad(
     };
   };
   const lineWidth = () => share * Math.max(width, height);
-  /** The marks as they are while the pointer moves: the stroke so far, or the ring. */
-  const paint = () => {
-    if (!start) {
-      return;
-    }
-    inkContext.putImageData(start, 0, 0);
-    inkContext.save();
-    inkContext.lineCap = "round";
-    inkContext.lineJoin = "round";
-    inkContext.strokeStyle = MARK_COLOR;
-    inkContext.fillStyle = MARK_COLOR;
-    if (tool === "lasso") {
-      inkContext.lineWidth = Math.max(2, lineWidth() / 6);
-      inkContext.setLineDash([lineWidth() / 3, lineWidth() / 4]);
-    } else {
-      inkContext.lineWidth = lineWidth();
-      inkContext.globalCompositeOperation =
-        tool === "eraser" ? "destination-out" : "source-over";
-    }
-    inkContext.beginPath();
+  /** The way of a mark on a layer. */
+  const trace = (context: CanvasRenderingContext2D, { points }: Mark) => {
+    context.beginPath();
     points.forEach((point, at) => {
       if (at === 0) {
-        inkContext.moveTo(point.x, point.y);
+        context.moveTo(point.x, point.y);
       } else {
-        inkContext.lineTo(point.x, point.y);
+        context.lineTo(point.x, point.y);
       }
     });
-    if (points.length === 1 && tool !== "lasso") {
-      // A tap marks a dot.
-      const [point] = points as [{ x: number; y: number }];
-      inkContext.lineTo(point.x + 0.01, point.y);
+  };
+  /** Draws a mark: the stroke of the brush or the eraser, or the ring of the lasso, which closes and fills what it holds once it is done. */
+  const paint = (
+    context: CanvasRenderingContext2D,
+    mark: Mark,
+    ended: boolean,
+  ) => {
+    const lasso = mark.tool === "lasso";
+    if (lasso && ended && mark.points.length < 3) {
+      return;
     }
-    inkContext.stroke();
-    inkContext.restore();
+    context.save();
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = MARK_COLOR;
+    context.fillStyle = MARK_COLOR;
+    trace(context, mark);
+    if (lasso && ended) {
+      context.closePath();
+      context.fill();
+    } else {
+      if (lasso) {
+        context.lineWidth = Math.max(2, mark.width / 6);
+        context.setLineDash([mark.width / 3, mark.width / 4]);
+      } else {
+        context.lineWidth = mark.width;
+        context.globalCompositeOperation =
+          mark.tool === "eraser" ? "destination-out" : "source-over";
+      }
+      const [first] = mark.points;
+      if (first && mark.points.length === 1 && !lasso) {
+        // A tap marks a dot.
+        context.lineTo(first.x + 0.01, first.y);
+      }
+      context.stroke();
+    }
+    context.restore();
+  };
+  /** Shows the marks so far, and the one that the pointer draws over them. */
+  const show = () => {
+    inkContext.clearRect(0, 0, width, height);
+    inkContext.drawImage(done, 0, 0);
+    if (drawing) {
+      paint(inkContext, drawing, false);
+    }
+  };
+  /** Takes the marks of a step, the last, and draws them all again. */
+  const take = (steps: readonly (readonly Mark[])[]) => {
+    marks = steps;
+    doneContext.clearRect(0, 0, width, height);
+    for (const mark of marks.at(-1) ?? []) {
+      paint(doneContext, mark, true);
+    }
+    show();
+    changed();
   };
   const down = (event: PointerEvent) => {
     if (event.button !== 0) {
@@ -129,55 +175,36 @@ export function openRegionPad(
     }
     event.preventDefault();
     ink.setPointerCapture(event.pointerId);
-    start = inkContext.getImageData(0, 0, width, height);
-    points = [pointOf(event)];
-    paint();
+    drawing = { tool, width: lineWidth(), points: [pointOf(event)] };
+    show();
   };
   const move = (event: PointerEvent) => {
-    if (!start) {
+    if (!drawing) {
       return;
     }
     const coalesced = event.getCoalescedEvents?.() ?? [event];
-    for (const each of coalesced.length > 0 ? coalesced : [event]) {
-      points.push(pointOf(each));
-    }
-    paint();
+    const points = coalesced.length > 0 ? coalesced : [event];
+    drawing = {
+      ...drawing,
+      points: [...drawing.points, ...points.map(pointOf)],
+    };
+    show();
   };
   const up = () => {
-    if (!start) {
+    if (!drawing) {
       return;
     }
-    const was = start;
-    if (tool === "lasso") {
-      // The ring closes and fills what it holds.
-      inkContext.putImageData(was, 0, 0);
-      if (points.length > 2) {
-        inkContext.save();
-        inkContext.fillStyle = MARK_COLOR;
-        inkContext.beginPath();
-        points.forEach((point, at) => {
-          if (at === 0) {
-            inkContext.moveTo(point.x, point.y);
-          } else {
-            inkContext.lineTo(point.x, point.y);
-          }
-        });
-        inkContext.closePath();
-        inkContext.fill();
-        inkContext.restore();
-      }
-    }
-    start = null;
-    points = [];
-    before = [...before, was].slice(-MOST_UNDO);
+    const mark = drawing;
+    drawing = null;
+    // Onto the marks so far, which stay as they are.
+    paint(doneContext, mark, true);
+    marks = [...marks, [...(marks.at(-1) ?? []), mark]];
+    show();
     changed();
   };
   const undo = () => {
-    const last = before.at(-1);
-    if (last) {
-      before = before.slice(0, -1);
-      inkContext.putImageData(last, 0, 0);
-      changed();
+    if (marks.length > 1) {
+      take(marks.slice(0, -1));
     }
   };
   const press = (selector: string, chosen: HTMLElement) => {
@@ -200,11 +227,7 @@ export function openRegionPad(
     } else if (data.region === "undo") {
       undo();
     } else if (data.region === "clear" && !nothing) {
-      before = [...before, inkContext.getImageData(0, 0, width, height)].slice(
-        -MOST_UNDO,
-      );
-      inkContext.clearRect(0, 0, width, height);
-      changed();
+      take([...marks, []]);
     }
   };
   // While the pad is open, Ctrl+Z or ⌘Z undoes a mark, and no shortcut of the page
@@ -233,10 +256,7 @@ export function openRegionPad(
       if (nothing) {
         return null;
       }
-      const blob = await new Promise<Blob | null>((done) =>
-        ink.toBlob(done, "image/png"),
-      );
-      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+      return (options.write ?? pageFile)(ink, "image/png");
     },
     empty: () => nothing,
     close() {

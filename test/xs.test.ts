@@ -17,6 +17,7 @@ import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 import { stickerDocument } from "./marks-scene.ts";
 import { tempFolder } from "./temp.ts";
 
@@ -291,6 +292,55 @@ describe("a project of xTool Studio", () => {
           `${name}: ${opened.join(", ")} is not ${wanted.join(", ")}`,
         );
       }
+    }
+  });
+
+  it("lays a picture of many pixels out as large as it is drawn, as xTool Studio makes it again from its scale", () => {
+    const sizes: readonly [number, number][] = [
+      [330, 7000],
+      [120, 2835],
+      [300, 5906],
+      [100, 4000],
+    ];
+    for (const [width, pixels] of sizes) {
+      const src = `data:image/png;base64,${Buffer.from(
+        encodePng({
+          width: pixels,
+          height: 1,
+          rgba: new Uint8Array(pixels * 4),
+        }),
+      ).toString("base64")}`;
+      const document = applyAll(createDocument(), [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Photo",
+            transform: [0, 1, -1, 0, 60, 20],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width,
+            height: 10,
+            src,
+          },
+        },
+      ]).document;
+      const files = unpack(documentXs(document, "Photo", 1, ids).bytes);
+      const displays = Object.entries(files).find(([name]) =>
+        name.endsWith("/displays-0.json"),
+      )?.[1] as {
+        displays: { scale: { x: number; y: number }; transform: number[] }[];
+      };
+      const [display] = displays.displays;
+      assert.ok(display);
+      assert.ok(Math.abs(display.scale.x * pixels - width) < 1e-3);
+      assert.ok(
+        Math.abs((display.transform[1] as number) * pixels - width) < 1e-3,
+      );
+      assert.equal(display.scale.y, 10);
     }
   });
 

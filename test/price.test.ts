@@ -10,6 +10,7 @@ import {
   createDocument,
   type Document,
   type DrawObject,
+  plateLeft,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import {
@@ -32,6 +33,9 @@ const part = (id: string, x: number, more: Partial<DrawObject> = {}) =>
     cornerRadius: 0,
     ...more,
   }) as DrawObject;
+
+/** The step that gives a drawing two plates. */
+const TWO = { type: "set-plates", plates: 2 } as const;
 
 /** Two parts of 100 × 50 mm side by side on a layer that cuts, and a helper beside them. */
 function sheet(): Document {
@@ -85,6 +89,32 @@ describe("the price of a job", () => {
     assert.equal(priceOf(document, DEFAULT_RATES, 1e9)?.quantity, MAX_QUANTITY);
   });
 
+  it("reckons the material of each plate, not of the space between them, and of a back none of its own", () => {
+    const one = sheet();
+    const left = plateLeft(applyAll(one, [TWO]).document, 1);
+    const two = applyAll(one, [
+      TWO,
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 3,
+        object: part("c", left + 20),
+      },
+    ]).document;
+    assert.equal(priceOf(one, DEFAULT_RATES, 1)?.area, 10_000);
+    assert.equal(priceOf(two, DEFAULT_RATES, 1)?.area, 15_000);
+    // The same plate as the back of the first: one piece of material, turned over.
+    const back = { plate: 1, flip: "sideways", align: "jig" } as const;
+    const sided = applyAll(two, [{ ...TWO, backs: [back] }]).document;
+    assert.equal(priceOf(sided, DEFAULT_RATES, 1)?.area, 10_000);
+    // A back whose front makes nothing is made of a sheet all the same.
+    const alone = applyAll(sided, [
+      { type: "remove-object", id: "a" },
+      { type: "remove-object", id: "b" },
+    ]).document;
+    assert.equal(priceOf(alone, DEFAULT_RATES, 1)?.area, 5_000);
+  });
+
   it("has none where nothing is made: hidden layers and layers without a process", () => {
     const hidden = applyAll(sheet(), [
       { type: "update-layer", id: "layer-1", patch: { visible: false } },
@@ -113,6 +143,41 @@ describe("the price of a job", () => {
       /<\/dl><\/div><div class="price">/,
     );
     assert.doesNotMatch(inspectorHtml(inspection, "de"), /class="price"/);
+  });
+
+  it("names the markup, so that what it shows adds up to the total", () => {
+    const amounts = (margin: number, quantity: number) => {
+      const price = priceOf(
+        sheet(),
+        { ...DEFAULT_RATES, hourlyRate: 61.3, margin },
+        quantity,
+      );
+      assert.ok(price);
+      assert.equal(price.margin, margin);
+      return [
+        ...priceHtml(price).matchAll(/<dt>([^<]+)<\/dt><dd>([\d.]+) €<\/dd>/g),
+      ].map(([, label, amount]) => [label, Number(amount)] as const);
+    };
+    for (const quantity of [1, 3, 7, 40]) {
+      const rows = amounts(32.5, quantity);
+      assert.deepEqual(
+        rows.map(([label]) => label),
+        [
+          "Material",
+          "Laser time",
+          "Setup",
+          "Markup (32.5 %)",
+          "Per piece",
+          "Total",
+        ],
+      );
+      const parts = rows
+        .slice(0, 4)
+        .reduce((sum, [, amount]) => sum + amount, 0);
+      assert.equal(parts.toFixed(2), rows.at(-1)?.[1].toFixed(2));
+    }
+    // Without a markup there is none to name.
+    assert.ok(amounts(0, 1).every(([label]) => !label?.startsWith("Markup")));
   });
 
   it("takes its rates from the settings", () => {

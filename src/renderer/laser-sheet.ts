@@ -1118,7 +1118,7 @@ export function laserSheetHtml(
       `<h3 class="device-heading">${say("laser.addDevice")}</h3>` +
       `<p class="hint">${say("laser.addHint")}</p>` +
       (found ? `<ul class="laser-found">${found}</ul>` : "") +
-      `<div class="settings-group"><label class="setting"><span title="${say("laser.addressHintAny")}">${say("laser.address")}</span><input name="address" value="${escapeHtml(state.address)}" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"></label></div>` +
+      `<div class="settings-group"><label class="setting"><span title="${say("laser.addressHintAny")}">${say("laser.address")}</span><input name="address" value="${escapeHtml(state.address)}" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"></label></div>` +
       message +
       `<div class="sheet-buttons">${button("back", say("laser.back"))}${button("pair-address", say("laser.pairAddress"))}${button("search", say("laser.search"), "primary")}</div>`
     );

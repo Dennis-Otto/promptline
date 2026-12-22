@@ -5,15 +5,16 @@
  * src/shared/document/copies.ts. As plain functions, so that the tests run them
  * without a page.
  */
+
 import type { Pasted } from "../../main/clipboard.ts";
 import { named, stillThere } from "../../shared/document/copies.ts";
 import {
   type Document,
   type DrawObject,
-  freshIds,
   type Id,
   topOpenLayer,
 } from "../../shared/document/model.ts";
+import { newIds } from "../../shared/document/new-ids.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { documentSvg } from "../../shared/document/svg.ts";
 import type { ImportedShape } from "../../shared/document/svg-import.ts";
@@ -159,7 +160,7 @@ export function pastedEdit(
   }
   // The ids as each would be new after the ones before it, without a drawing of its own
   // for each: thousands of shapes kept the window still for seconds.
-  const fresh = freshIds(document);
+  const { next: fresh } = newIds(document);
   const ids = objects.map(({ kind }) => fresh(kind));
   const operations = objects.map(
     (object, at): Operation => ({

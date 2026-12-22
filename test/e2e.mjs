@@ -34,6 +34,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { alignMarksSteps } from "./e2e-align-marks.mjs";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { image3dSteps } from "./e2e-image3d.mjs";
@@ -2386,13 +2387,48 @@ async function steps(page, app) {
       scrolls: list.scrollHeight > list.clientHeight,
     };
   });
+  // The row under a finished answer takes its buttons once the state of the history
+  // comes, after the row itself: the list at its end goes on to them.
+  const ended = async (channel, sent, shown) => {
+    await app.evaluate(
+      ({ BrowserWindow }, [to, message]) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(to, message),
+      [channel, sent],
+    );
+    await page.waitForSelector(`#messages .turn-row:last-child ${shown}`, {
+      state: "attached",
+      timeout: 5_000,
+    });
+    return page.evaluate(() => {
+      const list = document.querySelector("#messages");
+      return {
+        below: list.scrollHeight - list.scrollTop - list.clientHeight,
+        height: list.lastElementChild.clientHeight,
+      };
+    });
+  };
+  const bare = await ended(
+    "chat-event",
+    { type: "changes", turn: "e2e-answer", count: 3 },
+    ".turn-text",
+  );
+  const filled = await ended(
+    "turns-changed",
+    { "e2e-answer": { done: true, later: 0 } },
+    ".undo-answer",
+  );
   await page.evaluate(() => {
+    document.querySelector("#messages .turn-row:last-child").remove();
     document.querySelector("#messages").style.maxHeight = "";
     document.body.classList.remove("thinking");
   });
   expect(
     spacing.scrolls && spacing.below <= 1 && spacing.gap >= 8,
     `The newest reply touches the dots of the agent at work: ${JSON.stringify(spacing)}`,
+  );
+  expect(
+    bare.below <= 1 && filled.height > bare.height && filled.below <= 1,
+    `The chat stayed above the buttons of its newest answer: ${JSON.stringify({ bare, filled })}`,
   );
   // While the agent works, a message steers it: Send comes back beside Stop, the
   // message waits over the field, and goes into the chat where the agent read it, at
@@ -3100,6 +3136,16 @@ async function steps(page, app) {
   expect(
     newest.step > 0 && newest.who === "You",
     `The history shows the newest step as ${JSON.stringify(newest)}.`,
+  );
+  // The names of the steps stand below each other at the left.
+  const lefts = await page.$$eval("#history .step .label", (labels) => [
+    ...new Set(
+      labels.map((label) => Math.round(label.getBoundingClientRect().left)),
+    ),
+  ]);
+  expect(
+    lefts.length === 1,
+    `The steps of the history start at ${lefts.join(", ")} px.`,
   );
   await page.click(`#history [data-step="${newest.step - 1}"]`);
   await page.waitForFunction(
@@ -5102,7 +5148,50 @@ async function steps(page, app) {
     "The exported DXF lacks its version or its polylines.",
   );
   // A kerf on the layer that cuts, typed in its row: the export asks the window to
-  // move the cut outlines outwards, so that the SVG differs, and undo takes it back.
+  // move the cut outlines outwards, so that the SVG differs, and undo takes it back. A
+  // wheel of many points, whose outline a worker makes, keeps its hole, though it runs
+  // the same way round, and its tabs, and the bore that is a shape of its own shrinks.
+  await page.evaluate(() => {
+    const round = (radius) =>
+      `M${Array.from({ length: 400 }, (_, at) => {
+        const angle = (at * Math.PI) / 200;
+        return `${(radius * Math.cos(angle)).toFixed(3)} ${(radius * Math.sin(angle)).toFixed(3)}`;
+      }).join("L")}Z`;
+    const shape = {
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: "cut",
+    };
+    return window.app.edit("Add a wheel", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...shape,
+          id: "kerf-wheel",
+          name: "Wheel",
+          kind: "path",
+          transform: [1, 0, 0, 1, 590, 295],
+          d: `${round(20)}${round(6)}`,
+          tabs: { count: 3, width: 1 },
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...shape,
+          id: "kerf-bore",
+          name: "Bore",
+          kind: "ellipse",
+          transform: [1, 0, 0, 1, 603, 295],
+          radiusX: 2,
+          radiusY: 2,
+        },
+      },
+    ]);
+  });
   await page.click('[data-panel="layers"]');
   await page.fill(
     '#layers .layer[data-layer="layer-1"] input[name="kerf"]',
@@ -5120,24 +5209,44 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  const kerfFile = file.replace(/\.promptline$/, "-kerf.svg");
   await app.evaluate(({ dialog }, chosen) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
-  }, svgFile);
+  }, kerfFile);
   await page.evaluate(() => window.app.project("export"));
   const kerfed = await app.evaluate(
     (_electron, path) =>
       process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),
-    svgFile,
+    kerfFile,
   );
   expect(
     kerfed !== svg && kerfed.includes('data-process="cut"'),
     "The kerf of the layer that cuts didn't change the exported SVG.",
+  );
+  const pathOf = (id) =>
+    new RegExp(`<path id="${id}"[^>]* d="([^"]*)"`).exec(kerfed)?.[1] ?? "";
+  const wheelLines = (pathOf("kerf-wheel").match(/M/g) ?? []).length;
+  expect(
+    wheelLines === 6,
+    `The wheel has ${wheelLines} lines between its tabs once its kerf is made up for, not 3 round it and 3 round its hole.`,
+  );
+  const boreAcross = (pathOf("kerf-bore").match(/-?[\d.]+ -?[\d.]+/g) ?? [])
+    .map((pair) => Number(pair.split(" ")[0]))
+    .reduce(
+      ([least, most], x) => [Math.min(least, x), Math.max(most, x)],
+      [Infinity, -Infinity],
+    );
+  expect(
+    Math.abs(boreAcross[1] - boreAcross[0] - 3.5) < 0.05,
+    `The bore of 4 mm is cut along a line of ${boreAcross[1] - boreAcross[0]} mm for a kerf of 0.5 mm, not 3.5.`,
   );
   const kerfStep = await page.evaluate(() => window.app.undo());
   expect(
     kerfStep === "Set the kerf of Cut to 0.5 mm",
     `The kerf was the step "${kerfStep}".`,
   );
+  const wheelStep = await page.evaluate(() => window.app.undo());
+  expect(wheelStep === "Add a wheel", `The wheel was the step "${wheelStep}".`);
   // With a name that ends in .png, the window draws the artboard at 300 dpi.
   const exportedPng = file.replace(/\.promptline$/, ".png");
   await app.evaluate(({ dialog }, chosen) => {
@@ -6301,7 +6410,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await o1SeriesSteps(page, app);
   await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
-  await alignMarksSteps(page, app);
+  await alignMarksSteps(page, app, { expect, mcpClient, callTool, until });
   await standByPlaceSteps(page);
   await previewSteps(page);
   await previewPhotoSteps(page);
@@ -9749,595 +9858,6 @@ async function o1SeriesSteps(page, app) {
     "Undo didn't bring the drawing back from the O1's series.",
   );
   console.log(`The O1's series checked in ${Date.now() - started} ms.`);
-}
-
-/**
- * Alignment marks from the O1 to the X1 and the C1, on stand-ins of their photos
- * (PROMPTLINE_MARKS_STAND_IN) and of xTool Studio (PROMPTLINE_XTOOL_STAND_IN): a sticker
- * for the O1, its print and its cut contour, whose print step opened in xTool Studio
- * gets the three marks as one step, which the chat says; on the bar of the steps, Align
- * to marks on the X1's cut finds them on a made-up photo of the print turned and moved,
- * photographs each with the close camera once the app's own window asked, and lays the
- * cut contour onto the print less the offset kept, as one step that the canvas shows as
- * it goes, and the X1's step then cuts only the contour; the chat's align_to_marks does
- * the same, and on the C1, chosen in the sheet of the devices, its scan. Without marks,
- * the chat is refused and pointed to cut_scan. No device is reached.
- */
-async function alignMarksSteps(page, app) {
-  const client = await mcpClient(page, "e2e-align-marks");
-  if (!client) {
-    return;
-  }
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-align-marks-"));
-  const opened = path.join(folder, "opened.txt");
-  await page.evaluate(() => window.app.project("new-tab"));
-  const { active: tab } = await page.evaluate(() => window.app.tabs());
-  const before = await app.evaluate(
-    ({ dialog }, { opened, project }) => {
-      globalThis.alignMarksSave = dialog.showSaveDialog;
-      dialog.showSaveDialog = async () => ({
-        canceled: false,
-        filePath: project,
-      });
-      const was = {
-        xtool: process.env.PROMPTLINE_XTOOL_STAND_IN ?? null,
-        marks: process.env.PROMPTLINE_MARKS_STAND_IN ?? null,
-      };
-      process.env.PROMPTLINE_XTOOL_STAND_IN = opened;
-      return was;
-    },
-    { opened, project: path.join(folder, "Marks.promptline") },
-  );
-  const laserBefore = await page.evaluate(() => window.app.laser.status());
-  const cutterBefore = await page.evaluate(() => window.app.cutter.status());
-  const statusOf = (channel, status) =>
-    app.evaluate(
-      ({ ipcMain }, [channel, status]) => {
-        ipcMain.removeHandler(channel);
-        ipcMain.handle(channel, () => status);
-      },
-      [channel, status],
-    );
-  const paired = (name) => ({
-    paired: true,
-    ip: "192.0.2.31",
-    name,
-    serial: "STAND-IN",
-    busy: false,
-  });
-  const call = (name, input = {}) => callTool(client, name, input);
-  const status = () =>
-    page.evaluate(
-      () =>
-        document.querySelector('#laser-sheet [role="status"]')?.textContent ??
-        "",
-    );
-  // The question in the app's own window, answered by its default button.
-  const answered = async (start) => {
-    const shown = app.waitForEvent("window", { timeout: 30_000 });
-    const started = start();
-    const question = await shown;
-    await question.waitForFunction(
-      () => document.activeElement?.matches("#confirm button.default"),
-      null,
-      { timeout: 15_000 },
-    );
-    const asked = await question.evaluate(() => document.body.textContent);
-    await question.click("#confirm button.default").catch((error) => {
-      if (!question.isClosed()) {
-        throw error;
-      }
-    });
-    return { asked, result: await started };
-  };
-  // The titles that the canvas shows as the marks are looked for.
-  await page.evaluate(() => {
-    window.marksLooks = [];
-    new MutationObserver(() => {
-      const shown = document.querySelector(
-        "#nest-look:not([hidden]) .title",
-      )?.textContent;
-      if (shown && window.marksLooks.at(-1) !== shown) {
-        window.marksLooks.push(shown);
-      }
-    }).observe(document.body, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-    });
-  });
-  const looks = () => page.evaluate(() => window.marksLooks.splice(0));
-  const marks = () =>
-    page.evaluate(async () => {
-      const shown = await window.app.document();
-      const group = Object.values(shown.groups ?? {}).find(
-        (each) => each.marks,
-      );
-      return group
-        ? {
-            frames: group.marks.frames,
-            centres: Object.values(shown.objects)
-              .filter((each) => each.group === group.id && each.kind === "path")
-              .map((each) => [each.transform[4], each.transform[5]]),
-          }
-        : null;
-    });
-  const transformOf = (id) =>
-    page.evaluate(
-      async (id) => (await window.app.document()).objects[id].transform,
-      id,
-    );
-  // How far a transform's corner and its x axis lie from those expected, in mm.
-  const off = (got, want) =>
-    Math.max(
-      Math.hypot(got[4] - want[4], got[5] - want[5]),
-      Math.hypot(got[0] - want[0], got[1] - want[1]) * 100,
-    );
-  try {
-    // The sticker for the O1: a picture printed and its contour, cut after the print.
-    const refused = await page.evaluate(() =>
-      window.app.edit("A sticker for the O1", [
-        {
-          type: "set-artboard",
-          artboard: { width: 330, height: 420, machine: "o1" },
-        },
-        {
-          type: "add-layer",
-          layer: {
-            id: "marks-print",
-            name: "Print",
-            visible: true,
-            locked: false,
-            process: "print-and-cut",
-            objects: [],
-          },
-          index: 0,
-        },
-        {
-          type: "add-layer",
-          layer: {
-            id: "marks-cut",
-            name: "Cut",
-            visible: true,
-            locked: false,
-            process: "cut",
-            objects: [],
-          },
-          index: 1,
-        },
-        {
-          type: "add-object",
-          layer: "marks-print",
-          index: 0,
-          object: {
-            id: "marks-sticker",
-            kind: "rect",
-            name: "Sticker",
-            transform: [1, 0, 0, 1, 100, 80],
-            style: { fill: "#3366cc", stroke: null, strokeWidth: 0 },
-            process: null,
-            width: 60,
-            height: 40,
-            cornerRadius: 0,
-          },
-        },
-        {
-          type: "add-object",
-          layer: "marks-cut",
-          index: 0,
-          object: {
-            id: "marks-contour",
-            kind: "path",
-            name: "Contour",
-            transform: [1, 0, 0, 1, 98, 78],
-            style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
-            process: null,
-            d: "M0 0 L64 0 L64 44 L0 44 Z",
-          },
-        },
-      ]),
-    );
-    expect(!refused, `The sticker for the O1 was refused: ${refused}.`);
-    // Without marks, the chat's alignment is refused and names the cut around the print.
-    const none = await client.callTool({
-      name: "align_to_marks",
-      arguments: {},
-    });
-    const noneText = none.content?.find((each) => each.type === "text")?.text;
-    expect(
-      none.isError && /cut_scan/.test(noneText ?? ""),
-      `align_to_marks without marks said ${noneText}.`,
-    );
-    // The window opens the O1's plate in xTool Studio: the marks come first, as one
-    // step, and the chat says why.
-    // The notes of the chat's log, not of its rows: the window draws only the newest
-    // block of a chat that it redraws, as one that changed while it waited for a frame,
-    // so its rows of notes can be fewer after the click than before.
-    const notesBefore = await page.evaluate(
-      async () =>
-        (await window.app.chatLog()).entries.filter(
-          (each) => each.type === "note",
-        ).length,
-    );
-    await page.click('[data-command="open-in-xtool"]');
-    await page.waitForFunction(
-      async () => {
-        const shown = await window.app.document();
-        return Object.values(shown.groups ?? {}).some((each) => each.marks);
-      },
-      null,
-      { timeout: 15_000 },
-    );
-    // The notes that came since the click, by the log, and whether the window's chat
-    // shows the newest of them as its last row of a note.
-    const noteSince = () =>
-      page.evaluate(async (count) => {
-        const notes = (await window.app.chatLog()).entries
-          .filter((each) => each.type === "note")
-          .slice(count)
-          .map((each) => each.text);
-        const rows = document.querySelectorAll("#messages .message.note");
-        const last = rows[rows.length - 1]?.textContent ?? "";
-        return notes.some((note) => last.includes(note.slice(0, 60)))
-          ? notes.join(" ")
-          : "";
-      }, notesBefore);
-    // Opened once xTool Studio's stand-in has the file and the chat has said why: the
-    // main process tells the window only after the file went out, so the note can come
-    // after the file. Where either never comes, the check below says what did.
-    await until(
-      async () => existsSync(opened) && /O1/.test(await noteSince()),
-      15_000,
-      "the O1's file and the note of its marks",
-    ).catch(() => {});
-    const placed = await marks();
-    const note = await noteSince();
-    const xs = existsSync(opened)
-      ? readFileSync(opened, "utf8").split("\n").filter(Boolean)
-      : [];
-    expect(
-      placed?.centres.length === 3 &&
-        placed.frames.includes("marks-sticker") &&
-        placed.frames.includes("marks-contour") &&
-        xs.length === 1 &&
-        /O1/.test(note),
-      `Opening the O1's sticker placed ${JSON.stringify(placed)}, opened ${JSON.stringify(xs)}, said "${note}".`,
-    );
-    // The O1's file prints the marks with the sticker and leaves the contour out.
-    const files = unzipSync(readFileSync(xs[0]));
-    const project = JSON.parse(new TextDecoder().decode(files["project.json"]));
-    const displays = JSON.parse(
-      new TextDecoder().decode(
-        files[`canvases/${project.activeCanvasId}/displays-0.json`],
-      ),
-    ).displays;
-    const printed = displays.filter(
-      (each) => each.customData?.processingType === "VECTOR_PRINT",
-    ).length;
-    expect(
-      printed === 7,
-      `The O1's file prints ${printed} displays, not the sticker and six of its marks.`,
-    );
-    // The title bar's button opened the print, the first step of the plate; the cut of
-    // the X1 after it now aligns to the marks on the bar of the steps.
-    await page.waitForSelector('#step-bar [data-step-align="0:x1"]', {
-      timeout: 15_000,
-    });
-    expect(
-      /1 · O1/.test(path.basename(xs[0])) &&
-        !(await page.$('#step-bar [data-step-align="0:o1"]')),
-      `The print opened as ${xs[0]}, and the bar aligns the wrong step.`,
-    );
-    // The print on the X1's bed, turned 6° and moved, in made-up photos: the overview
-    // camera's at 4 px/mm, and one at 16 px/mm that the close camera's are cut from.
-    const turn = (6 * Math.PI) / 180;
-    const truth = [
-      Math.cos(turn),
-      Math.sin(turn),
-      -Math.sin(turn),
-      Math.cos(turn),
-      35,
-      -10,
-    ];
-    const moved = ([x, y]) => [
-      truth[0] * x + truth[2] * y + truth[4],
-      truth[1] * x + truth[3] * y + truth[5],
-    ];
-    const printedMarks = placed.centres.map(moved);
-    const draw = (frame, scale, ground) =>
-      page.evaluate(
-        ({ frame, scale, ground, marks, truth }) => {
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.round(frame.width * scale);
-          canvas.height = Math.round(frame.height * scale);
-          const context = canvas.getContext("2d");
-          context.fillStyle = ground;
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          context.scale(scale, scale);
-          context.translate(-frame.x, -frame.y);
-          // The sticker printed, where the print lies.
-          context.save();
-          context.transform(...truth);
-          context.fillStyle = "#3366cc";
-          context.fillRect(100, 80, 60, 40);
-          context.restore();
-          const disc = (x, y, r, colour) => {
-            context.fillStyle = colour;
-            context.beginPath();
-            context.arc(x, y, r, 0, 2 * Math.PI);
-            context.fill();
-          };
-          for (const [x, y] of marks) {
-            disc(x, y, 5, "#141414");
-            disc(x, y, 3.5, "#f4f4f0");
-            disc(x, y, 2, "#141414");
-          }
-          return canvas.toDataURL("image/png");
-        },
-        { frame, scale, ground, marks: printedMarks, truth },
-      );
-    const xs0 = printedMarks.map(([x]) => x);
-    const ys0 = printedMarks.map(([, y]) => y);
-    const far = { x: 0, y: 0, width: 300, height: 220 };
-    const near = {
-      x: Math.floor(Math.min(...xs0) - 20),
-      y: Math.floor(Math.min(...ys0) - 20),
-      width: Math.ceil(Math.max(...xs0) - Math.min(...xs0) + 40),
-      height: Math.ceil(Math.max(...ys0) - Math.min(...ys0) + 40),
-    };
-    const standIn = path.join(folder, "photos.json");
-    writeFileSync(
-      standIn,
-      JSON.stringify({
-        far: { ...far, src: await draw(far, 4, "rgb(205,170,120)") },
-        near: { ...near, src: await draw(near, 16, "rgb(205,170,120)") },
-      }),
-    );
-    await app.evaluate((_, file) => {
-      process.env.PROMPTLINE_MARKS_STAND_IN = file;
-    }, standIn);
-    await statusOf("laser-status", paired("xTool X1"));
-    const contour = await transformOf("marks-contour");
-    const sticker = await transformOf("marks-sticker");
-    const multiplied = (m, n) => [
-      m[0] * n[0] + m[2] * n[1],
-      m[1] * n[0] + m[3] * n[1],
-      m[0] * n[2] + m[2] * n[3],
-      m[1] * n[2] + m[3] * n[3],
-      m[0] * n[4] + m[2] * n[5] + m[4],
-      m[1] * n[4] + m[3] * n[5] + m[5],
-    ];
-    const lies = async () => ({
-      contour: off(
-        await transformOf("marks-contour"),
-        multiplied(truth, contour),
-      ),
-      sticker: off(
-        await transformOf("marks-sticker"),
-        multiplied(truth, sticker),
-      ),
-    });
-    // The print is done, and the offset kept between the O1 and the X1 moves the X1's
-    // step: the design comes to lie short of the print by it.
-    await page.click('#step-bar [data-step-done="0:o1"]');
-    await page.evaluate(() =>
-      window.app.setSettings({
-        deviceOffsets: { "o1>x1": { x: 0.5, y: -0.25 } },
-      }),
-    );
-    const short = (matrix) => [
-      ...matrix.slice(0, 4),
-      matrix[4] - 0.5,
-      matrix[5] + 0.25,
-    ];
-    const shortLies = async () => ({
-      contour: off(
-        await transformOf("marks-contour"),
-        short(multiplied(truth, contour)),
-      ),
-      sticker: off(
-        await transformOf("marks-sticker"),
-        short(multiplied(truth, sticker)),
-      ),
-    });
-    // The window: the button on the X1's step aligns to the marks, the close camera once
-    // the user lets the head move, and the bar says how it went.
-    const stepsBefore = (await page.evaluate(() => window.app.history())).done
-      .length;
-    const barSaid = () =>
-      page.evaluate(
-        () =>
-          document.querySelector("#step-bar .device-step-said")?.textContent ??
-          "",
-      );
-    const windowAsked = await answered(() =>
-      page.click('#step-bar [data-step-align="0:x1"]'),
-    ).catch(async (error) => {
-      throw new Error(`${error.message}; the bar said "${await barSaid()}".`);
-    });
-    await page
-      .waitForFunction(
-        () =>
-          /°/.test(
-            document.querySelector("#step-bar .device-step-said")
-              ?.textContent ?? "",
-          ),
-        null,
-        { timeout: 60_000 },
-      )
-      .catch(() => {});
-    const windowSaid = await barSaid();
-    const angle = Number(
-      (windowSaid.match(/(-?[\d.,]+)\s*°/)?.[1] ?? "").replace(",", "."),
-    );
-    const windowLies = await shortLies();
-    const windowSteps = (await page.evaluate(() => window.app.history())).done
-      .slice(stepsBefore)
-      .map((each) => each.label);
-    const windowLooks = await looks();
-    expect(
-      windowLies.contour < 0.15 &&
-        windowLies.sticker < 0.15 &&
-        Math.abs(angle - 6) < 0.1 &&
-        /0[.,]5 mm/.test(windowSaid) &&
-        /X1/.test(windowAsked.asked) &&
-        windowSteps.length === 2 &&
-        windowLooks.length > 0,
-      `Align to marks on the bar laid the contour ${windowLies.contour} mm and the sticker ${windowLies.sticker} mm off, said "${windowSaid}", asked "${windowAsked.asked}", made ${JSON.stringify(windowSteps)}, showed ${JSON.stringify(windowLooks)}.`,
-    );
-    // The X1's step opens alone: the contour, moved by the offset onto the print, without
-    // the marks or the sticker printed already.
-    await page.click('#step-bar [data-step-open="0:x1"]');
-    const cutUntil = Date.now() + 15_000;
-    let cutFile = "";
-    while (!cutFile && Date.now() < cutUntil) {
-      const lines = readFileSync(opened, "utf8").split("\n").filter(Boolean);
-      cutFile = lines.length > 1 ? (lines.at(-1) ?? "") : "";
-      if (!cutFile) {
-        await page.waitForTimeout(50);
-      }
-    }
-    const cutFiles = cutFile ? unzipSync(readFileSync(cutFile)) : {};
-    const cutProject = cutFile
-      ? JSON.parse(new TextDecoder().decode(cutFiles["project.json"]))
-      : null;
-    const cutDisplays = cutProject
-      ? JSON.parse(
-          new TextDecoder().decode(
-            cutFiles[`canvases/${cutProject.activeCanvasId}/displays-0.json`],
-          ),
-        ).displays
-      : [];
-    expect(
-      /2 · X1/.test(path.basename(cutFile)) &&
-        cutDisplays.length === 1 &&
-        cutDisplays[0].customData?.processingType !== "VECTOR_PRINT",
-      `The X1's step opened ${cutFile} with ${JSON.stringify(cutDisplays.map((each) => each.customData?.processingType))}.`,
-    );
-    // Undo takes the step back, then the alignment, then the photo.
-    const stepsAfter = (await page.evaluate(() => window.app.history())).done
-      .length;
-    for (let undo = stepsBefore; undo < stepsAfter; undo += 1) {
-      await page.evaluate(() => window.app.undo());
-    }
-    const undone = await lies();
-    expect(
-      Math.abs(undone.contour - off(contour, multiplied(truth, contour))) <
-        1e-6,
-      "Undo didn't take the alignment back.",
-    );
-    // The chat: align_to_marks the same on the O1's plate, after the app's own window
-    // asked.
-    const chat = await answered(() => call("align_to_marks"));
-    const chatLies = await shortLies();
-    expect(
-      chat.result.result === "aligned" &&
-        chat.result.device === "x1" &&
-        chat.result.precision === "near" &&
-        chat.result.offset?.[0] === 0.5 &&
-        chat.result.error < 0.3 &&
-        chatLies.contour < 0.15,
-      `align_to_marks laid the contour ${chatLies.contour} mm off and answered ${JSON.stringify(chat.result)}.`,
-    );
-    await call("undo");
-    await call("undo");
-    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
-    // The C1: its scan of the mat at 8 px/mm, the print laid on it the same way.
-    const scan = { x: 0, y: 0, width: 304.8, height: 304.8 };
-    const scanned = path.join(folder, "scan.json");
-    writeFileSync(
-      scanned,
-      JSON.stringify({
-        scan: { ...scan, src: await draw(scan, 8, "#ffffff") },
-      }),
-    );
-    await app.evaluate((_, file) => {
-      process.env.PROMPTLINE_MARKS_STAND_IN = file;
-    }, scanned);
-    await statusOf("cutter-status", paired("xTool C1"));
-    await page.click('[data-command="laser"]');
-    await page.waitForSelector(
-      '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
-      { timeout: 15_000 },
-    );
-    await page.click('#laser-sheet [data-laser="use:c1"]');
-    await page.waitForSelector(
-      '#laser-sheet [data-laser="align-marks"]:not([disabled])',
-      { timeout: 15_000 },
-    );
-    await page.click('#laser-sheet [data-laser="align-marks"]');
-    await page
-      .waitForFunction(
-        () =>
-          /°/.test(
-            document.querySelector('#laser-sheet [role="status"]')
-              ?.textContent ?? "",
-          ),
-        null,
-        { timeout: 60_000 },
-      )
-      .catch(() => {});
-    const c1Said = await status();
-    const c1Lies = await lies();
-    expect(
-      c1Lies.contour < 0.15 && /C1/.test(c1Said),
-      `Align to marks on the C1 laid the contour ${c1Lies.contour} mm off and said "${c1Said}".`,
-    );
-    await page.click('#laser-sheet [data-laser="close"]');
-    await page.evaluate(() => window.app.undo());
-    await page.evaluate(() => window.app.undo());
-    const c1Chat = await call("align_to_marks", { under: false });
-    expect(
-      c1Chat.result === "aligned" &&
-        c1Chat.device === "c1" &&
-        c1Chat.precision === "scan",
-      `align_to_marks on the C1 answered ${JSON.stringify(c1Chat)}.`,
-    );
-  } finally {
-    await app.evaluate(({ dialog }, was) => {
-      dialog.showSaveDialog = globalThis.alignMarksSave;
-      for (const [name, value] of [
-        ["PROMPTLINE_XTOOL_STAND_IN", was.xtool],
-        ["PROMPTLINE_MARKS_STAND_IN", was.marks],
-      ]) {
-        if (value === null) {
-          delete process.env[name];
-        } else {
-          process.env[name] = value;
-        }
-      }
-    }, before);
-    await statusOf("laser-status", laserBefore);
-    await statusOf("cutter-status", cutterBefore);
-    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
-    await client.close();
-    if (
-      await page.evaluate(() => document.querySelector("#laser-sheet")?.open)
-    ) {
-      await page.click('#laser-sheet [data-laser="close"]').catch(() => {});
-    }
-    // The tab goes again, its changes since the save with it.
-    await page.evaluate((id) => {
-      void window.app.closeTab(id);
-    }, tab);
-    await page.waitForFunction(
-      (id) =>
-        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
-        document.querySelector("#alert")?.open,
-      tab,
-      { timeout: 15_000 },
-    );
-    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
-      await page.click('#alert button[data-answer="1"]');
-    }
-    await page.waitForFunction(
-      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
-      tab,
-      { timeout: 15_000 },
-    );
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-  }
 }
 
 /**
@@ -26352,7 +25872,7 @@ async function materialTestSteps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector p.hint")?.textContent ===
-      "Cell 23 %, 75 mm/s, 1×. Save as Preset… keeps its values for Birch plywood 3 mm.",
+      "Cell 23 %, 75 mm/s, 1×. “Save as Preset…” keeps its values for Birch plywood 3 mm.",
     null,
     { timeout: 5_000 },
   );

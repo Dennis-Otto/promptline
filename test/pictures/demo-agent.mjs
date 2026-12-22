@@ -138,22 +138,21 @@ async function clock(german) {
           "Und die Mondphasenscheibe: sechzig feine Zähne, zwei Monde in Graustufen, Sterne dazwischen.",
       }
     : {
-        Modul:
+        Module:
           "First the parameters that the parts follow: the module of the teeth, the diameter of the arbors and the thickness of the plywood.",
-        Zifferblatt:
-          "The dial, 300 mm, held in the sheet by four tabs, with the bore of its arbor.",
-        Tag: "Day, twilight and night of the sky at 50° north, engraved in greys: darker below the horizon, darkest below the line of twilight, 18° lower.",
-        Höhenkreise:
+        Dial: "The dial, 300 mm, held in the sheet by four tabs, with the bore of its arbor.",
+        Day: "Day, twilight and night of the sky at 50° north, engraved in greys: darker below the horizon, darkest below the line of twilight, 18° lower.",
+        "Circles of altitude":
           "The plate of an astrolabe by the stereographic projection: circles of equal altitude every 5°, vertical circles every 15° above the horizon, the line of twilight in dashes, all scored.",
-        Horizont:
+        Horizon:
           "Engraved: the horizon, the tropics and the equator, and the ring of twice twelve hours with its quarters.",
-        "Rad 80":
+        "Wheel 80":
           "The train: involute wheels of module 1.5, each turned so that its teeth stand in the gaps of the one before, with 0.8 mm of play; the large ones with curved spokes.",
-        Hemmungsrad: "A Graham escape wheel with thirty teeth.",
-        Pendel: "The pendulum, the name and the year engraved on its bob.",
-        Sonnenzeiger:
+        "Escape wheel": "A Graham escape wheel with thirty teeth.",
+        Pendulum: "The pendulum, the name and the year engraved on its bob.",
+        "Sun hand":
           "The hands of the sun and the moon, ring, leaf and disc in one outline each.",
-        Mondphasenscheibe:
+        "Moon phase disc":
           "And the disc of the phases of the moon: sixty fine teeth, two moons in greys and stars between them.",
       };
   await say(
@@ -161,15 +160,18 @@ async function clock(german) {
       ? "Der Bausatz einer astronomischen Uhr auf der ganzen Fläche des X1, 615 × 320 mm, aus 3 mm Birke: Teile geschnitten, Ringe und Ziffern graviert, der Himmel geritzt, Tag und Nacht in Graustufen."
       : "The kit of an astronomical clock on the whole working area of the X1, 615 × 320 mm, of 3 mm birch: the parts cut, the rings and numerals engraved, the sky scored, day and night in greys.",
   );
-  await drawSample(async (name, args) => {
-    // Not at the layers, which share some names with the parts.
-    const note = name.endsWith("_layer") ? undefined : notes[args.name];
-    if (note) {
-      delete notes[args.name];
-      await say(note);
-    }
-    return call(name, args);
-  });
+  await drawSample(
+    async (name, args) => {
+      // Not at the layers, which share some names with the parts.
+      const note = name.endsWith("_layer") ? undefined : notes[args.name];
+      if (note) {
+        delete notes[args.name];
+        await say(note);
+      }
+      return call(name, args);
+    },
+    german ? "de" : "en",
+  );
   await call("check_document");
   await say(
     german

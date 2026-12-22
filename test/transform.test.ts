@@ -23,6 +23,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { scaleAbout, turnAbout } from "../src/shared/document/transform.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const welcome = welcomeDocument();
@@ -215,6 +216,86 @@ describe("turning and flipping the selection", () => {
     assert.equal(dragAngle(box, [50, 30], [50, 40], true), 30);
     assert.equal(dragAngle(box, [50, 30], [10, 29], false), -177.14);
     assert.equal(dragAngle(box, [50, 30], [50, 30], false), 0);
+  });
+
+  it("keeps the size of a shape through any number of turns, and takes a scale after them in full", () => {
+    const document = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...(welcome.objects.star as DrawObject),
+          id: "plate",
+          d: "M0 0 H300 V200 H0 Z",
+        } as DrawObject,
+      },
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { width: 300, height: 200 },
+      },
+    ]).document;
+    const ids = ["frame", "circle", "plate"];
+    const turned = (degrees: number, times: number) => {
+      let made = document;
+      for (let time = 0; time < times; time += 1) {
+        const edit = transformEdit(
+          made,
+          ids,
+          turnAbout(degrees, [170, 120]),
+          "Turn",
+        );
+        made = applyAll(made, [...(edit?.operations ?? [])]).document;
+      }
+      return made;
+    };
+    const sizes = (made: Document) => {
+      const { frame, circle, plate } = made.objects;
+      assert.ok(
+        frame?.kind === "rect" &&
+          circle?.kind === "ellipse" &&
+          plate?.kind === "path",
+      );
+      return [frame.width, frame.height, circle.radiusX, plate.d];
+    };
+    for (const [degrees, times] of [
+      [15, 24],
+      [1, 50],
+      [7.3, 40],
+    ] as const) {
+      assert.deepEqual(sizes(turned(degrees, times)), sizes(document));
+    }
+    const larger = transformEdit(
+      turned(15, 5),
+      ids,
+      scaleAbout(1.5, 1.5, [0, 0]),
+      "Scale",
+    );
+    const made = applyAll(turned(15, 5), [...(larger?.operations ?? [])]);
+    assert.deepEqual(sizes(made.document), [
+      450,
+      300,
+      60,
+      "M 0 0 L 450 0 L 450 300 L 0 300 Z",
+    ]);
+    // A scale that the transform has, as of an older project, goes into the size.
+    const doubled = applyAll(document, [
+      {
+        type: "update-object",
+        id: "frame",
+        patch: { transform: [2, 0, 0, 2, 0, 0] },
+      },
+    ]).document;
+    const flat = transformEdit(doubled, ["frame"], turnAbout(90, [0, 0]), "");
+    const [operation] = flat?.operations ?? [];
+    assert.ok(operation?.type === "update-object");
+    assert.deepEqual(operation.patch, {
+      transform: [0, 1, -1, 0, 0, 0],
+      width: 600,
+      height: 400,
+      cornerRadius: 16,
+    });
   });
 
   it("turns a rectangle in its transform, about the middle of the box", () => {
