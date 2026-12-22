@@ -163,9 +163,13 @@ async function engravable(call, { id }, { layer, stroke, strokeWidth }) {
   if (!(layer === ENGRAVED.layer && stroke && strokeWidth > 0.5)) {
     return id;
   }
-  const { ids } = await call("outline_stroke", { ids: [id] }, { quiet: true });
-  sure(ids?.length === 1, `the line ${id} became ${JSON.stringify(ids)}`);
-  return ids[0];
+  const { added } = await call(
+    "outline_stroke",
+    { ids: [id] },
+    { quiet: true },
+  );
+  sure(added?.length === 1, `the line ${id} became ${JSON.stringify(added)}`);
+  return added[0];
 }
 
 /** A shape that keeps to the middle of a panel, wherever nesting puts it. */
