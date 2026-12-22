@@ -17,6 +17,7 @@ import { MARK_KINDS, markProblems } from "../solid/mark-check.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point, zoneTestOf } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
+import { cutsVinyl } from "./c1-tools.ts";
 import { deviceFindings } from "./device-check.ts";
 import { type Made, madeBy } from "./device-route.ts";
 import { polylines } from "./dxf.ts";
@@ -31,7 +32,13 @@ import {
   webSpots,
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
-import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
+import {
+  isLaserMachine,
+  isO1,
+  MACHINES,
+  type Machine,
+  machineOf,
+} from "./machines.ts";
 import { MATERIALS } from "./materials.ts";
 import type {
   AcceptedPlace,
@@ -68,6 +75,7 @@ export const FINDINGS = [
   "outside",
   "beyond-machine",
   "not-offered",
+  "vinyl-laser",
   "reserved",
   "off-material",
   "overlap",
@@ -139,6 +147,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   outside: "error",
   "beyond-machine": "error",
   "not-offered": "error",
+  "vinyl-laser": "error",
   reserved: "error",
   "off-material": "warning",
   overlap: "warning",
@@ -1015,6 +1024,10 @@ export function checkReport(
       }
       if (machine && !machine.processes.includes(applied)) {
         add("not-offered", [object.id], boxed(object), { ...named, process });
+      }
+      // PVC gives off chlorine under a laser, on whatever plate it lies.
+      if (cutsVinyl(layer) && isLaserMachine(machine?.id)) {
+        add("vinyl-laser", [object.id], boxed(object), named);
       }
       if (lines.following.includes(applied)) {
         following.push(...placed);

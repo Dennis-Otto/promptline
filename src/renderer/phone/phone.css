@@ -2394,6 +2394,10 @@ body[data-paired="false"] .tabs {
   /* The browser scrolls it up and down, and leaves a swipe across it to the page. */
   touch-action: pan-y;
 }
+.guide-chapter {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
 .guide-step-title {
   margin: 0 0 6px;
   color: var(--accent-text);

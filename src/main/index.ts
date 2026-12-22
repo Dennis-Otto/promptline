@@ -1,7 +1,13 @@
 // The entry of the main process, which only Electron runs: the E2E test covers it,
 // the unit tests cover startApp with fakes of Electron.
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -23,11 +29,12 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import { type Attachment, safeName } from "../shared/attachments.ts";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { chatFolders } from "./chat-files.ts";
+import { dataPaths } from "./data-paths.ts";
 import { marksCutter, marksLaser, type StandInHost } from "./marks-stand-in.ts";
 import { MaterialStore } from "./material-store.ts";
 import { o1Printer } from "./o1/index.ts";
@@ -37,7 +44,8 @@ import { solidcraftHost } from "./solidcraft/build.ts";
 import type { Solidcraft } from "./solidcraft/link.ts";
 import type { Updater } from "./updates.ts";
 import { WorkPool } from "./work/thread.ts";
-import { codec, x1Laser, x1Live } from "./x1/index.ts";
+import { writtenFiles } from "./written-files.ts";
+import { codec, keychain, x1Laser, x1Live } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -184,31 +192,17 @@ function spawnClaude(
   }) as unknown as AgentProcess;
 }
 
-/** The configuration of MCP for the agents, which only the user may read. */
-function configFile(content: string): string {
-  const file = path.join(agentFolder(), "mcp.json");
+/** A file of the folder that the agents run in, which only the user may read: the configuration of MCP unless named. */
+function configFile(content: string, name = "mcp.json"): string {
+  const file = path.join(agentFolder(), name);
   writeFileSync(file, content, { mode: 0o600 });
   return file;
 }
-/**
- * The files of the messages of the chat, in the folder of the agents, where Claude
- * Code reads them: a folder of each message, emptied as the app starts, as a new
- * chat starts with it.
- */
-const attachmentFolder = path.join(agentFolder(), "attachments");
-rmSync(attachmentFolder, { recursive: true, force: true });
-let messages = 0;
-function attachments(files: readonly Attachment[]): string[] {
-  messages += 1;
-  const folder = path.join(attachmentFolder, String(messages));
-  mkdirSync(folder, { recursive: true });
-  const taken = new Set<string>();
-  return files.map((file) => {
-    const saved = path.join(folder, safeName(file.name, taken));
-    writeFileSync(saved, file.data, { mode: 0o600 });
-    return saved;
-  });
-}
+// The files of the messages of an older Promptline, which emptied them at each start.
+rmSync(path.join(agentFolder(), "attachments"), {
+  recursive: true,
+  force: true,
+});
 
 // The errors of the main process, kept for the report of problems: watched only,
 // so that one that is thrown still ends the app as it did; a promise refused and
@@ -325,10 +319,14 @@ const lateSolidcraft = (
     ));
   return {
     status: () => linked().then((each) => each.status()),
-    call: (tool, args) => linked().then((each) => each.call(tool, args)),
-    command: (id, params) => linked().then((each) => each.command(id, params)),
+    call: (tool, args, again) =>
+      linked().then((each) => each.call(tool, args, again)),
+    command: (id, params, again) =>
+      linked().then((each) => each.command(id, params, again)),
   };
 };
+
+const data = dataPaths(app.getPath("userData"));
 
 startApp(
   {
@@ -350,57 +348,33 @@ startApp(
     autoUpdater: lateUpdater(),
   },
   {
+    ...data,
     renderer: path.join(here, "..", "renderer"),
     sample: path.join(here, "..", "examples", "Promptline.promptline"),
     preload: path.join(here, "..", "preload", "index.cjs"),
     confirmPreload: path.join(here, "..", "preload", "confirm.cjs"),
-    settings: path.join(app.getPath("userData"), "settings.json"),
-    window: path.join(app.getPath("userData"), "window.json"),
-    recent: path.join(app.getPath("userData"), "recent.json"),
-    limits: path.join(app.getPath("userData"), "agent-limits.json"),
-    written: path.join(app.getPath("userData"), "xtool-files.json"),
-    recipes: path.join(app.getPath("userData"), "recipes.json"),
-    templates: path.join(app.getPath("userData"), "templates"),
-    models: path.join(app.getPath("userData"), "models"),
-    recovery: path.join(app.getPath("userData"), "recovery.promptline"),
-    mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
-    fontCache: path.join(app.getPath("userData"), "font-cache.json"),
-    chatFiles: path.join(app.getPath("userData"), "chat-files"),
-    phones: path.join(app.getPath("userData"), "phones.json"),
-    phoneCertificate: path.join(
-      app.getPath("userData"),
-      "phone-certificate.json",
-    ),
     nestWorker: path.join(here, "nest-worker.cjs"),
   },
   undefined,
   undefined,
   undefined,
   undefined,
-  { spawn: spawnClaude, configFile, attachments, usage: true },
+  {
+    spawn: spawnClaude,
+    configFile,
+    attachments: chatFolders(data.chatFiles).sent,
+    usage: true,
+  },
   undefined,
   laser,
   new ProviderKeys(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
   ),
-  // The token of the C1's pairing, sealed by the system's keychain, else not kept.
+  // The token of the C1's pairing, sealed by the system's keychain, else kept only while
+  // the app runs.
   marksCutter(
-    c1Cutter(
-      app.getPath("userData"),
-      codec,
-      {
-        seal: (token) =>
-          safeStorage.isEncryptionAvailable()
-            ? safeStorage.encryptString(token).toString("base64")
-            : null,
-        open: (sealed) =>
-          safeStorage.isEncryptionAvailable()
-            ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
-            : "",
-      },
-      work,
-    ),
+    c1Cutter(app.getPath("userData"), codec, keychain, work),
     marksStandIn,
   ),
   problems,
@@ -424,6 +398,13 @@ startApp(
       },
       read: (file) => readFileSync(file),
       codec: nativeImage,
+      // What the builds saved, by which a model that the user changed since stays.
+      designs: {
+        ...writtenFiles(
+          path.join(app.getPath("userData"), "solidcraft-files.json"),
+        ),
+        exists: existsSync,
+      },
     },
     // The GIF of an animation, seconds of work, in the thread of the long work.
     (frames, width, height) => work.run("gif", { frames, width, height }),

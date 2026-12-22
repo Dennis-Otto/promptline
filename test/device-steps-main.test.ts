@@ -302,9 +302,24 @@ describe("the steps of the main process", () => {
       open,
     );
     assert.deepEqual(cut, {
-      file: path.join(folder, "Offset test O1-C1 – lines.xs"),
+      file: path.join(folder, "Offset test O1-C1 – lines (x 1, y 0).xs"),
     });
     assert.deepEqual(opened, [printFile, (cut as { file: string }).file]);
+    // The next test, once another offset is kept, is a file of its own, as xTool Studio
+    // would only show the lines of the test before in the tab that it has open.
+    await openOffsetTest(
+      folder,
+      "o1>c1",
+      "cut",
+      { "o1>c1": { x: 1.1, y: -0.2 } },
+      textOf("en"),
+      DEFAULT_MODULES,
+      open,
+    );
+    assert.equal(
+      opened.at(-1),
+      path.join(folder, "Offset test O1-C1 – lines (x 1.1, y -0.2).xs"),
+    );
     // Where xTool Studio is missing, it says why.
     assert.deepEqual(
       await openOffsetTest(

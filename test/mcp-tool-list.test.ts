@@ -9,7 +9,14 @@ import type {
   ListToolsResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { schema2020, startMcp, toolList } from "../src/main/mcp/server.ts";
+import { CLAUDE_ENVIRONMENT } from "../src/main/agents/claude.ts";
+import {
+  FIRST_RULES,
+  RULES,
+  schema2020,
+  startMcp,
+  toolList,
+} from "../src/main/mcp/server.ts";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -39,6 +46,57 @@ async function sdkList(): Promise<ListToolsResult> {
   await server.close();
   return answer.result;
 }
+
+/**
+ * The tools whose descriptions are longer than a client of the user's own reads, such as
+ * Claude Code in a terminal; no other may become so long, and one shortened leaves the list.
+ */
+const LONG: ReadonlySet<string> = new Set([
+  "add_3d_model",
+  "build_in_solidcraft",
+  "check_document",
+  "generate_pictures",
+  "get_document",
+  "make_assembly_guide",
+  "nest_objects",
+  "place_parts",
+  "render_3d",
+  "run_tools",
+  "show_3d",
+]);
+
+describe("the rules and the descriptions that an agent reads", () => {
+  it("come whole to the chat, where Claude Code cuts them at 2,048 characters unless told", async () => {
+    const limit = Number(
+      CLAUDE_ENVIRONMENT.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH,
+    );
+    assert.ok(RULES.length <= limit, `the rules have ${RULES.length}`);
+    for (const { name, description } of (await toolList()).tools) {
+      const { length } = description as string;
+      assert.ok(length <= limit, `${name} has ${length} characters`);
+      assert.ok(
+        length <= FIRST_RULES || LONG.has(name),
+        `${name} has ${length} characters, and a client of the user's own reads the first ${FIRST_RULES}`,
+      );
+    }
+  });
+
+  it("say what matters most first, where a client reads no more", () => {
+    const first = RULES.slice(0, FIRST_RULES);
+    for (const rule of [
+      /^Promptline is a vector editor/,
+      /Write every message in the language that the user writes in/,
+      /Parts to cut out go on a layer that cuts, never on one that engraves/,
+      /before you say that they are done, look at them once with render_preview[^.]*check_document/,
+      /put the changes that don't need each other's answers into one run_tools call/,
+      /the user chooses: don't take one yourself/,
+      /What runs here on the computer comes before the picture model/,
+      /read the drawing with get_document once/,
+    ]) {
+      assert.match(first, rule);
+    }
+  });
+});
 
 describe("the list of the tools", () => {
   it("is the SDK's list made once, without the $schema that each schema repeated", async () => {

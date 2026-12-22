@@ -45,6 +45,8 @@ export function phoneSheetHtml(
     body = `<p class="refusal">${escapeHtml(text("phone.problem", { problem: status.problem }))}</p>`;
   } else if (!status.on) {
     body = `<p class="phone-hint">${escapeHtml(text("phone.offHint"))}</p>`;
+  } else if (status.paused) {
+    body = `<p class="refusal">${escapeHtml(text("phone.paused"))}</p>`;
   } else if (!(first && status.port && status.code)) {
     body = `<p class="refusal">${escapeHtml(text("phone.noNetwork"))}</p>`;
   } else {

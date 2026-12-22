@@ -197,6 +197,10 @@ export function usageAnswer(
   line: string,
   now: number = Date.now(),
 ): { readonly id: string; readonly limits: AgentLimits | null } | null {
+  // Each line of the stream is asked first: only one that has the id is read for it.
+  if (!line.includes(USAGE_REQUEST)) {
+    return null;
+  }
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(line) as Record<string, unknown>;
@@ -405,10 +409,13 @@ export function mcpConfig(url: string, token: string): string {
 /**
  * What the process of Claude Code gets beside its arguments: the tools of Promptline
  * at once, not behind a search for them, which would cost a round of the model at
- * every message.
+ * every message, and the rules of the server and the descriptions of its tools whole:
+ * Claude Code cuts each after 2,048 characters unless told, which left the agent 6 of
+ * the 43 rules.
  */
 export const CLAUDE_ENVIRONMENT: Readonly<Record<string, string>> = {
   ENABLE_TOOL_SEARCH: "false",
+  CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
 };
 
 /**
@@ -487,16 +494,42 @@ export function withTreeKill<
   });
 }
 
-/** Lines of text from a stream of chunks, which may split a line anywhere. */
-export async function* lines(
-  chunks: AsyncIterable<string | Buffer>,
+/**
+ * The text of a stream of chunks, which may split it anywhere: also a letter of several
+ * bytes, such as an umlaut, whose bytes one decoder keeps until the rest of them came.
+ */
+export async function* decoded(
+  chunks: AsyncIterable<string | Uint8Array>,
 ): AsyncGenerator<string> {
-  let rest = "";
+  const decoder = new TextDecoder();
   for await (const chunk of chunks) {
-    const parts = (rest + chunk.toString()).split("\n");
-    rest = parts.pop() as string;
-    yield* parts.filter((part) => part.trim());
+    yield typeof chunk === "string"
+      ? chunk
+      : decoder.decode(chunk, { stream: true });
   }
+  yield decoder.decode();
+}
+
+/**
+ * Lines of text from a stream of chunks, which may split a line anywhere. A line that
+ * isn't whole yet is kept in its pieces, and joined once: one of 20 MB, as a message
+ * with its files that Claude Code says again, comes in 300 of them.
+ */
+export async function* lines(
+  chunks: AsyncIterable<string | Uint8Array>,
+): AsyncGenerator<string> {
+  let pieces: string[] = [];
+  for await (const text of decoded(chunks)) {
+    const [first, ...others] = text.split("\n") as [string, ...string[]];
+    pieces.push(first);
+    const last = others.pop();
+    if (last !== undefined) {
+      const whole = [pieces.join(""), ...others];
+      pieces = [last];
+      yield* whole.filter((line) => line.trim());
+    }
+  }
+  const rest = pieces.join("");
   if (rest.trim()) {
     yield rest;
   }
@@ -748,10 +781,6 @@ export class ClaudeChat {
     steering?: Steering,
     blocks: readonly MessageBlock[] = [],
   ): AsyncGenerator<ChatEvent> {
-    if (signal?.aborted) {
-      yield { type: "done", ok: false, text: "" };
-      return;
-    }
     // One message at a time, so that a second one can't start a second process.
     const before = this.#queue;
     const { promise, resolve: release } = Promise.withResolvers<void>();
@@ -759,6 +788,11 @@ export class ClaudeChat {
     this.#turning += 1;
     try {
       await before;
+      // Stopped before its turn came: no process starts for it.
+      if (signal?.aborted) {
+        yield { type: "done", ok: false, text: "" };
+        return;
+      }
       yield* this.#turn(prompt, turn, text, signal, steering, blocks);
     } finally {
       this.#turning -= 1;
@@ -811,6 +845,13 @@ export class ClaudeChat {
     // The messages of the user that Claude Code has on its input and didn't read yet.
     const unread: Steer[] = [];
     for (;;) {
+      // Stopped while its process started or took another model: a signal that ended
+      // already tells nobody, so it is asked. The process, which got nothing of the
+      // message, waits for the next.
+      if (signal?.aborted) {
+        yield { type: "done", ok: false, text: "" };
+        return;
+      }
       const asked = live;
       const waited = asked.turns > 0 || asked.warm === true;
       asked.turns += 1;

@@ -234,6 +234,14 @@ async function bedHeight(link: X1Link): Promise<number> {
   return v;
 }
 
+/**
+ * How high the bed stands for a photo, in mm, as far as the X1 says; else down, as it
+ * stands but while something raised it. A photo must not fail for it.
+ */
+async function raisedBy(link: X1Link): Promise<number> {
+  return bedHeight(link).catch(() => 0);
+}
+
 /** Where the red dot lies from the laser's spot, as the X1 keeps it. */
 async function dotOffset(link: X1Link): Promise<Point> {
   const config = await link
@@ -690,6 +698,19 @@ function measured(record: LaserRecord | null): LaserRecord | null {
   };
 }
 
+/**
+ * Whether two lasers are one: by their serial numbers where both say one, else by
+ * their address, as one paired by its address alone has no serial number.
+ */
+function sameLaser(
+  one: Pick<LaserRecord, "ip" | "serial">,
+  two: Pick<LaserRecord, "ip" | "serial">,
+): boolean {
+  return one.serial && two.serial
+    ? one.serial === two.serial
+    : one.ip === two.ip;
+}
+
 /** A photo of a detail photo as laid, kept to match it with its neighbours and lay it again. */
 interface MosaicTile {
   /** Its file, as the laser sent it. */
@@ -780,7 +801,9 @@ export class Laser {
 
   /**
    * Pairs with the laser at an address, which asks for its button: `button` says so to
-   * the user, then the pairing waits for the press; the record is kept.
+   * the user, then the pairing waits for the press; the record is kept. The same laser
+   * paired again keeps what the test cross found; another one starts anew, as each
+   * camera lies a little elsewhere.
    */
   async pair(
     laser: Pick<FoundLaser, "ip" | "name" | "serial">,
@@ -790,7 +813,8 @@ export class Laser {
       const { link, fingerprint } = this.deps.link(laser.ip, null);
       const token = await link.connect("", button);
       link.close();
-      const before = measured(this.deps.store.read());
+      const kept = measured(this.deps.store.read());
+      const before = kept && sameLaser(kept, laser) ? kept : null;
       this.deps.store.write({
         ip: laser.ip,
         name: laser.name,
@@ -822,13 +846,24 @@ export class Laser {
     return record;
   }
 
+  /**
+   * Keeps changes of the paired laser's record as it is by now, so that a token renewed
+   * meanwhile stays; nothing where the user forgot the laser meanwhile.
+   */
+  #keep(changes: Partial<LaserRecord>): void {
+    const record = measured(this.deps.store.read());
+    if (record) {
+      this.deps.store.write({ ...record, ...changes });
+    }
+  }
+
   /** A link with the paired laser, its session open, the token it issued kept. */
   async #connected(): Promise<{ link: X1Link; record: LaserRecord }> {
     const record = this.#record();
     const { link } = this.deps.link(record.ip, record.fingerprint);
     const token = await link.connect(record.token);
     if (token !== record.token) {
-      this.deps.store.write({ ...record, token });
+      this.#keep({ token });
     }
     return { link, record };
   }
@@ -888,7 +923,7 @@ export class Laser {
           camera,
           corner,
           calibrated.frame,
-          this.#depth(record, thickness, height),
+          this.#depth(record, thickness, height, bed),
         )
       : livePlace(
           calibrated,
@@ -1106,24 +1141,37 @@ export class Laser {
   /**
    * Where a camera's frame begins on the bed. The overview camera's whole frame, as
    * xTool Studio shows it, the bed beyond the laser's reach too: its corner lies before
-   * the laser's origin by the alignment. The close camera's beside the laser head.
+   * the laser's origin by the alignment. The close camera's beside the laser head. Both
+   * see the material nearer where the bed stands raised, as one that a measurement
+   * raised stays where the link to the X1 dropped before it went down again.
    */
-  #place(link: X1Link, record: LaserRecord, camera: BedCamera): Promise<Place> {
+  async #place(
+    link: X1Link,
+    record: LaserRecord,
+    camera: BedCamera,
+  ): Promise<Place> {
     return camera === "near"
       ? this.#nearPlace(link, record)
-      : Promise.resolve({
+      : {
           corner: [-record.alignment[0], -record.alignment[1]],
-          bed: 0,
-        });
+          bed: await raisedBy(link),
+        };
   }
 
   /**
    * The depth in the overview camera's frame that its photo is made straight at: at the
    * height that the red dot measured, as xTool Studio makes it, else for material of a
-   * thickness on the honeycomb.
+   * thickness on the honeycomb; nearer by as much as the bed stands raised.
    */
-  #depth(record: LaserRecord, thickness: number, height?: number): number {
-    return height === undefined ? record.bedZ - thickness : DOT_ZERO_Z - height;
+  #depth(
+    record: LaserRecord,
+    thickness: number,
+    height: number | undefined,
+    bed: number,
+  ): number {
+    const top =
+      height === undefined ? record.bedZ - thickness : DOT_ZERO_Z - height;
+    return top - bed;
   }
 
   /**
@@ -1179,14 +1227,14 @@ export class Laser {
       width: size.width,
       height: size.height,
       z: far
-        ? this.#depth(record, thickness, height)
+        ? this.#depth(record, thickness, height, shot.bed)
         : this.#nearDepth(record, thickness, height, shot.bed),
       scale: SCALES[shot.camera],
     });
     return { image, size };
   }
 
-  /** The straight photo of a camera, and where it lies, from a session. */
+  /** The straight photo of a camera, where it lies, and how high the bed stood, from a session. */
   async #straight(
     link: X1Link,
     record: LaserRecord,
@@ -1197,12 +1245,14 @@ export class Laser {
     corner: Point;
     size: { width: number; height: number };
     model: Camera;
+    bed: number;
   }> {
     const shot = await this.#shoot(link, record, camera);
     return {
       ...(await this.#straightened(shot, record, thickness)),
       corner: shot.corner,
       model: shot.model,
+      bed: shot.bed,
     };
   }
 
@@ -1691,9 +1741,10 @@ export class Laser {
    * turn, roughly, and where that lies far below the dot, the head goes home, the bed
    * rises and the dot measures again, precisely, else precisely where it is. A risen
    * bed goes down beneath the head at home before the next point. Whatever happens,
-   * measure mode goes off, the head home and a risen bed back down, so that a photo
-   * sees the bed where its camera expects it. The window asks the user before the head
-   * moves (decisions 0231 and 0253); several points are one question.
+   * measure mode goes off, the head home and a risen bed back down, as far as the X1
+   * still listens: where it doesn't, as once the link dropped, the error says that the
+   * bed may stand raised, and nothing moves by itself later. The window asks the user
+   * before the head moves (decisions 0231 and 0253); several points are one question.
    */
   measureHeights(points: readonly Point[]): Promise<number[]> {
     if (points.length === 0 || points.length > MAX_HEIGHTS) {
@@ -1731,6 +1782,21 @@ export class Laser {
     let measuring = false;
     let lifted = false;
     const heights: number[] = [];
+    // The end of a measurement: whether the bed is down again, as far as it rose.
+    const ended = async (): Promise<boolean> => {
+      if (measuring) {
+        await quietly(() => measureMode(link, "off"));
+      }
+      // The head home first: the bed goes down only beneath it.
+      await quietly(() => move(link, { x: 0, y: 0 }));
+      return (
+        !lifted ||
+        move(link, { v: 0 }).then(
+          () => true,
+          () => false,
+        )
+      );
+    };
     try {
       await move(link, {
         x: CALIBRATION_BLOCK[0],
@@ -1778,17 +1844,16 @@ export class Laser {
         }
         heights.push(round(height));
       }
-      return heights;
-    } finally {
-      if (measuring) {
-        await quietly(() => measureMode(link, "off"));
-      }
-      // The head home first: the bed goes down only beneath it.
-      await quietly(() => move(link, { x: 0, y: 0 }));
-      if (lifted) {
-        await quietly(() => move(link, { v: 0 }));
-      }
+    } catch (error) {
+      throw (await ended())
+        ? error
+        : new LaserError(
+            "bed-raised",
+            `${(error as Error).message} The bed of the X1 may still stand raised: a new measurement lowers it first.`,
+          );
     }
+    await ended();
+    return heights;
   }
 
   /** The constants of the measurement, from the X1, else from xTool Studio's copy. */
@@ -1812,7 +1877,7 @@ export class Laser {
   alignCamera(thickness: number): Promise<Alignment> {
     return this.#alone(() =>
       this.#session(async (link, record) => {
-        const { image, model, corner } = await this.#straight(
+        const { image, model, corner, bed } = await this.#straight(
           link,
           record,
           "far",
@@ -1839,15 +1904,15 @@ export class Laser {
           [cx - ax, cy - ay],
         );
         // The surface lies as much nearer than assumed as the crosses spread more.
-        const assumed = record.bedZ - thickness;
+        const assumed = this.#depth(record, thickness, undefined, bed);
         const surface = cz + (assumed - cz) / fit.scale;
         const alignment: Point = [
           round(ax + fit.shift[0] / fit.scale),
           round(ay + fit.shift[1] / fit.scale),
         ];
         const bedZ =
-          pairs.length > 1 ? round(surface + thickness) : record.bedZ;
-        this.deps.store.write({ ...record, alignment, bedZ });
+          pairs.length > 1 ? round(surface + thickness + bed) : record.bedZ;
+        this.#keep({ alignment, bedZ });
         return { found: pairs.length, of: CROSSES.length, alignment, bedZ };
       }),
     );

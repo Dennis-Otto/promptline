@@ -192,6 +192,23 @@ export function localAnswer(
   });
 }
 
+/** What a tool here gives, or a refusal as soon as the signal ends it, however long it takes. */
+export async function untilStopped<Result>(
+  work: Promise<Result>,
+  signal: AbortSignal,
+): Promise<Result> {
+  return Promise.race([
+    work,
+    new Promise<never>((_resolve, reject) => {
+      const stop = () => reject(signal.reason);
+      if (signal.aborted) {
+        stop();
+      }
+      signal.addEventListener("abort", stop, { once: true });
+    }),
+  ]);
+}
+
 /** The words of a message, in small letters, without its punctuation. */
 function wordsOf(prompt: string): string[] {
   return prompt

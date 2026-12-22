@@ -59,7 +59,7 @@ mac:
   target:
     - dmg
     - zip
-  category: public.app-category.productivity
+  category: public.app-category.graphics-design
   # The type of document that the app owns, which Finder shows as its kind.
   fileAssociations:
     - ext: promptline
@@ -68,7 +68,7 @@ mac:
       rank: Owner
 linux:
   target: AppImage
-  category: Utility
+  category: Graphics
   # The type of the file in the app's desktop entry, where the desktop installs it.
   fileAssociations:
     - ext: promptline

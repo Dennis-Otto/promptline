@@ -1,6 +1,6 @@
 # The O1 is only read, and its board comes from xTool Studio
 
-- Status: accepted
+- Status: accepted; its "never calls a scan" replaced by [0496](0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)
 - Date: 2026-12-12
 
 ## Context

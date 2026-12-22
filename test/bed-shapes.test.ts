@@ -842,6 +842,19 @@ describe("the tools of the chat", () => {
       stepLabel("Find the material on the photo", "de"),
       "Material auf dem Foto finden",
     );
+    // Another photo of the bed that comes meanwhile stays, with what was found on it.
+    const later = workspace(photographed, CLAMPED);
+    const finding = call(later, "set_material_zone", { find: true });
+    later.history.commit({
+      label: "By hand",
+      author: { kind: "user" },
+      operations: [{ type: "set-bed", bed: BED }],
+    });
+    await assert.rejects(
+      async () => finding,
+      /The photo of the bed changed while its material was found/,
+    );
+    assert.equal(later.history.document.bed, BED);
     // A bare bed: nothing found, and nothing of the older photo kept.
     const bare = workspace(photographed, bedPhoto(400, 250, []));
     const none = (await call(bare, "set_material_zone", {

@@ -258,7 +258,7 @@ describe("the free sheet on the scan under the drawing", () => {
     });
   });
 
-  it("sets the zone from the chat, by the margin given", () => {
+  it("sets the zone from the chat, by the margin given", async () => {
     const tool = TOOLS.find((each) => each.name === "set_material_zone");
     assert.ok(tool);
     const space = (cutter: Workspace["cutter"]): Workspace => ({
@@ -267,8 +267,8 @@ describe("the free sheet on the scan under the drawing", () => {
       changed: () => {},
       cutter,
     });
-    const run = (workspace: Workspace, args: Record<string, unknown>) =>
-      tool.run(workspace, args as never) as {
+    const run = async (workspace: Workspace, args: Record<string, unknown>) =>
+      (await tool.run(workspace, args as never)) as {
         zone: { area: number } | null;
       };
     const paired = (image: Rgba | null) =>
@@ -280,8 +280,8 @@ describe("the free sheet on the scan under the drawing", () => {
         picture: () => image,
       }) as never;
     const workspace = space(paired(CARD_SCAN));
-    const near = run(workspace, { scan: true, margin: 1 });
-    const far = run(space(paired(CARD_SCAN)), { scan: true });
+    const near = await run(workspace, { scan: true, margin: 1 });
+    const far = await run(space(paired(CARD_SCAN)), { scan: true });
     assert.ok((near.zone?.area ?? 0) > (far.zone?.area ?? 0));
     assert.equal(
       workspace.history.steps.at(-1)?.label,
@@ -289,19 +289,21 @@ describe("the free sheet on the scan under the drawing", () => {
     );
     const line = (t: number) =>
       t > 1 && Math.abs(t - Math.round(t / 25.4) * 25.4) < 0.3;
-    assert.throws(
-      () =>
-        run(
-          space(
-            paired(scan(200, 160, (x, y) => (line(x) || line(y) ? GRID : MAT))),
-          ),
-          { scan: true },
+    await assert.rejects(
+      run(
+        space(
+          paired(scan(200, 160, (x, y) => (line(x) || line(y) ? GRID : MAT))),
         ),
+        { scan: true },
+      ),
       /No free sheet/,
     );
-    assert.throws(() => run(space(undefined), { scan: true }), /fetch_c1_scan/);
-    assert.throws(
-      () => run(space(paired(null)), { scan: true }),
+    await assert.rejects(
+      run(space(undefined), { scan: true }),
+      /fetch_c1_scan/,
+    );
+    await assert.rejects(
+      run(space(paired(null)), { scan: true }),
       /no scan of the C1 under it/,
     );
   });

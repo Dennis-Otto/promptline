@@ -1569,4 +1569,20 @@ describe("the steps of a scan of the O1 or the C1", () => {
       /^Der Deckel des O1 ist offen/,
     );
   });
+
+  it("say that the bed of the X1 may stand raised after a measurement that broke off", () => {
+    const raised = {
+      ok: false as const,
+      problem: "bed-raised" as const,
+      message: "The link closed.",
+    };
+    assert.match(
+      laserProblemText(raised, "en", "x1"),
+      /^The measurement broke off, and the bed of the X1 may still stand raised\. .*lowers the bed first\.$/,
+    );
+    assert.match(
+      laserProblemText(raised, "de", "x1"),
+      /das Bett des X1 steht vielleicht noch angehoben\. .*senkt das Bett zuerst ab\.$/,
+    );
+  });
 });

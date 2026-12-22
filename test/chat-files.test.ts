@@ -70,6 +70,26 @@ describe("the files that the chat makes for itself", () => {
     );
   });
 
+  it("keeps the files sent with each message in a folder of its own, over a start, under names that a file can have", () => {
+    const { root, temp, folders } = places();
+    const sketch = (byte: number) => ({
+      name: "Sketch.png",
+      data: new Uint8Array([byte]),
+    });
+    const first = folders.sent([sketch(1), sketch(2), sketch(3)]);
+    assert.deepEqual(
+      first.map((file) => path.basename(file)),
+      ["Sketch.png", "Sketch (2).png", "Sketch (3).png"],
+    );
+    // The next start sends one of the same name, which gets no path of before.
+    const again = chatFolders(root, temp);
+    const [second] = again.sent([sketch(4)]);
+    assert.ok(second && !first.includes(second));
+    const attached = attachedFiles(undefined, again.toolPictures, again);
+    assert.deepEqual([...attached.read(first[0] as string)], [1]);
+    assert.deepEqual([...attached.read(second)], [4]);
+  });
+
   it("copies a guide and the pictures of a temporary folder of before into the app's data, and its old path reads the copy", () => {
     const { temp, root, folders } = places();
     const guideFolder = path.join(temp, `${GUIDE_FOLDER}abc`);

@@ -45,12 +45,18 @@ describe("the model that Automatic takes for a message", () => {
       "Mach ein Foto daraus",
       "Eine Serie von fünf Schildern",
       "Make a new one",
+      // The same words as a question or a noun, as one asks in German.
+      "Kannst du mir ein Regal bauen?",
+      "Kannst du eine Lampe entwerfen?",
+      "Mach mir eine Zeichnung von einem Fuchs",
+      "Fang mit neuem Material an",
     ]) {
       assert.equal(followUp(prompt), STRONG_MODEL, prompt);
     }
     // A word that holds one of them inside it is none of them.
     assert.equal(followUp("Renew the spacing"), FAST_MODEL);
     assert.equal(followUp("Rename the layer"), FAST_MODEL);
+    assert.equal(followUp("Mach den Aufbau niedriger"), FAST_MODEL);
   });
 
   it("sends a click on an answer that the agent offered to the fast model, where it is small", () => {

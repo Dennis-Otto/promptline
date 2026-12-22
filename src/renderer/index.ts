@@ -319,6 +319,7 @@ import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
+  plateSheet,
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
@@ -9122,8 +9123,9 @@ messages.addEventListener("pointerdown", (event) => {
   showingBefore = true;
   button.setPointerCapture(event.pointerId);
   button.setAttribute("aria-pressed", "true");
-  void window.app.turnBefore(row.dataset.turn ?? "").then((before) => {
-    if (showingBefore) {
+  void window.app.turnBefore(row.dataset.turn ?? "").then((sent) => {
+    const before = documents.carried(sent);
+    if (showingBefore && before) {
       draw(before);
     }
   });
@@ -10681,6 +10683,7 @@ async function run(command: MenuCommand) {
           current,
           DEFAULT_REGISTRATION,
           text("registration.layer"),
+          plateSheet(current, plateShown),
         ),
       );
       return;
@@ -13691,11 +13694,19 @@ const phoneButton = document.querySelector(
   '#titlebar [data-command="phone"]',
 ) as HTMLElement;
 let phoneTimer: number | undefined;
+/** Asks how the phones stand, with a code that pairs one only while the sheet shows it. */
+function askPhone() {
+  void window.app.phone.status(phoneSheet.open).then(showPhone);
+}
 function showPhone(status: PhoneStatus) {
   phoneButton.dataset.on = String(status.on);
   phoneButton.dataset.connected = String(status.connected > 0);
   if (phoneSheet.open) {
     phoneForm.innerHTML = phoneSheetHtml(status, locale);
+    // A new code comes a moment after wrong ones ended the last.
+    if (status.paused) {
+      window.setTimeout(askPhone, 5_000);
+    }
   }
 }
 // The push of Home Assistant, in a form of its own, which the status leaves as it is.
@@ -13755,10 +13766,7 @@ async function openPhoneSheet() {
   void showNotify();
   // The code to pair with changes after a while: the sheet asks anew while it is open.
   window.clearInterval(phoneTimer);
-  phoneTimer = window.setInterval(
-    () => void window.app.phone.status().then(showPhone),
-    30_000,
-  );
+  phoneTimer = window.setInterval(askPhone, 30_000);
 }
 phoneSheet.addEventListener("close", () => window.clearInterval(phoneTimer));
 phoneForm.addEventListener("change", (event) => {
@@ -13778,10 +13786,8 @@ phoneForm.addEventListener("click", (event) => {
     void window.app.phone.remove(remove.dataset.remove).then(showPhone);
   }
 });
-window.app.phone.onChanged(
-  () => void window.app.phone.status().then(showPhone),
-);
-void window.app.phone.status().then(showPhone);
+window.app.phone.onChanged(askPhone);
+askPhone();
 window.app.phone.onPrompt(async ({ prompt, files, objects, choice }) => {
   // A picture of a slideshow chosen on the phone, as if Use This One was clicked here.
   if (choice) {
@@ -13989,7 +13995,10 @@ quoteForm.addEventListener("submit", (event) => {
     .quotePdf({ ...quoteAsk(), design: activeTabName })
     .then((saved) => {
       if (saved) {
-        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.textContent =
+          "name" in saved
+            ? text("quote.saved", { name: saved.name })
+            : text("quote.notSaved", { why: saved.problem });
         quoteSaved.hidden = false;
       }
     })

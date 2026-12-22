@@ -20,12 +20,20 @@ import {
   type PdfSource,
 } from "../shared/document/pdf-draw.ts";
 import type { PdfPage, PdfRead } from "../shared/document/pdf-import.ts";
+import type { Work } from "./work/jobs.ts";
+import { SIDE_THREADS } from "./work/thread.ts";
 
 /** The endings of the files that the import reads as PDF: PDF, and .ai of Illustrator with its PDF inside. */
 export const PDF_FILE = /\.(pdf|ai)$/i;
 
 /** The most pages that one import reads, as many as the plates of a drawing. */
 export const MAX_PDF_PAGES = 50;
+
+/**
+ * How many pages of a PDF have their pictures made PNGs at once: one for each thread
+ * side by side, so that a scan of many pages keeps the pixels of a few only.
+ */
+export const PAGES_AT_ONCE = SIDE_THREADS;
 
 /** How long the reading waits for a font or a picture that pdf.js still decodes, in ms. */
 export const OBJECT_WAIT = 20_000;
@@ -192,13 +200,44 @@ function dataFolder(name: string): string {
 }
 
 /**
+ * A page with its pictures made PNGs by the thread of the work, as the document keeps
+ * them, rather than by the main process as they come in: half a second for each page of
+ * a scan at 300 dpi.
+ */
+async function withPngs(page: PdfPage, work: Work): Promise<PdfPage> {
+  return {
+    ...page,
+    drawing: {
+      ...page.drawing,
+      drawn: await Promise.all(
+        page.drawing.drawn.map(async (each) =>
+          each.kind === "picture"
+            ? {
+                ...each,
+                pixels: await work.run("png", {
+                  width: each.columns,
+                  height: each.rows,
+                  rgba: each.pixels,
+                }),
+                png: true as const,
+              }
+            : each,
+        ),
+      ),
+    },
+  };
+}
+
+/**
  * The pages of a PDF, read into their drawings in mm: those that `wanted` names by
- * their numbers from 1, else all of them up to MAX_PDF_PAGES. Throws an Error that says
- * why where the file isn't a PDF, is locked by a password, or names a page it hasn't.
+ * their numbers from 1, else all of them up to MAX_PDF_PAGES; their pictures as PNGs
+ * where `work` is given, which makes them. Throws an Error that says why where the file
+ * isn't a PDF, is locked by a password, or names a page it hasn't.
  */
 export async function readPdf(
   bytes: Uint8Array,
   wanted?: readonly number[],
+  work?: Work,
 ): Promise<PdfRead> {
   if (!isPdf(bytes)) {
     throw new Error("The file is no PDF.");
@@ -240,8 +279,9 @@ export async function readPdf(
     const shows = await pdf.getOptionalContentConfig();
     const visible = (properties: unknown) =>
       shows.isVisible(properties as Parameters<typeof shows.isVisible>[0]);
-    const pages: PdfPage[] = [];
+    const pages: (PdfPage | Promise<PdfPage>)[] = [];
     for (const number of numbers) {
+      await pages[pages.length - PAGES_AT_ONCE];
       const page = await pdf.getPage(number);
       const viewport = page.getViewport({ scale: MM_PER_PT });
       const operators = (await page.getOperatorList({
@@ -253,15 +293,16 @@ export async function readPdf(
         viewport.transform as unknown as Matrix,
         sourceOf(await dependencies(operators, stores), stores, visible),
       );
-      pages.push({
+      const read = {
         number,
         width: viewport.width,
         height: viewport.height,
         drawing,
-      });
+      };
+      pages.push(work ? withPngs(read, work) : read);
       page.cleanup();
     }
-    return { count, pages };
+    return { count, pages: await Promise.all(pages) };
   } finally {
     await task.destroy();
   }

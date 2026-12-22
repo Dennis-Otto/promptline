@@ -225,6 +225,12 @@ export function depthLookText(
             remake: text("depth.remakePictureModel"),
           }
         : { title: text("depth.look.drawn"), detail: "", busy: false };
+    case "tab-kept":
+      return {
+        title: text("tabs.kept"),
+        detail: text("tabs.keptWhy"),
+        busy: false,
+      };
     default:
       return {
         title: text("depth.look.failed"),

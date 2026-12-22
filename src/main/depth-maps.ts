@@ -81,6 +81,12 @@ function failed(
   return new DocumentError(message);
 }
 
+/** Any other error, such as a full disk or a step that the drawing refuses, which the window shows as well. */
+function brokeOff(host: DepthHost, error: unknown): DocumentError {
+  const { message } = error as Error;
+  return failed(host, "broke", message, message);
+}
+
 /**
  * Makes a depth map of a picture, right above it, or a new one in the place of a depth
  * map that the call names, made the way it says, here on the computer unless it says
@@ -131,7 +137,11 @@ export async function makeDepthMap(
         `The window made no depth map${answer ? `: ${answer.unavailable}` : ", as it couldn't read the picture"}.`,
       );
     }
-    commit(answer.label, [...answer.operations]);
+    try {
+      commit(answer.label, [...answer.operations]);
+    } catch (error) {
+      throw brokeOff(host, error);
+    }
     const added = answer.operations.flatMap((operation) =>
       operation.type === "add-object" ? [operation.object.id] : [],
     );
@@ -151,10 +161,9 @@ export async function makeDepthMap(
         host.showDepth?.({ kind: "download", received, total }),
       );
     } catch (error) {
-      if (error instanceof DepthModelError) {
-        throw failed(host, error.reason, error.message);
-      }
-      throw error;
+      throw error instanceof DepthModelError
+        ? failed(host, error.reason, error.message)
+        : brokeOff(host, error);
     }
     host.showDepth?.({ kind: "estimating" });
     return place();

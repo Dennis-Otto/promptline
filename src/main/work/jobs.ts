@@ -12,6 +12,7 @@ import {
   findBlanks,
 } from "../../shared/camera/blank.ts";
 import { type OnBed, onBed, onMat } from "../../shared/camera/found.ts";
+import { scanFreeZone } from "../../shared/camera/free.ts";
 import {
   type Camera,
   type Point,
@@ -30,6 +31,7 @@ import {
   mosaicPairs,
 } from "../../shared/camera/mosaic.ts";
 import { type Affine, MAT_SCALE, matScan } from "../../shared/camera/scan.ts";
+import { type PrintKinds, scanLoops } from "../../shared/camera/scan-cut.ts";
 import {
   STUDIO_TONE,
   type StripGeometry,
@@ -67,12 +69,14 @@ import {
   type CrystalView,
   crystalPicture,
 } from "../../shared/crystal/render.ts";
-import { keysOf } from "../../shared/document/acknowledge.ts";
+import { keysOf, withSource } from "../../shared/document/acknowledge.ts";
+import type { BedPhoto } from "../../shared/document/bed.ts";
 import {
   boxesOf,
   type Finding,
   checkReport as findingsOf,
   MIN_GAP,
+  sourceKeys,
 } from "../../shared/document/check.ts";
 import type { InkPrices } from "../../shared/document/device-cost.ts";
 import { documentDxf } from "../../shared/document/dxf.ts";
@@ -87,8 +91,11 @@ import type {
 import type {
   Document,
   DrawObject,
+  Id,
   ModelOf,
 } from "../../shared/document/model.ts";
+import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
+import type { Operation } from "../../shared/document/operations.ts";
 import {
   BOARD_GREY,
   type Box,
@@ -105,7 +112,10 @@ import {
   passPixels,
   smallerSize,
 } from "../../shared/document/pass-mask.ts";
-import { registerOnScan } from "../../shared/document/pass-register.ts";
+import {
+  type Registered,
+  registerOnScan,
+} from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
 import {
   type PersonalRequest,
@@ -118,14 +128,31 @@ import type {
   PassMask,
 } from "../../shared/document/print-passes.ts";
 import { quoteJob } from "../../shared/document/quote.ts";
-import { drawingStairs } from "../../shared/document/smooth-path.ts";
+import {
+  drawingStairs,
+  smoothEdit,
+} from "../../shared/document/smooth-path.ts";
+import {
+  type SvgFile,
+  type SvgFilesOptions,
+  svgFilesEdit,
+} from "../../shared/document/svg-files.ts";
+import { readXtool } from "../../shared/document/xcs-import.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
+import type { XsNames, XsRead } from "../../shared/document/xs-import.ts";
+import {
+  finishedDraft,
+  type RegionEdit,
+  regionFiles,
+} from "../../shared/drafts.ts";
 import {
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
+import { fileModel } from "../papercraft.ts";
+import { regionEditOf } from "../region-job.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
 import { digestOf } from "../written-files.ts";
@@ -320,6 +347,18 @@ export interface StripsAsk {
   readonly size: { readonly width: number; readonly height: number };
 }
 
+/** A scan of the C1 under the drawing, its pixels, and the margin of its free sheet in mm. */
+export interface SheetAsk {
+  readonly photo: BedPhoto;
+  readonly image: Rgba;
+  readonly margin: number;
+}
+
+/** A scan or a photo under the drawing, and how to cut around its print. */
+export interface PrintAsk extends SheetAsk {
+  readonly kinds?: PrintKinds | undefined;
+}
+
 /** The curve by which xTool Studio makes its stitched scans brighter. */
 const STUDIO_TABLE = toneTable(STUDIO_TONE);
 
@@ -337,6 +376,13 @@ export interface BlankSearch {
  */
 let opened: { readonly opening: number; readonly document: Document } | null =
   null;
+/** Paths to clean up, by their ids, or all of the drawing. */
+interface PathsAsk {
+  readonly document: Document;
+  readonly ids: readonly Id[] | undefined;
+  readonly tolerance: number | undefined;
+}
+
 /** How many projects the thread opened. */
 let openings = 0;
 
@@ -383,6 +429,42 @@ export const JOBS = {
     opened = null;
     return new Uint8Array(boxesOf(document).buffer);
   },
+  /** A project of xTool Studio or of xTool Creative Space read, as readXtool. */
+  readXtool: ({
+    name,
+    bytes,
+    names,
+  }: {
+    name: string;
+    bytes: Uint8Array;
+    names?: XsNames | undefined;
+  }): XsRead => readXtool(name, bytes, names),
+  /** A picture as a PNG, such as one of a page of a PDF, on one of the threads side by side. */
+  png: (pixels: Pixels): Uint8Array => encodePng(pixels),
+  /** What an edit of a region of a picture starts from, read from the PNGs of the picture and its mask, as regionEditOf. */
+  regionEdit: ({ bytes, mask }: { bytes: Uint8Array; mask: Uint8Array }) =>
+    regionEditOf(bytes, decodePng(mask)),
+  /** The PNGs that an edit of a region goes to a picture model with, as regionFiles. */
+  regionFiles: ({ edit, marked }: { edit: RegionEdit; marked: boolean }) =>
+    regionFiles(edit, marked),
+  /** A new picture as its request wants it, as finishedDraft, on one of the threads side by side. */
+  finishedDraft: ({
+    bytes,
+    clear,
+    edit,
+  }: {
+    bytes: Uint8Array;
+    clear: boolean;
+    edit?: RegionEdit | undefined;
+  }) => finishedDraft(bytes, clear, edit),
+  /** The keys of the findings that the shapes of a file bring, as sourceKeys finds them. */
+  sourceKeys: ({
+    document,
+    added,
+  }: {
+    document: Document;
+    added: readonly Id[];
+  }): string[] => sourceKeys(document, added),
   /** What check_document says of a design, as checkReport. */
   check: ({
     document,
@@ -395,6 +477,16 @@ export const JOBS = {
     gap?: number | undefined;
     accepted?: boolean | undefined;
   }) => checkReport(document, machines, gap, accepted),
+  /** Every finding of a design with all its places, as acknowledge_findings lets them stand. */
+  findings: ({
+    document,
+    machines,
+    gap,
+  }: {
+    document: Document;
+    machines: readonly Machine[];
+    gap?: number | undefined;
+  }) => findingsOf(document, machines, gap === undefined ? {} : { gap }),
   /** How long the laser runs a document, as timeOf. */
   time: ({
     document,
@@ -456,8 +548,80 @@ export const JOBS = {
     drawings: readonly (DrawObject & { kind: "path" })[];
     longest: number;
   }) => drawingStairs(drawings, longest),
+  /** The step that makes paths smooth, as smoothEdit: a second for some fifty parts of a trace. */
+  smooth: ({
+    document,
+    ids,
+    tolerance,
+  }: {
+    document: Document;
+    ids: readonly Id[];
+    tolerance: number | undefined;
+  }) => smoothEdit(document, ids, tolerance),
+  /** The step that cleans up paths, as normalizeEdit; null where nothing would change. */
+  normalize: ({ document, ids, tolerance }: PathsAsk) =>
+    normalizeEdit(document, ids, tolerance),
+  /** What cleaning paths up would do, as pathTrouble. */
+  pathTrouble: ({ document, ids, tolerance }: PathsAsk) =>
+    pathTrouble(document, ids, tolerance),
+  /** The step that places SVG files, as svgFilesEdit, with the findings that they bring (withSource). */
+  svgFiles: ({
+    document,
+    files,
+    size,
+    options,
+    machines,
+  }: {
+    document: Document;
+    files: readonly SvgFile[];
+    size: number | null;
+    options: SvgFilesOptions;
+    machines: readonly Machine[];
+  }) => {
+    const made = svgFilesEdit(document, files, size, options);
+    return {
+      ...made,
+      operations: withSource(document, made.operations, machines),
+    };
+  },
+  /** What marks the findings that the objects of a file bring, as withSource adds it to their step. */
+  source: ({
+    document,
+    operations,
+    machines,
+  }: {
+    document: Document;
+    operations: readonly Operation[];
+    machines: readonly Machine[];
+  }) => withSource(document, operations, machines).slice(operations.length),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
+  /**
+   * As unfold, of a model in a file, which is read here first as fileModel reads it, with
+   * those beside it by their names: also the pictures of its materials that are PNGs,
+   * and the names of them all.
+   */
+  unfoldFile: ({
+    file,
+    bytes,
+    beside,
+    ...ask
+  }: Omit<UnfoldModel, "mesh"> & {
+    file: string;
+    bytes: Uint8Array;
+    beside: ReadonlyMap<string, Uint8Array>;
+  }) => {
+    const { mesh, pictures } = fileModel(
+      file,
+      bytes,
+      (name) => beside.get(name) ?? null,
+    );
+    return {
+      ...unfoldModel({ ...ask, mesh }),
+      pictures,
+      textures: mesh.textures ?? [],
+    };
+  },
   /**
    * The crystal of a plate, made in one go for what asks for it: its points, from the
    * pictures that crystalSources names, each a PNG read here or pixels, and as asked
@@ -617,10 +781,6 @@ export const JOBS = {
     mask: PassMask;
   }): number => maskShare(passMask(pixels, size, mask)),
   /**
-   * The exact outlines of the blanks on a scan, or of the one at a point, as findBlanks
-   * finds them, each stage as it is done.
-   */
-  /**
    * A raw scan of the C1 made straight onto its mat by its calibration, and the material
    * found on it without the bare mat, as the C1's own scans give it (cutter.ts).
    */
@@ -664,24 +824,49 @@ export const JOBS = {
     const image = stitchBoard(strips, geometry, size);
     return image && toned(image, STUDIO_TABLE);
   },
+  /**
+   * The outlines to cut around the print on a scan or a photo under the drawing, from
+   * its pixels, in mm on the artboard, as scanLoops finds them (scan-work.ts).
+   */
+  scanLoops: ({ photo, image, margin, kinds }: PrintAsk): Point[][] =>
+    scanLoops(photo, () => image, margin, undefined, kinds),
+  /** The zone of the free sheet on a scan of the C1, from its pixels, as scanFreeZone (scan-work.ts). */
+  scanFreeZone: ({ photo, image, margin }: SheetAsk): Point[][] | null =>
+    scanFreeZone({ shown: true, kept: false, photo }, () => image, margin),
+  /**
+   * The exact outlines of the blanks on a scan, or of the one at a point, as findBlanks
+   * finds them, each stage as it is done.
+   */
   findBlanks: (
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,
   ): BlanksFound => findBlanks(photo, scale, { board, point, progress }),
-  /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
+  /**
+   * Where a picture lies best on its print on the scan of the board, as registerOnScan,
+   * the picture at most `side` pixels on its longer side; a PNG read here first;
+   * "unreadable" where the picture or the scan can't be read.
+   */
   registerPrint: ({
     source,
+    side,
     picture,
     mirror,
     scan,
     box,
   }: {
-    source: Pixels;
+    source: PassSource;
+    side: number;
     picture: Placed;
     mirror: boolean;
-    scan: Pixels;
+    scan: PassSource;
     box: Box;
-  }) => registerOnScan(source, picture, mirror, scan, box),
+  }): Registered | "unreadable" | null => {
+    const small = smallOf(source, side);
+    const board = readSource(scan);
+    return small && board
+      ? registerOnScan(small, picture, mirror, board, box)
+      : "unreadable";
+  },
 };
 
 export type Jobs = typeof JOBS;

@@ -397,6 +397,7 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   transfer: "laser.problemTransfer",
   "no-scan": "laser.problemNoScan",
   "out-of-reach": "laser.problemOutOfReach",
+  "bed-raised": "laser.problemBedRaised",
   "lid-open": "laser.problemLidOpen",
   busy: "laser.problemBusy",
   "wrong-board": "laser.problemWrongBoard",

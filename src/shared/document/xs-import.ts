@@ -12,7 +12,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
 import { boxOf } from "./check.ts";
-import { pictureSize } from "./image.ts";
+import { dataUrlOf, pictureSize } from "./image.ts";
 import {
   type Beam,
   DEFAULT_MODULE,
@@ -30,6 +30,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  freshIds,
   type Group,
   type Id,
   MAX_PLATES,
@@ -272,15 +273,6 @@ function pointsData(points: readonly unknown[], closed: boolean): string {
   return pairs.length < 2
     ? ""
     : `M${pairs.map(([x, y]) => `${x} ${y}`).join(" L")}${closed ? " Z" : ""}`;
-}
-
-/** The bytes as base64, in pieces, so that a large picture fits. */
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(binary);
 }
 
 /** What the project says of a display: how it is processed and with which values. */
@@ -814,7 +806,7 @@ function objectOf(
       style: { fill: null, stroke: null, strokeWidth: 0 },
       width: size.width * kx,
       height: size.height * ky,
-      src: `data:image/${size.type};base64,${base64(bytes)}`,
+      src: dataUrlOf(bytes, `image/${size.type}`),
     };
   }
   if (text(display.dPath)) {
@@ -1114,20 +1106,8 @@ export function xsImportEdit(
       .map((id) => [id, plateOf(project, id)] as const),
   );
   const kept = (id: Id) => (plateOfObject.get(id) as number) < room;
-  const taken = new Set([
-    ...Object.keys(target.objects),
-    ...Object.keys(target.groups ?? {}),
-    ...target.layers.map((layer) => layer.id),
-  ]);
-  const fresh = (id: Id) => {
-    const prefix = id.replace(/-\d+$/, "");
-    let count = 1;
-    while (taken.has(`${prefix}-${count}`)) {
-      count += 1;
-    }
-    taken.add(`${prefix}-${count}`);
-    return `${prefix}-${count}`;
-  };
+  const next = freshIds(target);
+  const fresh = (id: Id) => next(id.replace(/-\d+$/, ""));
   // The groups of the objects that come.
   const used = new Set(
     [...plateOfObject.keys()]

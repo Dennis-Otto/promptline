@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { PictureShape } from "../shared/document/clip.ts";
 import { PICTURE_CATALOG, tokenCost } from "../shared/picture-models.ts";
+import { answerOf, pictureSignal } from "./picture-request.ts";
 
 /**
  * The model of the API that makes the pictures: the one that OpenAI names in place of
@@ -123,7 +124,7 @@ export async function openaiPictures(
           size,
           ...background,
         }),
-        ...(signal ? { signal } : {}),
+        signal: pictureSignal(signal),
       });
     } else {
       // Pictures that the new ones start from go as files of a form.
@@ -149,7 +150,7 @@ export async function openaiPictures(
         method: "POST",
         headers: { authorization },
         body: form,
-        ...(signal ? { signal } : {}),
+        signal: pictureSignal(signal),
       });
     }
   } catch (error) {
@@ -157,11 +158,15 @@ export async function openaiPictures(
       why: `The OpenAI API couldn't be reached: ${(error as Error).message}`,
     };
   }
-  const body = (await response.json().catch(() => null)) as {
+  const answer = await answerOf<{
     data?: { b64_json?: unknown }[];
     error?: { message?: string };
     usage?: Usage;
-  } | null;
+  }>(response);
+  if ("broken" in answer) {
+    return { why: `The answer of the OpenAI API broke off: ${answer.broken}` };
+  }
+  const { body } = answer;
   if (!response.ok) {
     return {
       why: `The OpenAI API refused: ${body?.error?.message ?? `status ${response.status}`}`,

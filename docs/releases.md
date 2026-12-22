@@ -40,15 +40,17 @@ An installed app looks for a newer release with [electron-updater](https://www.e
 - **Windows and Linux** update without a signature.
 - **macOS** installs an update only into an app signed with a certificate of Apple, which needs the Apple Developer Program. Until the secrets of a signature are set, the app still finds the update and shows its notes. The install fails with an error about the signature, and the sheet offers the download page, where the user gets the new `.dmg`.
 
-## Try the installers once
+## Open an unsigned installer
 
-The check *installers* of every pull request builds the installers on Windows, macOS and Linux and starts the installed app there; its run keeps them for a week as artifacts. After the first release, install it once on each system that the app is for:
+The installers carry no signature of Microsoft or Apple yet, so the system asks before it opens one from the internet:
 
 - **Windows** warns of an unsigned installer from an unknown publisher with *Windows protected your PC*: *More info*, then *Run anyway*.
-- **macOS** opens no unsigned app by a double-click: open it once with a right-click and *Open*, or allow it under *System Settings → Privacy & Security*. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/Promptline.app"` removes the mark.
+- **macOS** opens no unsigned app by a double click. Try it once, then allow it under *System Settings → Privacy & Security* with *Open Anyway*; up to macOS 14, a right click on the app and *Open* does it too. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/Promptline.app"` removes the mark.
 - **Linux:** `chmod +x promptline-*.AppImage`, then start it.
 
-On your machine, `bash scripts/build-installers.sh` builds those of its own system into `release/installers`, and `node scripts/e2e-app.mjs --installed` starts the app that it unpacked.
+## Try the installers once
+
+This is for those who change Promptline. The check *installers* of every pull request builds the installers on Windows, macOS and Linux and starts the installed app there; its run keeps them for a week as artifacts. On your machine, `bash scripts/build-installers.sh` builds those of its own system into `release/installers`, and `node scripts/e2e-app.mjs --installed` starts the app that it unpacked.
 
 ## Sign the installers later
 

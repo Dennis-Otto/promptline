@@ -319,7 +319,7 @@ describe("smoothing paths from the menu and the chat", () => {
     );
   });
 
-  it("smooths the paths of a group in one step, and says what it did", () => {
+  it("smooths the paths of a group in one step, and says what it did", async () => {
     const space: Workspace = {
       history: new History(
         drawn(
@@ -344,8 +344,8 @@ describe("smoothing paths from the menu and the chat", () => {
     const tool = TOOLS.find((each) => each.name === "smooth_path");
     assert.ok(tool);
     const call = (input: object) =>
-      tool.run(space, input as never) as Record<string, unknown>;
-    const done = call({ ids: ["Muster"] });
+      tool.run(space, input as never) as Promise<Record<string, unknown>>;
+    const done = await call({ ids: ["Muster"] });
     assert.equal(done.changed, true);
     assert.equal(done.tolerance, 0.75);
     assert.equal(done.smoothed, 1);
@@ -357,9 +357,9 @@ describe("smoothing paths from the menu and the chat", () => {
     );
     assert.equal(space.history.steps.at(-1)?.label, "Smooth 2 path(s)");
     // The dot alone stays as it is: no step.
-    assert.equal(call({ ids: ["dot"], tolerance: 0.1 }).changed, false);
+    assert.equal((await call({ ids: ["dot"], tolerance: 0.1 })).changed, false);
     assert.equal(space.history.steps.length, 1);
-    assert.throws(() => call({ ids: ["photo"] }), /only paths are smoothed/);
+    await assert.rejects(call({ ids: ["photo"] }), /only paths are smoothed/);
   });
 });
 

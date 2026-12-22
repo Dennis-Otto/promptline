@@ -28,28 +28,32 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 ## What the phone does
 
-| Tab | What it shows | What you do there |
-| --- | --- | --- |
-| Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet | write to the agent, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, stop the agent |
-| Canvas | the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it where the drawing takes several, each with its number and its name over its corner, as in the window; the name of the plate that the window shows in its colour, and when the window or the agent shows another plate, the canvas glides to it | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; it stays where you left it while you write in the chat; see it as lasered; take a photo of the bed; undo and redo a step |
-| Live | the live video of a camera of the X1, where an X1 is paired | switch between the overview and the close-up camera, zoom in with two fingers, watch it full screen or in picture in picture over other apps, stop it |
+Three tabs at the top switch what it shows:
+
+- **Chat** shows the messages with their pictures, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet. You write to the agent there, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, or stop it.
+- **Canvas** shows the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it, each with its number and its name. When the window or the agent shows another plate, the canvas glides to it. One finger moves it, two zoom it, a double tap fits it, and it stays where you left it while you write in the chat. Tap objects to point at them, see the drawing as lasered, take a photo of the bed, and undo or redo a step.
+- **Live** shows the live video of a camera of the X1, where an X1 is paired. You switch between the overview and the close-up camera, zoom in with two fingers, watch it full screen or in picture in picture over other apps, and stop it.
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. Everything changes on the phone as it changes on the computer, within half a second.
 
 A message that doesn't reach Promptline, as while the computer sleeps or the phone changes its network, comes back into the field with its photos, its sketches and its objects, and a line over the field says why. Tap **Send** again once Promptline is back.
 
-The chat comes first, as soon as the page connects, and the canvas right after it, so the chat shows within a moment even with a drawing of many large pictures. The canvas comes without the pictures in it: each picture comes by itself, as large as the phone shows it (256, 512, 1024 or at most 2048 pixels on its longer side, for the screen of the phone), as a JPEG where it is opaque and as a PNG where it is clear somewhere, and so does the photo of the bed or the scan. The pictures in view come first, those further away once you move there, and a picture comes larger only as you zoom in on it. Promptline makes each of them once, and the phone keeps them, so opening the page again, or a change of the drawing, loads only the pictures that are new.
+The chat comes first, as soon as the page connects, and the canvas right after it, so the chat shows within a moment even with a drawing of many large pictures. The canvas comes without the pictures in it: each picture comes by itself, as large as the phone shows it (256, 512, 1024 or at most 2048 pixels on its longer side, for the screen of the phone), as a JPEG where it is opaque and as a PNG where it is clear somewhere, and so does the photo of the bed or the scan.
 
-Only what changed travels: a change of an object sends that object, a few hundred bytes, not the whole drawing again; a new message of the chat sends that message; and the words of the agent's answer appear on the phone as the agent writes them. A phone that wakes up, or that comes back into the Wi-Fi, listens again at once and gets the drawing again only when it changed meanwhile.
+The pictures in view come first, those further away once you move there, and a picture comes larger only as you zoom in on it. Promptline makes each of them once, and the phone keeps them, so opening the page again, or a change of the drawing, loads only the pictures that are new.
+
+Only what changed travels: a change of an object sends that object, a few hundred bytes, not the whole drawing again; a new message of the chat sends that message; and the words of the agent's answer appear on the phone as the agent writes them. A phone that wakes up, or that comes back into the Wi-Fi, listens again at once and gets the drawing again only when it changed meanwhile. While the page is behind another app or the phone sleeps, the drawing waits, so that it costs the computer nothing, and comes as soon as you go back to the page.
 
 - **Photos:** they go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. A message takes six photos and sketches; the phone says which ones it left out.
 - **A sketch:** the pencil beside the camera opens a pad for a sketch by finger over the whole page, with a text and a dimension as in the window. The drawing lies faint behind it as it looks lasered, of several plates the one in the middle of the canvas; its list chooses any other plate, the photo of the bed, a picture of the chat or blank paper. **Add to Chat** adds the sketch to the photos of the message, and the agent learns where on the artboard it lies, or which picture it marks up, as for a sketch of the window ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)).
 
-The chat of the phone shows the pictures that the window shows: the photos and pictures sent with a message, the new pictures that the agent made, numbered, two a row, and a picture kept in the chat. Each comes small, a few hundred pixels on its longer side, so the chat stays quick in the Wi-Fi; a tap shows it whole, over the page, with the others of its set an arrow or a swipe away. The new pictures ask you to choose, as in the window: a tap shows one whole, and **Use This One** under it sends the choice to the agent, which goes on with that picture; the chat then names the picture chosen and shows the others paler. A picture comes whole while Promptline still has its file; in a project opened again, the new pictures of before show as the small preview that the project keeps.
+The chat of the phone shows the pictures that the window shows: the photos and pictures sent with a message, the new pictures that the agent made, numbered, two a row, and a picture kept in the chat. Each comes small, a few hundred pixels on its longer side, so the chat stays quick in the Wi-Fi; a tap shows it whole, over the page, with the others of its set an arrow or a swipe away.
+
+The new pictures ask you to choose, as in the window: a tap shows one whole, and **Use This One** under it sends the choice to the agent, which goes on with that picture; the chat then names the picture chosen and shows the others paler. A picture comes whole while Promptline still has its file; in a project opened again, the new pictures of before show as the small preview that the project keeps.
 
 The views of the 3D model come whole, so an animation plays in the chat. A slider under it sets how fast it plays, from ¼× to 4×, and the button beside it pauses it; a tap on the animation shows it large, at the same tempo, with a slider of its own.
 
-**Turn in 3D** under the views, or under the model that the agent offers, opens the model over the page to turn with your fingers: one finger turns it, two fingers zoom and move it, **Apart** takes the parts apart, and a slider for each joint moves its parts, such as a lid on its hinge. **Reset View** brings the view back, and the cross closes it. The phone loads the 3D view only then, and it follows the design while it stays open ([3D in Promptline](mcp.md#3d-in-promptline)).
+**Turn in 3D** under the views, or under the model that the agent offers, opens the model over the page to turn with your fingers: one finger turns it, two fingers zoom and move it, **Apart** takes the parts apart, and a slider for each joint moves its parts, such as a lid on its hinge. **Reset View** brings the view back, and the cross closes it. The phone loads the 3D view only then, and it follows the design while it stays open ([In 3D before you cut](3d.md#turn-the-model-in-promptline)).
 
 A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
 
@@ -63,7 +67,7 @@ Where an X1 is paired, the camera button of the canvas asks it for a photo of th
 
 The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change; a second tap shows the plain drawing again, where you can tap objects.
 
-With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, the project stays as it is.
+With more than one project open in tabs, a list at the top of the phone chooses the one you work on, as its tab in the window does; a dot marks one with unsaved changes. While an agent works, or a device brings a photo or a scan for the project, it stays open.
 
 The book button beside the field of the chat lists your recipes and your own templates. A tap runs one: a recipe sends its messages one after another, as in the window, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first, with the values that the template has.
 
@@ -80,7 +84,7 @@ A file that the agent made for you, such as an assembly guide as a PDF, shows as
 An assembly guide has **Step by Step** on its card, in the chat and in Pictures and PDFs. It shows the guide on the phone itself, not as a PDF, one step a screen:
 
 - the step's pictures large, which zoom with two fingers and a double tap as the viewer does; small buttons under them switch between the pictures of a step;
-- its words, the parts that it takes with their letters and outlines, how many of each it puts on, those that lie there from before faint, what to hold until a later part holds it, and its tip or caution;
+- its chapter, its words, the parts that it takes with their letters and outlines, how many of each it puts on, those that lie there from before faint, what to hold until a later part holds it, and its tip or caution;
 - **Back** and **Next**, or a swipe on the picture or the words, and a tick per step; a line such as *Step 4 of 12* with a mark for each step, the ticked ones filled;
 - the parts and the tools one tap away, as the page *What you need* of the PDF lists them, with the note that each part carries its letter where `label_parts` scored them on.
 
@@ -158,7 +162,7 @@ From then on, Promptline sends the push as the agent is done, asks you something
 
 - **Off until you turn it on.** Promptline serves the page only while the switch is on, and remembers the switch for its next start.
 - **Your home network only.** The server answers only devices with a private address (192.168.x.x, 10.x.x.x, 172.16–31.x.x and those of IPv6), and only when the phone asks for an address and not a name. A page on the internet can't reach it through your browser.
-- **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; five wrong codes end it, and the sheet shows a new one. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
+- **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; Promptline makes one only while the sheet is open. Five wrong codes end it, which the sheet says, and a new one comes 20 seconds later, so that nobody can try out all of them. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send, and Promptline does nothing that a page of another address or another port asks. At most ten phones are paired: one more takes the place of the first, whose page ends at once. Promptline keeps only a hash of the key.
 - **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
 - **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It loads the pictures of the chat and of the canvas by keys that the chat and the canvas give it, never by their paths, and only while it is paired. A file of the chat, such as a PDF, comes by a link whose key only the paired page gets, and only while the chat offers the file; after Promptline starts again, the old links lead nowhere. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
 - **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is, and watches the live video, which Promptline asks the X1 for as the window does.
@@ -171,8 +175,8 @@ From then on, Promptline sends the push as the agent is done, asks you something
 
 | What you see | What helps |
 | --- | --- |
-| The phone can't open the page | Put the phone in the same Wi-Fi as the computer, not in a guest network. Some routers keep devices of a Wi-Fi apart (client isolation): turn that off, or use the main network. |
-| Windows didn't ask, and the page doesn't open | Allow Promptline for private networks in *Windows Security > Firewall & network protection > Allow an app through firewall*, and make sure the network of the computer is a private one. |
+| The phone can't open the page | Put the phone in the same Wi-Fi as the computer, not in a guest network. Some routers keep devices apart (client isolation): turn that off. |
+| Windows didn't ask, and the page doesn't open | Allow Promptline in *Windows Security > Firewall & network protection > Allow an app through firewall*, and make the computer's network a private one. |
 | The sheet shows other addresses | The computer is in more than one network, such as through a VPN or WSL. Type the address of the network your phone is in. |
 | The page asks to scan the QR code | The phone was removed, or its browser forgot its cookie. Scan a new code in the sheet, or type its six digits. |
 | The app on the home screen says the code is wrong | Type the six digits that the sheet shows now: each code pairs one phone, for 10 minutes. |

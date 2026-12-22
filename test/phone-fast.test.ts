@@ -2,6 +2,7 @@
 // to it and is drawn, the words of the agent as they stream, the pictures of the canvas
 // as large as they show, and a canvas that moves as one picture under the fingers.
 import assert from "node:assert/strict";
+import { connect } from "node:net";
 import { describe, it } from "node:test";
 import { BEAT, GATHER, RETRY } from "../src/main/phone/server.ts";
 import { markdownHtml } from "../src/renderer/page.ts";
@@ -605,6 +606,101 @@ describe("the server of the phone, as fast as what changes", () => {
       again.close();
       third.close();
     } finally {
+      await running.close();
+    }
+  });
+
+  it("makes no canvas while no page is in front, and sends it as one is again or with a heartbeat", async () => {
+    let looks = 0;
+    const { running, pair, set } = await served(
+      { gather: 1, heartbeat: 1000 },
+      ["changed"],
+    );
+    try {
+      const cookie = await pair();
+      const other = await pair("Android Chrome");
+      const page = await listen(running.port, cookie);
+      await page.next(2);
+      const seen = (visible: boolean) =>
+        call(running.port, "POST", "/api/seen", {
+          headers: { cookie },
+          body: JSON.stringify({ visible }),
+        });
+      const canvases = () =>
+        page.parts.filter((part) =>
+          /"canvas(Change)?":/.test(JSON.stringify(part)),
+        ).length;
+      const drawing = (count: number) => {
+        const drawn = withRects(count);
+        // The canvas reads the objects of the drawing, which this counts.
+        return {
+          ...drawn,
+          get objects() {
+            looks += 1;
+            return drawn.objects;
+          },
+        };
+      };
+      await seen(false);
+      const before = canvases();
+      looks = 0;
+      set.document(drawing(5));
+      set.chat({
+        log: { session: null, entries: [entry("The words still come")] },
+        working: false,
+      });
+      await until(() => page.raw().includes("still come"), "the chat");
+      assert.equal(canvases(), before);
+      assert.equal(looks, 0);
+      // Back in front: at once.
+      await seen(true);
+      await until(() => canvases() === before + 1, "the canvas");
+      assert.ok(looks > 0);
+      // Behind again: with the next heartbeat, should the phone never say more.
+      await seen(false);
+      set.document(drawing(6));
+      await until(
+        () => canvases() === before + 2,
+        "the canvas with a heartbeat",
+      );
+      // Another page that comes brings the pages behind up to it, as both go on from one.
+      set.document(drawing(7));
+      const second = await listen(running.port, other);
+      await second.next(2);
+      await until(() => canvases() === before + 3, "the canvas of the others");
+      second.close();
+      page.close();
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("ends the stream of a page that takes nothing once too much waits for it", async () => {
+    const { running, pair, set } = await served({ most: 2_000_000 });
+    const cookie = await pair();
+    // A phone asleep: its connection is there, and nothing reads from it.
+    const asleep = connect(running.port, "127.0.0.1");
+    try {
+      asleep.pause();
+      asleep.write(
+        `GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:${running.port}\r\nCookie: ${cookie}\r\n\r\n`,
+      );
+      await until(() => running.connected() === 1, "the page");
+      let words = 0;
+      const said = setInterval(() => {
+        words += 1;
+        set.chat({
+          log: { session: null, entries: [entry(`${words}`.repeat(200_000))] },
+          working: true,
+        });
+      }, 5);
+      try {
+        await until(() => running.connected() === 0, "the end of the stream");
+      } finally {
+        clearInterval(said);
+      }
+    } finally {
+      asleep.destroy();
       await running.close();
     }
   });

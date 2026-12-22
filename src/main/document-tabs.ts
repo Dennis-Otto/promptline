@@ -20,6 +20,9 @@ export const TAB_COMMANDS = [
   "reopen-tab",
 ] as const;
 
+/** How often a project that waits for its tab looks whether it is free, in ms. */
+const FREE_EVERY = 100;
+
 /** How many closed tabs come back, the newest first. */
 export const CLOSED_TABS = 10;
 export type TabCommand = (typeof TAB_COMMANDS)[number];
@@ -56,11 +59,18 @@ export class Tabs {
   readonly #closed: Parked[] = [];
   #active = 1;
   #next = 2;
+  /** What asks, saves or reads for a tab now, which the next such waits for. */
+  #last: Promise<unknown> = Promise.resolve();
+  /** Whether such work keeps the tab, which it is about, until it is done. */
+  #held = false;
+  readonly #later: (() => void) | undefined;
 
   /**
    * @param fresh the document of a new tab, in the language of the moment.
    * @param changed called after the tab changed, so that the windows draw it.
    * @param busy whether an agent works on the document now, which keeps the tab.
+   * @param later says that a project opens once the tab is free, as an agent keeps it;
+   *   without it, a project that needs a tab of its own doesn't open meanwhile.
    */
   constructor(
     history: History,
@@ -69,6 +79,7 @@ export class Tabs {
     fresh: () => Document,
     changed: () => void,
     busy: () => boolean,
+    later?: () => void,
   ) {
     this.#history = history;
     this.#project = project;
@@ -76,6 +87,25 @@ export class Tabs {
     this.#fresh = fresh;
     this.#changed = changed;
     this.#busy = busy;
+    this.#later = later;
+  }
+
+  /**
+   * Runs what waits for the user or for a file, one after the other and with the tab
+   * kept: another tab chosen meanwhile lost its drawing to the project that was read,
+   * or was closed in the place of the one asked about.
+   */
+  #alone<T>(run: () => Promise<T>): Promise<T> {
+    const mine = this.#last.then(async () => {
+      this.#held = true;
+      try {
+        return await run();
+      } finally {
+        this.#held = false;
+      }
+    });
+    this.#last = mine.catch(() => {});
+    return mine;
   }
 
   /** The tabs in their order, each with its name and whether it has changes. */
@@ -85,7 +115,7 @@ export class Tabs {
       tabs: this.#ids.map((id) => {
         const parked = this.#parked.get(id);
         const { name, dirty } = parked
-          ? this.#project.describe(parked.project, parked.history.revision)
+          ? this.#described(parked)
           : { name: this.#project.name, dirty: this.#project.dirty };
         return { id, name, dirty };
       }),
@@ -100,6 +130,15 @@ export class Tabs {
   /** Whether any tab has changes that aren't saved. */
   get dirty(): boolean {
     return this.list().tabs.some((tab) => tab.dirty);
+  }
+
+  /** The name of a parked tab, and whether it has changes. */
+  #described(parked: Parked): { name: string; dirty: boolean } {
+    return this.#project.describe(
+      parked.project,
+      parked.history.revision,
+      parked.chat,
+    );
   }
 
   #park(): void {
@@ -118,19 +157,34 @@ export class Tabs {
     const parked = this.#parked.get(id) as Parked;
     this.#parked.delete(id);
     this.#history.resume(parked.history);
-    this.#project.resume(parked.project);
+    this.#project.resume(parked.project, parked.chat);
     this.#active = id;
     this.#changed();
-    this.#chat.set(parked.chat);
+    this.#project.settle();
   }
 
-  /** Works on another tab; false for one that isn't there, or while an agent works. */
+  /** Works on a tab that is there, whatever keeps the one worked on. */
+  #show(id: number): void {
+    if (id !== this.#active) {
+      this.#park();
+      this.#take(id);
+    }
+  }
+
+  /**
+   * Works on another tab; false for one that isn't there, or while an agent works or
+   * something asks or reads for the tab worked on.
+   */
   select(id: number): boolean {
-    if (id === this.#active || !this.#ids.includes(id) || this.#busy()) {
+    if (
+      id === this.#active ||
+      !this.#ids.includes(id) ||
+      this.#busy() ||
+      this.#held
+    ) {
       return false;
     }
-    this.#park();
-    this.#take(id);
+    this.#show(id);
     return true;
   }
 
@@ -141,13 +195,21 @@ export class Tabs {
     return this.select(this.#ids[(at + by + count) % count] as number);
   }
 
-  /** A new tab after the one worked on, with a new document; null while an agent works. */
+  /**
+   * A new tab after the one worked on, with a new document; null while an agent works,
+   * or while something asks or reads for the tab worked on.
+   */
   add(): number | null {
-    return this.#insert({
+    return this.#held ? null : this.#insert(this.#new());
+  }
+
+  /** What a new tab holds. */
+  #new(): Parked {
+    return {
       history: { document: this.#fresh(), done: [], undone: [], revision: 0 },
       project: { file: null, named: null, saved: 0 },
       chat: EMPTY_CHAT,
-    });
+    };
   }
 
   /** A tab after the one worked on, which takes up what was parked; null while an agent works. */
@@ -167,7 +229,7 @@ export class Tabs {
   /** The tab closed last, back after the one worked on, as it was; false without one. */
   reopen(): boolean {
     const last = this.#closed.at(-1);
-    if (!last || this.#insert(last) === null) {
+    if (!last || this.#held || this.#insert(last) === null) {
       return false;
     }
     this.#closed.pop();
@@ -179,12 +241,13 @@ export class Tabs {
    * without a file, which saving asks where to put.
    */
   duplicate(id: number = this.#active): boolean {
-    if (!this.#ids.includes(id) || this.#busy()) {
+    if (!this.#ids.includes(id) || this.#busy() || this.#held) {
       return false;
     }
-    this.select(id);
+    this.#show(id);
     const copy: Parked = {
-      history: this.#history.park(),
+      // A drawing of its own, which a call at work on the other doesn't change.
+      history: { ...this.#history.park(), drawing: undefined },
       project: { file: null, named: null, saved: -1 },
       chat: this.#chat.get(),
     };
@@ -204,49 +267,76 @@ export class Tabs {
   }
 
   /** Closes every other tab, each once its changes are safe; false where the user cancels one. */
-  async closeOthers(id: number): Promise<boolean> {
-    if (!this.#ids.includes(id)) {
-      return false;
-    }
-    for (const other of this.#ids.filter((each) => each !== id)) {
-      if (!(await this.close(other))) {
+  closeOthers(id: number): Promise<boolean> {
+    return this.#alone(async () => {
+      if (!this.#ids.includes(id)) {
         return false;
       }
-    }
-    return this.select(id) || this.#active === id;
+      for (const other of this.#ids.filter((each) => each !== id)) {
+        if (!(await this.#close(other))) {
+          return false;
+        }
+      }
+      this.#show(id);
+      return true;
+    });
   }
 
   /**
    * Opens a project in a tab: the one worked on where it is new as it began, else a
-   * new one, which goes again if the project doesn't open.
+   * new one, which goes again if the project doesn't open. While an agent keeps the
+   * tab, it opens once the agent is done.
    */
   async open(load: () => Promise<boolean>): Promise<boolean> {
+    const opened = await this.#alone(() => this.#open(load));
+    if (opened !== null) {
+      return opened;
+    }
+    if (!this.#later) {
+      return false;
+    }
+    this.#later();
+    while (this.#busy()) {
+      await new Promise((resolve) => setTimeout(resolve, FREE_EVERY).unref());
+    }
+    return this.open(load);
+  }
+
+  /** Whether the project opened, or null where an agent keeps the tab. */
+  async #open(load: () => Promise<boolean>): Promise<boolean | null> {
     if (this.#project.pristine) {
       return load();
     }
-    const added = this.add();
+    const added = this.#insert(this.#new());
     if (added === null) {
-      return false;
+      return null;
     }
-    if (await load()) {
-      return true;
+    let opened = false;
+    try {
+      opened = await load();
+    } finally {
+      if (!opened) {
+        this.#drop(added);
+      }
     }
-    this.#drop(added);
-    return false;
+    return opened;
   }
 
   /**
    * Closes a tab once its changes are safe, which it asks about as the tab worked
    * on; the last one leaves a new document in its place.
    */
-  async close(id: number = this.#active): Promise<boolean> {
+  close(id: number = this.#active): Promise<boolean> {
+    return this.#alone(() => this.#close(id));
+  }
+
+  async #close(id: number): Promise<boolean> {
     if (!this.#ids.includes(id) || this.#busy()) {
       return false;
     }
-    if (id !== this.#active) {
-      this.select(id);
-    }
-    if (!(await this.#project.mayLeave())) {
+    this.#show(id);
+    // An agent that began while the user was asked keeps its tab.
+    if (!(await this.#project.mayLeave()) || this.#busy()) {
       return false;
     }
     // Kept as it was, for reopen.
@@ -271,13 +361,16 @@ export class Tabs {
       this.#ids.push(id);
       this.#parked.clear();
       this.#history.reset(this.#fresh());
-      this.#project.resume({
-        file: null,
-        named: null,
-        saved: this.#history.revision,
-      });
+      this.#project.resume(
+        {
+          file: null,
+          named: null,
+          saved: this.#history.revision,
+        },
+        EMPTY_CHAT,
+      );
       this.#changed();
-      this.#chat.set(EMPTY_CHAT);
+      this.#project.settle();
       return;
     }
     this.#ids.splice(at, 1);
@@ -302,18 +395,42 @@ export class Tabs {
 
   /**
    * Whether the window may close: each tab with changes is shown in turn and asks
-   * what to do with them; false as soon as the user cancels one.
+   * what to do with them; false as soon as the user cancels one. Each is shown also
+   * while an agent keeps the tab: the question was about the tab that stayed then, and
+   * the changes of the others went without one.
    */
-  async mayLeave(): Promise<boolean> {
-    for (const tab of this.list().tabs) {
-      if (!tab.dirty) {
-        continue;
+  mayLeave(): Promise<boolean> {
+    return this.#alone(async () => {
+      for (const { id } of this.list().tabs.filter((tab) => tab.dirty)) {
+        this.#show(id);
+        if (!(await this.#project.mayLeave())) {
+          return false;
+        }
       }
-      this.select(tab.id);
-      if (!(await this.#project.mayLeave())) {
-        return false;
+      return true;
+    });
+  }
+
+  /**
+   * Changes the chat of a parked tab, or of one closed that reopen brings back, by its
+   * drawing, as pictures made in the background come after the user went on to another
+   * tab; whether there is such a tab.
+   */
+  changeChat(drawing: object, change: (chat: ChatLog) => ChatLog): boolean {
+    for (const [id, parked] of this.#parked) {
+      if (parked.history.drawing === drawing) {
+        this.#parked.set(id, { ...parked, chat: change(parked.chat) });
+        return true;
       }
     }
+    const at = this.#closed.findIndex(
+      (each) => each.history.drawing === drawing,
+    );
+    const closed = this.#closed[at];
+    if (!closed) {
+      return false;
+    }
+    this.#closed[at] = { ...closed, chat: change(closed.chat) };
     return true;
   }
 
@@ -326,8 +443,7 @@ export class Tabs {
           ? [{ document: this.#history.document, chat: this.#chat.get() }]
           : [];
       }
-      return this.#project.describe(parked.project, parked.history.revision)
-        .dirty
+      return this.#described(parked).dirty
         ? [{ document: parked.history.document, chat: parked.chat }]
         : [];
     });

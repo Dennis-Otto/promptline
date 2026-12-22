@@ -50,6 +50,7 @@ const PROBLEMS: readonly (readonly [RegExp, MessageKey])[] = [
   [/outline of a blank|no closed outline/, "o1.problemNoBlank"],
   [/too large for a jig/, "o1.problemTooLarge"],
   [/no plate more/, "o1.problemNoPlate"],
+  [/drawing changed while/, "o1.problemChanged"],
 ];
 
 /** An error of a series as the window says it: one of the drawing in its language, others as they are. */
@@ -77,13 +78,14 @@ export function seriesHandlers(
   show: (look: NestLook | null) => void,
   showPlate: (at: number) => void,
 ): void {
-  const deps: SeriesDeps = {
+  /** What a series takes, on the plate that shows as it begins. */
+  const depsOn = (plate: number): SeriesDeps => ({
     document: () => history.document,
-    shown,
+    shown: () => plate,
     // The blanks of the scan as they are found, then the prints gliding onto them.
     lastScan: () =>
       printer.lastScan((photo, stage) =>
-        show(traceLook(history.document, photo, stage, shown(), true)),
+        show(traceLook(history.document, photo, stage, plate, true)),
       ),
     commit: (label, operations) => {
       changed(history.commit({ label, author: { kind: "user" }, operations }));
@@ -91,18 +93,18 @@ export function seriesHandlers(
     show,
     showPlate,
     window: true,
-  };
+  });
   // Each runs with the newest scan, and says what kept it from working in the window's words.
-  const run = <T>(work: () => Promise<T>) =>
+  const run = <T>(work: (deps: SeriesDeps) => Promise<T>) =>
     answered(async () => {
       try {
-        return await work();
+        return await work(depsOn(shown()));
       } catch (error) {
         throw windowProblem(error, text);
       }
     });
   ipcMain.handle("printer-blanks", (_event, ids) =>
-    run(() =>
+    run((deps) =>
       placeOnBlanks(deps, {
         ids: idsOf(ids).length > 0 ? idsOf(ids) : undefined,
         fetch: true,
@@ -110,12 +112,12 @@ export function seriesHandlers(
     ),
   );
   ipcMain.handle("printer-parts", () =>
-    run(() => printOntoCutParts(deps, { fetch: true })),
+    run((deps) => printOntoCutParts(deps, { fetch: true })),
   );
   // From the outline selected, for the board that the newest scan shows in the O1; else
   // from the first blank of that scan.
   ipcMain.handle("printer-jig", (_event, ids) =>
-    run(async () => {
+    run(async (deps) => {
       const chosen = idsOf(ids);
       if (chosen.length === 0) {
         return makeJig(deps, { fetch: true });
@@ -131,7 +133,7 @@ export function seriesHandlers(
   );
   // A jig against its corner stop needs no scan: without one, it is filled so.
   ipcMain.handle("printer-jig-fill", (_event, ids) =>
-    run(async () => {
+    run(async (deps) => {
       const chosen = idsOf(ids).length > 0 ? idsOf(ids) : undefined;
       try {
         return await fillJig(deps, { ids: chosen, fetch: true });

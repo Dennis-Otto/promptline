@@ -112,22 +112,40 @@ export class PictureJobs {
   readonly #wait: number;
   readonly #now: () => number;
   readonly #estimate: (count: number) => number | undefined;
+  readonly #when: (id: string, run: () => void) => void;
+  readonly #failed: (error: unknown) => void;
   #count = 0;
 
   /**
    * `estimate` says what a job of so many pictures will cost with the picture model
-   * chosen now, which the chat shows while it runs.
+   * chosen now, which the chat shows while it runs. `when` runs a hook of a job, which
+   * changes its drawing, once that drawing is open; at once unless given. `failed`
+   * hears why a hook failed, such as one that places the first picture: the job goes
+   * on, as its pictures are made and paid.
    */
   constructor(
     tell: (event: JobEvent) => void,
     wait = PICTURE_WAIT,
     now: () => number = Date.now,
     estimate: (count: number) => number | undefined = () => undefined,
+    when: (id: string, run: () => void) => void = (_id, run) => run(),
+    failed: (error: unknown) => void = () => {},
   ) {
     this.#tell = tell;
     this.#wait = wait;
     this.#now = now;
     this.#estimate = estimate;
+    this.#when = when;
+    this.#failed = failed;
+  }
+
+  /** Runs a hook of a job, which fails alone. */
+  #hook(run: () => void): void {
+    try {
+      run();
+    } catch (error) {
+      this.#failed(error);
+    }
   }
 
   /**
@@ -184,8 +202,8 @@ export class PictureJobs {
           ready: job.landed.length,
           ...priced,
         });
-        if (firstOnes) {
-          first?.(files);
+        if (firstOnes && first) {
+          this.#when(id, () => this.#hook(() => first(files)));
         }
       },
     };
@@ -231,7 +249,9 @@ export class PictureJobs {
               },
         );
       }
-      ready?.(made);
+      if (ready) {
+        this.#when(id, () => this.#hook(() => ready(made)));
+      }
       return made;
     })();
     return id;

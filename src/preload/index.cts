@@ -310,7 +310,8 @@ contextBridge.exposeInMainWorld("app", {
     // The phone in the home network: on or off, its QR code, the phones paired, and
     // each message of a phone, which the page sends as its own.
     phone: {
-        status: (): Promise<unknown> => ipcRenderer.invoke("phone-status"),
+        status: (pairs = true): Promise<unknown> =>
+            ipcRenderer.invoke("phone-status", pairs),
         set: (on: boolean): Promise<unknown> =>
             ipcRenderer.invoke("phone-set", on),
         remove: (id: string): Promise<unknown> =>

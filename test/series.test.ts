@@ -68,6 +68,10 @@ describe("a series of a design", () => {
       { Name: "1,Plate" },
     ]);
     assert.deepEqual(seriesRows("Anna", []), [{ Name: "Anna" }]);
+    // A cell that holds the separator stands in quotes, as a spreadsheet writes it.
+    assert.deepEqual(seriesRows('Name,"Note"\n"Smith, Jo",x', ["Name"]), [
+      { Name: "Smith, Jo", Note: "x" },
+    ]);
     assert.deepEqual(seriesRows("", ["Name"]), []);
   });
 
@@ -380,6 +384,17 @@ describe("a series of a design", () => {
     assert.deepEqual(
       await tool.run(space, { ids: ["title"], lines: "Dora" } as never),
       { copies: 1, left: 0 },
+    );
+    // A CSV of Excel in Germany is Windows-1252: its umlauts came out as question marks.
+    const excel = {
+      ...space,
+      history: new History(document),
+      attachment: () => Buffer.from("Name;Ort\r\nMüller;Köln\r\n", "latin1"),
+    };
+    await tool.run(excel, { ids: ["title"], file: "excel.csv" } as never);
+    assert.equal(
+      (excel.history.document.objects.title as TextObject).text,
+      "Müller aus Köln",
     );
     await assert.rejects(
       async () => tool.run(space, { ids: ["title"] } as never),

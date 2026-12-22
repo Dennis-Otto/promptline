@@ -4,7 +4,7 @@
  * by `codex login status`, which ends with 0 once it is signed in. Only that answer is
  * read; the name and the address of the account stay in the process.
  */
-import type { AgentProcess } from "./claude.ts";
+import { type AgentProcess, decoded } from "./claude.ts";
 
 /** Not there, there but not signed in, or ready for the chat. */
 export type AgentState = "missing" | "signed-out" | "ready";
@@ -38,8 +38,8 @@ export async function finished(
   child.stdin.end("");
   let out = "";
   const read = (async () => {
-    for await (const chunk of child.stdout) {
-      out += chunk.toString();
+    for await (const text of decoded(child.stdout)) {
+      out += text;
     }
   })().catch(() => {});
   // What it says on stderr doesn't matter, but it is read, so that the process ends.

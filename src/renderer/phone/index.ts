@@ -1357,7 +1357,9 @@ function signal() {
 }
 /** Tells the app whether the page is in front, so that it sends a push only while it isn't. */
 function seen() {
-  void post("/api/seen", { visible: !document.hidden }).catch(() => undefined);
+  void post("/api/seen", { visible: !document.hidden, at: Date.now() }).catch(
+    () => undefined,
+  );
 }
 // The network back, as after the phone changed it: the page listens anew at once.
 window.addEventListener("online", () => connect());

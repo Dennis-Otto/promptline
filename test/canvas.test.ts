@@ -2751,7 +2751,7 @@ describe("mount", () => {
     undoTurn: async () => ({ undone: 0, later: 0 }),
     redoTurn: async () => false,
     onTurnsChanged: () => {},
-    turnBefore: async () => document,
+    turnBefore: async () => ({ document }),
     onChatReplaced: () => {},
   });
 

@@ -32,7 +32,7 @@ export type SolidcraftBuilt =
     }
   | {
       readonly ok: false;
-      /** Why: SolidCraft isn't installed or didn't start, refused, or the design has nothing to build. */
+      /** Why: SolidCraft isn't installed, didn't start, refused or was closed, or the design has nothing to build. */
       readonly problem: SolidcraftProblem | "design";
       readonly detail: string;
     };
@@ -81,10 +81,16 @@ export function solidcraftHandlers(
         problems: built.problems.map((problem) => problemText(problem, text())),
       };
     } catch (error) {
+      const problem =
+        error instanceof SolidcraftError ? error.problem : "design";
       return {
         ok: false,
-        problem: error instanceof SolidcraftError ? error.problem : "design",
-        detail: (error as Error).message,
+        problem,
+        // That the user closed SolidCraft meanwhile, in the language of the window.
+        detail:
+          problem === "closed"
+            ? text()("solidcraft.closed")
+            : (error as Error).message,
       };
     }
   });

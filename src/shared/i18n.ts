@@ -48,6 +48,10 @@ const EN = {
   "tabs.duplicate": "Duplicate Tab",
   "tabs.closeOthers": "Close Other Tabs",
   "tabs.edited": "Edited",
+  "tabs.kept": "This project stays open for now",
+  "tabs.keptWhy": "A device is still bringing its photo or scan into it.",
+  "tabs.opensLater":
+    "The project opens in a tab of its own once the work in this one is done.",
   "window.edited": "{name} — Edited",
   // The tools.
   "tools.tools": "Tools",
@@ -421,6 +425,7 @@ const EN = {
     "Find each part by its letter on the plates, as the laser cuts them.",
   "guide.plate": "Plate {n}",
   "guide.onPlates": "Plates {plates}",
+  "guide.stepsFromTo": "Steps {from} to {to}",
   "guide.turnJig":
     "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
   "guide.turnFrame":
@@ -724,6 +729,7 @@ const EN = {
   "depth.failed.picture": "The picture model made none: {why}",
   "depth.failed.gone": "The picture is gone.",
   "depth.failed.window": "The picture couldn't be read.",
+  "depth.failed.broke": "It broke off: {why}",
   "hint.depthMap":
     "Make a depth map of the picture in greys for relief engraving, near white and far black, here on the computer",
   "hint.depthPictureModel":
@@ -756,6 +762,7 @@ const EN = {
   "chat.ended": "Claude Code ended with {code}.",
   "chat.noServer":
     "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
+  "chat.brokeOff": "This message broke off: {why}",
   "chat.endedWith": "Claude Code ended with {code}: {detail}.",
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
@@ -1206,6 +1213,8 @@ const EN = {
     "Turn it on, then scan the QR code with the camera of your phone. Your phone sees the chat and the canvas in its browser, and writes to the agent from the sofa.",
   "phone.noNetwork":
     "This computer is in no home network. Connect it to your Wi-Fi.",
+  "phone.paused":
+    "A wrong code was typed five times, so the last code no longer pairs a phone. A new one comes in a moment.",
   "phone.others": "Other addresses of this computer: {list}",
   "phone.scan":
     "Scan the code with the camera of your phone, in the same Wi-Fi as this computer. It pairs one phone and works for {minutes} min.",
@@ -1289,7 +1298,8 @@ const EN = {
   "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "phone.look": "As lasered, in the material",
   "phone.project": "Project",
-  "phone.tabRefused": "Not now: an agent is at work, or the tab was closed.",
+  "phone.tabRefused":
+    "Not now: an agent or a device is at work, or the tab was closed.",
   "phone.library": "Recipes and templates",
   "phone.recipes": "Recipes",
   "phone.templates": "Templates",
@@ -2339,8 +2349,20 @@ const EN = {
     "Promptline closed with changes that weren't saved. It kept a copy, which it opens without a file, for you to save where you want.",
   "file.restore": "Restore",
   "file.dontRestore": "Discard",
+  "file.notRestored": "Not all changes could be restored.",
+  "file.notRestoredDetail":
+    "Promptline kept the copy that it couldn't read whole as {file}.",
+  "file.putAside": "Promptline couldn't read some of its own data.",
+  "file.putAsideDetail":
+    "It starts without what these files held, and kept them in its data under the names {files}.",
   "file.cancel": "Cancel",
   "file.ok": "OK",
+  "leave.work": "Promptline is still at work. Stop it and close?",
+  "leave.agent":
+    "The agent works on your message. What it has drawn so far stays in the project.",
+  "leave.pictures":
+    "Pictures are still being made. What the provider was asked for already it may charge all the same.",
+  "leave.stop": "Stop and Close",
   "file.notSaved": "{file} couldn't be saved.",
   "file.notOpened": "{file} couldn't be opened.",
   "file.export": "Export…",
@@ -2460,6 +2482,8 @@ const EN = {
   "solidcraft.missingDetail":
     "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
   "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.closed":
+    "SolidCraft was closed or stopped answering while it built. Choose Build in SolidCraft again.",
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
@@ -2470,6 +2494,8 @@ const EN = {
   "solidcraft.rebuiltOne": "Rebuilt 1 part",
   "solidcraft.kept": "kept {count} as built",
   "solidcraft.keptOne": "kept 1 as built",
+  "solidcraft.spared":
+    "{spared} stays as it is, as you may have changed it: this model is in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -2703,6 +2729,8 @@ const EN = {
     "Select the outline of a blank, or lay a blank on the board and scan it.",
   "o1.problemTooLarge": "The blank is too large for a jig on the O1's board.",
   "o1.problemNoPlate": "The drawing takes no plate more: remove one first.",
+  "o1.problemChanged":
+    "The drawing changed while the prints went into place: do it once more.",
   "o1.look.blanks": "Placing on the blanks",
   "o1.look.blanksCount": "{count} blank(s)",
   "o1.look.parts": "Printing onto the cut parts",
@@ -2724,6 +2752,8 @@ const EN = {
     "The C1 has no scan yet: start one with Start scan, at the C1 or in xTool Studio.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
+  "laser.problemBedRaised":
+    "The measurement broke off, and the bed of the {device} may still stand raised. Measure the height again, here or in xTool Studio: that lowers the bed first.",
   "laser.problemLidOpen":
     "The lid of the {device} is open: close it and try again.",
   "laser.problemBusy":
@@ -3025,6 +3055,10 @@ const EN = {
   "pass.hint.pick": "Click a colour of the picture.",
   "pass.hint.brush": "Paint over the picture.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
+  "xtool.notInstalled":
+    "xTool Studio isn't installed where its installer puts it.",
+  "xtool.notStarted":
+    "The system didn't start xTool Studio ({why}), such as where it is set to run as an administrator or a virus scanner blocks it. Open the file there yourself: {file}",
   "xtool.newTab":
     "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
@@ -3046,6 +3080,8 @@ const EN = {
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.otherTab":
+    "Another tab was opened before Promptline was done. Go back to the tab of the drawing and start again.",
   "file.webpUnread":
     "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
   "file.importLeft": "{file} came in without some of its elements.",
@@ -3279,6 +3315,8 @@ const EN = {
     "the VAT in the settings, under Quote: 0 for a small business, else such as 19",
   "quote.pdf": "Save as PDF…",
   "quote.saved": "Saved as {name}.",
+  "quote.notSaved":
+    "The PDF couldn't be saved. If it is open in another program, close it there and save again. ({why})",
   "quote.close": "Close",
   "quote.wait": "Reckoning…",
   "order.timeDevices": "Time",
@@ -3374,6 +3412,8 @@ const EN = {
     "{count} step(s) of the {machine} cut a print of the O1 higher than {size} mm, which xTool Studio refuses: print fewer layers.",
   "check.too-thick":
     "{count} step(s) of the {machine} take material thicker than the {size} mm it takes.",
+  "check.vinyl-laser":
+    "{count} object(s) are vinyl on a plate that the {machine} cuts. Vinyl is PVC, which gives off chlorine under a laser: cut it on the C1.",
   "check.step-order":
     "{count} step(s) were opened or done before the step that their material goes through first.",
   "takes.sidebarWidth":
@@ -4103,6 +4143,10 @@ const EN = {
     "Each colour goes on a layer and a plate of its own, kiss cut: a job for each sheet of vinyl. Lift each colour with transfer tape and lay its marks on those of the colour before.",
   "vinyl.make": "Cut in Vinyl",
   "vinyl.refused": "The margin is above 0 and at most {most} mm.",
+  "vinyl.laser":
+    "Vinyl is PVC, which the laser of the {machine} must never cut: it gives off chlorine. Make plate {plate} one of the C1 first.",
+  "vinyl.printer":
+    "The {machine} prints and cuts nothing: make plate {plate} one of the C1 first.",
   "vinyl.layer": "Vinyl {color}",
   "vinyl.plate": "Colour {number}: {color}",
   "vinyl.mark": "Registration mark",
@@ -4242,6 +4286,10 @@ const DE: Record<MessageKey, string> = {
   "tabs.duplicate": "Tab duplizieren",
   "tabs.closeOthers": "Andere Tabs schließen",
   "tabs.edited": "Bearbeitet",
+  "tabs.kept": "Dieses Projekt bleibt vorerst offen",
+  "tabs.keptWhy": "Ein Gerät holt noch sein Foto oder seinen Scan dafür.",
+  "tabs.opensLater":
+    "Das Projekt öffnet sich in einem eigenen Tab, sobald die Arbeit in diesem fertig ist.",
   "window.edited": "{name} — Bearbeitet",
   "tools.tools": "Werkzeuge",
   "shortcuts.title": "Tastenkürzel",
@@ -4614,6 +4662,7 @@ const DE: Record<MessageKey, string> = {
     "Finde jedes Teil an seinem Buchstaben auf den Platten, so wie der Laser sie schneidet.",
   "guide.plate": "Platte {n}",
   "guide.onPlates": "Platten {plates}",
+  "guide.stepsFromTo": "Schritte {from} bis {to}",
   "guide.turnJig":
     "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
   "guide.turnFrame":
@@ -4922,6 +4971,7 @@ const DE: Record<MessageKey, string> = {
   "depth.failed.picture": "Das Bildmodell hat keine erstellt: {why}",
   "depth.failed.gone": "Das Bild ist nicht mehr da.",
   "depth.failed.window": "Das Bild ließ sich nicht lesen.",
+  "depth.failed.broke": "Abgebrochen: {why}",
   "hint.depthMap":
     "Eine Tiefenkarte des Bildes in Graustufen für die Reliefgravur erstellen, Nahes weiß und Fernes schwarz, hier auf dem Computer",
   "hint.depthPictureModel":
@@ -4954,6 +5004,7 @@ const DE: Record<MessageKey, string> = {
   "chat.ended": "Claude Code endete mit {code}.",
   "chat.noServer":
     "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
+  "chat.brokeOff": "Diese Nachricht ist abgebrochen: {why}",
   "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
@@ -5406,6 +5457,8 @@ const DE: Record<MessageKey, string> = {
     "Schalte es ein und scanne den QR-Code mit der Kamera deines Handys. Dein Handy zeigt dann Chat und Arbeitsfläche im Browser, und du schreibst dem Agenten vom Sofa aus.",
   "phone.noNetwork":
     "Dieser Computer ist in keinem Heimnetz. Verbinde ihn mit deinem WLAN.",
+  "phone.paused":
+    "Fünfmal wurde ein falscher Code eingegeben, deshalb koppelt der letzte Code kein Handy mehr. Gleich kommt ein neuer.",
   "phone.others": "Weitere Adressen dieses Computers: {list}",
   "phone.scan":
     "Scanne den Code mit der Kamera deines Handys, im selben WLAN wie dieser Computer. Er koppelt ein Handy und gilt {minutes} Min.",
@@ -5493,7 +5546,7 @@ const DE: Record<MessageKey, string> = {
   "phone.look": "Wie gelasert, im Material",
   "phone.project": "Projekt",
   "phone.tabRefused":
-    "Gerade nicht: Ein Agent arbeitet, oder der Tab wurde geschlossen.",
+    "Gerade nicht: Ein Agent oder ein Gerät arbeitet, oder der Tab wurde geschlossen.",
   "phone.library": "Rezepte und Vorlagen",
   "phone.recipes": "Rezepte",
   "phone.templates": "Vorlagen",
@@ -6562,8 +6615,20 @@ const DE: Record<MessageKey, string> = {
     "Promptline wurde mit nicht gespeicherten Änderungen beendet. Es hat eine Kopie behalten, die es ohne Datei öffnet, damit du sie speicherst, wo du willst.",
   "file.restore": "Wiederherstellen",
   "file.dontRestore": "Verwerfen",
+  "file.notRestored": "Nicht alle Änderungen ließen sich wiederherstellen.",
+  "file.notRestoredDetail":
+    "Promptline hat die Kopie, die es nicht ganz lesen konnte, als {file} behalten.",
+  "file.putAside": "Promptline konnte einige seiner eigenen Daten nicht lesen.",
+  "file.putAsideDetail":
+    "Es startet ohne das, was in diesen Dateien stand, und hat sie in seinen Daten unter den Namen {files} behalten.",
   "file.cancel": "Abbrechen",
   "file.ok": "OK",
+  "leave.work": "Promptline arbeitet noch. Anhalten und schließen?",
+  "leave.agent":
+    "Der Agent arbeitet an deiner Nachricht. Was er bis jetzt gezeichnet hat, bleibt im Projekt.",
+  "leave.pictures":
+    "Es entstehen noch Bilder. Was beim Anbieter schon angefragt ist, kann er trotzdem berechnen.",
+  "leave.stop": "Anhalten und schließen",
   "file.notSaved": "„{file}“ konnte nicht gespeichert werden.",
   "file.notOpened": "„{file}“ konnte nicht geöffnet werden.",
   "file.export": "Exportieren …",
@@ -6684,6 +6749,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.missingDetail":
     "Promptline baut die Zeichnung in SolidCraft in 3D, dem offenen CAD-Programm. Installiere SolidCraft und wähle dann noch einmal In SolidCraft bauen.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.closed":
+    "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
@@ -6694,6 +6761,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.rebuiltOne": "1 Teil neu gebaut",
   "solidcraft.kept": "{count} unverändert übernommen",
   "solidcraft.keptOne": "1 unverändert übernommen",
+  "solidcraft.spared":
+    "{spared} bleibt, wie es ist, da du es geändert haben könntest: Dieses Modell liegt in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":
@@ -6929,6 +6998,8 @@ const DE: Record<MessageKey, string> = {
     "Der Rohling ist zu groß für eine Schablone auf der Platte des O1.",
   "o1.problemNoPlate":
     "Die Zeichnung fasst keine Platte mehr: Entferne zuerst eine.",
+  "o1.problemChanged":
+    "Die Zeichnung hat sich geändert, während die Drucke an ihren Platz kamen: Mach es noch einmal.",
   "o1.look.blanks": "Setzt auf die Rohlinge",
   "o1.look.blanksCount": "{count} Rohling(e)",
   "o1.look.parts": "Druck auf die geschnittenen Teile",
@@ -6951,6 +7022,8 @@ const DE: Record<MessageKey, string> = {
     "Der C1 hat noch keinen Scan: Starte einen mit „Scan starten“, am C1 oder in xTool Studio.",
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
+  "laser.problemBedRaised":
+    "Die Messung ist abgebrochen, und das Bett des {device} steht vielleicht noch angehoben. Miss die Höhe noch einmal, hier oder in xTool Studio: Das senkt das Bett zuerst ab.",
   "laser.problemLidOpen":
     "Der Deckel des {device} ist offen: Schließe ihn und versuche es noch einmal.",
   "laser.problemBusy":
@@ -7256,6 +7329,10 @@ const DE: Record<MessageKey, string> = {
     "Der Scan zeigt nichts, was dem Bild in seiner Nähe gleicht.",
   "pass.hint.pick": "Klick auf eine Farbe des Bildes.",
   "pass.hint.brush": "Mal über das Bild.",
+  "xtool.notInstalled":
+    "xTool Studio ist nicht dort installiert, wo sein Installationsprogramm es ablegt.",
+  "xtool.notStarted":
+    "Das System hat xTool Studio nicht gestartet ({why}), etwa weil es als Administrator laufen soll oder ein Virenscanner es blockiert. Öffne die Datei dort selbst: {file}",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
   "xtool.newTab":
@@ -7278,6 +7355,8 @@ const DE: Record<MessageKey, string> = {
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.otherTab":
+    "Es wurde ein anderer Tab geöffnet, bevor Promptline fertig war. Geh zurück in den Tab der Zeichnung und starte noch einmal.",
   "file.webpUnread":
     "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
@@ -7520,6 +7599,8 @@ const DE: Record<MessageKey, string> = {
     "die Umsatzsteuer in den Einstellungen unter Angebot: 0 als Kleinunternehmer, sonst etwa 19",
   "quote.pdf": "Als PDF sichern …",
   "quote.saved": "Gesichert als {name}.",
+  "quote.notSaved":
+    "Das PDF konnte nicht gesichert werden. Ist es in einem anderen Programm geöffnet, schließ es dort und sichere noch einmal. ({why})",
   "quote.close": "Schließen",
   "quote.wait": "Wird gerechnet …",
   "order.timeDevices": "Zeit",
@@ -7615,6 +7696,8 @@ const DE: Record<MessageKey, string> = {
     "{count} Schritt(e) des {machine} schneiden einen Druck des O1, der höher als {size} mm ist; das lehnt xTool Studio ab: Drucke weniger Schichten.",
   "check.too-thick":
     "{count} Schritt(e) des {machine} nehmen Material, das dicker ist als die {size} mm, die er nimmt.",
+  "check.vinyl-laser":
+    "{count} Objekt(e) sind Folie auf einer Platte, die der {machine} schneidet. Folie ist PVC, das unter einem Laser Chlor freisetzt: Schneide sie auf dem C1.",
   "check.step-order":
     "{count} Schritt(e) wurden geöffnet oder erledigt vor dem Schritt, den ihr Material zuerst durchläuft.",
   "takes.sidebarWidth":
@@ -8355,6 +8438,10 @@ const DE: Record<MessageKey, string> = {
     "Jede Farbe kommt auf eine eigene Ebene und Platte, im Halbschnitt: ein Auftrag je Bogen Folie. Heb jede Farbe mit Transferfolie ab und leg ihre Marken auf die der Farbe davor.",
   "vinyl.make": "In Folie schneiden",
   "vinyl.refused": "Der Abstand ist über 0 und höchstens {most} mm.",
+  "vinyl.laser":
+    "Folie ist PVC, das der Laser des {machine} nie schneiden darf: Es setzt Chlor frei. Stell Platte {plate} zuerst auf den C1 um.",
+  "vinyl.printer":
+    "Der {machine} druckt und schneidet nichts: Stell Platte {plate} zuerst auf den C1 um.",
   "vinyl.layer": "Folie {color}",
   "vinyl.plate": "Farbe {number}: {color}",
   "vinyl.mark": "Passermarke",

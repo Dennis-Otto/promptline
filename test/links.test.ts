@@ -46,6 +46,13 @@ describe("the addresses of a message", () => {
       "https://example.com/b",
     ]);
     assert.deepEqual(linksOf("no address, ftp://x.test or www.x.test"), []);
+    // Quoted as German does, or in bold.
+    assert.deepEqual(
+      linksOf(
+        "Schau „https://example.com/a“ an, “https://example.com/b”, »https://example.com/c«, ‚https://example.com/d‘ und **https://example.com/e**",
+      ),
+      ["a", "b", "c", "d", "e"].map((name) => `https://example.com/${name}`),
+    );
     const many = Array.from(
       { length: 8 },
       (_, at) => `https://x.test/${at}`,
@@ -66,6 +73,21 @@ describe("the addresses of a message", () => {
       },
     );
     assert.deepEqual(pageText("plain"), { title: "", text: "plain" });
+    // A script goes whole, though a "<" in it isn't a tag, and so do its like, a comment
+    // and the title of an icon; what follows them stays.
+    assert.deepEqual(
+      pageText(
+        "<title>Box</title><script>for(var i=0;i<n;i++){f(i)}</script><!-- <p>Old</p> --><!--><svg><title>Menu</title></svg><STYLE>a<b</Style ><h1>Laser box</h1><p>Walls < 4 mm, gaps > 1 mm.</p><p>End <",
+      ),
+      { title: "Box", text: "Laser box\nWalls < 4 mm, gaps > 1 mm.\nEnd <" },
+    );
+    // One that never ends hides the rest, as in a browser.
+    for (const open of ["<script>a<b", "<!-- a", "<p class="]) {
+      assert.deepEqual(pageText(`<p>Read</p>${open} rest`), {
+        title: "",
+        text: "Read",
+      });
+    }
   });
 });
 

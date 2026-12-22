@@ -80,6 +80,22 @@ function boxesOf(document: Document, fits: Fits) {
 }
 
 describe("how many more fit", () => {
+  it("finds no room where the margin given takes all of the artboard", () => {
+    const document = board([square("sq", 5, 3, 3)]);
+    const count = (margin?: number) =>
+      countFits(document, ["sq"], boxOf, { margin })?.count;
+    // The artboard is 200 mm high: 96 mm leave 8, 100 mm and more leave none.
+    assert.ok((count(96) as number) > 0);
+    assert.equal(count(100), 0);
+    assert.equal(count(150), 0);
+    // The usual margin leaves all of an artboard too small for it.
+    const small = {
+      ...board([square("sq", 2, 3, 1)]),
+      artboard: { width: 300, height: 6 },
+    };
+    assert.ok((countFits(small, ["sq"], boxOf, {})?.count as number) > 0);
+  });
+
   it("counts the copies that fit onto the artboard less its margin, beside the part", () => {
     const document = board([square("sq", 50, 3, 3)]);
     const fits = countFits(document, ["sq"], boxOf);

@@ -25,6 +25,7 @@ import {
   type Generated,
 } from "../../shared/document/model.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
+import { askedNow } from "./asked.ts";
 import {
   type FontSource,
   isToolImage,
@@ -176,16 +177,22 @@ export interface RunningMcp {
 
 /**
  * What every agent of the chat reads first: how a turn in Promptline goes well. The
- * check of the app follows up with what a turn left wrong for the machine.
+ * check of the app follows up with what a turn left wrong for the machine. The rules
+ * that matter most come first, within the first FIRST_RULES characters: a client of the
+ * user's own, such as Claude Code in a terminal, cuts the rest.
  */
 export const INSTRUCTIONS = [
   "Promptline is a vector editor for laser cutters, UV printers and cutters of xTool; you draw for the user with its tools, in mm, on an artboard whose top left corner is 0, 0.",
-  "Before you change something, read the drawing with get_document once; name objects by their ids. Each answer of get_document, list_parts and read_bed carries the version of the drawing that it read: to read again, give that version as since, and it answers only what changed after it, by you or by the user in the window. Never read the whole drawing, or objects that you read already, a second time in full; every answer stays in your context and costs the user's quota on every later step.",
-  "Work in few rounds, as each one makes the user wait: put the changes that don't need each other's answers into one run_tools call, such as all the texts, moves and the align of a design, which is one step to undo; put other calls that don't depend on each other into one message, such as a check and the previews of its places.",
-  "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, parts on each other or nearer than the gap, lines on each other and parts too small to cut, and look at each place it names with render_preview and a region around it. What is meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had, let stand with acknowledge_findings rather than change it.",
+  "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
+  "Parts to cut out go on a layer that cuts, never on one that engraves; look at the process of the layer of each part before you call it done.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
+  "After your changes, before you say that they are done, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, parts on each other or nearer than the gap, lines on each other and parts too small to cut, and look at each place it names with render_preview and a region around it. What is meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had, let stand with acknowledge_findings rather than change it.",
+  "Work in few rounds, as each one makes the user wait: put the changes that don't need each other's answers into one run_tools call, such as all the texts, moves and the align of a design, which is one step to undo; put other calls that don't depend on each other into one message, such as a check and the previews of its places.",
+  "Among pictures that you made for the user, the user chooses: don't take one yourself unless they said so.",
+  "What runs here on the computer comes before the picture model and online services, which take the user's quota or money: take one of those only where the user asks for it, where the result should look other than the picture, such as a cartoon or a new scene, or where the local way failed.",
+  "Before you change something, read the drawing with get_document once; name objects by their ids. Each answer of get_document, list_parts and read_bed carries the version of the drawing that it read: to read again, give that version as since, and it answers only what changed after it, by you or by the user in the window. Never read the whole drawing, or objects that you read already, a second time in full; every answer stays in your context and costs the user's quota on every later step.",
   'For a depth map of a picture, for relief engraving, use make_depth_map; with method picture-model only where the user asks for the picture model ("über Claude" or "über Codex") or is unhappy with the local one.',
-  "What runs here on the computer comes first, as it is quick, costs nothing and keeps the user's pictures here: a background away with remove_background, whose ISNet cuts the subject of a photo out, one object of several on a photo with cut_out_object, whose SAM cuts out what lies at a point, a sticker of a photo with sticker_from_picture, a silhouette with vectorize_picture prepare silhouette, a line drawing of a picture with draw_as_lines or vectorize_picture prepare line-art, a depth map with make_depth_map, a model of 3D of a picture with add_3d_model method local, the text of a picture, such as of a sign or a label, with read_text, whose Tesseract reads it and with place writes it in its place as texts to engrave. The picture model or an online service only where the user asks for it, where the result should look other than the picture, such as a cartoon or a new scene, or where the local way failed. Each takes what another made as it is: a picture that cut_out_object or remove_background cut out goes on to add_3d_model, draw_as_lines, vectorize_picture, sticker_from_picture and unfold_model without being cut out again, so chain them, such as cut_out_object, then add_3d_model.",
+  "The tools that run here, quick, for nothing and without an upload: a background away with remove_background, whose ISNet cuts the subject of a photo out, one object of several on a photo with cut_out_object, whose SAM cuts out what lies at a point, a sticker of a photo with sticker_from_picture, a silhouette with vectorize_picture prepare silhouette, a line drawing of a picture with draw_as_lines or vectorize_picture prepare line-art, a depth map with make_depth_map, a model of 3D of a picture with add_3d_model method local, the text of a picture, such as of a sign or a label, with read_text, whose Tesseract reads it and with place writes it in its place as texts to engrave. Each takes what another made as it is: a picture that cut_out_object or remove_background cut out goes on to add_3d_model, draw_as_lines, vectorize_picture, sticker_from_picture and unfold_model without being cut out again, so chain them, such as cut_out_object, then add_3d_model.",
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates, in rows of three from the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
@@ -208,14 +215,11 @@ export const INSTRUCTIONS = [
   "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
   'Where the user leaves a choice to you, such as with "selber" or "you decide", or where what they want is clear, decide and do it, and say in one sentence what you chose; don\'t ask them several questions first.',
-  "Among pictures that you made for the user, the user chooses: don't take one yourself unless they said so.",
-  "Parts to cut out go on a layer that cuts, never on one that engraves; look at the process of the layer of each part before you call it done.",
   "To take a design to the laser, call open_in_xtool, or save_xtool_files for files; never tell the user to export it through a menu.",
   "Before the first large cut of a material whose kerf nobody measured yet, where parts fit by it, such as a box, a kit of add_mechanism or a press fit, offer the user a kerf test of make_kerf_test to cut first: list_materials marks a measured kerf with kerfMeasured, and check_document says kerfTest where one is due. Once the user names the narrowest slot that holds the tab, keep its kerf with update_material and bring the design to it with apply_kerf. It is an offer, never a condition: where the user doesn't want one, go on.",
   "Say that a design is done only after you checked it: check_document finds nothing open that isn't meant so, render_preview with zoom or a region shows the gaps between the parts, and with mode outline the holes and fills as the laser follows them, and where there is a template, your design beside it looks like it. A fill never opens or closes a hole for the laser, so don't fill openings of letters only to look right. Say in a sentence what you checked.",
   "For 2D work on material that lies on the bed, set the material and take or read the photo of the bed first, then place the parts on it; keep the holders that the photo found free with reserve_area and holders: true, and flaws of the board and places for later parts with reserve_area too, which the check and the nesting keep parts off; outline_pieces draws the edge of a piece found as a path.",
   "Where the user wants the same design with other names or words, and it is organic or traced, such as a drawn or generated picture, don't rebuild it with combine_shapes: call personalize_picture with the template and the names, which makes the first name as a sample; once the user likes it, make the others with all, let the user choose one for each name, vectorize each choice, bring it to the size of the template on a layer that cuts, and nest them.",
-  "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
 ].join("\n");
 
 /**
@@ -239,11 +243,17 @@ export function keptLine(files: readonly string[]): string {
   return `${files.length === 1 ? "The picture is" : "The pictures are"} kept as ${files.length === 1 ? "a file" : "files"} of the chat, which generate_pictures takes in from as the picture to start from, and show_pictures, add_picture and put_picture_on_part take as well: ${files.join(", ")}`;
 }
 
+/** All the rules, as the server gives them, and as the chat gives them to Codex, which reads only the first line of a server's. */
+export const RULES = `${INSTRUCTIONS}\n\n${PICTURE_INSTRUCTIONS}`;
+
+/** How many characters Claude Code reads of the instructions of a server and of the description of a tool, unless told. */
+export const FIRST_RULES = 2_048;
+
 /** A server of MCP with the tools of Promptline, for the workspace; null only to list them. */
 function toolServer(workspace: Workspace | null): McpServer {
   const server = new McpServer(
     { name: "promptline", version: "0.1.0" },
-    { instructions: `${INSTRUCTIONS}\n\n${PICTURE_INSTRUCTIONS}` },
+    { instructions: RULES },
   );
   for (const tool of TOOLS) {
     server.registerTool(
@@ -254,8 +264,9 @@ function toolServer(workspace: Workspace | null): McpServer {
         inputSchema: tool.input,
         annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
       },
-      (args: Record<string, unknown>) =>
-        called(workspace as Workspace, tool, args),
+      // The signal is aborted once the connection closes before the answer, as after Stop.
+      (args: Record<string, unknown>, { signal }: { signal: AbortSignal }) =>
+        called(askedNow(workspace as Workspace, signal), tool, args),
     );
   }
   return server;
@@ -404,9 +415,10 @@ async function body(request: IncomingMessage): Promise<unknown> {
 
 /** Starts the server on 127.0.0.1, and resolves once it listens. */
 export async function startMcp(options: McpOptions): Promise<RunningMcp> {
-  const http = createServer(async (request, response) => {
-    const url = new URL(String(request.url), "http://127.0.0.1");
-    if (url.pathname !== PATH) {
+  const serve = async (request: IncomingMessage, response: ServerResponse) => {
+    // A path that is none, such as //, is no URL and names no page of the server.
+    const url = URL.parse(String(request.url), "http://127.0.0.1");
+    if (url?.pathname !== PATH) {
       return answer(response, 404, `Promptline serves MCP at ${PATH} only.`);
     }
     const token = /^Bearer (.+)$/.exec(
@@ -512,6 +524,13 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
     });
     await server.connect(transport);
     await transport.handleRequest(request, response, parsed);
+  };
+  // A client whose request fails here sees its connection end, rather than wait for ever.
+  const http = createServer((request, response) => {
+    serve(request, response).catch((error: Error) => {
+      console.warn("The MCP server failed to answer:", error);
+      response.destroy();
+    });
   });
   const listen = (port: number) =>
     new Promise<number>((resolve, reject) => {

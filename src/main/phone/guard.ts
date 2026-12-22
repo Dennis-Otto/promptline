@@ -2,7 +2,7 @@
  * What keeps the page of the phone to the home network: it answers only devices of a
  * private network, only under an address, never a name that a page elsewhere could
  * point here (DNS rebinding), and a phone only by the key that its pairing gave its
- * browser, in a cookie.
+ * browser, in a cookie, and does what only the page of the phone itself asks.
  */
 
 /** The name of the cookie that holds the key of a phone. */
@@ -51,6 +51,20 @@ export function hostAllowed(host: string | undefined, port: number): boolean {
   }
   const name = named[1] ?? (named[2] as string);
   return named[1] !== undefined || name === "localhost" || ipv4(name) !== null;
+}
+
+/**
+ * Whether what asks for something is the page of this server, by the Origin that a
+ * browser adds: no page of another address or of another port of this one, whose
+ * requests carry the cookie of the phone too. A request without one, or with "null", as
+ * Safari may send it, passes, as no page that a browser names made it.
+ */
+export function ownOrigin(
+  origin: string | undefined,
+  host: string | undefined,
+): boolean {
+  const from = /^https?:\/\/(.*)$/i.exec(origin ?? "")?.[1];
+  return from === undefined || from.toLowerCase() === host?.toLowerCase();
 }
 
 /** The value of a cookie of a request, or undefined. */

@@ -31,6 +31,22 @@ describe("the copy for after a crash", () => {
     assert.equal(lost.load(), null);
   });
 
+  it("is kept under another name where the user doesn't want it back, or it can't be read whole", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    const old = path.join(folder, "recovery-old.promptline");
+    const store = recoveryFile(file);
+    await store.save(made([1]));
+    assert.equal(store.setAside(true), old);
+    assert.deepEqual([...readFileSync(old), ...readFileSync(file)], [1, 1]);
+    await store.save(made([2]));
+    assert.equal(store.setAside(), old);
+    assert.deepEqual([...readFileSync(old)], [2]);
+    assert.equal(store.load(), null);
+    // One that can't be moved stays where it is.
+    assert.equal(store.setAside(), file);
+  });
+
   it("isn't written once the window dropped it, while it was packed or written", async () => {
     const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
