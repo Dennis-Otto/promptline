@@ -843,7 +843,10 @@ describe("reading a 3MF", () => {
     };
     const read = readModel(writeModel(large, "3mf"), "3mf");
     assert.equal(read.triangles.length, 153_600);
-    assert.deepEqual(read, large);
+    assert.deepEqual(read, {
+      ...large,
+      objects: [{ name: "Promptline", from: 0 }],
+    });
   });
 
   it("places each object of its build, its components inside it first, in the unit of the model", () => {
@@ -1360,6 +1363,43 @@ describe("reading a GLB", () => {
           "glb",
         ),
       "The GLB names data that it hasn't.",
+    );
+  });
+});
+
+describe("the objects that a file names", () => {
+  const TRIANGLE_3MF = (id: string, name: string) =>
+    `<object id="${id}"${name ? ` name="${name}"` : ""} type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>`;
+
+  it("keep their names in a 3MF, as those of the object that they are a part of", () => {
+    const model = `<?xml version="1.0"?><model unit="millimeter"><resources>${TRIANGLE_3MF("1", "Front &amp; back")}${TRIANGLE_3MF("2", "")}<object id="3" name="Frame"><components><component objectid="1"/><component objectid="2"/></components></object></resources><build><item objectid="3"/></build></model>`;
+    const mesh = readModel(
+      zipSync({ "3D/3dmodel.model": strToU8(model) }),
+      "3mf",
+    );
+    assert.deepEqual(mesh.objects, [
+      { name: "Front & back", from: 0 },
+      { name: "Frame", from: 1 },
+    ]);
+  });
+
+  it("keep them in an OBJ, without the triangles that name a vertex it lacks, and none where it names none", () => {
+    const vertices = "v 0 0 0\nv 1 0 0\nv 0 1 0\n";
+    assert.deepEqual(
+      readModel(
+        strToU8(
+          `${vertices}o Left side\nf 1 2 9\nf 1 2 3\ng\ng Right\nf 1 2 3\n`,
+        ),
+        "obj",
+      ).objects,
+      [
+        { name: "Left side", from: 0 },
+        { name: "", from: 1 },
+        { name: "Right", from: 1 },
+      ],
+    );
+    assert.ok(
+      !("objects" in readModel(strToU8(`${vertices}g\nf 1 2 3\n`), "obj")),
     );
   });
 });

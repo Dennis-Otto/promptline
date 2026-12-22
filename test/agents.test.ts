@@ -288,8 +288,9 @@ describe("the arguments of Claude Code", () => {
     assert.ok(args.includes("--strict-mcp-config"));
     assert.equal(args[args.indexOf("--allowedTools") + 1], "mcp__promptline");
     assert.ok(!args.includes("--resume"));
-    // None of its own tools and skills, which would only make each request longer.
-    assert.equal(args[args.indexOf("--tools") + 1], "");
+    // None of its own tools and skills but its search for tools, without which it would
+    // load every tool of Promptline at once.
+    assert.equal(args[args.indexOf("--tools") + 1], "ToolSearch");
     assert.ok(args.includes("--disable-slash-commands"));
     assert.ok(!args.includes("--effort"));
     // Every message as it comes, and the thoughts as summaries, where it knows them.
@@ -301,17 +302,17 @@ describe("the arguments of Claude Code", () => {
       ),
     );
     const reading = claudeArgs("config.json", null, true, "sonnet", "low");
-    assert.equal(reading[reading.indexOf("--tools") + 1], "Read");
+    assert.equal(reading[reading.indexOf("--tools") + 1], "ToolSearch,Read");
     assert.equal(
       reading[reading.indexOf("--allowedTools") + 1],
       "mcp__promptline,Read",
     );
     assert.equal(reading[reading.indexOf("--model") + 1], "sonnet");
     assert.equal(reading[reading.indexOf("--effort") + 1], "low");
-    // The tools of Promptline come at once, without a search for them first, and their
-    // descriptions and the rules of the server whole.
+    // The rare tools of Promptline wait behind the search, and the descriptions and the
+    // rules of the server come whole.
     assert.deepEqual(CLAUDE_ENVIRONMENT, {
-      ENABLE_TOOL_SEARCH: "false",
+      ENABLE_TOOL_SEARCH: "true",
       CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
     });
     assert.deepEqual(claudeArgs("config.json", "s-1").slice(-2), [

@@ -53,7 +53,7 @@ The **+** of the tools opens a menu with a search field. A click puts the part o
 | --- | --- |
 | Shapes | polygon, star, tag, coaster |
 | Codes & text | QR code, barcode or DataMatrix, cake topper |
-| Construction | box with finger joints; hinge, latch or lock; living hinge, jigsaw puzzle, gear, dovetail joint, T-slot, slot |
+| Construction | box with finger joints; hinge, latch or lock; living hinge, jigsaw puzzle, gear, dovetail joint, T-slot, slot; [a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts) |
 | Cards & paper | greeting card, envelope, folding box, [papercraft](xtool-devices.md#papercraft-from-3d) |
 | Tests | [material test and kerf test](xtool-devices.md#material-tests), registration marks, alignment marks |
 | Insert | icon, my templates, import a picture |

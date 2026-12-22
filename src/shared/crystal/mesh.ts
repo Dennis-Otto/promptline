@@ -13,6 +13,18 @@ export interface Mesh {
   readonly positions: Float32Array;
   /** Three vertices of each triangle, counted from 0; none for a cloud of points. */
   readonly triangles: Uint32Array;
+  /**
+   * The objects that the file names, such as the parts of a kit, in their order; none
+   * where it names none, as an STL. The triangles from `from` on, counted from 0, are of
+   * the object, up to those of the next.
+   */
+  readonly objects?: readonly MeshObject[];
+}
+
+/** An object of a file: its name, empty where it has none, and its first triangle. */
+export interface MeshObject {
+  readonly name: string;
+  readonly from: number;
 }
 
 /** The formats of models that xTool Studio takes for engraving inside a crystal. */
@@ -71,7 +83,11 @@ function placesOf(what: string): () => void {
  * file left without a number, such as the empty points of a scan, and without the
  * triangles of those or of vertices that it hasn't.
  */
-function meshOf(positions: number[], triangles: number[]): Mesh {
+function meshOf(
+  positions: number[],
+  triangles: number[],
+  objects: readonly MeshObject[] = [],
+): Mesh {
   roomFor(positions.length / 3);
   const count = positions.length / 3;
   const kept = new Int32Array(count).fill(-1);
@@ -91,7 +107,13 @@ function meshOf(positions: number[], triangles: number[]): Mesh {
   const whole: number[] = [];
   const corner = (index: number) =>
     index >= 0 && index < count ? (kept[index] as number) : -1;
+  // Where each object begins among the triangles that are kept.
+  const begins: MeshObject[] = [];
   for (let at = 0; at + 2 < triangles.length; at += 3) {
+    while ((objects[begins.length]?.from ?? Infinity) <= at / 3) {
+      const { name } = objects[begins.length] as MeshObject;
+      begins.push({ name, from: whole.length / 3 });
+    }
     const a = corner(triangles[at] as number);
     const b = corner(triangles[at + 1] as number);
     const c = corner(triangles[at + 2] as number);
@@ -102,6 +124,7 @@ function meshOf(positions: number[], triangles: number[]): Mesh {
   return {
     positions: Float32Array.from(clean),
     triangles: Uint32Array.from(whole),
+    ...(begins.some(({ name }) => name !== "") ? { objects: begins } : {}),
   };
 }
 
@@ -184,9 +207,13 @@ function readStl(bytes: Uint8Array): Mesh {
 function readObj(text: string): Mesh {
   const positions: number[] = [];
   const triangles: number[] = [];
+  const objects: MeshObject[] = [];
   for (const line of text.split(/\r?\n/)) {
     const words = line.trim().split(/\s+/);
-    if (words[0] === "v" && words.length >= 4) {
+    if (words[0] === "o" || words[0] === "g") {
+      const name = words.slice(1).join(" ");
+      objects.push({ name, from: triangles.length / 3 });
+    } else if (words[0] === "v" && words.length >= 4) {
       positions.push(Number(words[1]), Number(words[2]), Number(words[3]));
     } else if (words[0] === "f" && words.length >= 4) {
       const count = positions.length / 3;
@@ -203,7 +230,7 @@ function readObj(text: string): Mesh {
       }
     }
   }
-  return meshOf(positions, triangles);
+  return meshOf(positions, triangles, objects);
 }
 
 /** The bytes of each type of a property of a PLY, and how to read it. */
@@ -462,13 +489,16 @@ function read3mf(bytes: Uint8Array): Mesh {
   const objects = new Map<
     string,
     {
+      name: string;
       positions: number[];
       triangles: number[];
       parts: { id: string; matrix: Affine }[];
     }
   >();
   for (const match of xml.matchAll(/<object\b([^>]*)>([\s\S]*?)<\/object>/g)) {
-    const id = attributes(match[1] as string).id as string;
+    const own = attributes(match[1] as string);
+    const id = own.id as string;
+    const name = xmlRead(own.name ?? "");
     const body = match[2] as string;
     const positions = [...body.matchAll(/<vertex\b([^>]*)\/?>/g)].flatMap(
       (vertex) => {
@@ -488,17 +518,23 @@ function read3mf(bytes: Uint8Array): Mesh {
         return { id: at.objectid as string, matrix: matrixOf(at.transform) };
       },
     );
-    objects.set(id, { positions, triangles, parts });
+    objects.set(id, { name, positions, triangles, parts });
   }
   const positions: number[] = [];
   const triangles: number[] = [];
+  const named: MeshObject[] = [];
   const placed = placesOf("3MF");
-  const place = (id: string, matrix: Affine, depth: number) => {
+  const place = (id: string, matrix: Affine, depth: number, of: string) => {
     const object = objects.get(id);
     if (!object || depth > 16) {
       return;
     }
     placed();
+    // A mesh without a name of its own has that of the object that it is a part of.
+    const name = object.name || of;
+    if (object.triangles.length > 0) {
+      named.push({ name, from: triangles.length / 3 });
+    }
     const base = positions.length / 3;
     roomFor(base + object.positions.length / 3);
     for (let at = 0; at < object.positions.length; at += 3) {
@@ -516,7 +552,7 @@ function read3mf(bytes: Uint8Array): Mesh {
       triangles.push(index + base);
     }
     for (const part of object.parts) {
-      place(part.id, after(matrix, part.matrix), depth + 1);
+      place(part.id, after(matrix, part.matrix), depth + 1, name);
     }
   };
   const items = [...xml.matchAll(/<item\b([^>]*)\/?>/g)].map((item) =>
@@ -529,9 +565,27 @@ function read3mf(bytes: Uint8Array): Mesh {
       item.objectid as string,
       matrixOf((item as Record<string, string>).transform),
       0,
+      "",
     );
   }
-  return meshOf(positions, triangles);
+  return meshOf(positions, triangles, named);
+}
+
+/** The characters that XML writes by names, in the value of an attribute. */
+const XML_NAMES: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
+/** The value of an attribute of XML as it reads, such as "Front & back". */
+function xmlRead(value: string): string {
+  return value.replace(
+    /&(amp|lt|gt|quot|apos);/g,
+    (_, name: string) => XML_NAMES[name] as string,
+  );
 }
 
 /** A matrix of 3MF from its attribute; the identity without one. */
@@ -635,6 +689,7 @@ interface GltfJson {
   readonly scene?: number;
   readonly scenes?: readonly { readonly nodes?: readonly number[] }[];
   readonly nodes?: readonly {
+    readonly name?: string;
     readonly mesh?: number;
     readonly children?: readonly number[];
     readonly matrix?: readonly number[];
@@ -643,6 +698,7 @@ interface GltfJson {
     readonly scale?: readonly number[];
   }[];
   readonly meshes?: readonly {
+    readonly name?: string;
     readonly primitives: readonly {
       readonly attributes: { readonly POSITION?: number };
       readonly indices?: number;
@@ -740,6 +796,7 @@ function readGlb(bytes: Uint8Array): Mesh {
   const gltf = json;
   const positions: number[] = [];
   const triangles: number[] = [];
+  const objects: MeshObject[] = [];
   const placed = placesOf("GLB");
   const walk = (index: number, parent: readonly number[], depth: number) => {
     const node = gltf.nodes?.[index];
@@ -748,7 +805,14 @@ function readGlb(bytes: Uint8Array): Mesh {
     }
     placed();
     const matrix = times(parent, nodeMatrix(node));
-    for (const primitive of gltf.meshes?.[node.mesh ?? -1]?.primitives ?? []) {
+    const mesh = gltf.meshes?.[node.mesh ?? -1];
+    if (mesh) {
+      objects.push({
+        name: String(node.name ?? mesh.name ?? ""),
+        from: triangles.length / 3,
+      });
+    }
+    for (const primitive of mesh?.primitives ?? []) {
       if (
         (primitive.mode ?? 4) !== 4 ||
         primitive.attributes.POSITION === undefined
@@ -797,7 +861,7 @@ function readGlb(bytes: Uint8Array): Mesh {
   for (const root of roots) {
     walk(root, identity, 0);
   }
-  return meshOf(positions, triangles);
+  return meshOf(positions, triangles, objects);
 }
 
 /** Writes a model in a format, in mm, a GLB in metres; a cloud of points only as a PLY. */

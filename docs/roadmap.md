@@ -98,7 +98,6 @@ Plans that the [decisions](decisions/README.md) and the documentation name, with
 | **Signed installers** | Installers signed for macOS and Windows, so that macOS installs updates by itself and Windows no longer warns ([Sign the installers later](releases.md#sign-the-installers-later), [decision 0003](decisions/0003-promptline-is-an-electron-app.md)) | A certificate of Apple and one of code signing for Windows |
 | **Upkeep** | Every new release of Electron, as a release of its own, the updates of the dependencies and of the Repo Blueprint, and the flaky tests of [#460](https://github.com/Dennis-Otto/promptline/issues/460) | None |
 | **Another agent** *(idea)* | A third command-line tool, or an API key, behind the same interface as Claude Code and Codex ([decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md)) | A tool asked for by users |
-| **Design in 3D first** *(idea)* | A construction designed in 3D first and split into plates afterwards ([decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md)) | Left for later by the decision |
 
 ## Not planned
 

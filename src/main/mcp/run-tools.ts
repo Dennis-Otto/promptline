@@ -116,7 +116,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
 
 /** The calls that refusedWith refuses by their arguments, as the description of run_tools names them. */
 export const REFUSED_WITH =
-  "vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, export_svg with save, quote_price with pdf, add_iron_on_template unless guide is false, add_3d_model and unfold_model with a picture, unfold_model and assemble_parts with solidcraft, set_bed_photo with shown or found, fetch_o1_scan with start, and cut_scan unless from is photo or fetch is false";
+  "vectorize_picture with prepare or saveSvg, remove_background unless method is plain, make_depth_map with method picture-model, export_svg with save, quote_price with pdf, add_iron_on_template unless guide is false, add_3d_model and unfold_model with a picture, unfold_model, make_flat_parts and assemble_parts with solidcraft, set_bed_photo with shown or found, fetch_o1_scan with start, and cut_scan unless from is photo or fetch is false";
 
 /** A picture that the user sent, by its path, whose subject becomes a model of 3D. */
 const PICTURE_FILE = /\.(png|jpe?g|webp)$/i;
@@ -164,7 +164,9 @@ export function refusedWith(
     return "with a picture, it waits for TripoSR, which may download first and takes up to minutes: call it on its own";
   }
   if (
-    (name === "assemble_parts" || name === "unfold_model") &&
+    (name === "assemble_parts" ||
+      name === "unfold_model" ||
+      name === "make_flat_parts") &&
     args.solidcraft === true
   ) {
     return "with solidcraft, it waits for SolidCraft: call it on its own, or without solidcraft";

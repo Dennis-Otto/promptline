@@ -279,6 +279,7 @@ describe("the menu of the + of the tools", () => {
       "Schwalbenschwanz-Verbindung",
       "T-Nut für Schraube",
       "Langloch",
+      "3D-Modell in flache Teile …",
       "Grußkarte …",
       "Briefumschlag …",
       "Faltschachtel …",

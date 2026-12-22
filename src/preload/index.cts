@@ -93,6 +93,12 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("papercraft-file"),
     papercraft: (ask: unknown): Promise<unknown> =>
         ipcRenderer.invoke("papercraft", ask),
+    // A model of 3D taken apart into flat parts: its file chosen in the main process,
+    // how thick the material of the drawing is, and the parts made of it.
+    flatFile: (): Promise<unknown> => ipcRenderer.invoke("flat-file"),
+    flatThickness: (): Promise<unknown> => ipcRenderer.invoke("flat-thickness"),
+    flatParts: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("flat-parts", ask),
     // A message to the agent of the chat, whose events come back one by one, with a
     // picture of a slideshow that the user chose.
     chat: (
@@ -234,7 +240,7 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("open-recent", file),
     // A file dropped onto the window, by its path, which only the preload knows: a
     // project opens, a drawing or a picture comes into the document.
-    dropFile: (file: File): Promise<boolean> =>
+    dropFile: (file: File): Promise<unknown> =>
         ipcRenderer.invoke("drop-file", webUtils.getPathForFile(file)),
     // The recipes of the chat: listed, saved and deleted.
     recipes: (): Promise<unknown> => ipcRenderer.invoke("recipes"),

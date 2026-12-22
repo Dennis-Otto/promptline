@@ -31,7 +31,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
-import { bedPicture, boardScan, lampshadeFiles, mountains } from "./files.mjs";
+import {
+  bedPicture,
+  birdhouseFile,
+  boardScan,
+  lampshadeFiles,
+  mountains,
+} from "./files.mjs";
 import { SCENES } from "./scenes.mjs";
 
 const OUT = "/tmp/pictures";
@@ -811,6 +817,29 @@ async function papercraft(stage) {
   });
 }
 
+/** A model of 3D that the user sends, taken apart into boards on the plate, which then come together in the 3D view. */
+async function flatParts(stage) {
+  const { page } = stage;
+  await gif(stage, "flat-parts", { poster: 1.5 }, async (frame) => {
+    await openChat(page);
+    await attach(page, birdhouseFile());
+    await chatFrames(stage, frame, () => type(stage, frame, "flat-parts"));
+    await fit(page);
+    await frame(LASTS.after);
+    await open3d(stage);
+    const drag = await hand(page);
+    await slide(page, "#model-sheet [data-apart]", APART);
+    await frame(1);
+    for (const t of eased(20)) {
+      await slide(page, "#model-sheet [data-apart]", (1 - t) * APART);
+      await drag.turn(t * 60, t * -8);
+      await frame(0.08);
+    }
+    await drag.letGo();
+    await frame(LASTS.after);
+  });
+}
+
 /**
  * Pictures side by side on a plain ground, such as two pages or two phones: each a PNG
  * at so many pixels across, in a window of its own, as Chromium lays them out.
@@ -1186,6 +1215,7 @@ await session(["phone"], phones, {
   env: { PROMPTLINE_PHONE_HOST: "127.0.0.1" },
 });
 await session(["papercraft"], papercraft);
+await session(["flat-parts"], flatParts);
 // Its sheet has a row more below the view.
 await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
 // The connection to the app that was ended at once would keep Node waiting.

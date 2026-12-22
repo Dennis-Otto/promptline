@@ -59,6 +59,7 @@ import {
   crystalSources,
 } from "../../shared/crystal/made.ts";
 import {
+  type Mesh,
   type ModelFormat,
   readModel,
   writeModel,
@@ -167,6 +168,8 @@ import {
   type RegionEdit,
   regionFiles,
 } from "../../shared/drafts.ts";
+import { type Kit, type KitOptions, kitOf } from "../../shared/flat/kit.ts";
+import { KitError, type KitNote } from "../../shared/flat/notes.ts";
 import {
   type UnfoldModel,
   unfoldModel,
@@ -723,6 +726,32 @@ export const JOBS = {
       pictures,
       textures: mesh.textures ?? [],
     };
+  },
+  /**
+   * A model taken apart into the flat parts that a laser cuts, as make_flat_parts and the
+   * window do it: one of a file is read here first, as a large one takes a second. Why it
+   * stays whole otherwise, which an error loses on its way out of the thread.
+   */
+  kit: ({
+    model,
+    options,
+  }: {
+    model:
+      | { readonly mesh: Mesh }
+      | { readonly bytes: Uint8Array; readonly format: ModelFormat };
+    options: KitOptions;
+  }): Kit | { readonly refused: KitNote } => {
+    try {
+      return kitOf(
+        "mesh" in model ? model.mesh : readModel(model.bytes, model.format),
+        options,
+      );
+    } catch (error) {
+      if (error instanceof KitError) {
+        return { refused: error.why };
+      }
+      throw error;
+    }
   },
   /**
    * The crystal of a plate, made in one go for what asks for it: its points, from the
