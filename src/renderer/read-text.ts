@@ -80,3 +80,32 @@ export async function readTextIn(
     return why;
   }
 }
+
+/** What starts workers, such as the window. */
+export interface WorkerScope<Started> {
+  Worker: new (...given: never[]) => Started;
+}
+
+/**
+ * What `start` gives, and the worker that it starts before it returns: Tesseract.js
+ * hands out its worker only once it is ready, and one that never gets there, as without
+ * its language data, would stay with its WebAssembly for as long as the window.
+ */
+export function withItsWorker<Made, Started>(
+  scope: WorkerScope<Started>,
+  start: () => Made,
+): { readonly made: Made; readonly worker: Started | null } {
+  const Own = scope.Worker as unknown as new (...given: unknown[]) => object;
+  let worker: Started | null = null;
+  scope.Worker = class extends Own {
+    constructor(...given: unknown[]) {
+      super(...given);
+      worker = this as unknown as Started;
+    }
+  } as unknown as WorkerScope<Started>["Worker"];
+  try {
+    return { made: start(), worker };
+  } finally {
+    scope.Worker = Own as unknown as WorkerScope<Started>["Worker"];
+  }
+}
