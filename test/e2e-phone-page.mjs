@@ -170,6 +170,8 @@ async function phoneOf(open, fake, { width = 390, height = 760, scheme } = {}) {
     mobile: true,
   });
   await tools.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  // In front, as a phone in the hand is, also where another window of the computer is.
+  await tools.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.emulateMedia({ colorScheme: scheme ?? "light" });
   await page.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
   await page.waitForSelector("#messages .message", { timeout: 10_000 });
