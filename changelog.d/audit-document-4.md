@@ -7,6 +7,8 @@
 - The price in the inspector and of `estimate_price` no longer charges the space between the plates: it took one box around the parts of all plates. A design on several plates gets cheaper, a part of 300 × 200 mm on each of two plates by a third, on six plates by more than half; a design on one plate costs what it did.
 - A quote charges the blank of a design engraved on both sides once: it charged the back a second blank, so that a slate coaster of 4 € counted 8 € of material. The time of both sides stays in it.
 - A quote reads the assembly time of a guide such as *1:30 h* as 90 minutes, not as 30 hours of work, and also *1 h 30*, *1½ h* and *30 min to 1 h*.
+- A row whose first cell is empty, copied from a spreadsheet, keeps its columns in a series of names: its second cell, such as a date, was engraved as the name.
+- The copies of a series, of an order and on the pieces of the bed stay where they were laid when a parameter changes, also where the place of the design is a formula: they all jumped onto the first.
 
 ### Performance
 

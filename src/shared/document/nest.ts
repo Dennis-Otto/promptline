@@ -11,7 +11,7 @@
  */
 import type { Box, BoxOf } from "./align.ts";
 import type { Document, DrawObject, Id } from "./model.ts";
-import type { Operation } from "./operations.ts";
+import type { ObjectPatch, Operation } from "./operations.ts";
 
 /** The space between the parts, in mm, unless asked otherwise. */
 export const NEST_GAP = 2;
@@ -20,6 +20,16 @@ export const NEST_GAP = 2;
 export const NEST_MARGIN = 3;
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
+
+/**
+ * What of the formulas of an object goes as a step lays it at a place: those of x and y,
+ * which would put it back there at the next change of a parameter, such as all copies of
+ * a series onto the first; the others stay. Nothing for an object without them.
+ */
+export function laidFormulas(object: DrawObject): ObjectPatch {
+  const { x, y, ...formulas } = object.formulas ?? {};
+  return x === undefined && y === undefined ? {} : { formulas };
+}
 
 interface Unit {
   readonly ids: Id[];
@@ -192,7 +202,8 @@ export function nestEdit(
     turned += quarter ? 1 : 0;
     const { x: x0, y: y0, height: tall } = unit.box;
     for (const id of unit.ids) {
-      const [a, b, c, d, e, f] = (document.objects[id] as DrawObject).transform;
+      const object = document.objects[id] as DrawObject;
+      const [a, b, c, d, e, f] = object.transform;
       // A quarter turn clockwise about the top left corner of the box, whose left edge
       // its height away then, so that the turned box starts where it landed.
       const transform: [number, number, number, number, number, number] =
@@ -206,7 +217,11 @@ export function nestEdit(
               tidy(e - x0 + spot.y),
             ]
           : [a, b, c, d, tidy(e + spot.x - x0), tidy(f + spot.y - y0)];
-      operations.push({ type: "update-object", id, patch: { transform } });
+      operations.push({
+        type: "update-object",
+        id,
+        patch: { transform, ...laidFormulas(object) },
+      });
     }
   }
   return {

@@ -33,6 +33,7 @@ import {
   tidyPlateName,
   withOnly,
 } from "./model.ts";
+import { laidFormulas } from "./nest.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
 import { renumbered, without } from "./plate-numbers.ts";
 import {
@@ -108,10 +109,9 @@ function plus(at: number, by: number): number {
  */
 function movedPatch(object: DrawObject, by: number, down: number): ObjectPatch {
   const [a, b, c, d, e, f] = object.transform;
-  const { x, y, ...formulas } = object.formulas ?? {};
   return {
     transform: [a, b, c, d, plus(e, by), plus(f, down)],
-    ...(x === undefined && y === undefined ? {} : { formulas }),
+    ...laidFormulas(object),
   };
 }
 
