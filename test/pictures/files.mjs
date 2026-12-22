@@ -1,6 +1,9 @@
 // The files that the user of the pictures sends to the chat of Promptline, made here by
 // numbers, so that they are the same each time and belong to nobody.
 
+import { strToU8, zipSync } from "fflate";
+import { block, board, modelOf, put, turned } from "../flat-models.ts";
+
 /** A colour between two, #rrggbb each, as three numbers from 0 to 1. */
 const between = (from, to, t) =>
   [1, 3, 5].map((at) => {
@@ -70,6 +73,77 @@ export function lampshadeFiles() {
     "lampshade.obj": `${obj.join("\n")}\n`,
     "lampshade.mtl": `${mtl.join("\n\n")}\n`,
   };
+}
+
+/** The boards of a birdhouse of 3 mm, 120 mm wide, as someone draws them in 3D: each through the edges of the others. */
+function birdhouse() {
+  const [width, depth, wall, sheet] = [120, 120, 124, 3];
+  const ridge = wall + width / 2;
+  const gable = [
+    [0, 0],
+    [width, 0],
+    [width, wall],
+    [width / 2, ridge],
+    [0, wall],
+  ];
+  // The slope of the roof, and how far it hangs over the walls.
+  const slope = (width / 2) * Math.SQRT2 + 16;
+  const roof = [slope, depth + 28, sheet];
+  return [
+    put(
+      board("Front", gable, sheet, [
+        [width / 2, 112, 17],
+        [width / 2, 82, 3],
+      ]),
+      [90, 0, 0],
+      [0, sheet, 0],
+    ),
+    put(board("Back", gable, sheet), [90, 0, 0], [0, depth, 0]),
+    block("Left side", [sheet, depth, wall]),
+    block("Right side", [sheet, depth, wall], [width - sheet, 0, 0]),
+    block("Floor", [width, depth, sheet]),
+    put(
+      block("Roof left", [slope + sheet, roof[1], sheet]),
+      [0, -45, 0],
+      [width / 2 - slope / Math.SQRT2, -14, ridge - slope / Math.SQRT2],
+    ),
+    put(block("Roof right", roof), [0, 45, 0], [width / 2, -14, ridge]),
+    put(
+      turned(
+        "Perch",
+        [
+          [0, 0],
+          [3, 0],
+          [3, 45],
+          [0, 45],
+        ],
+        32,
+      ),
+      [90, 0, 0],
+      [width / 2, sheet, 82],
+    ),
+  ];
+}
+
+/** The birdhouse as an app of 3D exports it: a 3MF, each of its boards an object with its name. */
+export function birdhouseFile() {
+  const objects = birdhouse().map((solid, at) => {
+    const { positions, triangles } = modelOf([solid]);
+    const rows = (values, row) =>
+      Array.from({ length: values.length / 3 }, (_, i) =>
+        row(...[0, 1, 2].map((axis) => values[i * 3 + axis])),
+      ).join("");
+    return `<object id="${at + 1}" name="${solid.name}" type="model"><mesh><vertices>${rows(
+      positions,
+      (x, y, z) =>
+        `<vertex x="${x.toFixed(4)}" y="${y.toFixed(4)}" z="${z.toFixed(4)}"/>`,
+    )}</vertices><triangles>${rows(
+      triangles,
+      (a, b, c) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`,
+    )}</triangles></mesh></object>`;
+  });
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects.join("")}</resources><build>${objects.map((_, at) => `<item objectid="${at + 1}"/>`).join("")}</build></model>`;
+  return { "birdhouse.3mf": zipSync({ "3D/3dmodel.model": strToU8(model) }) };
 }
 
 /**
