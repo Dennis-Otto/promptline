@@ -281,6 +281,36 @@ describe("the parts of the model as the plates that they are", () => {
     );
   });
 
+  it("doesn't look at a part beyond the length that it looks up to", () => {
+    const still: Vector = [0, 0, 0];
+    const low = plate("low", flat([0, 0, 0], 10), 10, 10);
+    let asked = 0;
+    const high = new Proxy(plate("high", flat([0, 0, 50], 10), 10, 10), {
+      get(target, key) {
+        asked += key === "frame" ? 1 : 0;
+        return Reflect.get(target, key);
+      },
+    });
+    const free = (upTo: number, move = still) =>
+      freeDistance(low, [{ part: high, move }], 3, UP, upTo);
+    // Its box, worked out the first time.
+    partBox(high, 3);
+    asked = 0;
+    assert.equal(free(40), 40);
+    assert.equal(asked, 0);
+    // Within the length it meets it, as also where it moved nearer, and downward as upward.
+    const way = free(60);
+    assert.ok(way > 46 && way < 49, `${way}`);
+    assert.ok(asked > 0);
+    assert.ok(Math.abs(free(40, [0, 0, -20]) - (way - 20)) < 1);
+    asked = 0;
+    assert.equal(
+      freeDistance(low, [{ part: high, move: [0, 0, -100] }], 3, DOWN, 40),
+      40,
+    );
+    assert.equal(asked, 0);
+  });
+
   it("meets what passes through a hole of the part with the edge of the hole", () => {
     // A pin standing in the hole of the board: the board meets it within the hole's width.
     const pin = plate("pin", standing([4.5, 4.5, -5], 15), 1, 15);

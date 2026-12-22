@@ -416,7 +416,9 @@ function assemblyFrames(
     const plan = stillPlan(model, order, {
       parts: last,
       focus: Array.from({ length: last - first }, (_, at) => first + at + 1),
-      look: null,
+      // Only the ways count: the camera of the animation is its own, and a look asked
+      // for spares trying every direction for one that shows the parts best.
+      look: "front-right",
       pose,
       apart: false,
       lift: true,
