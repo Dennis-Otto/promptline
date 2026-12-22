@@ -3,6 +3,7 @@
 - *Clean Up Paths* keeps the outline that cuts a part out beside an engraving of the same shape, and every module of a QR code drawn as squares: it took them for lines drawn twice. It leaves locked paths alone, and no longer stops with an error where a circle touches the corner of a line.
 - The inspector and *measure* say that two parts overlap where one lies on a plaque with a frame engraved on it: they gave a distance.
 - What goes into the free space of a plate that is made on another machine than the artboard, such as the board of the O1 in a project for the X1, lands on that plate, and *measure* tells its free rest: both took the size of the artboard.
+- A PDF with a path of thousands of curves, such as a traced picture or a map, comes in, where the import stopped with "Maximum call stack size exceeded".
 - *Align to print* finds photos that fill their frame, also on a light board, where it said that the scan shows nothing like them, and no longer tells a residual where they lie exactly. It takes about half the time.
 
 ### Performance

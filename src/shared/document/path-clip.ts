@@ -102,14 +102,21 @@ export function flatten(subpath: Subpath): Point[] {
 
 /** The box round the points of outlines, their curves by their points; null for none. */
 export function boxOfSubpaths(subpaths: readonly Subpath[]): Box | null {
-  const points = subpaths.flatMap(flatten);
-  if (points.length === 0) {
-    return null;
+  // Point by point: Math.min takes no more numbers at once than a path of some 8,000
+  // curves has, as a traced picture or a map in a PDF does.
+  let [left, top] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  let [right, bottom] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  for (const subpath of subpaths) {
+    for (const [x, y] of flatten(subpath)) {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
   }
-  const xs = points.map(([x]) => x);
-  const ys = points.map(([, y]) => y);
-  const [x, y] = [Math.min(...xs), Math.min(...ys)];
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+  return left === Number.POSITIVE_INFINITY
+    ? null
+    : { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** Whether two boxes share any point. */
@@ -292,11 +299,20 @@ function piecesOf(
     }
     let start = from;
     for (const piece of split(from, segment, ts)) {
-      const middle =
+      // A piece lies on one side of the line. A curve may touch it, as in its middle, so
+      // that the farthest of a few of its points tells the side.
+      const points =
         piece.kind === "L"
-          ? lerp(start, piece.to, 0.5)
-          : cubicAt(start, piece.c1, piece.c2, piece.to, 0.5);
-      pieces.push({ from: start, segment: piece, inside: side(middle) >= 0 });
+          ? [lerp(start, piece.to, 0.5)]
+          : [0.5, 0.25, 0.75].map((t) =>
+              cubicAt(start, piece.c1, piece.c2, piece.to, t),
+            );
+      const farthest = points
+        .map(side)
+        .reduce((most, each) =>
+          Math.abs(each) > Math.abs(most) ? each : most,
+        );
+      pieces.push({ from: start, segment: piece, inside: farthest >= 0 });
       start = piece.to;
     }
     from = segment.to;
