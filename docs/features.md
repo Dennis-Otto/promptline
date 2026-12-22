@@ -33,7 +33,7 @@ More: [Material tests](xtool-devices.md#material-tests).
 
 ## The chat draws, you decide
 
-Claude Code or Codex runs with your own plan and only with the tools of Promptline. The chat needs no key of an AI service. Where you add a key for pictures or 3D models, it stays sealed in the keychain of your system.
+Claude Code or Codex runs with your own plan and with the tools of Promptline. The chat needs no key of an AI service. Where you add a key for pictures or 3D models, it stays sealed in the keychain of your system.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
@@ -41,6 +41,7 @@ Claude Code or Codex runs with your own plan and only with the tools of Promptli
 </picture>
 
 - **Send it anything that helps:** words, photos, PDFs, drawings, or a sketch by hand. The link of a project of Atomm, xTool's community, works too: the chat reads it with its pictures, settings and comments, and imports it with your own sign-in.
+- **It looks things up.** Send a link or ask: the chat searches, reads pages, and takes their pictures, plans and models into the drawing, with its source ([research on the web](check-and-chat.md#research-on-the-web)).
 - **Steer it.** Write in between while it works, and it reads that at its next step.
 - **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.
 - **Compare.** Ask for variants, and it lays two or three side by side. A click keeps the one you like, and the others go.
@@ -92,7 +93,7 @@ The parts on the plates go together as the piece that they make, as thick as the
 </picture>
 
 - **In Promptline,** in the window and on the phone: turn the model, take it apart with a slider, move each hinge with a slider of its own.
-- **From the web.** Send a link or ask: the chat searches, reads pages, and takes their pictures, plans and models into the drawing, with its source ([research on the web](check-and-chat.md#research-on-the-web)).
+- **From a sentence to a kit.** Describe a birdhouse, a shelf or an organizer in the chat: it comes as boards with fingers, tabs and slots, on plates and together in 3D ([a piece of boards in your words](3d.md#a-piece-of-boards-in-your-words)).
 - **From a 3D model.** An STL, 3MF, OBJ or GLB comes apart into flat parts: boards with their holes, fingers and slots where the model had none, and layers of what is round, on plates and together again in 3D ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)).
 - **Assembly guides.** The chat makes them as a PDF with the finished piece on the cover and a 3D picture of each step, sober as a technical manual, and the phone shows them step by step. The guide thinks along: it checks every step against the model, counts the parts of each step, says what to hold until a later part holds it, and maps the plates by the letters of the parts. For a kit of many parts, it scores the letter of the guide onto each part, small, on a face that won't show in the finished piece.
 - **Product pictures** for your shop or Instagram before anything is cut: the wood in its colour and grain, the engravings burnt in, in soft studio light on white, grey or a clear background. As a picture, a turn round the piece or its parts coming together, as a GIF or a video.

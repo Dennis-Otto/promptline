@@ -165,6 +165,9 @@ function singled(points: readonly Point[]): Point[] {
   return single;
 }
 
+/** How near to a plane a point lies on it, in mm: as far as a file rounds the numbers of a body of a metre. */
+const ON_PLANE = 1e-3;
+
 /** The closed lines in which a plane at a height along its normal cuts a body. */
 export function sectionOf(body: Body, plane: Plane, height: number): Point[][] {
   const { points, triangles } = body;
@@ -172,7 +175,10 @@ export function sectionOf(body: Body, plane: Plane, height: number): Point[][] {
   const over = new Float64Array(points.length);
   for (let at = 0; at < points.length; at += 1) {
     const [x, y, z] = points[at] as Vec3;
-    over[at] = x * nx + y * ny + z * nz - height;
+    const off = x * nx + y * ny + z * nz - height;
+    // A face that lies in the plane, as that of a divider a bit beside another, has its
+    // points a hair above and below it in a body that was turned: all of them on it.
+    over[at] = Math.abs(off) < ON_PLANE ? 0 : off;
   }
   const above = (point: number) => (over[point] as number) >= 0;
   // From each edge that the plane cuts to the next, with the point on the first.

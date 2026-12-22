@@ -373,6 +373,70 @@ describe("a model taken apart as one step", () => {
     );
   });
 
+  it("takes a body that the chat describes as shapes, in layers, from its words or the drawing", async () => {
+    const egg = {
+      shape: "ellipsoid" as const,
+      size: [60, 90, 60] as const,
+      at: [5, 0, 0] as const,
+    };
+    const { host, history } = hostOf({});
+    const made = await makeFlat(host, {
+      source: { kind: "solid", solid: egg },
+      name: "Egg",
+      sheet: 6,
+      across: "z",
+    });
+    // It stands on its tip, as high as described, in layers of the sheet.
+    assert.deepEqual(
+      made?.size.map((value) => Math.round(value)),
+      [60, 60, 90],
+    );
+    assert.equal(made?.parts.length, 15);
+    assert.deepEqual(
+      made?.bodies.map(({ kind }) => kind),
+      ["layers"],
+    );
+    // The widest layer is as wide as the egg.
+    const widest = Math.max(...(made?.parts.map(({ width }) => width) ?? []));
+    assert.ok(Math.abs(widest - 60) < 0.6, `${widest} mm`);
+    history.commit({
+      label: "Add",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "image-1",
+            kind: "image",
+            name: "An egg in glass",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 20,
+            src: "data:image/png;base64,AAAA",
+            model: { solid: egg },
+          },
+        },
+      ],
+    } as never);
+    const held = await makeFlat(host, {
+      source: { kind: "picture", id: "image-1" },
+      sheet: 6,
+      across: "z",
+    });
+    assert.equal(held?.name, "An egg in glass");
+    assert.equal(held?.parts.length, 15);
+    await assert.rejects(
+      makeFlat(host, {
+        source: { kind: "solid", solid: { shape: "sphere", r: 0 } },
+      }),
+      /The solid is wrong: a sphere has a radius r/,
+    );
+  });
+
   it("says why it makes nothing, with the size that fits", async () => {
     const files = {
       "box.stl": fileOf([BOX]),
@@ -678,6 +742,10 @@ describe("make_flat_parts, the tool of the chat", () => {
   it("refuses no model or two, SolidCraft without one, and a drawing changed meanwhile", async () => {
     const { call, space } = spaceOf();
     await assert.rejects(call({}), /Give one model to take apart/);
+    await assert.rejects(
+      call({ file: "a.stl", solid: { shape: "sphere", r: 9 } }),
+      /Give one model to take apart/,
+    );
     await assert.rejects(
       call({ file: "a.stl", solidcraft: true }),
       /Give one model to take apart/,

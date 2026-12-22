@@ -398,6 +398,9 @@ interface Side {
   readonly free: number;
 }
 
+/** How much of its thickness a board reaches beyond the end of a joint at most for that to go as well. */
+const TIP = 0.25;
+
 /** How high the middle of a board lies along its normal. */
 const midOf = (board: Board) => board.high - board.thickness / 2;
 
@@ -464,7 +467,13 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
     u: readonly [number, number];
     v: readonly [number, number];
   }[][] = boards.map(() => []);
-  let [corners, tabs, crossings, passes] = [0, 0, 0, 0];
+  // Each by the two boards, which meet along one line only, however often it is broken.
+  const met = {
+    corners: new Set<string>(),
+    tabs: new Set<string>(),
+    crossings: new Set<string>(),
+    passes: new Set<string>(),
+  };
   const boxes = boards.map(boxAround);
   boards.forEach((a, first) => {
     boards.forEach((b, second) => {
@@ -474,6 +483,7 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
       ) {
         return;
       }
+      const pair = `${first} ${second}`;
       const [na, nb] = [a.plane.normal, b.plane.normal];
       const way = cross(na, nb);
       const sine = Math.hypot(...way);
@@ -561,6 +571,19 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
           }
           return kept;
         }, []);
+      // How far a board reaches beyond the end of a joint, in mm, where that is next to
+      // nothing, as the tip of a wall whose top slopes: it would only break off.
+      const beyond = (side: Side, end: number, way: 1 | -1) => {
+        const rest = side.board.thickness * TIP;
+        const holds = (s: number) =>
+          [-0.9, 0, 0.9].some((share) =>
+            inZone(
+              side.board.loops,
+              pointOf(side, end + way * s, share * side.half),
+            ),
+          );
+        return holds(BESIDE) && !holds(rest) ? rest : 0;
+      };
       const remove = (
         side: Side,
         from: number,
@@ -573,7 +596,10 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
         const quarter: Point = [-across[1], across[0]];
         const start = at[0] * quarter[0] + at[1] * quarter[1];
         const sign = along[0] * quarter[0] + along[1] * quarter[1];
-        const [one, other] = [start + sign * from, start + sign * to];
+        const [one, other] = [
+          start + sign * (from - beyond(side, from, -1)),
+          start + sign * (to + beyond(side, to, 1)),
+        ];
         cuts[side.at]?.push({
           across,
           u: [middle + low, middle + high],
@@ -719,10 +745,30 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
             remove(sideB, from, to);
           }
         } else if (kind === "cross") {
-          // Whether a board goes on past each end of the place that both take, where a slot
-          // of its own would be closed and the other could not slide in.
+          // Past each end of the place that both take: after a board that both end on
+          // there, as the floor below two dividers, whose place is no more of theirs.
+          const past = ([-1, 1] as const).map((way) => {
+            const end = (way < 0 ? from : to) + way * BESIDE;
+            const point = plus(base, times(line, end));
+            const floor = boards.find(
+              (each) =>
+                each !== a &&
+                each !== b &&
+                Math.abs(dot(line, each.plane.normal)) > 0.1 &&
+                Math.abs(dot(point, each.plane.normal) - midOf(each)) <
+                  each.thickness / 2 &&
+                inZone(each.loops, onPlane(each.plane, point)),
+            );
+            return floor
+              ? end +
+                  (way * (floor.thickness + BESIDE)) /
+                    Math.abs(dot(line, floor.plane.normal))
+              : end;
+          });
+          // Whether a board goes on there, where a slot of its own would be closed and the
+          // other could not slide in.
           const closed = (side: Side) =>
-            [from - BESIDE, to + BESIDE].map((end) =>
+            past.map((end) =>
               [1, -1].some((way) => {
                 const out = times(side.away, way);
                 return goesOn(
@@ -736,16 +782,16 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
           if (lowA && highA && !(lowB && highB)) {
             // One that ends on both sides goes through the other, which gets the whole slot.
             remove(sideA, from, to);
-            passes += 1;
+            met.passes.add(pair);
           } else if (lowB && highB) {
             remove(sideB, from, to);
-            passes += 1;
+            met.passes.add(pair);
           } else {
             const middle = (from + to) / 2;
             const turned = (lowA || highB) && !(highA || lowB);
             remove(turned ? sideB : sideA, from, middle);
             remove(turned ? sideA : sideB, middle, to);
-            crossings += 1;
+            met.crossings.add(pair);
           }
         } else {
           const [through, ending] =
@@ -782,11 +828,7 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
               from + (long * (at + 1)) / count,
             );
           }
-          if (kind === "corner") {
-            corners += 1;
-          } else {
-            tabs += 1;
-          }
+          met[kind === "corner" ? "corners" : "tabs"].add(pair);
         }
       }
     });
@@ -814,10 +856,10 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
         .sort((one, other) => areaWithin(other) - areaWithin(one))
         .map((piece) => ({ ...rest, loops: piece }));
     }),
-    corners,
-    tabs,
-    crossings,
-    passes,
+    corners: met.corners.size,
+    tabs: met.tabs.size,
+    crossings: met.crossings.size,
+    passes: met.passes.size,
   };
 }
 

@@ -162,6 +162,37 @@ export async function flatSteps(page, { expect, mcpClient, callTool }) {
             refused.content[0]?.text.includes("Give one model to take apart"),
           `make_flat_parts took no model: ${JSON.stringify(refused)}.`,
         );
+        // A piece that the chat describes, then as another in its place.
+        const boards = (height) => [
+          { name: "Floor", seen: "top", rect: [0, 0, 120, 80], at: [0] },
+          { name: "Wall", seen: "front", rect: [0, 0, 120, height], at: [77] },
+          {
+            name: "Side",
+            seen: "side",
+            rect: [0, 0, 80, height],
+            at: [0, 117],
+          },
+        ];
+        const stand = await callTool(client, "make_board_kit", {
+          name: "Stand",
+          boards: boards(60),
+        });
+        const higher = await callTool(client, "make_board_kit", {
+          name: "Stand",
+          boards: boards(90),
+          replaces: stand.parts.map(({ id }) => id),
+        });
+        const made = await callTool(client, "list_parts", {});
+        expect(
+          stand.placed === 4 &&
+            higher.size[2] === 90 &&
+            made.parts.length === 4 &&
+            higher.notes.some((note) => note.includes("got fingers")),
+          `make_board_kit gives ${JSON.stringify({ stand, higher })}.`,
+        );
+        for (let at = 0; at < 2; at += 1) {
+          await page.evaluate(() => window.app.undo());
+        }
         const listed = await callTool(client, "list_parts", {});
         expect(
           listed.parts.length === 0,

@@ -7,12 +7,14 @@
 import type { Assembly, Placement } from "../document/assembly.ts";
 import type {
   Document,
+  DrawObject,
   Id,
   Matrix,
   Process,
   Style,
 } from "../document/model.ts";
 import type { Operation } from "../document/operations.ts";
+import { membersOf } from "../document/refs.ts";
 import { running } from "../document/running.ts";
 import { ASSEMBLY_GAP, asCut } from "../solid/assemble.ts";
 import { placedBox, type SolidPart, solidParts } from "../solid/parts.ts";
@@ -62,6 +64,20 @@ export interface KitEdit {
   readonly outlines: readonly Id[];
   /** The objects of each part, which move together. */
   readonly parts: readonly (readonly Id[])[];
+}
+
+/** Parts of a kit in the drawing with what is carved into them, which lies in a group of the name of its part. */
+export function kitObjects(document: Document, parts: readonly Id[]): Id[] {
+  return [
+    ...new Set(
+      parts.flatMap((id) => {
+        const { group, name } = document.objects[id] as DrawObject;
+        return group && document.groups?.[group]?.name === name
+          ? membersOf(document, group)
+          : [id];
+      }),
+    ),
+  ];
 }
 
 /** The step that draws the parts of a kit in a row. */
