@@ -191,9 +191,9 @@ function spawnClaude(
   }) as unknown as AgentProcess;
 }
 
-/** The configuration of MCP for the agents, which only the user may read. */
-function configFile(content: string): string {
-  const file = path.join(agentFolder(), "mcp.json");
+/** A file of the folder that the agents run in, which only the user may read: the configuration of MCP unless named. */
+function configFile(content: string, name = "mcp.json"): string {
+  const file = path.join(agentFolder(), name);
   writeFileSync(file, content, { mode: 0o600 });
   return file;
 }

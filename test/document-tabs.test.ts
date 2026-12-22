@@ -191,8 +191,11 @@ describe("the tabs of the documents", () => {
     assert.equal(made.list().tabs.length, 2);
     // A copy has the steps, but no file, and counts as changed.
     const before = made.list().tabs.length;
+    const copied = history.drawing;
     assert.equal(made.duplicate(), true);
     assert.equal(made.list().tabs.length, before + 1);
+    // It is a drawing of its own, which no call at work on the other one changes.
+    assert.notEqual(history.drawing, copied);
     assert.equal(
       made.list().tabs.find((tab) => tab.id === made.active)?.dirty,
       true,

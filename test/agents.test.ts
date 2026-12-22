@@ -308,8 +308,12 @@ describe("the arguments of Claude Code", () => {
     );
     assert.equal(reading[reading.indexOf("--model") + 1], "sonnet");
     assert.equal(reading[reading.indexOf("--effort") + 1], "low");
-    // The tools of Promptline come at once, without a search for them first.
-    assert.deepEqual(CLAUDE_ENVIRONMENT, { ENABLE_TOOL_SEARCH: "false" });
+    // The tools of Promptline come at once, without a search for them first, and their
+    // descriptions and the rules of the server whole.
+    assert.deepEqual(CLAUDE_ENVIRONMENT, {
+      ENABLE_TOOL_SEARCH: "false",
+      CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "32768",
+    });
     assert.deepEqual(claudeArgs("config.json", "s-1").slice(-2), [
       "--resume",
       "s-1",

@@ -68,13 +68,21 @@ describe("the clients that the user allows", () => {
     assert.deepEqual(clients.allow("x".repeat(NAME_LIMIT + 1)), {
       refused: "name",
     });
-    const made = clients.allow("Codex");
+    const made = clients.allow("Cursor");
     assert.ok("token" in made);
-    assert.deepEqual(clients.allow("codex"), { refused: "taken" });
+    assert.deepEqual(clients.allow("cursor"), { refused: "taken" });
+    // The steps of the chat's agents and of the app carry their names.
+    for (const own of ["Claude Code", " codex ", "PROMPTLINE"]) {
+      assert.deepEqual(clients.allow(own), { refused: "taken" });
+    }
+    assert.ok("token" in clients.allow("Claude Code in the terminal"));
     assert.equal(clients.revoke("gone"), false);
     assert.equal(clients.revoke(made.client.id), true);
     assert.equal(clients.get(made.token), undefined);
-    assert.deepEqual(clients.list(), []);
+    assert.deepEqual(
+      clients.list().map((client) => client.name),
+      ["Claude Code in the terminal"],
+    );
     assert.equal(
       claudeCommand("http://127.0.0.1:47321/mcp", "pl_abc"),
       'claude mcp add --transport http promptline http://127.0.0.1:47321/mcp --header "Authorization: Bearer pl_abc"',

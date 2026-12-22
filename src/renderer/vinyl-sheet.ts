@@ -82,5 +82,7 @@ export function vinylNamesOf(locale: Locale = "en"): VinylNames {
       lines: text("weeding.linesName"),
       layer: text("sticker.layer"),
     },
+    laser: text("vinyl.laser"),
+    printer: text("vinyl.printer"),
   };
 }

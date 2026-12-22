@@ -605,16 +605,13 @@ describe("the step that makes the templates", () => {
       after.plateMachines?.slice(2).every((machine) => machine === "x1"),
     );
     // A tall design on a pillow: the template turns to fit the X1's long side.
-    const tall = applyAll(
-      twoColours({ width: 615, height: 320, machine: "x1" }),
-      [
-        {
-          type: "update-object",
-          id: "star",
-          patch: { transform: [1, 0, 0, 5, 60, 20] },
-        },
-      ],
-    ).document;
+    const tall = applyAll(twoColours(), [
+      {
+        type: "update-object",
+        id: "star",
+        patch: { transform: [1, 0, 0, 5, 60, 20] },
+      },
+    ]).document;
     const turned = ironTemplateEdit(tall, {
       ...kids,
       garment: "pillow",

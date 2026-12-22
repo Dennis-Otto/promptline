@@ -1689,6 +1689,25 @@ describe("SolidCraft's work, from the chat, within the time that the agent waits
     assert.equal(answer.parts, 2);
   });
 
+  it("assembles nothing where SolidCraft can't build it now, as the refusal says", async () => {
+    const design = { ...assembledBox(), assembly: { parts: {} } };
+    const busy = slow(design);
+    const first = busy.call("build_in_solidcraft");
+    await assert.rejects(
+      busy.call("assemble_parts", { solidcraft: true }),
+      /SolidCraft is still busy[^.]*, so this call didn't run\./,
+    );
+    assert.equal(busy.space.history.steps.length, 0);
+    busy.building.resolve(built(null, []));
+    await first;
+    const without = workspace(design, null);
+    await assert.rejects(
+      without.call("assemble_parts", { solidcraft: true }),
+      /starts SolidCraft/,
+    );
+    assert.equal(without.space.history.steps.length, 0);
+  });
+
   it("takes no changes from SolidCraft into a design that changed while it read them", async () => {
     const { space, call, reading } = slow();
     const first = await call("read_from_solidcraft", { apply: true });

@@ -17,7 +17,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, mock } from "node:test";
 import { strToU8, zipSync } from "fflate";
-import type { AgentProcess } from "../src/main/agents/claude.ts";
+import {
+  type AgentProcess,
+  CLAUDE_ENVIRONMENT,
+} from "../src/main/agents/claude.ts";
+import { CODEX_RULES_FILE } from "../src/main/agents/codex-chat.ts";
 import {
   type AgentHost,
   accentColor,
@@ -37,7 +41,7 @@ import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
-import type { McpOptions } from "../src/main/mcp/server.ts";
+import { type McpOptions, RULES } from "../src/main/mcp/server.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
@@ -1899,7 +1903,7 @@ describe("the chat of the app", () => {
       runs[0]?.args[(runs[0]?.args.indexOf("--effort") ?? 0) + 1],
       "medium",
     );
-    assert.deepEqual(runs[0]?.environment, { ENABLE_TOOL_SEARCH: "false" });
+    assert.deepEqual(runs[0]?.environment, CLAUDE_ENVIRONMENT);
     // No row of its cost: this Claude Code told nothing of it.
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -2479,9 +2483,13 @@ describe("the chat of the app", () => {
       prompt: string;
     }[] = [];
     const fake = fakeElectron(false);
+    const written: [string, string | undefined][] = [];
     const agents: AgentHost = {
       attachments: (files) => files.map((file) => `/agent/${file.name}`),
-      configFile: () => "mcp.json",
+      configFile: (content, name) => {
+        written.push([content, name]);
+        return name ?? "mcp.json";
+      },
       spawn: (args, command, environment) => {
         const run = { args, command, environment, prompt: "" };
         runs.push(run);
@@ -2550,6 +2558,9 @@ describe("the chat of the app", () => {
     assert.equal(codex?.command, process.execPath);
     assert.equal(codex?.args[0], "exec");
     assert.ok(codex?.args.includes("gpt-6.2-sol"));
+    // The rules of the server lie in the folder that it runs in, as it reads only the
+    // first line of those that a server gives.
+    assert.deepEqual(written.at(-1), [RULES, CODEX_RULES_FILE]);
     const token = codex?.environment?.PROMPTLINE_CHAT_TOKEN as string;
     assert.equal(fake.served[0]?.clients.get(token), "Codex");
     assert.match(
@@ -3433,11 +3444,13 @@ describe("the chat of the app", () => {
       string,
       { id: number; request: { kind: string; ids: string[] } },
     ];
-    const cut = () =>
-      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
-    await until(() => cut().length === 1);
-    const [, { id: asking, request }] = cut()[0] as Asked;
-    assert.equal(request.kind, "clip");
+    const askedFor = (kind: string) =>
+      (
+        fake.sent.filter(([channel]) => channel === "geometry") as Asked[]
+      ).filter(([, asked]) => asked.request.kind === kind);
+    // The window may be asked to sharpen the picture placed before it at the same moment.
+    await until(() => askedFor("clip").length === 1);
+    const [, { id: asking, request }] = askedFor("clip")[0] as Asked;
     fake.ipcListeners.get("geometry-answer")?.(
       ...([
         { sender: window.webContents },
@@ -3457,8 +3470,7 @@ describe("the chat of the app", () => {
     assert.equal(await picked, true);
     // A moment after, the window brings it to 500 pixels per inch of its size; this
     // one says that it can't, and the picture stays as it came.
-    const ppi = () =>
-      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
+    const ppi = () => askedFor("ppi");
     await until(() => ppi().length === 1);
     fake.ipcListeners.get("geometry-answer")?.(
       ...([

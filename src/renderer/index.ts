@@ -319,6 +319,7 @@ import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
+  plateSheet,
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
@@ -10280,6 +10281,7 @@ async function run(command: MenuCommand) {
           current,
           DEFAULT_REGISTRATION,
           text("registration.layer"),
+          plateSheet(current, plateShown),
         ),
       );
       return;

@@ -11,7 +11,6 @@ import {
   type Group,
   type Id,
   type Layer,
-  stacked,
 } from "./model.ts";
 
 /** What a name stands for: one object, the members of a group, or the objects of a layer. */
@@ -34,14 +33,42 @@ export interface Naming {
 /** How many names the error lists before it says how many more there are. */
 export const LISTED = 30;
 
+/**
+ * The objects of each group of a document, from the bottom up, by the document: what
+ * asks for the members of every group, such as a step that takes an object away, looked
+ * at all the objects of the drawing for each of them, 2 seconds for one object of a
+ * drawing of 10,000 in 500 groups.
+ */
+const groupMembers = new WeakMap<Document, ReadonlyMap<Id, readonly Id[]>>();
+
+/** The objects of each group that holds any, in one pass over the layers. */
+function membersByGroup(document: Document): ReadonlyMap<Id, readonly Id[]> {
+  const known = groupMembers.get(document);
+  if (known) {
+    return known;
+  }
+  const members = new Map<Id, Id[]>();
+  for (const layer of document.layers) {
+    for (const id of layer.objects) {
+      const group = document.objects[id]?.group;
+      if (typeof group === "string") {
+        const list = members.get(group);
+        if (list) {
+          list.push(id);
+        } else {
+          members.set(group, [id]);
+        }
+      }
+    }
+  }
+  groupMembers.set(document, members);
+  return members;
+}
+
 /** The objects of a group, from the bottom up. */
 export function membersOf(document: Document, group: Id): Id[] {
-  return stacked(
-    document,
-    Object.values(document.objects)
-      .filter((object) => object.group === group)
-      .map((object) => object.id),
-  );
+  // A copy, as a caller may change the list it gets.
+  return [...(membersByGroup(document).get(group) ?? [])];
 }
 
 /** What a group stands for: its members. */
@@ -207,7 +234,12 @@ export function partsOf(document: Document, ids: readonly Id[]): Id[][] {
   for (const id of ids) {
     const group = document.objects[id]?.group;
     const key = group && document.groups?.[group] ? `group:${group}` : id;
-    parts.set(key, [...(parts.get(key) ?? []), id]);
+    const part = parts.get(key);
+    if (part) {
+      part.push(id);
+    } else {
+      parts.set(key, [id]);
+    }
   }
   return [...parts.values()];
 }
@@ -215,8 +247,8 @@ export function partsOf(document: Document, ids: readonly Id[]): Id[][] {
 /** The groups that hold no object once these objects go, which go with them. */
 export function emptiedGroups(document: Document, gone: readonly Id[]): Id[] {
   const leaving = new Set(gone);
-  return Object.keys(document.groups ?? {}).filter((group) => {
-    const members = membersOf(document, group);
-    return members.length > 0 && members.every((member) => leaving.has(member));
-  });
+  const members = membersByGroup(document);
+  return Object.keys(document.groups ?? {}).filter((group) =>
+    members.get(group)?.every((member) => leaving.has(member)),
+  );
 }
