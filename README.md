@@ -163,7 +163,7 @@ More pictures stand in the guides: [the number lock](docs/3d.md#hinges-latches-a
 
 Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest): the `.exe` for Windows, the `.dmg` for macOS on Apple silicon or on Intel, or the `.AppImage` for Linux. The installed app updates itself from every new release; [docs/releases.md](docs/releases.md) says what each file is for and how to open an unsigned installer.
 
-The chat needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex), installed and signed in with your own plan. Promptline starts them with its own tools only; the [concept](docs/concept.md) explains how. SolidCraft, a free CAD app, is optional: with it beside Promptline, the chat builds the plates as a CAD model too.
+The chat needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex), installed and signed in with your own plan. Where Claude Code is missing, the first start offers to install it and to sign in, in a terminal that you see. Promptline starts them with its own tools only; the [concept](docs/concept.md) explains how. SolidCraft, a free CAD app, is optional: with it beside Promptline, the chat builds the plates as a CAD model too.
 
 To run it from the code, in a window of Electron, with Node 24 or newer:
 

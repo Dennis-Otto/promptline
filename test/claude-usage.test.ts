@@ -304,10 +304,8 @@ describe("what Claude Code tells of its cost and the limits", () => {
         }),
         NOW,
       ),
-      [
-        { type: "text", text: "You've hit your session limit · resets 3pm" },
-        { type: "limit-hit", resets: null },
-      ],
+      // Its words are those of the result, which the chat shows once.
+      [{ type: "limit-hit", resets: null }],
     );
     // A request that the server turned down for a moment is no limit of the plan.
     assert.deepEqual(
@@ -319,7 +317,7 @@ describe("what Claude Code tells of its cost and the limits", () => {
         }),
         NOW,
       ),
-      [{ type: "text", text: "API Error: 429" }],
+      [],
     );
     assert.deepEqual(
       parseClaudeLine(

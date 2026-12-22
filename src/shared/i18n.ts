@@ -769,13 +769,33 @@ const EN = {
   "chat.thinkingNow": "Thinking",
   "chat.thought": "Thought",
   "chat.stopped": "The agent stopped before it was done.",
-  "chat.notStarted":
-    "Claude Code didn't start ({reason}). Install it and sign in once with: claude",
-  "chat.ended": "Claude Code ended with {code}.",
+  "chat.notStarted": "{agent} didn't start: {reason}.",
+  "chat.ended": "{agent} ended with {code}.",
   "chat.noServer":
     "The chat can't reach the drawing, since the MCP server of Promptline didn't start: {reason}",
   "chat.brokeOff": "This message broke off: {why}",
-  "chat.endedWith": "Claude Code ended with {code}: {detail}.",
+  "chat.endedWith": "{agent} ended with {code}: {detail}.",
+  "chat.need.claude.missing":
+    "The chat needs Claude Code, which isn't on this computer or wasn't found. The setup installs it.",
+  "chat.need.claude.signed-out":
+    "Claude Code isn't signed in. Sign in once with your plan of Claude, then send the message again.",
+  "chat.need.claude.outdated":
+    "This Claude Code is too old for the chat. Update it, then send the message again.",
+  "chat.need.codex.missing":
+    "ChatGPT in the chat needs Codex, which isn't on this computer or wasn't found.",
+  "chat.need.codex.signed-out":
+    "Codex isn't signed in. Sign in once with your ChatGPT, then send the message again.",
+  "chat.need.codex.outdated":
+    "This Codex is too old for the chat. Update it with codex update in a terminal, or its app, then send the message again.",
+  "chat.openSetup": "Set Up the Chat…",
+  "chat.sessionAnew":
+    "{agent} no longer has its own notes of this chat, which it keeps for about a month on one computer. It reads the messages again and goes on.",
+  "chat.serviceRetry":
+    "The service of {agent} doesn't answer. New try {attempt} of {most}…",
+  "chat.serviceWait":
+    "{agent} doesn't reach its service. It goes on once the network is back…",
+  "chat.compacting":
+    "The chat got long: {agent} sums it up to go on, which takes a moment…",
   "chat.attach": "Attach files",
   "chat.removeFile": "Remove {name}",
   "chat.tooManyFiles": "At most {count} files go with a message.",
@@ -3832,7 +3852,7 @@ const EN = {
     "The budget of pictures for this month is reached: {spent} of {budget} spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
   "chat.thinkingCodex": "Codex is working…",
   "chat.noCodexApp":
-    "ChatGPT in the chat needs the Codex app of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
+    "ChatGPT in the chat needs Codex of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
   "atomm.signIn": "Promptline – sign in at Atomm to download its projects",
   "pictures.off":
     "Pictures are off in the chat; choose a picture model under the chat.",
@@ -3872,21 +3892,39 @@ const EN = {
   "setup.claude": "Claude Code",
   "setup.claude.checking": "Checking…",
   "setup.claude.ready": "Ready",
-  "setup.claude.signed-out":
-    "Installed; sign in once in a terminal with: claude",
+  "setup.claude.signed-out": "Installed, but not signed in with your plan yet",
   "setup.claude.missing":
-    "Not found. Install it from claude.com/claude-code, then sign in with: claude",
+    "Not installed yet. It comes from Anthropic and needs a paid plan of Claude",
+  "setup.claude.outdated": "An old version; the chat may miss functions",
+  "setup.claude.install": "Install…",
+  "setup.claude.sign-in": "Sign In…",
+  "setup.claude.update": "Update…",
+  "setup.claude.byHand":
+    "No terminal opened. Follow code.claude.com/docs/en/setup, then sign in with: claude auth login",
+  "setup.waiting":
+    "Go on in the terminal that opened, and in your browser. This turns to Ready by itself",
   "setup.codex": "ChatGPT through Codex",
   "setup.codex.checking": "Checking…",
   "setup.codex.ready": "Ready",
-  "setup.codex.signed-out":
-    "Installed; sign in with your ChatGPT in the Codex app",
+  "setup.codex.signed-out": "Installed, but not signed in with your ChatGPT",
+  "setup.codex.install": "How to Install",
+  "setup.codex.sign-in": "Sign In…",
+  "setup.codex.byHand":
+    "No terminal opened. Sign in in a terminal with: codex login",
   "setup.codex.missing":
     "Not installed; optional, for ChatGPT in the chat and for pictures",
   "setup.chat.hint": "The chat needs one of them; Claude Code is the default.",
   "setup.device": "Your X1 or C1",
   "setup.device.hint":
     "Optional: paired, Promptline takes photos of the bed and measures the height of the material. It works without too.",
+  "setup.terminal.install":
+    "Promptline runs the installer of {agent} from its maker, then its sign-in in your browser.",
+  "setup.terminal.update": "Promptline updates {agent}.",
+  "setup.terminal.signIn":
+    "Promptline starts the sign-in of {agent}, which goes on in your browser.",
+  "setup.terminal.failed":
+    "{agent} isn't there. Read above what went wrong, or install it by hand: code.claude.com/docs/en/setup",
+  "setup.terminal.close": "Go back to Promptline. Enter closes this window.",
   "setup.recheck": "Check again",
   "setup.pair": "Pair a device…",
   "setup.start": "Get started",
@@ -5304,13 +5342,33 @@ const DE: Record<MessageKey, string> = {
   "chat.thinkingNow": "Denkt nach",
   "chat.thought": "Gedanken",
   "chat.stopped": "Der Agent hat aufgehört, bevor er fertig war.",
-  "chat.notStarted":
-    "Claude Code ist nicht gestartet ({reason}). Installiere es und melde dich einmal an mit: claude",
-  "chat.ended": "Claude Code endete mit {code}.",
+  "chat.notStarted": "{agent} ist nicht gestartet: {reason}.",
+  "chat.ended": "{agent} endete mit {code}.",
   "chat.noServer":
     "Der Chat erreicht die Zeichnung nicht, weil der MCP-Server von Promptline nicht gestartet ist: {reason}",
   "chat.brokeOff": "Diese Nachricht ist abgebrochen: {why}",
-  "chat.endedWith": "Claude Code endete mit {code}: {detail}.",
+  "chat.endedWith": "{agent} endete mit {code}: {detail}.",
+  "chat.need.claude.missing":
+    "Der Chat braucht Claude Code, das auf diesem Computer fehlt oder nicht gefunden wurde. Die Einrichtung installiert es.",
+  "chat.need.claude.signed-out":
+    "Claude Code ist nicht angemeldet. Melde dich einmal mit deinem Abo von Claude an und sende die Nachricht dann noch einmal.",
+  "chat.need.claude.outdated":
+    "Dieses Claude Code ist zu alt für den Chat. Aktualisiere es und sende die Nachricht dann noch einmal.",
+  "chat.need.codex.missing":
+    "ChatGPT im Chat braucht Codex, das auf diesem Computer fehlt oder nicht gefunden wurde.",
+  "chat.need.codex.signed-out":
+    "Codex ist nicht angemeldet. Melde dich einmal mit deinem ChatGPT an und sende die Nachricht dann noch einmal.",
+  "chat.need.codex.outdated":
+    "Dieses Codex ist zu alt für den Chat. Aktualisiere es im Terminal mit codex update oder seine App und sende die Nachricht dann noch einmal.",
+  "chat.openSetup": "Chat einrichten …",
+  "chat.sessionAnew":
+    "{agent} hat seine eigenen Notizen zu diesem Chat nicht mehr; es behält sie etwa einen Monat und nur auf einem Computer. Es liest die Nachrichten neu und macht weiter.",
+  "chat.serviceRetry":
+    "Der Dienst von {agent} antwortet nicht. Neuer Versuch {attempt} von {most} …",
+  "chat.serviceWait":
+    "{agent} erreicht seinen Dienst nicht. Es geht weiter, sobald das Netz wieder da ist …",
+  "chat.compacting":
+    "Der Chat ist lang geworden: {agent} fasst ihn zusammen, um weiterzumachen. Das dauert einen Moment …",
   "chat.attach": "Dateien anhängen",
   "chat.removeFile": "{name} entfernen",
   "chat.tooManyFiles": "Höchstens {count} Dateien gehen mit einer Nachricht.",
@@ -8420,7 +8478,7 @@ const DE: Record<MessageKey, string> = {
     "Das Monatsbudget für Bilder ist erreicht: {spent} von {budget} ausgegeben. Du kannst es in den Einstellungen unter „Bilder“ erhöhen, sonst beginnt der nächste Monat von vorn.",
   "chat.thinkingCodex": "Codex arbeitet …",
   "chat.noCodexApp":
-    "ChatGPT im Chat braucht die Codex-App von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
+    "ChatGPT im Chat braucht Codex von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
   "atomm.signIn":
     "Promptline – bei Atomm anmelden, um seine Projekte herunterzuladen",
   "pictures.off":
@@ -8463,14 +8521,27 @@ const DE: Record<MessageKey, string> = {
   "setup.claude.checking": "Wird geprüft …",
   "setup.claude.ready": "Bereit",
   "setup.claude.signed-out":
-    "Installiert; melde dich einmal im Terminal an mit: claude",
+    "Installiert, aber noch nicht mit deinem Abo angemeldet",
   "setup.claude.missing":
-    "Nicht gefunden. Installiere es von claude.com/claude-code und melde dich an mit: claude",
+    "Noch nicht installiert. Es kommt von Anthropic und braucht ein bezahltes Abo von Claude",
+  "setup.claude.outdated":
+    "Eine alte Version; dem Chat fehlen damit vielleicht Funktionen",
+  "setup.claude.install": "Installieren …",
+  "setup.claude.sign-in": "Anmelden …",
+  "setup.claude.update": "Aktualisieren …",
+  "setup.claude.byHand":
+    "Es ging kein Terminal auf. Folge code.claude.com/docs/en/setup und melde dich an mit: claude auth login",
+  "setup.waiting":
+    "Mach im Terminal weiter, das aufging, und in deinem Browser. Hier steht von selbst Bereit, wenn es so weit ist",
   "setup.codex": "ChatGPT über Codex",
   "setup.codex.checking": "Wird geprüft …",
   "setup.codex.ready": "Bereit",
   "setup.codex.signed-out":
-    "Installiert; melde dich in der Codex-App mit deinem ChatGPT an",
+    "Installiert, aber nicht mit deinem ChatGPT angemeldet",
+  "setup.codex.install": "So installierst du es",
+  "setup.codex.sign-in": "Anmelden …",
+  "setup.codex.byHand":
+    "Es ging kein Terminal auf. Melde dich im Terminal an mit: codex login",
   "setup.codex.missing":
     "Nicht installiert; optional, für ChatGPT im Chat und für Bilder",
   "setup.chat.hint":
@@ -8478,6 +8549,15 @@ const DE: Record<MessageKey, string> = {
   "setup.device": "Dein X1 oder C1",
   "setup.device.hint":
     "Optional: gekoppelt macht Promptline Fotos vom Bett und misst die Höhe des Materials. Es geht auch ohne.",
+  "setup.terminal.install":
+    "Promptline startet den Installer von {agent} von seinem Hersteller und danach die Anmeldung in deinem Browser.",
+  "setup.terminal.update": "Promptline aktualisiert {agent}.",
+  "setup.terminal.signIn":
+    "Promptline startet die Anmeldung von {agent}, die in deinem Browser weitergeht.",
+  "setup.terminal.failed":
+    "{agent} ist nicht da. Lies oben, was schiefging, oder installiere es von Hand: code.claude.com/docs/en/setup",
+  "setup.terminal.close":
+    "Geh zurück zu Promptline. Enter schließt dieses Fenster.",
   "setup.recheck": "Erneut prüfen",
   "setup.pair": "Gerät koppeln …",
   "setup.start": "Los geht’s",

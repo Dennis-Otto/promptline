@@ -478,7 +478,58 @@ describe("Codex as the agent of the chat", () => {
       ended.push(event);
     }
     assert.equal(ended.length, 1);
-    assert.match((ended[0] as { message: string }).message, /not signed in/);
+    assert.equal(
+      (ended[0] as { message: string }).message,
+      "Codex ended with 1: not signed in.",
+    );
+  });
+
+  it("says once why it failed, and goes on over a network that breaks off", async () => {
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const turn = { url: "http://x/mcp", session: null, model: "", images: [] };
+    const events = async (output: string, code: number) => {
+      const all = [];
+      for await (const event of askCodex(
+        () => fakeProcess(output, code).child,
+        "Draw",
+        turn,
+        textOf("en"),
+      )) {
+        all.push(event);
+      }
+      return all;
+    };
+    const why = "stream disconnected before completion";
+    // As codex-cli 0.179.0 says it: each try, the error, and the end of the turn with it.
+    assert.deepEqual(
+      await events(
+        line({ type: "error", message: `Reconnecting... 2/5 (${why})` }) +
+          line({
+            type: "error",
+            message: "Reconnecting... waiting for network (Connection failed)",
+          }) +
+          line({ type: "error", message: why }) +
+          line({ type: "turn.failed", error: { message: why } }),
+        1,
+      ),
+      [
+        { type: "status", status: "retry", attempt: 2, most: 5 },
+        { type: "status", status: "retry" },
+        { type: "done", ok: false, text: why },
+      ],
+    );
+    // An end that doesn't say why has the words of the error.
+    assert.deepEqual(
+      await events(
+        line({ type: "error", message: why }) + line({ type: "turn.failed" }),
+        1,
+      ),
+      [{ type: "done", ok: false, text: why }],
+    );
+    // One without an end says the error, not the code of the process.
+    assert.deepEqual(await events(line({ type: "error", message: why }), 1), [
+      { type: "error", message: why },
+    ]);
   });
 
   it("gives the calls of each run ids of their own, as Codex numbers each run from the start", async () => {

@@ -236,6 +236,48 @@ The page says: ${JSON.stringify(shown)}`);
       ),
       `The setup shows the agents as ${agentStates}.`,
     );
+    // Claude Code isn't there, as the command above has it: a button installs it in the
+    // terminal, whose script is only written here, and the sheet waits for it.
+    await app.evaluate(() => {
+      process.env.PROMPTLINE_NO_TERMINAL = "1";
+    });
+    await page.click(
+      '#setup-sheet [data-agent="claude"] [data-step="install"]',
+    );
+    await page.waitForFunction(
+      () => {
+        const row = document.querySelector(
+          '#setup-sheet [data-agent="claude"]',
+        );
+        return (
+          /terminal that opened/.test(row?.textContent ?? "") &&
+          row?.contains(document.activeElement)
+        );
+      },
+      null,
+      { timeout: 5_000 },
+    );
+    const script = await app.evaluate(async ({ app: electron }) => {
+      const { readFile } = process.getBuiltinModule("node:fs/promises");
+      const { join } = process.getBuiltinModule("node:path");
+      return readFile(
+        join(
+          electron.getPath("userData"),
+          "agent",
+          process.platform === "win32" ? "setup.ps1" : "setup.command",
+        ),
+        "utf8",
+      );
+    });
+    expect(
+      /https:\/\/claude\.ai\/install\.(ps1|sh)[\s\S]+auth login/.test(script),
+      `The setup would run ${script}`,
+    );
+    await page.click('#setup-sheet [data-setup="recheck"]');
+    await page.waitForSelector(
+      '#setup-sheet [data-agent="claude"][data-state="missing"]',
+      { timeout: 40_000 },
+    );
     const artboardWidth = async (width) => {
       for (let tries = 0; tries < 50; tries += 1) {
         const now = await page.evaluate(
@@ -506,7 +548,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,agentSetup,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerImage3d,answerModelProduct,answerModelStills,answerPicture,answerText,answerWebp,appearance,assemble,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,crystalScene,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,deviceTests,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportCrystal,exportSelection,fileMenu,flatFile,flatParts,flatThickness,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,image3dCutter,image3dModel,image3dProgress,inlay,installUpdate,laser,linesModel,loadFont,materials,mcpClients,model3d,modelProductFrame,modelProductProgress,modelStillsProgress,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCrystalShown,onCutterButton,onDepthProgress,onDeviceTests,onDocumentChanged,onGeometry,onImage3d,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onModelProduct,onModelStills,onMosaicProgress,onNestProgress,onOpenSettings,onOpenedAhead,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onText,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openKeyPage,openRecent,openRouterCredit,openRouterCreditPage,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,pictureModel3d,picturePpi,pictureSpend,plate,printPass,printer,problemReport,productPicture,project,providerKeys,quote,quotePdf,readClipboard,readTextHere,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,samModel,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,signInOpenRouter,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,textModel,textProgress,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -2361,6 +2403,14 @@ async function steps(page, app) {
     null,
     { timeout: 20_000 },
   );
+  // What it lacks is said with the button that opens the setup.
+  await page.click("#messages .message.failure:last-of-type .chat-setup");
+  await page.waitForSelector("#setup-sheet[open]", { timeout: 5_000 });
+  await page.click('#setup-sheet [data-setup="done"]');
+  await page.waitForSelector("#setup-sheet", {
+    state: "hidden",
+    timeout: 5_000,
+  });
   // A reply of the agent has a button that copies it as it was written.
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {

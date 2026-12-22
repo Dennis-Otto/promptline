@@ -2000,6 +2000,19 @@ describe("the chat of the app", () => {
     yield text;
   }
 
+  /** A process that prints the text and ends with the code, or ends with it alone. */
+  function answering(output: string, code = 0): AgentProcess {
+    return {
+      stdin: { write: () => true, end: () => {} },
+      stdout: chunks(output),
+      stderr: chunks(""),
+      kill: () => {},
+      on: (event: string, listener: (code: number) => void) => {
+        if (event === "close") setImmediate(() => listener(code));
+      },
+    } as unknown as AgentProcess;
+  }
+
   function host(output: string) {
     const runs: {
       args: readonly string[];
@@ -2019,6 +2032,10 @@ describe("the chat of the app", () => {
         return "mcp.json";
       },
       spawn: (args, command, environment) => {
+        // Asked whether it is ready, as after a turn that failed: signed in.
+        if (["auth", "login"].includes(args[0] as string)) {
+          return answering('{"loggedIn":true}');
+        }
         commands.push(command);
         const run = { args, prompt: "", environment };
         runs.push(run);
@@ -3001,6 +3018,7 @@ describe("the chat of the app", () => {
     }[] = [];
     const fake = fakeElectron(false);
     const written: [string, string | undefined][] = [];
+    let signedIn = false;
     const agents: AgentHost = {
       attachments: (files) => files.map((file) => `/agent/${file.name}`),
       configFile: (content, name) => {
@@ -3031,7 +3049,9 @@ describe("the chat of the app", () => {
           },
           stdout: chunks(
             args[0] === "debug"
-              ? catalog
+              ? signedIn
+                ? catalog
+                : ""
               : args[0] === "exec"
                 ? codexRecording
                 : recording,
@@ -3058,13 +3078,15 @@ describe("the chat of the app", () => {
     const set = fake.handlers.get("set-settings");
     const sent: unknown[][] = [];
     const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
-    // The models of Codex, read once.
+    // The models of Codex: none before the sign-in, then read once.
     const models = fake.handlers.get("chat-models");
+    assert.deepEqual(await models?.(...([{}] as never[])), { codex: [] });
+    signedIn = true;
     assert.deepEqual(await models?.(...([{}] as never[])), {
       codex: [{ slug: "gpt-6.2-sol", name: "GPT-6.2-Sol" }],
     });
     await models?.(...([{}] as never[]));
-    assert.equal(runs.filter((run) => run.args[0] === "debug").length, 1);
+    assert.equal(runs.filter((run) => run.args[0] === "debug").length, 2);
     // Claude first, then Codex, which hears what Claude was told and said.
     await chat?.(...([event, "Draw a red circle"] as never[]));
     set?.(
@@ -3756,7 +3778,7 @@ describe("the chat of the app", () => {
     assert.equal(runs.length, 0);
     assert.match(
       (sent.at(-1) as [string, { message: string }])[1].message,
-      /needs the Codex app/,
+      /needs Codex of OpenAI/,
     );
   });
 
@@ -5048,7 +5070,11 @@ describe("the chat of the app", () => {
     while (said("stalled").length === 0) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    assert.deepEqual(said("stalled")[0]?.[1], { type: "stalled", seconds: 0 });
+    assert.deepEqual(said("stalled")[0]?.[1], {
+      type: "stalled",
+      seconds: 0,
+      agent: "claude",
+    });
     retry?.();
     while (spawned < 2) {
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -5317,37 +5343,285 @@ describe("the chat of the app", () => {
     assert.equal(steer({}, "s3", "Later", []), false);
   });
 
-  it("asks a session that Claude Code no longer has once, and starts a new one after", async () => {
-    const fake = fakeElectron(false);
-    const outputs = [recording, ""];
-    const runs: (readonly string[])[] = [];
+  /** Claude Code whose runs of the chat end as the outputs say, one after the other, asked meanwhile whether it is ready. */
+  function failing(
+    outputs: readonly (readonly [output: string, code: number])[],
+    state: () => AgentProcess = () => answering('{"loggedIn":true}'),
+  ) {
+    const left = [...outputs];
+    const runs: { args: readonly string[]; prompt: string }[] = [];
     const agents: AgentHost = {
       attachments: () => [],
       configFile: () => "mcp.json",
       spawn: (args) => {
-        runs.push(args);
-        const output = outputs.shift() ?? recording;
+        if (args[0] !== "-p") {
+          return state();
+        }
+        const [output, code] = left.shift() ?? [recording, 0];
+        const run = { args, prompt: "" };
+        runs.push(run);
         return {
-          stdin: { write: () => true, end: () => {} },
-          stdout: chunks(output),
-          stderr: chunks(output ? "" : "No conversation found"),
-          on: (name: string, listener: (code: number) => void) => {
-            if (name === "close") setImmediate(() => listener(output ? 0 : 1));
+          ...answering(output, code),
+          stdin: {
+            write: (line: string) => {
+              run.prompt = JSON.parse(line).message.content[0].text;
+              return true;
+            },
+            end: () => {},
           },
         } as unknown as AgentProcess;
       },
     };
+    return { agents, runs };
+  }
+
+  /** What Claude Code 2.1.356 says where it is asked to go on with a session that it no longer has. */
+  const gone = `${JSON.stringify({
+    type: "result",
+    subtype: "error_during_execution",
+    is_error: true,
+    num_turns: 0,
+    session_id: "session-1",
+    total_cost_usd: 0,
+    errors: ["No conversation found with session ID: session-1"],
+    startup_failure_reason: "resume_target_not_found",
+  })}\n`;
+
+  it("has Claude Code read the chat again in a new session where it no longer has the one of before", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = failing([
+      [recording, 0],
+      [gone, 1],
+      [recording, 0],
+      // Gone once more at once, which the chat says rather than to try for ever.
+      [gone, 1],
+      [gone, 1],
+    ]);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
     await fake.becomeReady();
     const chat = fake.handlers.get("chat");
     const event = { sender: { send: () => {} } };
     await chat?.(...([event, "One"] as never[]));
     await chat?.(...([event, "Two"] as never[]));
-    assert.deepEqual(runs[1]?.slice(-2), ["--resume", "session-1"]);
+    assert.deepEqual(runs[1]?.args.slice(-2), ["--resume", "session-1"]);
+    assert.match(runs[1]?.prompt as string, /^Two/);
+    // The message goes on by itself, with what was said before it, and only once.
+    assert.equal(runs.length, 3);
+    assert.ok(!runs[2]?.args.includes("--resume"));
+    assert.match(
+      runs[2]?.prompt as string,
+      /^The chat so far[^\n]*\nUser: One\nAssistant: [\s\S]*\n\nThe message now:\nTwo/,
+    );
+    const log = fake.handlers.get("chat-log") as () => ChatLog;
+    assert.equal(log().session, "session-1");
+    const types = () => log().entries.map((entry) => entry.type);
+    assert.equal(types().filter((type) => type === "user").length, 2);
+    assert.match(
+      (log().entries.find((entry) => entry.type === "note") as { text: string })
+        .text,
+      /^Claude Code no longer has its own notes of this chat/,
+    );
+    assert.ok(!types().includes("error"));
+    await chat?.(...([event, "Three"] as never[]));
+    assert.equal(runs.length, 5);
+    assert.deepEqual(
+      log().entries.findLast((entry) => entry.type === "done"),
+      {
+        type: "done",
+        ok: false,
+        text: "No conversation found with session ID: session-1",
+      },
+    );
+  });
+
+  it("gives a session up where the agent ended without a word of why, and starts a new one after", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = failing([
+      [recording, 0],
+      ["", 1],
+    ]);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => {} } };
+    await chat?.(...([event, "One"] as never[]));
+    await chat?.(...([event, "Two"] as never[]));
     const log = fake.handlers.get("chat-log") as () => ChatLog;
     assert.equal(log().session, null);
+    assert.deepEqual(log().entries.at(-1), {
+      type: "error",
+      message: "Claude Code ended with 1.",
+    });
     await chat?.(...([event, "Three"] as never[]));
-    assert.ok(!runs[2]?.includes("--resume"));
+    assert.ok(!runs[2]?.args.includes("--resume"));
+  });
+
+  it("says that the agent isn't there or isn't signed in, offers the setup, and keeps its session", async () => {
+    const fake = fakeElectron(false);
+    // The words of Claude Code 2.1.356 without a sign-in, as a message and as its result.
+    const signedOut = [
+      {
+        type: "assistant",
+        error: "authentication_failed",
+        message: {
+          content: [
+            { type: "text", text: "Not logged in · Please run /login" },
+          ],
+        },
+      },
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        result: "Not logged in · Please run /login",
+      },
+    ]
+      .map((each) => `${JSON.stringify(each)}\n`)
+      .join("");
+    const { agents } = failing(
+      [
+        [recording, 0],
+        ["", 1],
+        [signedOut, 1],
+      ],
+      // Neither the state nor the version: a command that isn't there.
+      () => answering("", 1),
+    );
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => {} } };
+    const log = fake.handlers.get("chat-log") as () => ChatLog;
+    await chat?.(...([event, "One"] as never[]));
+    await chat?.(...([event, "Two"] as never[]));
+    assert.deepEqual(log().entries.at(-1), {
+      type: "error",
+      message:
+        "The chat needs Claude Code, which isn't on this computer or wasn't found. The setup installs it.",
+      setup: true,
+    });
+    assert.equal(log().session, "session-1");
+    await chat?.(...([event, "Three"] as never[]));
+    // Said once, in words of the app, not as an answer of the agent.
+    assert.deepEqual(
+      log()
+        .entries.slice(-2)
+        .map((entry) => ("message" in entry ? entry.message : entry.type)),
+      [
+        "user",
+        "Claude Code isn't signed in. Sign in once with your plan of Claude, then send the message again.",
+      ],
+    );
+    assert.equal(log().session, "session-1");
+  });
+
+  it("says how an old Codex is brought up to date, which the setup can't, and what Codex waits for", async () => {
+    const fake = fakeElectron(false);
+    const outputs = [
+      `${JSON.stringify({ type: "error", message: "Reconnecting... 2/5 (stream disconnected)" })}\n${JSON.stringify({ type: "turn.completed" })}\n`,
+      "",
+    ];
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: () => ({
+        ...answering(outputs.shift() ?? "", outputs.length > 0 ? 0 : 2),
+        stderr: chunks(
+          outputs.length > 0
+            ? ""
+            : "error: unexpected argument '--ignore-user-config' found",
+        ),
+      }),
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const sent: unknown[] = [];
+    const event = {
+      sender: { send: (_channel: string, chat: unknown) => sent.push(chat) },
+    };
+    await fake.handlers.get("chat")?.(...([event, "One"] as never[]));
+    // To the window alone: the chat keeps nothing of it.
+    assert.deepEqual(sent[0], {
+      type: "status",
+      status: "retry",
+      attempt: 2,
+      most: 5,
+      agent: "codex",
+    });
+    const log = fake.handlers.get("chat-log") as () => ChatLog;
+    assert.deepEqual(
+      log().entries.map((entry) => entry.type),
+      ["user", "done"],
+    );
+    await fake.handlers.get("chat")?.(...([event, "Two"] as never[]));
+    const last = log().entries.at(-1) as { message: string; setup?: true };
+    assert.match(last.message, /^This Codex is too old.*codex update/);
+    assert.equal(last.setup, undefined);
+  });
+
+  it("opens the setup of an agent in a terminal, and the page of Codex where it isn't there", async () => {
+    const fake = fakeElectron(false);
+    const opened: unknown[] = [];
+    const pages: string[] = [];
+    (fake.electron.shell as { openExternal: unknown }).openExternal = async (
+      page: string,
+    ) => {
+      pages.push(page);
+    };
+    const { agents } = host(recording);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      {
+        ...agents,
+        programFile: (name) => (opened.length > 1 ? `/opt/${name}` : null),
+        setUp: async (step, agent, program) => {
+          opened.push([step, agent, program]);
+          return true;
+        },
+      },
+    );
+    await fake.becomeReady();
+    const setup = (agent: unknown, step: unknown) =>
+      fake.handlers.get("agent-setup")?.(...([{}, agent, step] as never[]));
+    assert.equal(await setup("claude", "install"), true);
+    assert.equal(await setup("codex", "install"), true);
+    assert.deepEqual(pages, ["https://github.com/openai/codex"]);
+    // Gone meanwhile, then found where npm put it.
+    assert.equal(await setup("codex", "sign-in"), false);
+    assert.equal(await setup("claude", "sign-in"), true);
+    // Nothing else reaches a terminal.
+    assert.equal(await setup("claude", "rm -rf"), false);
+    assert.equal(await setup("other", "install"), false);
+    assert.deepEqual(opened, [
+      ["install", "claude", "claude"],
+      ["sign-in", "claude", "claude"],
+    ]);
+    // Without a way to open one, as in most of these tests.
+    const bare = fakeElectron(false);
+    startApp(bare.electron, paths, "linux", undefined, bare.mcp, {}, agents);
+    await bare.becomeReady();
+    assert.equal(
+      await bare.handlers.get("agent-setup")?.(
+        ...([{}, "claude", "install"] as never[]),
+      ),
+      false,
+    );
   });
 
   it("marks the steps of each answer, takes them back as one step, and brings them back", async () => {
@@ -7771,7 +8045,8 @@ describe("the settings of the app", () => {
     await fake.handlers.get("chat")?.(
       ...([{ sender: { send: () => {} } }, "Hi"] as never[]),
     );
-    assert.deepEqual(commands, ["C:Toolsclaude.cmd"]);
+    // The message, and whether the agent is there, as it said nothing.
+    assert.deepEqual([...new Set(commands)], ["C:Toolsclaude.cmd"]);
   });
 
   it("read their file, keep each change in it, and leave updates alone when the user says so", async () => {

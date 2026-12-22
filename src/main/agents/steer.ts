@@ -79,11 +79,12 @@ export function isPicture(name: string): boolean {
 
 /**
  * Whether a tool of Promptline reads a file of this name by its path: an SVG, a project
- * of xTool Studio or xTool Creative Space, or a file of Illustrator, whose PDF inside
- * import_pdf reads, and which would come to the model as text that it can't read.
+ * of xTool Studio or xTool Creative Space, a file of Illustrator, whose PDF inside
+ * import_pdf reads, or a model of 3D, which would come to the model as text that it
+ * can't read, or as thousands of lines of numbers.
  */
 export function readByTool(name: string): boolean {
-  return /\.(svg|xc?s|ai)$/i.test(name);
+  return /\.(svg|xc?s|ai|stl|obj|mtl|ply|3mf|amf|glb)$/i.test(name);
 }
 
 /**
@@ -92,8 +93,8 @@ export function readByTool(name: string): boolean {
  * each picture small, as `shrink` makes it a JPEG, or as it is where it can't and it
  * isn't too large; a PDF as it is; the text of any other file, cut after
  * MAX_TEXT_CHARACTERS. The SVG files, the projects of xTool Studio and xTool Creative
- * Space and the files of Illustrator stay out, as the tools of Promptline read them by
- * their paths. Past MAX_BLOCK_BYTES, the rest stays
+ * Space, the files of Illustrator and the models of 3D stay out, as the tools of
+ * Promptline read them by their paths. Past MAX_BLOCK_BYTES, the rest stays
  * out too, and a picture too large for the model.
  */
 export function messageBlocks(

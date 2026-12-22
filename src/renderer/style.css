@@ -1047,6 +1047,18 @@ body.sidebar-hidden #sidebar {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
+/* The button that sets the agent up, where that is what the message failed for. */
+.message.failure .chat-setup {
+  display: block;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-size: 12px;
+}
+
 .tool {
   align-self: flex-start;
   display: flex;
@@ -6566,7 +6578,7 @@ body.thinking .quick-actions {
 
 .setup-agent {
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -6596,7 +6608,8 @@ body.thinking .quick-actions {
   background: var(--ok);
 }
 
-.setup-agent[data-state="signed-out"] .setup-dot {
+.setup-agent[data-state="signed-out"] .setup-dot,
+.setup-agent[data-state="outdated"] .setup-dot {
   background: var(--warning);
 }
 
@@ -6609,6 +6622,22 @@ body.thinking .quick-actions {
   color: var(--text-secondary);
   font-size: 12px;
   text-align: end;
+}
+
+.setup-step-button {
+  padding: 5px 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The chat needs one agent, and Claude Code is the one that it starts with. */
+.setup-agent[data-agent="claude"] .setup-step-button {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .setup-hint {

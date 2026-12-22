@@ -587,7 +587,7 @@ The field of the chat stays open while the agent works. A message sent then stee
 
 The files and the objects of the field go with the message, a message of files alone too:
 
-- **Claude Code** may run without its Read tool, which it has only where the first message of the turn came with files. So the pictures, the PDFs and the texts of the message come as parts of its line of input, as the model reads them: each picture as a JPEG of at most 1568 pixels, a text of at most 100,000 characters, all of them at most 20 MB in base64. The SVG files, the Illustrator files and the projects of xTool Studio and xTool Creative Space come by their paths, which `read_svg`, `import_svg`, `import_pdf` and `import_xs` read.
+- **Claude Code** may run without its Read tool, which it has only where the first message of the turn came with files. So the pictures, the PDFs and the texts of the message come as parts of its line of input, as the model reads them: each picture as a JPEG of at most 1568 pixels, a text of at most 100,000 characters, all of them at most 20 MB in base64. The SVG files, the Illustrator files, the projects of xTool Studio and xTool Creative Space and the models of 3D come by their paths, which `read_svg`, `import_svg`, `import_pdf`, `import_xs` and `add_3d_model` read.
 - **Codex** gets the pictures with `--image` as it goes on, and the paths of all files, as with a message.
 
 Until the agent reads it, the message waits over the field with its files. Then it shows in the chat at that point, marked as written in between, with its files, and the chat of the project file keeps it there. A message that comes after the last answer of the turn goes to the agent as one more turn of the same message, before the check of the drawing. A message that the agent didn't read before Stop ended the turn comes back into the field, its files with it; one that it read stays in the chat, also where the turn ended as it read it. The chat of the phone shows the waiting messages too, at its end.
@@ -634,7 +634,16 @@ The instructions of the server ask the agent to work in few rounds: the calls th
 
 Where the agent says nothing for 60 seconds, or for 5 minutes while Claude Code writes the call of a tool, such as a whole drawing in one step, other than while a tool of Promptline runs, the chat shows how long it waits, with **Try again** and **Stop**. Try again ends the process and sends the message once more; where the agent had changed the drawing already, the message asks it to read the drawing again and go on with what is left. `PROMPTLINE_STALL_MS` takes another while, in ms, for the tests.
 
-If `claude` is missing or not signed in, the chat says so and how to fix it. Codex needs the Codex app of OpenAI, signed in with ChatGPT; the list of models says so where it isn't there.
+### When the agent can't answer
+
+Promptline looks for `claude` on the `PATH` and, where it isn't there, in the folders that its installers use, such as `~/.local/bin`, `/opt/homebrew/bin` and the folders of npm (`src/main/agents/programs.ts`): an app that macOS opens from the Dock gets the folders of the system alone, and the installer of Claude Code changes no `PATH` of an app that runs. A command that you chose in the settings stays as it is. Codex is the program of its app, or else the command-line tool, found the same way.
+
+What the chat says where a turn fails:
+
+- **The agent isn't there, isn't signed in or is too old.** The chat says which, with **Set Up the Chat…**, which opens the [setup of the first start](first-project.md#1-set-it-up). There a button installs Claude Code, updates it or signs in, in a window of your own terminal, with the commands that Anthropic documents: `irm https://claude.ai/install.ps1 | iex` on Windows, `curl -fsSL https://claude.ai/install.sh | bash` on macOS and Linux, then `claude auth login`. The sign-in goes on in your browser, between you and Anthropic; Promptline sees nothing of it, and asks every few seconds with `claude auth status` whether it is done.
+- **Its service doesn't answer.** Claude Code tries a request up to ten times, Codex five times. The chat shows which try runs, with **Stop**, and nothing of it stays in the chat.
+- **The chat got too long.** Claude Code sums it up by itself and goes on; the chat says so meanwhile.
+- **It no longer has the session of the chat.** Claude Code deletes a session after 30 days and has only those of its own computer, so an older project or one from another computer has none. Promptline starts a new one by itself with the messages of the chat so far, at most 12,000 characters, and a quiet note says it.
 
 ## Pictures from a prompt
 

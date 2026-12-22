@@ -38,6 +38,29 @@ describe("what a screen reader says of the chat", () => {
       chatSaid({ type: "stalled", seconds: 60 }, text),
       text("chat.stalled", { seconds: 60 }),
     );
+    // That the service of the agent is tried again, once and not each time.
+    const waits = {
+      type: "status",
+      status: "retry",
+      agent: "claude",
+      most: 10,
+    } as const;
+    assert.equal(
+      chatSaid({ ...waits, attempt: 1 }, text),
+      "The service of Claude Code doesn't answer. New try 1 of 10…",
+    );
+    assert.equal(chatSaid({ ...waits, attempt: 2 }, text), null);
+    assert.match(
+      chatSaid({ type: "status", status: "retry", agent: "codex" }, text) ?? "",
+      /^Codex doesn't reach its service/,
+    );
+    assert.match(
+      chatSaid(
+        { type: "status", status: "compacting", agent: "claude" },
+        text,
+      ) ?? "",
+      /^The chat got long: Claude Code sums it up/,
+    );
     for (const [agent, name] of [
       ["codex", "Codex"],
       ["claude", "Claude Code"],

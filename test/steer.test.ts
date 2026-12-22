@@ -59,6 +59,9 @@ describe("what the user writes while the agent works", () => {
         { name: "Box.xs", data: new Uint8Array([1]) },
         { name: "Box.ai", data: new Uint8Array([1]) },
         { name: "Alt.xcs", data: new Uint8Array([1]) },
+        // A model of 3D, which would come as thousands of letters without a sense.
+        { name: "Cat.stl", data: new Uint8Array([0, 0xff, 1]) },
+        { name: "Cat.3MF", data: new Uint8Array([0x50, 0x4b, 3, 4]) },
       ],
       // The codec reads the PNG only, as the app's reads no WebP.
       (bytes) => (bytes === png ? new Uint8Array([0xff, 0xd8]) : null),

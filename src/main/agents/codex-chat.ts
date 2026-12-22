@@ -148,6 +148,18 @@ export function parseCodexLine(
     }
     case "error": {
       const message = String(event.message ?? "");
+      // It says so of each new try too, after which it goes on.
+      const again = RECONNECTING.exec(message);
+      if (again) {
+        const [attempt, most] = [Number(again[1]), Number(again[2])];
+        return [
+          {
+            type: "status",
+            status: "retry",
+            ...(attempt > 0 && most > 0 ? { attempt, most } : {}),
+          },
+        ];
+      }
       return [...limitHit(message, now), { type: "error", message }];
     }
     case "item.started":
@@ -160,6 +172,9 @@ export function parseCodexLine(
       return [];
   }
 }
+
+/** What Codex says as it tries to reach its service again: "Reconnecting... 2/5 (…)", or that it waits for the network. */
+const RECONNECTING = /^Reconnecting\b(?:\W+(\d+)\/(\d+))?/;
 
 /** That a limit of the plan stopped Codex, where its error says so. */
 function limitHit(message: string, now: number): ChatEvent[] {
@@ -341,6 +356,10 @@ export async function* askCodex(
     // mark of their own, so that the chat shows each in a row of its own.
     const mark = randomUUID().slice(0, 8);
     let session = asked.session;
+    // Why it failed, in the first words of it: Codex says it as an error, again as the
+    // end of its turn, and its process ends with a code; the chat says it once.
+    let failure: string | null = null;
+    let done = false;
     try {
       for await (const event of agentTurn(
         spawn(codexChatArgs(asked)),
@@ -348,7 +367,12 @@ export async function* askCodex(
         parse,
         text,
         signal ? AbortSignal.any([signal, cut.signal]) : cut.signal,
+        "Codex",
       )) {
+        if (event.type === "error") {
+          failure ??= event.message;
+          continue;
+        }
         if (event.type === "session") {
           session = event.id;
         }
@@ -359,10 +383,18 @@ export async function* askCodex(
             continue;
           }
           steering?.listen(null);
+          done = true;
+          if (!event.ok && !event.text && failure !== null) {
+            yield { ...event, text: failure };
+            continue;
+          }
         }
         yield event.type === "tool" || event.type === "tool-result"
           ? { ...event, id: `${mark}-${event.id}` }
           : event;
+      }
+      if (failure !== null && !done && !cut.signal.aborted) {
+        yield { type: "error", message: failure };
       }
     } finally {
       steering?.listen(null);

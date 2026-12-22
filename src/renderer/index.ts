@@ -959,7 +959,12 @@ import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
 import { segmentedBy } from "./segment.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
-import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
+import {
+  type AgentReadiness,
+  type AgentSetupStep,
+  type AgentSetups,
+  setupSheetHtml,
+} from "./setup-sheet.ts";
 import { keysOf, menuHere, shortcutsHtml, typesBrackets } from "./shortcuts.ts";
 import {
   distanceText,
@@ -9477,6 +9482,11 @@ messages.addEventListener("click", (event) => {
     void continueWith(other);
     return;
   }
+  // The agent isn't there, isn't signed in or is too old.
+  if (target.closest(".chat-setup")) {
+    openSetup();
+    return;
+  }
   // A turn that hangs goes again, or stops.
   if (target.closest(".stall-retry")) {
     target.closest(".stall-row")?.remove();
@@ -13101,6 +13111,8 @@ window.app.onSettingsChanged(applySettings);
 // the agents of the chat are ready, and the way to pair a device. Each choice takes
 // effect at once; once started, it stays away, and the settings open it again.
 let setupAgents: AgentReadiness = null;
+/** What the user began to set up in a terminal, whose end the sheet looks for by itself. */
+let setups: AgentSetups = {};
 /** The sheet again with the settings and the agents as they are now, where it is open. */
 function showSetup() {
   const sheet = document.querySelector<HTMLDialogElement>("#setup-sheet");
@@ -13111,9 +13123,18 @@ function showSetup() {
   const focused = (document.activeElement as HTMLElement | null)?.getAttribute(
     "name",
   );
-  form.innerHTML = setupSheetHtml(settings, setupAgents, locale);
+  const step =
+    document.activeElement?.closest<HTMLElement>("[data-agent]")?.dataset.agent;
+  form.innerHTML = setupSheetHtml(settings, setupAgents, locale, setups);
+  // The field or the button that had the focus has it again; the one that starts where
+  // an agent got ready meanwhile, whose button went.
   if (focused) {
     form.querySelector<HTMLElement>(`[name="${focused}"]`)?.focus();
+  } else if (step) {
+    (
+      form.querySelector<HTMLElement>(`[data-agent="${step}"] button`) ??
+      form.querySelector<HTMLElement>('[data-setup="done"]')
+    )?.focus();
   }
 }
 const setupSheet = document.querySelector("#setup-sheet") as HTMLDialogElement;
@@ -13127,7 +13148,47 @@ function checkAgents() {
     showSetup();
   });
 }
+/** How often the sheet looks whether the terminal is done, and for how long, in ms. */
+const SETUP_LOOK = 4000;
+const SETUP_WAIT = 15 * 60_000;
+let setupLook: ReturnType<typeof setTimeout> | undefined;
+/** Looks again and again whether the agent is ready that the user sets up in the terminal. */
+function lookForSetup(agent: "claude" | "codex", until: number) {
+  clearTimeout(setupLook);
+  setupLook = setTimeout(async () => {
+    const before = setupAgents?.[agent];
+    const ready = await window.app.agentReadiness();
+    if (!setupSheet.open || setups[agent] !== "waiting") {
+      return;
+    }
+    // Installed, but not signed in yet: the terminal goes on with it.
+    if (ready[agent] === "ready" || Date.now() > until) {
+      setups = {};
+    }
+    if (ready[agent] !== before || !setups[agent]) {
+      setupAgents = ready;
+      showSetup();
+    }
+    if (setups[agent]) {
+      lookForSetup(agent, until);
+    }
+  }, SETUP_LOOK);
+}
+/** Installs an agent, updates it or signs in to it, in a terminal, and waits for it. */
+async function setUpAgent(agent: "claude" | "codex", step: AgentSetupStep) {
+  const opened = await window.app.agentSetup(agent, step);
+  // The page of Codex says how it is installed: the user comes back and checks again.
+  if (opened && agent === "codex" && step === "install") {
+    return;
+  }
+  setups = { [agent]: opened ? "waiting" : "refused" };
+  showSetup();
+  if (opened) {
+    lookForSetup(agent, Date.now() + SETUP_WAIT);
+  }
+}
 function openSetup() {
+  setups = {};
   if (!setupSheet.open) {
     setupSheet.showModal();
   }
@@ -13148,8 +13209,17 @@ setupForm.addEventListener("change", (event) => {
 setupForm.addEventListener("click", (event) => {
   const action = (event.target as Element).closest<HTMLElement>("[data-setup]")
     ?.dataset.setup;
+  const row = (event.target as Element).closest<HTMLElement>("[data-agent]");
+  const step = (event.target as Element).closest<HTMLElement>("[data-step]")
+    ?.dataset.step;
   if (action === "recheck") {
+    setups = {};
     checkAgents();
+  } else if (action === "agent") {
+    void setUpAgent(
+      row?.dataset.agent as "claude" | "codex",
+      step as AgentSetupStep,
+    );
   } else if (action === "devices") {
     finishSetup();
     void openLaserSheet();

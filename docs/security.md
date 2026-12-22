@@ -58,6 +58,7 @@ Promptline has no call that starts a job, a cut, a print or a shot of the laser.
 
 - **A tampered update reaches the installed app.** It updates only to an installer that `latest*.yml` of the latest release names by its sha512.
 - **A model that isn't the one runs in the app.** Promptline downloads each model of its own only at its first use, from a pinned revision, writes each file beside its place until it is whole, and keeps it only where its SHA-256 is the one that the code names (`src/main/depth-model.ts`, `src/main/image3d-model.ts`, `src/main/upscale-model.ts`). The page's worker gets only files that were checked, and runs them sandboxed.
+- **The setup installs something other than Claude Code.** Only a click on *Install…* starts it, in a terminal where the user sees each command: the installer that Anthropic documents, from claude.ai over HTTPS, which checks the program that it downloads by its SHA-256. Promptline downloads and runs nothing of it itself, asks for no rights of an administrator, and sees nothing of the sign-in (`src/main/agents/setup.ts`).
 - **A package that it depends on runs code as it installs.** Every install is `npm ci --ignore-scripts`; only the install script of Electron runs, on purpose, and checks its binary against the locked checksums.
 
 Where each model comes from, and what makes Promptline download it:

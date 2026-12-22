@@ -2476,6 +2476,7 @@ describe("mount", () => {
       claude: "ready" as const,
       codex: "missing" as const,
     }),
+    agentSetup: async () => true,
     reportProblem: async () => true,
     problemReport: async () => "No errors were recorded.",
     openIssue: async () => {},
