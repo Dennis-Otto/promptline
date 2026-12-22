@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide";
 import { model3dOf, modelDepth } from "../shared/crystal/model3d.ts";
+import type { DeviceMark, MarkStates } from "../shared/device-tests.ts";
 import {
   ALIGNMENTS,
   type Alignment,
@@ -199,6 +200,7 @@ import { formatDollars } from "../shared/picture-models.ts";
 import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import type { Task } from "./commands.ts";
+import { markHtml } from "./device-mark.ts";
 import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { formulaRefusal } from "./formula-refusals.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
@@ -448,8 +450,8 @@ const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
 /** Rows of buttons that each choose one, below a title. */
 interface Choices {
   readonly title: string;
-  /** Why it is marked Experimental, as the tooltip of its tag says; none where it ran on a real device. */
-  readonly untried?: string;
+  /** The mark of what no device ran yet, and why it has it, as the tooltip of its tag says. */
+  readonly untried?: { readonly mark: DeviceMark; readonly hint: string };
   readonly rows: readonly (readonly Action[])[];
 }
 
@@ -957,7 +959,10 @@ function artboardInspection(
       ? {
           rotary: {
             title: text("inspector.rotary"),
-            untried: text("inspector.rotaryUntried"),
+            untried: {
+              mark: "x1-rotary",
+              hint: text("inspector.rotaryUntried"),
+            },
             rows: [
               CUP_GRIPS.map((grip) => ({
                 act: `cup-grip:${grip}`,
@@ -2327,6 +2332,7 @@ export function inspectorHtml(
   selectedStop: number | null = null,
   keepRatio = false,
   open: ReadonlySet<string> = new Set(),
+  marks: MarkStates = {},
 ): string {
   const text = textOf(locale);
   if (!inspection) {
@@ -2689,8 +2695,8 @@ export function inspectorHtml(
     `<form class="fields">${fields}</form>` +
     ppi +
     warning +
-    choicesHtml(inspection.rotary, text) +
-    choicesHtml(inspection.crystal, text) +
+    choicesHtml(inspection.rotary, marks, locale) +
+    choicesHtml(inspection.crystal, marks, locale) +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.passes ? passStackHtml(inspection.passes, locale) : "") +
     (inspection.gradient
@@ -2705,16 +2711,20 @@ export function inspectorHtml(
 }
 
 /** Rows of buttons, each of which chooses one, such as those of the crystal, as the inspection lists them. */
-function choicesHtml(choices: Choices | undefined, text: Text): string {
+function choicesHtml(
+  choices: Choices | undefined,
+  marks: MarkStates,
+  locale: Locale,
+): string {
   if (!choices) {
     return "";
   }
   const { title, untried, rows } = choices;
   const tag = untried
-    ? ` <span class="experimental" title="${escapeHtml(untried)}">${escapeHtml(text("laser.experimental"))}</span>`
+    ? markHtml(untried.mark, marks, untried.hint, locale)
     : "";
   return (
-    `<div class="crystal-look" role="group" aria-label="${escapeHtml(title)}"><span class="crystal-look-title">${escapeHtml(title)}${tag}</span>` +
+    `<div class="crystal-look" role="group" aria-label="${escapeHtml(title)}"><span class="crystal-look-title">${escapeHtml(title)}${tag && ` ${tag}`}</span>` +
     rows
       .map(
         (row) =>

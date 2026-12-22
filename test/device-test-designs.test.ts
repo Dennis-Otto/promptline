@@ -79,6 +79,7 @@ describe("the drawings of the tests of the devices", () => {
     const machines: Partial<Record<TestDesign, string>> = {
       crystal: "x1-crystal",
       cup: "o1-rotary",
+      "cup-x1": "x1-rotary",
       logo: "o1-small",
       acrylic: "o1-small",
       parts: "o1",

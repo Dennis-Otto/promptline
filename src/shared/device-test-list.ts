@@ -1776,9 +1776,110 @@ export const DEVICE_TESTS: readonly DeviceTest[] = [
       },
     ],
   },
-  // The X1 on its rotary attachment (machine x1-rotary) gets its test here once
-  // Promptline has that machine: one entry more, { id: "x1-rotary", devices: ["x1"],
-  // stage: "make", … }, whose steps follow those of the O1's cup above.
+  {
+    id: "x1-cup",
+    devices: ["x1"],
+    stage: "make",
+    title: {
+      de: "Becher auf dem Drehaufsatz des X1",
+      en: "Cup on the rotary attachment of the X1",
+    },
+    what: {
+      de: "Liegt das Motiv richtig herum auf dem Becher, an der richtigen Stelle und in der richtigen Größe?",
+      en: "Does the design lie on the cup the right way up, in the right place and in the right size?",
+    },
+    needs: {
+      de: "Der Drehaufsatz RA3 des X1. Ein gerader Becher aus eloxiertem Metall, der misslingen darf, 60 bis 90 mm dick. Ein Messschieber, ein Streifen Papier.",
+      en: "The rotary attachment RA3 of the X1. A straight cup of anodised metal that may go wrong, 60 to 90 mm across. Callipers, a strip of paper.",
+    },
+    minutes: 30,
+    design: "cup-x1",
+    marks: ["x1-rotary"],
+    pass: {
+      de: "Der Pfeil zeigt zum Rand des Bechers, das L steht rechts daneben. Die Linie trifft sich auf der Rückseite.",
+      en: "The arrow points at the rim of the cup, with the L to its right. The line meets on the back.",
+    },
+    wrong: {
+      de: "Der Pfeil zeigt zum Boden, oder das L ist gespiegelt. Auf der Rückseite bleibt eine Lücke. Das Motiv liegt zu weit am Rand oder an den Backen.",
+      en: "The arrow points at the bottom, or the L is mirrored. A gap stays on the back. The design lies too near the rim or the jaws.",
+    },
+    steps: [
+      {
+        say: {
+          de: "Hast du den Drehaufsatz RA3 und einen geraden Becher, der misslingen darf?",
+          en: "Do you have the rotary attachment RA3 and a straight cup that may go wrong?",
+        },
+        have: true,
+      },
+      {
+        say: {
+          de: "Miss den Becher oben und unten. Gib beide Maße rechts bei „{field.cupTop}“ und „{field.cupBottom}“ ein.",
+          en: "Measure the cup at the top and at the bottom. Enter both on the right at “{field.cupTop}” and “{field.cupBottom}”.",
+        },
+        run: command("panel:inspector", "palette.panel.inspector"),
+        look: {
+          de: "Die Arbeitsfläche wird so breit wie der Becher rundum. Rechts steht „{inspector.grip.outside}“ und „{inspector.motorEnd.top}“.",
+          en: "The artboard becomes as wide as the cup is round. On the right it says “{inspector.grip.outside}” and “{inspector.motorEnd.top}”.",
+        },
+      },
+      {
+        say: {
+          de: "Zieh die Linie rundum so breit wie die Arbeitsfläche. Schieb Pfeil und L zusammen in die Mitte.",
+          en: "Drag the line all round as wide as the artboard. Move the arrow with the L to the middle.",
+        },
+      },
+      {
+        say: {
+          de: "Setz den Drehaufsatz auf seine Stifte. Spann den Becher ein, den Rand zum Motor. Schließ den Deckel.",
+          en: "Set the rotary attachment onto its pins. Clamp the cup, its rim at the motor. Close the lid.",
+        },
+      },
+      {
+        say: {
+          de: "Öffne den Becher in xTool Studio.",
+          en: "Open the cup in xTool Studio.",
+        },
+        run: STUDIO,
+        look: {
+          de: "xTool Studio ist im Modus für den Drehaufsatz, mit Backen außen. Der Pfeil zeigt nach links, zum Motor.",
+          en: "xTool Studio is in its mode for the rotary attachment, with outer jaws. The arrow points to the left, to the motor.",
+        },
+      },
+      {
+        say: {
+          de: "Lass xTool Studio den Becher ausmessen. Graviert wird dabei nichts.",
+          en: "Let xTool Studio measure the cup. Nothing is engraved by that.",
+        },
+        does: "moves",
+        look: {
+          de: "Der gemessene Durchmesser ist deiner, auf 1 mm genau. In der 3D-Vorschau zeigt der Pfeil zum Rand.",
+          en: "The measured diameter is yours, within 1 mm. In the 3D preview the arrow points at the rim.",
+        },
+      },
+      {
+        say: {
+          de: "Schieb das Motiv in xTool Studio dorthin, wo es liegen soll. Lass den Rahmen abfahren.",
+          en: "Move the design in xTool Studio to where it belongs. Let it run the frame.",
+        },
+        does: "moves",
+        look: {
+          de: "Das rote Licht läuft um die Stelle vorn auf dem Becher.",
+          en: "The red light runs round the place on the front of the cup.",
+        },
+      },
+      {
+        say: {
+          de: "Starte die Gravur mit wenig Leistung.",
+          en: "Start the engraving at low power.",
+        },
+        does: "makes",
+        look: {
+          de: "Pfeil und L sind so groß wie in Promptline, auf 0,5 mm genau. Die Linie trifft sich auf der Rückseite ohne Stufe.",
+          en: "The arrow and the L are as large as in Promptline, within 0.5 mm. The line meets on the back without a step.",
+        },
+      },
+    ],
+  },
   {
     id: "x1-crystal",
     devices: ["x1"],

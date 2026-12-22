@@ -3231,6 +3231,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       selectedStop,
       keepRatio,
       openGroups(),
+      deviceMarks,
     );
   const inspected = selected.join(" ");
   const shows = `${shownTab} ${inspected}`;

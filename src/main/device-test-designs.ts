@@ -41,6 +41,7 @@ const MACHINE: Readonly<Record<TestDesign, string>> = {
   logo: "o1-small",
   acrylic: "o1-small",
   cup: "o1-rotary",
+  "cup-x1": "x1-rotary",
   "marks-x1": "o1",
   "marks-c1": "o1",
   stickers: "c1",
@@ -394,6 +395,33 @@ const DRAWINGS: Readonly<Partial<Record<TestDesign, Draw>>> = {
       d: "M110 60H150L140 45L150 30H110Z",
       name: named("Flag", "Fahne"),
       ...filled(ORANGE),
+    });
+  },
+  "cup-x1": async (call, named) => {
+    const top = 80;
+    const round = Math.round(top * Math.PI * 100) / 100;
+    await call("set_cup", { machine: "x1-rotary", top, length: 80 });
+    const engrave = await layerOf(
+      call,
+      named("Engrave", "Gravieren"),
+      "engrave-vector",
+    );
+    // A line all round, whose ends meet on the back, and an arrow to the rim with an L
+    // beside it on the front, so that a design turned or mirrored is told.
+    await shape(call, engrave, {
+      kind: "rect",
+      x: 0,
+      y: 60,
+      width: round,
+      height: 0.5,
+      name: named("All round", "Rundum"),
+      ...filled(BLACK),
+    });
+    await shape(call, engrave, {
+      kind: "path",
+      d: "M110 50V30H102L115 14L128 30H120V50ZM134 50V20H139V45H150V50Z",
+      name: named("Arrow", "Pfeil"),
+      ...filled(BLACK),
     });
   },
   "marks-x1": printAndCut("x1"),

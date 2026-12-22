@@ -665,11 +665,12 @@ The values of the test files for the blades of the C1 are careful values to star
 | Align the camera | Does the camera find the scored crosses and set itself by them? | Five pieces of card, about 1 mm thick and as large as a postcard. | 12 min |
 | Offset O1 → X1 | How far off does a print of the O1 lie in the X1? Promptline makes up for it from then on. | A sheet of paper or thin card, A4. The large board of the O1. | 20 min |
 | Cut a print of the O1 out on the X1 | Does the X1 find the printed marks and cut right round the print? | White card, about 1 mm, A5. The large board of the O1. | 20 min |
+| Cup on the rotary attachment of the X1 | Does the design lie on the cup the right way up, in the right place and in the right size? | The rotary attachment RA3 of the X1. A straight cup of anodised metal that may go wrong, 60 to 90 mm across. Callipers, a strip of paper. | 30 min |
 | Engraving in a crystal (UV) | Does xTool Studio take the points of Promptline, and do they lie right in the glass? | The UV module, 5 W. A crystal, 50 × 80 × 50 mm. | 30 min |
 
 ### X1, with a cup on the RA3
 
-Take a straight cup that may go wrong, 60 to 90 mm across, such as an anodised tumbler, and measure its diameter with a caliper.
+*Cup on the rotary attachment of the X1* in *Test My Devices…* leads you through the first cup. These are all the points worth a look, the taper, the rollers and the way back from xTool Studio among them. Take a straight cup that may go wrong, 60 to 90 mm across, such as an anodised tumbler, and measure its diameter with a caliper.
 
 1. **The project.** *X1 · Rotary*, both diameters typed, an arrow that points up with an L beside it in the middle of the artboard, an area on the diode, *Open in xTool Studio*. Studio should open in the mode *Chuck* with *RA3 Auto Mode* and *Outer Grip* chosen, and the arrow should point to the left, to the motor.
 2. **The model.** Set the RA3 onto its pins, the cup in the jaws with its top at the motor, the lid closed, and press the button that models it in Studio. The diameter that Studio measures should be the one of the caliper within a millimetre, and its lines at 0° and 360° should lie on the edges of what was the artboard.
