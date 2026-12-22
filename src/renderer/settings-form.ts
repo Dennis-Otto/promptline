@@ -136,6 +136,11 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         control: { kind: "text" },
       },
       {
+        key: "webAccess",
+        hint: "settings.webAccess.hint",
+        control: { kind: "switch" },
+      },
+      {
         key: "selfCheck",
         hint: "settings.selfCheck.hint",
         control: { kind: "switch" },

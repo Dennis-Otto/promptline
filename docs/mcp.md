@@ -136,6 +136,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `read_svg` | Reads what an SVG file holds, its markup included, to build on it |
 | `import_pdf` | Places a PDF or an Illustrator file as vectors true to size, each page on a plate |
 | `import_xs` | Places a project of xTool Studio or xTool Creative Space with its layers, values and canvases |
+| `read_web_page` | Reads a page of the web that the user linked or a search found: its text, links and pictures, and keeps its drawings, PDFs and models as files of the chat ([research on the web](check-and-chat.md#research-on-the-web)) |
 | `read_atomm` | Reads a project of Atomm by its link: its description, settings, pictures and comments ([projects of Atomm](#projects-of-atomm)) |
 | `import_atomm` | Imports the file of a project of Atomm, with the user's own sign-in |
 

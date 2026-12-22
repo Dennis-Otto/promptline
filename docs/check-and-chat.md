@@ -72,6 +72,18 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 - **Where:** the artboard, some objects or groups alone (`ids`), only their box (`zoom`), or a region in mm (`region`), up to 1600 pixels and 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How:** as the window draws it, as outlines in the colour of their process without fills (`outline`), so that the openings of letters show as the laser follows them, over the photo of the bed (`material`), or as it looks burnt into its material (`as-lasered`).
 
+## Research on the web
+
+Send a link, or ask the chat to look something up: *How large is the hole of a nest box for blue tits?*, *What does a Raspberry Pi 5 measure, and where are its holes?*, *Look at this page and build me the box.* It searches the web, reads what it finds, and names the page that it took something from.
+
+- **Links in your message** are loaded before the agent starts. It then opens what the page shows and leads to: pictures, drawings as SVG, PDFs and models of 3D come into the chat as files, which it places, traces or takes apart as if you had sent them.
+- **Pages that a browser draws,** such as many shops, are opened in a window that never shows. The agent can look at such a page too, to take a product on it as a model.
+- **By itself** it looks something up where a fact decides the design and it isn't sure of it, such as the measures of a device. It doesn't search for what you or the drawing say.
+- **What it does shows in the chat,** as *Searching the web: …* and *Reading nabu.de*.
+- **Off.** *Assistant uses the web* in the settings, under *Chat*, keeps the chat off it. Links that you write are still loaded.
+
+The search is that of Claude Code or Codex, on your own plan, without a key. Promptline reads the pages itself, in a session without your sign-ins, so a page behind one stays closed. It opens only addresses from your messages, from a search and from pages that it read, and never one of your home network, where the X1, the C1 and the O1 are ([decision NNNN](decisions/NNNN-the-chat-searches-by-its-agent-and-promptline-reads-the-pages.md)).
+
 ## Drafts to choose from
 
 Ask for drafts, such as *show me three*, and the agent lays two or three side by side: one on the artboard, the others beside it. A click on *Take Variant B* keeps that one and takes the others away, as one step that undo takes back. Or say it in the chat: *take B*.

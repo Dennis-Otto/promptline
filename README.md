@@ -80,6 +80,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **Checked before it burns.** Open outlines, double lines, webs too thin to hold and holes that don't fit their pins, each one click away on the canvas ([the check](docs/check-and-chat.md)).
 - **In 3D before you cut.** Turn the assembled piece, take it apart, get an assembly guide as a PDF and product pictures for your shop ([in 3D](docs/3d.md)).
 - **From a 3D model to a kit.** Drop an STL or a 3MF onto the window: it comes apart into boards with fingers and slots, or into layers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
+- **Looks things up.** Send the chat a link, or ask how large a Raspberry Pi is: it searches the web, reads pages with their plans and pictures, and names its source ([research on the web](docs/check-and-chat.md#research-on-the-web)).
 - **Inside crystal.** Photos, texts and 3D models as a cloud of points in K9 glass, for the X1 with its UV module ([inside a crystal](docs/xtool-devices.md#inside-a-crystal)).
 - **Round a cup.** Cups, tumblers and bottles drawn as they stand, for the rotary attachment of the O1 and, still experimental, of the X1 ([round a cup](docs/xtool-devices.md#round-a-cup-on-the-x1)).
 - **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)).

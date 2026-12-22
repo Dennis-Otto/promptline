@@ -83,6 +83,8 @@ export interface Settings {
   readonly pictureClear: boolean;
   /** How long the model of the chat thinks before each step: fast, balanced or thorough. */
   readonly chatEffort: ChatEffort;
+  /** Whether the agent of the chat searches the web and reads its pages. */
+  readonly webAccess: boolean;
   /** Whether the agent gets the new problems of its turn back once, to fix them. */
   readonly selfCheck: boolean;
   /** Whether a task that a limit of the plan stopped goes on by itself once the limit starts anew. */
@@ -155,6 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pictureStyle: "",
   pictureClear: false,
   chatEffort: "medium",
+  webAccess: true,
   selfCheck: true,
   limitResume: true,
   limitSwitch: false,
@@ -368,6 +371,7 @@ const CHECKS: {
       : null;
   },
   checkForUpdates: flag,
+  webAccess: flag,
   selfCheck: flag,
   limitResume: flag,
   limitSwitch: flag,

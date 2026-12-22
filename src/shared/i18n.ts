@@ -144,7 +144,7 @@ const EN = {
   "chat.intro":
     "Describe what to draw, and Claude Code or Codex draws it on the canvas.",
   "chat.plan":
-    "Claude Code and Codex work with your own plans, through the tools of Promptline only.",
+    "Claude Code and Codex work with your own plans, through the tools of Promptline, and look things up on the web where you ask.",
   "chat.message": "Message",
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
@@ -489,6 +489,10 @@ const EN = {
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
   "chat.tool.import_xs": "Import an xTool Studio project",
+  "chat.tool.web_search": "Search the web",
+  "chat.web.search": "Searching the web: {query}",
+  "chat.tool.read_web_page": "Read a page of the web",
+  "chat.web.read": "Reading {site}",
   "chat.tool.read_atomm": "Read a project of Atomm",
   "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
@@ -3755,6 +3759,10 @@ const EN = {
     "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
   "chat.review":
     "Promptline's check found {count} new {count:problem; the assistant fixes it, or leaves it where it is meant so|problems; the assistant fixes them or leaves what is meant so}.",
+  "settings.webAccess": "Assistant uses the web",
+  "settings.webAccess.hint":
+    "It searches the web and reads pages where you ask it to, or where a fact decides the design. Never your home network",
+  "takes.webAccess": "Takes on or off.",
   "settings.selfCheck": "Assistant checks its work",
   "settings.selfCheck.hint":
     "After a turn that changed the drawing, Promptline checks it for the machine and lets the assistant fix new problems once.",
@@ -4551,7 +4559,7 @@ const DE: Record<MessageKey, string> = {
   "chat.intro":
     "Beschreibe, was du zeichnen möchtest, und Claude Code oder Codex zeichnet es auf die Zeichenfläche.",
   "chat.plan":
-    "Claude Code und Codex arbeiten mit deinen eigenen Abos, und nur mit den Werkzeugen von Promptline.",
+    "Claude Code und Codex arbeiten mit deinen eigenen Abos und den Werkzeugen von Promptline. Im Internet schlagen sie nach, wenn du willst.",
   "chat.message": "Nachricht",
   "chat.placeholder": "Zeichne eine Box 10 × 8 cm …",
   "chat.send": "Senden",
@@ -4899,6 +4907,10 @@ const DE: Record<MessageKey, string> = {
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
+  "chat.tool.web_search": "Im Internet suchen",
+  "chat.web.search": "Sucht im Internet: {query}",
+  "chat.tool.read_web_page": "Eine Internetseite lesen",
+  "chat.web.read": "Liest {site}",
   "chat.tool.read_atomm": "Atomm-Projekt lesen",
   "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
@@ -8215,6 +8227,10 @@ const DE: Record<MessageKey, string> = {
     "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",
   "chat.review":
     "Die Prüfung von Promptline fand {count} {count:neues Problem; der Assistent behebt es oder lässt es, wenn es so gewollt ist|neue Probleme; der Assistent behebt sie oder lässt, was so gewollt ist}.",
+  "settings.webAccess": "Assistent nutzt das Internet",
+  "settings.webAccess.hint":
+    "Er sucht im Internet und liest Seiten, wenn du ihn darum bittest oder wenn eine Angabe über den Entwurf entscheidet. Nie in deinem Heimnetz",
+  "takes.webAccess": "Erlaubt ist an oder aus.",
   "settings.selfCheck": "Assistent prüft seine Arbeit",
   "settings.selfCheck.hint":
     "Nach einem Zug, der die Zeichnung geändert hat, prüft Promptline sie für die Maschine und lässt den Assistenten neue Probleme einmal beheben.",
