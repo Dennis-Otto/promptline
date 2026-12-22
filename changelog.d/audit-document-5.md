@@ -14,6 +14,9 @@
 - **The single-line fonts write ’, „ and …**, which they left out: *Anna’s* came out as *Anna s*.
 - **A tab or a narrow space in a text no longer draws a box**, and two lines on an arc as small as they are apart no longer make the text vanish.
 - **A stretched path stays stretched.** Where a side was kept at a length, the next point moved put the path back to its old size.
+- **Turning a shape keeps its size.** Each turn made it a hair smaller, a plate of 300 mm by 0.14 mm in a full round of steps of 15°.
+- **A row spread along a side is even** to a thousandth of a mm. Holes along a side of 600 mm were up to 0.4 mm nearer or farther apart than the others.
+- **A path that an SVG draws on after closing it keeps its shape** in xTool Studio and as a DXF.
 
 ### Performance
 

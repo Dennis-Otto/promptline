@@ -30,8 +30,9 @@ export function spreadEdit(
   if (!Number.isInteger(count) || count < 2 || count > MAX_ALONG) {
     return `The count takes 2 to ${MAX_ALONG}.`;
   }
+  // To a millionth of the side: to a thousandth, holes along 600 mm lay up to half a mm off.
   const share = (place: number) =>
-    Math.round(((place + 0.5) / count) * 1000) / 1000;
+    Math.round(((place + 0.5) / count) * 1e6) / 1e6;
   let running = document;
   const operations: Operation[] = [];
   const run = (operation: Operation) => {

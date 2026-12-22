@@ -232,6 +232,11 @@ function oldParsePath(d: string): Draft[] | null {
     if (!part) {
       return null;
     }
+    // Not as it was: what is drawn after a part closed begins one of its own.
+    if (part.closed) {
+      part = { anchors: [{ at: start }], closed: false };
+      parts.push(part);
+    }
     switch (lower) {
       case "l":
         lineTo(abs(a, b));
@@ -458,6 +463,23 @@ describe("the reader of path data", () => {
     }
     // Both whole data and broken data came.
     assert.ok(read > 900 && read < 5700, `${read}`);
+  });
+
+  it("begins a part of its own with what is drawn after one closed, where that one began", () => {
+    const shape = (d: string) =>
+      parsePath(d)?.map((part) => [
+        part.closed,
+        part.anchors.map(({ at }) => at.join(" ")).join(", "),
+      ]);
+    assert.deepEqual(shape("M10 10h10v10h-10z l5 5 v2"), [
+      [true, "10 10, 20 10, 20 20, 10 20"],
+      [false, "10 10, 15 15, 15 17"],
+    ]);
+    assert.deepEqual(shape("M0 0L4 0L4 4ZZ C1 1 2 2 3 3 Z m1 1 h2"), [
+      [true, "0 0, 4 0, 4 4"],
+      [true, "0 0, 3 3"],
+      [false, "1 1, 3 1"],
+    ]);
   });
 
   it("gives the parts that the pattern gave, for random path data", () => {

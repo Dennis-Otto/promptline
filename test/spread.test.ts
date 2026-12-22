@@ -129,6 +129,21 @@ describe("spreading an object along its side", () => {
     assert.equal("formulas" in copied.object, false);
   });
 
+  it("puts them as far apart from each other along a side of any length", () => {
+    for (const count of [7, 30, 100]) {
+      const made = spreadEdit(plate(), "slot", count);
+      assert.ok(typeof made !== "string");
+      const after = applyAll(plate(), made.operations).document;
+      const places = made.ids.map(
+        (id) => (after.objects[id]?.follows?.at as number) * 600,
+      );
+      for (const [at, place] of places.slice(1).entries()) {
+        const apart = place - (places[at] as number);
+        assert.ok(Math.abs(apart - 600 / count) < 1e-3, `${apart} mm`);
+      }
+    }
+  });
+
   it("asks for an object that follows a side, and 2 to the most", () => {
     assert.match(
       spreadEdit(plate(null), "slot", 3) as string,
