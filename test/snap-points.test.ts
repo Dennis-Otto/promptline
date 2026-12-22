@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  documentPoints,
-  nearestPoint,
-  snapPoints,
-} from "../src/renderer/tools/snap-points.ts";
+import { boundsOf } from "../src/renderer/tools/select.ts";
+import { snapPointAt, snapPoints } from "../src/renderer/tools/snap-points.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { outlinesOfData } from "../src/shared/document/region.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const base = {
@@ -82,26 +80,43 @@ describe("snapping to the points of the objects", () => {
     );
   });
 
-  it("gathers those of the visible layers but the selection, and finds the nearest in reach", () => {
+  it("finds the nearest in reach on the visible layers but the selection", () => {
     const welcome = welcomeDocument();
-    const all = documentPoints(welcome);
-    assert.ok(all.length > documentPoints(welcome, ["frame"]).length);
+    const boxOf = (object: DrawObject) =>
+      boundsOf(object, (d) => {
+        const points = outlinesOfData(d).loops.flat();
+        const [xs, ys] = [0, 1].map((axis) =>
+          points.map((point) => point[axis] as number),
+        ) as [number[], number[]];
+        return points.length > 0
+          ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+          : null;
+      });
+    // The corner of the frame, its middle, and the right end of the circle.
+    assert.deepEqual(snapPointAt(welcome, [20.4, 19.8], 1, boxOf), [20, 20]);
+    assert.deepEqual(snapPointAt(welcome, [150, 100.5], 1, boxOf), [150, 100]);
+    assert.deepEqual(snapPointAt(welcome, [251, 100], 1, boxOf), [250, 100]);
+    assert.equal(snapPointAt(welcome, [251.1, 100], 1, boxOf), null);
+    assert.equal(
+      snapPointAt(welcome, [20.4, 19.8], 1, boxOf, new Set(["frame"])),
+      null,
+    );
     const hidden = applyAll(welcome, [
       { type: "update-layer", id: "engrave", patch: { visible: false } },
     ]).document;
-    assert.equal(documentPoints(hidden).length, 5);
-    assert.deepEqual(
-      nearestPoint(
-        [0.5, 0.4],
-        [
-          [0, 0],
-          [1, 1],
-          [0.6, 0.4],
-        ],
-        1,
-      ),
-      [0.6, 0.4],
-    );
-    assert.equal(nearestPoint([5, 5], [[0, 0]], 1), null);
+    assert.equal(snapPointAt(hidden, [251, 100], 1, boxOf), null);
+    // The very point that a search through all of them finds.
+    const all = Object.values(welcome.objects).flatMap(snapPoints);
+    for (let step = 0; step < 400; step += 1) {
+      const place = [(step * 37) % 300, (step * 53) % 200] as const;
+      const nearest = Math.min(
+        ...all.map(([x, y]) => Math.hypot(x - place[0], y - place[1])),
+      );
+      const found = snapPointAt(welcome, place, 8, boxOf);
+      assert.equal(
+        found ? Math.hypot(found[0] - place[0], found[1] - place[1]) : null,
+        nearest <= 8 ? nearest : null,
+      );
+    }
   });
 });

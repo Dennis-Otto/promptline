@@ -1034,7 +1034,7 @@ import {
   shapeEdit,
   shapeOfTool,
 } from "./tools/shapes.ts";
-import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
+import { snapPointAt } from "./tools/snap-points.ts";
 import {
   newTextEdit,
   type TypedAhead,
@@ -4947,24 +4947,16 @@ const pointIn = (event: PointerEvent, shown: View) =>
  * line of the grid.
  */
 let snapMark: [number, number] | null = null;
-let snapCache: { document: Document; without: string; points: Point[] } | null =
-  null;
 const snappedIn = (event: PointerEvent, shown: View) => {
   const point = pointIn(event, shown);
   snapMark = null;
   if (snapping && current) {
-    const without = selection.join("|");
-    if (snapCache?.document !== current || snapCache.without !== without) {
-      snapCache = {
-        document: current,
-        without,
-        points: documentPoints(current, selection),
-      };
-    }
-    const near = nearestPoint(
+    const near = snapPointAt(
+      current,
       point,
-      snapCache.points,
       (6 * window.devicePixelRatio) / shown.scale,
+      measuredBox,
+      new Set(selection),
     );
     if (near) {
       snapMark = [near[0], near[1]];
