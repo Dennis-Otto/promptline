@@ -12,3 +12,15 @@ RMBG
 Tesseract
 jsDelivr
 traineddata
+SlimSAM
+SolidCraft
+OpenRouter
+ESRGAN
+Lucide
+Stucki
+Ninke
+Jarvis
+PlaneGCS
+MOPA
+papercraft
+kerf

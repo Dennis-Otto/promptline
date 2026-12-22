@@ -1,0 +1,75 @@
+---
+description: "What to do when Promptline doesn't open, the chat has no agent, a device isn't found, pictures or 3D don't work, xTool Studio stays closed or an update fails, and how to report a problem."
+---
+
+# When something goes wrong
+
+Look for what you see. If nothing here helps, [report it](#report-a-problem).
+
+## Installing and starting
+
+- **Windows says *Windows protected your PC*.** The installer has no signature yet. *More info*, then *Run anyway*.
+- **macOS doesn't open the app, or calls it damaged.** It has no signature of Apple yet. [Open an unsigned installer](releases.md#open-an-unsigned-installer) says how to allow it.
+- **Linux doesn't start the AppImage.** Make it executable first: `chmod +x promptline-*.AppImage`.
+- **It says *Promptline couldn't start its canvas*.** Start Promptline again, and update the driver of the graphics card. If it stays, [report it](#report-a-problem) with the reason that it names.
+- **You closed the setup too early.** *Setup of the first start…* in the settings opens it again.
+
+## The chat
+
+- **Claude Code isn't found.** Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and sign in once with `claude` in a terminal, then *Check again* in the setup. Where it is installed but not found, give the path of its program in the settings, under *Chat*, in the field *Claude Code*.
+- **It is installed, but not signed in.** Run `claude` in a terminal and sign in there. Promptline has no sign-in of its own.
+- **ChatGPT can't be chosen.** It needs the Codex app of OpenAI, signed in with ChatGPT.
+- **The agent says nothing.** After 60 seconds, or 5 minutes while Claude Code writes a whole drawing in one step, the chat says how long it has waited. *Try again* sends the message once more, without doing again what is done; *Stop* ends it.
+- **A limit of the plan stopped it.** The chat says when the limit starts anew and goes on by itself then, or the other agent takes over with a click ([When a limit stops the agent](check-and-chat.md#when-a-limit-stops-the-agent)).
+- **The chat can't reach the drawing.** The MCP server of Promptline didn't start, often because another program uses its port. Change *Port of the MCP server* in the settings and start Promptline again.
+- **It drew something wrong.** *Undo This Answer's Changes* under the answer takes all of it back.
+
+## The machine
+
+- **No device is found.** The device and the computer have to be in the same network, not one of them in the guest network. Switch the device on, search again, or type its IP address, as your router lists it.
+- **Pairing ends without a link.** Press the button on the device while the window waits for it.
+- **The certificate of the device changed.** Remove the device with the bin in its row and pair it again.
+- **The camera of the X1 is busy.** Its live video goes to one program at a time. Close it in xTool Studio or Home Assistant, then *Try again*.
+- **A scan or a measurement doesn't start.** Close the lid and take away what the head could hit. The sheet says what the device answered. A feature with the word *Experimental* hasn't run on a real device yet; [the checklist](xtool-devices.md#a-checklist-for-the-first-tests) says what should happen.
+
+## xTool Studio
+
+- **Nothing opens.** Install xTool Studio, and open a file of *Save xTool Files…* there by hand to see that it takes it.
+- **It shows the design as it was before.** Studio never reads a file again that it has open. Promptline therefore writes a new file for a changed design, which opens in a tab of its own; close the old tab.
+- **An object doesn't run.** A layer of the process *—* goes over switched off. Give the layer a process.
+- **Opening is refused.** Promptline says why, such as a part on a clamp that the photo of the bed found: keep the holder free first, or move the part.
+
+## Cuts and engravings
+
+- **Parts don't fit.** Measure your kerf with the [kerf test](xtool-devices.md#material-tests); the material's own value is an estimate.
+- **The laser doesn't cut through, or burns too dark.** A [material test](xtool-devices.md#material-tests) finds the values for your material and your module.
+- **A picture engraves blurred.** It has too few pixels for its size: *Bring to 500 PPI* in the inspector ([Sharp for its size](pictures.md#sharp-for-its-size)).
+- **The laser runs a line twice.** *Clean Up Paths* in the context menu takes away lines that lie on others.
+
+## Pictures and 3D
+
+- **A model doesn't download.** The first use of each model needs the internet and a moment ([What runs on your computer](pictures.md#what-runs-on-your-computer)). Try again later.
+- **The picture model refuses a motif.** It does so by its own rules, which Promptline can't switch off. Send a picture of the motif yourself and vectorize it.
+- **No new pictures come.** The budget of the month in the settings may be reached, or the credit of the key used up; the row of the job says which.
+- **The 3D view doesn't start.** It needs WebGL, which comes with the driver of the graphics card and which some virtual machines and remote sessions lack. The canvas draws without it, and a crystal keeps its sizes and its export.
+- **SolidCraft isn't installed.** You need it only to build the model in a CAD app; the 3D view, the guides and the product pictures work without it.
+
+## The phone
+
+[When it doesn't connect](phone.md#when-it-doesnt-connect) has a table for the phone and its live video.
+
+## Updates
+
+- **The update doesn't install on macOS.** An app without a signature of Apple can't update itself. The sheet opens the download page, where you get the new `.dmg`.
+- **No update shows.** *Check for Updates…* in the menu looks at once.
+
+## Something is lost
+
+- **After a crash,** the next start offers the changes that weren't saved, from a copy that is at most two minutes old.
+- **After a wrong step,** undo takes it back, and the panel *History* goes to any step since you opened the project.
+
+## Report a problem
+
+*Report a Problem…* in the menu shows the last errors of the app, without paths, names of files, addresses or serial numbers. *Copy and Open GitHub* copies them and opens a new [bug report](https://github.com/Dennis-Otto/promptline/issues/new?template=bug_report.yml) to paste them into. Nothing is sent by itself.
+
+For a question, use the [discussions](https://github.com/Dennis-Otto/promptline/discussions). English and German are both welcome.

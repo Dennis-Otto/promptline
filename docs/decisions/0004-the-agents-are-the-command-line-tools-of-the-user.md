@@ -1,6 +1,6 @@
 # The agents are the command-line tools of the user
 
-- Status: accepted
+- Status: accepted; that Promptline holds no key changed for pictures and 3D models by [0009](0009-images-come-from-a-tool-of-any-provider.md), [0633](0633-a-picture-becomes-a-model-of-3d-by-triposr-here-or-by-fal-ai-where-the-user-asks.md) and [0663](0663-pictures-of-openrouter-come-by-a-sign-in-in-the-browser.md)
 - Date: 2026-11-30
 
 ## Context
