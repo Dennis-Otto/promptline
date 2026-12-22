@@ -755,6 +755,28 @@ describe("the paper made as one step", () => {
       }),
       null,
     );
+    // A drawing without plates left for all the pieces: none lies across the others.
+    const full = hostOf({
+      nesting: {
+        run: async () => ({
+          kind: "done",
+          result: { left: 1, placed: [], operations: [], plates: 50 },
+        }),
+      } as unknown as Nesting,
+    });
+    await assert.rejects(
+      makePaper(full, { source: { kind: "shape", shape: { kind: "box" } } }),
+      (error: Error) => {
+        assert.ok(error instanceof DocumentError);
+        assert.match(
+          error.message,
+          /takes more sheets than this drawing has room for: 1 of its \d+ pieces found none/,
+        );
+        return true;
+      },
+    );
+    assert.deepEqual(full.steps, []);
+    assert.equal(full.shown.at(-1), null);
     const stopped = hostOf({
       nesting: {
         run: async () => ({ kind: "cancelled" }),

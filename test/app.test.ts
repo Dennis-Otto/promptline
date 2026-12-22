@@ -8237,11 +8237,39 @@ describe("pictures of Nano Banana in the app", () => {
             "The pictures cost $0.034; $0.067 this month so far.",
       ),
     );
+    // Of two drafts, one that the model refuses: the chat says that it is missing and why.
+    const answers = net.fetch as (
+      url: string,
+      init: RequestInit,
+    ) => Promise<Response>;
+    let drafts = 0;
+    net.fetch = async (url: string, init: RequestInit) => {
+      drafts += 1;
+      return drafts === 1
+        ? Response.json({ promptFeedback: { blockReason: "SAFETY" } })
+        : answers(url, init);
+    };
+    fake.sent.length = 0;
+    const some = (await fake.served[0]?.generate?.("a fox", 2, [])) as {
+      files: string[];
+      missing?: { count: number };
+    };
+    assert.equal(some.files.length, 1);
+    assert.equal(some.missing?.count, 1);
+    assert.ok(
+      fake.sent.some(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { text?: string }).text ===
+            "1 picture didn't come: The Gemini API refused the picture by its rules (SAFETY).",
+      ),
+    );
+    net.fetch = answers;
     // Beyond the budget, a job waits for the next month, and the next start knows the month.
     call("set-settings", { pictureBudget: "0,05" });
     const before = asked.length;
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
-      why: "The budget of pictures for this month is reached: $0.067 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+      why: "The budget of pictures for this month is reached: $0.101 of $0.05 spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
     });
     assert.equal(asked.length, before);
     assert.ok(new PictureSpend(spendFile).month() > 0.067);

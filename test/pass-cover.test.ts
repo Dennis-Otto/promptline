@@ -9,7 +9,7 @@ import {
   SMALL_PICTURES,
 } from "../src/main/pass-cover.ts";
 import { pictureDecoder } from "../src/main/print-passes.ts";
-import { inlineWork } from "../src/main/work/jobs.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -245,6 +245,35 @@ describe("what the masks of the passes cover, kept by the app", () => {
     assert.equal(passesIn(opened.document)[0]?.covers, undefined);
   });
 
+  it("measures the other masks where one can't be measured, and tries that one again after the next step", async () => {
+    const history = new History(blank());
+    let broken = true;
+    const keeper = kept(history, async (_picture, pass) => {
+      if (pass.ink === "color" && broken) {
+        throw new Error("The thread of the work ended.");
+      }
+      return pass.ink === "white" ? 0.25 : 0.75;
+    });
+    history.commit({
+      label: "Picture",
+      author: { kind: "user" },
+      operations: [adding(nightPicture({ passes: presetPasses("acrylic") }))],
+    });
+    keeper.keeper.committed();
+    await keeper.round();
+    assert.deepEqual(
+      passesIn(history.document).map((pass) => pass.covers?.share),
+      [undefined, 0.25],
+    );
+    broken = false;
+    keeper.keeper.committed();
+    await keeper.round();
+    assert.deepEqual(
+      passesIn(history.document).map((pass) => pass.covers?.share),
+      [0.75, 0.25],
+    );
+  });
+
   it("remembers the newest measures only, and waits by the clock unless told otherwise", async () => {
     // More masks than it remembers, each measured once.
     const many = Array.from({ length: 33 }, (_, at) =>
@@ -289,6 +318,34 @@ describe("what the masks of the passes cover, kept by the app", () => {
 });
 
 describe("the measure of a mask", () => {
+  it("makes a picture small again whose thread failed, as that failure isn't the picture's", async () => {
+    let fails = 1;
+    const work: Work = {
+      ...inlineWork,
+      run: ((job: "smallPicture", input: never) => {
+        if (job === "smallPicture" && fails > 0) {
+          fails -= 1;
+          return Promise.reject(new Error("The thread of the work ended."));
+        }
+        return inlineWork.run(job, input);
+      }) as Work["run"],
+    };
+    const measure = coverMeasure(pictureDecoder(), work);
+    const picture = nightPicture();
+    await assert.rejects(measure(picture, newPass("color")), /thread/);
+    assert.equal(await measure(picture, newPass("color")), 780 / 800);
+    // One that others pushed out meanwhile leaves the newer ones where they are.
+    fails = 1;
+    const others = Array.from({ length: SMALL_PICTURES + 1 }, (_, at) => {
+      const other = nightPixels();
+      other.rgba[0] = at + 1;
+      return { ...picture, src: pngData(other) };
+    });
+    const asked = others.map((other) => measure(other, newPass("white")));
+    await assert.rejects(asked[0] as Promise<unknown>, /thread/);
+    assert.equal((await Promise.all(asked.slice(1))).length, SMALL_PICTURES);
+  });
+
   it("makes the picture small once, and measures the mask on it in the thread of the work", async () => {
     let decoded = 0;
     const decode = pictureDecoder();

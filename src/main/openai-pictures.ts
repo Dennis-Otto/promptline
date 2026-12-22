@@ -4,11 +4,9 @@
  * chat. The requests follow the reference of the API; the tests answer as it does,
  * and no test has called the API itself yet.
  */
-import { writeFileSync } from "node:fs";
-import path from "node:path";
 import type { PictureShape } from "../shared/document/clip.ts";
 import { PICTURE_CATALOG, tokenCost } from "../shared/picture-models.ts";
-import { answerOf, pictureSignal } from "./picture-request.ts";
+import { answerOf, pictureSignal, savedPictures } from "./picture-request.ts";
 
 /**
  * The model of the API that makes the pictures: the one that OpenAI names in place of
@@ -17,6 +15,10 @@ import { answerOf, pictureSignal } from "./picture-request.ts";
 export const OPENAI_MODEL = PICTURE_CATALOG.openai.model as string;
 
 const API = "https://api.openai.com/v1/images";
+
+/** The page of OpenAI where the user adds credit for the key. */
+export const OPENAI_BILLING =
+  "https://platform.openai.com/settings/organization/billing";
 
 /** The size of a picture of the API in each shape that it makes. */
 export const OPENAI_SIZES: Record<PictureShape, string> = {
@@ -82,6 +84,40 @@ export function openaiCost(usage: Usage | undefined): number | undefined {
   );
 }
 
+/** The error of an answer of the API. */
+interface ApiError {
+  readonly message?: unknown;
+  readonly code?: unknown;
+}
+
+/**
+ * Why the API made no picture, by its status and its error, as the chat says it. Of a
+ * key that it doesn't take, never its own words, which repeat the ends of the key: the
+ * chat keeps them in the project. Only a refusal by the rules of the model says that it
+ * refused, which the chat explains.
+ */
+function refusal(status: number, error: ApiError | undefined): string {
+  if (status === 401) {
+    return "The OpenAI API made no picture: it doesn't take the key. The user checks the key in the settings, under Pictures.";
+  }
+  const said =
+    typeof error?.message === "string" && error.message
+      ? error.message
+      : `status ${status}`;
+  if (
+    error?.code === "insufficient_quota" ||
+    error?.code === "billing_hard_limit_reached"
+  ) {
+    return `The OpenAI API made no picture: the credit of the key is used up (${said}). The user adds credit at ${OPENAI_BILLING}.`;
+  }
+  if (status === 429) {
+    return `The OpenAI API made no picture: its limit of requests is reached for now (${said}). Wait a little and try again.`;
+  }
+  return error?.code === "moderation_blocked"
+    ? `The OpenAI API refused the picture by its rules (${said}).`
+    : `The OpenAI API made no picture: ${said}`;
+}
+
 /**
  * Asks the API for pictures, saved as PNG files in the folder; their files, or why
  * there are none, with what the request cost where the API told its usage.
@@ -106,7 +142,9 @@ export async function openaiPictures(
   folder: string,
   signal?: AbortSignal,
   name = "picture",
-): Promise<{ files: string[]; cost?: number } | { why: string }> {
+): Promise<
+  { files: string[]; cost?: number } | { why: string; cost?: number }
+> {
   const authorization = `Bearer ${key}`;
   const size = OPENAI_SIZES[request.shape ?? "square"];
   // A clear background comes only as a PNG, which the API makes unless told otherwise.
@@ -160,7 +198,7 @@ export async function openaiPictures(
   }
   const answer = await answerOf<{
     data?: { b64_json?: unknown }[];
-    error?: { message?: string };
+    error?: ApiError;
     usage?: Usage;
   }>(response);
   if ("broken" in answer) {
@@ -168,23 +206,15 @@ export async function openaiPictures(
   }
   const { body } = answer;
   if (!response.ok) {
-    return {
-      why: `The OpenAI API refused: ${body?.error?.message ?? `status ${response.status}`}`,
-    };
+    return { why: refusal(response.status, body?.error) };
   }
   const pictures = (body?.data ?? []).flatMap((each) =>
-    typeof each.b64_json === "string" ? [each.b64_json] : [],
+    typeof each.b64_json === "string" ? [{ data: each.b64_json }] : [],
   );
-  if (pictures.length === 0) {
-    return { why: "The OpenAI API sent no picture." };
-  }
   const cost = openaiCost(body?.usage);
-  return {
-    files: pictures.map((data, at) => {
-      const file = path.join(folder, `${name}-${at + 1}.png`);
-      writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600 });
-      return file;
-    }),
-    ...(cost === undefined ? {} : { cost }),
-  };
+  const paid = cost === undefined ? {} : { cost };
+  if (pictures.length === 0) {
+    return { why: "The OpenAI API sent no picture.", ...paid };
+  }
+  return { ...savedPictures(folder, name, pictures), ...paid };
 }

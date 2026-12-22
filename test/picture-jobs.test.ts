@@ -399,15 +399,24 @@ describe("a job of pictures in the chat", () => {
         /Promptline can&#39;t switch that off\. A picture of the motif that you send yourself/,
       );
     }
-    assert.doesNotMatch(
-      chatEventHtml({
-        type: "picture-job",
-        id: "pictures-4",
-        state: "failed",
-        why: "Codex isn't installed here.",
-      }) ?? "",
-      /switch that off/,
-    );
+    // No rules of a model where a computer refused the connection.
+    for (const why of [
+      "Codex isn't installed here.",
+      "OpenRouter couldn't be reached: net::ERR_CONNECTION_REFUSED",
+      "The OpenAI API couldn't be reached: connect ECONNREFUSED 127.0.0.1:443",
+      "The OpenAI API couldn't be reached: Connection refused",
+    ]) {
+      assert.doesNotMatch(
+        chatEventHtml({
+          type: "picture-job",
+          id: "pictures-4",
+          state: "failed",
+          why,
+        }) ?? "",
+        /switch that off/,
+        why,
+      );
+    }
     assert.equal(
       chatEventHtml({
         type: "picture-job",

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { googlePictures } from "../src/main/google-pictures.ts";
 import { openaiPictures } from "../src/main/openai-pictures.ts";
@@ -50,6 +51,52 @@ describe("a request for a picture", () => {
     assert.deepEqual(await answerOf(broken()), {
       broken: "The connection was reset.",
     });
+  });
+
+  it("tells what a picture cost that came and couldn't be saved, as on a full disk", async () => {
+    // A folder that isn't there takes no file.
+    const folder = path.join(tempFolder("promptline-request-"), "gone");
+    const asked = { prompt: "a fox", from: [] };
+    const why = /^The picture came, but couldn't be saved: ENOENT/;
+    const costs = [
+      await openaiPictures(
+        async () =>
+          Response.json({
+            data: [{ b64_json: "AAAA" }],
+            usage: { output_tokens: 1000 },
+          }),
+        "k",
+        { ...asked, count: 1 },
+        folder,
+      ),
+      await googlePictures(
+        async () =>
+          Response.json({
+            candidates: [
+              { content: { parts: [{ inlineData: { data: "AAAA" } }] } },
+            ],
+          }),
+        "k",
+        PICTURE_CATALOG["nano-banana-3"],
+        asked,
+        folder,
+      ),
+      await openRouterPictures(
+        async () =>
+          Response.json({
+            data: [{ b64_json: "AAAA" }],
+            usage: { cost: 0.05 },
+          }),
+        "k",
+        PICTURE_CATALOG["openrouter-gpt-image"],
+        asked,
+        folder,
+      ),
+    ].map((made) => {
+      assert.match("why" in made ? made.why : "", why);
+      return made.cost;
+    });
+    assert.deepEqual(costs, [0.03, 0.0336, 0.05]);
   });
 
   it("says of each API that the answer broke off, not that it sent no picture", async () => {

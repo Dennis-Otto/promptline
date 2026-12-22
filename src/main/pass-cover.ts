@@ -81,6 +81,13 @@ export function coverMeasure(decode: PictureDecoder, work: Work): CoverMeasure {
         ? work.run("smallPicture", { pixels: read, side: PREVIEW_SIDE })
         : Promise.resolve(null);
       small.set(picture.src, made);
+      // One that failed is made again when it is asked for again.
+      const failed = made;
+      failed.catch(() => {
+        if (small.get(picture.src) === failed) {
+          small.delete(picture.src);
+        }
+      });
       if (small.size > SMALL_PICTURES) {
         small.delete(small.keys().next().value as string);
       }
@@ -132,9 +139,15 @@ export function coverKeeper(host: CoverHost): CoverKeeper {
       const document = history.document;
       const measured = new Map<string, number>();
       for (const stale of staleCovers(document)) {
-        const share = known.has(stale.key)
-          ? (known.get(stale.key) as number | null)
-          : await host.measure(stale.picture, stale.pass);
+        let share: number | null;
+        try {
+          share = known.has(stale.key)
+            ? (known.get(stale.key) as number | null)
+            : await host.measure(stale.picture, stale.pass);
+        } catch {
+          // This mask keeps no cover for now, the others do; the next step tries it again.
+          continue;
+        }
         remember(stale.key, share);
         if (share !== null) {
           measured.set(stale.key, share);

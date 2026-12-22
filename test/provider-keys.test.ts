@@ -6,6 +6,7 @@ import { attachedFiles } from "../src/main/attached.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import {
   type Fetcher,
+  OPENAI_BILLING,
   OPENAI_MODEL,
   openaiCost,
   openaiPictures,
@@ -538,15 +539,54 @@ describe("pictures from the API of OpenAI", () => {
     assert.deepEqual(await ask(() => Promise.reject(new Error("offline"))), {
       why: "The OpenAI API couldn't be reached: offline",
     });
+    const refused = (status: number, error: object) =>
+      ask(() => Response.json({ error }, { status }));
+    // OpenAI repeats the ends of the key in its words, which the chat would keep.
+    assert.deepEqual(
+      await refused(401, {
+        message: "Incorrect API key provided: sk-1********wxyz.",
+        code: "invalid_api_key",
+      }),
+      {
+        why: "The OpenAI API made no picture: it doesn't take the key. The user checks the key in the settings, under Pictures.",
+      },
+    );
+    for (const [status, code] of [
+      [429, "insufficient_quota"],
+      [400, "billing_hard_limit_reached"],
+    ] as const) {
+      assert.deepEqual(await refused(status, { message: "No credit", code }), {
+        why: `The OpenAI API made no picture: the credit of the key is used up (No credit). The user adds credit at ${OPENAI_BILLING}.`,
+      });
+    }
+    assert.deepEqual(
+      await refused(429, { message: "Slow down", code: "rate_limit_exceeded" }),
+      {
+        why: "The OpenAI API made no picture: its limit of requests is reached for now (Slow down). Wait a little and try again.",
+      },
+    );
+    assert.deepEqual(
+      await refused(400, {
+        message: "Rejected by our safety system",
+        code: "moderation_blocked",
+      }),
+      {
+        why: "The OpenAI API refused the picture by its rules (Rejected by our safety system).",
+      },
+    );
+    assert.deepEqual(await refused(500, { message: "" }), {
+      why: "The OpenAI API made no picture: status 500",
+    });
+    assert.deepEqual(await ask(() => new Response("down", { status: 503 })), {
+      why: "The OpenAI API made no picture: status 503",
+    });
+    // An answer without a picture is paid by its tokens all the same.
     assert.deepEqual(
       await ask(() =>
-        Response.json({ error: { message: "Bad key." } }, { status: 401 }),
+        Response.json({ data: [], usage: { output_tokens: 1000 } }),
       ),
-      { why: "The OpenAI API refused: Bad key." },
+      { why: "The OpenAI API sent no picture.", cost: 0.03 },
     );
-    assert.deepEqual(await ask(() => new Response("down", { status: 503 })), {
-      why: "The OpenAI API refused: status 503",
-    });
     assert.deepEqual(await ask(() => Response.json({})), {
       why: "The OpenAI API sent no picture.",
     });

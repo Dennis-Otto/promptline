@@ -418,8 +418,8 @@ const wait = (ms: number) =>
  * Makes the paper of a model: unfolds it in the work thread, lays its pieces onto the
  * drawing one by one, as the window shows them, on the sheet of the machine, nests them
  * onto as many sheets as they take, and commits all as one step. A DocumentError where
- * the ask makes none; null where the drawing changed meanwhile, as the step would then
- * undo what the user did.
+ * the ask makes none, or where the drawing has no plates left for all the pieces; null
+ * where the drawing changed meanwhile, as the step would then undo what the user did.
  */
 export async function makePaper(
   host: PaperHost,
@@ -610,6 +610,13 @@ export async function makePaper(
     const result = nested.kind === "done" ? nested.result : null;
     if (nested.kind === "cancelled") {
       notes.push("The nesting was stopped: the pieces lie in a row.");
+    }
+    // The drawing has all the plates that it takes, or variants, which lie after its
+    // own: a piece without a sheet would lie across the others, and be cut there.
+    if (result && result.left > 0) {
+      throw new DocumentError(
+        `The paper takes more sheets than this drawing has room for: ${result.left} of its ${paper.parts.length} pieces found none. Make the model smaller, or make the paper in a new drawing.`,
+      );
     }
     // The sheets of the paper alone, which may come after those the drawing fills.
     const plates = [

@@ -14058,7 +14058,23 @@ function showPhone(status: PhoneStatus) {
   phoneButton.dataset.on = String(status.on);
   phoneButton.dataset.connected = String(status.connected > 0);
   if (phoneSheet.open) {
+    // Drawn anew as a phone comes or goes: the keyboard stays at the button where it was,
+    // or goes to the switch, where that button is gone or the switch waited for the
+    // server, which let the focus go.
+    const focused = document.activeElement as HTMLElement;
+    const inForm =
+      phoneForm.contains(focused) ||
+      (phoneForm.dataset.switching === "true" && focused === document.body);
+    const id = focused.dataset.remove ?? "";
     phoneForm.innerHTML = phoneSheetHtml(status, locale);
+    delete phoneForm.dataset.switching;
+    if (inForm) {
+      const button =
+        phoneForm.querySelector<HTMLElement>(
+          `[data-remove="${CSS.escape(id)}"]`,
+        ) ?? phoneForm.querySelector<HTMLElement>('input[name="on"]');
+      button?.focus();
+    }
     // A new code comes a moment after wrong ones ended the last.
     if (status.paused) {
       window.setTimeout(askPhone, 5_000);
@@ -14131,6 +14147,7 @@ phoneForm.addEventListener("change", (event) => {
   );
   if (toggle) {
     toggle.disabled = true;
+    phoneForm.dataset.switching = "true";
     void window.app.phone.set(toggle.checked).then(showPhone);
   }
 });

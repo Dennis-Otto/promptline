@@ -50,6 +50,18 @@ export function homeAssistantOf(raw: unknown): HomeAssistant | null {
 }
 
 /**
+ * Why a request didn't go through, as the system says it: fetch itself says only "fetch
+ * failed", and what failed, such as a name that isn't found, as its cause.
+ */
+function whyOf(error: Error): string {
+  const { message, code } = (error.cause ?? {}) as {
+    message?: string;
+    code?: string;
+  };
+  return message || code || error.message;
+}
+
+/**
  * Sends the note to Home Assistant, with the address of the page of the phone, which
  * a tap on it opens; null once it is taken, else why not.
  */
@@ -81,6 +93,6 @@ export async function pushNote(
     );
     return answer.ok ? null : `HTTP ${answer.status}`;
   } catch (error) {
-    return (error as Error).message;
+    return whyOf(error as Error);
   }
 }

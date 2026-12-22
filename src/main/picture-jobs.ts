@@ -9,13 +9,15 @@
  */
 
 /**
- * What a request for pictures gives: their files, or why there are none; cancelled
- * where the user or the agent cancelled the job, which keeps the pictures that came;
- * and what the requests to an API cost, in US dollars, where they cost the user's money.
+ * What a request for pictures gives: their files, or why there are none; how many of
+ * those asked for didn't come where only some did, and why; cancelled where the user or
+ * the agent cancelled the job, which keeps the pictures that came; and what the requests
+ * to an API cost, in US dollars, where they cost the user's money.
  */
 export type Made =
   | {
       readonly files: string[];
+      readonly missing?: { readonly count: number; readonly why: string };
       readonly cancelled?: true;
       readonly cost?: number;
     }

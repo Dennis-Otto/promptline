@@ -6,14 +6,12 @@
  * no test calls OpenRouter itself, whose pictures cost the user. Every call takes the
  * address of OpenRouter, which a test gives as its own server.
  */
-import { writeFileSync } from "node:fs";
-import path from "node:path";
 import type { PictureShape } from "../shared/document/clip.ts";
 import { type CreditLook, OPENROUTER_CREDITS } from "../shared/keys.ts";
 import { type PictureModelInfo, tokenCost } from "../shared/picture-models.ts";
 import { GOOGLE_RATIOS } from "./google-pictures.ts";
 import type { Fetcher } from "./openai-pictures.ts";
-import { answerOf, pictureSignal } from "./picture-request.ts";
+import { answerOf, pictureSignal, savedPictures } from "./picture-request.ts";
 
 /** The address of OpenRouter, its pages and its API. */
 export const OPENROUTER = "https://openrouter.ai";
@@ -89,11 +87,6 @@ function refusal(status: number, error: RouterError | undefined): string {
   }
 }
 
-/** The ending of a file of a picture of its type, PNG unless OpenRouter says otherwise. */
-function endingOf(type: unknown): string {
-  return type === "image/jpeg" ? "jpg" : type === "image/webp" ? "webp" : "png";
-}
-
 /**
  * Asks OpenRouter for one picture by a model, saved as a file in the folder: its file
  * and what the request cost, or why there is none. The pictures that it starts from go
@@ -158,8 +151,12 @@ export async function openRouterPictures(
     return { why: `The answer of OpenRouter broke off: ${answer.broken}` };
   }
   const { body } = answer;
+  // What the request cost, where OpenRouter tells it: a request that made no picture may
+  // be charged too.
+  const told = amount(body?.usage?.cost);
+  const charged = told === undefined ? {} : { cost: told };
   if (!response.ok) {
-    return { why: refusal(response.status, body?.error) };
+    return { why: refusal(response.status, body?.error), ...charged };
   }
   const pictures = (Array.isArray(body?.data) ? body.data : []).flatMap(
     (each) =>
@@ -168,24 +165,18 @@ export async function openRouterPictures(
         : [],
   );
   if (pictures.length === 0) {
-    // A request that the model answered without a picture is charged where OpenRouter says so.
-    const cost = amount(body?.usage?.cost);
+    // OpenRouter had begun its answer with success when the model failed or refused: the
+    // error says why, its code as the status that it would have been.
+    const error = body?.error;
     return {
-      why: "OpenRouter sent no picture.",
-      ...(cost === undefined ? {} : { cost }),
+      why: error
+        ? refusal(amount(error.code) ?? response.status, error)
+        : "OpenRouter sent no picture.",
+      ...charged,
     };
   }
   return {
-    files: pictures.map((picture, at) => {
-      const file = path.join(
-        folder,
-        `${name}-${at + 1}.${endingOf(picture.type)}`,
-      );
-      writeFileSync(file, Buffer.from(picture.data, "base64"), {
-        mode: 0o600,
-      });
-      return file;
-    }),
+    ...savedPictures(folder, name, pictures),
     cost: openRouterCost(info, body?.usage, pictures.length),
   };
 }

@@ -1993,6 +1993,10 @@ export function startApp(
                   openRouterServer,
                 )
               : await chatPictures(pictureHost, request, options.run);
+      // Some of the pictures came: the slideshow shows those, and this says why no more.
+      if ("files" in made && made.missing) {
+        noteInChat(text("chat.picturesMissing", made.missing), drawing);
+      }
       if (made.cost !== undefined) {
         pictureSpend.add(made.cost);
         const spent = pictureSpend.month();

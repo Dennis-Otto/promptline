@@ -212,6 +212,26 @@ describe("the push of Home Assistant", () => {
       ),
       "ECONNREFUSED",
     );
+    // fetch says only that it failed; the system's words are its cause, or its code alone.
+    const failing = (cause: unknown) =>
+      pushNote(
+        async () => {
+          throw new TypeError("fetch failed", { cause });
+        },
+        home,
+        "token",
+        note,
+        null,
+      );
+    assert.equal(
+      await failing(new Error("getaddrinfo ENOTFOUND ha.test")),
+      "getaddrinfo ENOTFOUND ha.test",
+    );
+    assert.equal(
+      await failing({ message: "", code: "ECONNREFUSED" }),
+      "ECONNREFUSED",
+    );
+    assert.equal(await failing({}), "fetch failed");
     // One that takes too long is given up.
     assert.match(
       String(
@@ -391,6 +411,7 @@ describe("whether the page of the phone is in front", () => {
       port: 47323,
       securePort: null,
       connected: () => 1,
+      open: () => [],
       watching: () => watching,
       drop: () => {},
       changed: () => {

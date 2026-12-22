@@ -189,6 +189,25 @@ describe("the sign-in at OpenRouter", () => {
     assert.match(failed, /Not signed in: &#34;failed&#34;/);
   });
 
+  it("answers an address that is none, and goes on waiting for its callback", async () => {
+    let answered = "";
+    const { result } = signIn(async (authorize) => {
+      const port = Number(
+        new URL(authorize.searchParams.get("callback_url") as string).port,
+      );
+      const other = connect(port, "127.0.0.1");
+      other.setEncoding("utf8");
+      other.on("data", (text: string) => {
+        answered += text;
+      });
+      other.write("GET //[ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+      await new Promise((resolve) => other.once("close", resolve));
+      await back(authorize, { code: "good", state: STATE });
+    });
+    assert.deepEqual(await result, { key: "sk-or-v1-made" });
+    assert.match(answered, /^HTTP\/1\.1 404 /);
+  });
+
   it("ends after its time, as a new sign-in or the app's end asks, or where the browser doesn't open", async () => {
     assert.deepEqual(await signIn(() => {}, { limit: 20 }).result, {
       failure: "timeout",

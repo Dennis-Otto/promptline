@@ -16517,6 +16517,13 @@ async function phoneSteps(page, app) {
     status.on && status.port > 0 && status.code,
     `The phone is ${JSON.stringify({ ...status, code: Boolean(status.code) })}.`,
   );
+  // The sheet is drawn anew once the server runs, and the keyboard stays at its switch.
+  expect(
+    await page.evaluate(() =>
+      document.activeElement?.matches('#phone-form input[name="on"]'),
+    ),
+    "The switch of the phone lost the keyboard as the server started.",
+  );
   const [phone] = await Promise.all([
     app.waitForEvent("window"),
     app.evaluate(({ BrowserWindow }, address) => {
