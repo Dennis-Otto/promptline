@@ -44,7 +44,7 @@ import {
   pieceLoops,
 } from "../../shared/document/region.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
-import type { BooleanOp, Geometry } from "./boolean.ts";
+import { type BooleanOp, type Geometry, keptOf } from "./boolean.ts";
 import type { Edit } from "./shapes.ts";
 
 /** How many of the bridges of an island are tried before it is given up. */
@@ -149,8 +149,11 @@ function outlined(
         style: object.style,
         process: object.process,
         ...(object.group ? { group: object.group } : {}),
+        ...keptOf(object),
+        ...(object.follows ? { follows: object.follows } : {}),
+        ...(object.centres ? { centres: object.centres } : {}),
         d,
-      },
+      } as DrawObject,
     },
   ];
 }

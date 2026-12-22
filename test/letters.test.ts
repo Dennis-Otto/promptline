@@ -382,6 +382,22 @@ describe("bridges for a stencil", () => {
         ?.group,
       "g",
     );
+    // And what it is: a draft of a variant in the middle of another, or on its side.
+    for (const relation of [
+      { centres: { id: "p" } },
+      { follows: { id: "p", side: 0, at: 0.5 } },
+    ]) {
+      const related = board([
+        path("p", ring),
+        words("t", "O", { variant: "B", ...relation }),
+      ]);
+      const made = after(related, await stencilEdit(related, ["t"], 2, here));
+      const { kind, variant, centres, follows } = made.objects.t as DrawObject;
+      assert.deepEqual(
+        { kind, variant, ...(centres ? { centres } : { follows }) },
+        { kind: "path", variant: "B", ...relation },
+      );
+    }
   });
 
   it("says why where none of the letters has an island to hold", async () => {
