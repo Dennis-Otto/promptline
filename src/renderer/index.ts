@@ -6252,12 +6252,19 @@ lookButton.addEventListener("click", () => {
   lookButton.setAttribute("aria-pressed", String(materialView));
   repaint();
 });
-/** Saves the design made of its material as a PNG of 200 dpi, as a customer sees it. */
-function savePreview() {
+/**
+ * Saves the design made of its material as a PNG of 200 dpi, as a customer sees it: drawn
+ * and packed off the page, as those of an export are, or by the page where no worker does.
+ */
+async function savePreview() {
   if (!current) {
     return;
   }
-  const bytes = rasterize(kit, current, 200, lookOf(documentMaterial(current)));
+  const shown = current;
+  const look = lookOf(documentMaterial(shown));
+  const bytes =
+    (await drawOffPage(shown, 200, {}, look)) ??
+    rasterize(kit, shown, 200, look);
   if (typeof bytes === "string") {
     show(chatEventHtml({ type: "error", message: bytes }, text) as string);
     return;
@@ -10619,7 +10626,7 @@ async function run(command: MenuCommand) {
       liveButton.click();
       return;
     case "save-preview":
-      savePreview();
+      await savePreview();
       return;
     case "keep-holders":
       await keepHolders();
