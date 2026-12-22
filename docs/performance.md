@@ -65,7 +65,7 @@ Duplicating 500 parts at size L froze the window for more than a minute before, 
 
 ### How a large project opens
 
-A project shows as soon as the window has its document: the canvas draws it in parts, each as much as a frame or two may take, and answers clicks, zooms and steps between them. The panels, such as the bar of the plates with its times, show it once, when all is known. [Decision NNNN](decisions/NNNN-a-large-project-opens-in-parts.md) says why.
+A project shows as soon as the window has its document: the canvas draws it in parts, each as much as a frame or two may take, and answers clicks, zooms and steps between them. The panels, such as the bar of the plates with its times, show it once, when all is known. [Decision 0711](decisions/0711-a-large-project-opens-in-parts.md) says why.
 
 These times are of the desktop computer of [the review](#what-the-review-of-december-2026-brought), version 1.48 and the change after it by turns, each the best of three to five runs. Other tests kept the computer busy meanwhile, 31 to 95 % of it. *At a quarter* holds every process of Promptline still for three quarters of the time, 6 of every 8 ms: the page and the main process, their threads and the one that draws, which the brake of the DevTools would leave as fast as they are. That is slower than the laptop above, whose fixed piece of work of [the guard](#the-guard) takes a quarter of the 0.7 s that it takes there.
 
