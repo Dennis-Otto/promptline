@@ -345,6 +345,119 @@ describe("the checkpoints from the chat", () => {
   });
 });
 
+describe("the history from the chat", () => {
+  /** Two steps of the agent with one of the user between them. */
+  function mixed() {
+    const { space, call } = workspace();
+    call("update_object", { id: "star", x: 30 });
+    space.history.commit({
+      label: "Move Star by hand",
+      author: user,
+      operations: [move("star", 50)],
+    });
+    call("update_object", { id: "frame", x: 5 });
+    call("update_object", { id: "frame", x: 6 });
+    return { space, call };
+  }
+
+  it("is read with the number, the work and the author of each step, the newest first", () => {
+    const { space, call } = mixed();
+    call("checkpoint", { name: "Moved" });
+    assert.deepEqual(call("read_history"), {
+      done: 4,
+      steps: [
+        { step: 4, did: "Change Frame", by: "Test agent" },
+        { step: 3, did: "Change Frame", by: "Test agent" },
+        { step: 2, did: "Move Star by hand", by: "user" },
+        { step: 1, did: "Change Star", by: "Test agent" },
+      ],
+      checkpoints: [{ name: "Moved", after: 4 }],
+    });
+    const page = call("read_history", { limit: 1 });
+    assert.deepEqual(page.steps, [
+      { step: 4, did: "Change Frame", by: "Test agent" },
+    ]);
+    assert.equal(page.more, "3 earlier step(s): read_history with before 4");
+    assert.deepEqual(call("read_history", { limit: 5, before: 3 }).steps, [
+      { step: 2, did: "Move Star by hand", by: "user" },
+      { step: 1, did: "Change Star", by: "Test agent" },
+    ]);
+    space.history.goTo(1);
+    const back = call("read_history", { limit: 2 });
+    assert.equal(back.done, 1);
+    assert.deepEqual(back.undone, [
+      { step: 2, did: "Move Star by hand", by: "user" },
+      { step: 3, did: "Change Frame", by: "Test agent" },
+    ]);
+    assert.equal(back.moreUndone, 1);
+    assert.equal("moreUndone" in call("read_history"), false);
+    assert.deepEqual(workspace().call("read_history"), { done: 0, steps: [] });
+  });
+
+  it("goes back and on by several steps at once, and says whose they were", () => {
+    const { space, call } = mixed();
+    const changes: Document[] = [];
+    (space as { changed: Workspace["changed"] }).changed = (document) =>
+      changes.push(document);
+    assert.deepEqual(call("undo"), {
+      undone: "Change Frame",
+      by: "Test agent",
+    });
+    assert.deepEqual(call("redo"), {
+      redone: "Change Frame",
+      by: "Test agent",
+    });
+    assert.deepEqual(call("redo"), { redone: null });
+    assert.deepEqual(call("undo", { steps: 2 }), {
+      undone: [
+        { step: 4, did: "Change Frame", by: "Test agent" },
+        { step: 3, did: "Change Frame", by: "Test agent" },
+      ],
+      done: 2,
+    });
+    assert.deepEqual(call("undo"), { undone: "Move Star by hand", by: "user" });
+    assert.deepEqual(call("redo", { steps: 1 }), {
+      redone: [{ step: 2, did: "Move Star by hand", by: "user" }],
+      done: 2,
+    });
+    assert.equal(call("redo", { to: 4 }).done, 4);
+    assert.equal(changes.length, 7);
+    assert.equal(space.history.steps.length, 4);
+  });
+
+  it("takes a step of the user with others only where the user asked for it", () => {
+    const { space, call } = mixed();
+    assert.throws(
+      () => call("undo", { to: 1 }),
+      /1 of these 3 steps are the user's own: 2 Move Star by hand\. Nothing was taken back/,
+    );
+    assert.equal(space.history.steps.length, 4);
+    assert.equal(call("undo", { to: 0, users: true }).done, 0);
+    assert.deepEqual(call("undo"), { undone: null });
+  });
+
+  it("refuses a place that the history doesn't have", () => {
+    const { call } = mixed();
+    assert.throws(
+      () => call("undo", { steps: 9 }),
+      /4 step\(s\) can be taken back, so 9 can't: read_history lists them/,
+    );
+    assert.throws(
+      () => call("undo", { to: 5 }),
+      /4 step\(s\) can be taken back, so the history can't go back to step 5/,
+    );
+    assert.throws(
+      () => call("redo", { steps: 1 }),
+      /0 step\(s\) can be brought back, so 1 can't/,
+    );
+    assert.throws(
+      () => call("redo", { to: 2 }),
+      /0 step\(s\) can be brought back, so the history can't go on to step 2/,
+    );
+    assert.throws(() => call("undo", { steps: 1, to: 1 }), /one of them/);
+  });
+});
+
 describe("a note of where the task stands", () => {
   it("goes into the chat, which keeps it for the agent that goes on after a limit", () => {
     const { space, call } = workspace();

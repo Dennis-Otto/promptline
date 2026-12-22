@@ -293,7 +293,8 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `list_templates` | Lists the user's templates with their fields |
 | `insert_template` | Puts a template in, its fields filled |
 | `save_template` | Keeps objects or the drawing as a template |
-| `undo`, `redo` | Takes back the newest step of the history, or brings it back |
+| `read_history` | Lists the steps of the drawing with what each did and who made it, and those taken back ([back and forth](#back-and-forth-in-the-history)) |
+| `undo`, `redo` | Takes back the newest step of the history, several of them or all after a step, or brings them back |
 | `checkpoint` | Keeps the drawing under a name before a risky change |
 | `restore_checkpoint` | Brings the drawing of a checkpoint back as one step |
 | `list_checkpoints` | Lists the checkpoints of the drawing |
@@ -312,6 +313,10 @@ The tools name an object by its id or by its name: names are aliases, which no t
 A call that the document refuses answers with an error that says what is wrong and what it takes, so that the agent can correct it.
 
 A tool that adds or moves objects answers with their box, x, y, width and height in mm, so that the agent places the next object without measuring first: `add_shape`, `add_text`, `add_icon`, `combine_shapes`, `add_contour`, `outline_stroke`, `group_objects`, `align_objects`, `repeat_objects`, `update_object` and `transform_objects`.
+
+### Back and forth in the history
+
+`read_history` lists the steps as the history panel shows them, the newest first, each with its number, what it did and who made it: you, or an agent by its name. So the chat answers *what did you change since the box?*, and *take back everything after the box* is one call of `undo` with `to`, the number of the step that stays, rather than a call for each step. `undo` with `steps` or `to` never takes a step of yours with those of the agent by the way: it is refused and names yours, unless you asked for them to go too (`users`). `undo` without either takes back the newest step, whoever made it, and says whose it was. `redo` brings back what went, one step or up to a number, until a new step is made.
 
 ### Several tools in one call
 
