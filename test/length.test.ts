@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import {
+  lengthsOf,
   outlineLength,
   processLengths,
+  seedLength,
 } from "../src/shared/document/length.ts";
 import {
   createDocument,
@@ -74,6 +76,56 @@ describe("the length of the paths", () => {
       src: "data:image/png;base64,AA==",
     } as DrawObject;
     assert.equal(outlineLength(picture), null);
+  });
+
+  it("are taken as the thread that opened the drawing measured them", () => {
+    const document = applyAll(createDocument(), [
+      { type: "add-object", object: rect, layer: "layer-1", index: 0 },
+      {
+        type: "add-object",
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: DEFAULT_STYLE,
+          process: null,
+          width: 10,
+          height: 10,
+          src: "data:image/png;base64,AA==",
+        } as unknown as DrawObject,
+        layer: "layer-1",
+        index: 1,
+      },
+    ]).document;
+    const lengths = lengthsOf(document);
+    // A picture has no outline.
+    assert.deepEqual([...lengths], [60, Number.NaN]);
+    const [first, second] = Object.values(
+      structuredClone(document).objects,
+    ) as [DrawObject, DrawObject];
+    // Told apart from one measured here.
+    seedLength(first, 1234);
+    seedLength(second, Number.NaN);
+    assert.deepEqual(
+      [outlineLength(first), outlineLength(second)],
+      [1234, null],
+    );
+    // One that is known already stays.
+    seedLength(first, 5);
+    assert.equal(outlineLength(first), 1234);
+    // That of a path is known for its data too, as of the same path moved, but not turned.
+    const path = {
+      ...first,
+      id: "path",
+      kind: "path",
+      d: "M0 0 L4321 0",
+    } as unknown as DrawObject;
+    seedLength(path, 4320);
+    const at = (transform: DrawObject["transform"]) =>
+      outlineLength({ ...path, transform });
+    assert.equal(at([1, 0, 0, 1, 70, 80]), 4320);
+    near(at([0, 1, -1, 0, 0, 0]), 4321);
   });
 
   it("adds them up by process, of the selection or of the visible layers", () => {

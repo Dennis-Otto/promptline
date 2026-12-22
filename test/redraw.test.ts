@@ -6,10 +6,11 @@ import {
   MADE_LINE,
   MOST_REDRAWN,
   objectsWithin,
-  picturesRegion,
+  pictureRegions,
   type Region,
   redrawnObjects,
   redrawRegion,
+  regionDrawings,
 } from "../src/renderer/canvas/redraw.ts";
 import { boundsOf } from "../src/renderer/tools/select.ts";
 import { lookOf } from "../src/shared/document/look.ts";
@@ -389,27 +390,101 @@ describe("the pictures that came decoded since the canvas drew", () => {
     rect("r", 0, 0),
   ]);
   const came = (document: Document, ...srcs: string[]) =>
-    picturesRegion(document, new Set(srcs), VIEW, boxOf, 1.5, 1000, 800);
+    pictureRegions(document, new Set(srcs), VIEW, boxOf, 1.5, 1000, 800);
 
   it("draws anew where each object that shows one lies", () => {
     // a at 30, 30 and 30 mm: 60 to 120 pixels, and 6 pixels of reach around.
-    assert.deepEqual(came(shown, "data:a"), {
-      x: 54,
-      y: 54,
-      width: 72,
-      height: 72,
-    });
-    // b twice: from 400 pixels across, from 60 to 260 down.
-    assert.deepEqual(came(shown, "data:a", "data:b"), {
-      x: 54,
-      y: 54,
-      width: 412,
-      height: 212,
-    });
+    const a = { x: 54, y: 54, width: 72, height: 72 };
+    assert.deepEqual(came(shown, "data:a"), [a]);
+    // b twice: at 400 pixels across, at 60 and at 200 down, each a part of its own.
+    assert.deepEqual(came(shown, "data:a", "data:b"), [
+      a,
+      { ...a, x: 394 },
+      { ...a, x: 394, y: 194 },
+    ]);
+  });
+
+  it("draws those that touch as one part, whole, also one that came before", () => {
+    // A row of three beside each other, a mm apart, and one far away.
+    const row = drawing([
+      picture("a", 30, 30, "data:a"),
+      picture("b", 61, 30, "data:b"),
+      picture("c", 92, 30, "data:c"),
+      picture("d", 200, 200, "data:d"),
+    ]);
+    const all = { x: 54, y: 54, width: 196, height: 72 };
+    assert.deepEqual(came(row, "data:a", "data:b", "data:c"), [all]);
+    // One that came touches one that didn't, which touches the next.
+    assert.deepEqual(came(row, "data:c"), [all]);
+    // Only what lies on the canvas, and nothing for a picture beyond it.
+    const beyond = drawing([
+      picture("a", -20, 30, "data:a"),
+      picture("b", 900, 30, "data:b"),
+    ]);
+    assert.deepEqual(came(beyond, "data:a", "data:b"), [
+      { x: 0, y: 54, width: 26, height: 72 },
+    ]);
+  });
+
+  it("gives each part a drawing of the objects that reach into it, in their order", () => {
+    const first = drawing([
+      rect("under", 35, 35),
+      picture("a", 30, 30, "data:a"),
+      rect("elsewhere", 120, 120),
+      rect("over", 50, 50),
+      picture("b", 200, 30, "data:b"),
+    ]);
+    const [layer] = first.layers as [Document["layers"][number]];
+    const over: Document = {
+      ...first,
+      layers: [
+        { ...layer, objects: layer.objects.slice(0, 3) },
+        { ...layer, id: "second", objects: layer.objects.slice(3) },
+      ],
+    };
+    const regions = came(over, "data:a", "data:b");
+    assert.ok(regions);
+    const drawings = regionDrawings(over, regions, VIEW, boxOf, 1.5);
+    assert.deepEqual(
+      drawings.map(({ region }) => region),
+      regions,
+    );
+    assert.deepEqual(
+      drawings.map(({ document }) => document.layers.map((one) => one.objects)),
+      [
+        [["under", "a"], ["over"]],
+        [[], ["b"]],
+      ],
+    );
+    const drawn = (
+      document: Document,
+      box: (object: DrawObject) => ReturnType<typeof boxOf> = boxOf,
+    ) =>
+      regionDrawings(document, regions, VIEW, box, 1.5).map(({ redraw }) => [
+        ...redraw,
+      ]);
+    assert.deepEqual(drawn(over), [["under", "a", "over"], ["b"]]);
+    // Objects of a layer that doesn't show, or without a box, draw nothing there.
+    const hidden: Document = {
+      ...over,
+      layers: over.layers.map((one, at) => ({ ...one, visible: at > 0 })),
+    };
+    assert.deepEqual(drawn(hidden), [["over"], ["b"]]);
+    assert.deepEqual(
+      drawn(over, () => null),
+      [[], []],
+    );
   });
 
   it("draws the whole anew for data that no picture shows, and where it must", () => {
     assert.equal(came(shown, "data:a", "data:the bed"), null);
+    // Most of the canvas.
+    const large = {
+      ...picture("a", 0, 0, "data:a"),
+      width: 450,
+      height: 300,
+    } as DrawObject;
+    assert.equal(came(drawing([large]), "data:a"), null);
     const backed = {
       ...shown,
       plateBacks: [{ plate: 1 } as unknown as PlateBack],

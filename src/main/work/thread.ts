@@ -6,6 +6,7 @@
  * main process, as before.
  */
 import { availableParallelism } from "node:os";
+import type { AsJson } from "../../shared/as-json.ts";
 import type { Laid } from "../../shared/camera/mosaic.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import {
@@ -66,6 +67,16 @@ export function transferOf(reply: WorkReply): ArrayBuffer[] {
   const { output } = reply;
   if (output instanceof Uint8Array) {
     return [output.buffer as ArrayBuffer];
+  }
+  // A project just read, its pictures beside its JSON.
+  const read = output as {
+    json?: AsJson<Uint8Array>;
+    chat?: AsJson<Uint8Array>;
+  } | null;
+  if (read?.json?.beside && read.chat?.beside) {
+    return [...read.json.beside, ...read.chat.beside].map(
+      (each) => each.buffer as ArrayBuffer,
+    );
   }
   const rgba = (output as { rgba?: unknown } | null)?.rgba;
   if (

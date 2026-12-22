@@ -5053,6 +5053,14 @@ export function startApp(
       work,
     );
     project.modules = () => modulesOf(settings);
+    // A project just opened goes to the window as the thread read it, and what the
+    // thread worked out ahead of it follows, which the window then needn't work out.
+    project.opened = (document, json) => feed.opened(document, json);
+    project.ahead = (worked) => {
+      for (const window of appWindows()) {
+        window.webContents.send("opened-ahead", worked);
+      }
+    };
     // An export waits for the pictures that are being brought to 500 pixels per inch.
     project.settled = () => ppi.settled(PPI_EXPORT_WAIT);
     project.convertWebp = convertWebp;

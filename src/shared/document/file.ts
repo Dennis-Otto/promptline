@@ -8,7 +8,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { strFromU8, strToU8, unzipSync, type Zippable, zipSync } from "fflate";
+import { strFromU8, strToU8, type Zippable, zipSync } from "fflate";
 import { base64Bytes, bytesBase64 } from "../base64.ts";
 import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
 import type { Assembly } from "./assembly.ts";
@@ -36,10 +36,11 @@ import {
   type StyleReference,
   styleReferenceProblem,
   type Workflow,
-  withVouched,
   workflowProblem,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
+import { unzipped } from "./unzip.ts";
+import { withVouched } from "./vouched.ts";
 
 /** The extension of a project file. */
 export const EXTENSION = "promptline";
@@ -403,26 +404,25 @@ export function packProject(
 }
 
 /**
- * What a value of the JSON stands for: the data URL of an entry of blobs/ that the
- * manifest names, made once for each entry, so that the document and the chat hold
- * the same string for the same picture; every other value as it is, also a text that
- * only looks like a reference. Each data URL of PNG or JPEG that it makes goes into
- * the set, as one whose base64 needs no check.
+ * Puts the data URL of an entry of blobs/ that the manifest names in place of each
+ * reference to it in what the JSON held: made once for each entry, so that the document
+ * and the chat hold the same string for the same picture; every other value stays as it
+ * is, also a text that only looks like a reference. Each data URL of PNG or JPEG that it
+ * makes goes into the set, as one whose base64 needs no check. After the parse, not as
+ * its reviver, which JSON.parse calls for every number of every path of a drawing: four
+ * times as long as the parse and this look together.
  */
-function blobReader(
+function blobPlacer(
   files: Record<string, Uint8Array>,
   types: Readonly<Record<string, string>>,
   made: Set<string>,
-): (key: string, value: unknown) => unknown {
+): (value: unknown) => unknown {
   const urls = new Map<string, string>();
-  return (_key, value) => {
-    if (typeof value !== "string" || !value.startsWith(BLOB_REFERENCE)) {
-      return value;
-    }
-    const hash = value.slice(BLOB_REFERENCE.length);
+  const urlOf = (reference: string): string => {
+    const hash = reference.slice(BLOB_REFERENCE.length);
     const type = Object.hasOwn(types, hash) ? types[hash] : undefined;
     if (typeof type !== "string") {
-      return value;
+      return reference;
     }
     const known = urls.get(hash);
     if (known !== undefined) {
@@ -434,29 +434,44 @@ function blobReader(
     }
     const url = `data:${type};base64,${bytesBase64(bytes)}`;
     urls.set(hash, url);
-    if (type === "image/png" || type === "image/jpeg") {
+    if (bytes.length > 0 && (type === "image/png" || type === "image/jpeg")) {
       made.add(url);
     }
     return url;
   };
+  const placed = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      return value.startsWith(BLOB_REFERENCE) ? urlOf(value) : value;
+    }
+    if (value === null || typeof value !== "object") {
+      return value;
+    }
+    // Only what is a text or holds more is written again: the numbers of the paths, by
+    // far the most values of a drawing, are only passed by.
+    const holder = value as Record<string, unknown>;
+    for (const key of Object.keys(holder)) {
+      const each = holder[key];
+      if (typeof each === "string" || typeof each === "object") {
+        const now = placed(each);
+        if (now !== each) {
+          holder[key] = now;
+        }
+      }
+    }
+    return holder;
+  };
+  return placed;
 }
 
-function json(
-  files: Record<string, Uint8Array>,
-  name: string,
-  reviver?: (key: string, value: unknown) => unknown,
-): unknown {
+/** What an entry of the file says in JSON; a DocumentError where it lacks it, or it is no JSON. */
+function json(files: Record<string, Uint8Array>, name: string): unknown {
   const file = files[name];
   if (!file) {
     refuse(`it lacks ${name}.`);
   }
   try {
-    return JSON.parse(strFromU8(file), reviver);
-  } catch (error) {
-    // What the reviver refuses says so itself.
-    if (error instanceof DocumentError) {
-      throw error;
-    }
+    return JSON.parse(strFromU8(file));
+  } catch {
     return refuse(`its ${name} is no JSON.`);
   }
 }
@@ -477,7 +492,7 @@ export function unpackProjectFile(bytes: Uint8Array): {
 } {
   let files: Record<string, Uint8Array>;
   try {
-    files = unzipSync(bytes);
+    files = unzipped(bytes);
   } catch {
     return refuse("it is no zip.");
   }
@@ -488,17 +503,18 @@ export function unpackProjectFile(bytes: Uint8Array): {
   // The pictures of the format 3 in their places; a file of an older format has none.
   const types = manifest.blobs;
   const made = new Set<string>();
-  const reviver =
+  const placed =
     types && typeof types === "object"
-      ? blobReader(files, types, made)
-      : undefined;
-  const raw = json(files, "document.json", reviver);
+      ? blobPlacer(files, types, made)
+      : (value: unknown) => value;
+  const raw = placed(json(files, "document.json"));
   const document = withVouched(made, () => documentFrom(raw));
   let chat = EMPTY_CHAT;
   try {
-    chat = files["chat.json"]
-      ? chatLogFrom(JSON.parse(strFromU8(files["chat.json"]), reviver))
-      : EMPTY_CHAT;
+    if (files["chat.json"]) {
+      const said = placed(json(files, "chat.json"));
+      chat = withVouched(made, () => chatLogFrom(said));
+    }
   } catch {
     // A chat that is no JSON, or names a picture that the file lacks, is no chat.
   }

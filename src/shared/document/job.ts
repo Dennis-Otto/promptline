@@ -104,6 +104,16 @@ export function jobTime(
   return time;
 }
 
+/**
+ * Takes the time of a document as jobTime gave it elsewhere for the same one, by the
+ * machines of xTool alone; what is known already stays.
+ */
+export function seedJobTime(document: Document, time: JobTime): void {
+  if (!times.has(document)) {
+    times.set(document, { own: NONE, time });
+  }
+}
+
 function timeOf(document: Document, own: readonly Machine[]): JobTime {
   const machine = machineOf(document.artboard, own);
   const shown = withoutHelpers(document);

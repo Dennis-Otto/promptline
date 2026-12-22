@@ -86,6 +86,17 @@ export interface KitImage {
 }
 
 export interface Canvas {
+  /** Puts pixels onto the canvas as they are, from its corner on where told, whatever its clip; whether it could. */
+  writePixels?(
+    pixels: Uint8Array | number[],
+    width: number,
+    height: number,
+    x: number,
+    y: number,
+    alphaType: Value,
+    colorType: Value,
+    colorSpace: Value,
+  ): boolean;
   drawImageRect(image: KitImage, from: Value, to: Value, paint: Paint): void;
   /** Draws a part of a picture with a filter and mipmaps. */
   drawImageRectOptions?(

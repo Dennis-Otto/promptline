@@ -264,6 +264,19 @@ export class Scenes {
       : null;
   }
 
+  /** The picture of the last drawing on a surface, whatever it shows and in whatever view; null for none. */
+  latest(surface: Surface): Scene | null {
+    return this.#scene?.surface === surface ? this.#scene : null;
+  }
+
+  /** Lets the picture of the last drawing go, as of one that was drawn in part and won't be whole; that of another tab stays. */
+  forgetLatest(): void {
+    this.#scene?.image.delete();
+    this.#scene = null;
+    this.#under?.image.delete();
+    this.#under = null;
+  }
+
   /** The picture of all but the objects that a drag moves, where it shows the same; else null. */
   under(surface: Surface, shows: readonly unknown[]): Scene | null {
     return fits(this.#under, surface, shows) ? this.#under : null;
@@ -300,19 +313,58 @@ export class Scenes {
 }
 
 /**
+ * Copies a picture onto a canvas of its size that CanvasKit draws in software, pixel by
+ * pixel; false where it can't. Such a canvas keeps its colours apart from how clear they
+ * are, so that drawing the picture reckons both for every pixel: 140 ms for a window of
+ * 1600 × 1000 where the copy takes 3, to the same bytes.
+ */
+function copied(kit: Kit, canvas: Canvas, image: KitImage): boolean {
+  const info = {
+    width: image.width(),
+    height: image.height(),
+    colorType: kit.ColorType.RGBA_8888,
+    alphaType: kit.AlphaType.Unpremul,
+    colorSpace: kit.ColorSpace.SRGB,
+  };
+  const pixels = image.readPixels(0, 0, info);
+  return (
+    pixels instanceof Uint8Array &&
+    canvas.writePixels?.(
+      pixels,
+      info.width,
+      info.height,
+      0,
+      0,
+      info.alphaType,
+      info.colorType,
+      info.colorSpace,
+    ) === true
+  );
+}
+
+/**
  * Draws the picture of a drawing where the view shows it now, smoothly scaled, on the
  * colour of the canvas where the picture doesn't reach, as a pan shows the edge of it.
  * The frame that the drawing left clear, as for the live video under the canvas, stays
- * clear under the picture, which brings what it drew over the frame.
+ * clear under the picture, which brings what it drew over the frame. In software, a
+ * picture that the view shows as it was is copied.
  */
 export function drawScene(
   kit: Kit,
   canvas: Canvas,
-  scene: Scene,
+  scene: Pick<Scene, "image" | "view">,
   view: View,
   background: string,
   hole: Hole | null = null,
+  software = false,
 ): void {
+  if (
+    software &&
+    sameView(scene.view, view) &&
+    copied(kit, canvas, scene.image)
+  ) {
+    return;
+  }
   canvas.clear(kit.parseColorString(background));
   if (hole) {
     clearHole(kit, canvas, hole, view);

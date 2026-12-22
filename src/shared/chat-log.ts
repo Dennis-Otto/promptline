@@ -7,6 +7,7 @@
  */
 import { type TaskCost, taskCostFrom } from "./agent-usage.ts";
 import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
+import { isVouched } from "./document/vouched.ts";
 import {
   type LimitStop,
   limitStopFrom,
@@ -64,7 +65,8 @@ function slidePictureFrom(raw: unknown): SlidePicture[] {
   const thumb =
     typeof picture.thumb === "string" &&
     picture.thumb.length <= MAX_SLIDE_THUMB &&
-    /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(picture.thumb)
+    (isVouched(picture.thumb) ||
+      /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(picture.thumb))
       ? picture.thumb
       : null;
   return [{ path: picture.path, key, ...(thumb ? { thumb } : {}) }];
@@ -397,7 +399,8 @@ export function entryFrom(raw: unknown): ChatEntry | null {
     case "picture":
       return typeof entry.src === "string" &&
         entry.src.length <= MAX_PICTURE_URL &&
-        /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(entry.src)
+        (isVouched(entry.src) ||
+          /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(entry.src))
         ? { type: "picture", src: entry.src }
         : null;
     case "download":

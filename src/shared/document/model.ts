@@ -39,6 +39,7 @@ import type { Mechanism } from "./mechanism.ts";
 import { type PrintPasses, printPassesProblem } from "./print-passes.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
+import { isVouched } from "./vouched.ts";
 import type { Weeding } from "./weeding.ts";
 
 /**
@@ -1589,24 +1590,6 @@ function checkProcess(
  */
 const checked = new WeakSet<DrawObject>();
 
-/**
- * The data URLs of PNG and JPEG that a project file vouches for while it is read: the
- * reader wrote their base64 itself from the bytes of an entry, so the check needn't
- * read them again, which took more than a second to open 63 MB of pictures.
- */
-let vouched: ReadonlySet<string> = new Set();
-
-/** Runs a reading of a document whose data URLs of pictures in the set need no check. */
-export function withVouched<T>(urls: ReadonlySet<string>, run: () => T): T {
-  const before = vouched;
-  vouched = urls;
-  try {
-    return run();
-  } finally {
-    vouched = before;
-  }
-}
-
 /** A picture as a data URL of PNG or JPEG in base64. */
 const PICTURE_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
@@ -1767,7 +1750,7 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
       checkLength(object.height, `The height of ${what}`, { positive: true });
       for (const url of pictureUrls(object)) {
         if (
-          !vouched.has(url) &&
+          !isVouched(url) &&
           !(before && pictureUrls(before).includes(url)) &&
           !PICTURE_URL.test(url)
         ) {

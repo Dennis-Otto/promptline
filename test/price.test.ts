@@ -16,6 +16,8 @@ import { applyAll } from "../src/shared/document/operations.ts";
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
+  measuredAhead,
+  pricedAhead,
   priceOf,
 } from "../src/shared/document/price.ts";
 import { checkSettings, DEFAULT_SETTINGS } from "../src/shared/settings.ts";
@@ -113,6 +115,41 @@ describe("the price of a job", () => {
       { type: "remove-object", id: "b" },
     ]).document;
     assert.equal(priceOf(alone, DEFAULT_RATES, 1)?.area, 5_000);
+  });
+
+  it("works out ahead what it asks of each object, one at a time, on the drawing and on its plates", () => {
+    // Two plates, a part turned on each, whose box and length take the longest.
+    const turned = (id: string, x: number) =>
+      part(id, x, { transform: [0.8, 0.6, -0.6, 0.8, x, 20] });
+    const document = applyAll(sheet(), [
+      TWO,
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 3,
+        object: turned("t", 60),
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 4,
+        object: turned("u", plateLeft(sheet(), 1) + 60),
+      },
+    ]).document;
+    const fresh = structuredClone(document);
+    let steps = 0;
+    for (const _ of pricedAhead(document)) {
+      steps += 1;
+    }
+    // Each object once on the drawing, and once on its plate.
+    const count = Object.keys(document.objects).length;
+    assert.equal(steps, 2 * count);
+    // Only what all of them together ask of each, once the panels show.
+    assert.equal([...measuredAhead(structuredClone(document))].length, count);
+    assert.deepEqual(
+      priceOf(document, DEFAULT_RATES, 10),
+      priceOf(fresh, DEFAULT_RATES, 10),
+    );
   });
 
   it("has none where nothing is made: hidden layers and layers without a process", () => {
