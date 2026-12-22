@@ -32,6 +32,20 @@ function rectangle(x: number, y: number, width: number, height: number) {
   ] as Point[];
 }
 
+/** Points that count how often one goes over them. */
+function counted(points: Point[]): { points: Point[]; times: () => number } {
+  let times = 0;
+  return {
+    points: new Proxy(points, {
+      get(target, key) {
+        times += key === "0" ? 1 : 0;
+        return Reflect.get(target, key);
+      },
+    }),
+    times: () => times,
+  };
+}
+
 /** A slot as long as given along x, round at its ends, about a middle. */
 function slot(x: number, y: number, length: number, width: number): Point[] {
   const radius = width / 2;
@@ -151,6 +165,21 @@ describe("the shapes of the holes", () => {
       null,
     );
   });
+
+  it("goes over the points of an outline once, however often it is asked", () => {
+    const outline = counted(circle(30, 30, 7));
+    const shape = holeShape(outline.points);
+    const times = outline.times();
+    assert.ok(times > 0);
+    assert.equal(holeShape(outline.points), shape);
+    assert.equal(outline.times(), times);
+    // Neither round nor a slot is an answer as well.
+    const neither = counted(rectangle(0, 0, 6, 6));
+    assert.equal(holeShape(neither.points), null);
+    const once = neither.times();
+    assert.equal(holeShape(neither.points), null);
+    assert.equal(neither.times(), once);
+  });
 });
 
 describe("the parts glued together", () => {
@@ -220,6 +249,49 @@ describe("the parts that move", () => {
         },
       ],
     );
+  });
+
+  it("works the problems out once for the same design asked again", () => {
+    // The material of the hub is asked at every point of the hole that it lies in.
+    let asked = 0;
+    const turning = hub();
+    const watched: ChosenPart = {
+      ...turning,
+      part: new Proxy(turning.part, {
+        get(target, key) {
+          asked += key === "box" ? 1 : 0;
+          return Reflect.get(target, key);
+        },
+      }),
+    };
+    const design = [front, watched];
+    const problems = [{ kind: "turns-free", part: "Hub", base: "Front" }];
+    assert.deepEqual(moveProblems(design, 6, {}), problems);
+    const once = asked;
+    assert.ok(once > 0);
+    // The same parts in the same places, in another list, as each build lists them anew.
+    assert.deepEqual(
+      moveProblems(
+        design.map((each) => ({ ...each })),
+        6,
+        {},
+      ),
+      problems,
+    );
+    assert.equal(asked, once);
+    // Another joint, another place, another name, more parts: worked out again.
+    assert.deepEqual(moveProblems(design, 6, { Wheel: TURN }), []);
+    assert.ok(asked > once);
+    assert.deepEqual(
+      moveProblems([front, { ...watched, name: "Knob" }], 6, {}),
+      [{ kind: "turns-free", part: "Knob", base: "Front" }],
+    );
+    const away = { ...watched.placement, at: [200, 0, 6] as const };
+    assert.deepEqual(
+      moveProblems([front, { ...watched, placement: away }], 6, {}),
+      [],
+    );
+    assert.deepEqual(moveProblems([front], 6, {}), []);
   });
 
   it("takes only a joint of the right kind, along the hole, between the two", () => {

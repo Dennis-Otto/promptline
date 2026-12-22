@@ -18,6 +18,7 @@ import {
   worldPoint,
 } from "../document/assembly.ts";
 import type { Point } from "../document/path-data.ts";
+import { contentKey } from "../kept.ts";
 import type { ChosenPart } from "./build.ts";
 import type { BuildProblem } from "./check.ts";
 import { boxesHolding, FIT_LENGTH, within } from "./fit.ts";
@@ -60,11 +61,28 @@ function area(points: readonly Point[]): number {
 }
 
 /**
+ * The shape of each outline, kept by the outline, which a part keeps while its drawing
+ * doesn't change: the search of the parts that move asks it of the same wheel at every
+ * point of every hole, and going over 2,000 points each time held the app for seconds.
+ */
+const shapes = new WeakMap<readonly Point[], HoleShape | null>();
+
+/**
  * Whether an outline is round or a slot, or null for neither: round where its box is
  * nearly square and its area that of the circle in it; a slot where it runs at least half
  * as long again as it is wide, mostly filled, along the way that its points spread most.
  */
 export function holeShape(points: readonly Point[]): HoleShape | null {
+  let shape = shapes.get(points);
+  if (shape === undefined) {
+    shape = readShape(points);
+    shapes.set(points, shape);
+  }
+  return shape;
+}
+
+/** The shape of an outline, worked out from its points. */
+function readShape(points: readonly Point[]): HoleShape | null {
   const xs = points.map((point) => point[0]);
   const ys = points.map((point) => point[1]);
   const [left, right] = [Math.min(...xs), Math.max(...xs)];
@@ -314,11 +332,48 @@ function jointOf(
   });
 }
 
+/** What the problems of the parts that move were last worked out from, and the problems. */
+let last: {
+  readonly placed: readonly ChosenPart[];
+  readonly key: string;
+  readonly problems: readonly BuildProblem[];
+} | null = null;
+
+/** Whether two lists have the very same parts, where they lie and by the same names. */
+function sameParts(
+  one: readonly ChosenPart[],
+  other: readonly ChosenPart[],
+): boolean {
+  return (
+    one.length === other.length &&
+    one.every((each, at) => {
+      const { part, placement, name } = other[at] as ChosenPart;
+      return (
+        each.part === part && each.placement === placement && each.name === name
+      );
+    })
+  );
+}
+
 /**
  * The problems of the parts that move: each without a joint that moves it, and each whose
- * joint moves it only part of the way.
+ * joint moves it only part of the way. Kept for the design asked last, as a guide asks
+ * them several times over: once for each reason that it may wait for.
  */
 export function moveProblems(
+  placed: readonly ChosenPart[],
+  thickness: number,
+  joints: Readonly<Record<string, Joint>>,
+): BuildProblem[] {
+  const key = contentKey([thickness, joints]);
+  if (!last || last.key !== key || !sameParts(last.placed, placed)) {
+    last = { placed, key, problems: findProblems(placed, thickness, joints) };
+  }
+  return [...last.problems];
+}
+
+/** The problems of the parts that move, worked out from where they lie. */
+function findProblems(
   placed: readonly ChosenPart[],
   thickness: number,
   joints: Readonly<Record<string, Joint>>,
