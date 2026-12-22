@@ -68,6 +68,36 @@ describe("a shape that add_shape draws", () => {
     assert.equal(space.history.document.objects[plain.id]?.name, plain.id);
     assert.equal("name" in plain, false);
   });
+
+  it("takes the name of a group that holds nothing, not that of one that holds parts", () => {
+    const { space, call } = workspace();
+    const [part] = [
+      call("add_shape", {
+        kind: "ellipse",
+        radiusX: 1,
+        radiusY: 1,
+        x: 0,
+        y: 0,
+      }),
+    ];
+    space.history.commit({
+      label: "Group",
+      author: { kind: "user" },
+      operations: [
+        // As a file has it whose objects of that group went without it.
+        { type: "add-group", group: { id: "empty", name: "Box 1" } },
+        { type: "add-group", group: { id: "full", name: "Box 2" } },
+        { type: "update-object", id: part.id, patch: { group: "full" } },
+      ],
+    });
+    const rect = { kind: "rect", x: 0, y: 0, width: 5, height: 5 };
+    const box = call("add_shape", { ...rect, name: "Box 1" });
+    assert.equal("name" in box, false);
+    call("update_object", { id: "Box 1", left: 40 });
+    assert.equal(space.history.document.objects[box.id]?.transform[4], 40);
+    const other = call("add_shape", { ...rect, name: "Box 2" });
+    assert.equal((other as { name?: string }).name, "Box 2 2");
+  });
 });
 
 describe("an outline drawn anew", () => {

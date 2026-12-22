@@ -4845,14 +4845,18 @@ export function whyNoPicture(unavailable: string): string {
 export const PLACEHOLDER_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mN4+vQVVsQwtCQAl3WtASNxmg0AAAAASUVORK5CYII=";
 
-/** The first of a name, the name with 2, with 3 … that no object or group has. */
+/**
+ * The first of a name, the name with 2, with 3 … that no object has, nor a group that
+ * holds any: one that holds nothing, as an older file may have it, takes no name.
+ */
 function firstFreeName(document: Document, base: string): string {
   const taken = new Set<string>();
-  for (const each of [
-    ...Object.values(document.objects),
-    ...Object.values(document.groups ?? {}),
-  ]) {
-    taken.add(each.name);
+  for (const object of Object.values(document.objects)) {
+    taken.add(object.name);
+    const group = object.group && document.groups?.[object.group];
+    if (group) {
+      taken.add(group.name);
+    }
   }
   let number = 1;
   while (taken.has(number === 1 ? base : `${base} ${number}`)) {
