@@ -21,6 +21,7 @@ import {
   ownOrigin,
   phoneName,
   privateAddress,
+  sentAsJson,
 } from "../src/main/phone/guard.ts";
 import {
   MAX_MISSES,
@@ -164,6 +165,27 @@ describe("the guard of the phone", () => {
       assert.equal(ownOrigin(other, host), false, other);
     }
     assert.equal(ownOrigin("http://192.168.1.20", undefined), false);
+  });
+
+  it("knows a request that is sent as JSON, as the page sends each", () => {
+    for (const json of [
+      "application/json",
+      "application/json; charset=utf-8",
+      "APPLICATION/JSON",
+    ]) {
+      assert.equal(sentAsJson(json), true, json);
+    }
+    for (const other of [
+      undefined,
+      "",
+      "text/plain",
+      "text/plain; application/json",
+      "application/jsonp",
+      "application/x-www-form-urlencoded",
+      "multipart/form-data; boundary=x",
+    ]) {
+      assert.equal(sentAsJson(other), false, String(other));
+    }
   });
 
   it("reads a cookie by its name", () => {
@@ -1309,6 +1331,15 @@ describe("the server of the phone", () => {
         assert.equal((await message(origin)).status, 202);
       }
       assert.equal(prompts.length, 3);
+      // Nor does it take what isn't sent as the page sends it.
+      for (const type of ["text/plain", "application/x-www-form-urlencoded"]) {
+        const other = await call(running.port, "POST", "/api/chat", {
+          headers: { cookie, origin: "null", "content-type": type },
+          body: '{"prompt":"A star"}',
+        });
+        assert.equal(other.status, 403, type);
+      }
+      assert.equal(prompts.length, 3);
       // Nor does it use up the tries of the code.
       const { code, short } = phones.code();
       const wrong = short === "000000" ? "000001" : "000000";
@@ -1353,7 +1384,7 @@ describe("the server of the phone", () => {
       const host = `host: 127.0.0.1:${running.port}`;
       // Half of it, as a phone in a slow Wi-Fi sends it: the answer comes before the rest.
       socket.write(
-        `POST /api/pair HTTP/1.1\r\n${host}\r\ncontent-length: 10000\r\n\r\n${"x".repeat(5000)}`,
+        `POST /api/pair HTTP/1.1\r\n${host}\r\ncontent-type: application/json\r\ncontent-length: 10000\r\n\r\n${"x".repeat(5000)}`,
       );
       await until(
         () => heard.includes('{"error":"large"}'),

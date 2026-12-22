@@ -1935,13 +1935,17 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
   const at = `http://127.0.0.1:${on.port}`;
   const paired = await fetch(`${at}/api/pair`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ code: on.code }),
   });
   const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
   const ask = (method: string, where: string, body?: unknown) =>
     fetch(`${at}${where}`, {
       method,
-      headers: { cookie: cookie as string },
+      headers: {
+        cookie: cookie as string,
+        "content-type": "application/json",
+      },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   const connected = async () => {
@@ -5468,13 +5472,17 @@ describe("the chat of the app", () => {
     const at = `http://127.0.0.1:${on.port}`;
     const paired = await fetch(`${at}/api/pair`, {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ code: on.code }),
     });
     const cookie = String(paired.headers.get("set-cookie")).split(";")[0];
     const ask = (method: string, where: string, body?: unknown) =>
       fetch(`${at}${where}`, {
         method,
-        headers: { cookie: cookie as string },
+        headers: {
+          cookie: cookie as string,
+          "content-type": "application/json",
+        },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     /** What the phone may do besides, as the first event of its page says. */
@@ -7810,7 +7818,10 @@ describe("the phone in the home network", () => {
   ) =>
     fetch(`http://127.0.0.1:${port}${at}`, {
       method,
-      headers: options.cookie ? { cookie: options.cookie } : {},
+      headers: {
+        "content-type": "application/json",
+        ...(options.cookie ? { cookie: options.cookie } : {}),
+      },
       ...(options.body ? { body: options.body } : {}),
     });
 

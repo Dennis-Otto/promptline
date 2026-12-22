@@ -73,6 +73,7 @@ import {
   ownOrigin,
   phoneName,
   privateAddress,
+  sentAsJson,
 } from "./guard.ts";
 import { type PhoneLive, serveLive } from "./live.ts";
 import type { PairedPhones } from "./phones.ts";
@@ -995,10 +996,13 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     ) {
       return answer(response, 403, { error: "network" });
     }
-    // Only a POST does anything.
+    // Only a POST does anything, and only one as the page makes it.
     if (
       request.method === "POST" &&
-      !ownOrigin(request.headers.origin, request.headers.host)
+      !(
+        ownOrigin(request.headers.origin, request.headers.host) &&
+        sentAsJson(request.headers["content-type"])
+      )
     ) {
       return answer(response, 403, { error: "origin" });
     }
