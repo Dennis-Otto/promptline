@@ -3360,11 +3360,13 @@ describe("the chat of the app", () => {
       string,
       { id: number; request: { kind: string; ids: string[] } },
     ];
-    const cut = () =>
-      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
-    await until(() => cut().length === 1);
-    const [, { id: asking, request }] = cut()[0] as Asked;
-    assert.equal(request.kind, "clip");
+    const askedFor = (kind: string) =>
+      (
+        fake.sent.filter(([channel]) => channel === "geometry") as Asked[]
+      ).filter(([, asked]) => asked.request.kind === kind);
+    // The window may be asked to sharpen the picture placed before it at the same moment.
+    await until(() => askedFor("clip").length === 1);
+    const [, { id: asking, request }] = askedFor("clip")[0] as Asked;
     fake.ipcListeners.get("geometry-answer")?.(
       ...([
         { sender: window.webContents },
@@ -3384,8 +3386,7 @@ describe("the chat of the app", () => {
     assert.equal(await picked, true);
     // A moment after, the window brings it to 500 pixels per inch of its size; this
     // one says that it can't, and the picture stays as it came.
-    const ppi = () =>
-      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
+    const ppi = () => askedFor("ppi");
     await until(() => ppi().length === 1);
     fake.ipcListeners.get("geometry-answer")?.(
       ...([
