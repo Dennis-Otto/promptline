@@ -34,7 +34,12 @@ import {
 } from "three";
 import { heartOutline } from "../../shared/crystal/points.ts";
 import type { Vector } from "../../shared/document/assembly.ts";
-import { Gestures, wheelGesture } from "../model3d/gestures.ts";
+import {
+  type Gesture,
+  Gestures,
+  keyGesture,
+  wheelGesture,
+} from "../model3d/gestures.ts";
 import {
   depthRange,
   eyeOf,
@@ -481,47 +486,40 @@ export function mountCrystal(
       event.pointerType === "touch",
     );
   };
+  /** What a gesture of the hands or a key does: a turn turns the crystal, the others move the camera. */
+  const moveBy = (gesture: Gesture) => {
+    if (gesture.kind === "turn") {
+      turnFreely(gesture.dx, gesture.dy);
+      return;
+    }
+    orbit =
+      gesture.kind === "pan"
+        ? panned(orbit, gesture.dx, gesture.dy, size().height)
+        : zoomed(orbit, gesture.factor);
+    redraw();
+  };
   const onMove = (event: PointerEvent) => {
-    const { height } = size();
     for (const gesture of gestures.move(
       event.pointerId,
       event.clientX,
       event.clientY,
     )) {
-      if (gesture.kind === "turn") {
-        turnFreely(gesture.dx, gesture.dy);
-        continue;
-      }
-      orbit =
-        gesture.kind === "pan"
-          ? panned(orbit, gesture.dx, gesture.dy, height)
-          : zoomed(orbit, gesture.factor);
-      redraw();
+      moveBy(gesture);
     }
   };
   const onUp = (event: PointerEvent) => gestures.up(event.pointerId);
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
-    const gesture = wheelGesture(event.deltaY, event.deltaMode === 1);
-    if (gesture.kind === "zoom") {
-      orbit = zoomed(orbit, gesture.factor);
-      redraw();
-    }
+    moveBy(wheelGesture(event.deltaY, event.deltaMode === 1));
   };
   const onMenu = (event: Event) => event.preventDefault();
-  // A double click brings back the view chosen last; the arrow keys turn by 15°.
+  // A double click brings back the view chosen last; the keys are those of the 3D view.
   const onDouble = () => look(view);
-  const STEP = (15 * Math.PI) / 180 / TURN_RATE;
   const onKey = (event: KeyboardEvent) => {
-    const turn = {
-      ArrowLeft: [-STEP, 0],
-      ArrowRight: [STEP, 0],
-      ArrowUp: [0, -STEP],
-      ArrowDown: [0, STEP],
-    }[event.key];
-    if (turn) {
+    const gesture = keyGesture(event);
+    if (gesture) {
       event.preventDefault();
-      turnFreely(turn[0] as number, turn[1] as number);
+      moveBy(gesture);
     }
   };
   const look = (name: ViewName) => {

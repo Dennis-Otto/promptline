@@ -25,6 +25,55 @@ async function serve(pages) {
 
 const HTML = { "content-type": "text/html; charset=utf-8" };
 
+/**
+ * A link of an answer opens in the browser of the system once the user said so, who sees
+ * the whole address first; one to a device of the home network is none.
+ */
+async function answerLinks(page, app, expect) {
+  await app.evaluate(({ BrowserWindow, shell }) => {
+    const { openExternal } = shell;
+    globalThis.linksOpened = { addresses: [], openExternal };
+    shell.openExternal = async (address) => {
+      globalThis.linksOpened.addresses.push(address);
+    };
+    BrowserWindow.getAllWindows()[0].webContents.send("chat-event", {
+      type: "text",
+      text: "28 mm, says [a site](https://example.com/kasten?loch=28), not [this](https://192.168.1.20/move).",
+    });
+  });
+  const opened = () =>
+    app.evaluate(() => globalThis.linksOpened.addresses.join(" "));
+  try {
+    const answer = page.locator("#messages .message.agent").last();
+    await answer.locator("a.web-link").waitFor();
+    const words = await answer.innerText();
+    await answer.locator("a.web-link").click();
+    await page.waitForSelector("#alert[open]");
+    const asked = await page.textContent("#alert");
+    await page.click("#alert .alert-buttons button:not(.default)");
+    await page.waitForSelector("#alert", { state: "hidden" });
+    const refused = await opened();
+    await answer.locator("a.web-link").click();
+    await page.waitForSelector("#alert[open]");
+    await page.click("#alert .alert-buttons button.default");
+    await page.waitForSelector("#alert", { state: "hidden" });
+    const taken = await opened();
+    expect(
+      words.includes("a site (example.com)") &&
+        words.includes("[this](https://192.168.1.20/move)") &&
+        asked.includes("https://example.com/kasten?loch=28") &&
+        refused === "" &&
+        taken === "https://example.com/kasten?loch=28",
+      `The links of an answer gave ${JSON.stringify({ words, asked, refused, taken })}.`,
+    );
+  } finally {
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = globalThis.linksOpened.openExternal;
+      delete globalThis.linksOpened;
+    });
+  }
+}
+
 export async function webSteps(
   page,
   app,
@@ -152,6 +201,7 @@ export async function webSteps(
       off.startsWith("The user keeps the chat off the web"),
       `Off the web, the tool says "${off}".`,
     );
+    await answerLinks(page, app, expect);
   } finally {
     await app.evaluate(() => {
       delete process.env.PROMPTLINE_WEB_STAND_IN;

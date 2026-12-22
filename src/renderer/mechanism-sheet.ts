@@ -77,6 +77,15 @@ export interface MechanismSheetStart {
   readonly typed?: Readonly<Record<string, string>> | undefined;
 }
 
+/**
+ * A number of a kit or of the material as its field starts with it: to a thousandth of a
+ * mm, so that a kit of a sheet of 3.175 mm, or of a kerf of 0.125 mm, that only gets
+ * another code keeps its fits.
+ */
+function startMm(value: number): string {
+  return String(Math.round(value * 1000) / 1000);
+}
+
 /** A field as HTML: its label, its input with its value or what empty means, its unit. */
 function fieldHtml(
   locale: Locale,
@@ -123,9 +132,9 @@ export function mechanismSheetHtml(
     thick >= thinnest && thick <= thickest ? thick : start.thickness,
   ) as unknown as Record<string, number | string | undefined>;
   const values: Record<string, string> = {
-    thickness: formatMm(start.thickness),
+    thickness: startMm(start.thickness),
     clearance: "0.2",
-    kerf: start.kerf === undefined ? "" : formatMm(start.kerf),
+    kerf: start.kerf === undefined ? "" : startMm(start.kerf),
   };
   // The numbers of the kit that the sheet changes, those not given left to their default.
   const own = start.mechanism as
@@ -135,7 +144,7 @@ export function mechanismSheetHtml(
     for (const field of [...COMMON, ...FIELDS[kind]]) {
       const value = own[field.name];
       if (typeof value === "number") {
-        values[field.name] = formatMm(value);
+        values[field.name] = startMm(value);
       } else if (typeof value === "string") {
         values[field.name] = value;
       } else if (field.empty) {

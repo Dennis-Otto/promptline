@@ -1011,6 +1011,16 @@ body.sidebar-hidden #sidebar {
   padding-left: 18px;
 }
 
+/* A link of an answer, and the site that it leads to behind words that say another. */
+.web-link {
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+
+.link-site {
+  color: var(--text-secondary);
+}
+
 .message.agent ul {
   list-style: disc;
 }
@@ -1928,6 +1938,7 @@ body[data-guide-drag="x"] {
 
 /* A detail of several lines, as the differences of a 3D model, keeps its lines. */
 #alert-detail {
+  overflow-wrap: anywhere;
   white-space: pre-line;
 }
 
@@ -5159,6 +5170,11 @@ body.device-testing #start-page {
   cursor: grabbing;
 }
 
+#model-sheet .model3d-canvas:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
 /* The crystal in 3D: its glass and points on a dark ground, its sizes on its edges,
    the views and the export under it. */
 #crystal-sheet {
@@ -5336,9 +5352,14 @@ body.device-testing #start-page {
   font-variant-numeric: tabular-nums;
 }
 
-#model-sheet .model3d-reset {
-  height: 28px;
+#model-sheet .model3d-views {
+  display: flex;
+  gap: 6px;
   margin-left: auto;
+}
+
+#model-sheet :is(.model3d-reset, .model3d-view) {
+  height: 28px;
   padding: 0 12px;
   border-radius: 8px;
   background: var(--fill);

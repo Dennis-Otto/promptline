@@ -171,18 +171,20 @@ describe("the sheet of papercraft", () => {
         shape: { kind: "cone", diameter: 50, top: 0, height: 70, sides: 12 },
       },
     );
-    assert.equal(shape({ sides: "4.5" }), "Sides is a number from 0 to 2000.");
+    // What the shape doesn't take, the sheet says before it closes.
+    for (const sides of ["4.5", "2", "65", ""]) {
+      assert.equal(shape({ sides }), "Sides is a number from 3 to 64.");
+    }
+    assert.equal(shape({ top: "-1" }), "Top is a number from 0 to 2000.");
+    for (const height of ["0", "-1", "3000", "high"]) {
+      assert.equal(
+        shape({ height }),
+        "Height is a number above 0, at most 2000.",
+      );
+    }
     assert.equal(
-      shape({ diameter: "-1" }),
-      "Diameter is a number from 0 to 2000.",
-    );
-    assert.equal(
-      shape({ height: "3000" }),
-      "Height is a number from 0 to 2000.",
-    );
-    assert.equal(
-      shape({ height: "high" }),
-      "Height is a number from 0 to 2000.",
+      paperSheetAsk({ ...START, numbers: { rings: "1" } }, "de"),
+      "Ringe ist eine Zahl von 2 bis 32.",
     );
     assert.deepEqual(
       (paperSheetAsk({ ...START, source: "file" }) as { source: unknown })

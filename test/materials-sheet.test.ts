@@ -9,6 +9,7 @@ import {
   laserText,
   materialDetailHtml,
   materialListHtml,
+  materialStep,
   materialsSheetHtml,
   presetAdded,
   presetNameFree,
@@ -196,6 +197,37 @@ describe("the sheet of the materials", () => {
     );
     assert.doesNotMatch(plain, /●/);
     assert.doesNotMatch(plain, /aria-selected="true"/);
+    // The Tab key stops at the list once: at the one chosen, else at the first.
+    for (const [list, id] of [
+      [html, "own-cork"],
+      [plain, "plywood-3"],
+    ] as const) {
+      assert.deepEqual(
+        [...list.matchAll(/data-material="([^"]+)"[^>]*tabindex="0"/g)].map(
+          (match) => match[1],
+        ),
+        [id],
+      );
+    }
+    assert.equal(
+      materialListHtml(
+        { materials: [], restorable: false } as never,
+        null,
+        "en",
+      ),
+      "",
+    );
+  });
+
+  it("goes through the list by the arrow keys, Home and End, and stays at its ends", () => {
+    assert.equal(materialStep("ArrowDown", 0, 3), 1);
+    assert.equal(materialStep("ArrowUp", 2, 3), 1);
+    assert.equal(materialStep("Home", 2, 3), 0);
+    assert.equal(materialStep("End", 0, 3), 2);
+    assert.equal(materialStep("ArrowDown", 2, 3), null);
+    assert.equal(materialStep("ArrowUp", 0, 3), null);
+    assert.equal(materialStep("Home", -1, 3), null);
+    assert.equal(materialStep("a", 0, 3), null);
   });
 
   it("shows the details of a material with each process and its example photos", () => {
@@ -419,6 +451,20 @@ describe("the fields of the details", () => {
       priced({ "price-per": "sheet", "price-amount": "9", "price-width": "" }),
       { refused: "materials.refused.price", field: "price-width" },
     );
+    assert.deepEqual(
+      priced({
+        "price-per": "sheet",
+        "price-amount": "9",
+        "price-width": "600",
+        "price-height": "0",
+      }),
+      { refused: "materials.refused.price", field: "price-height" },
+    );
+    // An amount that is for nothing yet isn't thrown away without a word.
+    assert.deepEqual(priced({ "price-per": "", "price-amount": "12,5" }), {
+      refused: "materials.refused.priceFor",
+      field: "price-per",
+    });
   });
 
   it("show the price of a material in its fields", () => {
@@ -454,6 +500,40 @@ describe("the fields of the details", () => {
     assert.deepEqual(sheetMaterial(WITH_DARK, fields(WITH_DARK, "de"), "de"), {
       material: WITH_DARK,
     });
+  });
+
+  it("keep the numbers that they show rounded while the user types another", () => {
+    const fine: Material = {
+      ...PLYWOOD,
+      thickness: 1.5875,
+      kerf: 0.1524,
+      laser: { cut: { power: 33.3333, speed: 12.3456, passes: 2 } },
+      presets: {
+        cut: [
+          { ...DARK, laser: { power: 66.6667, speed: 7.77777, passes: 1 } },
+        ],
+      },
+    };
+    const values: Record<string, string> = {
+      ...fields(fine, "de"),
+      name: "Furnier",
+    };
+    assert.equal(values.thickness, "1,588");
+    assert.deepEqual(sheetMaterial(fine, values, "de"), {
+      material: { ...fine, name: { en: "Furnier", de: "Furnier" } },
+    });
+    const priced: Material = {
+      ...fine,
+      price: { per: "sheet", amount: 12.5, width: 304.8125, height: 609.6004 },
+    };
+    assert.deepEqual(
+      sheetMaterial(
+        priced,
+        { ...fields(priced, "de"), "price-per": "sheet", kerf: "0,2" },
+        "de",
+      ),
+      { material: { ...priced, kerf: 0.2, kerfMeasured: true } },
+    );
   });
 
   it("take a new name for both languages, the thickness and the kerf with a comma", () => {
@@ -601,18 +681,19 @@ describe("the fields of the details", () => {
         field: "kerf",
       });
     }
-    assert.deepEqual(refused({ "cut:standard:power": "" }), {
-      refused: "refused.laser",
-      field: "cut:standard",
-    });
-    assert.deepEqual(refused({ "cut:standard:speed": "fast" }), {
-      refused: "refused.laser",
-      field: "cut:standard",
-    });
-    assert.deepEqual(refused({ "cut:standard:passes": "x" }), {
-      refused: "refused.laser",
-      field: "cut:standard",
-    });
+    for (const [field, value] of [
+      ["cut:standard:power", ""],
+      ["cut:standard:speed", "fast"],
+      ["cut:standard:passes", "x"],
+      ["engrave-vector:preset-1:speed", "0"],
+    ] as const) {
+      // The field that the page marks is one that the sheet has.
+      assert.ok(field in right);
+      assert.deepEqual(refused({ [field]: value }), {
+        refused: "refused.laser",
+        field,
+      });
+    }
     for (const name of [" ", "Standard"]) {
       assert.deepEqual(refused({ "engrave-vector:preset-1:name": name }), {
         refused: "materials.refused.presetName",

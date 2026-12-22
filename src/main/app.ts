@@ -164,6 +164,7 @@ import { solidModel } from "../shared/solid/model.ts";
 import { modelSender } from "../shared/solid/model-delta.ts";
 import { packedModel } from "../shared/solid/packed.ts";
 import { percentText, resetText } from "../shared/usage-text.ts";
+import { webLink } from "../shared/web-address.ts";
 import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
 import { pageView } from "./agent-view.ts";
 import {
@@ -1552,6 +1553,14 @@ export function startApp(
       ),
     );
     ipcMain.handle("open-issue", () => electron.shell.openExternal(ISSUES));
+    // A link of an answer in the browser of the system, of the public web alone.
+    ipcMain.handle("open-link", async (_event, address: unknown) => {
+      const link = webLink(address);
+      if (link) {
+        await electron.shell.openExternal(link.address);
+      }
+      return link !== null;
+    });
     // The plates of an order, each a document that the page laid out: each is built
     // again as a file is, saved as a project of xTool Studio in a folder that the user
     // chooses, and the folder shown. How many files, or null.

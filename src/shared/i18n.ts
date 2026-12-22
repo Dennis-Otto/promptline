@@ -606,6 +606,8 @@ const EN = {
   "chat.working": "Working",
   "chat.toolDone": "Done",
   "chat.toolFailed": "Failed",
+  "chat.link.ask": "Open {site} in your browser?",
+  "chat.link.open": "Open",
   "nest.look.searching": "Finding the largest size",
   "nest.look.fits": "{size} mm fits",
   "nest.look.misses": "{size} mm doesn't fit",
@@ -2430,6 +2432,11 @@ const EN = {
   "model3d.title": "3D model",
   "model3d.apart": "Apart",
   "model3d.reset": "Reset view",
+  "model3d.views": "View from",
+  "model3d.view.front": "Front",
+  "model3d.view.side": "Side",
+  "model3d.view.back": "Back",
+  "model3d.view.top": "Top",
   "model3d.assemble": "Assemble by their joints",
   "assemble.look": "Assembling in 3D",
   "assemble.changed": "Not assembled",
@@ -2439,7 +2446,8 @@ const EN = {
   "assemble.noneDetail":
     "Promptline assembles parts by their joints: the panels of a box with finger joints, a hinge, latch or lock beside it, and plates whose slots and tabs are as wide as the material is thick.",
   "model3d.close": "Close",
-  "model3d.hint": "Drag turns · the wheel zooms · a right drag moves",
+  "model3d.hint":
+    "Drag or the arrow keys turn · the wheel, + and − zoom · a right drag moves",
   "model3d.hintTouch": "One finger turns · two fingers zoom and move",
   "model3d.empty":
     "Nothing to show yet: the laser cuts no part out of the design.",
@@ -3957,6 +3965,8 @@ const EN = {
   "materials.refused.kerf": "The kerf is 0 to 2 mm.",
   "materials.refused.price":
     "A price is an amount above 0, and a sheet has a width and a height of 1 to 10000 mm.",
+  "materials.refused.priceFor":
+    "Choose what the price is for: a sheet, a m² or a piece.",
   "materials.price": "Price",
   "materials.priceHint":
     "What you pay for it, which the quote reckons with: a sheet of its size, a m², or a piece such as a blank.",
@@ -3965,6 +3975,9 @@ const EN = {
   "materials.pricePer.m2": "Per m²",
   "materials.pricePer.piece": "Per piece",
   "materials.priceSheet": "Sheet",
+  "materials.priceFor": "What the price is for",
+  "materials.priceWidth": "Width of the sheet",
+  "materials.priceHeight": "Height of the sheet",
   "materials.refused.presetName":
     "Give each preset of a process a name of its own, other than Standard.",
   "presets.of": "Preset of {name}",
@@ -4044,6 +4057,7 @@ const EN = {
     "Mountain folds are orange, valley folds blue; the same number marks the edges that glue together.",
   "papercraft.make": "Unfold",
   "papercraft.refused": "{field} is a number from {least} to {most}.",
+  "papercraft.refusedAbove": "{field} is a number above 0, at most {most}.",
   "papercraft.made": "{name}: {pieces} with {seams} on {sheets}.",
   "papercraft.pieceOne": "1 piece",
   "papercraft.pieces": "{count} {count:piece|pieces}",
@@ -5140,6 +5154,8 @@ const DE: Record<MessageKey, string> = {
   "chat.working": "Läuft",
   "chat.toolDone": "Fertig",
   "chat.toolFailed": "Fehlgeschlagen",
+  "chat.link.ask": "{site} im Browser öffnen?",
+  "chat.link.open": "Öffnen",
   "nest.look.searching": "Sucht die größte Größe",
   "nest.look.fits": "{size} mm passt",
   "nest.look.misses": "{size} mm passt nicht",
@@ -6987,6 +7003,11 @@ const DE: Record<MessageKey, string> = {
   "model3d.title": "3D-Modell",
   "model3d.apart": "Auseinander",
   "model3d.reset": "Ansicht zurücksetzen",
+  "model3d.views": "Ansicht von",
+  "model3d.view.front": "Vorn",
+  "model3d.view.side": "Seite",
+  "model3d.view.back": "Hinten",
+  "model3d.view.top": "Oben",
   "model3d.assemble": "An ihren Verbindungen zusammensetzen",
   "assemble.look": "Setzt in 3D zusammen",
   "assemble.changed": "Nicht zusammengesetzt",
@@ -6996,7 +7017,8 @@ const DE: Record<MessageKey, string> = {
   "assemble.noneDetail":
     "Promptline setzt Teile an ihren Verbindungen zusammen: die Platten einer Box mit Fingerzinken, ein Scharnier, Riegel oder Schloss daneben und Platten, deren Schlitze und Zapfen so breit sind, wie das Material dick ist.",
   "model3d.close": "Schließen",
-  "model3d.hint": "Ziehen dreht · das Rad zoomt · rechts ziehen verschiebt",
+  "model3d.hint":
+    "Ziehen oder die Pfeiltasten drehen · das Rad, + und − zoomen · rechts ziehen verschiebt",
   "model3d.hintTouch": "Ein Finger dreht · zwei Finger zoomen und verschieben",
   "model3d.empty":
     "Noch nichts zu zeigen: Der Laser schneidet kein Teil aus dem Entwurf.",
@@ -8547,6 +8569,8 @@ const DE: Record<MessageKey, string> = {
   "materials.refused.kerf": "Die Fuge ist 0 bis 2 mm breit.",
   "materials.refused.price":
     "Ein Preis ist ein Betrag über 0, und eine Platte hat eine Breite und Höhe von 1 bis 10000 mm.",
+  "materials.refused.priceFor":
+    "Wähle, wofür der Preis gilt: für eine Platte, einen m² oder ein Stück.",
   "materials.price": "Preis",
   "materials.priceHint":
     "Was du dafür zahlst, womit das Angebot rechnet: eine Platte ihrer Größe, ein m² oder ein Stück wie ein Rohling.",
@@ -8555,6 +8579,9 @@ const DE: Record<MessageKey, string> = {
   "materials.pricePer.m2": "Je m²",
   "materials.pricePer.piece": "Je Stück",
   "materials.priceSheet": "Platte",
+  "materials.priceFor": "Wofür der Preis gilt",
+  "materials.priceWidth": "Breite der Platte",
+  "materials.priceHeight": "Höhe der Platte",
   "materials.refused.presetName":
     "Gib jedem Preset eines Prozesses einen eigenen Namen, nicht „Standard“.",
   "presets.of": "Preset von {name}",
@@ -8634,6 +8661,7 @@ const DE: Record<MessageKey, string> = {
     "Bergfalze sind orange, Talfalze blau; dieselbe Nummer zeigt die Kanten, die zusammengeklebt werden.",
   "papercraft.make": "Auffalten",
   "papercraft.refused": "{field} ist eine Zahl von {least} bis {most}.",
+  "papercraft.refusedAbove": "{field} ist eine Zahl über 0, höchstens {most}.",
   "papercraft.made": "{name}: {pieces} mit {seams} auf {sheets}.",
   "papercraft.pieceOne": "1 Teil",
   "papercraft.pieces": "{count} {count:Teil|Teile}",
