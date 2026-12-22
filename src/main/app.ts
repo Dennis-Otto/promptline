@@ -310,7 +310,6 @@ import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { localAnswer, localRequestOf } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
-import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
 import { livePause } from "./mcp/live-pause.ts";
 import type { McpOptions, RunningMcp } from "./mcp/server.ts";
@@ -2266,6 +2265,8 @@ export function startApp(
       }
       const workspace = workHere();
       try {
+        // Only now, as the tools bring zod, which the window would wait for at each start.
+        const { putModel } = await import("./mcp/crystal-tools.ts");
         const made = await putModel(
           workspace,
           { picture: id, method: method === "online" ? "online" : "local" },
