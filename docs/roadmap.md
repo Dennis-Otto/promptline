@@ -88,6 +88,7 @@ The next release holds what is merged already, as its [release pull request](htt
 
 - The tests of what is still marked *Experimental* on a real X1, O1 and C1, with [the guide *Test My Devices…*](xtool-devices.md#a-checklist-for-the-first-tests): the red dot, the detail photo, the scans started from Promptline, print passes, alignment marks and the tools of the C1.
 - Assembly guides that check each of their steps against the 3D model.
+- 3D models from a file that come apart into flat parts for the laser ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)).
 - Projects of size L that open faster, as [Performance](performance.md#what-is-left) says.
 
 ## Later
@@ -99,7 +100,6 @@ Plans that the [decisions](decisions/README.md) and the documentation name, with
 | **Signed installers** | Installers signed for macOS and Windows, so that macOS installs updates by itself and Windows no longer warns ([Sign the installers later](releases.md#sign-the-installers-later), [decision 0003](decisions/0003-promptline-is-an-electron-app.md)) | A certificate of Apple and one of code signing for Windows |
 | **Upkeep** | Every new release of Electron, as a release of its own, the updates of the dependencies and of the Repo Blueprint, and the flaky tests of [#460](https://github.com/Dennis-Otto/promptline/issues/460) | None |
 | **Another agent** *(idea)* | A third command-line tool, or an API key, behind the same interface as Claude Code and Codex ([decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md)) | A tool asked for by users |
-| **Design in 3D first** *(idea)* | A construction designed in 3D first and split into plates afterwards ([decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md)) | Left for later by the decision |
 
 ## Not planned
 

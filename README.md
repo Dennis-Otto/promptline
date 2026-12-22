@@ -79,6 +79,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **Parametric, like CAD.** Parameters, formulas, constraints, finger joints, gears and hinges: 4 mm becomes 6 mm by one number ([parametric design](docs/parametric.md)).
 - **Checked before it burns.** Open outlines, double lines, webs too thin to hold and holes that don't fit their pins, each one click away on the canvas ([the check](docs/check-and-chat.md)).
 - **In 3D before you cut.** Turn the assembled piece, take it apart, get an assembly guide as a PDF and product pictures for your shop ([in 3D](docs/3d.md)).
+- **From a 3D model to a kit.** Drop an STL or a 3MF onto the window: it comes apart into boards with fingers and slots, or into layers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
 - **Inside crystal.** Photos, texts and 3D models as a cloud of points in K9 glass, for the X1 with its UV module ([inside a crystal](docs/xtool-devices.md#inside-a-crystal)).
 - **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)), and a guide leads you through [a test of each on your own](docs/xtool-devices.md#a-checklist-for-the-first-tests).
 - **Small production.** Names and orders from a list, nested onto as many plates as they need, with the time, the price and a quote as a PDF ([series and orders](docs/features.md#small-production)).
@@ -98,6 +99,15 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 </picture>
 
 A chest of 220 × 140 × 90 mm from 4 mm poplar, with a compass rose on its lid, a name plate on its front and hand holes in its sides. *Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid.
+
+### A model of 3D that becomes a kit
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/flat-parts.dark.gif">
+  <img src="docs/images/screenshots/flat-parts.gif" alt="A birdhouse sent as a 3D model to the chat, taken apart into seven boards with fingers on the plate of the X1, which then come together in the 3D view." width="1024">
+</picture>
+
+Send a 3MF, an STL or another file of 3D, such as one that Claude built in its app, and it comes apart into boards for the laser. The model had no joints: where two boards met, both got fingers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
 
 ### A model of 3D that becomes paper
 

@@ -123,6 +123,10 @@ const BY_ARGUMENTS: Readonly<
     refused: [{ method: "picture-model" }],
     taken: { method: "local" },
   },
+  make_flat_parts: {
+    refused: [{ solidcraft: true }],
+    taken: { file: "/chat/shelf.stl" },
+  },
   quote_price: { refused: [{ pdf: true }], taken: { count: 2 } },
   set_bed_photo: {
     refused: [{ shown: false }, { found: true }],
