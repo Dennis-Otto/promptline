@@ -10,6 +10,7 @@ import {
   boxOfIds,
   fitCircle,
   freeRectangle,
+  LISTED_BOXES,
   measureReport,
   outlineBox,
   partsApart,
@@ -580,6 +581,28 @@ describe("the tools that measure", () => {
       () => call("measure", { free: 2 }),
       /takes 1 plate\(s\), so there is no plate 2/,
     );
+  });
+
+  it("give the boxes of the first of many objects, how many more, and the box of all", () => {
+    const count = LISTED_BOXES + 7;
+    const ids = Array.from({ length: count }, (_, at) => `part-${at}`);
+    const { call } = workspace(
+      drawing(ids.map((id, at) => rect(id, at * 3, 10, 2, 2))),
+    );
+    const measured = call("measure", { ids }) as {
+      parts: { id: string }[];
+      more: number;
+      together: { x: number; width: number };
+    };
+    assert.deepEqual(
+      measured.parts.map((part) => part.id),
+      ids.slice(0, LISTED_BOXES),
+    );
+    assert.equal(measured.more, 7);
+    assert.equal(measured.together.width, (count - 1) * 3 + 2);
+    // As many as an answer lists come whole.
+    const whole = call("measure", { ids: ids.slice(0, LISTED_BOXES) });
+    assert.equal("more" in whole, false);
   });
 
   it("give the box that dimension lines measure", () => {

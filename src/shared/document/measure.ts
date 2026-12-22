@@ -532,9 +532,17 @@ export interface MeasureOptions {
 }
 
 /**
+ * The most boxes that one answer of the chat gives, about 8 kB: those of the 5,000 objects
+ * of a traced drawing were 430 kB, more than an agent keeps in mind, for a question about
+ * a few of them. The answer says how many more there are.
+ */
+export const LISTED_BOXES = 100;
+
+/**
  * What the chat measures of what it names, each an object, a group or a layer: its
- * box, and where asked, its round part; several also as one box, two also how far apart
- * they are; and where asked, the largest empty rectangle of a plate.
+ * box, and where asked, its round part, of the first LISTED_BOXES; several also as one
+ * box, two also how far apart they are; and where asked, the largest empty rectangle of
+ * a plate.
  */
 export function measureReport(
   document: Document,
@@ -542,7 +550,7 @@ export function measureReport(
   options: MeasureOptions = {},
 ) {
   const parts = refs.map((ref) => namedOf(document, ref, { layers: true }));
-  const measured = parts.map((part) => {
+  const measured = parts.slice(0, LISTED_BOXES).map((part) => {
     const box = boxOfIds(document, part.ids);
     return {
       name: part.name,
@@ -568,6 +576,9 @@ export function measureReport(
     options.free === undefined ? null : freeRectangle(document, options.free);
   return {
     ...(refs.length > 0 ? { parts: measured } : {}),
+    ...(parts.length > LISTED_BOXES
+      ? { more: parts.length - LISTED_BOXES }
+      : {}),
     ...(parts.length > 1 && all ? { together: boxReport(all) } : {}),
     ...(between
       ? {
