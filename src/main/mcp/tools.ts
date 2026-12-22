@@ -679,7 +679,7 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
-import { looseBoards, meshOfBoards, VIEWS } from "../../shared/flat/boards.ts";
+import { VIEWS } from "../../shared/flat/boards.ts";
 import { KIT_NAMES, kitObjects } from "../../shared/flat/edit.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
 import { noteText } from "../../shared/flat/notes.ts";
@@ -843,7 +843,6 @@ import {
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import { MAX_VIEW_TITLE } from "../../shared/chat-log.ts";
 import {
-  type Assembly,
   type BackSide,
   FACINGS,
   FLIPS,
@@ -3977,6 +3976,26 @@ function modelWhole(workspace: Workspace): boolean {
 }
 
 /**
+ * What the fit of the placed parts shows, as the check of a build would find it, without
+ * one: nothing where nothing says how thick the material is.
+ */
+function wrongFits(
+  document: Document,
+  thickness: number | null,
+): ReturnType<typeof culprits> {
+  const { assembly } = document;
+  const known = thickness ?? 0;
+  return culprits(
+    fitProblems(
+      buildParts(solidParts(document), assembly, known),
+      known,
+      Object.keys(assembly?.parts ?? {}).length > 0 && thickness !== null,
+      document,
+    ),
+  );
+}
+
+/**
  * Throws while parts of the model lie wrong, as the fit finds them without a build: a
  * finger or a stem inside another part, a part below the floor or touching none. The
  * pictures of a guide would show them so, and the piece wouldn't go together. Only for
@@ -3987,17 +4006,7 @@ function noWrongFit(
   model: SolidModel,
   what: string,
 ): void {
-  const document = workspace.history.document;
-  const assembly = document.assembly as Assembly;
-  const { thickness } = model;
-  const wrong = culprits(
-    fitProblems(
-      buildParts(solidParts(document), assembly, thickness),
-      thickness,
-      Object.keys(assembly.parts).length > 0,
-      document,
-    ),
-  ).filter(
+  const wrong = wrongFits(workspace.history.document, model.thickness).filter(
     (problem) =>
       problem.kind === "fit-inside" ||
       problem.kind === "below-floor" ||
@@ -11184,18 +11193,12 @@ export const TOOLS: readonly Tool[] = [
         [{ type: "set-assembly", assembly }],
       );
       const thick = buildThickness(after, libraryOf(workspace));
-      const built = thick ?? 0;
       const marked = markAnswer(after);
       // The fit of what is placed, as the check of a build would find it, without one,
       // in material whose thickness is known.
-      const fit = culprits(
-        fitProblems(
-          buildParts([...known.values()], after.assembly, built),
-          built,
-          Object.keys(after.assembly?.parts ?? {}).length > 0 && thick !== null,
-          after,
-        ),
-      ).map((problem) => problemText(problem, textOf("en")));
+      const fit = wrongFits(after, thick).map((problem) =>
+        problemText(problem, textOf("en")),
+      );
       // Of a kit of many parts, those of this call: the whole list came with each of ten
       // calls for a hundred parts, 86 kB of the agent's context.
       const inOrder = Object.keys(after.assembly?.parts ?? {});
@@ -11211,7 +11214,11 @@ export const TOOLS: readonly Tool[] = [
           id,
           ...(many ? { place: inOrder.indexOf(id) + 1 } : {}),
           name: (known.get(id) as SolidPart).name,
-          box: worldBox(placement, (known.get(id) as SolidPart).box, built),
+          box: worldBox(
+            placement,
+            (known.get(id) as SolidPart).box,
+            thick ?? 0,
+          ),
           ...(placement.thickness === undefined
             ? {}
             : { thickness: placement.thickness }),
@@ -18066,7 +18073,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_board_kit",
     title: "Make a piece of boards",
     description:
-      "Makes a piece of boards from where its boards are, such as a birdhouse, a shelf, an organizer, a stand or a house for dolls, in one step: where boards run into each other, it gives them fingers at a corner, tabs in slots where one ends on another, and half a slot each where they cross; it lays the parts onto plates and puts them together in the 3D view. Describe the piece whole, never its joints. In mm: x to the right, y to the back, z up, the floor z = 0. Draw each board as one sees it: seen from the top across x and up y, from the front across x and up z, from the side across y and up z, by rect or path, with holes; at says where its near face lies, its lower one in z, its front one in y or its left one in x, from where it is as thick as the sheet upward, to the back or to the right; more places make more of it. Give one that leans, such as a roof, by the corners of its lower face in space. Boards get joints only where they take the same place: at a corner, let both reach the outside; let a floor, a shelf or a divider reach through the wall to its outside. Boards that only touch are glued. A box of 100 × 80 × 60 outside of 3 mm: floor top rect [0,0,100,80] at 0; front and back front rect [0,0,100,60] at [0,77]; sides side rect [0,0,80,60] at [0,97]. To change a piece, call it again with all of its boards and the ids of the old parts in replaces. Returns the parts with their ids, the plates, loose: boards that touch no other, and notes to tell the user. Look at it with render_3d, then offer_3d_view. For a box alone, take add_finger_box; for a hinge or a lock, add_mechanism after it.",
+      "Makes a piece of boards from where its boards are, such as a birdhouse, a shelf, an organizer, a stand or a house for dolls, in one step: where boards run into each other, it gives them fingers at a corner, tabs in slots where one ends on another, and half a slot each where they cross; it lays the parts onto plates and puts them together in the 3D view. Describe the piece whole, never its joints. In mm: x to the right, y to the back, z up, the floor z = 0. Draw each board as one sees it: seen from the top across x and up y, from the front across x and up z, from the side across y and up z, by rect or path, with holes; at says where its near face lies, its lower one in z, its front one in y or its left one in x, from where it is as thick as the sheet upward, to the back or to the right; more places make more of it. Give one that leans, such as a roof, by the corners of its lower face in space. Boards get joints only where they take the same place: at a corner, let both reach the outside; let a floor, a shelf or a divider reach through the wall to its outside. Boards that only touch are glued. A box of 100 × 80 × 60 outside of 3 mm: floor top rect [0,0,100,80] at 0; front and back front rect [0,0,100,60] at [0,77]; sides side rect [0,0,80,60] at [0,97]. To change a piece, call it again with all of its boards and the ids of the old parts in replaces. Returns the parts with their ids, the plates, fit: what is wrong with how they go together, such as a board that touches no other or lies in one, and notes to tell the user. Look at it with render_3d, then offer_3d_view. For a box alone, take add_finger_box; for a hinge or a lock, add_mechanism after it.",
     input: {
       name: z
         .string()
@@ -18153,8 +18160,17 @@ export const TOOLS: readonly Tool[] = [
         names: { ...KIT_NAMES, step: "Build {name} from boards" },
         replaces: kitObjects(document, gone),
       });
-      const loose = looseBoards(meshOfBoards(boards, made.sheet));
-      return { ...made, ...(loose.length > 0 ? { loose } : {}) };
+      const placed = workspace.history.document;
+      const fit = wrongFits(
+        placed,
+        buildThickness(placed, libraryOf(workspace)),
+      );
+      return {
+        ...made,
+        ...(fit.length > 0
+          ? { fit: fit.map((problem) => problemText(problem, textOf("en"))) }
+          : {}),
+      };
     },
   }),
   tool({

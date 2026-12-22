@@ -12,14 +12,10 @@ import type { Point } from "../src/shared/document/path-data.ts";
 import { outlinesOfData } from "../src/shared/document/region.ts";
 import {
   type DescribedBoard,
-  looseBoards,
   MOST_BOARDS,
   meshOfBoards,
 } from "../src/shared/flat/boards.ts";
 import { bodiesOf } from "../src/shared/flat/bodies.ts";
-import { buildParts } from "../src/shared/solid/build.ts";
-import { fitProblems } from "../src/shared/solid/check.ts";
-import { solidParts } from "../src/shared/solid/parts.ts";
 
 /** A birdhouse as the chat describes it, 120 × 120 mm and 184 mm high, of the sheet. */
 const HOUSE: readonly DescribedBoard[] = [
@@ -162,7 +158,7 @@ describe("the model of described boards", () => {
     assert.ok(meshBox(roof).max[2] > 184);
   });
 
-  it("names a board for each place, and those that nothing holds", () => {
+  it("names a board for each place", () => {
     const mesh = meshOfBoards(HOUSE, 3);
     assert.deepEqual(
       mesh.objects?.map(({ name }) => name),
@@ -175,26 +171,6 @@ describe("the model of described boards", () => {
         "Dach links",
         "Dach rechts",
       ],
-    );
-    assert.deepEqual(looseBoards(mesh), []);
-    const far: DescribedBoard = {
-      name: "Sitzstange",
-      seen: "top",
-      rect: [50, -60, 70, -20],
-      at: [40, 70],
-    };
-    assert.deepEqual(looseBoards(meshOfBoards([...HOUSE, far], 3)), [
-      "Sitzstange",
-    ]);
-    // A single board has nothing to touch.
-    assert.deepEqual(looseBoards(meshOfBoards([far], 3)), ["Sitzstange"]);
-    assert.deepEqual(looseBoards(meshOfBoards([{ ...far, at: [0] }], 3)), []);
-    assert.deepEqual(
-      looseBoards({
-        positions: new Float32Array(9),
-        triangles: new Uint32Array(3),
-      }),
-      [],
     );
   });
 
@@ -283,7 +259,7 @@ describe("make_board_kit, the tool of the chat", () => {
       readonly thickness: number;
     }[];
     readonly placed: number;
-    readonly loose?: readonly string[];
+    readonly fit?: readonly string[];
     readonly notes: readonly string[];
   }
 
@@ -330,7 +306,7 @@ describe("make_board_kit, the tool of the chat", () => {
       "4 edges where two boards take the same place got fingers.",
       "4 edges of a board that end on another got tabs, and the other board slots.",
     ]);
-    assert.ok(!("loose" in made));
+    assert.ok(!("fit" in made));
     assert.equal(space.history.steps.length, 1);
     assert.equal(space.history.steps[0]?.label, "Build Vogelhaus from boards");
   });
@@ -346,7 +322,7 @@ describe("make_board_kit, the tool of the chat", () => {
       name: "Kiste",
       boards: box(30),
     });
-    assert.deepEqual(first.loose, ["Fuß"]);
+    assert.deepEqual(first.fit, ["Fuß: it touches no other part."]);
     const ids = first.parts.map(({ id }) => id);
     const [bottom, wall, back, foot] = ids as [string, string, string, string];
     // An engraving that lies with the bottom, a hinge of a wall, one between others, and a part left out.
@@ -414,7 +390,8 @@ describe("make_board_kit, the tool of the chat", () => {
       boards: box(50).slice(0, 2),
       replaces: [bottom, "Wand 1", back],
     });
-    assert.ok(!("loose" in second));
+    // The foot is still there, and touches nothing.
+    assert.equal(second.fit?.length, 1);
     const { document } = history;
     const names = Object.values(document.objects).map(({ name }) => name);
     assert.deepEqual(names.sort(), ["Boden", "Fuß", "Wand 1", "Wand 2"]);
@@ -494,15 +471,39 @@ describe("make_board_kit, the tool of the chat", () => {
       });
       assert.ok(Math.abs(Math.min(...spans) - 3) < 0.02, spans.join());
     }
-    assert.deepEqual(
-      fitProblems(
-        buildParts(solidParts(document), document.assembly, 3),
-        3,
-        true,
-        document,
-      ),
-      [],
+    // They go together, as the check of a build finds.
+    assert.ok(!("fit" in made));
+  });
+
+  it("crosses dividers of an organizer with half a slot each, though they stand on its floor", async () => {
+    const { call, space } = spaceOf();
+    const made = await call("make_board_kit", {
+      name: "Kasten",
+      boards: [
+        { name: "Boden", seen: "top", rect: [0, 0, 200, 120], at: [0] },
+        { name: "Wand", seen: "front", rect: [0, 0, 200, 80], at: [0, 117] },
+        { name: "Seite", seen: "side", rect: [0, 0, 120, 80], at: [0, 197] },
+        {
+          name: "Trennwand",
+          seen: "side",
+          rect: [0, 0, 120, 70],
+          at: [60, 130],
+        },
+        { name: "Steg", seen: "front", rect: [0, 0, 200, 60], at: [60] },
+      ],
+    });
+    assert.ok(
+      made.notes.includes("2 pairs of boards that cross got half a slot each."),
+      made.notes.join(),
     );
+    // The slot of a divider opens downward and ends halfway up, so that it slides over the other.
+    const divider = made.parts.find(({ name }) => name === "Trennwand 1");
+    const drawn = space.history.document.objects[divider?.id as string];
+    assert.ok(drawn?.kind === "path");
+    const [outline] = outlinesOfData(drawn.d).loops as [Point[]];
+    const middle = outline.filter(([x]) => Math.abs(x - 58.5) < 3);
+    const deepest = Math.min(...middle.map(([, y]) => y));
+    assert.ok(deepest > 35 && deepest < 45, `${deepest} mm from its top`);
   });
 
   it("leaves no tip where the top of a wall slopes at a joint", async () => {

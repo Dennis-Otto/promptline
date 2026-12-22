@@ -1442,7 +1442,7 @@ async function rack({ call, say }) {
     ...(typeof rect === "string" ? { path: rect } : { rect }),
     ...more,
   });
-  const { parts, placed, plates, loose } = await call("make_board_kit", {
+  const { parts, placed, plates, fit } = await call("make_board_kit", {
     name: "Spice rack",
     boards: [
       seen("front", "Back", [57], [0, 0, 220, 258], {
@@ -1466,8 +1466,8 @@ async function rack({ call, say }) {
     parts.length === 7 &&
       placed === 7 &&
       plates.length === 1 &&
-      loose === undefined,
-    JSON.stringify({ parts, plates, loose }),
+      fit === undefined,
+    JSON.stringify({ parts, plates, fit }),
   );
   const layer = await call("add_layer", {
     name: "Engrave",
