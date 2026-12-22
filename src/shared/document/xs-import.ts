@@ -15,7 +15,7 @@ import { base64Bytes } from "../base64.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { C1_PROCESSES, type C1Settings, c1Read } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
-import { cupArtboard, cupOf, X1_ROTARY } from "./cup.ts";
+import { cupArtboard, X1_ROTARY } from "./cup.ts";
 import { dataUrlOf, pictureSize } from "./image.ts";
 import {
   type Beam,
@@ -633,15 +633,10 @@ function readCanvas(
   );
   const machine = xsMachineFrom(device, processing.activeMode, data);
   const { settings, ignored } = settingsOf(files, device, canvasId);
-  // Round a cup on the X1, how round it is; else the cup that the machine starts with.
+  // The cup on the X1's rotary attachment, where the canvas is of one.
   const cup =
     machine?.machine === X1_ROTARY
-      ? (readRotary(processing.activeMode, data) ??
-        cupOf({
-          width: machine.width,
-          height: machine.height,
-          machine: X1_ROTARY,
-        }))
+      ? readRotary(processing.activeMode, data)
       : undefined;
   // From xTool Studio's canvas to the artboard: that of the X1 begins where its overview
   // camera's frame does, and turned as it holds a cup.

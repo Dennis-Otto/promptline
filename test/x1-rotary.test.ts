@@ -348,12 +348,9 @@ describe("a cup on the rotary attachment of the X1", () => {
   });
 
   it("reads the cup of every mode of xTool Studio round one, and starts with a mug where it was never measured", () => {
-    const across = (
-      mode: string,
-      data: Record<string, unknown>,
-    ): [number, string] | null => {
-      const cup = readRotary(mode, data);
-      return cup ? [cup.top, cup.grip as string] : null;
+    const across = (mode: string, data: Record<string, unknown>) => {
+      const { top, grip } = readRotary(mode, data);
+      return [top, grip];
     };
     assert.deepEqual(across("LASER_CYLINDER_CATCH", { diameter: 73.456 }), [
       73.46,
@@ -377,7 +374,7 @@ describe("a cup on the rotary attachment of the X1", () => {
       "rollers",
     ]);
     for (const data of [{}, { diameter: null }, { diameter: 500 }]) {
-      assert.equal(readRotary("LASER_CYLINDER_CATCH", data), null);
+      assert.deepEqual(across("LASER_CYLINDER_ROLLER", data), [80, "rollers"]);
     }
     const opened = readXs(
       zipSync({

@@ -97,15 +97,18 @@ function acrossOf(value: unknown): number | null {
     : null;
 }
 
+/** How round xTool Studio draws a cup, in mm, that it hasn't measured yet. */
+const UNMEASURED = 80;
+
 /**
  * The cup of a project of xTool Studio by the mode of its canvas and its data: as round
- * as xTool Studio measured it or the user typed it, straight, as the project keeps no
- * more, and its top at the motor; null where the project doesn't say how round it is yet.
+ * as xTool Studio measured it or the user typed it, else as it draws one until then;
+ * straight, as the project keeps no more, and its top at the motor.
  */
 export function readRotary(
   mode: unknown,
   data: Readonly<Record<string, unknown>>,
-): Cup | null {
+): Cup {
   const {
     perimeter,
     diameter,
@@ -114,24 +117,23 @@ export function readRotary(
   } = data;
   const across =
     acrossOf(diameter) ??
-    acrossOf(typeof perimeter === "number" ? perimeter / Math.PI : null);
+    acrossOf(typeof perimeter === "number" ? perimeter / Math.PI : null) ??
+    UNMEASURED;
   // The older mode of both kinds stands for the rollers unless its data says the chuck.
   const rollers =
     mode === ROLLER_MODE ||
     (mode === CYLINDER_MODE && rotaryAttachmentType !== "catch");
-  return across === null
-    ? null
-    : {
-        top: across,
-        bottom: across,
-        handle: 0,
-        grip: rollers
-          ? "rollers"
-          : rotaryAttachmentGripMode === "internal"
-            ? "inside"
-            : "outside",
-        motorEnd: X1_HOLD.motorEnd,
-      };
+  return {
+    top: across,
+    bottom: across,
+    handle: 0,
+    grip: rollers
+      ? "rollers"
+      : rotaryAttachmentGripMode === "internal"
+        ? "inside"
+        : "outside",
+    motorEnd: X1_HOLD.motorEnd,
+  };
 }
 
 /** Where the design begins on xTool Studio's canvas, by what holds the cup: after the jaws that grip it from outside. */
