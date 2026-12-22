@@ -202,12 +202,18 @@ describe("the tools", () => {
     call("update_layer", { id: "layer-2", visible: false });
     assert.equal(space.history.document.layers[2]?.visible, false);
     call("set_artboard", { width: 400, height: 300 });
-    assert.deepEqual(call("undo"), { undone: "Set the artboard" });
+    assert.deepEqual(call("undo"), {
+      undone: "Set the artboard",
+      by: "Test agent",
+    });
     assert.deepEqual(space.history.document.artboard, {
       width: 300,
       height: 200,
     });
-    assert.deepEqual(call("redo"), { redone: "Set the artboard" });
+    assert.deepEqual(call("redo"), {
+      redone: "Set the artboard",
+      by: "Test agent",
+    });
     assert.equal(changes.length, 6);
     const fresh = workspace(createDocument());
     assert.deepEqual(fresh.call("undo"), { undone: null });

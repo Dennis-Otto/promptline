@@ -47,4 +47,17 @@ describe("the buttons of the inspector that are icons", () => {
     );
     assert.match(html, /Ausrichten und verteilen/);
   });
+
+  it("stand below an empty title where an inspection names none", () => {
+    const {
+      iconsTitle: _icons,
+      alignTitle: _align,
+      ...untitled
+    } = inspect(document, ["frame", "star"], bounds);
+    const html = inspectorHtml(untitled);
+    assert.match(
+      html,
+      /<span class="section-title"><\/span><div class="align">.*<span class="section-title"><\/span><div class="icon-actions">/,
+    );
+  });
 });
