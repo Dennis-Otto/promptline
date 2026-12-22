@@ -183,9 +183,142 @@ function areaOf(loop: readonly Point[]): number {
   return Math.abs(turning(loop)) / 2;
 }
 
+/** A blank found roughly: its outline and holes in mm, how its rim is read, its grey, and whether it is clear. */
+export interface RoughTrace {
+  readonly loops: Point[][];
+  readonly way: Way;
+  readonly grey: number;
+  readonly clear: boolean;
+}
+
+/**
+ * What the rough search of a scan gives, from which each blank is followed by itself:
+ * the blanks, and the stripes of the scanner, which are taken from what a rim reads.
+ */
+export interface RoughSearch {
+  readonly blanks: readonly RoughTrace[];
+  readonly stripes: Stripes;
+}
+
+/** The blanks on a scan at a scale of pixels per mm found roughly; only the one under `point` where given. */
+export function roughSearch(
+  photo: Rgba,
+  scale: number,
+  { board, point }: Pick<BlankOptions, "board" | "point">,
+): RoughSearch {
+  const { cells, look } = cellsOf(photo, scale, board);
+  const found = point
+    ? [blankAt(cells, look, point)].filter((each) => each !== null)
+    : roughBlanks(cells, look);
+  return {
+    blanks: found.map((blank): RoughTrace => {
+      const colour = meanColour(cells, blank.cells);
+      return {
+        loops: roughLoops(blank, cells),
+        way: wayOf(cells, blank.cells, colour, look.colour),
+        grey: Math.round((colour[0] + colour[1] + colour[2]) / 3),
+        clear: blank.clear,
+      };
+    }),
+    stripes: { rows: look.rows, columns: look.columns },
+  };
+}
+
+/** The rims of a blank found roughly, its outline first, each followed at full resolution. */
+export function rimsOf(
+  photo: Rgba,
+  scale: number,
+  rough: RoughTrace,
+  stripes: Stripes,
+): Rim[] {
+  return rough.loops.map((loop) =>
+    rimAlong(photo, scale, loop, rough.way, stripes),
+  );
+}
+
+/** A blank from its rims, its shape fitted; null where no rim shows enough of it. */
+export function blankOf(
+  photo: Rgba,
+  scale: number,
+  { way, grey, clear }: RoughTrace,
+  rims: readonly Rim[],
+  stripes: Stripes,
+): Blank | null {
+  const loops = rims.filter((rim) => rim.points.length >= 12);
+  if (loops.length === 0) {
+    return null;
+  }
+  // Fitted, then read once more along the shape so found, and fitted again.
+  const finals = loops.map((rim) => {
+    const first = fitLoop(rim.points);
+    const again = rimNear(photo, scale, first.polygon, way, stripes);
+    // The rim read again, unless it shows too little of it there.
+    const read = [again, rim].find((each) => each.points.length >= 12) as Rim;
+    return {
+      fit: fitLoop(read.points),
+      count: read.points.length,
+      support: read.support,
+    };
+  });
+  const fitted = finals.map((each) => each.fit);
+  const outline = fitted[0]?.polygon as Point[];
+  const count = finals.reduce((sum, each) => sum + each.count, 0);
+  const rms = Math.sqrt(
+    finals.reduce(
+      (sum, each) => sum + each.fit.rms * each.fit.rms * each.count,
+      0,
+    ) / count,
+  );
+  const max = Math.max(...fitted.map((fit) => fit.max));
+  // The share of the places along all its loops where the rim showed, a small hole's
+  // few places weighing little.
+  const support =
+    count / finals.reduce((sum, each) => sum + each.count / each.support, 0);
+  const xs = outline.map(([x]) => x);
+  const ys = outline.map(([, y]) => y);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return {
+    loops: fitted.map((fit) => fit.polygon),
+    d: fitted.map((fit) => fit.d).join(" "),
+    parts: fitted.map((fit) => fit.parts),
+    rms,
+    max,
+    area:
+      areaOf(outline) -
+      fitted.slice(1).reduce((sum, fit) => sum + areaOf(fit.polygon), 0),
+    box: {
+      x: left,
+      y: top,
+      width: Math.max(...xs) - left,
+      height: Math.max(...ys) - top,
+    },
+    grey,
+    clear,
+    sure: support >= SURE_SUPPORT && rms <= SURE_RMS && max <= SURE_MAX,
+  };
+}
+
+/** Blanks traced, in the order that they were found in, without those that showed no rim: the largest first. */
+export function largestFirst(traced: readonly (Blank | null)[]): Blank[] {
+  return traced
+    .filter((blank) => blank !== null)
+    .sort((one, two) => two.area - one.area);
+}
+
+/** The last stage of a search: the shapes of the blanks found. */
+export function fittedStage(blanks: readonly Blank[]): BlankStage {
+  return {
+    stage: "fitted",
+    loops: blanks.map((blank) => blank.loops),
+    done: blanks.length,
+    of: blanks.length,
+  };
+}
+
 /**
  * The blanks on a scan at a scale of pixels per mm: each found roughly, its rim then
- * followed exactly and its shape fitted; only the one under `point` where given.
+ * followed exactly and its shape fitted; only the one under `point` where given. The app
+ * shares many blanks out among its threads (src/main/blank-work.ts).
  */
 export function findBlanks(
   photo: Rgba,
@@ -194,117 +327,25 @@ export function findBlanks(
 ): BlanksFound {
   const now = options.now ?? (() => performance.now());
   const started = now();
-  const { cells, look } = cellsOf(photo, scale, options.board);
-  const found = options.point
-    ? [blankAt(cells, look, options.point)].filter((each) => each !== null)
-    : roughBlanks(cells, look);
-  const rough = found.map((blank) => ({
-    loops: roughLoops(blank, cells),
-    colour: meanColour(cells, blank.cells),
-    inside: blank.cells,
-    clear: blank.clear,
-  }));
+  const { blanks: rough, stripes } = roughSearch(photo, scale, options);
   const roughDone = now();
-  options.progress?.({
-    stage: "rough",
-    loops: rough.map((each) => each.loops),
-    done: 0,
-    of: rough.length,
-  });
-  const stripes: Stripes = { rows: look.rows, columns: look.columns };
-  const rims: Rim[][] = [];
-  const ways = rough.map((each) =>
-    wayOf(cells, each.inside, each.colour, look.colour),
-  );
-  rough.forEach((each, index) => {
-    const way = ways[index] as Way;
-    rims.push(
-      each.loops.map((loop) => rimAlong(photo, scale, loop, way, stripes)),
-    );
-    options.progress?.({
-      stage: "rim",
-      loops: [
-        ...rims.map((loops) => loops.map((rim) => rim.points)),
-        ...rough.slice(index + 1).map((other) => other.loops),
-      ],
-      done: index + 1,
-      of: rough.length,
-    });
+  const loops = rough.map((each) => each.loops);
+  const of = rough.length;
+  options.progress?.({ stage: "rough", loops: [...loops], done: 0, of });
+  const rims = rough.map((each, at) => {
+    const own = rimsOf(photo, scale, each, stripes);
+    loops[at] = own.map((rim) => rim.points);
+    options.progress?.({ stage: "rim", loops: [...loops], done: at + 1, of });
+    return own;
   });
   const rimDone = now();
-  const blanks = rough.flatMap((each, index): Blank[] => {
-    const loops = (rims[index] as Rim[]).filter(
-      (rim) => rim.points.length >= 12,
-    );
-    if (loops.length === 0) {
-      return [];
-    }
-    // Fitted, then read once more along the shape so found, and fitted again.
-    const way = ways[index] as Way;
-    const finals = loops.map((rim) => {
-      const first = fitLoop(rim.points);
-      const again = rimNear(photo, scale, first.polygon, way, stripes);
-      // The rim read again, unless it shows too little of it there.
-      const read = [again, rim].find((each) => each.points.length >= 12) as Rim;
-      return {
-        fit: fitLoop(read.points),
-        count: read.points.length,
-        support: read.support,
-      };
-    });
-    const fitted = finals.map((each) => each.fit);
-    const outline = fitted[0]?.polygon as Point[];
-    const count = finals.reduce((sum, each) => sum + each.count, 0);
-    const rms = Math.sqrt(
-      finals.reduce(
-        (sum, each) => sum + each.fit.rms * each.fit.rms * each.count,
-        0,
-      ) / count,
-    );
-    const max = Math.max(...fitted.map((fit) => fit.max));
-    // The share of the places along all its loops where the rim showed, a small hole's
-    // few places weighing little.
-    const support =
-      count / finals.reduce((sum, each) => sum + each.count / each.support, 0);
-    const xs = outline.map(([x]) => x);
-    const ys = outline.map(([, y]) => y);
-    const [left, top] = [Math.min(...xs), Math.min(...ys)];
-    const colour = each.colour;
-    return [
-      {
-        loops: fitted.map((fit) => fit.polygon),
-        d: fitted.map((fit) => fit.d).join(" "),
-        parts: fitted.map((fit) => fit.parts),
-        rms,
-        max,
-        area:
-          areaOf(outline) -
-          fitted.slice(1).reduce((sum, fit) => sum + areaOf(fit.polygon), 0),
-        box: {
-          x: left,
-          y: top,
-          width: Math.max(...xs) - left,
-          height: Math.max(...ys) - top,
-        },
-        grey: Math.round(
-          ((colour[0] as number) +
-            (colour[1] as number) +
-            (colour[2] as number)) /
-            3,
-        ),
-        clear: each.clear,
-        sure: support >= SURE_SUPPORT && rms <= SURE_RMS && max <= SURE_MAX,
-      },
-    ];
-  });
-  blanks.sort((one, two) => two.area - one.area);
+  const blanks = largestFirst(
+    rough.map((each, at) =>
+      blankOf(photo, scale, each, rims[at] as Rim[], stripes),
+    ),
+  );
   const fitDone = now();
-  options.progress?.({
-    stage: "fitted",
-    loops: blanks.map((blank) => blank.loops),
-    done: blanks.length,
-    of: blanks.length,
-  });
+  options.progress?.(fittedStage(blanks));
   return {
     blanks,
     times: {
