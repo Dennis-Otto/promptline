@@ -22,6 +22,100 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own Cl
 
 *One message, more than 120 steps of the agent: the kit of an astronomical clock on the 615 × 320 mm of an X1, in birch plywood, its wheels meshing. It is the sample project of the app.*
 
+## What you can make
+
+<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem" markdown>
+
+<div markdown>
+
+**[A chest that you take apart in 3D before you cut it](3d.md)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/apart.dark.gif">
+  <img src="images/screenshots/apart.gif" alt="A tool chest of poplar in the 3D view, its six panels taken apart by a slider, turned, and put together again." width="830">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[A lantern, photographed for your shop before it is cut](3d.md#product-pictures)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/product.dark.png">
+  <img src="images/screenshots/product.jpg" alt="A product picture of a lantern of walnut, its walls a lattice of stars, its joints dark from the laser." width="1600">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[An armillary sphere inside K9 crystal](xtool-devices.md#inside-a-crystal)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/crystal.dark.gif">
+  <img src="images/screenshots/crystal.gif" alt="A block of crystal turning once: an armillary sphere of tiny points in it, 50° N below, and its sizes in mm along its edges." width="830">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[The assembly guide that comes with a box](3d.md#assembly-guides)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/guide.dark.png">
+  <img src="images/screenshots/guide.png" alt="Two pages of an assembly guide: the cover with the finished box, and steps with the new parts in blue and arrows." width="1200">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[Stickers for the C1, each with a tab to peel it](xtool-devices.md#sticker-sheets)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/stickers.dark.png">
+  <img src="images/screenshots/stickers.png" alt="A sheet of round stickers with mountains at sunset, each with a cut line and a small tab, and a registration mark at the corner." width="1140">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[Key fobs on the board of the O1, each printed where it lies](xtool-devices.md#series-on-the-board)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/blanks.dark.png">
+  <img src="images/screenshots/blanks.png" alt="Key fobs of maple laid by hand on the board of the O1, each with the same print, turned as the fob lies." width="1140">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[A photo in every raster method before you burn it](pictures.md#raster-engraving)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/compare.dark.png">
+  <img src="images/screenshots/compare.png" alt="One photo of mountains engraved on birch in eight raster methods side by side, from grey to halftone." width="828">
+</picture>
+
+</div>
+
+<div markdown>
+
+**[The chat, the drawing and the model on your phone](phone.md)**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/phone.dark.png">
+  <img src="images/screenshots/phone.png" alt="Three pages of Promptline on a phone: the chat, the lid of a chest as lasered, and the chest in 3D." width="1200">
+</picture>
+
+</div>
+
+</div>
+
 ## What it does
 
 <div class="grid cards" markdown>
@@ -104,23 +198,32 @@ Free and open source, for Windows, macOS and Linux. The chat runs on your own Cl
 
 ## See it work
 
-### A box that follows its material
+### A chest that follows its material
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/box.dark.gif">
-  <img src="images/screenshots/box.gif" alt="The chat makes a box with finger joints and an engraved lid, lays its panels onto the X1, and then makes the same box for thicker plywood." width="1024">
+  <img src="images/screenshots/box.gif" alt="The chat draws a tool chest with finger joints, a compass rose and a name plate, lays its panels onto the X1, and makes it anew for thicker plywood." width="1024">
 </picture>
 
-*Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid wherever nesting puts it.
+A chest of 220 × 140 × 90 mm from 4 mm poplar, with a compass rose on its lid, a name plate on its front and hand holes in its sides. *Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid.
+
+### A model of 3D that becomes paper
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/papercraft.dark.gif">
+  <img src="images/screenshots/papercraft.gif" alt="A lampshade sent as an OBJ file to the chat, unfolded into one piece with coloured faces, tabs, folds and numbered edges, on the mat of the C1." width="1024">
+</picture>
+
+Send an OBJ or another file of 3D to the chat, and it unfolds into as few pieces as the mat of the C1 takes: each face in its colour, tabs to glue, folds to press, and the same number on both sides of each edge ([papercraft from 3D](xtool-devices.md#papercraft-from-3d)).
 
 ### A series for a whole makerspace, and what it costs
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/series.dark.gif">
-  <img src="images/screenshots/series.gif" alt="The chat designs a hexagonal key ring, makes one for each of eighteen names, lays them out on the X1 and answers with a table of what the sheet costs." width="1024">
+  <img src="images/screenshots/series.gif" alt="The chat designs a hexagonal key ring, makes one for each of forty names, lays them out on the X1 and answers with a table of what the sheet costs." width="1024">
 </picture>
 
-One design with `{Name}` in its text, a copy for each line of the list, laid out on the sheet, and the price of the sheet as a table.
+One design with `{Name}` in its text, a copy for each of forty names, laid out on the sheet, and the price as a table: material, laser time, setup, the total with its markup, and the price of one key ring. *Quote…* makes a quote of it as a PDF ([a quote for a job](xtool-devices.md#a-quote-for-a-job)).
 
 ### As the laser makes it
 
@@ -129,7 +232,9 @@ One design with `{Name}` in its text, a copy for each line of the list, laid out
   <img src="images/screenshots/look.png" alt="The clock in the material preview, on birch plywood with its grain, and beside it the layers with their processes, power, speed and passes." width="1280">
 </picture>
 
-The material preview shows the design as it comes off the bed: the colour and the grain of the material, the burn of each engraving.
+The material preview shows the design as it comes off the bed: the colour and the grain of the material, the burn of each engraving in its grey. The layers carry the process and the values of the machine.
+
+More pictures stand in the guides: [the number lock](3d.md#hinges-latches-and-locks), [the check](check-and-chat.md#findings-with-their-places), [the live video under the design](xtool-devices.md#live-video), [vinyl in colours](xtool-devices.md#vinyl-in-colours) and [three drafts to choose from](check-and-chat.md#drafts-to-choose-from).
 
 ## How it works
 

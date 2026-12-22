@@ -8,7 +8,7 @@ A box with finger joints and an engraved lid, from an empty tab to the job in xT
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/box.dark.gif">
-  <img src="images/screenshots/box.gif" alt="The chat draws a box with finger joints and an engraved lid, lays its panels onto the X1, and then makes it for thicker plywood." width="1024">
+  <img src="images/screenshots/box.gif" alt="The chat draws a tool chest with finger joints and an engraved lid, lays its panels onto the X1, and makes it anew for thicker plywood." width="1024">
 </picture>
 
 ## Before you start
@@ -32,7 +32,7 @@ A new tab asks *What do you want to make?*
   <img src="images/screenshots/start.png" alt="The start page of a new tab: the question What do you want to make?, ideas for the chat, parts that come at once, and the sample project." width="1280">
 </picture>
 
-- **With the chat:** click into the field and write, for instance: *A box of 160 × 100 × 70 mm with finger joints and a lid, from 4 mm poplar plywood.* Enter sends it.
+- **With the chat:** click into the field and write, for instance: *A tool chest of 220 × 140 × 90 mm with finger joints and a lid, from 4 mm poplar plywood.* Enter sends it.
 - **By hand:** choose *Box with Finger Joints* below, type its width, depth and height and the thickness of the material, tick *With a lid*, and click *Make*.
 
 ## 3. Watch, and steer

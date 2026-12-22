@@ -54,7 +54,7 @@ The project file keeps how many plates the drawing takes, their names, their own
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/devices.dark.png">
-  <img src="images/screenshots/devices.png" alt="The sheet xTool devices with the X1, the C1 and the O1, each with its working area, and the field that pairs a device." width="1280">
+  <img src="images/screenshots/devices.png" alt="The sheet xTool devices with the X1, the C1 and the O1, all paired, and what the X1 does: photo, live video, height and camera." width="1280">
 </picture>
 
 The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1, the C1 and the O1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
@@ -119,6 +119,11 @@ A second test starts from the offset kept, which its file names, so it measures 
 The inspector shows a quick price as you draw. A quote goes further.
 
 *Quote…*, in the search of the commands (Ctrl+K, or ⌘K on a Mac), reckons what a design costs to make and what to charge for it, for one piece and for the count you type. The chat does the same when asked what a design costs or what to charge for it, with `quote_price`. The quick price of the inspector stays as it was, with its own rates under *Prices*.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/quote.dark.png">
+  <img src="images/screenshots/quote.png" alt="The sheet Quote for ten tool chests: material, laser and assembly of a piece, then costs, markup, VAT and the total, for one and for ten." width="1280">
+</picture>
 
 - **Per plate and machine.** Each plate with the material it takes, and the time and cost of each device that works on it: the laser time of the X1, the time and ink of the O1, the blade of the C1.
 - **The material.** A material of the library has a price per sheet with its size, per m² or per piece, in its details or with `update_material`. A plate takes the rectangle around its parts with 5 mm all round for the cut edge. By the sheet, that is its share of a sheet, never more than a whole one where the parts fit on one, either way round; by the m², that area; by the piece, one blank for each outline traced from a blank or found by the scan of the O1's board under the plate, else one. A plate engraved on both sides takes its material once, as the back is the same piece turned over, and the time of both sides.
@@ -221,7 +226,14 @@ The photo lies where xTool Studio puts its own.
 - **Its height.** The photo is made straight for the top of the material: the red dot counts from a zero at the depth of 34.5 mm in the camera's frame, just below its calibration board, as xTool Studio's thick_offset says, and a height measured puts the photo that much above it. Without a height, the photo lies at the thickness of the field above the honeycomb. Where the bed stands raised, Promptline asks the X1 by how much, moves nothing, and lays the photo and the live video for the material there. In the close camera's frame the dot's zero lies 153.1 mm deep with the bed down, as the distance and the height of xTool Studio's measurements add up.
 - **How well it matches.** On xTool Studio's own photo of the bed, Promptline's straight photo of the same picture matches xTool Studio's to a few tenths of a millimetre in depth. The test cross corrects both numbers for an X1 that differs, and what it found holds for that X1 alone: another one, paired in its place, starts with xTool Studio's numbers again.
 
+### Live video
+
 *Live video* shows what a camera of the X1 films, as it films it, at up to 20 pictures a second.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/live.dark.png">
+  <img src="images/screenshots/live.png" alt="The live video of the X1 under the drawing: six wheels laid onto a rest of plywood with four holes, on the honeycomb." width="1280">
+</picture>
 
 - **One camera at a time.** *Overview* and *Close-up* above the picture switch between the camera in the lid and the one on the head, in the sheet and on the canvas alike; a still of the other camera lies below it, *Close-up · Still · tap for live video*, and a click on it switches.
 - **On the canvas.** The video button in the bar at the bottom of the canvas, beside the material preview, or *Live Video of the X1* in a right click on the canvas or the search of commands, lays the video under the drawing, where the bed photo lies: made straight with the camera's calibration at the thickness of the field, or the height that the red dot measured, so that a piece on the bed lies under the design for it. It moves and zooms with the view. A small bar above it says *LIVE* with the pictures a second, the two cameras, and a button that stops it.
@@ -239,6 +251,11 @@ The photo lies where xTool Studio puts its own.
 ### Inside a crystal
 
 With its UV module of 5 W, the X1 engraves inside a block of K9 crystal: xTool Studio's mode *Inner engraving* burns a cloud of points, each a tiny crack in the glass, that shows a picture, a text or a body in 3D floating in the block. Promptline draws that cloud, shows it in 3D in the block and writes the file for xTool Studio ([decision 0630](decisions/0630-a-crystal-is-the-front-of-its-block-and-promptline-makes-its-points.md)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/crystal.dark.gif">
+  <img src="images/screenshots/crystal.gif" alt="A block of crystal turning once: an armillary sphere of tiny points in it, 50° N below, and its sizes in mm along its edges." width="830">
+</picture>
 
 - **The block.** The machine *xTool X1 · inside crystal* makes the artboard the front face of the block, 50 × 80 mm and 50 mm deep, as xTool's own crystal stands. The inspector of the artboard takes the size of your block: its width and height, its depth from front to back, the margin that the points keep from its faces (2 mm), the distance of the points (0.07 mm; xTool recommends 0.1 mm at most) and of their planes in depth (0.07 mm), and its shape, a block or a heart.
 
@@ -316,6 +333,11 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
 ### Series on the board
 
 *Experimental*: none of this has run on a real O1 yet. Check where the prints lie in xTool Studio before printing ([decision 0509](decisions/0509-series-on-the-o1s-board-are-placed-by-the-shapes-that-its-scan-finds.md)). Each action of the O1's sheet fetches the newest scan of the board, xTool Studio's or Promptline's own. It lays the scan under a plate made on that board, a new one where the drawing has none, and the artboard stays. The canvas outlines what the scan found and shows each print gliding onto its place, and the sheet steps aside meanwhile. It all is one step, which undo takes back. Nothing prints: *Open in xTool Studio* hands the plate over, and Studio prints. The scan finds nothing smaller than a coin: a blank or a part needs about 26 mm across, and a thin one more.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/blanks.dark.png">
+  <img src="images/screenshots/blanks.png" alt="Key fobs of maple laid by hand on the board of the O1, each with the same print, turned as the fob lies." width="1140">
+</picture>
 
 - **Place on blanks.** Lay blanks such as keychains, coasters or tags loose on the board, apart from each other, and scan it.
   - The selected design, else what the plate shown draws, goes onto each blank: in its middle, turned as the blank lies, smaller where it doesn't fit, never larger.
@@ -448,6 +470,11 @@ Select a sticker, its print and its contour, or only the print of a sticker that
 
 It starts with what was chosen the last time. The sheet lies at the top left of the artboard, as a helper line that no export takes. As many copies as fit go within 5 mm of its edges, 15 mm with marks, in rows that shift against each other where that brings them closer, as circles sit in a honeycomb, and turned a quarter where that fits more. Each copy is a group, and the sticker gives way to them, as one step that undo takes back. `add_sticker_sheet` does the same in the chat.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/stickers.dark.png">
+  <img src="images/screenshots/stickers.png" alt="A sheet of round stickers with mountains at sunset, each with a cut line and a small tab, and a registration mark at the corner." width="1140">
+</picture>
+
 ### Peel tabs and peel borders
 
 A die-cut sticker peels more easily with a help:
@@ -478,6 +505,11 @@ The pen and the foil follow a line once, so only the single-line fonts are offer
 ### Papercraft from 3D
 
 *Papercraft…* under *Cards & paper* of the *+* of the tools unfolds a 3D model into the paper of a net, to cut, fold and glue; `unfold_model` does the same in the chat.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/papercraft.dark.gif">
+  <img src="images/screenshots/papercraft.gif" alt="A lampshade sent as an OBJ file to the chat, unfolded into one piece with coloured faces, tabs, folds and numbered edges." width="1024">
+</picture>
 
 - **The model.** A shape of a few numbers: a box, a prism, a pyramid, a cylinder or a cone of a number of sides, an icosphere or a low-poly ball. A file of STL, OBJ, PLY, 3MF, AMF or GLB, chosen in the sheet or sent with the chat; an OBJ brings the colours of its materials and the pictures they name, read from beside it. A picture of the drawing, by the chat: the model of 3D that it holds, or one of its subject that TripoSR makes here on the computer first, so that a photo of a figure or an animal becomes a paper model, its background cut away by ISNet where it isn't clear.
 
@@ -520,6 +552,11 @@ A print that is cut runs a little beyond its cut, so that no white rim shows whe
 - a picture is refused: vectorize it into shapes of its colours first;
 - a design on a plate of the X1 is refused, whatever the artboard: vinyl is PVC, which gives off chlorine under a laser. So is one on a plate of the O1, which cuts nothing. The plates of the other colours are made on the machine of the design's plate. A layer in vinyl keeps that it is vinyl, and the check says so as an error once its plate is made on a machine whose laser cuts it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/vinyl.dark.png">
+  <img src="images/screenshots/vinyl.png" alt="A sign in vinyl of three colours, a mat for each: the sun in orange, the ridge in navy, the name in red, with the same marks." width="1172">
+</picture>
+
 ### Heat transfer vinyl and transfer paper
 
 The row of a layer on the C1, *Iron-on* in the vinyl's sheet, or `update_layer` with `ironOn`, makes a layer of a material that is ironed onto fabric (*Experimental*):
@@ -547,8 +584,8 @@ The sizes of the garments are approximations: measure the garment and set its wi
 ## Material tests
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/material-test.dark.png">
-  <img src="images/screenshots/material-test.png" alt="The sheet Material test: the material, the process, the powers and speeds to try, the size of the cells, and the grid on the artboard." width="1280">
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/material-test.dark.gif">
+  <img src="images/screenshots/material-test.gif" alt="The sheet Material test, then its grid of seven powers and nine speeds, and a cell of it saved as the preset Dark." width="1024">
 </picture>
 
 Every place that chooses a material offers the same menu: the layers panel, the sheet of the xTool devices, the material test, the kerf test, the inlay and the stamp. Your own materials come first, then Promptline's, each in its group, and *Edit Materials…* last. A label says the thickness once: *Birch plywood 3 mm*, but *Slate · 5 mm*, where the name doesn't say it. A test or an inlay may use another material than the drawing's on purpose, and keeps its own choice.

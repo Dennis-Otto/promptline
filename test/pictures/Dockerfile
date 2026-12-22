@@ -1,6 +1,7 @@
 # The computer on which scripts/screenshots.sh photographs the app: Node for its build,
 # the libraries that Electron needs on Linux, a virtual screen, the font Inter for the
-# font of the system, and ffmpeg, which makes the GIFs. Renovate keeps the image current.
+# font of the system, ffmpeg, which makes the GIFs, and poppler, which draws the pages of
+# a guide. Renovate keeps the image current.
 FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 RUN apt-get update \
@@ -27,6 +28,7 @@ RUN apt-get update \
     libxshmfence1 \
     libxss1 \
     libxtst6 \
+    poppler-utils \
     xauth \
     xvfb \
   && rm -rf /var/lib/apt/lists/*
