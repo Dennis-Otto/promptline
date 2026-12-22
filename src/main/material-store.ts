@@ -122,10 +122,12 @@ export class MaterialStore {
   }
 
   #change(stored: StoredLibrary): void {
-    this.#stored = stored;
+    // Written first: where the disk takes no more, nothing changed, neither here nor in
+    // the windows, so that trying again doesn't make a second material.
     if (this.#file) {
       writeMaterialLibrary(this.#file, stored);
     }
+    this.#stored = stored;
     const view = this.view();
     for (const listener of this.#listeners) {
       listener(view);

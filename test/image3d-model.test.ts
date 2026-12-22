@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { DepthModelError, type Fetched } from "../src/main/depth-model.ts";
@@ -34,6 +33,7 @@ import {
   textSpec,
   triposrSpec,
 } from "../src/main/image3d-model.ts";
+import { tempFolder } from "./temp.ts";
 
 const sha = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -531,24 +531,20 @@ describe("the file of the model of line drawings", () => {
 
 describe("TripoSR's files on the disk", () => {
   it("are written beside their place, put there whole, and checked as they stream", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-triposr-"));
-    try {
-      const file = path.join(folder, "deep", "weights.data");
-      assert.equal(await largeDisk.sha256(file), null);
-      const sink = largeDisk.begin(file);
-      sink.add(Uint8Array.of(1, 2));
-      sink.add(Uint8Array.of(3));
-      assert.deepEqual([...readFileSync(`${file}.part`)], [1, 2, 3]);
-      sink.end();
-      assert.deepEqual([...readFileSync(file)], [1, 2, 3]);
-      assert.equal(await largeDisk.sha256(file), sha(Uint8Array.of(1, 2, 3)));
-      const thrown = largeDisk.begin(path.join(folder, "gone.data"));
-      thrown.add(Uint8Array.of(1));
-      thrown.abort();
-      assert.throws(() => readFileSync(path.join(folder, "gone.data.part")));
-    } finally {
-      rmSync(folder, { recursive: true, force: true });
-    }
+    const folder = tempFolder("promptline-triposr-");
+    const file = path.join(folder, "deep", "weights.data");
+    assert.equal(await largeDisk.sha256(file), null);
+    const sink = largeDisk.begin(file);
+    sink.add(Uint8Array.of(1, 2));
+    sink.add(Uint8Array.of(3));
+    assert.deepEqual([...readFileSync(`${file}.part`)], [1, 2, 3]);
+    sink.end();
+    assert.deepEqual([...readFileSync(file)], [1, 2, 3]);
+    assert.equal(await largeDisk.sha256(file), sha(Uint8Array.of(1, 2, 3)));
+    const thrown = largeDisk.begin(path.join(folder, "gone.data"));
+    thrown.add(Uint8Array.of(1));
+    thrown.abort();
+    assert.throws(() => readFileSync(path.join(folder, "gone.data.part")));
   });
 });
 

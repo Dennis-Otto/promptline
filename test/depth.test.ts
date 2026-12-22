@@ -732,14 +732,13 @@ describe("the worker of depth maps", () => {
       timers.map((each) => each.ms),
       [50],
     );
-    // A second map keeps the worker; its failure says why, and gives no map.
+    // A second map keeps the worker.
     const second = estimate(new Uint8Array(8), 2, 1, false);
     await tick();
     assert.deepEqual(forgotten, [1]);
     assert.equal(workers.length, 1);
-    worker.answer({ id: 2, error: "out of memory" });
-    assert.equal(await second, null);
-    assert.deepEqual(failures, ["out of memory"]);
+    worker.answer({ id: 2, rgba: map, width: 2, height: 1 });
+    await second;
     // An answer to nothing that waits changes nothing but the time to rest.
     worker.answer({ id: 9, error: "late" });
     assert.deepEqual(forgotten, [1, 2]);
@@ -767,6 +766,45 @@ describe("the worker of depth maps", () => {
     bytes = null;
     assert.equal(await estimate(new Uint8Array(8), 2, 1, false), null);
     assert.equal(workers.length, 3);
+    assert.deepEqual(failures.length, 2);
+  });
+
+  it("starts a new worker after a model that failed, which would fail again and again", async () => {
+    const workers: ReturnType<typeof fakeWorker>[] = [];
+    const failures: string[] = [];
+    let timers = 0;
+    const estimate = depthEstimator(
+      () => {
+        const worker = fakeWorker();
+        workers.push(worker);
+        return worker;
+      },
+      async () => new Uint8Array([7]),
+      (why) => failures.push(why),
+      50,
+      () => {
+        timers += 1;
+        return timers;
+      },
+      () => {},
+    );
+    const ask = () => estimate(new Uint8Array(8), 2, 1, false);
+    const both = [ask(), ask()];
+    await tick();
+    workers[0]?.answer({ id: 1, error: "out of memory" });
+    // The other map may still come: the worker stays until nothing waits.
+    assert.equal(workers[0]?.ended, 0);
+    workers[0]?.answer({ id: 2, error: "aborted" });
+    assert.equal(workers[0]?.ended, 1);
+    assert.deepEqual(await Promise.all(both), [null, null]);
+    assert.deepEqual(failures, ["out of memory", "aborted"]);
+    assert.equal(timers, 0);
+    const again = ask();
+    await tick();
+    assert.equal(workers.length, 2);
+    const map = new Uint8Array(8);
+    workers[1]?.answer({ id: 3, rgba: map, width: 2, height: 1 });
+    assert.deepEqual(await again, { rgba: map, width: 2, height: 1 });
   });
 
   it("rests by the clock of the page unless told otherwise", async () => {
@@ -780,12 +818,8 @@ describe("the worker of depth maps", () => {
     );
     const first = estimate(new Uint8Array(4), 1, 1, false);
     await tick();
-    worker.answer({ id: 1, error: "quietly" });
-    assert.equal(await first, null);
-    const second = estimate(new Uint8Array(4), 1, 1, false);
-    await tick();
-    worker.answer({ id: 2, rgba: new Uint8Array(4), width: 1, height: 1 });
-    await second;
+    worker.answer({ id: 1, rgba: new Uint8Array(4), width: 1, height: 1 });
+    await first;
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.equal(worker.ended, 1);
   });

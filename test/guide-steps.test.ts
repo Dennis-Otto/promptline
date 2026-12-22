@@ -693,6 +693,21 @@ describe("a guide edited in the window, as the main process takes it", () => {
       "/p/broken.png",
       "/p/owl.png",
     ]);
+    // An animation that the user sent has no still, so a guide can't take it.
+    const chips = [
+      { name: "Cat.gif", key: "sent", thumb: "data:image/png;base64,CC==" },
+    ];
+    assert.deepEqual(
+      chatGuidePictures(
+        { entries: [{ type: "user", prompt: "This one", chips }] } as never,
+        () => "/sent/Cat.gif",
+        (file) =>
+          guidePictureFile(file, () => {
+            throw new Error("ENOENT");
+          }) && "small",
+      ),
+      [],
+    );
   });
 
   const draft: GuideDraft = {

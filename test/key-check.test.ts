@@ -4,14 +4,14 @@ import { checkKey } from "../src/main/key-check.ts";
 import type { Fetcher } from "../src/main/openai-pictures.ts";
 
 /** A fetch that answers with the status, and keeps what it was asked. */
-function answering(status: number | Error) {
+function answering(status: number | Error, body = "{}") {
   const asked: { url: string; init: RequestInit }[] = [];
   const fetcher: Fetcher = async (url, init) => {
     asked.push({ url, init });
     if (status instanceof Error) {
       throw status;
     }
-    return new Response("{}", { status });
+    return new Response(body, { status });
   };
   return { asked, fetcher };
 }
@@ -56,6 +56,43 @@ describe("the check of a key as the settings save it", () => {
         "invalid",
       );
     }
+  });
+
+  it("keeps a key that the provider refuses for another reason than the key", async () => {
+    // A key of OpenAI for pictures alone may not list the models.
+    for (const [provider, status, message] of [
+      [
+        "openai",
+        403,
+        "You have insufficient permissions for this operation. Missing scopes: api.model.read.",
+      ],
+      ["openai", 401, "Missing scopes: model.request"],
+    ] as const) {
+      assert.equal(
+        await checkKey(
+          answering(status, JSON.stringify({ error: { message } })).fetcher,
+          provider,
+          "sk-1",
+        ),
+        "unknown",
+      );
+    }
+    assert.equal(
+      await checkKey(
+        answering(
+          400,
+          JSON.stringify({
+            error: {
+              status: "FAILED_PRECONDITION",
+              message: "User location is not supported for the API use.",
+            },
+          }),
+        ).fetcher,
+        "google",
+        "AIza-1",
+      ),
+      "unknown",
+    );
   });
 
   it("leaves it to the provider where it can't tell", async () => {

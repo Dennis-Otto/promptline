@@ -103,6 +103,14 @@ const FILLERS = new Set([
   "convert",
 ]);
 
+/**
+ * Requests that mean the picture only after one of these words: "draw it as lines"
+ * asks for the picture as lines, "draw lines" for lines beside it.
+ */
+const ONLY_AFTER: Readonly<Record<string, readonly string[]>> = {
+  lines: ["as", "in", "into"],
+};
+
 /** The requests, each as sets of the words that ask for it, in any order. */
 const REQUESTS: readonly {
   readonly tool: LocalRequest["tool"];
@@ -252,7 +260,8 @@ export function localRequestOf(
   const request = REQUESTS.find((each) =>
     each.words.some((set) => [...set].sort().join(" ") === key),
   );
-  if (!request) {
+  const after = ONLY_AFTER[key];
+  if (!request || (after && !words.some((word) => after.includes(word)))) {
     return null;
   }
   if (request.tool === "add_3d_model" && !document.artboard.crystal) {

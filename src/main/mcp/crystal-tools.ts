@@ -42,6 +42,7 @@ import {
   crystalOf,
   FORM_DEPTH,
   isCrystal,
+  LAYER_GAP,
   LOOK_RANGES,
 } from "../../shared/document/crystal.ts";
 import type { Author } from "../../shared/document/history.ts";
@@ -60,6 +61,7 @@ import {
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { plateOf } from "../../shared/document/plate-objects.ts";
+import { platesOf } from "../../shared/document/plates.ts";
 import { asItCame } from "../../shared/document/ppi.ts";
 import { memberIds, objectRef } from "../../shared/document/refs.ts";
 import { placeEdit, reshapeEdit } from "../../shared/document/scale.ts";
@@ -194,9 +196,52 @@ function plateOfIds(document: Document, ids: readonly Id[]): number {
   return plateOf(document, ids[0] as Id);
 }
 
-/** The plate that a call names, counted from 1, or the one the window shows, counted from 0. */
+/**
+ * The plate that a call names, counted from 1, or the one the window shows, counted from
+ * 0; a DocumentError for one that the drawing hasn't, whose crystal would come empty.
+ */
 function plateOfCall(workspace: Workspace, plate: number | undefined): number {
-  return plate === undefined ? (workspace.shownPlate?.() ?? 0) : plate - 1;
+  if (plate === undefined) {
+    return workspace.shownPlate?.() ?? 0;
+  }
+  const plates = platesOf(workspace.history.document);
+  if (plate > plates) {
+    throw new DocumentError(
+      `There is no plate ${plate}: the drawing takes ${plates}.`,
+    );
+  }
+  return plate - 1;
+}
+
+/**
+ * By how much the models of 3D among objects may grow until they fill the room behind the
+ * front, round the middle that each has or gets: the depth of a model follows its size,
+ * unless its look gives one. Infinity where none has such a depth, or where the middle
+ * lies in the margin already, which no size changes.
+ */
+function depthRoom(
+  document: Document,
+  ids: readonly Id[],
+  block: Block,
+  given: {
+    readonly z?: number;
+    readonly depth?: number;
+    readonly reset?: boolean;
+  },
+): number {
+  const factors = ids.flatMap((id) => {
+    const object = document.objects[id] as DrawObject;
+    if (object.kind !== "image" || !object.model) {
+      return [];
+    }
+    const look = given.reset ? undefined : object.crystal;
+    const z = given.z ?? look?.z ?? block.depth / 2;
+    const room = 2 * (Math.min(z, block.depth - z) - block.margin);
+    return (given.depth ?? look?.depth) === undefined && room > 0
+      ? [room / modelDepth(model3dOf(object.model), object)]
+      : [];
+  });
+  return Math.min(...factors);
 }
 
 /** The look of an object in the crystal as the answers say it, with what it takes where it says nothing. */
@@ -206,7 +251,8 @@ function lookEntry(object: DrawObject, block: Block) {
   const depth = model
     ? round(look.depth ?? modelDepth(model3dOf(model), object as Picture))
     : look.form === "flat"
-      ? 0
+      ? // Its layers lie round its middle.
+        round(((look.layers ?? 1) - 1) * (look.gap ?? LAYER_GAP))
       : (look.depth ?? FORM_DEPTH[look.form]);
   const z = look.z ?? block.depth / 2;
   return {
@@ -865,7 +911,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       .map(([form, mm]) => `${form} ${mm} mm`)
       .join(
         ", ",
-      )} unless given; a model of 3D as deep as it is for its width). fill shell shows only the surface of a solid, volume fills it, fainter but cloudy. A picture shows its light as points, or its dark with invert; even gives each of its points alike. density thins the points, 0.05 to 1. A flat picture takes layers 1 to 5, gap mm apart, for more brightness. cut leaves out the far background of a depth map, 0 to 0.9. Size and place are here too, for objects as one: width or height alone, or scale, keep the proportions, width and height together stretch them to both, x and y set the middle on the front in mm from the left and top of the block, fit makes them as large as the room inside the margin allows, centred. Objects that lie in front of each other share no points: the one above keeps them. Several objects may lie at different depths, such as a text in front of a photo. One step. Returns each object's middle, depth and what it reaches, in mm behind the front.`,
+      )} unless given; a model of 3D as deep as it is for its width). fill shell shows only the surface of a solid, volume fills it, fainter but cloudy. A picture shows its light as points, or its dark with invert; even gives each of its points alike. density thins the points, 0.05 to 1. A flat picture takes layers 1 to 5, gap mm apart, for more brightness. cut leaves out the far background of a depth map, 0 to 0.9. Size and place are here too, for objects as one: width or height alone, or scale, keep the proportions, width and height together stretch them to both, x and y set the middle on the front in mm from the left and top of the block, fit makes them as large as the room inside the margin allows, a model of 3D in its depth too, centred. Objects that lie in front of each other share no points: the one above keeps them. Several objects may lie at different depths, such as a text in front of a photo. One step. Returns each object's middle, depth and what it reaches, in mm behind the front.`,
     input: {
       ids: z
         .array(z.string().min(1))
@@ -995,6 +1041,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
           const scale = Math.min(
             ((room.x[1] as number) - (room.x[0] as number)) / was.width,
             ((room.y[1] as number) - (room.y[0] as number)) / was.height,
+            depthRoom(now, ids, block, args),
           );
           run(reshapeEdit(now, ids, { scale }).operations);
         }

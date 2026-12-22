@@ -93,7 +93,8 @@ export const DEPTH_IDLE = 120_000;
 /**
  * The estimates of the page, in a worker that it starts at the first one with the
  * bytes of the model, and ends a while after the last; where it fails, the depth maps
- * that wait get none, and the next starts a new one.
+ * that wait get none, and the next starts a new one. So does the next after a map that
+ * the model made none of: one that ran out of memory never runs again.
  */
 export function depthEstimator(
   start: () => DepthWorker,
@@ -143,7 +144,12 @@ export function depthEstimator(
         const done = waiting.get(data.id);
         waiting.delete(data.id);
         done?.(data);
-        rest();
+        // The maps that wait may still come; the last of them that fails ends the worker.
+        if (done && "error" in data && waiting.size === 0) {
+          end();
+        } else {
+          rest();
+        }
       };
       started.onerror = () => {
         failed("the worker of depth maps failed");

@@ -48,6 +48,47 @@ export interface LargeSpec<Part extends string> {
   readonly parts: Readonly<Record<Part, DepthModelSpec>>;
 }
 
+/**
+ * A model that the environment names in place of `model`, as the end-to-end tests do with
+ * tiny models of their own, so that no test downloads a real one: an address and the
+ * checksums of its files in their order with commas between, kept in a folder named after
+ * the first of them; `model` itself without an address, or with a checksum too few or
+ * wrong. `fileAt` gives the address of a file.
+ */
+function namedSpec<Part extends string>(
+  model: LargeSpec<Part>,
+  name: string,
+  address: string | undefined,
+  checksums: string | undefined,
+  fileAt: (address: string, file: string) => string,
+): LargeSpec<Part> {
+  const parts = partsOf(model);
+  const sums = (checksums ?? "").toLowerCase().split(",");
+  if (
+    !address ||
+    sums.length !== parts.length ||
+    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
+  ) {
+    return model;
+  }
+  const own = parts.map((part, index) => {
+    const { file } = model.parts[part];
+    const url = fileAt(address, file);
+    return [part, { url, sha256: sums[index], bytes: 0, file }];
+  });
+  return {
+    folder: `${name}-${(sums[0] as string).slice(0, 12)}`,
+    parts: Object.fromEntries(own) as Record<Part, DepthModelSpec>,
+  };
+}
+
+/** The address of a file of a model, where the environment gives that of its folder. */
+const inFolder = (address: string, file: string) =>
+  `${address.replace(/\/+$/, "")}/${file}`;
+
+/** The address of the one file of a model, as the environment gives it. */
+const asGiven = (address: string) => address;
+
 /** TripoSR: the folder of its files in the folder of models, and each file. */
 export type TriposrSpec = LargeSpec<TriposrPart>;
 
@@ -90,27 +131,13 @@ export const TRIPOSR: TriposrSpec = {
  * its own, so that no test downloads the real one; TripoSR otherwise.
  */
 export function triposrSpec(env: NodeJS.ProcessEnv): TriposrSpec {
-  const url = env.PROMPTLINE_IMAGE3D_MODEL_URL?.replace(/\/+$/, "");
-  const sums = (env.PROMPTLINE_IMAGE3D_MODEL_SHA256 ?? "")
-    .toLowerCase()
-    .split(",");
-  if (
-    !url ||
-    sums.length !== TRIPOSR_PARTS.length ||
-    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
-  ) {
-    return TRIPOSR;
-  }
-  const parts = Object.fromEntries(
-    TRIPOSR_PARTS.map((part, index) => {
-      const file = TRIPOSR.parts[part].file;
-      return [
-        part,
-        { url: `${url}/${file}`, sha256: sums[index], bytes: 0, file },
-      ];
-    }),
-  ) as Record<TriposrPart, DepthModelSpec>;
-  return { folder: `triposr-${(sums[0] as string).slice(0, 12)}`, parts };
+  return namedSpec(
+    TRIPOSR,
+    "triposr",
+    env.PROMPTLINE_IMAGE3D_MODEL_URL,
+    env.PROMPTLINE_IMAGE3D_MODEL_SHA256,
+    inFolder,
+  );
 }
 
 /** The words of TripoSR where it failed to download. */
@@ -162,17 +189,13 @@ export const ISNET_MEGABYTES = Math.round(ISNET.parts.model.bytes / 1e6);
  * does with a tiny model of its own; ISNet otherwise.
  */
 export function isnetSpec(env: NodeJS.ProcessEnv): IsnetSpec {
-  const url = env.PROMPTLINE_CUTOUT_MODEL_URL;
-  const sum = (env.PROMPTLINE_CUTOUT_MODEL_SHA256 ?? "").toLowerCase();
-  if (!url || !/^[0-9a-f]{64}$/.test(sum)) {
-    return ISNET;
-  }
-  return {
-    folder: `isnet-${sum.slice(0, 12)}`,
-    parts: {
-      model: { url, sha256: sum, bytes: 0, file: ISNET.parts.model.file },
-    },
-  };
+  return namedSpec(
+    ISNET,
+    "isnet",
+    env.PROMPTLINE_CUTOUT_MODEL_URL,
+    env.PROMPTLINE_CUTOUT_MODEL_SHA256,
+    asGiven,
+  );
 }
 
 /** The words of ISNet where it failed to download. */
@@ -224,17 +247,13 @@ export const LINES_MEGABYTES = Math.round(LINES.parts.model.bytes / 1e6);
  * with a tiny model of its own; Informative Drawings otherwise.
  */
 export function linesSpec(env: NodeJS.ProcessEnv): LinesSpec {
-  const url = env.PROMPTLINE_LINES_MODEL_URL;
-  const sum = (env.PROMPTLINE_LINES_MODEL_SHA256 ?? "").toLowerCase();
-  if (!url || !/^[0-9a-f]{64}$/.test(sum)) {
-    return LINES;
-  }
-  return {
-    folder: `lines-${sum.slice(0, 12)}`,
-    parts: {
-      model: { url, sha256: sum, bytes: 0, file: LINES.parts.model.file },
-    },
-  };
+  return namedSpec(
+    LINES,
+    "lines",
+    env.PROMPTLINE_LINES_MODEL_URL,
+    env.PROMPTLINE_LINES_MODEL_SHA256,
+    asGiven,
+  );
 }
 
 /** The words of the model of line drawings where it failed to download. */
@@ -298,25 +317,13 @@ export const SAM_MEGABYTES = Math.round(
  * own; SlimSAM otherwise.
  */
 export function samSpec(env: NodeJS.ProcessEnv): SamSpec {
-  const url = env.PROMPTLINE_SAM_MODEL_URL?.replace(/\/+$/, "");
-  const sums = (env.PROMPTLINE_SAM_MODEL_SHA256 ?? "").toLowerCase().split(",");
-  if (
-    !url ||
-    sums.length !== SAM_PARTS.length ||
-    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
-  ) {
-    return SAM;
-  }
-  const parts = Object.fromEntries(
-    SAM_PARTS.map((part, index) => {
-      const file = SAM.parts[part].file;
-      return [
-        part,
-        { url: `${url}/${file}`, sha256: sums[index], bytes: 0, file },
-      ];
-    }),
-  ) as Record<SamPart, DepthModelSpec>;
-  return { folder: `sam-${(sums[0] as string).slice(0, 12)}`, parts };
+  return namedSpec(
+    SAM,
+    "sam",
+    env.PROMPTLINE_SAM_MODEL_URL,
+    env.PROMPTLINE_SAM_MODEL_SHA256,
+    inFolder,
+  );
 }
 
 /** The words of SlimSAM where it failed to download. */
@@ -383,27 +390,13 @@ export const TEXT_MEGABYTES = Math.round(
  * of Tesseract.js otherwise.
  */
 export function textSpec(env: NodeJS.ProcessEnv): TextSpec {
-  const url = env.PROMPTLINE_TEXT_MODEL_URL?.replace(/\/+$/, "");
-  const sums = (env.PROMPTLINE_TEXT_MODEL_SHA256 ?? "")
-    .toLowerCase()
-    .split(",");
-  if (
-    !url ||
-    sums.length !== TEXT_PARTS.length ||
-    !sums.every((sum) => /^[0-9a-f]{64}$/.test(sum))
-  ) {
-    return TEXT;
-  }
-  const parts = Object.fromEntries(
-    TEXT_PARTS.map((part, index) => {
-      const file = TEXT.parts[part].file;
-      return [
-        part,
-        { url: `${url}/${file}`, sha256: sums[index], bytes: 0, file },
-      ];
-    }),
-  ) as Record<TextPart, DepthModelSpec>;
-  return { folder: `tesseract-${(sums[0] as string).slice(0, 12)}`, parts };
+  return namedSpec(
+    TEXT,
+    "tesseract",
+    env.PROMPTLINE_TEXT_MODEL_URL,
+    env.PROMPTLINE_TEXT_MODEL_SHA256,
+    inFolder,
+  );
 }
 
 /** The words of the language data where they failed to download. */
