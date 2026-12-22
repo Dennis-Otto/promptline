@@ -11,6 +11,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { parsePath } from "../src/shared/document/path-data.ts";
 import {
   cornersOf,
   fitLine,
@@ -404,6 +405,42 @@ describe("a picture made into a drawing", () => {
       mode: "centerline",
     }) as string;
     assert.equal(commands(round, "Z"), 1);
+    // The dots of an ä stay, as wide as half of each and in its middle, a speck goes.
+    const dotted = (x: number, y: number) =>
+      [20, 40].some((at) => Math.hypot(x - at, y - 8) < 3);
+    const letter = picture(
+      W,
+      H,
+      (x, y) =>
+        dotted(x, y) ||
+        (Math.abs(y - 25) < 2 && x > 5 && x < 55) ||
+        (x < 2 && y < 1),
+    );
+    const made = vectorized(letter, W, H, 60, 40, [1, 0, 0, 1, 0, 0], {
+      mode: "centerline",
+    }) as string;
+    const [, ...dots] = parsePath(made) ?? [];
+    assert.deepEqual(
+      dots.map((dot) => dot.closed),
+      [true, true],
+    );
+    for (const [at, dot] of dots.entries()) {
+      for (const { at: point } of dot.anchors) {
+        const off = Math.hypot(point[0] - 20 * (at + 1), point[1] - 8);
+        assert.ok(Math.abs(off - 1.5) < 0.1, `${off} mm`);
+      }
+    }
+    // Dots alone too, one at the corner of the picture among them.
+    const alone = vectorized(
+      picture(W, H, (x, y) => dotted(x, y) || (x < 4 && y < 4)),
+      W,
+      H,
+      60,
+      40,
+      [1, 0, 0, 1, 0, 0],
+      { mode: "centerline" },
+    ) as string;
+    assert.equal(commands(alone, "Z"), 3);
     const white = picture(W, H, () => false);
     assert.equal(
       vectorized(white, W, H, 6, 4, [1, 0, 0, 1, 0, 0], { mode: "outline" }),

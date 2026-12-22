@@ -6,14 +6,15 @@
  * cubic curves within a tolerance, by Philip J. Schneider's fitting of digitized
  * curves (Graphics Gems, 1990), a true arc where the run is one, or a straight line;
  * an outline that is a circle becomes one. The middle lines come from thinning the
- * dark shapes to lines of one pixel (Zhang and Suen, 1984). A small picture made
- * larger before is traced with its tolerances and spans as many times larger, so that
- * the steps of its own pixels are no corners. Plain functions on pixels in RGBA, so
- * that the tests run them without a page.
+ * dark shapes to lines of one pixel (Zhang and Suen, 1984), and a dot, which leaves no
+ * line, becomes a small circle. A small picture made larger before is traced with its
+ * tolerances and spans as many times larger, so that the steps of its own pixels are no
+ * corners. Plain functions on pixels in RGBA, so that the tests run them without a page.
  */
 
 import {
   arcSegments,
+  type Circle,
   circleOf,
   circleSegments,
   roundOf,
@@ -743,9 +744,85 @@ export function strokesOf(
 }
 
 /**
+ * The dots of a mask that its middle lines leave out, such as those of an ä or an i and
+ * the full stops, as a round dot thins to a pixel or two, which is no line: each dark
+ * area that no line runs through, as a circle round its middle half as wide as one of
+ * its area. A dot is at least half as wide as the pen that drew the lines, and of
+ * MIN_TRACE_PIXELS of the picture; a smaller one is a speck.
+ */
+function dotsOf(
+  mask: Uint8Array,
+  strokes: readonly { readonly points: readonly Point[] }[],
+  width: number,
+  height: number,
+  pixel: number,
+): Circle[] {
+  const onLine = new Uint8Array(mask.length);
+  for (const { points } of strokes) {
+    for (const [x, y] of points) {
+      onLine[Math.floor(y) * width + Math.floor(x)] = 1;
+    }
+  }
+  // Each dark area by its pixels, side by side or corner to corner, as the lines join them.
+  const left = Uint8Array.from(mask);
+  const queue = new Int32Array(mask.length);
+  const areas: { size: number; x: number; y: number; line: number }[] = [];
+  for (let first = 0; first < left.length; first += 1) {
+    if (!left[first]) {
+      continue;
+    }
+    left[first] = 0;
+    queue[0] = first;
+    let queued = 1;
+    const area = { size: 0, x: 0, y: 0, line: 0 };
+    for (let next = 0; next < queued; next += 1) {
+      const at = queue[next] as number;
+      const [x, y] = [at % width, Math.floor(at / width)];
+      area.size += 1;
+      area.x += x + 0.5;
+      area.y += y + 0.5;
+      area.line += onLine[at] as number;
+      for (
+        let dy = Math.max(0, y - 1);
+        dy <= Math.min(height - 1, y + 1);
+        dy += 1
+      ) {
+        for (
+          let dx = Math.max(0, x - 1);
+          dx <= Math.min(width - 1, x + 1);
+          dx += 1
+        ) {
+          const beside = dy * width + dx;
+          if (left[beside]) {
+            left[beside] = 0;
+            queue[queued] = beside;
+            queued += 1;
+          }
+        }
+      }
+    }
+    areas.push(area);
+  }
+  // The width of the pen: the area of what has lines, by the pixels of the lines.
+  const drawn = areas.filter((area) => area.line > 0);
+  const sum = (of: (area: (typeof areas)[number]) => number) =>
+    drawn.reduce((total, area) => total + of(area), 0);
+  const pen =
+    drawn.length > 0 ? sum((area) => area.size) / sum((area) => area.line) : 0;
+  const least = Math.max(MIN_TRACE_PIXELS * pixel * pixel, (pen * pen) / 4);
+  return areas
+    .filter((area) => area.line === 0 && area.size >= least)
+    .map(({ size, x, y }) => ({
+      cx: x / size,
+      cy: y / size,
+      r: Math.sqrt(size / Math.PI) / 2,
+    }));
+}
+
+/**
  * A picture of pixels made into a drawing, as path data in mm on the artboard: the
  * outlines of its dark shapes with their holes, as smooth curves, or the middle lines
- * of its dark strokes. Specks of fewer than four pixels go, so that a pixel of a
+ * of its dark strokes, with its dots as small circles. Specks of fewer than four pixels go, so that a pixel of a
  * picture made larger stays. A picture made a whole number of times larger says so
  * as its pixel, which makes the tolerance and the spans as many times larger. Null
  * where nothing is dark.
@@ -775,35 +852,42 @@ export function vectorized(
     const [x, y] = [px * sx, py * sy];
     return [a * x + c * y + e, b * x + d * y + f];
   };
-  const paths =
-    options.mode === "outline"
-      ? loopsOf(mask, width, height)
-          .filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS)
-          .map((loop) => {
-            const { start, segments } = fitLoop(
-              middles(loop),
-              tolerance,
-              pixel,
-            );
-            return pathOf(start, segments, place, true);
-          })
-      : strokesOf(thinned(mask, width, height), width, height, 4 * pixel).map(
-          ({ points, closed }) => {
-            if (closed) {
-              const { start, segments } = fitLoop(points, tolerance, pixel);
-              return pathOf(start, segments, place, true);
-            }
-            const line = smoothed(points, [], false, 2 * pixel);
-            const [start, end] = tangentsOf(line, TANGENT_SPAN * pixel);
-            return pathOf(
-              points[0] as Point,
-              fitRun(line, tolerance, start, end),
-              place,
-              false,
-            );
-          },
-        );
-  return paths.length === 0 ? null : paths.join(" ");
+  if (options.mode === "outline") {
+    const outlines = loopsOf(mask, width, height)
+      .filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS)
+      .map((loop) => {
+        const { start, segments } = fitLoop(middles(loop), tolerance, pixel);
+        return pathOf(start, segments, place, true);
+      });
+    return outlines.length === 0 ? null : outlines.join(" ");
+  }
+  const strokes = strokesOf(
+    thinned(mask, width, height),
+    width,
+    height,
+    4 * pixel,
+  );
+  const lines = strokes.map(({ points, closed }) => {
+    if (closed) {
+      const { start, segments } = fitLoop(points, tolerance, pixel);
+      return pathOf(start, segments, place, true);
+    }
+    const line = smoothed(points, [], false, 2 * pixel);
+    const [start, end] = tangentsOf(line, TANGENT_SPAN * pixel);
+    return pathOf(
+      points[0] as Point,
+      fitRun(line, tolerance, start, end),
+      place,
+      false,
+    );
+  });
+  const dots = dotsOf(mask, strokes, width, height, pixel).map((dot) => {
+    const { start, segments } = circleSegments(dot, [dot.cx, dot.cy], true);
+    return pathOf(start, segments, place, true);
+  });
+  return lines.length + dots.length === 0
+    ? null
+    : [...lines, ...dots].join(" ");
 }
 
 /**

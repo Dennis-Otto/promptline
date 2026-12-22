@@ -7,6 +7,7 @@
 - **Stickers of a sheet stay in their places.** A print kept in the middle of the contour of its sticker jumped onto the next shape drawn, and one kept in the middle of a shape beside the sticker went there with every copy.
 - **Very long outlines are smoothed, set onto a sticker sheet and sent to xTool Studio**, where one of some metres with fine detail, or of more than a hundred thousand points, failed with an error of the computer.
 - **Pictures reach xTool Studio at their exact size.** A large picture of many pixels, such as a print of 330 mm for the O1, was up to 0.3 mm smaller or larger there than the line that cuts it out.
+- **Middle lines keep the dots.** Handwriting vectorized as middle lines lost the dots of ä, ö, ü and i and every full stop. Each is now a small circle.
 
 ### Performance
 
