@@ -71,9 +71,8 @@ async function scanFirst(
   fetch: boolean | undefined,
   board?: O1Board,
 ): Promise<{ readonly operations: Operation[]; readonly document: Document }> {
-  const document = deps.document();
   if (!fetch) {
-    return { operations: [], document };
+    return { operations: [], document: deps.document() };
   }
   if (!deps.lastScan) {
     throw new DocumentError(
@@ -81,6 +80,8 @@ async function scanFirst(
     );
   }
   const scan = await deps.lastScan();
+  // The drawing as it is once the blanks are found, which takes seconds.
+  const document = deps.document();
   return board && scan.board !== board
     ? { operations: [], document }
     : scanUnderBoardPlate(document, scan, deps.shown());
@@ -98,7 +99,8 @@ function scannedBoard(document: Document): O1Board | null {
 
 /**
  * Shows the frames of a glide, one after the other, then commits the step and shows its
- * plate; shows nothing more even where the commit fails.
+ * plate; shows nothing more even where the commit fails. The step was made from the
+ * drawing before the glide: where that changed meanwhile, nothing is committed.
  */
 async function glided(
   deps: SeriesDeps,
@@ -110,6 +112,7 @@ async function glided(
   plate: number,
 ): Promise<void> {
   const { show } = deps;
+  const start = deps.document();
   try {
     if (show) {
       const wait = deps.wait ?? gliding;
@@ -125,6 +128,11 @@ async function glided(
         });
         await wait();
       }
+    }
+    if (deps.document() !== start) {
+      throw new DocumentError(
+        "The drawing changed while the prints glided into place: run it once more.",
+      );
     }
     deps.commit(label, operations);
   } finally {

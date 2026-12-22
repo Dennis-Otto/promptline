@@ -583,6 +583,12 @@ export interface Layer {
    * laid face down; transfer paper for dark fabric as drawn. None unless given.
    */
   readonly ironOn?: IronOnMaterial | undefined;
+  /**
+   * Whether the layer is cut in vinyl, as make_vinyl makes it: it is PVC, which gives off
+   * chlorine under a laser, so that the check never lets the X1 cut it unseen. Heat
+   * transfer vinyl says so by ironOn.
+   */
+  readonly vinyl?: true | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
@@ -1917,6 +1923,11 @@ export function checkLayer(layer: Layer): void {
   ) {
     throw new DocumentError(
       `The material of the layer ${layer.id} ironed onto fabric is ${IRON_ON_MATERIALS.join(", ")}.`,
+    );
+  }
+  if (layer.vinyl !== undefined && layer.vinyl !== true) {
+    throw new DocumentError(
+      `Whether the layer ${layer.id} is cut in vinyl is true, or not said.`,
     );
   }
 }

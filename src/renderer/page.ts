@@ -691,7 +691,8 @@ export interface AppApi {
 
 /** The calls of the phone, as docs/phone.md describes it. */
 export interface PhoneCalls {
-  status(): Promise<PhoneStatus>;
+  /** The status, with a code that pairs a phone unless `pairs` is false, as while the sheet is closed. */
+  status(pairs?: boolean): Promise<PhoneStatus>;
   /** Lets phones reach the app, or no more; the status once the server runs or is gone. */
   set(on: boolean): Promise<PhoneStatus>;
   /** Takes a phone off the list. */

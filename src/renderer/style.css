@@ -9686,6 +9686,12 @@ button.live-camera[aria-pressed="true"] {
   list-style: none;
 }
 
+.guide-edit-chapter {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .guide-edit-step {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

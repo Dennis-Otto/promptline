@@ -80,6 +80,14 @@ export function atPpi(
   );
 }
 
+/**
+ * A picture as it came, before an engraving made it into dots and before it was brought
+ * to 500 pixels per inch: what a model takes that sees it, reads it or starts from it.
+ */
+export function asItCame(picture: Picture): string {
+  return picture.unscaled ?? picture.original ?? picture.src;
+}
+
 /** Whether a picture keeps 500 pixels per inch of its size, as one that keeps the picture it came as. */
 export function keptAtPpi(object: DrawObject | undefined): boolean {
   return object?.kind === "image" && object.unscaled !== undefined;

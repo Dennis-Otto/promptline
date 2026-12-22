@@ -8,6 +8,7 @@ import {
   type Capture,
   DOT_ZERO_Z,
   EXPOSURE_WAIT,
+  type LaserRecord,
   NEAR_OFFSET,
   RETAKE_WAIT,
   RETAKES,
@@ -111,6 +112,52 @@ describe("the X1 of the user", () => {
     assert.deepEqual(guessed.kept()?.near, NEAR_OFFSET);
     laser.forget();
     assert.equal(laser.status().paired, false);
+  });
+
+  it("keeps the alignment only for the laser that the test cross measured", async () => {
+    const aligned: LaserRecord = {
+      ...PAIRED,
+      alignment: [70, 30],
+      bedZ: -25,
+      near: [-110, -130],
+    };
+    /** What the record keeps of the alignment once a laser is paired after one. */
+    const after = async (
+      before: LaserRecord,
+      next: { ip: string; name: string; serial: string },
+    ) => {
+      const { laser, kept } = service(before);
+      await laser.pair(next, () => undefined);
+      const { alignment, bedZ, near } = kept() as LaserRecord;
+      return { alignment, bedZ, near };
+    };
+    const measured = {
+      alignment: [70, 30],
+      bedZ: -25,
+      near: [-110, -130],
+    };
+    const anew = { alignment: ALIGNMENT, bedZ: BED_Z, near: NEAR_OFFSET };
+    // Another X1, also where it took the address of the first.
+    assert.deepEqual(
+      await after(aligned, { ip: "192.0.2.99", name: "Two", serial: "OTHER" }),
+      anew,
+    );
+    assert.deepEqual(
+      await after(aligned, { ip: aligned.ip, name: "Two", serial: "OTHER" }),
+      anew,
+    );
+    // Paired by its address, a laser names no serial number: the address says which.
+    assert.deepEqual(
+      await after(aligned, { ip: aligned.ip, name: "X1", serial: "" }),
+      measured,
+    );
+    assert.deepEqual(
+      await after(
+        { ...aligned, serial: "" },
+        { ip: "192.0.2.99", name: "Two", serial: "OTHER" },
+      ),
+      anew,
+    );
   });
 
   it("finds X1s, and passes over other lasers", async () => {
@@ -680,6 +727,36 @@ describe("the X1 of the user", () => {
     });
     await laser.capture("far", 3);
     assert.equal(kept()?.token, "token-2");
+    // The alignment is kept beside the new token, not with the one before.
+    const aligning = service(PAIRED);
+    aligning.photos.set(1, crossPhoto(ALIGNMENT, BED_Z - 3));
+    aligning.x1.answers.set("/v1/user/parity", {
+      code: 0,
+      data: { token: "token-2", sessionToken: "s" },
+    });
+    const { alignment } = await aligning.laser.alignCamera(3);
+    assert.deepEqual(aligning.kept()?.alignment, alignment);
+    assert.equal(aligning.kept()?.token, "token-2");
+  });
+
+  it("stays forgotten where the user forgets it while it works", async () => {
+    // Forgotten while the laser answers the parity with a new token.
+    const connecting = service(PAIRED);
+    connecting.x1.answers.set("/v1/user/parity", () => {
+      connecting.laser.forget();
+      return { code: 0, data: { token: "token-2", sessionToken: "s" } };
+    });
+    await connecting.laser.capture("far", 3);
+    assert.equal(connecting.kept(), null);
+    // Forgotten while the camera looks for the test cross.
+    const aligning = service(PAIRED);
+    aligning.photos.set(1, crossPhoto(ALIGNMENT, BED_Z - 3));
+    aligning.x1.answers.set("/v1/platform/camera/snap", () => {
+      aligning.laser.forget();
+      return { code: 0, data: { filename: "far.jpg" } };
+    });
+    await aligning.laser.alignCamera(3);
+    assert.equal(aligning.laser.status().paired, false);
   });
 
   it("aligns the camera by the test cross", async () => {
@@ -708,6 +785,18 @@ describe("the X1 of the user", () => {
       Math.abs(raised.alignment[0] - ax) < 0.6 &&
         Math.abs(raised.alignment[1] - ay) < 0.6,
       `${raised.alignment}`,
+    );
+    // The bed raised by 30 mm: the crosses spread for that, and the bed of the record,
+    // where the X1 has it down, stays where it is.
+    const lifted = service(PAIRED);
+    lifted.x1.coordinate = { x: 100, y: 50, v: 30 };
+    lifted.photos.set(1, crossPhoto(ALIGNMENT, BED_Z - 3 - 30));
+    const level = await lifted.laser.alignCamera(3);
+    assert.ok(Math.abs(level.bedZ - BED_Z) < 1.5, `${level.bedZ}`);
+    assert.ok(
+      Math.abs(level.alignment[0] - ax) < 0.6 &&
+        Math.abs(level.alignment[1] - ay) < 0.6,
+      `${level.alignment}`,
     );
     // One cross alone says the offset, not the height.
     const one = service(PAIRED);

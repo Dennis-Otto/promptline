@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   changesOf,
+  KEPT_OTHERS,
   KEPT_VERSIONS,
   LISTED_REMOVED,
   Versions,
@@ -121,6 +122,27 @@ describe("the versions of the drawing that the read tools give", () => {
       new Versions().mark(first).split(".")[0],
       new Versions().mark(first).split(".")[0],
     );
+  });
+
+  it("keeps few of other drawings, whose pictures would fill the memory after they closed", () => {
+    const versions = new Versions("test");
+    const own = drawing();
+    versions.mark(own);
+    const moved = applyAll(own, [{ type: "remove-object", id: "d" }]).document;
+    // Ten projects opened after it, each with objects of its own.
+    const others = Array.from({ length: KEPT_OTHERS + 2 }, () => drawing());
+    for (const other of others) {
+      versions.mark(other);
+    }
+    // Of others than the last, the newest are left, and the first drawing is none.
+    assert.equal(versions.document("test.1"), undefined);
+    assert.equal(versions.document("test.3"), others[1]);
+    // Back at the first drawing, the versions of it stay beside the newest others.
+    versions.mark(own);
+    versions.mark(moved);
+    assert.equal(versions.document("test.1"), own);
+    assert.equal(versions.document("test.4"), others[2]);
+    assert.equal(versions.document("test.3"), undefined);
   });
 
   it("finds what changed by what each drawing holds, a move onto another layer too", () => {

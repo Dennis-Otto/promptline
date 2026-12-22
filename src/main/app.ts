@@ -188,12 +188,14 @@ import {
 } from "./agents/codex.ts";
 import {
   askCodex,
+  CODEX_RULES_FILE,
   CODEX_TOKEN_VARIABLE,
   type CodexModel,
   codexModels,
 } from "./agents/codex-chat.ts";
 import { CodexRollouts } from "./agents/codex-usage.ts";
 import { agentReadiness, readiness } from "./agents/readiness.ts";
+import { RunningProcesses } from "./agents/running.ts";
 import {
   isPicture,
   type MessageBlock,
@@ -244,6 +246,7 @@ import {
   type StepHost,
   waitQuestion,
 } from "./device-steps.ts";
+import { DeviceWork } from "./device-work.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
 import {
@@ -309,6 +312,7 @@ import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { localAnswer, localRequestOf, untilStopped } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
+import { askedNow } from "./mcp/asked.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
@@ -967,8 +971,11 @@ export interface AgentHost {
     command: string,
     environment?: Readonly<Record<string, string>>,
   ): ReturnType<Spawn>;
-  /** Writes the configuration where only the user may read it, and returns its path. */
-  configFile(content: string): string;
+  /**
+   * Writes a file into the folder that the agents run in, where only the user may read
+   * it, the configuration of MCP unless named, and returns its path.
+   */
+  configFile(content: string, name?: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
   attachments(files: readonly Attachment[]): string[];
   /**
@@ -1663,6 +1670,8 @@ export function startApp(
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
       shrink(bytes),
     );
+    // The processes of Codex that run, for a message or for pictures.
+    const processes = new RunningProcesses();
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
     const pictureHost: PictureHost = {
       program: namedFirst(
@@ -1680,7 +1689,7 @@ export function startApp(
         ),
       ),
       spawn: agents
-        ? (args, program) => agents.spawn(args, program)
+        ? (args, program) => processes.kept(agents.spawn(args, program))
         : undefined,
       // Asked anew for each job, as the end-to-end test sets it while the app runs.
       get home() {
@@ -2772,7 +2781,7 @@ export function startApp(
             }
             const status = await liveView.show(request);
             return request.phone
-              ? { ...status, phones: phone.status().connected }
+              ? { ...status, phones: phone.status(false).connected }
               : status;
           }
         : undefined,
@@ -3349,7 +3358,7 @@ export function startApp(
         )
       : null;
     const chatting = claude;
-    // The app goes once the process of the chat ended, or a few seconds after.
+    // The app goes once the processes of the agents ended, or a few seconds after.
     app.on("will-quit", (event: { preventDefault(): void }) => {
       // The server of the phone ends with the app; the user's choice stays for the next start.
       void phone.close();
@@ -3357,9 +3366,17 @@ export function startApp(
       signingIn?.abort();
       // The live video of the X1 ends with the app too.
       live?.live.end();
-      if (chatting?.running) {
+      // No agent works on once the app is gone: the turn and the pictures that it makes
+      // stop, and their processes with them.
+      turn?.abort();
+      for (const { id } of pictureJobs.running()) {
+        pictureJobs.cancel(id);
+      }
+      if (chatting?.running || processes.any) {
         event.preventDefault();
-        void chatting.end().then(() => app.quit());
+        void Promise.all([chatting?.end(), processes.end()]).then(() =>
+          app.quit(),
+        );
       }
     });
     // The stop button of the chat, in the window or on the phone.
@@ -3695,7 +3712,11 @@ export function startApp(
           try {
             const result = await untilStopped(
               Promise.resolve(
-                tool.run(workHere(stopping.signal), local.input as never),
+                // On the drawing that is open now, also where the user goes to another tab.
+                tool.run(
+                  askedNow(workHere(stopping.signal), stopping.signal),
+                  local.input as never,
+                ),
               ),
               stopping.signal,
             );
@@ -3807,6 +3828,11 @@ export function startApp(
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
         }
+        if (codex) {
+          // The rules of the server, of which Codex reads only the first line.
+          const { RULES } = await import("./mcp/server.ts");
+          agents.configFile(RULES, CODEX_RULES_FILE);
+        }
         const steers = new Steering();
         // A window of the limits that runs short, which the chat says once, and the note
         // that the agent reads of it: to keep its state and note what is left.
@@ -3917,9 +3943,11 @@ export function startApp(
           agent === "codex"
             ? askCodex(
                 (args) =>
-                  agents.spawn(args, codex as string, {
-                    [CODEX_TOKEN_VARIABLE]: codexToken,
-                  }),
+                  processes.kept(
+                    agents.spawn(args, codex as string, {
+                      [CODEX_TOKEN_VARIABLE]: codexToken,
+                    }),
+                  ),
                 message,
                 {
                   url: running.url,
@@ -4178,11 +4206,15 @@ export function startApp(
         return unread;
       }),
     );
+    // The calls of the window to the devices that put a photo or a scan into the drawing,
+    // which keep its tab meanwhile.
+    const deviceWork = new DeviceWork(() => showDepth({ kind: "tab-kept" }));
+    const deviceIpc = deviceWork.over(ipcMain);
     // The user's X1: found, paired by its button, and its photos of the bed, which a
     // phone asks for too.
     const phoneLaser = laser
       ? laserHandlers(
-          ipcMain,
+          deviceIpc,
           laser,
           history,
           changed,
@@ -4214,29 +4246,31 @@ export function startApp(
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
       cutterHandlers(
-        ipcMain,
+        deviceIpc,
         cutter,
         history,
         changed,
         text,
         () => opened.plate,
         (move) => dialogs.measure(move),
+        work,
       );
       // The cut around the print on the X1's photo under the drawing: the codec of the
       // C1's link reads the photo, as for the chat.
       photoCutHandlers(
-        ipcMain,
+        deviceIpc,
         cutter.picture.bind(cutter),
         history,
         changed,
         text,
+        work,
       );
     }
     // The cut lines onto a print of the O1 by its marks, on the X1's photo or the C1's
     // scan, as align_to_marks does for the chat.
     if (laser || cutter) {
       alignMarksHandlers(
-        ipcMain,
+        deviceIpc,
         {
           history,
           commit: (label, operations) => {
@@ -4263,7 +4297,7 @@ export function startApp(
     // of its board that xTool Studio keeps.
     if (printer) {
       printerHandlers(
-        ipcMain,
+        deviceIpc,
         printer,
         history,
         changed,
@@ -4271,11 +4305,12 @@ export function startApp(
         text,
         (move) => dialogs.measure(move),
         showLook,
+        work,
       );
       // The series on its board: blanks, parts that the X1 cut, and jigs, each shown
       // gliding into place on the plate that it then shows.
       seriesHandlers(
-        ipcMain,
+        deviceIpc,
         printer,
         history,
         changed,
@@ -4539,11 +4574,12 @@ export function startApp(
         window.webContents.send(channel, payload);
       }
     };
-    // The recipes and templates that a phone runs with a tap, read anew at most every
-    // few seconds, and at once after the user changes them.
+    // The recipes and templates that a phone runs with a tap, read anew after the user
+    // changes them, and where a file of a template changed, looked for every few seconds.
     const shortcuts = cached(
       () => phoneShortcuts(recipes, templates.list()),
       SHORTCUTS_FRESH,
+      () => templates.state(),
     );
     // The window runs one as a click there does: null once it did, else why not.
     const askRun = askPage<Omit<PhoneRun, "id">, string | null>(
@@ -4692,7 +4728,7 @@ export function startApp(
           }
           // A photo of the bed by the far camera of the X1, under the drawing.
           if (action.type === "bed-photo") {
-            const shot = await phoneLaser?.photograph();
+            const shot = await deviceWork.run(() => phoneLaser?.photograph());
             return shot?.ok
               ? { ok: true }
               : { ok: false, message: shot?.message ?? "" };
@@ -4737,7 +4773,9 @@ export function startApp(
       },
       () => toWindows("phone-changed"),
     );
-    ipcMain.handle("phone-status", () => phone.status());
+    ipcMain.handle("phone-status", (_event, pairs: unknown) =>
+      phone.status(pairs !== false),
+    );
     ipcMain.handle("phone-set", async (_event, on: unknown) => {
       const status =
         typeof on === "boolean" ? await phone.set(on) : phone.status();
@@ -4896,14 +4934,14 @@ export function startApp(
     };
     // Each document in a tab: a new one, one opened and the sample come in a tab of
     // their own, unless the tab worked on is new as it began; an agent at work keeps
-    // its tab.
+    // its tab, and so does a device that brings a photo or a scan for it.
     const tabbed = new Tabs(
       history,
       opened,
       chatHolder as ChatHolder,
       () => startOf(settings),
       () => changed(history.document),
-      () => turn !== null,
+      () => turn !== null || deviceWork.keepsTab(),
       // A project given while the agent works, as by a double click, opens after.
       () => noteInChat(text("tabs.opensLater")),
     );

@@ -50,13 +50,6 @@ export interface UcpLink {
   close(): void;
 }
 
-/** Seals the token of the pairing where the system can, and opens it again. */
-export interface Sealing {
-  /** The token sealed, or null where the system can't seal it: then it isn't kept. */
-  seal(text: string): string | null;
-  open(sealed: string): string;
-}
-
 /** What the app keeps of the paired C1. */
 export interface CutterRecord {
   readonly ip: string;
@@ -249,7 +242,8 @@ export class Cutter {
           "The C1 no longer knows Promptline: pair it again.",
         );
       });
-      if (session.token !== record.token) {
+      // Kept, unless the user forgot the C1 meanwhile.
+      if (session.token !== record.token && this.deps.store.read()) {
         this.deps.store.write({ ...record, token: session.token });
       }
       return work(client, session);
@@ -285,7 +279,8 @@ export class Cutter {
    * A new scan of the mat loaded in the C1, as xTool Studio's button of the scan starts
    * one, made straight onto the mat as the last scan is. First the C1 is asked, which
    * moves nothing: whether a mat is loaded and whether it does something else; then
-   * `confirm` asks the user, and only on a yes does the C1 pull the mat through. It
+   * `confirm` asks the user, and only on a yes, and once the C1 says the same again, as
+   * the answer may take minutes, does the C1 pull the mat through. It
    * runs the scan by itself; Promptline asks until it keeps a scan of another id, for
    * three minutes at most. Null where the user said no. Each step says itself to
    * `progress`.
@@ -298,28 +293,11 @@ export class Cutter {
       this.#session(async (client, session) => {
         progress({ step: "check", done: 0, of: 3 });
         const device = await client.device(session);
-        const status = await client.status(session, device.id);
-        if (status.loaded === false || status.subMode === "unloaded") {
-          throw new LaserError(
-            "no-material",
-            "No mat is loaded in the C1: load the mat with the material first.",
-          );
-        }
-        if (
-          BUSY_MODES.has(modeOf(status.mode)) ||
-          BUSY_SUB_MODES.has(modeOf(status.subMode))
-        ) {
-          throw new LaserError(
-            "busy",
-            `The C1 is busy: ${[status.mode, status.subMode].filter(Boolean).join(", ")}.`,
-          );
-        }
-        const before = await client
-          .result(session, device.id)
-          .then((result) => result.ref);
+        await this.#ready(client, session, device.id);
         if (!(await confirm())) {
           return null;
         }
+        const before = await this.#ready(client, session, device.id);
         progress({ step: "scan", done: 1, of: 3 });
         await client.startScan(session, device.id);
         for (let waited = 0; waited < SCAN_LIMIT; waited += SCAN_POLL) {
@@ -343,6 +321,34 @@ export class Cutter {
         );
       }),
     );
+  }
+
+  /**
+   * The id of the scan that the C1 keeps while it is ready for another; a LaserError
+   * where no mat is loaded or it does something else.
+   */
+  async #ready(
+    client: UcpClient,
+    session: UcpSession,
+    device: string,
+  ): Promise<string | null> {
+    const status = await client.status(session, device);
+    if (status.loaded === false || status.subMode === "unloaded") {
+      throw new LaserError(
+        "no-material",
+        "No mat is loaded in the C1: load the mat with the material first.",
+      );
+    }
+    if (
+      BUSY_MODES.has(modeOf(status.mode)) ||
+      BUSY_SUB_MODES.has(modeOf(status.subMode))
+    ) {
+      throw new LaserError(
+        "busy",
+        `The C1 is busy: ${[status.mode, status.subMode].filter(Boolean).join(", ")}.`,
+      );
+    }
+    return (await client.result(session, device)).ref;
   }
 
   /** A scan of the C1 made straight onto the mat by its calibration, with the material found on it. */

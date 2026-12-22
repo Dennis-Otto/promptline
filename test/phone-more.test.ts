@@ -343,6 +343,47 @@ describe("whether the page of the phone is in front", () => {
     }
   });
 
+  it("holds as the phone said it last by its own clock, however late what it said before comes", async () => {
+    const { running, pair } = await served();
+    try {
+      const cookie = await pair();
+      const page = await listen(running.port, cookie);
+      await page.next(1);
+      const seen = (visible: boolean, at: number) =>
+        call(running.port, "POST", "/api/seen", {
+          headers: { cookie },
+          body: JSON.stringify({ visible, at }),
+        });
+      await seen(false, 1000);
+      assert.equal(running.watching(), false);
+      // It fell asleep as it said so, and says both as it wakes.
+      await seen(true, 9000);
+      await seen(false, 8000);
+      assert.equal(running.watching(), true);
+      // A second page of the phone goes; the first still says how it stands.
+      const second = await listen(running.port, cookie);
+      await second.next(1);
+      await seen(false, 9500);
+      second.close();
+      await until(
+        () => running.connected() === 1,
+        "the end of the second page",
+      );
+      assert.equal(running.watching(), false);
+      // A page opened later starts afresh, also where the clock was put back.
+      page.close();
+      await until(() => running.connected() === 0, "the end of the page");
+      const later = await listen(running.port, cookie);
+      await later.next(1);
+      assert.equal(running.watching(), true);
+      await seen(false, 500);
+      assert.equal(running.watching(), false);
+      later.close();
+    } finally {
+      await running.close();
+    }
+  });
+
   it("is told by the control, with the address that a push opens", async () => {
     let watching = true;
     let told = 0;
@@ -781,25 +822,38 @@ describe("the recipes and templates of the phone", () => {
     });
   });
 
-  it("are read anew after a few seconds, or at once after a change", () => {
+  it("are read anew where their files changed, looked for every few seconds, or at once after a change", () => {
     let clock = 0;
     let reads = 0;
+    let state = "a";
     const kept = cached(
       () => {
         reads += 1;
         return reads;
       },
       3000,
+      () => state,
       () => clock,
     );
     assert.equal(kept.get(), 1);
-    clock = 2999;
+    // Nothing changed: nothing is read, however long a phone listens.
+    for (clock = 0; clock < 60_000; clock += 400) {
+      assert.equal(kept.get(), 1);
+    }
+    state = "b";
     assert.equal(kept.get(), 1);
-    clock = 3000;
+    clock += 3000;
     assert.equal(kept.get(), 2);
     kept.clear();
     assert.equal(kept.get(), 3);
-    assert.equal(cached(() => "now", 10).get(), "now");
+    assert.equal(
+      cached(
+        () => "now",
+        10,
+        () => "",
+      ).get(),
+      "now",
+    );
   });
 
   it("are buttons under their headings, and fields with their values", () => {

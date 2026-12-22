@@ -258,6 +258,40 @@ describe("the box of the model in the window", () => {
     });
   });
 
+  it("is the same as each pixel looked at gives, wherever the bytes lie in their buffer", () => {
+    // A box as the pixels are looked at one after another, all of them.
+    const plain = (shown: Uint8Array, width: number, height: number) => {
+      const places = Array.from({ length: width * height }, (_, at) => at)
+        .filter((at) => shown[at * 4] !== 200)
+        .map((at) => [at % width, Math.floor(at / width)] as const);
+      const xs = places.map(([x]) => x);
+      const ys = places.map(([, y]) => y);
+      const [x, y] = [Math.min(...xs), Math.min(...ys)];
+      return {
+        x,
+        y,
+        width: Math.max(...xs) - x + 1,
+        height: Math.max(...ys) - y + 1,
+      };
+    };
+    const [width, height] = [9, 7];
+    // Two pixels of the model at every two places of the window.
+    for (let first = 0; first < width * height; first += 1) {
+      for (let second = first; second < width * height; second += 5) {
+        const bytes = new Uint8Array(width * height * 4 + 1);
+        const shown = bytes.subarray(1);
+        shown.set(grey(width, height));
+        shown.fill(0, first * 4, first * 4 + 4);
+        shown.fill(0, second * 4, second * 4 + 4);
+        assert.deepEqual(
+          changedBox(shown, grey(width, height), width, height),
+          plain(shown, width, height),
+          `${first} and ${second}`,
+        );
+      }
+    }
+  });
+
   it("leaves out a change of 48 summed over the three colours, and the alpha", () => {
     assert.equal(PIXEL_CHANGE, 48);
     const faint = painted(empty, 5, [2, 2], [216, 216, 216, 0]);

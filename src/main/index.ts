@@ -1,7 +1,13 @@
 // The entry of the main process, which only Electron runs: the E2E test covers it,
 // the unit tests cover startApp with fakes of Electron.
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -38,7 +44,8 @@ import { solidcraftHost } from "./solidcraft/build.ts";
 import type { Solidcraft } from "./solidcraft/link.ts";
 import type { Updater } from "./updates.ts";
 import { WorkPool } from "./work/thread.ts";
-import { codec, x1Laser, x1Live } from "./x1/index.ts";
+import { writtenFiles } from "./written-files.ts";
+import { codec, keychain, x1Laser, x1Live } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -185,9 +192,9 @@ function spawnClaude(
   }) as unknown as AgentProcess;
 }
 
-/** The configuration of MCP for the agents, which only the user may read. */
-function configFile(content: string): string {
-  const file = path.join(agentFolder(), "mcp.json");
+/** A file of the folder that the agents run in, which only the user may read: the configuration of MCP unless named. */
+function configFile(content: string, name = "mcp.json"): string {
+  const file = path.join(agentFolder(), name);
   writeFileSync(file, content, { mode: 0o600 });
   return file;
 }
@@ -312,8 +319,10 @@ const lateSolidcraft = (
     ));
   return {
     status: () => linked().then((each) => each.status()),
-    call: (tool, args) => linked().then((each) => each.call(tool, args)),
-    command: (id, params) => linked().then((each) => each.command(id, params)),
+    call: (tool, args, again) =>
+      linked().then((each) => each.call(tool, args, again)),
+    command: (id, params, again) =>
+      linked().then((each) => each.command(id, params, again)),
   };
 };
 
@@ -362,23 +371,10 @@ startApp(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
   ),
-  // The token of the C1's pairing, sealed by the system's keychain, else not kept.
+  // The token of the C1's pairing, sealed by the system's keychain, else kept only while
+  // the app runs.
   marksCutter(
-    c1Cutter(
-      app.getPath("userData"),
-      codec,
-      {
-        seal: (token) =>
-          safeStorage.isEncryptionAvailable()
-            ? safeStorage.encryptString(token).toString("base64")
-            : null,
-        open: (sealed) =>
-          safeStorage.isEncryptionAvailable()
-            ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
-            : "",
-      },
-      work,
-    ),
+    c1Cutter(app.getPath("userData"), codec, keychain, work),
     marksStandIn,
   ),
   problems,
@@ -402,6 +398,13 @@ startApp(
       },
       read: (file) => readFileSync(file),
       codec: nativeImage,
+      // What the builds saved, by which a model that the user changed since stays.
+      designs: {
+        ...writtenFiles(
+          path.join(app.getPath("userData"), "solidcraft-files.json"),
+        ),
+        exists: existsSync,
+      },
     },
     // The GIF of an animation, seconds of work, in the thread of the long work.
     (frames, width, height) => work.run("gif", { frames, width, height }),

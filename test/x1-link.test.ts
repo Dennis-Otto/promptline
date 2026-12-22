@@ -33,7 +33,12 @@ import {
   REQUEST_TIMEOUT,
   X1Link,
 } from "../src/main/x1/link.ts";
-import { MAX_MESSAGE, webSocketOver } from "../src/main/x1/websocket.ts";
+import {
+  CLOSE_TIME,
+  HANDSHAKE_TIME,
+  MAX_MESSAGE,
+  webSocketOver,
+} from "../src/main/x1/websocket.ts";
 import { FakeClock, FakeX1, type Json, settle } from "./x1-fakes.ts";
 
 describe("the frames of the X1", () => {
@@ -264,6 +269,74 @@ describe("the WebSocket to the X1", () => {
     assert.deepEqual(closes, ["closed"]);
   });
 
+  /** A connection that stands, over a socket whose other end the test plays. */
+  async function opened() {
+    const { socket, written } = pair();
+    const opening = webSocketOver(socket, "h", "/", "o", "a2V5");
+    socket.push(
+      Buffer.from(
+        `HTTP/1.1 101 OK\r\nSec-WebSocket-Accept: ${accept("a2V5")}\r\n\r\n`,
+      ),
+    );
+    return { socket, written, link: await opening };
+  }
+
+  it("joins the parts of a large message once, however small they come", async (test) => {
+    const { socket, link } = await opened();
+    const messages: Uint8Array[] = [];
+    link.listen({
+      message: (data) => messages.push(data),
+      close: () => undefined,
+    });
+    const photo = Uint8Array.from({ length: 200_000 }, (_, at) => at % 251);
+    const frame = Buffer.concat([
+      serverFrame(2, photo),
+      serverFrame(2, new Uint8Array([1])),
+    ]);
+    const joined = test.mock.method(Buffer, "concat");
+    for (let at = 0; at < frame.length; at += 1000) {
+      socket.emit("data", frame.subarray(at, at + 1000));
+    }
+    // Not with each of the two hundred parts.
+    assert.equal(joined.mock.callCount(), 1);
+    assert.deepEqual(
+      messages.map((data) => new Uint8Array(data)),
+      [photo, new Uint8Array([1])],
+    );
+  });
+
+  it("passes over what still comes once it is closed, and cuts off a laser that doesn't end its side", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const { socket, link } = await opened();
+    const messages: number[][] = [];
+    const closes: string[] = [];
+    link.listen({
+      message: (data) => {
+        messages.push([...data]);
+        link.close();
+      },
+      close: (why) => closes.push(why),
+    });
+    // Closed by who hears the first message: the second, whole or not, is for nobody.
+    const more = serverFrame(2, new Uint8Array([2]));
+    socket.emit(
+      "data",
+      Buffer.concat([serverFrame(2, new Uint8Array([1])), more]),
+    );
+    socket.emit("data", more);
+    assert.deepEqual(messages, [[1]]);
+    assert.deepEqual(closes, ["closed"]);
+    assert.equal(socket.destroyed, false);
+    test.mock.timers.tick(CLOSE_TIME);
+    assert.equal(socket.destroyed, true);
+    // One that ends its side at once needs no cut.
+    const other = await opened();
+    other.link.close();
+    other.socket.emit("close");
+    test.mock.timers.tick(CLOSE_TIME);
+    assert.equal(other.socket.destroyed, false);
+  });
+
   it("ends where the socket fails or closes, or a message is too large", async () => {
     for (const end of ["error", "close", "large", "large-parts"] as const) {
       const { socket } = pair();
@@ -332,6 +405,30 @@ describe("the WebSocket to the X1", () => {
     const closed = webSocketOver(closing.socket, "h", "/", "o");
     closing.socket.emit("close");
     await assert.rejects(closed, /closed the connection/);
+  });
+
+  it("gives up on a laser that takes the connection but never answers the handshake", async (test) => {
+    test.mock.timers.enable({ apis: ["setTimeout"] });
+    const { socket } = pair();
+    const opening = webSocketOver(socket, "h", "/", "o", "a2V5");
+    // A part of an answer is none.
+    socket.push(Buffer.from("HTTP/1.1 101 OK\r\n"));
+    test.mock.timers.tick(HANDSHAKE_TIME);
+    await assert.rejects(opening, /didn't answer in time/);
+    assert.equal(socket.destroyed, true);
+    // The link says that the laser is out of reach, so that whoever asked goes on.
+    const link = new X1Link(
+      () => webSocketOver(pair().socket, "h", "/", "o"),
+      new FakeClock(),
+      "UTC",
+    );
+    const connecting = assert.rejects(
+      link.connect("token-1"),
+      (error: unknown) => (error as LaserError).problem === "unreachable",
+    );
+    test.mock.timers.tick(HANDSHAKE_TIME);
+    await connecting;
+    assert.equal(link.connected, false);
   });
 });
 

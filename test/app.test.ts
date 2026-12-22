@@ -17,7 +17,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, mock } from "node:test";
 import { strToU8, zipSync } from "fflate";
-import type { AgentProcess } from "../src/main/agents/claude.ts";
+import {
+  type AgentProcess,
+  CLAUDE_ENVIRONMENT,
+} from "../src/main/agents/claude.ts";
+import { CODEX_RULES_FILE } from "../src/main/agents/codex-chat.ts";
 import {
   type AgentHost,
   accentColor,
@@ -38,7 +42,7 @@ import type { TabInfo, TabList } from "../src/main/document-tabs.ts";
 import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
-import type { McpOptions } from "../src/main/mcp/server.ts";
+import { type McpOptions, RULES } from "../src/main/mcp/server.ts";
 import { PictureSpend } from "../src/main/picture-spend.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
@@ -1946,7 +1950,7 @@ describe("the chat of the app", () => {
       runs[0]?.args[(runs[0]?.args.indexOf("--effort") ?? 0) + 1],
       "medium",
     );
-    assert.deepEqual(runs[0]?.environment, { ENABLE_TOOL_SEARCH: "false" });
+    assert.deepEqual(runs[0]?.environment, CLAUDE_ENVIRONMENT);
     // No row of its cost: this Claude Code told nothing of it.
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -2763,6 +2767,99 @@ describe("the chat of the app", () => {
     assert.equal(quitting.prevented, 1);
   });
 
+  it("ends Codex at its message and the pictures that are made before the app quits", async () => {
+    const fake = fakeElectron(false);
+    const state = { started: 0, kills: 0 };
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      // Codex at work, which reads its message once and hears of nothing after it.
+      spawn: () => {
+        state.started += 1;
+        const closing: ((code: number) => void)[] = [];
+        let end = () => {};
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise<void>((resolve) => {
+              end = resolve;
+            });
+          })(),
+          stderr: chunks(""),
+          kill: () => {
+            state.kills += 1;
+            end();
+            setImmediate(() => {
+              for (const close of closing) {
+                close(1);
+              }
+            });
+          },
+          on: (event: string, listener: (code: number) => void) => {
+            if (event === "close") {
+              closing.push(listener);
+            }
+          },
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath },
+      agents,
+    );
+    await fake.becomeReady();
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const asking = fake.handlers.get("chat")?.(
+      ...([event, "Draw a box"] as never[]),
+    );
+    await until(() => state.started === 1);
+    const jobs = fake.served[0]?.pictureJobs as NonNullable<
+      McpOptions["pictureJobs"]
+    >;
+    let cancelled = 0;
+    jobs.start(
+      1,
+      (run) =>
+        new Promise((resolve) => {
+          run.signal.addEventListener("abort", () => {
+            cancelled += 1;
+            resolve({ files: [] });
+          });
+        }),
+    );
+    const quits = () => fake.calls.filter((call) => call === "quit").length;
+    const before = quits();
+    let prevented = 0;
+    const quit = () =>
+      fake.appListeners.get("will-quit")?.(
+        ...([{ preventDefault: () => (prevented += 1) }] as never[]),
+      );
+    quit();
+    assert.equal(prevented, 1);
+    assert.ok(state.kills > 0);
+    assert.equal(cancelled, 1);
+    await until(() => quits() === before + 1);
+    await asking;
+    // Stopped, not failed, and nothing starts again meanwhile.
+    assert.deepEqual(sent.at(-1), [
+      "chat-event",
+      { type: "done", ok: false, text: "" },
+    ]);
+    assert.equal(state.started, 1);
+    // The app goes at once now.
+    quit();
+    assert.equal(prevented, 1);
+  });
+
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
     // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
@@ -2788,9 +2885,13 @@ describe("the chat of the app", () => {
       prompt: string;
     }[] = [];
     const fake = fakeElectron(false);
+    const written: [string, string | undefined][] = [];
     const agents: AgentHost = {
       attachments: (files) => files.map((file) => `/agent/${file.name}`),
-      configFile: () => "mcp.json",
+      configFile: (content, name) => {
+        written.push([content, name]);
+        return name ?? "mcp.json";
+      },
       spawn: (args, command, environment) => {
         const run = { args, command, environment, prompt: "" };
         runs.push(run);
@@ -2859,6 +2960,9 @@ describe("the chat of the app", () => {
     assert.equal(codex?.command, process.execPath);
     assert.equal(codex?.args[0], "exec");
     assert.ok(codex?.args.includes("gpt-6.2-sol"));
+    // The rules of the server lie in the folder that it runs in, as it reads only the
+    // first line of those that a server gives.
+    assert.deepEqual(written.at(-1), [RULES, CODEX_RULES_FILE]);
     const token = codex?.environment?.PROMPTLINE_CHAT_TOKEN as string;
     assert.equal(fake.served[0]?.clients.get(token), "Codex");
     assert.match(
@@ -5289,6 +5393,8 @@ describe("the chat of the app", () => {
     };
     const taken: unknown[][] = [];
     let lidOpen = true;
+    /** What happens while the X1 takes its photo. */
+    let meanwhile: () => Promise<void> = async () => {};
     const unused = async () => {
       throw new Error("unused");
     };
@@ -5302,6 +5408,7 @@ describe("the chat of the app", () => {
         if (lidOpen) {
           throw new Error("The lid is open");
         }
+        await meanwhile();
         return {
           photo: {
             src: "data:image/jpeg;base64,AAAA",
@@ -5361,6 +5468,27 @@ describe("the chat of the app", () => {
         ["far", 3],
       ]);
       assert.equal(fake.served[0]?.history.document.bed?.photo?.camera, "far");
+      // A new tab waits until the photo lies in its project, and the window says why.
+      const newTab = () =>
+        fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+      const tabs = () => {
+        const list = fake.handlers.get("tabs")?.(...([{}] as never[])) as
+          | { tabs: unknown[] }
+          | undefined;
+        return list?.tabs.length;
+      };
+      meanwhile = async () => {
+        await newTab();
+        assert.equal(tabs(), 1);
+      };
+      fake.sent.length = 0;
+      assert.deepEqual(await photo(), { ok: true });
+      assert.deepEqual(
+        fake.sent.find(([channel]) => channel === "depth-progress"),
+        ["depth-progress", { kind: "tab-kept" }],
+      );
+      await newTab();
+      assert.equal(tabs(), 2);
     } finally {
       await phone.quit();
     }
@@ -5478,7 +5606,8 @@ describe("the chat of the app", () => {
       // One that the window can't choose.
       assert.deepEqual(await choose(99), {
         ok: false,
-        message: "Not now: an agent is at work, or the tab was closed.",
+        message:
+          "Not now: an agent or a device is at work, or the tab was closed.",
       });
     } finally {
       await phone.quit();

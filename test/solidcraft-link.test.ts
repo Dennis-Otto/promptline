@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  oneWork,
   SOLIDCRAFT_PORT,
   Solidcraft,
   type SolidcraftDeps,
@@ -264,6 +265,60 @@ describe("the link to SolidCraft", () => {
     assert.equal(broken.closed(), 1);
     assert.equal(fake.opened.length, 2);
     assert.deepEqual(fresh.calls, [["batch", { commands: [] }]]);
+  });
+
+  it("fails rather than go on in a new window once a work began, and so does each step after it", async () => {
+    let open = true;
+    const taken = fakeSession(async (tool) => {
+      if (!open) {
+        throw new Error("Connection closed");
+      }
+      return said(tool);
+    });
+    const next = fakeSession(async () => said("anew"));
+    const { deps, opened } = fakeDeps({
+      sessions: [taken.session, next.session],
+    });
+    const link = new Solidcraft(deps);
+    const work = oneWork(link);
+    assert.equal((await work.command("file.new")).text, "call_command");
+    assert.equal((await work.call("batch", {})).text, "batch");
+    open = false;
+    const closed = { problem: "closed", message: /in the middle of its work/ };
+    await assert.rejects(work.call("batch", {}), closed);
+    await assert.rejects(work.command("file.save"), closed);
+    assert.equal(taken.closed(), 1);
+    assert.equal(opened.length, 1);
+    // The next work starts SolidCraft again.
+    assert.equal((await oneWork(link).call("batch", {})).text, "anew");
+    assert.equal(opened.length, 2);
+  });
+
+  it("starts SolidCraft again for the first step of a work, whose window the user closed since the last", async () => {
+    let open = true;
+    const taken = fakeSession(async (tool) => {
+      if (!open) {
+        throw new Error("Connection closed");
+      }
+      return said(tool);
+    });
+    const next = fakeSession(async () => {
+      throw new SolidcraftError("failed", "No such tab.");
+    });
+    const { deps } = fakeDeps({ sessions: [taken.session, next.session] });
+    const link = new Solidcraft(deps);
+    await oneWork(link).command("document.list");
+    open = false;
+    const work = oneWork(link);
+    // A refusal is an answer: the work goes on after it.
+    for (const step of [0, 1]) {
+      await assert.rejects(
+        work.command("document.activate"),
+        { problem: "failed", message: "No such tab." },
+        `step ${step}`,
+      );
+    }
+    assert.equal(next.calls.length, 2);
   });
 
   it("fails with SolidCraft's words where the new talk breaks too", async () => {

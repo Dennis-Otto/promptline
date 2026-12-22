@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { depthLookText } from "../src/renderer/depth-bar.ts";
 
+describe("the bar of a tab that stays", () => {
+  it("says that a device still brings a photo or a scan for the project", () => {
+    assert.deepEqual(depthLookText({ kind: "tab-kept" }, "en", 0), {
+      title: "This project stays open for now",
+      detail: "A device is still bringing its photo or scan into it.",
+      busy: false,
+    });
+    assert.match(
+      depthLookText({ kind: "tab-kept" }, "de", 0).title,
+      /bleibt vorerst offen/,
+    );
+  });
+});
+
 describe("the bar of a picture made sharp", () => {
   it("says how far the model that makes pictures sharp downloaded, in German too", () => {
     assert.deepEqual(

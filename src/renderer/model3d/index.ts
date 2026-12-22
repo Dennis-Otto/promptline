@@ -57,7 +57,7 @@ import {
   type PackedShape,
   sameShape,
 } from "../../shared/solid/packed.ts";
-import type { StillPlan } from "../../shared/solid/stills.ts";
+import type { StillDetail, StillPlan } from "../../shared/solid/stills.ts";
 import {
   controlsHtml,
   faceKey,
@@ -361,6 +361,105 @@ const STILL_FILL = 0.9;
 /** The width of a picture on the sheet, in pixels, and the room of its number. */
 const SHEET_WIDTH = 360;
 const SHEET_GAP = 8;
+
+/** The close look at a small part: the room beside the picture, and the circle in it, as shares of its height. */
+const DETAIL_ROOM = 0.66;
+const DETAIL_CIRCLE = 0.6;
+
+/** How thick the lines round a close look are, as a share of the height of the picture. */
+const DETAIL_LINE = 0.004;
+
+/** The camera of a close look: from the direction of the plan, its circle filled by what it shows. */
+function detailCamera(plan: StillPlan, detail: StillDetail): PerspectiveCamera {
+  const camera = new PerspectiveCamera(STILL_FOV, 1, 1, 1000);
+  camera.up.set(0, 0, 1);
+  const radius = Math.max(detail.radius, 1);
+  const distance = radius / Math.sin((STILL_FOV * Math.PI) / 360);
+  const target = new Vector3(...detail.target);
+  camera.position
+    .copy(target)
+    .addScaledVector(new Vector3(...aimEye(plan.yaw, plan.pitch)), distance);
+  camera.lookAt(target);
+  // Past what stands before the part, which would fill the circle.
+  camera.near = Math.max(0.1, distance - radius * 2);
+  camera.far = distance + radius * 40;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+/**
+ * The picture with the close look beside it: a circle round the small part in the
+ * picture, joined by two lines to the large circle that shows it, as a drawing of a
+ * manual marks a detail. `close` draws the close look onto the canvas of the picture.
+ */
+function withDetail(
+  canvas: HTMLCanvasElement,
+  camera: PerspectiveCamera,
+  detail: StillDetail,
+  close: () => void,
+): HTMLCanvasElement {
+  const { width, height } = canvas;
+  const page = document.createElement("canvas");
+  page.width = Math.round(width + height * DETAIL_ROOM);
+  page.height = height;
+  const pen = page.getContext("2d") as CanvasRenderingContext2D;
+  pen.fillStyle = "#ffffff";
+  pen.fillRect(0, 0, page.width, page.height);
+  pen.drawImage(canvas, 0, 0);
+  // Where the part lies in the picture, and how large it is there.
+  const middle = new Vector3(...detail.target);
+  const at = middle.clone().project(camera);
+  const depth = middle.distanceTo(camera.position);
+  const small =
+    (detail.radius / (depth * Math.tan((STILL_FOV * Math.PI) / 360))) *
+    (height / 2);
+  const [x, y] = [((at.x + 1) / 2) * width, ((1 - at.y) / 2) * height];
+  const large = (height * DETAIL_CIRCLE) / 2;
+  const [cx, cy] = [page.width - large - height * 0.02, height / 2];
+  pen.lineWidth = height * DETAIL_LINE;
+  pen.strokeStyle = ARROW;
+  // The two lines that touch both circles from outside, above and below.
+  const apart = Math.hypot(cx - x, cy - y);
+  const heading = Math.atan2(cy - y, cx - x);
+  const open = Math.acos((small - large) / apart);
+  pen.beginPath();
+  for (const side of [1, -1]) {
+    const angle = heading + side * open;
+    const [ax, ay] = [Math.cos(angle), Math.sin(angle)];
+    pen.moveTo(x + small * ax, y + small * ay);
+    pen.lineTo(cx + large * ax, cy + large * ay);
+  }
+  pen.globalAlpha = 0.45;
+  pen.stroke();
+  pen.globalAlpha = 1;
+  pen.beginPath();
+  pen.arc(x, y, small, 0, Math.PI * 2);
+  pen.stroke();
+  close();
+  const edge = Math.min(width, height);
+  pen.save();
+  pen.beginPath();
+  pen.arc(cx, cy, large, 0, Math.PI * 2);
+  pen.clip();
+  pen.drawImage(
+    canvas,
+    (width - edge) / 2,
+    (height - edge) / 2,
+    edge,
+    edge,
+    cx - large,
+    cy - large,
+    large * 2,
+    large * 2,
+  );
+  pen.restore();
+  pen.lineWidth = height * DETAIL_LINE * 1.5;
+  pen.beginPath();
+  pen.arc(cx, cy, large, 0, Math.PI * 2);
+  pen.stroke();
+  return page;
+}
 
 /** A canvas as the bytes of a JPEG. */
 async function jpegOf(canvas: HTMLCanvasElement): Promise<Uint8Array> {
@@ -758,12 +857,39 @@ export async function renderStills(
       floor.position.set(plan.target[0], plan.target[1], plan.floor - 0.02);
       floor.scale.set(reach * 20, reach * 20, 1);
       renderer.render(scene, camera);
-      pictures.push(await jpegOf(canvas));
+      const { detail } = plan;
+      const picture = detail
+        ? withDetail(canvas, camera, detail, () => {
+            // The same scene and shadows, square in the middle of the canvas.
+            const edge = Math.min(options.width, options.height);
+            const [left, bottom] = [
+              (options.width - edge) / 2,
+              (options.height - edge) / 2,
+            ];
+            renderer.setViewport(left, bottom, edge, edge);
+            renderer.render(scene, detailCamera(plan, detail));
+            renderer.setViewport(0, 0, options.width, options.height);
+          })
+        : canvas;
+      pictures.push(await jpegOf(picture));
       const column = at % columns;
       const row = Math.floor(at / columns);
       const x = SHEET_GAP + column * (SHEET_WIDTH + SHEET_GAP);
       const y = SHEET_GAP + row * (sheetHeight + SHEET_GAP);
-      sheetContext.drawImage(canvas, x, y, SHEET_WIDTH, sheetHeight);
+      // A picture with a close look is wider: whole on the sheet, over white.
+      const scale = Math.min(
+        SHEET_WIDTH / picture.width,
+        sheetHeight / picture.height,
+      );
+      sheetContext.fillStyle = "#ffffff";
+      sheetContext.fillRect(x, y, SHEET_WIDTH, sheetHeight);
+      sheetContext.drawImage(
+        picture,
+        x + (SHEET_WIDTH - picture.width * scale) / 2,
+        y + (sheetHeight - picture.height * scale) / 2,
+        picture.width * scale,
+        picture.height * scale,
+      );
       sheetContext.fillStyle = "#1d1d1f";
       sheetContext.fillRect(x, y, 34, 26);
       sheetContext.fillStyle = "#ffffff";

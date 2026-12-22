@@ -336,8 +336,9 @@ describe("a series of names from the main process", () => {
         process: null,
       },
     ]);
+    // As Excel in Germany saves a CSV, in Windows-1252.
     const attached = attachedFiles(() =>
-      new TextEncoder().encode("Name;Ort\nBen;Bonn\nCarla;Köln"),
+      Buffer.from("Name;Ort\nBen;Bonn\nCarla;Köln", "latin1"),
     );
     attached.add("/chat/names.csv");
     const space = workspace(document, { attachment: attached.read });

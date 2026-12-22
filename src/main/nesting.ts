@@ -258,8 +258,9 @@ export function failure(error: unknown): NestMessage {
 /**
  * Fills the material of the drawing as the history has it now with the drawings of SVG
  * files at the largest size that fits, beside the main process, and shows each size
- * that it tries and each way at the size found; then commits its result and only then
- * shows nothing more. Cancelled where the drawing changed meanwhile.
+ * that it tries and each way at the size found; then commits its result, which may take
+ * a moment, and only then shows nothing more. Cancelled where the drawing changed
+ * meanwhile.
  */
 export async function fillShown(
   nesting: Nesting,
@@ -267,7 +268,7 @@ export async function fillShown(
   files: readonly SvgFile[],
   options: FillOptions,
   show: (look: NestLook | null) => void,
-  commit: (made: Filled) => void,
+  commit: (made: Filled) => unknown,
 ): Promise<NestOutcome<Filled>> {
   const start = history.document;
   try {
@@ -278,7 +279,7 @@ export async function fillShown(
     if (outcome.kind === "cancelled" || history.document !== start) {
       return { kind: "cancelled" };
     }
-    commit(outcome.result);
+    await commit(outcome.result);
     return outcome;
   } finally {
     show(null);

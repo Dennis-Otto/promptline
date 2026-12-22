@@ -40,6 +40,8 @@ export type LaserProblem =
   | "no-scan"
   /** The red dot of the X1 doesn't reach the point to measure. */
   | "out-of-reach"
+  /** A measurement of the X1 broke off, and its bed may still stand raised. */
+  | "bed-raised"
   /** The lid of the X1 or the O1 is open, so that it doesn't measure or scan. */
   | "lid-open"
   /** The device does something else, such as a job, and doesn't start a scan. */

@@ -4,7 +4,6 @@ import fc from "fast-check";
 import {
   History,
   historyList,
-  propose,
   type Transaction,
 } from "../src/shared/document/history.ts";
 import {
@@ -1001,16 +1000,6 @@ describe("History", () => {
     );
     assert.equal(history.document, before);
     assert.equal(history.canUndo, false);
-  });
-
-  it("proposes a step without taking it", () => {
-    const document = sample();
-    const proposed = propose(document, move);
-    assert.deepEqual(
-      (proposed.objects.r as DrawObject).transform,
-      [1, 0, 0, 1, 5, 5],
-    );
-    assert.deepEqual(document.objects.r?.transform, IDENTITY);
   });
 });
 

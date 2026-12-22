@@ -69,9 +69,12 @@ export interface PrinterStore {
   write(record: PrinterRecord | null): void;
 }
 
-/** A scan of a board that xTool Studio keeps: its bytes, and when it was made. */
+/**
+ * A scan of a board that xTool Studio keeps: when it was made, and what reads its bytes,
+ * which only a scan not read before takes.
+ */
 export interface StudioScan {
-  readonly bytes: Uint8Array;
+  readonly read: () => Uint8Array;
   readonly taken: Date;
 }
 
@@ -120,6 +123,25 @@ export interface BoardScan extends Capture {
 
 /** Shows the blanks of a scan as they are found: the scan, and what the stage found. */
 export type BlankLook = (photo: BedPhoto, stage: BlankStage) => void;
+
+/** The board that lies in the O1, where it scans it; a LaserError where it doesn't or the lid is open. */
+async function scannedBoard(link: PrinterLink): Promise<O1Board> {
+  const said = await link.request("GET", PERIPHERALS);
+  if (said.lid === true) {
+    throw new LaserError(
+      "lid-open",
+      "The lid of the O1 is open: close it first.",
+    );
+  }
+  const board = PALLETS[Number(said.pallet)];
+  if (!board) {
+    throw new LaserError(
+      "wrong-board",
+      "No board lies in the O1 that it scans: put in its large or its small board.",
+    );
+  }
+  return board;
+}
 
 /** Stitches the strips of a scan in the main process itself, as the tests do. */
 export const stitchHere = (ask: StripsAsk): Promise<Rgba | null> =>
@@ -221,7 +243,8 @@ export class Printer {
       const { link } = this.deps.link(record.ip, record.fingerprint);
       try {
         const token = await link.connect(record.token);
-        if (token !== record.token) {
+        // Kept, unless the user forgot the O1 meanwhile.
+        if (token !== record.token && this.deps.store.read()) {
           this.deps.store.write({ ...record, token });
         }
         return await work(link);
@@ -248,8 +271,10 @@ export class Printer {
    * material found on it. First the O1 is asked, which moves nothing: whether its lid
    * is closed, which board lies in it, whether it does something else, and how its
    * scanner is calibrated; then `confirm` asks the user with the board, and only on a
-   * yes does the head move. Null where the user said no. Each step of the scan says
-   * itself to `progress`. The scan is kept as the last one, newer than Studio's.
+   * yes does the head move. As the answer may take minutes, the lid and the board are
+   * looked at once more after it, and another board is another question. Null where the
+   * user said no. Each step of the scan says itself to `progress`. The scan is kept as
+   * the last one, newer than Studio's.
    */
   async scanBoard(
     confirm: (board: O1Board) => Promise<boolean>,
@@ -258,20 +283,7 @@ export class Printer {
   ): Promise<BoardScan | null> {
     return this.#linked(async (link) => {
       progress({ step: "check", done: 0, of: 1 });
-      const said = await link.request("GET", PERIPHERALS);
-      if (said.lid === true) {
-        throw new LaserError(
-          "lid-open",
-          "The lid of the O1 is open: close it first.",
-        );
-      }
-      const board = PALLETS[Number(said.pallet)];
-      if (!board) {
-        throw new LaserError(
-          "wrong-board",
-          "No board lies in the O1 that it scans: put in its large or its small board.",
-        );
-      }
+      let board = await scannedBoard(link);
       await freeForScan(link);
       const file = await link.download(FILE_TYPE.config, CALIBRATION_FILE);
       let calibration: unknown = null;
@@ -280,10 +292,16 @@ export class Printer {
       } catch {
         // A calibration that isn't JSON plans no scan, as below.
       }
-      const plan = boardPlan(calibration, board);
+      let plan = boardPlan(calibration, board);
       const config = await scanConfig(link);
-      if (!(await confirm(board))) {
-        return null;
+      let agreed: O1Board | null = null;
+      while (agreed !== board) {
+        if (!(await confirm(board))) {
+          return null;
+        }
+        agreed = board;
+        board = await scannedBoard(link);
+        plan = boardPlan(calibration, board);
       }
       const strips = (await scanStrips(link, plan, config, progress)).map(
         (bytes) => this.deps.codec.decode(bytes),
@@ -375,7 +393,21 @@ export class Printer {
         "xTool Studio keeps no scan of the O1's board yet.",
       );
     }
-    const raw = this.deps.codec.decode(scan.bytes);
+    const read = this.#studio;
+    if (read && read.taken === scan.taken.getTime()) {
+      return read.scan;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = scan.read();
+    } catch {
+      // Studio took the file away or still writes it.
+      throw new LaserError(
+        "transfer",
+        "xTool Studio's scan of the O1's board can't be read just now.",
+      );
+    }
+    const raw = this.deps.codec.decode(bytes);
     const image = raw ? boardCrop(raw) : null;
     if (!(raw && image)) {
       throw new LaserError(
@@ -384,10 +416,6 @@ export class Printer {
       );
     }
     // The large board's scan is more than three times as long as the small one's.
-    const read = this.#studio;
-    if (read && read.taken === scan.taken.getTime()) {
-      return read.scan;
-    }
     const found = await this.#onBoard(
       image,
       boardScale(raw),

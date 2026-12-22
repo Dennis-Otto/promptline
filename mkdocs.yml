@@ -13,7 +13,7 @@
 # https://squidfunk.github.io/mkdocs-material/
 INHERIT: .github/mkdocs-blueprint.yml
 site_name: "Promptline"
-site_description: "Desktop app for the xTool X1 laser, the O1 printer and the C1 cutter: an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine, builds them in 3D and opens them in xTool Studio with the settings of each layer, on Windows, macOS and Linux."
+site_description: "Describe a part in the chat: Claude Code or Codex draws it in millimetres, checks it for the xTool X1, O1 or C1, shows it in 3D and opens it in xTool Studio, on Windows, macOS and Linux."
 # The website of the owner itself lives at the root of its address.
 site_url: https://dennis-otto.github.io/promptline/
 repo_url: https://github.com/Dennis-Otto/promptline
@@ -37,23 +37,33 @@ copyright: "© 2026 Dennis Otto"
 #         name: Deutsch
 #         build: true
 
-# The menu. A tab in the header for each section. The hooks of the blueprint write
+# The menu. A tab in the header for each section, few enough to fit into it. The hooks of the blueprint write
 # the page of the automation, what each workflow does and when it runs, from
 # .github/workflows/ at every build; a page docs/automation.md of your own replaces it.
 nav:
   - Home: index.md
-  - Concept: concept.md
-  - Parametric design: parametric.md
+  - Start:
+      - What Promptline does: features.md
+      - Your first project: first-project.md
+      - When something goes wrong: troubleshooting.md
+      - Releases and installers: releases.md
+  - Draw:
+      - Working by hand: editor.md
+      - Parametric design: parametric.md
+      - Pictures: pictures.md
+      - In 3D before you cut: 3d.md
+  - Chat:
+      - The check and the chat: check-and-chat.md
+      - On your phone: phone.md
+      - Agents over MCP: mcp.md
   - xTool devices: xtool-devices.md
-  - Agents over MCP: mcp.md
-  - The check and the chat: check-and-chat.md
-  - On your phone: phone.md
-  - Releases and installers: releases.md
-  - Roadmap: roadmap.md
-  - Security design: security.md
-  - Performance: performance.md
-  - automation.md
-  - Decisions: decisions/README.md
+  - Project:
+      - Concept: concept.md
+      - Roadmap: roadmap.md
+      - Performance: performance.md
+      - Security design: security.md
+      - automation.md
+      - Decisions: decisions/README.md
 
 # The logo of the app in the header and as the icon of the tab.
 theme:

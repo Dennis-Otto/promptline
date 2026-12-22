@@ -47,6 +47,8 @@ const EN = {
   "tabs.duplicate": "Duplicate Tab",
   "tabs.closeOthers": "Close Other Tabs",
   "tabs.edited": "Edited",
+  "tabs.kept": "This project stays open for now",
+  "tabs.keptWhy": "A device is still bringing its photo or scan into it.",
   "tabs.opensLater":
     "The project opens in a tab of its own once the work in this one is done.",
   "window.edited": "{name} — Edited",
@@ -419,6 +421,7 @@ const EN = {
     "Find each part by its letter on the plates, as the laser cuts them.",
   "guide.plate": "Plate {n}",
   "guide.onPlates": "Plates {plates}",
+  "guide.stepsFromTo": "Steps {from} to {to}",
   "guide.turnJig":
     "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
   "guide.turnFrame":
@@ -1161,6 +1164,8 @@ const EN = {
     "Turn it on, then scan the QR code with the camera of your phone. Your phone sees the chat and the canvas in its browser, and writes to the agent from the sofa.",
   "phone.noNetwork":
     "This computer is in no home network. Connect it to your Wi-Fi.",
+  "phone.paused":
+    "A wrong code was typed five times, so the last code no longer pairs a phone. A new one comes in a moment.",
   "phone.others": "Other addresses of this computer: {list}",
   "phone.scan":
     "Scan the code with the camera of your phone, in the same Wi-Fi as this computer. It pairs one phone and works for {minutes} min.",
@@ -1232,7 +1237,8 @@ const EN = {
   "phone.bedPhotoFailed": "No photo of the bed: {message}",
   "phone.look": "As lasered, in the material",
   "phone.project": "Project",
-  "phone.tabRefused": "Not now: an agent is at work, or the tab was closed.",
+  "phone.tabRefused":
+    "Not now: an agent or a device is at work, or the tab was closed.",
   "phone.library": "Recipes and templates",
   "phone.recipes": "Recipes",
   "phone.templates": "Templates",
@@ -2338,6 +2344,8 @@ const EN = {
   "solidcraft.missingDetail":
     "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
   "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.closed":
+    "SolidCraft was closed or stopped answering while it built. Choose Build in SolidCraft again.",
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
@@ -2348,6 +2356,8 @@ const EN = {
   "solidcraft.rebuiltOne": "Rebuilt 1 part",
   "solidcraft.kept": "kept {count} as built",
   "solidcraft.keptOne": "kept 1 as built",
+  "solidcraft.spared":
+    "{spared} stays as it is, as you may have changed it: this model is in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -2581,6 +2591,8 @@ const EN = {
     "Select the outline of a blank, or lay a blank on the board and scan it.",
   "o1.problemTooLarge": "The blank is too large for a jig on the O1's board.",
   "o1.problemNoPlate": "The drawing takes no plate more: remove one first.",
+  "o1.problemChanged":
+    "The drawing changed while the prints went into place: do it once more.",
   "o1.look.blanks": "Placing on the blanks",
   "o1.look.blanksCount": "{count} blank(s)",
   "o1.look.parts": "Printing onto the cut parts",
@@ -2602,6 +2614,8 @@ const EN = {
     "The C1 has no scan yet: start one with Start scan, at the C1 or in xTool Studio.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
+  "laser.problemBedRaised":
+    "The measurement broke off, and the bed of the {device} may still stand raised. Measure the height again, here or in xTool Studio: that lowers the bed first.",
   "laser.problemLidOpen":
     "The lid of the {device} is open: close it and try again.",
   "laser.problemBusy":
@@ -3260,6 +3274,8 @@ const EN = {
     "{count} step(s) of the {machine} cut a print of the O1 higher than {size} mm, which xTool Studio refuses: print fewer layers.",
   "check.too-thick":
     "{count} step(s) of the {machine} take material thicker than the {size} mm it takes.",
+  "check.vinyl-laser":
+    "{count} object(s) are vinyl on a plate that the {machine} cuts. Vinyl is PVC, which gives off chlorine under a laser: cut it on the C1.",
   "check.step-order":
     "{count} step(s) were opened or done before the step that their material goes through first.",
   "takes.sidebarWidth":
@@ -3985,6 +4001,10 @@ const EN = {
     "Each colour goes on a layer and a plate of its own, kiss cut: a job for each sheet of vinyl. Lift each colour with transfer tape and lay its marks on those of the colour before.",
   "vinyl.make": "Cut in Vinyl",
   "vinyl.refused": "The margin is above 0 and at most {most} mm.",
+  "vinyl.laser":
+    "Vinyl is PVC, which the laser of the {machine} must never cut: it gives off chlorine. Make plate {plate} one of the C1 first.",
+  "vinyl.printer":
+    "The {machine} prints and cuts nothing: make plate {plate} one of the C1 first.",
   "vinyl.layer": "Vinyl {color}",
   "vinyl.plate": "Colour {number}: {color}",
   "vinyl.mark": "Registration mark",
@@ -4123,6 +4143,8 @@ const DE: Record<MessageKey, string> = {
   "tabs.duplicate": "Tab duplizieren",
   "tabs.closeOthers": "Andere Tabs schließen",
   "tabs.edited": "Bearbeitet",
+  "tabs.kept": "Dieses Projekt bleibt vorerst offen",
+  "tabs.keptWhy": "Ein Gerät holt noch sein Foto oder seinen Scan dafür.",
   "tabs.opensLater":
     "Das Projekt öffnet sich in einem eigenen Tab, sobald die Arbeit in diesem fertig ist.",
   "window.edited": "{name} — Bearbeitet",
@@ -4494,6 +4516,7 @@ const DE: Record<MessageKey, string> = {
     "Finde jedes Teil an seinem Buchstaben auf den Platten, so wie der Laser sie schneidet.",
   "guide.plate": "Platte {n}",
   "guide.onPlates": "Platten {plates}",
+  "guide.stepsFromTo": "Schritte {from} bis {to}",
   "guide.turnJig":
     "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
   "guide.turnFrame":
@@ -5242,6 +5265,8 @@ const DE: Record<MessageKey, string> = {
     "Schalte es ein und scanne den QR-Code mit der Kamera deines Handys. Dein Handy zeigt dann Chat und Arbeitsfläche im Browser, und du schreibst dem Agenten vom Sofa aus.",
   "phone.noNetwork":
     "Dieser Computer ist in keinem Heimnetz. Verbinde ihn mit deinem WLAN.",
+  "phone.paused":
+    "Fünfmal wurde ein falscher Code eingegeben, deshalb koppelt der letzte Code kein Handy mehr. Gleich kommt ein neuer.",
   "phone.others": "Weitere Adressen dieses Computers: {list}",
   "phone.scan":
     "Scanne den Code mit der Kamera deines Handys, im selben WLAN wie dieser Computer. Er koppelt ein Handy und gilt {minutes} Min.",
@@ -5315,7 +5340,7 @@ const DE: Record<MessageKey, string> = {
   "phone.look": "Wie gelasert, im Material",
   "phone.project": "Projekt",
   "phone.tabRefused":
-    "Gerade nicht: Ein Agent arbeitet, oder der Tab wurde geschlossen.",
+    "Gerade nicht: Ein Agent oder ein Gerät arbeitet, oder der Tab wurde geschlossen.",
   "phone.library": "Rezepte und Vorlagen",
   "phone.recipes": "Rezepte",
   "phone.templates": "Vorlagen",
@@ -6440,6 +6465,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.missingDetail":
     "Promptline baut die Zeichnung in SolidCraft in 3D, dem offenen CAD-Programm. Installiere SolidCraft und wähle dann noch einmal In SolidCraft bauen.",
   "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.closed":
+    "SolidCraft wurde beim Bauen geschlossen oder antwortete nicht mehr. Wähle noch einmal „In SolidCraft bauen (3D)“.",
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
@@ -6450,6 +6477,8 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.rebuiltOne": "1 Teil neu gebaut",
   "solidcraft.kept": "{count} unverändert übernommen",
   "solidcraft.keptOne": "1 unverändert übernommen",
+  "solidcraft.spared":
+    "{spared} bleibt, wie es ist, da du es geändert haben könntest: Dieses Modell liegt in {file}.",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":
@@ -6685,6 +6714,8 @@ const DE: Record<MessageKey, string> = {
     "Der Rohling ist zu groß für eine Schablone auf der Platte des O1.",
   "o1.problemNoPlate":
     "Die Zeichnung fasst keine Platte mehr: Entferne zuerst eine.",
+  "o1.problemChanged":
+    "Die Zeichnung hat sich geändert, während die Drucke an ihren Platz kamen: Mach es noch einmal.",
   "o1.look.blanks": "Setzt auf die Rohlinge",
   "o1.look.blanksCount": "{count} Rohling(e)",
   "o1.look.parts": "Druck auf die geschnittenen Teile",
@@ -6707,6 +6738,8 @@ const DE: Record<MessageKey, string> = {
     "Der C1 hat noch keinen Scan: Starte einen mit „Scan starten“, am C1 oder in xTool Studio.",
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
+  "laser.problemBedRaised":
+    "Die Messung ist abgebrochen, und das Bett des {device} steht vielleicht noch angehoben. Miss die Höhe noch einmal, hier oder in xTool Studio: Das senkt das Bett zuerst ab.",
   "laser.problemLidOpen":
     "Der Deckel des {device} ist offen: Schließe ihn und versuche es noch einmal.",
   "laser.problemBusy":
@@ -7379,6 +7412,8 @@ const DE: Record<MessageKey, string> = {
     "{count} Schritt(e) des {machine} schneiden einen Druck des O1, der höher als {size} mm ist; das lehnt xTool Studio ab: Drucke weniger Schichten.",
   "check.too-thick":
     "{count} Schritt(e) des {machine} nehmen Material, das dicker ist als die {size} mm, die er nimmt.",
+  "check.vinyl-laser":
+    "{count} Objekt(e) sind Folie auf einer Platte, die der {machine} schneidet. Folie ist PVC, das unter einem Laser Chlor freisetzt: Schneide sie auf dem C1.",
   "check.step-order":
     "{count} Schritt(e) wurden geöffnet oder erledigt vor dem Schritt, den ihr Material zuerst durchläuft.",
   "takes.sidebarWidth":
@@ -8116,6 +8151,10 @@ const DE: Record<MessageKey, string> = {
     "Jede Farbe kommt auf eine eigene Ebene und Platte, im Halbschnitt: ein Auftrag je Bogen Folie. Heb jede Farbe mit Transferfolie ab und leg ihre Marken auf die der Farbe davor.",
   "vinyl.make": "In Folie schneiden",
   "vinyl.refused": "Der Abstand ist über 0 und höchstens {most} mm.",
+  "vinyl.laser":
+    "Folie ist PVC, das der Laser des {machine} nie schneiden darf: Es setzt Chlor frei. Stell Platte {plate} zuerst auf den C1 um.",
+  "vinyl.printer":
+    "Der {machine} druckt und schneidet nichts: Stell Platte {plate} zuerst auf den C1 um.",
   "vinyl.layer": "Folie {color}",
   "vinyl.plate": "Farbe {number}: {color}",
   "vinyl.mark": "Passermarke",
