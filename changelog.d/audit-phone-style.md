@@ -35,6 +35,8 @@
 - The phone has colours that can be read in both looks, small buttons take a finger beside them, nothing
   pulses where the phone asks for less motion, and a screen reader hears an answer once, not again
   with each word.
+- After an update of Promptline, the phone no longer loads its new page while you write or sketch, and
+  keeps the message that you began, with its photos.
 
 ### Performance
 

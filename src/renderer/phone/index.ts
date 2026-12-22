@@ -283,6 +283,7 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
     }
     document.body.dataset.shown = tab.dataset.tab;
     liveView.shown(tab.dataset.tab === "live");
+    loadNewer();
     if (tab.dataset.tab === "canvas") {
       openCanvas();
     }
@@ -1262,6 +1263,7 @@ for (const sheet of document.querySelectorAll("dialog")) {
     if (toastLine.parentElement === sheet) {
       document.body.append(toastLine);
     }
+    loadNewer();
   });
 }
 
@@ -1376,10 +1378,44 @@ document.addEventListener("visibilitychange", () => {
  * anew and loads it, once for each build, so that a page can't load again and again.
  */
 function renew(build: string) {
-  if (!staleBuild(BUILD, build, sessionStorage.getItem(BUILD_LOADED))) {
+  if (staleBuild(BUILD, build, sessionStorage.getItem(BUILD_LOADED))) {
+    newer = build;
+    loadNewer();
+  }
+}
+/** The newer build that the page loads once nothing of the user's is in its way. */
+let newer: string | null = null;
+/** Where the page keeps the message that waits while it loads anew. */
+const DRAFT = "promptline-draft";
+/** Keeps the message that waits over a load of the page; whether the browser had room for it. */
+function keepDraft(): boolean {
+  try {
+    sessionStorage.setItem(DRAFT, JSON.stringify(draftNow()));
+    return true;
+  } catch {
+    // Its photos are more than the browser keeps: the page waits until it is sent.
+    return false;
+  }
+}
+/**
+ * Loads the newer page, but not under the fingers of the user: while a sheet is open,
+ * such as a sketch, while a message is written or on its way, or the live video shows, it
+ * waits. The message that waits comes along.
+ */
+function loadNewer() {
+  if (
+    newer === null ||
+    coming > 0 ||
+    sending > 0 ||
+    document.activeElement === input ||
+    document.body.dataset.shown === "live" ||
+    document.querySelector("dialog[open]") ||
+    !keepDraft()
+  ) {
     return;
   }
-  sessionStorage.setItem(BUILD_LOADED, build);
+  sessionStorage.setItem(BUILD_LOADED, newer);
+  newer = null;
   void fetch("/", { cache: "reload" })
     .catch(() => undefined)
     .finally(() => location.reload());
@@ -2482,6 +2518,8 @@ const messageId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+/** How many messages are on their way. */
+let sending = 0;
 /** How long a message with its photos may take to Promptline, in ms. */
 const SEND_WITHIN = 60_000;
 /**
@@ -2493,13 +2531,16 @@ const SEND_WITHIN = 60_000;
 async function send(draft: Draft) {
   const id = unsent && sameDraft(unsent.draft, draft) ? unsent.id : messageId();
   unsentLine.hidden = true;
+  sending += 1;
   const answer = await post(
     "/api/chat",
     { ...draft, id },
     AbortSignal.timeout(SEND_WITHIN),
   ).catch(() => null);
+  sending -= 1;
   if (answer?.ok) {
     unsent = null;
+    loadNewer();
     return;
   }
   unsent = { id, draft };
@@ -2549,6 +2590,7 @@ input.addEventListener("keydown", (event) => {
   }
 });
 input.addEventListener("input", growInput);
+input.addEventListener("blur", loadNewer);
 stopButton.addEventListener("click", () => void step("/api/stop"));
 
 /** A photo of the phone, shrunk to at most 2048 pixels, as JPEG. */
@@ -3087,5 +3129,11 @@ const liveView = phoneLiveView({ text: () => text, toast, post });
 
 document.body.dataset.shown = "chat";
 localize();
+// The message that waited as the page loaded a newer one.
+const keptDraft = sessionStorage.getItem(DRAFT);
+sessionStorage.removeItem(DRAFT);
+if (keptDraft) {
+  setDraft(JSON.parse(keptDraft) as Draft);
+}
 showBell();
 void pair();

@@ -24,7 +24,7 @@ Promptline Lite goes on the home screen of your phone as an app with its own ico
 2. On an iPhone or an iPad, tap *Share > Add to Home Screen* in Safari. On Android, tap *⋮ > Add to Home screen* in Chrome.
 3. Open Promptline Lite from the home screen. On an iPhone it asks for the code once, as an app on the home screen keeps its own cookies: type the six digits that the sheet shows beside the QR code, such as *482 913*.
 
-On Android, the icon may open the page with the bar of Chrome. Promptline Lite needs the computer: it works only while Promptline runs there with the switch on. The phone keeps the page itself, so the app on the home screen opens while Promptline is closed or the computer is off, says that Promptline can't be reached, and connects by itself once Promptline runs again. After an update of Promptline, the phone loads the new page by itself.
+On Android, the icon may open the page with the bar of Chrome. Promptline Lite needs the computer: it works only while Promptline runs there with the switch on. The phone keeps the page itself, so the app on the home screen opens while Promptline is closed or the computer is off, says that Promptline can't be reached, and connects by itself once Promptline runs again. After an update of Promptline, the phone loads the new page by itself, once you leave the field or close the sheet that you are at; a message that you began stays.
 
 ## What the phone does
 

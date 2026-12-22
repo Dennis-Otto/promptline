@@ -687,6 +687,42 @@ const LIVE = {
   asked: { n: 0, on: false, camera: "far" },
 };
 
+/**
+ * Promptline comes back with a newer page while a message is written: the page loads it
+ * once the field is left, and the message with its photo is still there.
+ */
+async function newerStep(phone, fake, expect) {
+  await phone.setInputFiles(PHOTO_INPUT, [PHOTO]);
+  await phone.waitForSelector("#photos .photo-chip");
+  await phone.click(FIELD);
+  await phone.keyboard.type("Make it round");
+  await phone.evaluate(() => {
+    window.before = true;
+  });
+  const kept = () => phone.evaluate(() => window.before === true);
+  fake.first = { ...fake.first, build: "two" };
+  fake.drop();
+  await phone.waitForTimeout(1_500);
+  expect(await kept(), "The page loaded a newer one while the user wrote.");
+  await phone.evaluate(() => document.activeElement.blur());
+  await phone.waitForFunction(() => window.before !== true, null, {
+    timeout: 10_000,
+  });
+  await phone.waitForSelector('.link[data-state="on"]');
+  const left = await waiting(phone);
+  expect(
+    left.words === "Make it round" && left.chips === 1,
+    `The newer page holds ${JSON.stringify(left)}.`,
+  );
+  // Once for each build, whatever the page that comes says of itself.
+  await phone.evaluate(() => {
+    window.before = true;
+  });
+  fake.drop();
+  await phone.waitForTimeout(1_000);
+  expect(await kept(), "The page loaded the same build again.");
+}
+
 /** A phone in German with all that its bars can hold, while the agent works. */
 const FULL = {
   locale: "de",
@@ -755,6 +791,7 @@ export async function phonePageSteps(
         }),
       },
     ],
+    [newerStep],
     [narrowStep, FULL, { width: 320, height: 568 }],
     [narrowStep, FULL, { width: 390, height: 760 }],
     [canvasStep, { canvas: canvasOf(60, { plates: 2, names: ["Front", ""] }) }],
