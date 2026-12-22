@@ -89,7 +89,7 @@ describe("the sheet of a hinge or a lock", () => {
     assert.ok(lock.includes('<input name="clearance" value="0,2"'));
     assert.ok(
       lock.includes(
-        '<label class="setting"><span>Code</span><input name="code" value="123" inputmode="numeric" maxlength="6" autocomplete="off"></label>',
+        '<label class="setting"><span>Code</span><input name="code" value="123" maxlength="6" autocomplete="off"></label>',
       ),
     );
     assert.ok(lock.includes('<input name="diameter" value="30"'));

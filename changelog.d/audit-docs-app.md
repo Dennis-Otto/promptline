@@ -8,3 +8,4 @@
 - A material test and a kerf test no longer land on the design: they lie in the largest free area of the plate shown, and on a new plate where that has no room for them.
 - The chat follows to its end when the row under a finished answer gets its buttons: *Undo This Answer's Changes* no longer comes out of sight.
 - The names in the panels *Features* and *History* stand at the left below each other, where they were centred, so that the indents of the features show what hangs on what.
+- The field for the IP address of a device and the code of a number lock have no arrows up and down any more, which turned a half typed address into another number and lost the first 0 of a code.

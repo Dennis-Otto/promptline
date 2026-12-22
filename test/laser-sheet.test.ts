@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { LaserStatus } from "../src/main/x1/laser.ts";
+import { steppedNumber } from "../src/renderer/inspector.ts";
 import {
   alignedText,
   bedToggled,
@@ -127,6 +128,19 @@ describe("the list of the xTool devices", () => {
       "c1",
     );
     assert.equal(openingDevice(undefined, NONE, undefined), "x1");
+  });
+
+  it("takes an address as text, which the arrows of a number would spoil", () => {
+    const html = laserSheetHtml(
+      { ...laserSheetState(NONE, null), address: "192.168" },
+      undefined,
+      "en",
+    );
+    const address = /<input name="address"[^>]*>/.exec(html)?.[0] ?? "";
+    assert.match(address, /value="192\.168"/);
+    // The window gives arrows, and the arrow keys, to each field with an inputmode.
+    assert.doesNotMatch(address, /inputmode/);
+    assert.equal(steppedNumber("192.168", "ArrowUp", {}), "193.17");
   });
 
   it("says, for a drawing of several plates, which one the laser runs, paired or not", () => {
