@@ -65,6 +65,7 @@ import {
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { needsWindow } from "../shared/document/image.ts";
+import { machineOf } from "../shared/document/machines.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -2139,6 +2140,8 @@ export function startApp(
       history,
       geometry: askGeometry,
       upscaleModel,
+      lines: ({ artboard }) =>
+        machineOf(artboard, settings.machines)?.linesPerMm,
       showDepth,
       changed,
     });

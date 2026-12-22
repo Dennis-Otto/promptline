@@ -96,13 +96,14 @@ export function surfaces(
   let target: HTMLCanvasElement | null = null;
   let current: { surface: Surface; width: number; height: number } | null =
     null;
-  /** CanvasKit was made anew, and has made no surface yet. */
-  let fresh = false;
   return {
     get renderer() {
       return renderer;
     },
-    surface(canvas, width, height) {
+    surface(canvas, wide, high) {
+      // A canvas that the page gives no room for a moment still has a pixel.
+      const width = Math.max(1, wide);
+      const height = Math.max(1, high);
       if (current && current.width === width && current.height === height) {
         return current.surface;
       }
@@ -135,9 +136,11 @@ export function surfaces(
               height,
               kit.ColorSpace.SRGB,
             );
-      if (!made && fresh) {
-        // The new CanvasKit can't draw with the context of WebGL that the one before
-        // held: it draws in software on the layer above, as after a loss.
+      if (!made && renderer === "webgl") {
+        // CanvasKit can't draw with the context of WebGL: one that the system took away a
+        // moment ago, before it said so, as where its GPU resets while the window changes
+        // its size, or one that the CanvasKit before held. It draws in software on the
+        // layer above, as after a loss.
         renderer = "software";
         context = null;
         target = layer();
@@ -145,12 +148,9 @@ export function surfaces(
         target.height = height;
         made = kit.MakeSWCanvasSurface(target);
       }
-      fresh = false;
       if (!made) {
         throw new Error(
-          renderer === "webgl"
-            ? "The system gave the canvas a context of WebGL, but CanvasKit could make no surface of it."
-            : "CanvasKit could make no software surface of the canvas.",
+          "CanvasKit could make no software surface of the canvas.",
         );
       }
       current = { surface: made, width, height };
@@ -159,7 +159,6 @@ export function surfaces(
     renewed() {
       current = null;
       context = null;
-      fresh = true;
     },
     lost() {
       // The surface and the context went with the context of WebGL; nothing to delete.

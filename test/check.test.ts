@@ -405,7 +405,8 @@ describe("the check for the machine", () => {
       checkDocument(kerfed, own).map(({ kind }) => kind),
       [],
     );
-    // Without any machine, the kerf of a laser; parts that cross; a picture has no lines.
+    // Without any machine, the kerf of a laser; parts that cross; a picture has no lines,
+    // so that nothing is made of it where it should be cut.
     const crossing = plate("cut", [
       rect("a", 10, 10),
       { ...rect("b", 10, 10), transform: [1, 0, 0, 1, 15, 15] },
@@ -428,7 +429,111 @@ describe("the check for the machine", () => {
       ["crossing", ["a", "b"]],
       ["too-fine", ["web"]],
       ["tiny", ["web"]],
+      ["picture-line", ["pic"]],
     ]);
+  });
+
+  it("warns of what the laser makes otherwise than the canvas shows it", () => {
+    const black = { fill: "#000000", stroke: null, strokeWidth: 0 };
+    const line = { fill: null, stroke: "#000000", strokeWidth: 1 };
+    const picture = {
+      ...rect("photo", 5, 5, 80),
+      kind: "image",
+      src: "data:image/png;base64,AAAA",
+    } as unknown as DrawObject;
+    const shapes: DrawObject[] = [
+      { ...rect("frame", 10, 10, 1), style: line },
+      // Half as wide, on an object made twice as large.
+      {
+        ...rect("scaled", 3, 3),
+        style: { ...line, strokeWidth: 0.5 },
+        transform: [2, 0, 0, 2, 20, 10],
+      } as DrawObject,
+      { ...rect("thin", 10, 10, 30), style: { ...line, strokeWidth: 0.7 } },
+      { ...rect("white", 10, 10, 45), style: { ...black, fill: "#fdfdf6" } },
+      // An area burns as it shows, with a wide line round it too, and so does a gradient.
+      {
+        ...rect("black", 3, 3, 60),
+        style: { ...black, stroke: "#000000", strokeWidth: 3 },
+      },
+      {
+        ...rect("fade", 3, 3, 70),
+        style: {
+          ...black,
+          fill: "#ffffff",
+          gradient: {
+            kind: "linear",
+            angle: 0,
+            stops: [
+              { offset: 0, color: "#ffffff" },
+              { offset: 1, color: "#000000" },
+            ],
+          },
+        },
+      },
+      picture,
+    ];
+    const made = (
+      process: "engrave-vector" | "engrave-raster" | "score" | "cut",
+      machine?: string,
+    ) => {
+      const drawn = applyAll(plate("none", shapes), [
+        { type: "update-layer", id: "layer-1", patch: { process } },
+      ]).document;
+      return checkDocument({
+        ...drawn,
+        artboard: { ...drawn.artboard, ...(machine ? { machine } : {}) },
+      })
+        .filter(({ kind }) =>
+          ["wide-line", "light-area", "picture-line"].includes(kind),
+        )
+        .map(({ kind, ids, size, severity }) => [kind, ids, size, severity]);
+    };
+    const engraved = [
+      ["wide-line", ["frame", "scaled"], 1, "warning"],
+      ["light-area", ["white"], undefined, "warning"],
+    ];
+    assert.deepEqual(made("engrave-vector"), engraved);
+    assert.deepEqual(made("engrave-vector", "x1"), engraved);
+    // What prints shows as it is drawn, and in a crystal every shape becomes points.
+    for (const machine of ["o1", "c1", "x1-crystal"]) {
+      assert.deepEqual(made("engrave-vector", machine), []);
+    }
+    // An engraving in greys burns each colour as deep as it is dark.
+    assert.deepEqual(made("engrave-raster"), []);
+    for (const process of ["cut", "score"] as const) {
+      assert.deepEqual(made(process), [
+        ["picture-line", ["photo"], undefined, "warning"],
+      ]);
+    }
+    const document = plate("none", shapes);
+    const html = checkListHtml(
+      checkDocument(
+        applyAll(document, [
+          {
+            type: "update-layer",
+            id: "layer-1",
+            patch: { process: "engrave-vector" },
+          },
+          { type: "update-object", id: "photo", patch: { process: "score" } },
+        ]).document,
+      ),
+      document,
+      textOf("de"),
+      "de",
+    );
+    assert.match(
+      html,
+      /2 Linien zum Gravieren sind 1 mm breit oder breiter gezeichnet: Der Laser graviert jede so dünn wie sein Strahl\. „Kontur in Fläche“ macht Flächen daraus\./,
+    );
+    assert.match(
+      html,
+      /1 weiße oder helle Fläche zum Gravieren brennt wie jede dunkle/,
+    );
+    assert.match(
+      html,
+      /1 Bild soll geschnitten oder geritzt werden, woraus die Maschine nichts macht: Es braucht eine Ebene/,
+    );
   });
 
   it("counts and lists the findings for the status bar", () => {

@@ -12,6 +12,7 @@ import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
   atPpi,
   encodedUrl,
+  engravingStale,
   keepAtPpiEdit,
   keptAtPpi,
   keptPixels,
@@ -204,6 +205,55 @@ describe("pictures at 500 pixels per inch of their size", () => {
     );
     assert.deepEqual(ppiStale(moved, counted), ["coarse"]);
     assert.deepEqual(read.slice(4), [at500]);
+  });
+
+  it("lists the engravings whose dots no longer lie as their lines say", () => {
+    const came = pngUrl(4, 2);
+    const DOTS = pngUrl(200, 100);
+    const engraved = (id: string, extra: Partial<Picture> = {}) =>
+      picture({
+        id,
+        width: 20,
+        height: 10,
+        original: came,
+        src: DOTS,
+        raster: { mode: "atkinson" },
+        ...extra,
+      });
+    const document = drawing(
+      engraved("as it lies"),
+      engraved("to a pixel", { width: 20.1 }),
+      engraved("larger", { width: 40, height: 20 }),
+      engraved("flatter", { height: 5 }),
+      engraved("other lines", { raster: { mode: "grey", linesPerMm: 20 } }),
+      // Engraved again with its pixels, or by nothing that is still there.
+      engraved("kept", { width: 40, unscaled: came }),
+      picture({
+        id: "came so",
+        width: 40,
+        src: DOTS,
+        raster: { mode: "atkinson" },
+      }),
+      engraved("unread", { width: 40, src: "data:image/png;base64,AAAA" }),
+      picture({ id: "photo", width: 40 }),
+    );
+    const read: string[] = [];
+    const sizes = (src: string) => {
+      read.push(src);
+      return src === DOTS ? { width: 200, height: 100 } : null;
+    };
+    const stale = ["larger", "flatter", "other lines"];
+    assert.deepEqual(engravingStale(document, sizes, 10), stale);
+    // Where no machine is named, 10 lines per mm; and each picture is read once.
+    assert.deepEqual(engravingStale(document, sizes, undefined), stale);
+    assert.equal(read.length, 6);
+    assert.deepEqual(engravingStale(document, sizes, 20), [
+      "as it lies",
+      "to a pixel",
+      "larger",
+      "flatter",
+      "other lines",
+    ]);
   });
 
   it("makes the new pixels of a step what a kept picture is made from", () => {

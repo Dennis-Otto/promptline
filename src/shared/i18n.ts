@@ -1048,6 +1048,12 @@ const EN = {
     "The layer {layer} is hidden: its {count} {count:object stays|objects stay} out of the export.",
   "check.coarse":
     "{count} {count:picture|pictures} with only {size} dpi at {count:its size: it engraves or prints|their size: they engrave or print} blurred. The inspector makes {count:it|them} larger and sharp.",
+  "check.wide-line":
+    "{count} {count:line|lines} to engrave {count:is|are} drawn {size} mm wide or wider: the laser engraves {count:it|each} as thin as its beam. Outline stroke turns {count:it into an area|them into areas}.",
+  "check.light-area":
+    "{count} white or light {count:area|areas} to engrave {count:burns|burn} like any dark one: the laser goes by the layer, not by the colour.",
+  "check.picture-line":
+    "{count} {count:picture is|pictures are} to be cut or scored, of which the machine makes nothing: {count:it needs|they need} a layer that engraves or prints.",
   "check.off-blank":
     "{count} {count:object|objects} on a plate of two sides {count:lies|lie} off the blank: turned over, {count:it lands|they land} on the sheet round it or on what it lies on.",
   "check.beyond-machine":
@@ -5575,6 +5581,12 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ ist ausgeblendet: {count:Ihr|Ihre} {count} {count:Objekt fehlt|Objekte fehlen} im Export.",
   "check.coarse":
     "{count} {count:Bild|Bilder} mit nur {size} dpi in {count:seiner Größe: Es wird|ihrer Größe: Sie werden} unscharf graviert oder gedruckt. Der Inspektor vergrößert {count:es|sie} scharf.",
+  "check.wide-line":
+    "{count} {count:Linie zum Gravieren ist|Linien zum Gravieren sind} {size} mm breit oder breiter gezeichnet: Der Laser graviert {count:sie|jede} so dünn wie sein Strahl. „Kontur in Fläche“ macht {count:eine Fläche|Flächen} daraus.",
+  "check.light-area":
+    "{count} weiße oder helle {count:Fläche|Flächen} zum Gravieren {count:brennt|brennen} wie jede dunkle: Der Laser geht nach der Ebene, nicht nach der Farbe.",
+  "check.picture-line":
+    "{count} {count:Bild soll|Bilder sollen} geschnitten oder geritzt werden, woraus die Maschine nichts macht: {count:Es braucht|Sie brauchen} eine Ebene, die graviert oder druckt.",
   "check.off-blank":
     "{count} {count:Objekt|Objekte} auf einer beidseitigen Platte {count:liegt|liegen} neben dem Rohling: Gewendet {count:landet es|landen sie} auf dem Blatt darum oder auf der Unterlage.",
   "check.beyond-machine":

@@ -108,7 +108,7 @@ The buttons of the status bar switch the views; the same are in the context menu
 - **Grid and snapping.** The grid follows the zoom unless you set its spacing. With snapping on, the pointer catches corners, points and middles of other objects first, then the grid.
 - **Guides.** Drag one out of a ruler; objects snap to it. Drag it back into the ruler to remove it.
 - **Outline View** shows every shape as a thin line, as the laser follows it.
-- **Material Preview** shows the design as it comes off the bed, in the colour and the grain of its material. *Save the Material Preview…* in the context menu keeps it as a picture.
+- **Material Preview** shows the design as it comes off the bed, in the colour and the grain of its material: an engraved area burnt whatever its colour, a line without an area as thin as the beam, a picture as deep as it is dark, light on slate and acrylic, and what the O1 prints in its own colours. *Save the Material Preview…* in the context menu keeps it as a picture.
 
 ## Templates and recipes
 

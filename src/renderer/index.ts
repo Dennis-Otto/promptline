@@ -476,11 +476,13 @@ import {
   drawSelection,
   drawSnapMark,
   forgetKit,
+  keepPicturesOf,
   LINE_PIXELS,
   type PointsOverlay,
   pathBounds,
   pictureBytes,
   pictureFailed,
+  picturesFor,
   ROTATE_GAP,
   RULER_GUIDE_COLOR,
   type Shown,
@@ -2737,18 +2739,17 @@ let blurred = false;
  * The objects that the canvas shows of a document, where it shows a part of it only,
  * as one plate of many or zoomed in: the drawing leaves out the others, which would
  * draw nothing on it. Null where it shows the whole, as after opening, which needs no
- * box of every object; and made of its material, where an object may look larger.
+ * box of every object.
  */
 function shownOnly(document: Document, shown: View): Shown | null {
   const area = wholeArea(document);
   const left = -shown.offsetX / shown.scale;
   const top = -shown.offsetY / shown.scale;
   if (
-    materialView ||
-    (area.x >= left &&
-      area.y >= top &&
-      area.x + area.width <= left + canvas.width / shown.scale &&
-      area.y + area.height <= top + canvas.height / shown.scale)
+    area.x >= left &&
+    area.y >= top &&
+    area.x + area.width <= left + canvas.width / shown.scale &&
+    area.y + area.height <= top + canvas.height / shown.scale
   ) {
     return null;
   }
@@ -3239,8 +3240,15 @@ function showPanels(shown: Document, selected: readonly string[]) {
   panelsTook = performance.now() - now;
 }
 
+/** Whether a tab closed since the canvas drew, whose pictures it then frees. */
+let tabClosed = false;
 function paint(shown: Document) {
   current = shown;
+  if (tabClosed) {
+    tabClosed = false;
+    keepPicturesOf(shown);
+  }
+  picturesFor(shownTab);
   seeVariants(shown);
   seePlates(shown);
   showPlateComing(shown);
@@ -3788,9 +3796,10 @@ function showTabs(list: TabList) {
       }
     }
   }
-  // A tab that closed leaves its picture and its document behind.
+  // A tab that closed leaves its picture, its document and its decoded pictures behind.
   for (const id of knownTabs) {
     if (!list.tabs.some((tab) => tab.id === id)) {
+      tabClosed = true;
       pictures.forget(id);
       documents.forget(id);
       chats.forget(id);
