@@ -152,6 +152,8 @@ export type StepCounts = Readonly<Record<string, number>>;
 /** A step of the guide, its parts by their letters. */
 export interface GuideStep {
   readonly text: string;
+  /** The chapter that the step belongs to, where the guide has chapters. */
+  readonly chapter?: string | undefined;
   readonly parts: readonly string[];
   /**
    * How many of each part the step puts on, where its view shows it; a part that it
@@ -164,6 +166,12 @@ export interface GuideStep {
   readonly warning?: string | undefined;
   /** What to hold until a part of a later step holds it, as Promptline writes it from the view. */
   readonly hold?: string | undefined;
+}
+
+/** A chapter of a guide, as the undercarriage of a car, with a picture of the piece as its steps leave it. */
+export interface GuideChapter {
+  readonly title: string;
+  readonly picture: string;
 }
 
 /** A plate of the drawing with the letters of the parts that the laser cuts from it, which the list of the parts shows. */
@@ -191,6 +199,8 @@ export interface Guide {
   readonly parts: readonly GuidePart[];
   /** The plates with the letters of their parts, where the parts lie on them. */
   readonly plates?: readonly GuidePlate[] | undefined;
+  /** The chapters with their pictures, by the addresses or the names that the guide has; those without a picture left out. */
+  readonly chapters?: readonly GuideChapter[] | undefined;
   readonly steps: readonly GuideStep[];
   readonly finish?: string | undefined;
 }
@@ -245,7 +255,7 @@ function drawnOf(
   ids: readonly string[],
   cut: ReadonlyMap<string, readonly SolidPart[]>,
 ): { readonly ids: readonly string[]; readonly copies: number } {
-  const objects = memberIds(document, ids);
+  const objects = memberIds(document, ids, { layers: true });
   const outlined = objects.flatMap((id) => cut.get(id) ?? []);
   const [first] = outlined;
   if (
@@ -331,7 +341,7 @@ export function guideParts(
       picture: picture.svg,
       width: picture.width,
       height: picture.height,
-      objects: memberIds(document, part.ids),
+      objects: memberIds(document, part.ids, { layers: true }),
     }));
   const plates = parts.map((part) => platesOf(part.objects));
   return new Set(plates.flat()).size > 1
@@ -602,7 +612,7 @@ section.need { break-after: page; }
 .use .from { color: #6b6b73; font-size: 8.5pt; }
 .use.before { opacity: 0.55; }
 .step .pictures { display: grid; grid-template-columns: repeat(auto-fit, minmax(55mm, 1fr)); gap: 3mm; margin: 1mm 0 2mm; }
-.step .picture img { display: block; max-width: 100%; max-height: 74mm; border-radius: 2mm; }
+.step .picture img { display: block; max-width: 100%; max-height: 68mm; border-radius: 2mm; }
 .note { display: flex; gap: 2.5mm; margin-top: 1.5mm; padding: 2mm 3.5mm; border-radius: 2mm; }
 .note b { flex: none; }
 .tip { background: #e8f6ec; color: #17602b; }
@@ -614,8 +624,34 @@ section.plates { break-after: page; margin-top: 8mm; }
 .plate { break-inside: avoid; margin: 0 0 5mm; }
 .plate figcaption { margin-bottom: 1.5mm; font-weight: 600; }
 .plate svg { display: block; width: 100%; height: auto; max-height: 115mm; }
+h2.chapter { break-after: avoid; margin: 3mm 0 5mm; padding-bottom: 2mm; border-bottom: 0.6mm solid ${HIGHLIGHT_LINE}; }
+h2.chapter span { color: #6b6b73; font-size: 10.5pt; font-weight: 400; letter-spacing: 0; }
+.cover.chaptered .picture img { max-height: 112mm; }
+.cover.chaptered .picture:has(+ .facts ~ .chapters li:nth-child(7)) img { max-height: 84mm; }
+.chapters { display: grid; grid-template-columns: repeat(auto-fit, minmax(28mm, 1fr)); gap: 2.4mm; margin: 2mm 0 5mm; padding: 0; list-style: none; }
+.chapters li { padding: 1.8mm; border: 0.3mm solid #e1e2e6; border-radius: 2.5mm; }
+.chapters img { display: block; width: 100%; height: 19mm; margin-bottom: 1mm; object-fit: contain; }
+.chapters b, .chapters small { display: block; line-height: 1.3; }
+.chapters b { font-size: 9pt; }
+.chapters small { color: #6b6b73; font-size: 8pt; }
 .finish { break-inside: avoid; padding: 6mm; border-radius: 3mm; background: #f4f5f7; }
 `;
+
+/** The chapters of steps in their order, each with its first and its last step, counted from 0. */
+export function chaptersOf(
+  steps: readonly { readonly chapter?: string | undefined }[],
+): { readonly title: string; readonly from: number; readonly to: number }[] {
+  const chapters: { title: string; from: number; to: number }[] = [];
+  for (const [at, { chapter }] of steps.entries()) {
+    const last = chapters.at(-1);
+    if (last && last.title === chapter && last.to === at - 1) {
+      last.to = at;
+    } else if (chapter !== undefined) {
+      chapters.push({ title: chapter, from: at, to: at });
+    }
+  }
+  return chapters;
+}
 
 /** The page of the guide, in the language of `text`, which the main process prints as PDF. */
 export function guideHtml(guide: Guide, text: Text): string {
@@ -657,6 +693,21 @@ export function guideHtml(guide: Guide, text: Text): string {
         `<div class="part"><div class="head"><span class="letter">${part.letter}</span><span class="count">${part.count}×</span></div><div class="shape">${part.picture}</div><div class="name">${escaped(part.name)}</div><div class="size">${escaped([`${mm(part.width)} × ${mm(part.height)} mm`, onPlates(part.plates, text)].filter(Boolean).join(" · "))}</div></div>`,
     )
     .join("");
+  const chapters = chaptersOf(guide.steps).map(({ title, from, to }) => ({
+    title,
+    from,
+    words:
+      from === to
+        ? text("guide.step", { n: from + 1 })
+        : text("guide.stepsFromTo", { from: from + 1, to: to + 1 }),
+    picture: guide.chapters?.find((chapter) => chapter.title === title)
+      ?.picture,
+  }));
+  // The chapters on the cover, each with the piece as its steps leave it.
+  const overview =
+    chapters.length > 1
+      ? `<ol class="chapters">${chapters.map((chapter) => `<li>${chapter.picture ? `<img src="${escaped(chapter.picture)}" alt="">` : ""}<b>${escaped(chapter.title)}</b><small>${escaped(chapter.words)}</small></li>`).join("")}</ol>`
+      : "";
   const note = (kind: "tip" | "warning" | "hold", words: string | undefined) =>
     words
       ? `<div class="note ${kind}"><b>${escaped(text(`guide.${kind}`))}</b><span>${escaped(words)}</span></div>`
@@ -682,7 +733,15 @@ export function guideHtml(guide: Guide, text: Text): string {
           return `<div class="use${before ? " before" : ""}"><span class="letter">${part.letter}</span><div class="shape">${part.picture}</div><span>${escaped(part.name)}${counted}</span>${many === undefined ? "" : `<span class="many">${many}×</span>`}${from ? `<span class="from">${escaped(from)}</span>` : ""}</div>`;
         })
         .join("");
-      return `<div class="step"><div class="number">${at + 1}</div><div><div class="progress">${escaped(text("guide.progress", { n: at + 1, count: guide.steps.length }))}</div><div class="do">${paragraphs(step.text)}</div>${uses ? `<div class="uses">${uses}</div>` : ""}${step.pictures.length > 0 ? `<div class="pictures">${step.pictures.map((picture) => `<div class="picture"><img src="${escaped(picture)}" alt=""></div>`).join("")}</div>` : ""}${note("hold", step.hold)}${note("tip", step.tip)}${note("warning", step.warning)}</div></div>`;
+      const begins =
+        step.chapter !== undefined &&
+        step.chapter !== guide.steps[at - 1]?.chapter
+          ? chapters.find((chapter) => chapter.from === at)
+          : undefined;
+      const heading = begins
+        ? `<h2 class="chapter">${escaped(begins.title)} <span>${escaped(begins.words)}</span></h2>`
+        : "";
+      return `${heading}<div class="step"><div class="number">${at + 1}</div><div><div class="progress">${escaped(text("guide.progress", { n: at + 1, count: guide.steps.length }))}</div><div class="do">${paragraphs(step.text)}</div>${uses ? `<div class="uses">${uses}</div>` : ""}${step.pictures.length > 0 ? `<div class="pictures">${step.pictures.map((picture) => `<div class="picture"><img src="${escaped(picture)}" alt=""></div>`).join("")}</div>` : ""}${note("hold", step.hold)}${note("tip", step.tip)}${note("warning", step.warning)}</div></div>`;
     })
     .join("");
   const plates =
@@ -697,7 +756,7 @@ export function guideHtml(guide: Guide, text: Text): string {
   const finish = guide.finish
     ? `<div class="finish"><h2>${escaped(text("guide.done"))}</h2>${paragraphs(guide.finish)}</div>`
     : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3>${lettered}<div class="parts">${parts}</div></section>${plates}<section class="steps">${steps}${finish}</section></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escaped(guide.title)}</title><style>${STYLE}</style></head><body><section class="cover${overview ? " chaptered" : ""}"><div class="kind">${escaped(text("guide.kind"))}</div><h1>${escaped(guide.title)}</h1>${guide.subtitle ? `<div class="subtitle">${escaped(guide.subtitle)}</div>` : ""}${cover}<div class="facts">${facts}</div>${guide.intro ? `<div class="intro">${paragraphs(guide.intro)}</div>` : ""}${overview}<div class="made">${escaped(text("guide.made"))}</div></section><section class="need"><h2>${escaped(text("guide.need"))}</h2>${tools}<h3 class="sub">${escaped(text("guide.parts"))}</h3>${lettered}<div class="parts">${parts}</div></section>${plates}<section class="steps">${steps}${finish}</section></body></html>`;
 }
 
 /** A name for the file of a guide: its title without the characters that a file name can't hold. */
@@ -734,6 +793,8 @@ export const GUIDE_LIMITS = {
   note: 500,
   /** The note of what to hold, which Promptline writes for each part that holds later. */
   hold: 2000,
+  /** The title of a chapter. */
+  chapter: 60,
   finish: 1000,
 } as const;
 
@@ -751,6 +812,7 @@ export function isGuidePicture(value: unknown): value is string {
 /** A step of a kept guide: its pictures by their names in the folder of the guide. */
 export interface GuideStepSource {
   readonly text: string;
+  readonly chapter?: string | undefined;
   readonly parts: readonly string[];
   readonly counts?: StepCounts | undefined;
   readonly pictures: readonly string[];
@@ -784,6 +846,8 @@ export interface GuideSource {
   readonly parts: readonly GuidePart[];
   /** The plates with the letters of their parts; none in a guide made before them. */
   readonly plates?: readonly GuidePlate[] | undefined;
+  /** The chapters with their pictures, by the addresses or the names that the guide has; those without a picture left out. */
+  readonly chapters?: readonly GuideChapter[] | undefined;
   readonly steps: readonly GuideStepSource[];
   readonly finish?: string | undefined;
 }
@@ -900,6 +964,15 @@ function plateFrom(raw: unknown): GuidePlate | null {
     : null;
 }
 
+/** A chapter of a kept guide, its picture by its name; null for anything else. */
+function chapterFrom(raw: unknown): GuideChapter | null {
+  const chapter = (raw ?? {}) as Record<string, unknown>;
+  return textUpTo(chapter.title, GUIDE_LIMITS.chapter) &&
+    isGuidePicture(chapter.picture)
+    ? { title: chapter.title, picture: chapter.picture }
+    : null;
+}
+
 function stepFrom(raw: unknown): GuideStepSource | null {
   const step = (raw ?? {}) as Record<string, unknown>;
   const parts = listOf(
@@ -915,6 +988,7 @@ function stepFrom(raw: unknown): GuideStepSource | null {
   const tip = optional(step.tip, GUIDE_LIMITS.note);
   const warning = optional(step.warning, GUIDE_LIMITS.note);
   const hold = optional(step.hold, GUIDE_LIMITS.hold);
+  const chapter = optional(step.chapter, GUIDE_LIMITS.chapter);
   const counts = parts ? stepCountsFrom(step.counts, parts) : null;
   return textUpTo(step.text, GUIDE_LIMITS.text) &&
     parts &&
@@ -922,9 +996,11 @@ function stepFrom(raw: unknown): GuideStepSource | null {
     tip !== null &&
     warning !== null &&
     hold !== null &&
+    chapter !== null &&
     counts !== null
     ? {
         text: step.text,
+        ...(chapter === undefined ? {} : { chapter }),
         parts,
         ...(counts === undefined ? {} : { counts }),
         pictures,
@@ -954,6 +1030,10 @@ export function guideSourceFrom(raw: unknown): GuideSource | null {
     guide.plates === undefined
       ? undefined
       : listOf(guide.plates, plateFrom, GUIDE_LIMITS.plates);
+  const chapters =
+    guide.chapters === undefined
+      ? undefined
+      : listOf(guide.chapters, chapterFrom, GUIDE_LIMITS.steps);
   const steps = listOf(guide.steps, stepFrom, GUIDE_LIMITS.steps, 1);
   const difficulty = guide.difficulty;
   if (
@@ -972,6 +1052,7 @@ export function guideSourceFrom(raw: unknown): GuideSource | null {
       tools &&
       parts &&
       plates !== null &&
+      chapters !== null &&
       steps
     )
   ) {
@@ -991,6 +1072,7 @@ export function guideSourceFrom(raw: unknown): GuideSource | null {
     design: guide.design as string | null,
     parts,
     ...(plates === undefined ? {} : { plates }),
+    ...(chapters === undefined ? {} : { chapters }),
     steps,
     ...kept,
   };
@@ -1003,6 +1085,7 @@ export function guidePictureNames(source: GuideSource): string[] {
       ...[source.cover, source.piece].filter(
         (name) => typeof name === "string",
       ),
+      ...(source.chapters ?? []).map((chapter) => chapter.picture),
       ...source.steps.flatMap((step) => step.pictures),
     ]),
   ];
@@ -1030,8 +1113,13 @@ export function guideOf(
           : { svg: source.design },
     parts: source.parts,
     plates: source.plates,
+    chapters: source.chapters?.map(({ title, picture }) => ({
+      title,
+      picture: url(picture),
+    })),
     steps: source.steps.map((step) => ({
       text: step.text,
+      chapter: step.chapter,
       parts: step.parts,
       counts: step.counts,
       pictures: step.pictures.map(url),
@@ -1123,6 +1211,17 @@ export interface GuideStepEdit {
   readonly hold?: string | undefined;
   readonly tip?: string | undefined;
   readonly warning?: string | undefined;
+  /** The chapter that the step begins, or belongs to; an empty one takes it away. */
+  readonly chapter?: string | undefined;
+}
+
+/** A step in a chapter, or in none for an empty one. */
+function inChapter(
+  step: GuideStepSource,
+  chapter: string | undefined,
+): GuideStepSource {
+  const { chapter: _gone, ...rest } = step;
+  return chapter ? { ...rest, chapter } : rest;
 }
 
 /** A step with the tip or caution given, which an empty text takes away. */
@@ -1213,9 +1312,10 @@ export function editedSteps(
         if (!edit.text) {
           throw new DocumentError(`${which} needs the text of the new step.`);
         }
-        const added = changedStep(
-          { text: edit.text, parts: [], pictures: [] },
-          edit,
+        // In the chapter of the step before it, or of the first, unless it begins one.
+        const added = inChapter(
+          changedStep({ text: edit.text, parts: [], pictures: [] }, edit),
+          edit.chapter ?? now[Math.max(0, after - 1)]?.chapter,
         );
         return [...now.slice(0, after), added, ...now.slice(after)];
       }
@@ -1237,9 +1337,18 @@ export function editedSteps(
           `${which} can't leave step ${step + 1} without words.`,
         );
       }
-      return now.map((each, index) =>
-        index === step ? changedStep(each, edit) : each,
+      // A chapter takes the steps after it with it that were in the same one as it.
+      const was = now[step]?.chapter;
+      const next = now.findIndex(
+        (each, index) => index > step && each.chapter !== was,
       );
+      const last = next < 0 ? now.length : next;
+      return now.map((each, index) => {
+        const changed = index === step ? changedStep(each, edit) : each;
+        return edit.chapter !== undefined && index >= step && index < last
+          ? inChapter(changed, edit.chapter)
+          : changed;
+      });
     },
     [...steps],
   );

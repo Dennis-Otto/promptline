@@ -417,6 +417,7 @@ const EN = {
     "Find each part by its letter on the plates, as the laser cuts them.",
   "guide.plate": "Plate {n}",
   "guide.onPlates": "Plates {plates}",
+  "guide.stepsFromTo": "Steps {from} to {to}",
   "guide.turnJig":
     "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
   "guide.turnFrame":
@@ -4474,6 +4475,7 @@ const DE: Record<MessageKey, string> = {
     "Finde jedes Teil an seinem Buchstaben auf den Platten, so wie der Laser sie schneidet.",
   "guide.plate": "Platte {n}",
   "guide.onPlates": "Platten {plates}",
+  "guide.stepsFromTo": "Schritte {from} bis {to}",
   "guide.turnJig":
     "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
   "guide.turnFrame":

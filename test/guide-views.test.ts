@@ -562,6 +562,67 @@ describe("the steps of an assembly guide by their views", () => {
     assert.match(html, /<div class="progress">Schritt 3 von 3<\/div>/);
   });
 
+  it("show each chapter as its last step leaves the piece, and turn a look that shows edges alone", async () => {
+    assert.ok(make);
+    const { workspace, asked, offered } = chat();
+    const answer = await make.run(workspace, {
+      title: "Box",
+      steps: [
+        {
+          text: "Lay the bottom down.",
+          chapter: "Body",
+          view: { focus: [1] },
+        },
+        // From above, the front is a line on the bottom.
+        { text: "Put the front on.", view: { focus: [2], look: "top" } },
+        { text: "Let it dry.", pictures: [photo(1)] },
+        { text: "Put the lid on.", chapter: "Lid", view: { focus: [3] } },
+        { text: "Sand it.", chapter: "Finish", pictures: [photo(2)] },
+      ],
+    } as never);
+    const [request] = asked;
+    // The three views, the piece for the cover, and the two chapters with a view.
+    assert.deepEqual(
+      request?.plans.map((plan) => plan.shown.length),
+      [1, 2, 3, 3, 2, 3],
+    );
+    const plans = request?.plans ?? [];
+    assert.notEqual(plans[1]?.pitch, Math.PI / 2);
+    assert.equal(plans[1]?.edgeOn, false);
+    const source = offered[0]?.kept.source;
+    assert.deepEqual(source?.chapters, [
+      { title: "Body", picture: drawnName(plans[4]) },
+      { title: "Lid", picture: drawnName(plans[5]) },
+    ]);
+    assert.deepEqual(
+      source?.steps.map((step) => step.chapter),
+      ["Body", "Body", "Body", "Lid", "Finish"],
+    );
+    const { text } = sheetOf(answer);
+    assert.deepEqual(text.turned, [{ step: 2, look: "top" }]);
+    assert.equal(text.pictures[4].chapter, "Body");
+    // An edit looks from where it is asked to, as the user wants that picture.
+    assert.ok(edit);
+    await edit.run(workspace, {
+      steps: [{ op: "change", step: 2, view: { focus: [2], look: "top" } }],
+    } as never);
+    assert.equal(asked[1]?.plans[0]?.pitch, Math.PI / 2);
+    // With a picture of its own on the cover, the chapters come right after the views.
+    const own = chat();
+    await make.run(own.workspace, {
+      title: "Box",
+      picture: photo(3),
+      steps: [
+        { text: "Body.", chapter: "Body", view: { focus: [1, 2] } },
+        { text: "Lid.", chapter: "Lid", view: { focus: [3] } },
+      ],
+    } as never);
+    assert.deepEqual(own.offered[0]?.kept.source.chapters, [
+      { title: "Body", picture: drawnName(own.asked[0]?.plans[2]) },
+      { title: "Lid", picture: drawnName(own.asked[0]?.plans[3]) },
+    ]);
+  });
+
   it("tell nothing of a view that looks again, or of one of the whole piece", async () => {
     assert.ok(make);
     const { workspace, offered } = chat(boxInOrder());
