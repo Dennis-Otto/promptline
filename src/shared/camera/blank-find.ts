@@ -133,7 +133,18 @@ function median(values: Float32Array | number[]): number {
 /** How many rows or columns on either side the running middle of the stripes takes. */
 const STRIPE_REACH = 10;
 
-/** Offsets of rows or columns, less the running middle of those round each, in place. */
+/**
+ * The most steps of grey that a stripe of the scanner is off. Beside the edge of a blank
+ * nearly as long as the board, all of a row or a column lies in the blank's shadow, whose
+ * middle is no stripe: taken for one, it would draw a line of material down the board,
+ * which joins the blank to what lies beyond it.
+ */
+const MOST_STRIPE = 8;
+
+/**
+ * Offsets of rows or columns, less the running middle of those round each, in place; none
+ * where that is too much for a stripe.
+ */
 function stripesOnly(offsets: Float32Array): void {
   const slow = Float32Array.from(offsets, (_, at) =>
     median(
@@ -143,7 +154,8 @@ function stripesOnly(offsets: Float32Array): void {
     ),
   );
   for (let at = 0; at < offsets.length; at += 1) {
-    offsets[at] = (offsets[at] as number) - (slow[at] as number);
+    const stripe = (offsets[at] as number) - (slow[at] as number);
+    offsets[at] = Math.abs(stripe) <= MOST_STRIPE ? stripe : 0;
   }
 }
 
