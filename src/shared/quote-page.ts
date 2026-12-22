@@ -87,6 +87,19 @@ export function quoteTables(quote: Quote, locale: Locale): string {
             cash(use.cost),
           )
         : row(text("quote.noMaterial"), size, "–");
+      // Parts of another thickness than the material, whose price it takes all the same.
+      const sheets =
+        use && plate.sheets
+          ? row(
+              text("quote.sheets", {
+                mm: plate.sheets
+                  .map((sheet) => formatNumber(locale, sheet))
+                  .join(" + "),
+              }),
+              "",
+              "",
+            )
+          : "";
       const machines = plate.machines
         .map(
           (machine) =>
@@ -103,6 +116,7 @@ export function quoteTables(quote: Quote, locale: Locale): string {
       return (
         `<tbody><tr class="plate"><th scope="rowgroup" colspan="3">${escaped(plateTitle(text, plate.plate, plate.name))}</th></tr>` +
         material +
+        sheets +
         machines +
         "</tbody>"
       );

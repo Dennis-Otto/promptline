@@ -14,6 +14,7 @@ import { inProcessThread, Nesting } from "../src/main/nesting.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
 import { type ModelFormat, writeModel } from "../src/shared/crystal/mesh.ts";
 import { bytesUrl, MESH_URL } from "../src/shared/crystal/model3d.ts";
+import type { Assembly } from "../src/shared/document/assembly.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -25,7 +26,8 @@ import { KIT_NAMES } from "../src/shared/flat/edit.ts";
 import { noteText } from "../src/shared/flat/notes.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
 import type { Mesh as PaperMesh } from "../src/shared/papercraft/mesh.ts";
-import { solidModel } from "../src/shared/solid/model.ts";
+import { type ModelPart, solidModel } from "../src/shared/solid/model.ts";
+import { partBox } from "../src/shared/solid/plates.ts";
 import {
   block,
   hollowed,
@@ -149,6 +151,46 @@ describe("a model taken apart as one step", () => {
     assert.equal(Math.round(both.max[0]), 260);
   });
 
+  it("fits the joints to the drawing's material, and keeps them or makes none where that is asked", async () => {
+    const take = async (ask: { keep?: boolean; fingers?: boolean }) => {
+      const { host, history } = hostOf(
+        { "box.stl": fileOf([BOX]) },
+        { thickness: () => 5 },
+      );
+      const made = await makeFlat(host, { source: file("box.stl"), ...ask });
+      return { made, view: solidModel(history.document, []) };
+    };
+    const fitted = await take({});
+    assert.deepEqual(
+      fitted.made?.parts.map(({ thickness }) => thickness),
+      [5, 5, 5, 5, 5],
+    );
+    assert.equal(fitted.made?.placed, 5);
+    assert.deepEqual(
+      [...fitted.view.min, ...fitted.view.max].map(
+        (value) => Math.round(value * 10) / 10,
+      ),
+      [0, 0, 0, 120, 80, 50],
+    );
+    assert.match(
+      notesOf(fitted.made)?.join(" ") ?? "",
+      /5 mm thick now, with fingers and slots made anew/,
+    );
+    const plain = await take({ fingers: false });
+    assert.match(
+      notesOf(plain.made)?.join(" ") ?? "",
+      /5 mm thick now, and the model stays as large/,
+    );
+    const kept = await take({ keep: true });
+    assert.ok(
+      kept.made?.parts.every(({ thickness }) => Math.abs(thickness - 3) < 0.01),
+    );
+    assert.match(
+      notesOf(kept.made)?.join(" ") ?? "",
+      /got fingers.*their joints don't fit/,
+    );
+  });
+
   it("stands a GLB up, which has its y up, and takes the names of its file", async () => {
     const upright = SHELF.map((solid) => put(solid, [-90, 0, 0]));
     const { host } = hostOf({ "shelf.glb": fileOf(upright, "glb") });
@@ -184,14 +226,30 @@ describe("a model taken apart as one step", () => {
       { at: 2, sheet: 5 },
     ]);
     assert.equal(plateNameOf(history.document, 2), "5 mm");
-    assert.equal(made?.placed, 4);
-    assert.deepEqual(Object.values(history.document.assembly?.left ?? {}), [
-      "Cut from a sheet of 5 mm",
-      "Cut from a sheet of 1.5 mm",
-    ]);
+    // All of them stand in the 3D view, each as thick as its sheet.
+    assert.equal(made?.placed, 6);
+    const assembly = history.document.assembly as Assembly;
+    assert.equal(assembly.thickness, 3);
+    assert.equal(assembly.left, undefined);
+    const model = solidModel(history.document, []);
+    assert.deepEqual(
+      model.parts.map(({ name, thickness }) => [name, thickness]),
+      [
+        ["a 1", undefined],
+        ["a 2", undefined],
+        ["a 3", undefined],
+        ["a 4", undefined],
+        ["a 6", 1.5],
+        ["a 5", 5],
+      ],
+    );
+    // The base stands on the floor beside the shelf, 5 mm high.
+    const base = model.parts.find(({ name }) => name === "a 5") as ModelPart;
+    const { min, max } = partBox(base, model.thickness);
+    assert.deepEqual([min[2], max[2]], [0, 5]);
   });
 
-  it("starts on a new plate where the drawing is of another sheet, and says what the 3D view shows", async () => {
+  it("starts on a new plate where the drawing is of another sheet, and shows its parts as thick as they are", async () => {
     const { host, history } = hostOf({
       "box.stl": fileOf([BOX]),
       "cone.stl": fileOf([CONE]),
@@ -215,9 +273,10 @@ describe("a model taken apart as one step", () => {
     const cone = await makeFlat(host, { source: file("cone.stl"), sheet: 4 });
     assert.deepEqual(cone?.plates, [{ at: 1, sheet: 4 }]);
     assert.equal(platesOf(history.document), 2);
-    assert.deepEqual(notesOf(cone), [
-      "The 3D view takes every part as thick as the material of the drawing, 3 mm, but these are 4 mm thick: choose a material of 4 mm.",
-    ]);
+    assert.deepEqual(notesOf(cone), []);
+    const { parts, thickness } = history.document.assembly as Assembly;
+    assert.equal(thickness, 3);
+    assert.ok(cone?.parts.every(({ id }) => parts[id]?.thickness === 4));
     // Its layers have letters where the next one hides them.
     assert.equal(cone?.letters, 4);
     assert.equal(
@@ -226,6 +285,19 @@ describe("a model taken apart as one step", () => {
       ).length,
       4,
     );
+  });
+
+  it("leaves the thickness to the material of the drawing where that is another", async () => {
+    const { host, history } = hostOf(
+      { "cone.stl": fileOf([CONE]) },
+      { thickness: () => 3 },
+    );
+    const cone = await makeFlat(host, { source: file("cone.stl"), sheet: 4 });
+    const { parts, thickness } = history.document.assembly as Assembly;
+    assert.equal(thickness, undefined);
+    assert.ok(cone?.parts.every(({ id }) => parts[id]?.thickness === 4));
+    // The letters of its layers hide all the same.
+    assert.equal(cone?.letters, 4);
   });
 
   it("says how many parts have no room for a letter", async () => {
@@ -330,6 +402,70 @@ describe("a model taken apart as one step", () => {
     await assert.rejects(
       makeFlat(host, { source: { kind: "picture", id: "gone" } }),
       /gone holds no model/,
+    );
+  });
+
+  it("takes a body that the chat describes as shapes, in layers, from its words or the drawing", async () => {
+    const egg = {
+      shape: "ellipsoid" as const,
+      size: [60, 90, 60] as const,
+      at: [5, 0, 0] as const,
+    };
+    const { host, history } = hostOf({});
+    const made = await makeFlat(host, {
+      source: { kind: "solid", solid: egg },
+      name: "Egg",
+      sheet: 6,
+      across: "z",
+    });
+    // It stands on its tip, as high as described, in layers of the sheet.
+    assert.deepEqual(
+      made?.size.map((value) => Math.round(value)),
+      [60, 60, 90],
+    );
+    assert.equal(made?.parts.length, 15);
+    assert.deepEqual(
+      made?.bodies.map(({ kind }) => kind),
+      ["layers"],
+    );
+    // The widest layer is as wide as the egg.
+    const widest = Math.max(...(made?.parts.map(({ width }) => width) ?? []));
+    assert.ok(Math.abs(widest - 60) < 0.6, `${widest} mm`);
+    history.commit({
+      label: "Add",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "image-1",
+            kind: "image",
+            name: "An egg in glass",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 20,
+            src: "data:image/png;base64,AAAA",
+            model: { solid: egg },
+          },
+        },
+      ],
+    } as never);
+    const held = await makeFlat(host, {
+      source: { kind: "picture", id: "image-1" },
+      sheet: 6,
+      across: "z",
+    });
+    assert.equal(held?.name, "An egg in glass");
+    assert.equal(held?.parts.length, 15);
+    await assert.rejects(
+      makeFlat(host, {
+        source: { kind: "solid", solid: { shape: "sphere", r: 0 } },
+      }),
+      /The solid is wrong: a sphere has a radius r/,
     );
   });
 
@@ -441,6 +577,7 @@ describe("the window's calls", () => {
       sheet: 3,
       pins: 3,
       scale: false,
+      keep: true,
       fingers: true,
       letters: true,
       names: KIT_NAMES,
@@ -471,6 +608,7 @@ describe("the window's calls", () => {
       ["sheet", 900],
       ["pins", "3"],
       ["fingers", "yes"],
+      ["keep", 1],
       ["names", null],
       ["names", { ...KIT_NAMES, step: "" }],
     ] as const) {
@@ -636,6 +774,10 @@ describe("make_flat_parts, the tool of the chat", () => {
   it("refuses no model or two, SolidCraft without one, and a drawing changed meanwhile", async () => {
     const { call, space } = spaceOf();
     await assert.rejects(call({}), /Give one model to take apart/);
+    await assert.rejects(
+      call({ file: "a.stl", solid: { shape: "sphere", r: 9 } }),
+      /Give one model to take apart/,
+    );
     await assert.rejects(
       call({ file: "a.stl", solidcraft: true }),
       /Give one model to take apart/,

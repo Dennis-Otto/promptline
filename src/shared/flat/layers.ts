@@ -16,7 +16,7 @@ import {
 import { dot, type Vec3 } from "../papercraft/mesh.ts";
 import type { Body } from "./bodies.ts";
 import { areaWithin, planeAlong, waysOf } from "./plates.ts";
-import { areaOf, type Plane, sectionOf } from "./section.ts";
+import { areaOf, fromLine, type Plane, sectionOf } from "./section.ts";
 
 /** A layer of a body. */
 export interface Slice {
@@ -287,17 +287,6 @@ export function pinPlaces(
   return Math.hypot(first[0] - second[0], first[1] - second[1]) >= diameter * 3
     ? [first, second]
     : [places[Math.floor(places.length / 2)] as Point];
-}
-
-/** How far a point lies from a stretch of a line, in mm. */
-function fromLine([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
-  const [dx, dy] = [bx - ax, by - ay];
-  const long = dx * dx + dy * dy;
-  const along = Math.max(
-    0,
-    Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long),
-  );
-  return Math.hypot(x - ax - dx * along, y - ay - dy * along);
 }
 
 /** The most that a rod is across, in mm². */

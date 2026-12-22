@@ -51,13 +51,15 @@ export interface DeviceFinding {
 /**
  * The findings across the devices of the steps: of each step that cuts a print, how high
  * the prints before it on the same material stand; of each step of the C1 or the O1,
- * how thick the material is that the drawing names; and of each step opened or done,
- * the steps before it on the same material that aren't done.
+ * how thick the material is that the drawing names, or the thickest of its parts, by
+ * their objects in `sheets`, where they are cut from another sheet; and of each step
+ * opened or done, the steps before it on the same material that aren't done.
  */
 export function deviceFindings(
   document: Document,
   all: readonly DeviceStep[],
-  thickness: number | null,
+  material: number | null,
+  sheets: ReadonlyMap<Id, number> = new Map(),
 ): DeviceFinding[] {
   const found: DeviceFinding[] = [];
   const mat = document.workflow?.mat ?? "adhesive-12";
@@ -81,7 +83,7 @@ export function deviceFindings(
         : isO1(step.device)
           ? O1_MATERIAL_HEIGHT
           : undefined;
-    if (thickness !== null && most !== undefined && thickness > most) {
+    if (most !== undefined && thickestOf(step.ids, material, sheets) > most) {
       found.push({
         kind: "too-thick",
         step: step.key,
@@ -100,6 +102,18 @@ export function deviceFindings(
     }
   }
   return found;
+}
+
+/** How thick the thickest of some objects is, in mm; 0 where nothing says it. */
+function thickestOf(
+  ids: readonly Id[],
+  material: number | null,
+  sheets: ReadonlyMap<Id, number>,
+): number {
+  return ids.reduce(
+    (most, id) => Math.max(most, sheets.get(id) ?? material ?? 0),
+    0,
+  );
 }
 
 /** How high the prints before a step on the same material stand together, in mm: each pass lies on the last. */

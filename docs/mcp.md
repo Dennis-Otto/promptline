@@ -65,7 +65,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 
 | Tool | What it does |
 | --- | --- |
-| `list_plates` | Lists the plates with their names, places, machines, objects and times, and the one that the window shows |
+| `list_plates` | Lists the plates with their names, places, machines, objects and times, the sheet of a plate whose parts are of [another thickness](3d.md#parts-of-several-thicknesses), and the plate that the window shows |
 | `show_plate` | Shows a plate in the window and on the phone, as a click on it does |
 | `add_plate` | Adds an empty plate after the last one |
 | `remove_plate` | Removes an empty plate; those after it move up |
@@ -104,8 +104,9 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | Tool | What it does |
 | --- | --- |
 | `list_parts` | Lists the parts that the laser cuts out, each with its plate, box, area, holes and place in 3D |
-| `place_parts` | Places parts as they go together: corner, facing, turn, tilt, and what each is glued on; says what doesn't fit and which engravings are hidden |
-| `assemble_parts` | Puts boxes, kits and slotted plates together in 3D by their joints, in one step ([put the parts together](3d.md#put-the-parts-together)) |
+| `place_parts` | Places parts as they go together: corner, facing, turn, tilt, what each is glued on, and `sheets` for [parts of another thickness](3d.md#parts-of-several-thicknesses); says what doesn't fit and which engravings are hidden |
+| `assemble_parts` | Puts boxes, kits and slotted plates together in 3D by their joints, in one step, also of several `sheets` ([put the parts together](3d.md#put-the-parts-together)) |
+| `make_board_kit` | Makes a piece of boards from where they lie in space, such as a birdhouse or a shelf, with fingers, tabs and slots, on plates and together in 3D ([in your words](3d.md#a-piece-of-boards-in-your-words)) |
 | `make_flat_parts` | Takes a 3D model, such as an STL or a 3MF, apart into boards and layers for the laser, on plates and together in 3D ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)) |
 | `set_joints` | Sets the hinges and slides of the model, each with its axis and how far it moves |
 | `label_parts` | Scores the letter of the guide onto each part, where the piece hides it ([part letters](#part-letters)) |
@@ -363,7 +364,7 @@ The agent can do what the user does in the window, and the user watches it there
 
 - **Errors:** objects beyond the artboard, or beyond the working area of the machine; processes that the machine doesn't offer, such as print and cut on the X1; vinyl on a plate that a laser cuts, as it is PVC, which gives off chlorine.
 - **Warnings of the lines:** open paths to cut, but for straight slits in a part, as between the tabs of a paper model; shapes that lie on each other or share a line, which the machine would follow twice; parts to cut whose outlines cross; parts under 0.5 mm; text that stays out of the export.
-- **Warnings of the material:** details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; and webs between the cuts of a part too narrow to hold (`thin-web`), with the least web that holds as `size`: 80 % of the thickness of the material, at least 1.5 mm, and the kerf besides.
+- **Warnings of the material:** details or gaps narrower than the kerf of their layer, else the finest detail of the machine, else 0.1 mm; and webs between the cuts of a part too narrow to hold (`thin-web`), with the least web that holds as `size`: 80 % of the thickness of the material or of the part's own, at least 1.5 mm, and the kerf besides. And parts of [another thickness](3d.md#parts-of-several-thicknesses) that a layer cuts by the same values as the others (`other-sheet`), with that thickness as `size`.
 - **Warnings of the marks:** a text or a small closed shape that the laser burns mostly onto one part and that reaches more than 0.3 mm over its edge, into a slot of a finger joint or over a hole (`mark-on-cut`, with the mark and the part or the hole as its ids). What crosses a cut on purpose stays out:
   - patterns, pictures, what is printed, and areas that run over the edge as a bleed does;
   - a mark that lies across several parts, an ornament round a hole, and a mark in a group with its cut.
@@ -474,7 +475,7 @@ You stay signed in for the next project until you sign out in that window. A pro
 Asked for assembly instructions, the agent makes them with `make_assembly_guide` as a PDF on A4, in the user's language:
 
 - **a cover** with the title, a picture (one of the chat, such as a photo of the finished piece, else the finished piece in 3D, which the guide draws itself once `place_parts` placed the parts; of a design that isn't placed, its parts as they lie on the plates, never the holders, test cuts and notes beside them), how long it takes, how hard it is, and how many parts and steps;
-- **what you need:** the tools and material as a list to tick off, and the parts, each with a letter, its outline with its holes, its count and its size in mm; of a part that the laser cuts several times, such as the four discs of the wheels, one of them at its own size, never all of them as they lie on the plates;
+- **what you need:** the tools and material as a list to tick off, and the parts, each with a letter, its outline with its holes, its count and its size in mm; of a part that the laser cuts several times, such as the four discs of the wheels, one of them at its own size, never all of them as they lie on the plates; and how thick each is, as in *120 × 90 × 5 mm*, where the kit is of several sheets;
 - **where the parts lie:** each plate as the laser cuts it, grey, its parts white with their holes and each with its letter on its own material, where it has the most room, so that the user finds each part on the plates by its letter; only the plates with parts of the guide, each with its name;
 - **the steps,** numbered, each with *Step 3 of 38* above its words, one plain action with the parts that it takes by their letters and outlines, how many of each it puts on, such as *4×*, and of a design of several plates the plate that they are cut from, and the parts that it only names, which lie there from before, faint; one or more pictures side by side, which every step has, one at least of its own (the tool refuses a step without one, and a step that shows only pictures of other steps), what to hold, and a tip or a caution. Two steps share a page wherever they fit. The 3D picture of a step comes from its view, which the guide draws in the same call ([pictures for guides](#pictures-for-guides)), and pictures of the chat follow it, such as a photo or a generated picture;
 - **chapters,** where the agent gives them, as a guide of many steps needs, such as *Undercarriage*, *Wheels*, *Cabin*: the cover shows each with its steps and the piece as they leave it, and a heading stands before the first step of each;

@@ -27,8 +27,8 @@ Option 4, `src/shared/flat/`.
 - **Layers.** What is no board is cut into layers of the sheet, across the axis that leaves the least steps with few layers of few parts. A rod is named to buy.
 - **In 3D.** Each part keeps its place in the model, however the nesting turns it, so that the 3D view, the assembly guide and the letters take the kit as it stands. All of it is one step.
 
-A model is never fitted to another sheet without asking: joints that a model has fit only a sheet as thick as its boards, so Promptline says so and scales the model where the user wants it.
+A model is never made larger or smaller for another sheet without asking: Promptline scales it where the user wants it. That its boards take the thickness of the sheet, with new joints, came with [decision 0710](0710-a-model-takes-the-thickness-of-the-sheet-and-gets-its-joints-anew.md).
 
 ## Consequences
 
-A model becomes a kit in a second or two without another program, on every system, in the window and in the chat. A model for a 3D printer, with walls that swell and lean, still comes out in layers rather than boards. Slanted edges are cut upright, and boards that meet at an angle end at each other without fingers, to glue. STEP isn't read: it holds curves and solids, not triangles, and its readers are large; the apps that write it write STL or 3MF as well. A part of another thickness stays out of the 3D view, which knows one thickness for all.
+A model becomes a kit in a second or two without another program, on every system, in the window and in the chat. A model for a 3D printer, with walls that swell and lean, still comes out in layers rather than boards. Slanted edges are cut upright, and boards that meet at an angle end at each other without fingers, to glue. STEP isn't read: it holds curves and solids, not triangles, and its readers are large; the apps that write it write STL or 3MF as well. A part of another thickness stays out of the 3D view, which knows one thickness for all, until [decision 0717](0717-a-part-says-how-thick-it-is-where-its-sheet-is-another.md).

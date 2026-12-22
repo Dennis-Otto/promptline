@@ -817,13 +817,15 @@ async function papercraft(stage) {
   });
 }
 
-/** A model of 3D that the user sends, taken apart into boards on the plate, which then come together in the 3D view. */
-async function flatParts(stage) {
+/** The boards of a piece on the plate, as the chat makes them of an order, which then come together in the 3D view. */
+async function boards(stage, name, files) {
   const { page } = stage;
-  await gif(stage, "flat-parts", { poster: 1.5 }, async (frame) => {
+  await gif(stage, name, { poster: 1.5 }, async (frame) => {
     await openChat(page);
-    await attach(page, birdhouseFile());
-    await chatFrames(stage, frame, () => type(stage, frame, "flat-parts"));
+    if (files) {
+      await attach(page, files);
+    }
+    await chatFrames(stage, frame, () => type(stage, frame, name));
     await fit(page);
     await frame(LASTS.after);
     await open3d(stage);
@@ -839,6 +841,12 @@ async function flatParts(stage) {
     await frame(LASTS.after);
   });
 }
+
+/** A model of 3D that the user sends, taken apart into boards. */
+const flatParts = (stage) => boards(stage, "flat-parts", birdhouseFile());
+
+/** A spice rack that the user describes. */
+const boardKit = (stage) => boards(stage, "board-kit");
 
 /**
  * Pictures side by side on a plain ground, such as two pages or two phones: each a PNG
@@ -1216,6 +1224,7 @@ await session(["phone"], phones, {
 });
 await session(["papercraft"], papercraft);
 await session(["flat-parts"], flatParts);
+await session(["board-kit"], boardKit);
 // Its sheet has a row more below the view.
 await session(["crystal"], crystal, { size: { width: 1280, height: 740 } });
 // The connection to the app that was ended at once would keep Node waiting.

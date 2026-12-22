@@ -31,13 +31,15 @@ import {
   boardOf,
   boardsOf,
   enlarged,
+  isAsThick,
   type Relief,
   SAME_THICKNESS,
   sheetOf,
   thin,
   turnedOver,
 } from "./plates.ts";
-import type { Plane } from "./section.ts";
+import { resheeted, standsOf } from "./resheet.ts";
+import { mainWay, type Plane } from "./section.ts";
 
 /** The ways that a model may stand: the axis of its file that points up. */
 export const UPS = ["z", "y", "x"] as const;
@@ -66,6 +68,12 @@ export interface KitOptions {
   readonly way?: KitWay | undefined;
   /** The axis across the layers, once the model stands; the one that leaves the least steps unless given. */
   readonly across?: Up | undefined;
+  /**
+   * Whether the boards keep their thickness and their joints though the sheet is another;
+   * else they become as thick as the sheet, with joints made anew, and the model stays as
+   * large.
+   */
+  readonly keep?: boolean | undefined;
   /** Whether boards that take the same place get fingers, tabs and slots; else one of them ends at the other. Yes unless given. */
   readonly fingers?: boolean | undefined;
   /** How wide the holes for pins through the layers are, in mm; none unless given. */
@@ -181,30 +189,8 @@ const TURN_SHARE = 0.25;
  * edges run, or across it, where next to none runs along the plate or across it already.
  */
 function straightTurn(loops: readonly (readonly Point[])[]): number {
-  const quarter = Math.PI / 2;
-  let whole = 0;
-  // How long the edges are that run each way, by a tenth of a degree, and exactly how the longest of them does.
-  const ways = new Map<number, { long: number; most: number; turn: number }>();
-  for (const loop of loops) {
-    loop.forEach(([x, y], at) => {
-      const [a, b] = loop[(at + 1) % loop.length] as Point;
-      const long = Math.hypot(a - x, b - y);
-      const angle = Math.atan2(b - y, a - x);
-      const turn = angle - Math.round(angle / quarter) * quarter;
-      const key = Math.round((turn / quarter) * 900);
-      const way = ways.get(key) ?? { long: 0, most: 0, turn };
-      whole += long;
-      way.long += long;
-      ways.set(key, long > way.most ? { ...way, most: long, turn } : way);
-    });
-  }
-  const best = [...ways.values()].reduce((one, other) =>
-    other.long > one.long ? other : one,
-  );
-  return (ways.get(0)?.long ?? 0) >= whole * STRAIGHT_SHARE ||
-    best.long < whole * TURN_SHARE
-    ? 0
-    : best.turn;
+  const { turn, share, straight } = mainWay(loops);
+  return straight >= STRAIGHT_SHARE || share < TURN_SHARE ? 0 : turn;
 }
 
 /** A plane turned about its normal, anticlockwise as one looks at it, in radians. */
@@ -407,13 +393,14 @@ interface Held {
 }
 
 /** The notes on how the boards of a model go together that were not made for a laser. */
-function jointNotes({ corners, tabs, crossings }: Joined): KitNote[] {
+function jointNotes({ corners, tabs, crossings, passes }: Joined): KitNote[] {
   return [
     ...(corners > 0 ? [note("flat.note.corners", { count: corners })] : []),
     ...(tabs > 0 ? [note("flat.note.tabs", { count: tabs })] : []),
     ...(crossings > 0
       ? [note("flat.note.crossings", { count: crossings })]
       : []),
+    ...(passes > 0 ? [note("flat.note.passes", { count: passes })] : []),
   ];
 }
 
@@ -468,28 +455,77 @@ export function kitOf(mesh: Mesh, options: KitOptions): Kit {
     scale,
   );
   const middle = times(size, 0.5);
-  const held = own.map(({ body, name, ways }, at): Held => {
+  const fingers = options.fingers ?? true;
+  const large = own.map(({ body, name, ways }, at) => {
     const single = boardOf(ways, first);
-    const boards = (single ? [single] : (within[at] ?? [])).map((board) =>
-      enlarged(board, scale),
-    );
-    // One as thick as a few sheets is glued of them.
-    const [thicker] =
-      single && timesThick(single.thickness * scale, sheet) !== null
-        ? boards
-        : [];
     return {
       body: grown(body, scale),
       name,
-      boards: thicker ? [] : boards,
-      glued: thicker?.plane.normal ?? null,
+      single: single !== null,
+      boards: (single ? [single] : (within[at] ?? [])).map((board) =>
+        enlarged(board, scale),
+      ),
     };
   });
-  const together = joined(
-    held.flatMap(({ boards }) => boards),
-    options.fingers ?? true,
+  // Whether the boards of a model that stands together, drawn for another sheet, become
+  // as thick as this one, with their joints made anew.
+  const anew =
+    thick !== null &&
+    !options.keep &&
+    Math.abs(thick - sheet) > SAME_THICKNESS * 2 &&
+    standsOf(
+      large.flatMap(({ boards }) => boards),
+      thick,
+    );
+  const holding = (adapted: boolean) =>
+    large.map(({ body, name, single, boards }): Held => {
+      // One as thick as a few sheets is glued of them, unless it becomes as thick as one.
+      const [thicker] =
+        single &&
+        boards.some(
+          ({ thickness }) =>
+            timesThick(thickness, sheet) !== null &&
+            !(adapted && isAsThick(thickness, thick as number)),
+        )
+          ? boards
+          : [];
+      return {
+        body,
+        name,
+        boards: thicker ? [] : boards,
+        glued: thicker?.plane.normal ?? null,
+      };
+    });
+  let held = holding(anew);
+  const drawn = held.flatMap(({ boards, body }) =>
+    boards.map((board) => ({ board, body })),
   );
-  notes.push(...jointNotes(together));
+  const changed = anew ? resheeted(drawn, thick, sheet) : null;
+  let together = joined(changed ?? drawn.map(({ board }) => board), fingers);
+  // Where one of them would be lost, the model stays as it is drawn.
+  const adapted =
+    changed !== null && together.boards.every((parts) => parts.length > 0);
+  if (anew && !adapted) {
+    held = holding(false);
+    together = joined(
+      held.flatMap(({ boards }) => boards),
+      fingers,
+    );
+  }
+  notes.push(
+    ...(adapted
+      ? [
+          note(
+            jointNotes(together).length > 0
+              ? "flat.note.adapted"
+              : "flat.note.resheeted",
+            { boards: thick as number, sheet },
+          ),
+        ]
+      : jointNotes(together)),
+  );
+  const thicknessOf = ({ thickness }: Board) =>
+    adapted && isAsThick(thickness, thick as number) ? sheet : thickness;
   const parts: KitPart[] = [];
   const told: KitBody[] = [];
   const both: string[] = [];
@@ -517,7 +553,8 @@ export function kitOf(mesh: Mesh, options: KitOptions): Kit {
       add(
         cut.length > 1 ? "boards" : "board",
         cut.length,
-        (boards[0] as Board).thickness,
+        // Those of the model's own sheet are as thick as this one now.
+        thicknessOf(boards[0] as Board),
       );
       continue;
     }
@@ -567,6 +604,7 @@ export function kitOf(mesh: Mesh, options: KitOptions): Kit {
   }
   if (
     thick !== null &&
+    !adapted &&
     Math.abs(thick - sheet) > SAME_THICKNESS * 2 &&
     timesThick(thick, sheet) === null
   ) {
@@ -593,7 +631,7 @@ export function kitOf(mesh: Mesh, options: KitOptions): Kit {
     bodies: told,
     size,
     scale,
-    boards: thick,
+    boards: adapted ? sheet : thick,
     sheet,
     notes,
   };

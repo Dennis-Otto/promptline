@@ -2497,6 +2497,11 @@ const EN = {
   "inspector.crystalFill.volume": "Volume",
   "field.crystalDensity": "Density",
   "field.crystalLayers": "Layers",
+  "field.partThickness": "Thickness in 3D",
+  "field.partThickness.material": "As material",
+  "field.partThickness.several": "Several",
+  "refused.partThickness":
+    "A part is more than 0 and at most {most} mm thick. Left empty, it is as thick as the material.",
   "inspector.crystalInvert": "Invert",
   "setup.machine.x1-crystal": "laser, inside a crystal",
   "machine.x1-crystal": "xTool X1 · inside crystal",
@@ -3356,6 +3361,7 @@ const EN = {
   "quote.plates": "Plates and machines",
   "quote.material": "Material: {name}",
   "quote.noMaterial": "No material chosen",
+  "quote.sheets": "Parts {mm} mm thick, at the price of this material",
   "quote.useSheet": "{share} of a sheet ({size})",
   "quote.useM2": "{area} m² ({size})",
   "quote.usePiece": "{count} × blank",
@@ -3497,6 +3503,8 @@ const EN = {
     "{count} {count:object is|objects are} vinyl on a plate that the {machine} cuts. Vinyl is PVC, which gives off chlorine under a laser: cut it on the C1.",
   "check.step-order":
     "{count} {count:step was|steps were} opened or done before the step that {count:its|their} material goes through first.",
+  "check.other-sheet":
+    "{count} {count:part is|parts are} {size} mm thick, but the layer {layer} cuts {count:it|them} by the values for another thickness. Give {count:it|them} a layer of {count:its|their} own with values for {size} mm.",
   "takes.sidebarWidth":
     "Takes 260 to 1600 pixels; drag the left edge of the sidebar.",
   "takes.claudeCommand": "Takes a command without quotes, such as claude.",
@@ -4078,7 +4086,7 @@ const EN = {
   "flat.fit": "Size",
   "flat.fit.file": "As in the file",
   "flat.fit.size": "By the longest side",
-  "flat.fit.sheet": "Boards fit the sheet",
+  "flat.fit.sheet": "By its boards",
   "flat.size": "Longest side",
   "flat.sheet": "Thickness of the sheet",
   "flat.sheetHint": "Auto",
@@ -4097,6 +4105,7 @@ const EN = {
   "flat.up.y": "Y",
   "flat.up.x": "X",
   "flat.fingers": "Fingers and tabs",
+  "flat.adapt": "Fit the joints to the sheet",
   "flat.pins": "Holes for pins",
   "flat.pinsHint": "None",
   "flat.letters": "Letters on hidden faces",
@@ -4111,8 +4120,7 @@ const EN = {
   "flat.rod":
     "{name} is a rod, {wide} mm across and {long} mm long: buy it, the laser doesn't cut it.",
   "flat.left": "{name} is no board and stays out.",
-  "flat.other":
-    "Plate {at} takes a sheet of {thickness} mm; its parts stay out of the 3D view.",
+  "flat.other": "Plate {at} takes a sheet of {thickness} mm.",
   "flat.failed": "The model stays in one piece: {why}",
   "flat.note.corners":
     "{count} {count:edge|edges} where two boards take the same place got fingers.",
@@ -4120,6 +4128,12 @@ const EN = {
     "{count} {count:edge|edges} of a board that {count:ends|end} on another got tabs, and the other board slots.",
   "flat.note.crossings":
     "{count} {count:pair|pairs} of boards that cross got half a slot each.",
+  "flat.note.passes":
+    "{count} {count:board goes|boards go} through a slot of another.",
+  "flat.note.resheeted":
+    "The model is drawn for boards of {boards} mm. They are {sheet} mm thick now, and the model stays as large.",
+  "flat.note.adapted":
+    "The model is drawn for boards of {boards} mm. They are {sheet} mm thick now, with fingers and slots made anew for it, and the model stays as large.",
   "flat.note.both":
     "Carved on both faces, of which only the laser side is engraved: {names}.",
   "flat.note.slanted":
@@ -4133,8 +4147,6 @@ const EN = {
   "flat.note.pins":
     "The layers have no room for pins that run through all of them.",
   "flat.note.stopped": "The nesting was stopped: the parts lie in a row.",
-  "flat.note.view":
-    "The 3D view takes every part as thick as the material of the drawing, {shown} mm, but these are {sheet} mm thick: choose a material of {sheet} mm.",
   "flat.note.letters":
     "{count} {count:part has|parts have} no room for a letter: sort {count:it|them} as {count:it comes|they come} off the plate.",
   "flat.why.cloud": "it is a cloud of points without faces.",
@@ -4157,8 +4169,8 @@ const EN = {
   "flat.name.scoreLayer": "Score",
   "flat.name.carved": "engraving",
   "flat.name.stands": "next layer",
-  "flat.name.other": "Cut from a sheet of {thickness} mm",
   "chat.tool.make_flat_parts": "Take a 3D model apart into flat parts",
+  "chat.tool.make_board_kit": "Make a piece of boards",
   // Alignment marks: the O1 prints them beside a design, the X1 or the C1 finds them
   // and lays the cut lines onto the print.
   "marks.layer": "Alignment marks",
@@ -7038,6 +7050,11 @@ const DE: Record<MessageKey, string> = {
   "inspector.crystalFill.volume": "Volumen",
   "field.crystalDensity": "Dichte",
   "field.crystalLayers": "Ebenen",
+  "field.partThickness": "Dicke in 3D",
+  "field.partThickness.material": "Wie Material",
+  "field.partThickness.several": "Verschieden",
+  "refused.partThickness":
+    "Ein Teil ist mehr als 0 und höchstens {most} mm dick. Leer ist es so dick wie das Material.",
   "inspector.crystalInvert": "Umkehren",
   "setup.machine.x1-crystal": "Laser, innen im Kristall",
   "machine.x1-crystal": "xTool X1 · Kristall-Innengravur",
@@ -7912,6 +7929,7 @@ const DE: Record<MessageKey, string> = {
   "quote.plates": "Platten und Maschinen",
   "quote.material": "Material: {name}",
   "quote.noMaterial": "Kein Material gewählt",
+  "quote.sheets": "Teile {mm} mm dick, zum Preis dieses Materials",
   "quote.useSheet": "{share} einer Platte ({size})",
   "quote.useM2": "{area} m² ({size})",
   "quote.usePiece": "{count} × Rohling",
@@ -8056,6 +8074,8 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Objekt ist|Objekte sind} Folie auf einer Platte, die der {machine} schneidet. Folie ist PVC, das unter einem Laser Chlor freisetzt: Schneide sie auf dem C1.",
   "check.step-order":
     "{count} {count:Schritt wurde|Schritte wurden} geöffnet oder erledigt vor dem Schritt, den {count:sein|ihr} Material zuerst durchläuft.",
+  "check.other-sheet":
+    "{count} {count:Teil ist|Teile sind} {size} mm dick, die Ebene {layer} schneidet {count:es|sie} aber mit den Werten für eine andere Dicke. Leg {count:es|sie} auf eine eigene Ebene mit Werten für {size} mm.",
   "takes.sidebarWidth":
     "Erlaubt sind 260 bis 1600 Pixel; zieh am linken Rand der Seitenleiste.",
   "takes.claudeCommand":
@@ -8652,7 +8672,7 @@ const DE: Record<MessageKey, string> = {
   "flat.fit": "Größe",
   "flat.fit.file": "Wie in der Datei",
   "flat.fit.size": "Nach der längsten Seite",
-  "flat.fit.sheet": "Bretter passen zum Material",
+  "flat.fit.sheet": "Nach seinen Brettern",
   "flat.size": "Längste Seite",
   "flat.sheet": "Dicke des Materials",
   "flat.sheetHint": "Auto",
@@ -8671,6 +8691,7 @@ const DE: Record<MessageKey, string> = {
   "flat.up.y": "Y",
   "flat.up.x": "X",
   "flat.fingers": "Zinken und Zapfen",
+  "flat.adapt": "Verbindungen ans Material anpassen",
   "flat.pins": "Löcher für Stifte",
   "flat.pinsHint": "Keine",
   "flat.letters": "Buchstaben auf verdeckten Seiten",
@@ -8685,8 +8706,7 @@ const DE: Record<MessageKey, string> = {
   "flat.rod":
     "{name} ist ein Stab, {wide} mm dick und {long} mm lang: Den kaufst du, der Laser schneidet ihn nicht.",
   "flat.left": "{name} ist kein Brett und bleibt weg.",
-  "flat.other":
-    "Platte {at} braucht {thickness} mm dickes Material; ihre Teile fehlen in der 3D-Ansicht.",
+  "flat.other": "Platte {at} braucht {thickness} mm dickes Material.",
   "flat.failed": "Das Modell bleibt ganz: {why}",
   "flat.note.corners":
     "{count} {count:Kante|Kanten}, an {count:der|denen} zwei Bretter denselben Platz brauchen, {count:hat|haben} Zinken bekommen.",
@@ -8694,6 +8714,12 @@ const DE: Record<MessageKey, string> = {
     "{count} {count:Kante|Kanten}, mit {count:der|denen} ein Brett an ein anderes stößt, {count:hat|haben} Zapfen bekommen, das andere Brett Schlitze.",
   "flat.note.crossings":
     "{count} {count:Paar|Paare} Bretter, die sich kreuzen, {count:hat|haben} je einen halben Schlitz bekommen.",
+  "flat.note.passes":
+    "{count} {count:Brett geht|Bretter gehen} durch einen Schlitz eines anderen.",
+  "flat.note.resheeted":
+    "Das Modell ist für {boards} mm dicke Bretter gezeichnet. Sie sind jetzt {sheet} mm dick; das Modell bleibt so groß.",
+  "flat.note.adapted":
+    "Das Modell ist für {boards} mm dicke Bretter gezeichnet. Sie sind jetzt {sheet} mm dick und haben neue, passende Zinken und Schlitze; das Modell bleibt so groß.",
   "flat.note.both":
     "Auf beiden Seiten vertieft, graviert wird nur die Laserseite: {names}.",
   "flat.note.slanted":
@@ -8708,8 +8734,6 @@ const DE: Record<MessageKey, string> = {
     "Die Schichten haben keinen Platz für Stifte, die durch alle gehen.",
   "flat.note.stopped":
     "Das Verschachteln wurde angehalten: Die Teile liegen in einer Reihe.",
-  "flat.note.view":
-    "Die 3D-Ansicht zeigt jedes Teil so dick wie das Material der Zeichnung, {shown} mm, diese sind aber {sheet} mm dick: Wähle ein Material mit {sheet} mm.",
   "flat.note.letters":
     "{count} {count:Teil hat|Teile haben} keinen Platz für einen Buchstaben: Leg {count:es|sie} gleich nach dem Schneiden der Reihe nach hin.",
   "flat.why.cloud": "Es ist eine Punktwolke ohne Flächen.",
@@ -8733,8 +8757,8 @@ const DE: Record<MessageKey, string> = {
   "flat.name.scoreLayer": "Ritzen",
   "flat.name.carved": "Gravur",
   "flat.name.stands": "nächste Schicht",
-  "flat.name.other": "Aus {thickness} mm dickem Material geschnitten",
   "chat.tool.make_flat_parts": "Ein 3D-Modell in flache Teile zerlegen",
+  "chat.tool.make_board_kit": "Aus Brettern bauen",
   "marks.layer": "Ausrichtmarken",
   "marks.mark": "Ausrichtmarke",
   "marks.placed":

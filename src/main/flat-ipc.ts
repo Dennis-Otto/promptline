@@ -52,6 +52,7 @@ export function flatAskOf(raw: unknown, file: string | null): FlatAsk | string {
     ["sheet", within(FLAT_LIMITS.sheet)],
     ["pins", within(FLAT_LIMITS.pins)],
     ["scale", yes],
+    ["keep", yes],
     ["fingers", yes],
     ["letters", yes],
     [

@@ -13,6 +13,7 @@ import {
   type Frame,
   frameOf,
   type Joint,
+  thickOf,
   type Vector,
   worldBox,
   worldPoint,
@@ -198,7 +199,7 @@ export function freeMoves(
       worldPoint(
         frame,
         [point[0] - base.part.box.x, point[1] - base.part.box.y],
-        thickness / 2,
+        thickOf(base.placement, thickness) / 2,
       );
     return base.part.holeLines.flatMap((line): FreeMove[] => {
       const shape = holeShape(line);

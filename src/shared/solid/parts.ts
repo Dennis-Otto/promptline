@@ -405,23 +405,23 @@ function alongAxis(way: Vector): boolean {
 }
 
 /**
- * The box in the world of a part where it lies, as thick as the material: that of its
+ * The box in the world of a part where it lies, as thick as worldBox takes it: that of its
  * outline, not of its box on the plate, whose corners a wheel doesn't fill, so that one
  * that is turned reaches no lower and no farther than it does.
  */
 export function placedBox(
   part: SolidPart,
   placement: Placement,
-  thickness: number,
+  material: number,
 ): { readonly min: Vector; readonly max: Vector } {
   const { x, down } = frameOf(placement);
   // Unturned or turned by right angles, the two boxes are the same.
   return alongAxis(x) && alongAxis(down)
-    ? worldBox(placement, part.box, thickness)
+    ? worldBox(placement, part.box, material)
     : pointsBox(
         placement,
         part.outline.map(([u, v]): Point => [u - part.box.x, v - part.box.y]),
-        thickness,
+        material,
       );
 }
 

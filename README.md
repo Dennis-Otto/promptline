@@ -79,6 +79,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **Parametric, like CAD.** Parameters, formulas, constraints, finger joints, gears and hinges: 4 mm becomes 6 mm by one number ([parametric design](docs/parametric.md)).
 - **Checked before it burns.** Open outlines, double lines, webs too thin to hold and holes that don't fit their pins, each one click away on the canvas ([the check](docs/check-and-chat.md)).
 - **In 3D before you cut.** Turn the assembled piece, take it apart, get an assembly guide as a PDF and product pictures for your shop ([in 3D](docs/3d.md)).
+- **From a sentence to a kit.** *A birdhouse for tits, 20 cm high*: the chat says where the boards are, and Promptline makes the fingers, tabs and slots, lays the parts onto plates and puts them together in 3D ([in your words](docs/3d.md#a-piece-of-boards-in-your-words)).
 - **From a 3D model to a kit.** Drop an STL or a 3MF onto the window: it comes apart into boards with fingers and slots, or into layers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
 - **Looks things up.** Send the chat a link, or ask how large a Raspberry Pi is: it searches the web, reads pages with their plans and pictures, and names its source ([research on the web](docs/check-and-chat.md#research-on-the-web)).
 - **Inside crystal.** Photos, texts and 3D models as a cloud of points in K9 glass, for the X1 with its UV module ([inside a crystal](docs/xtool-devices.md#inside-a-crystal)).

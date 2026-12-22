@@ -27,6 +27,15 @@ export function onPlane(plane: Plane, point: Vec3): Point {
   return [dot(point, plane.x), dot(point, plane.y)];
 }
 
+/** The point of space that lies at a place of a plane, so high above it. */
+export function spaceAt(
+  { x, y, normal }: Plane,
+  at: Point,
+  high: number,
+): Vec3 {
+  return plus(plus(times(x, at[0]), times(y, at[1])), times(normal, high));
+}
+
 /** The area within a closed line, positive where it runs anticlockwise, in mm². */
 export function areaOf(loop: readonly Point[]): number {
   let twice = 0;
@@ -40,10 +49,76 @@ export function areaOf(loop: readonly Point[]): number {
 /** How far a point lies from the line through two others, in mm. */
 function offLine([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
   const long = Math.hypot(bx - ax, by - ay);
-  // One that goes there and back lies on its line.
-  return long === 0
+  // One that goes there and back, as the tip of a hair between two cuts, lies on its line.
+  return long <= STRAIGHT
     ? 0
     : Math.abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / long;
+}
+
+/** How far a point lies from a stretch of a line, in mm. */
+export function fromLine(
+  [x, y]: Point,
+  [ax, ay]: Point,
+  [bx, by]: Point,
+): number {
+  const [dx, dy] = [bx - ax, by - ay];
+  const long = dx * dx + dy * dy;
+  const along = Math.max(
+    0,
+    Math.min(1, ((x - ax) * dx + (y - ay) * dy) / long),
+  );
+  return Math.hypot(x - ax - dx * along, y - ay - dy * along);
+}
+
+/** The way that most of the edges of an area run. */
+export interface MainWay {
+  /** How far it lies off the nearest axis, in radians. */
+  readonly turn: number;
+  /** How much of the edges runs that way or across it, of all of them. */
+  readonly share: number;
+  /** How much of them runs along the axes. */
+  readonly straight: number;
+}
+
+/** The way that most of the edges of an area run, or across it. */
+export function mainWay(loops: readonly (readonly Point[])[]): MainWay {
+  const quarter = Math.PI / 2;
+  let whole = 0;
+  // How long the edges are that run each way, by a tenth of a degree, and exactly how the
+  // longest of them does.
+  const ways = new Map<number, { long: number; most: number; turn: number }>();
+  for (const loop of loops) {
+    loop.forEach(([x, y], at) => {
+      const [a, b] = loop[(at + 1) % loop.length] as Point;
+      const long = Math.hypot(a - x, b - y);
+      const angle = Math.atan2(b - y, a - x);
+      const turn = angle - Math.round(angle / quarter) * quarter;
+      const key = Math.round((turn / quarter) * 900);
+      const way = ways.get(key) ?? { long: 0, most: 0, turn };
+      whole += long;
+      way.long += long;
+      ways.set(key, long > way.most ? { ...way, most: long, turn } : way);
+    });
+  }
+  const best = [...ways.values()].reduce((one, other) =>
+    other.long > one.long ? other : one,
+  );
+  return {
+    turn: best.turn,
+    share: best.long / whole,
+    straight: (ways.get(0)?.long ?? 0) / whole,
+  };
+}
+
+/** Closed lines turned about the origin, anticlockwise, in radians. */
+export function turnedLines(
+  loops: readonly (readonly Point[])[],
+  by: number,
+): Point[][] {
+  const [cos, sin] = [Math.cos(by), Math.sin(by)];
+  return loops.map((loop) =>
+    loop.map(([x, y]): Point => [x * cos - y * sin, x * sin + y * cos]),
+  );
 }
 
 /**
@@ -51,10 +126,30 @@ function offLine([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
  * the halves of each flat side give them, and without those that lie on each other.
  */
 export function straightened(loop: readonly Point[]): Point[] {
+  let points = [...loop];
+  for (;;) {
+    // Those that lie on each other first, as a few in a corner would each go for the others.
+    const single = singled(points);
+    const kept: Point[] = [];
+    single.forEach((point, at) => {
+      const before = (kept.at(-1) ?? single.at(-1)) as Point;
+      const after = single[(at + 1) % single.length] as Point;
+      if (offLine(point, before, after) > STRAIGHT) {
+        kept.push(point);
+      }
+    });
+    if (kept.length === points.length || kept.length < 3) {
+      return kept;
+    }
+    points = kept;
+  }
+}
+
+/** A closed line with one point where a few lie on each other. */
+function singled(points: readonly Point[]): Point[] {
   const apart = ([x, y]: Point, [a, b]: Point) =>
     Math.hypot(x - a, y - b) > STRAIGHT;
-  // Those that lie on each other first, as a few in a corner would each go for the others.
-  const single = loop.reduce<Point[]>((kept, point) => {
+  const single = points.reduce<Point[]>((kept, point) => {
     const last = kept.at(-1);
     if (!last || apart(point, last)) {
       kept.push(point);
@@ -67,22 +162,11 @@ export function straightened(loop: readonly Point[]): Point[] {
   ) {
     single.pop();
   }
-  let points = single;
-  for (;;) {
-    const kept: Point[] = [];
-    points.forEach((point, at) => {
-      const before = (kept.at(-1) ?? points.at(-1)) as Point;
-      const after = points[(at + 1) % points.length] as Point;
-      if (offLine(point, before, after) > STRAIGHT) {
-        kept.push(point);
-      }
-    });
-    if (kept.length === points.length || kept.length < 3) {
-      return kept;
-    }
-    points = kept;
-  }
+  return single;
 }
+
+/** How near to a plane a point lies on it, in mm: as far as a file rounds the numbers of a body of a metre. */
+const ON_PLANE = 1e-3;
 
 /** The closed lines in which a plane at a height along its normal cuts a body. */
 export function sectionOf(body: Body, plane: Plane, height: number): Point[][] {
@@ -91,7 +175,10 @@ export function sectionOf(body: Body, plane: Plane, height: number): Point[][] {
   const over = new Float64Array(points.length);
   for (let at = 0; at < points.length; at += 1) {
     const [x, y, z] = points[at] as Vec3;
-    over[at] = x * nx + y * ny + z * nz - height;
+    const off = x * nx + y * ny + z * nz - height;
+    // A face that lies in the plane, as that of a divider a bit beside another, has its
+    // points a hair above and below it in a body that was turned: all of them on it.
+    over[at] = Math.abs(off) < ON_PLANE ? 0 : off;
   }
   const above = (point: number) => (over[point] as number) >= 0;
   // From each edge that the plane cuts to the next, with the point on the first.

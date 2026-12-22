@@ -8,8 +8,9 @@
  * side faces, how far it turns about that direction, and where the top left corner of
  * its box, as the plate shows it, lies on that side. A part that lies at an angle, as a
  * windscreen leaning on its pillars, turns besides about an axis through that corner,
- * its tilt. Its material lies behind that side, as thick as the material. Plain
- * functions, so that the window, the chat and the tests place the parts alike.
+ * its tilt. Its material lies behind that side, as thick as the material, or as the
+ * sheet of its own that it is cut from. Plain functions, so that the window, the chat
+ * and the tests place the parts alike.
  */
 import type { Point } from "./path-data.ts";
 import type { Bounds } from "./region.ts";
@@ -75,13 +76,26 @@ export interface Placement {
    * a joint of its own.
    */
   readonly on?: string;
+  /**
+   * How thick it is, in mm, where it is cut from another sheet than the rest, as a base
+   * of 5 mm under walls of 3 mm; none for a part as thick as the material.
+   */
+  readonly thickness?: number;
+}
+
+/** How thick a part is, in mm: as it says itself, else as the material. */
+export function thickOf(
+  part: { readonly thickness?: number },
+  material: number,
+): number {
+  return part.thickness ?? material;
 }
 
 /** How the parts of a design go together. */
 export interface Assembly {
   /** Where each part lies, by its id; a part without a place stays out of the assembly. */
   readonly parts: Readonly<Record<string, Placement>>;
-  /** The thickness of the material in mm, where the material of the drawing doesn't say it. */
+  /** The thickness of the material in mm, where the material of the drawing doesn't say it: that of each part without one of its own. */
   readonly thickness?: number;
   /** How parts move, as hinges and slides, by their names. */
   readonly joints?: Readonly<Record<string, Joint>>;
@@ -91,6 +105,35 @@ export interface Assembly {
    * stay out by the names of their plates without this.
    */
   readonly left?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The placed parts that some objects outline, by the ids of the parts, in the order of the
+ * assembly: a part has the id of its object, with the place of its outline after a colon
+ * where the object gives several.
+ */
+export function placedOf(
+  assembly: Assembly | undefined,
+  objects: ReadonlySet<string>,
+): string[] {
+  return Object.keys(assembly?.parts ?? {}).filter(
+    (id) => objects.has(id) || objects.has(id.replace(/:\d+$/, "")),
+  );
+}
+
+/** The assembly with some of its parts so thick, in mm; undefined for as thick as the material. */
+export function withThickness(
+  assembly: Assembly,
+  ids: readonly string[],
+  thickness: number | undefined,
+): Assembly {
+  const parts = { ...assembly.parts };
+  for (const id of ids) {
+    const { thickness: _, ...placement } = parts[id] as Placement;
+    parts[id] =
+      thickness === undefined ? placement : { ...placement, thickness };
+  }
+  return { ...assembly, parts };
 }
 
 /** The most parts that an assembly places. */
@@ -331,13 +374,14 @@ export function worldPoint(frame: Frame, [x, y]: Point, depth = 0): Vector {
   ];
 }
 
-/** The box in the world of a part of a size, as thick as the material, where it lies. */
+/** The box in the world of a part of a size, as thick as it says itself or as the material, where it lies. */
 export function worldBox(
   placement: Placement,
   size: { readonly width: number; readonly height: number },
-  thickness: number,
+  material: number,
 ): { readonly min: Vector; readonly max: Vector } {
   const { origin: o, x, down, normal: n } = frameOf(placement);
+  const thickness = thickOf(placement, material);
   // Each corner is the sum of a way along x, one down and one into the material: the
   // least of the sums is that of the least of each, as worldPoint adds them.
   const least = (at: 0 | 1 | 2) =>
@@ -362,18 +406,18 @@ export function worldBox(
 
 /**
  * The box in the world of the points of a part where it lies, each from the top left
- * corner of its box, as thick as the material: the box of its outline, which is that of
- * its box only while it faces one of the six ways, unturned or turned by right angles.
+ * corner of its box, as thick as worldBox takes it: the box of its outline, which is that
+ * of its box only while it faces one of the six ways, unturned or turned by right angles.
  */
 export function pointsBox(
   placement: Placement,
   points: readonly Point[],
-  thickness: number,
+  material: number,
 ): { readonly min: Vector; readonly max: Vector } {
   const frame = frameOf(placement);
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
-  for (const depth of [0, thickness]) {
+  for (const depth of [0, thickOf(placement, material)]) {
     for (const point of points) {
       worldPoint(frame, point, depth).forEach((value, axis) => {
         min[axis] = Math.min(min[axis] as number, value);
@@ -404,6 +448,13 @@ function isNumber(value: unknown, limit: number): value is number {
     Math.abs(value) <= limit
   );
 }
+
+/** Whether a value is how thick a part or the material may be. */
+function isThickness(value: unknown): value is number {
+  return isNumber(value, MAX_ASSEMBLY_THICKNESS) && value > 0;
+}
+
+const THICKNESS_PROBLEM = `its thickness is more than 0 and at most ${MAX_ASSEMBLY_THICKNESS} mm`;
 
 /** Why a placement is wrong, or null for one that is right. */
 export function placementProblem(raw: unknown): string | null {
@@ -439,6 +490,9 @@ export function placementProblem(raw: unknown): string | null {
     )
   ) {
     return `the part that it is glued on is an id of 1 to ${MAX_PART_ID} characters`;
+  }
+  if (placement.thickness !== undefined && !isThickness(placement.thickness)) {
+    return THICKNESS_PROBLEM;
   }
   return placement.back === undefined ? null : backProblem(placement.back);
 }
@@ -627,14 +681,8 @@ export function assemblyProblem(raw: unknown): string | null {
       return `the part ${id} is wrong: ${problem}`;
     }
   }
-  if (
-    assembly.thickness !== undefined &&
-    !(
-      isNumber(assembly.thickness, MAX_ASSEMBLY_THICKNESS) &&
-      assembly.thickness > 0
-    )
-  ) {
-    return `its thickness is more than 0 and at most ${MAX_ASSEMBLY_THICKNESS} mm`;
+  if (assembly.thickness !== undefined && !isThickness(assembly.thickness)) {
+    return THICKNESS_PROBLEM;
   }
   return jointsProblem(assembly.joints) ?? leftProblem(assembly.left);
 }

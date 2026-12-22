@@ -111,6 +111,27 @@ export async function flatSteps(page, { expect, mcpClient, callTool }) {
       "The window doesn't say that the edges of the box got fingers.",
     );
 
+    // The same box out of 5 mm: as large as before, its joints made anew.
+    await dropFile(page, box);
+    await page.waitForSelector("#flat-sheet[open]");
+    expect(
+      await page.isChecked('#flat-form input[name="adapt"]'),
+      "The sheet doesn't fit the joints to the material.",
+    );
+    await page.fill('#flat-form input[name="sheet"]', "5");
+    await page.click('#flat-form button[type="submit"]');
+    await page.waitForSelector("#model-sheet[open]", { timeout: 60_000 });
+    await page.click('#model-sheet .sheet-buttons [type="submit"]');
+    await page.waitForSelector("#model-sheet", { state: "hidden" });
+    const thick = await page.$eval("#messages", (list) => list.textContent);
+    expect(
+      thick.includes(
+        german ? "Sie sind jetzt 5 mm dick" : "They are 5 mm thick now",
+      ),
+      "The window doesn't say that the boards of the box became as thick as the sheet.",
+    );
+    await page.evaluate(() => window.app.undo());
+
     // A vase in rings of 4 mm, with the letter of each where the next one hides it.
     await dropFile(page, save("Vase.stl", [VASE]));
     await page.waitForSelector("#flat-sheet[open]");
@@ -141,6 +162,37 @@ export async function flatSteps(page, { expect, mcpClient, callTool }) {
             refused.content[0]?.text.includes("Give one model to take apart"),
           `make_flat_parts took no model: ${JSON.stringify(refused)}.`,
         );
+        // A piece that the chat describes, then as another in its place.
+        const boards = (height) => [
+          { name: "Floor", seen: "top", rect: [0, 0, 120, 80], at: [0] },
+          { name: "Wall", seen: "front", rect: [0, 0, 120, height], at: [77] },
+          {
+            name: "Side",
+            seen: "side",
+            rect: [0, 0, 80, height],
+            at: [0, 117],
+          },
+        ];
+        const stand = await callTool(client, "make_board_kit", {
+          name: "Stand",
+          boards: boards(60),
+        });
+        const higher = await callTool(client, "make_board_kit", {
+          name: "Stand",
+          boards: boards(90),
+          replaces: stand.parts.map(({ id }) => id),
+        });
+        const made = await callTool(client, "list_parts", {});
+        expect(
+          stand.placed === 4 &&
+            higher.size[2] === 90 &&
+            made.parts.length === 4 &&
+            higher.notes.some((note) => note.includes("got fingers")),
+          `make_board_kit gives ${JSON.stringify({ stand, higher })}.`,
+        );
+        for (let at = 0; at < 2; at += 1) {
+          await page.evaluate(() => window.app.undo());
+        }
         const listed = await callTool(client, "list_parts", {});
         expect(
           listed.parts.length === 0,

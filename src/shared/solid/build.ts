@@ -1,10 +1,10 @@
 /**
  * The commands that build parts in SolidCraft, as its batch takes them: for each part a
  * component of its own, its outline drawn as a sketch on its laser side where it lies,
- * pressed into the material as thick as the material, coloured as wood, and what is
- * marked on its faces as pictures on them, each turned with the part. Plain functions,
- * so that the tests read the commands without SolidCraft, and the check of a build
- * knows where each picture must be.
+ * pressed into the material as thick as the material or its own sheet, coloured as wood,
+ * and what is marked on its faces as pictures on them, each turned with the part. Plain
+ * functions, so that the tests read the commands without SolidCraft, and the check of a
+ * build knows where each picture must be.
  */
 import {
   type Assembly,
@@ -13,6 +13,7 @@ import {
   frameOf,
   laidFlat,
   type Placement,
+  thickOf,
   type Vector,
   worldPoint,
 } from "../document/assembly.ts";
@@ -253,9 +254,10 @@ function decalOf(
 export function partDecals(
   document: Document,
   chosen: ChosenPart,
-  thickness: number,
+  material: number,
 ): DecalPlan[] {
   const { part, name } = chosen;
+  const thickness = thickOf(chosen.placement, material);
   const frame = frameOf(chosen.placement);
   const inside: Point = [
     part.inside[0] - part.box.x,
@@ -277,8 +279,8 @@ export function partDecals(
   });
 }
 
-/** The commands that build one part where it lies, as thick as the material. */
-export function partSteps(build: PartBuild, thickness: number): SolidStep[] {
+/** The commands that build one part where it lies, as thick as the material or its own sheet. */
+export function partSteps(build: PartBuild, material: number): SolidStep[] {
   const { name } = build;
   const frame = frameOf(build.placement);
   const steps: SolidStep[] = [
@@ -305,7 +307,7 @@ export function partSteps(build: PartBuild, thickness: number): SolidStep[] {
     {
       command: "solid.extrude",
       params: {
-        distance: thickness,
+        distance: thickOf(build.placement, material),
         direction: "negative",
         operation: "new",
         name,
