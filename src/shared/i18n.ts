@@ -4023,6 +4023,100 @@ const EN = {
   "papercraft.name.printLayer": "Print",
   "papercraft.name.lineLayer": "Lines",
   "papercraft.name.step": "Add papercraft of {name}",
+  // A 3D model taken apart into flat parts (flat-sheet.ts).
+  "menu.flatParts": "3D Model in Flat Parts…",
+  "add.hint.flat-parts":
+    "A 3D model from a file taken apart into boards or layers for the laser, and put together again in 3D",
+  "words.flat-parts":
+    "3D model, STL, 3MF, OBJ, GLB, STEP, import, boards, plates, layers, slices, flat pack",
+  "flat.title": "3D Model in Flat Parts",
+  "flat.source": "Model",
+  "flat.source.file": "File",
+  "flat.source.solidcraft": "SolidCraft",
+  "flat.fit": "Size",
+  "flat.fit.file": "As in the file",
+  "flat.fit.size": "By the longest side",
+  "flat.fit.sheet": "Boards fit the sheet",
+  "flat.size": "Longest side",
+  "flat.sheet": "Thickness of the sheet",
+  "flat.sheetHint": "Auto",
+  "flat.way": "Take apart",
+  "flat.way.auto": "Boards, else layers",
+  "flat.way.boards": "Boards only",
+  "flat.way.layers": "Layers only",
+  "flat.across": "Layers stacked",
+  "flat.across.auto": "With fewest steps",
+  "flat.across.z": "Upward",
+  "flat.across.x": "From left to right",
+  "flat.across.y": "From front to back",
+  "flat.up": "Up in the file",
+  "flat.up.auto": "By the format",
+  "flat.up.z": "Z",
+  "flat.up.y": "Y",
+  "flat.up.x": "X",
+  "flat.fingers": "Fingers and tabs",
+  "flat.pins": "Holes for pins",
+  "flat.pinsHint": "None",
+  "flat.letters": "Letters on hidden faces",
+  "flat.letters.auto": "On layers",
+  "flat.letters.all": "On all parts",
+  "flat.letters.none": "None",
+  "flat.hint":
+    "The parts go onto the plates and stand together in the 3D view. Export a STEP file as STL or 3MF first.",
+  "flat.make": "Take Apart",
+  "flat.made":
+    "{name}: {parts} {parts:part|parts} on {plates} {plates:plate|plates}, from a sheet of {sheet} mm.",
+  "flat.rod":
+    "{name} is a rod, {wide} mm across and {long} mm long: buy it, the laser doesn't cut it.",
+  "flat.left": "{name} is no board and stays out.",
+  "flat.other":
+    "Plate {at} takes a sheet of {thickness} mm; its parts stay out of the 3D view.",
+  "flat.failed": "The model stays in one piece: {why}",
+  "flat.note.corners":
+    "{count} {count:edge|edges} where two boards take the same place got fingers.",
+  "flat.note.tabs":
+    "{count} {count:edge|edges} of a board that {count:ends|end} on another got tabs, and the other board slots.",
+  "flat.note.crossings":
+    "{count} {count:pair|pairs} of boards that cross got half a slot each.",
+  "flat.note.both":
+    "Carved on both faces, of which only the laser side is engraved: {names}.",
+  "flat.note.slanted":
+    "Edges that are slanted or rounded in the model, which the laser cuts upright: {names}.",
+  "flat.note.thickness":
+    "The boards of the model are {boards} mm thick and the sheet {sheet} mm, so that their joints don't fit: take the model {factor} times as large, with boards as thick as the sheet, or a sheet of {boards} mm.",
+  "flat.note.open":
+    "{count} {count:body|bodies} of the model {count:lacks|lack} faces: look at {count:its|their} parts, as an edge may be missing.",
+  "flat.note.small":
+    "{count} {count:part|parts} of layers too small to cut stayed out.",
+  "flat.note.pins":
+    "The layers have no room for pins that run through all of them.",
+  "flat.note.stopped": "The nesting was stopped: the parts lie in a row.",
+  "flat.note.view":
+    "The 3D view takes every part as thick as the material of the drawing, {shown} mm, but these are {sheet} mm thick: choose a material of {sheet} mm.",
+  "flat.note.letters":
+    "{count} {count:part has|parts have} no room for a letter: sort {count:it|them} as {count:it comes|they come} off the plate.",
+  "flat.why.cloud": "it is a cloud of points without faces.",
+  "flat.why.boards":
+    "it has no boards that could be as thick as the sheet; give its size instead.",
+  "flat.why.sheet": "the thickness of the sheet is missing.",
+  "flat.why.layers":
+    "{name} takes {count} layers of {sheet} mm, more than {most}; make it smaller or the sheet thicker.",
+  "flat.why.parts":
+    "it gives {count} parts, more than {most}; make it smaller or the sheet thicker.",
+  "flat.why.none": "none of its bodies is a board; take it apart into layers.",
+  "flat.why.large":
+    "{name} is {width} × {height} mm, larger than the plate of {across} × {down} mm; its longest side may be {size} mm, now it is {now} mm.",
+  "flat.why.plates":
+    "{count} of the {all} parts find no plate; make it smaller or the sheet thicker.",
+  "flat.name.step": "Take {name} apart into flat parts",
+  "flat.name.layer": "layer",
+  "flat.name.cutLayer": "Cut",
+  "flat.name.engraveLayer": "Engrave",
+  "flat.name.scoreLayer": "Score",
+  "flat.name.carved": "engraving",
+  "flat.name.stands": "next layer",
+  "flat.name.other": "Cut from a sheet of {thickness} mm",
+  "chat.tool.make_flat_parts": "Take a 3D model apart into flat parts",
   // Alignment marks: the O1 prints them beside a design, the X1 or the C1 finds them
   // and lays the cut lines onto the print.
   "marks.layer": "Alignment marks",
@@ -8362,6 +8456,102 @@ const DE: Record<MessageKey, string> = {
   "papercraft.name.printLayer": "Druck",
   "papercraft.name.lineLayer": "Linien",
   "papercraft.name.step": "Papercraft von {name} hinzufügen",
+  // Ein 3D-Modell, zerlegt in flache Teile (flat-sheet.ts).
+  "menu.flatParts": "3D-Modell in flache Teile …",
+  "add.hint.flat-parts":
+    "Ein 3D-Modell aus einer Datei, zerlegt in Bretter oder Schichten für den Laser und in 3D wieder zusammengesetzt",
+  "words.flat-parts":
+    "3D-Modell, STL, 3MF, OBJ, GLB, STEP, Import, Bretter, Platten, Schichten, Scheiben, zerlegen, Bausatz",
+  "flat.title": "3D-Modell in flache Teile",
+  "flat.source": "Modell",
+  "flat.source.file": "Datei",
+  "flat.source.solidcraft": "SolidCraft",
+  "flat.fit": "Größe",
+  "flat.fit.file": "Wie in der Datei",
+  "flat.fit.size": "Nach der längsten Seite",
+  "flat.fit.sheet": "Bretter passen zum Material",
+  "flat.size": "Längste Seite",
+  "flat.sheet": "Dicke des Materials",
+  "flat.sheetHint": "Auto",
+  "flat.way": "Zerlegen",
+  "flat.way.auto": "Bretter, sonst Schichten",
+  "flat.way.boards": "Nur Bretter",
+  "flat.way.layers": "Nur Schichten",
+  "flat.across": "Schichten gestapelt",
+  "flat.across.auto": "Mit wenigsten Stufen",
+  "flat.across.z": "Nach oben",
+  "flat.across.x": "Von links nach rechts",
+  "flat.across.y": "Von vorn nach hinten",
+  "flat.up": "Oben in der Datei",
+  "flat.up.auto": "Nach Format",
+  "flat.up.z": "Z",
+  "flat.up.y": "Y",
+  "flat.up.x": "X",
+  "flat.fingers": "Zinken und Zapfen",
+  "flat.pins": "Löcher für Stifte",
+  "flat.pinsHint": "Keine",
+  "flat.letters": "Buchstaben auf verdeckten Seiten",
+  "flat.letters.auto": "Auf Schichten",
+  "flat.letters.all": "Auf allen Teilen",
+  "flat.letters.none": "Keine",
+  "flat.hint":
+    "Die Teile kommen auf die Platten und stehen in der 3D-Ansicht zusammen. Eine STEP-Datei exportierst du vorher als STL oder 3MF.",
+  "flat.make": "Zerlegen",
+  "flat.made":
+    "{name}: {parts} {parts:Teil|Teile} auf {plates} {plates:Platte|Platten}, aus {sheet} mm dickem Material.",
+  "flat.rod":
+    "{name} ist ein Stab, {wide} mm dick und {long} mm lang: Den kaufst du, der Laser schneidet ihn nicht.",
+  "flat.left": "{name} ist kein Brett und bleibt weg.",
+  "flat.other":
+    "Platte {at} braucht {thickness} mm dickes Material; ihre Teile fehlen in der 3D-Ansicht.",
+  "flat.failed": "Das Modell bleibt ganz: {why}",
+  "flat.note.corners":
+    "{count} {count:Kante|Kanten}, an {count:der|denen} zwei Bretter denselben Platz brauchen, {count:hat|haben} Zinken bekommen.",
+  "flat.note.tabs":
+    "{count} {count:Kante|Kanten}, mit {count:der|denen} ein Brett an ein anderes stößt, {count:hat|haben} Zapfen bekommen, das andere Brett Schlitze.",
+  "flat.note.crossings":
+    "{count} {count:Paar|Paare} Bretter, die sich kreuzen, {count:hat|haben} je einen halben Schlitz bekommen.",
+  "flat.note.both":
+    "Auf beiden Seiten vertieft, graviert wird nur die Laserseite: {names}.",
+  "flat.note.slanted":
+    "Kanten, die im Modell schräg oder rund sind und die der Laser gerade schneidet: {names}.",
+  "flat.note.thickness":
+    "Die Bretter des Modells sind {boards} mm dick, das Material {sheet} mm, darum passen ihre Verbindungen nicht: Nimm das Modell {factor}-mal so groß, mit Brettern so dick wie das Material, oder {boards} mm dickes Material.",
+  "flat.note.open":
+    "{count} {count:Körper|Körpern} des Modells fehlen Flächen: Sieh dir {count:seine|ihre} Teile an, denn eine Kante kann fehlen.",
+  "flat.note.small":
+    "{count} {count:Teil|Teile} von Schichten, zu klein zum Schneiden, {count:ist|sind} weggeblieben.",
+  "flat.note.pins":
+    "Die Schichten haben keinen Platz für Stifte, die durch alle gehen.",
+  "flat.note.stopped":
+    "Das Verschachteln wurde angehalten: Die Teile liegen in einer Reihe.",
+  "flat.note.view":
+    "Die 3D-Ansicht zeigt jedes Teil so dick wie das Material der Zeichnung, {shown} mm, diese sind aber {sheet} mm dick: Wähle ein Material mit {sheet} mm.",
+  "flat.note.letters":
+    "{count} {count:Teil hat|Teile haben} keinen Platz für einen Buchstaben: Leg {count:es|sie} gleich nach dem Schneiden der Reihe nach hin.",
+  "flat.why.cloud": "Es ist eine Punktwolke ohne Flächen.",
+  "flat.why.boards":
+    "Es hat keine Bretter, die so dick wie das Material sein könnten; gib stattdessen seine Größe an.",
+  "flat.why.sheet": "Die Dicke des Materials fehlt.",
+  "flat.why.layers":
+    "{name} braucht {count} Schichten von {sheet} mm, mehr als {most}; mach es kleiner oder nimm dickeres Material.",
+  "flat.why.parts":
+    "Es ergibt {count} Teile, mehr als {most}; mach es kleiner oder nimm dickeres Material.",
+  "flat.why.none":
+    "Keiner seiner Körper ist ein Brett; zerlege es in Schichten.",
+  "flat.why.large":
+    "{name} ist {width} × {height} mm groß, größer als die Platte mit {across} × {down} mm; die längste Seite des Modells darf {size} mm lang sein, jetzt sind es {now} mm.",
+  "flat.why.plates":
+    "{count} der {all} Teile finden keine Platte; mach es kleiner oder nimm dickeres Material.",
+  "flat.name.step": "{name} in flache Teile zerlegen",
+  "flat.name.layer": "Schicht",
+  "flat.name.cutLayer": "Schneiden",
+  "flat.name.engraveLayer": "Gravieren",
+  "flat.name.scoreLayer": "Ritzen",
+  "flat.name.carved": "Gravur",
+  "flat.name.stands": "nächste Schicht",
+  "flat.name.other": "Aus {thickness} mm dickem Material geschnitten",
+  "chat.tool.make_flat_parts": "Ein 3D-Modell in flache Teile zerlegen",
   "marks.layer": "Ausrichtmarken",
   "marks.mark": "Ausrichtmarke",
   "marks.placed":

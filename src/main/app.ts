@@ -257,6 +257,7 @@ import {
   unpackTabs,
 } from "./document-tabs.ts";
 import { falModel, falQueue } from "./fal.ts";
+import { flatIpc } from "./flat-ipc.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import {
@@ -4437,6 +4438,20 @@ export function startApp(
       show: showLook,
       parts: papercraft,
     });
+    // The window's models of 3D in flat parts: a file chosen or dropped onto the window,
+    // taken apart, nested and put together in 3D, one step of the user.
+    const droppedModel = flatIpc({
+      ipcMain,
+      dialog,
+      BrowserWindow,
+      history,
+      changed,
+      work,
+      nesting,
+      show: showLook,
+      solidcraft: papercraft.solidcraft,
+      materials,
+    });
     // The inlay of the window's sheet: the step that the page made, its inserts nested
     // beside the main process with each way shown, and all of it one step of the user,
     // which Escape keeps without the nesting.
@@ -5172,8 +5187,9 @@ export function startApp(
         recentMenu.open(file);
       }
     });
-    // A file dropped onto the window: a project opens in a tab, as Open does, and a
-    // drawing or a picture comes into the document, as Import does.
+    // A file dropped onto the window: a project opens in a tab, as Open does, a drawing or
+    // a picture comes into the document, as Import does, and a model of 3D waits in the
+    // sheet that takes it apart.
     ipcMain.handle("drop-file", (_event, file: unknown) => {
       if (typeof file !== "string" || !path.isAbsolute(file)) {
         return false;
@@ -5182,7 +5198,9 @@ export function startApp(
         return tabbed.open(() => opened.open(file));
       }
       return (
-        /\.(svg|dxf|pdf|ai|png|jpe?g|webp)$/i.test(file) && opened.import(file)
+        droppedModel(file) ??
+        (/\.(svg|dxf|pdf|ai|png|jpe?g|webp)$/i.test(file) &&
+          opened.import(file))
       );
     });
     // The recipes of the chat, which hold for every project.

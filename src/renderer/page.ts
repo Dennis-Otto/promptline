@@ -65,6 +65,7 @@ import type {
 } from "../shared/document/personalize.ts";
 import type { TemplateView } from "../shared/document/templates.ts";
 import type { ReadText } from "../shared/document/text-read.ts";
+import type { KitNote } from "../shared/flat/notes.ts";
 import type {
   AskedGeometry,
   AskedPicture,
@@ -107,6 +108,7 @@ import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { CrystalScene } from "./crystal3d/index.ts";
 import type { TabList } from "./doc-tabs.ts";
+import type { FlatMadeShown } from "./flat-sheet.ts";
 import { escapeHtml } from "./html.ts";
 import type { Image3dProgress } from "./image3d.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
@@ -271,6 +273,19 @@ export interface AppApi {
   papercraft(
     ask: Record<string, unknown>,
   ): Promise<{ made: PaperMadeShown } | { refused: string } | null>;
+  /** Asks for a file of a model of 3D to take apart, which the main process keeps: its name; null where none was chosen. */
+  flatFile(): Promise<{ name: string } | null>;
+  /** How thick the material of the drawing is, in mm; null where nothing says it. */
+  flatThickness(): Promise<number | null>;
+  /**
+   * Takes a model of 3D apart into flat parts beside the main process, as one step of the
+   * user: what it made; null where the drawing changed meanwhile, or why it made none.
+   */
+  flatParts(
+    ask: Record<string, unknown>,
+  ): Promise<
+    { made: FlatMadeShown } | { refused: string; why?: KitNote } | null
+  >;
   /**
    * Sends a message to the agent of the chat, with the files that go with it, and once
    * its turn ended, the ids of the messages written meanwhile that it didn't read; none
@@ -465,7 +480,7 @@ export interface AppApi {
    * Opens a project dropped onto the window, of Promptline or of xTool Studio, or
    * imports a drawing or a picture; false for a file of another kind.
    */
-  dropFile(file: File): Promise<boolean>;
+  dropFile(file: File): Promise<boolean | { readonly model: string }>;
   /** The recipes of the chat, the newest first. */
   recipes(): Promise<Recipe[]>;
   /** Saves a recipe by its name and messages; the recipes after. */
