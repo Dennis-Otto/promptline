@@ -4,8 +4,8 @@
  */
 import { alongSlides } from "./along.ts";
 import { followOperations, slideOperations } from "./follow.ts";
-import type { Document } from "./model.ts";
-import { applyAll, type Operation } from "./operations.ts";
+import type { Document, Id } from "./model.ts";
+import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
 
 /** Who made a step: the user by hand, or an agent by the name of its client. */
 export type Author =
@@ -86,6 +86,54 @@ export function leavesNothing(operations: readonly Operation[]): boolean {
     }
   }
   return added.size > 0 && removed.size === added.size;
+}
+
+/** An update of an object. */
+type Update = Extract<Operation, { type: "update-object" }>;
+
+/**
+ * Updates of objects made one after the other as one for each object, each field as the
+ * last of them sets it; null where another operation is among them.
+ */
+function oneForEach(operations: readonly Operation[]): Update[] | null {
+  const updates = new Map<Id, Update>();
+  for (const operation of operations) {
+    if (operation.type !== "update-object") {
+      return null;
+    }
+    const { type, id, patch } = operation;
+    updates.set(id, {
+      type,
+      id,
+      patch: { ...updates.get(id)?.patch, ...patch } as ObjectPatch,
+    });
+  }
+  return [...updates.values()];
+}
+
+/**
+ * Two steps that only update objects as one with one update for each of them, as an
+ * arrow key held down with a thousand objects selected makes hundreds of steps, which
+ * undo took seconds for: what undoes them gives each field its value from before the
+ * first, and doing them again the one that it has now. Null where they do more.
+ */
+function joinedUpdates(document: Document, inverses: readonly Operation[]) {
+  const undone = oneForEach(inverses);
+  return (
+    undone && {
+      inverses: undone,
+      operations: undone.map(({ type, id, patch }): Update => {
+        const now = document.objects[id] as unknown as Record<string, unknown>;
+        return {
+          type,
+          id,
+          patch: Object.fromEntries(
+            Object.keys(patch).map((key) => [key, now[key]]),
+          ) as ObjectPatch,
+        };
+      }),
+    }
+  );
 }
 
 /**
@@ -323,10 +371,15 @@ export class History {
         this.#done.pop();
         made = null;
       } else {
-        made = { ...newest.transaction, operations: joined };
+        const back = [...inverses, ...newest.inverses];
+        const both = joinedUpdates(document, back);
+        made = {
+          ...newest.transaction,
+          operations: both?.operations ?? joined,
+        };
         this.#done[this.#done.length - 1] = {
           transaction: made,
-          inverses: [...inverses, ...newest.inverses],
+          inverses: both?.inverses ?? back,
         };
       }
     } else {

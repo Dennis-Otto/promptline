@@ -21,3 +21,4 @@
 - The preview of an inlay of hundreds of shapes shows many times faster, half a second for 500 shapes with their numbers.
 - Finding a free place on material that the camera found, such as slices of a branch, takes a moment where it took seconds.
 - Each step of a drawing with many objects that follow a side or keep a centre leaves them alone where their side stays, instead of moving each four times to where it is.
+- Undoing a long move with the arrow keys of a thousand objects is immediate, where it took seconds.
