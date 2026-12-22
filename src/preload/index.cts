@@ -577,6 +577,21 @@ contextBridge.exposeInMainWorld("app", {
     onPrinterButton: (listener: () => void): void => {
         ipcRenderer.on("printer-button", () => listener());
     },
+    // The guided test of the devices: where it stands, what the user does in it, its
+    // drawing in a tab, and its report, copied or saved.
+    deviceTests: {
+        state: (): Promise<unknown> => ipcRenderer.invoke("device-tests"),
+        act: (action: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("device-tests-act", action),
+        open: (): Promise<unknown> => ipcRenderer.invoke("device-tests-open"),
+        report: (how: string): Promise<unknown> =>
+            ipcRenderer.invoke("device-tests-report", how),
+    },
+    onDeviceTests: (listener: (state: unknown) => void): void => {
+        ipcRenderer.on("device-tests-changed", (_event, state) =>
+            listener(state),
+        );
+    },
     // Each step of a scan that the O1 or the C1 runs, for the window or the chat.
     onScanProgress: (
         listener: (device: unknown, progress: unknown) => void,

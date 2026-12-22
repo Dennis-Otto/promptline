@@ -59,13 +59,14 @@ The project file keeps how many plates the drawing takes, their names, their own
 
 The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1, the C1 and the O1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
 
-- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
+- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 unless the drawing is round a cup or inside a crystal on it already, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
 - **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it. The pairing stays, its key encrypted by the keychain of the system; on a Linux without a keyring, Promptline writes no key to a file, and the device asks for its button again after the next start.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
 - **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, where the drawing has alignment marks *Align to marks*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print*, where the drawing has alignment marks *Align to marks*, and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Place on blanks*, *Print onto cut parts*, *Make a jig*, *Print into the jig*, *Cut around print* and, once paired, *Take the board in the O1*.
 
-  Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
+  Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag, which goes once you [tested it on yours](#a-checklist-for-the-first-tests).
+- **Testing.** *Test My Devices…* under the list leads you through a test of everything that is marked, [step by step](#a-checklist-for-the-first-tests).
 - **While it runs.** A photo or a scan takes from seconds up to some minutes. The project that it is for stays open meanwhile, and the bar above the canvas says so where you choose another tab; you may look at another plate, as the photo or the scan lies under the plate that you started it for.
 
 ## A project on several devices
@@ -274,6 +275,36 @@ With its UV module of 5 W, the X1 engraves inside a block of K9 crystal: xTool S
 - **For xTool Studio.** *Export for xTool Studio* writes the points as a PLY, exactly those shown, in mm, the front face up; xTool Studio imports it under *Inner engraving* as a point cloud model. Choose *Keep size* there, so that it keeps its millimetres and the distance of its points, and keep the file under 100 MB. The export also writes STL, OBJ, 3MF, AMF or GLB, a closed mesh of the bodies, for xTool Studio to make its own points of.
 - **The chat.** `set_crystal` sets the block, `place_in_crystal` how and where objects lie in it, larger, smaller, deeper or thicker, `add_3d_model` and `turn_3d_model` put in and turn a model, `render_crystal` shows it from views for the agent to look at, `show_crystal` opens the view in 3D, and `export_crystal` offers the file. [The tools](mcp.md#the-tools) say more.
 - **Not yet tested** on an X1 by Promptline: the cloud of points follows what xTool says of its mode *Inner engraving* and its files, and the block thicker than 50 mm only in the strip of 60 mm at the right edge of the bed, where the X1 takes thicker glass.
+
+### Round a cup on the X1
+
+*Experimental: no X1 has engraved round a cup from Promptline yet.* With its rotary attachment RA3, the X1 engraves round cups, tumblers, bottles, pens and rings. *X1 · Rotary* in the inspector of the artboard, the machine *xTool X1 · rotary* in the setup and in the settings, or `set_cup` in the chat, which calls it `x1-rotary`, makes the artboard the surface of the cup unrolled, upright as the cup stands, just as [for the O1](#round-a-cup) ([decision 0709](decisions/0709-a-cup-stands-upright-for-the-x1-too.md)):
+
+- **Its size.** *⌀ top* and *⌀ bottom*, 5 to 200 mm, the *Handle* in degrees, and *H*, how long the design is along the cup. The X1 starts with a mug of 80 mm. A cup that you drew for the O1 comes along with a click on *X1 · Rotary*, and goes back the same way.
+- **All round.** The left and the right edge of the artboard are the same line on the back of the cup, or the two sides of its handle, and its middle is the front. A design that goes all round has to end at both edges alike, such as a pattern whose width goes into the width of the artboard without a rest. What reaches over an edge is an error of the check.
+- **What holds it.** *Jaws outside* and *Jaws inside* are the chuck, *Rollers* the rollers of the RA3. *Top at the motor* or *Bottom at the motor* says which end lies at its motor, which is at the left in xTool Studio: the top, unless you choose, as xTool shows a tumbler, and always the wide end of a cup that tapers, which xTool wants there where the RA3 is tilted.
+- **What it does there.** Lines, areas, texts and pictures. xTool Studio offers no cut round a cup, so a layer that cuts stays out of the job, and the check says so. Each layer runs on its module as on the flat bed, but the CO2 doesn't work with the rollers: a layer that names no module runs on the diode there, as in xTool Studio.
+- **The check** also warns where the RA3 doesn't hold an end of the cup, 5 to 130 mm across for the jaws from outside, from 95 mm with their extensions, and 5 to 100 mm for the rollers; where a cup that tapers or lines are on the rollers, which xTool advises the chuck for; and it is an error where a layer names the CO2 on the rollers.
+- **A cup that tapers** comes out narrower towards its narrow end. In the chuck, the export turns on xTool Studio's image correction for areas and pictures, which widens them there; lines stay as they are. xTool advises against it for a design that goes all round: turn it off in xTool Studio then.
+- **In xTool Studio** the project opens in the mode of the chuck or of the rollers, the design turned by 90° as the RA3 holds the cup, in the automatic mode of the RA3: close the lid and press the button that models the cup, and Studio measures how thick it is, how it tapers and where it begins, before anything else runs. Then look where the design lies and move it along the cup where it has to go.
+- **Projects of xTool Studio** round a cup open on *xTool X1 · rotary*, upright again, with the diameter that Studio measured or you typed there. They come back as a straight cup without a handle, as Studio's project keeps no more of its shape.
+- **No photo of the bed.** A photo of the flat bed, a height of the red dot, *Place on Material* and *Align to marks* have no place under a cup: the sheet of the X1 offers only the live video there, and a photo that lay under the drawing goes as you choose the cup. A cup has no back to engrave as a second side either.
+
+How the project says all this comes from xTool Studio 1.11 itself, its extension of the X1 (JS001) and its editor:
+
+| What | In the project | Where it comes from |
+| --- | --- | --- |
+| The mode | `LASER_CYLINDER_CATCH` for the chuck, `LASER_CYLINDER_ROLLER` for the rollers | The editor keeps the two apart by the name of the mode; an older project says `LASER_CYLINDER` with `rotaryAttachmentType`, which Promptline reads too |
+| The RA3 | `rotaryAttachmentModel` is `ra3`, its automatic mode; `ra3_manual` is the other | The menu of the mode in the extension |
+| The jaws | `rotaryAttachmentGripMode` is `external` or `internal` | The same menu; `external` where it is missing |
+| How round | `diameter` in mm and `perimeter`, π times as much to a tenth | The fields of the manual mode, which takes up to 200 mm; the automatic mode writes over them as it measures |
+| The canvas | 770 × 630 mm, the length of the cup from left to right and the way round it from top to bottom | The area of the mode and the lines that Studio draws at 0°, 90°, 270° and 360° |
+| Where the cup begins | 125.5 mm from the left, and 15 mm on where the jaws reach over it | The place of the RA3 until Studio has measured the cup |
+| The processes | Lines, areas and pictures, no cut | The list of processes of the mode |
+
+All that a project leaves out, xTool Studio fills in: the order of the paths, the distance and the height, which it measures.
+
+- **Not yet tested** on an X1: where the design lands along the cup, which way up, and whether the image correction widens it by the right amount. [The checklist](#x1-with-a-cup-on-the-ra3) says what to look at.
 
 ## O1
 
@@ -606,50 +637,95 @@ Promptline never fires the laser: it lays out a test, xTool Studio lasers it, an
 
 ## A checklist for the first tests
 
-The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material*, the detail photo, *Align to marks* on the X1 and the C1, and *Start scan* of the O1 and the C1. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
+Many functions for the X1, the C1 and the O1 were built on recordings and made-up answers. What hasn't run on a real device yet carries the mark *Experimental* in the window and here. *Test My Devices…* leads you through a test of each on your own devices, one step after the other. It is in the sheet *xTool devices* and in the search of the commands (Ctrl+K, or ⌘K on a Mac).
+
+- **Beside the canvas.** The guide is a panel that leaves the canvas free, so that you see each photo and scan and can click into it. Its words are large enough to read while you stand at the machine. Each step says one thing to do, what to look at, and has a button that runs its command.
+- **The order.** First the tests that only look, then those in which a device moves, last those that cut, engrave or print. One piece of plywood serves most tests of the X1, and the parts that it cuts are what the O1 prints on. The blades of the C1 come one after the other, so that you change each once.
+- **Nothing moves by itself.** The guide runs the same commands as the buttons of the window, and the same window of Promptline asks before a device moves. A job that cuts, engraves or prints is started by you, in xTool Studio or at the machine. Before each such step the guide says what will happen, to keep the lid closed and to stay beside the machine.
+- **Its drawings.** Where a test needs a drawing, such as a label with a cross in its middle or a sheet of stickers, Promptline draws it in a tab of its own. Your own drawings stay as they are.
+- **Your answers.** *Works*, *Doesn't Work* or *Skip*, with a line for what you saw and, where you tick it, the photo or the scan of the step. A first step that asks whether you have a tool, such as the hot foil pen, is skipped the same way.
+- **At your pace.** Close the panel whenever you like: it goes on where it was, on another day too. A test can be made again at any time, and a result discarded.
+- **On the phone.** While a step shows on the computer, a [paired phone](phone.md) shows it as well, with its answers, so that you can answer at the machine. The command itself runs on the computer, where the question before a movement is asked.
+- **What it changes.** A test that passed takes the mark *Experimental* away from its function on this computer. One that failed says so there, with the day and what you saw. Where two tests hang on one mark, both have to pass.
+- **The results.** They lie in the data of the app beside the settings, in the folder `device-tests`, with the version of Promptline, the date and the firmware of the X1 and the O1; the C1 doesn't say its own. Nothing is sent anywhere. *Copy Report* and *Save Report…* make a report as Markdown for the chat or an issue, without serial numbers, addresses or tokens. The chat reads the results with `read_device_tests`, so you can ask it to look at what failed.
+
+The values of the test files for the blades of the C1 are careful values to start with, not xTool's own; the guide says which one to change where a cut isn't clean.
 
 ### X1, with 3 mm plywood on the honeycomb
 
-1. **Pairing.** *Pair a device*, press the X1's button: the row shows the X1 with its IP address, and the title bar names it.
-2. **Photo.** *Take photo* with the lid closed: the photo lies on the artboard, the plywood outlined, and the sheet suggests plywood.
-3. **One point.** *Measure Height*, a click in the middle of the plywood, *Allow* in the window: the head goes there, the dot measures, the head goes home. The height should be the one that xTool Studio shows for the same spot, such as 49.3 mm, within half a millimetre.
-4. **Several points.** *Several Points*, four clicks near the corners of the plywood, *Measure*: the sheet shows their mean and spread; a click on the step *Measure the height* in the history shows a mark with its height at each point. A spread of more than a millimetre on flat plywood is worth an issue.
-5. **Low material.** The same on 1 mm card laid straight on the honeycomb: the bed should rise for the dot, and go back down before the next point.
-6. **Refusals.** With the lid open, and with a click outside what the dot reaches: the sheet refuses before anything moves.
-7. **Photo with Height.** *Photo with Height*: one window, then the photo lies at the height measured, and the history shows one step, *Photograph the bed and measure its height*.
-8. **Detail photo.** Select a design over the plywood, *Detail Photo (Close Camera)*: the window names the stops and the time; the head goes in rows, the bar counts the photos. The seams between them should not show a step of more than half a millimetre; cancel once halfway, and the head should go home and the light back.
-9. **Where it lies.** Draw a 20 mm square on the plywood in the photo, *Open in xTool Studio*: the square should lie on the same spot of the plywood there.
-10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
-11. **Place on Material.** A 40 × 20 mm design on an empty artboard, a smaller offcut and a larger one on the bed, *Place on Material*: one window, then the design lies in the middle of the larger offcut, turned with it, and xTool Studio opens with it on the same spot.
-12. **Clamps and coasters.** Two slate coasters and a board held by two white clamps, *Take photo*: the sheet should say three pieces and two holders, the frame of the bed outlined nowhere; *Keep holders free* puts a purple area on each clamp, and *Outline as Path* on a coaster draws its edge within half a millimetre.
-13. **Live video.** *Live video* in the sheet, then the video button of the canvas: the picture should move within a second as a hand moves over the bed, and a board on the bed should lie under the drawing where the bed photo puts it, within a millimetre or two. With Home Assistant showing the video, Promptline should say it is shown elsewhere and take nothing over until *Try again*.
-14. **Live video on the phone.** The tab *Live* on an iPhone in Safari and on an Android phone: the picture should play within a few seconds, the close camera upright; *Picture in Picture*, then the home screen: the small window should keep playing. A camera switched on one phone should switch on the other and in the window.
+| Test | What it finds out | What it takes | About |
+| --- | --- | --- | --- |
+| Photo of the bed | Does Promptline find the material on the photo, and does it tell clamps from it? | A piece of plywood, 3 mm thick. Two light clamps or magnets. | 4 min |
+| Live video | Does the video of the X1 come smoothly, and does it lie in the right place? | The plywood. A clock with a second hand, or a phone with a running stopwatch. | 5 min |
+| Measure the height | Does the red dot measure the same height as xTool Studio? | The plywood, 3 mm. xTool Studio to compare. | 6 min |
+| Low material and an open lid | Does the bed rise for low material, and does the X1 refuse what can't be done? | A card, about 1 mm thick. | 5 min |
+| Photo with height | Do the photo and the height come in one go, and does the photo lie right after it? | The plywood, 3 mm. | 4 min |
+| Detail photo | Does Promptline join the photos of the close camera without a step? | The plywood, best with a clear grain or a print. | 6 min |
+| Place on material | Does a design come onto the material in one go, and does the X1 mark it right there? | The plywood, 3 mm, and a smaller offcut. A ruler. | 10 min |
+| Align the camera | Does the camera find the scored crosses and set itself by them? | Five pieces of card, about 1 mm thick and as large as a postcard. | 12 min |
+| Offset O1 → X1 | How far off does a print of the O1 lie in the X1? Promptline makes up for it from then on. | A sheet of paper or thin card, A4. The large board of the O1. | 20 min |
+| Cut a print of the O1 out on the X1 | Does the X1 find the printed marks and cut right round the print? | White card, about 1 mm, A5. The large board of the O1. | 20 min |
+| Cup on the rotary attachment of the X1 | Does the design lie on the cup the right way up, in the right place and in the right size? | The rotary attachment RA3 of the X1. A straight cup of anodised metal that may go wrong, 60 to 90 mm across. Callipers, a strip of paper. | 30 min |
+| Engraving in a crystal (UV) | Does xTool Studio take the points of Promptline, and do they lie right in the glass? | The UV module, 5 W. A crystal, 50 × 80 × 50 mm. | 30 min |
+
+### X1, with a cup on the RA3
+
+*Cup on the rotary attachment of the X1* in *Test My Devices…* leads you through the first cup. These are all the points worth a look, the taper, the rollers and the way back from xTool Studio among them. Take a straight cup that may go wrong, 60 to 90 mm across, such as an anodised tumbler, and measure its diameter with a caliper.
+
+1. **The project.** *X1 · Rotary*, both diameters typed, an arrow that points up with an L beside it in the middle of the artboard, an area on the diode, *Open in xTool Studio*. Studio should open in the mode *Chuck* with *RA3 Auto Mode* and *Outer Grip* chosen, and the arrow should point to the left, to the motor.
+2. **The model.** Set the RA3 onto its pins, the cup in the jaws with its top at the motor, the lid closed, and press the button that models it in Studio. The diameter that Studio measures should be the one of the caliper within a millimetre, and its lines at 0° and 360° should lie on the edges of what was the artboard.
+3. **Where it lies.** In Studio's preview in 3D, the arrow should stand upright on the cup with its point at the rim, not mirrored. Note how far from the jaws it begins, and compare it with the *Y* of the arrow in Promptline: this is the number that Promptline can't know before Studio has measured.
+4. **The frame.** *Framing* in Studio first: the red light should go round the place on the front of the cup where the arrow belongs.
+5. **The first engraving.** A low power, then the arrow and the L measured with a strip of paper: both as long along the cup and round it as in Promptline, within half a millimetre.
+6. **All round.** A line of 0.5 mm height as wide as the artboard: its ends should meet on the back without a step or a gap of more than half a millimetre.
+7. **The other end.** *Bottom at the motor*, the cup turned round in the jaws: the arrow should still point at the rim.
+8. **A cup that tapers,** its wide end at the motor, with a square of 30 mm near the narrow end: with Studio's image correction on, the square should be square on the cup.
+9. **The rollers.** *Rollers* in Promptline, a layer without a module of its own: Studio should open in the mode *Roller* with the diode, and turn a straight cup without a complaint of the CO2.
+10. **Back.** Save the project in Studio after it measured the cup and drop it into Promptline: the arrow should stand upright on an artboard as wide as the cup is round.
 
 ### C1, with a printed sheet on the 12-inch mat
 
-1. **Pairing.** *Pair a device*, press the C1's button: the row shows the C1.
-2. **Last scan.** Scan the sheet in xTool Studio, then *Fetch last scan* in Promptline: the scan lies on the mat, the sheet outlined, within 0.3 mm of where xTool Studio shows it.
-3. **After a restart.** Turn the C1 off and on, *Fetch last scan* again: the same scan comes back, or the sheet says that there is none.
-4. **Cut what is printed.** Trace a printed shape, *Open in xTool Studio*: its cut should lie on the print.
-5. **Start scan.** Load the mat with a card on it, *Start scan* in the sheet of the C1, *Scan* in the window: the C1 pulls the mat through, the bar above the canvas says each step, and the scan lies under the drawing with the card outlined, as a scan from xTool Studio would. Without a mat, the sheet should say so before anything moves.
+| Test | What it finds out | What it takes | About |
+| --- | --- | --- | --- |
+| Last scan of the C1 | Does Promptline fetch the scan that the C1 still has, and does it lie right? | Nothing, where the C1 has scanned before. xTool Studio to compare. | 3 min |
+| Outline of a blank on the scan of the C1 | Does the outline on the scan follow the edge exactly? | The scan of the test before, with a card on it. | 2 min |
+| Scan the mat | Does Promptline start a scan on the C1, and does it lie right? | The mat, 12 inches. A card, such as a postcard. | 6 min |
+| Fine-point blade | Does the blade cut cleanly, with the values that Promptline writes into the file? | Sticker paper, about 14 × 13 cm. The blade stays in the C1 for the next tests. | 10 min |
+| Sticker sheet | Does the C1 print and cut stickers without a white rim, in the right order? | Printable sticker paper, A5. Ink in the C1. The fine-point blade. | 15 min |
+| Cut out what is drawn | Does Promptline find shapes on the paper, and does the C1 cut right round them? | A sheet of paper. A thick felt pen. The fine-point blade. | 10 min |
+| Cut a print of the O1 out on the C1 | Does the C1 find the printed marks and cut right round the print? | Firm card, up to 0.3 mm, A5. The large board of the O1. The fine-point blade. | 20 min |
+| Vinyl in two colours | Does the C1 cut each colour by itself, and do both fit together? | Adhesive vinyl in two colours, 13 × 13 cm each. Transfer tape. The fine-point blade. | 25 min |
+| Heat transfer vinyl and its template | Is the vinyl cut mirrored, and do the pieces fit into the template? | Heat transfer vinyl, 15 × 15 cm. Baking paper. A cotton cloth. An iron. The fine-point blade. | 35 min |
+| Envelope with the pen | Does the C1 write with the pen, press the folds and cut the envelope? | The pen and the embossing tip of the C1. Coloured paper, A4. The fine-point blade. | 15 min |
+| Card with gold foil | Does the hot foil pen transfer the foil cleanly? | The hot foil pen, the embossing tip and gold foil. Smooth card, A5. The fine-point blade. | 15 min |
+| Deep-point blade | Does the blade cut cleanly, with the values that Promptline writes into the file? | Thick card or magnet sheet, up to 1 mm, about 15 × 9 cm. | 10 min |
+| Cutting blade | Does the blade cut cleanly, with the values that Promptline writes into the file? | Greyboard, leather or balsa, about 2 mm, 15 × 9 cm. Tape for the edges. | 20 min |
+| Rotary blade | Does the blade cut cleanly, with the values that Promptline writes into the file? | Cotton fabric or thin felt, about 23 × 9 cm. The mat for fabric, if you have it. Ironed fabric lies better. | 10 min |
+| Ultrasonic cutter | Does the blade cut cleanly, with the values that Promptline writes into the file? | Felt, craft foam or leather, 2 to 3 mm, about 15 × 9 cm. | 15 min |
+| Ultrasonic chop and punch | Does the blade cut cleanly, with the values that Promptline writes into the file? | A newer xTool Studio that offers the chop and the punch for the C1. Felt or leather, 2 to 3 mm. | 10 min |
+
+xTool Studio 1.11 offers no chop and no punch of the ultrasonic cutter for the C1 yet, so the last test waits for a version that does.
 
 ### O1, with a card on the small board
 
-1. **Pairing.** *Pair a device*, press the O1's button: the row shows the O1.
-2. **Refusals.** With the lid open, *Start scan*: the sheet says so and nothing moves.
-3. **Start scan.** Lid closed, the small board in it, a card on the board, *Start scan*, *Scan* in the window: the O1 goes home, measures, runs its scanner over the board once, about a minute; the bar above the canvas says each step. The scan lies under the drawing, the artboard the small board, the card outlined where it lies, and the board as bright as in xTool Studio.
-4. **The large board.** The same on the large board: two strips, two measurements, about two minutes; the card should lie where it lies, also across the seam of the strips, about 210 mm down.
-5. **Compared.** Show the board in xTool Studio afterwards, then *Fetch last scan*: Studio's newer scan should lie on the same spot as Promptline's, within half a millimetre.
-6. **Prints on top of each other.** A picture on a square of clear acrylic, the preset *Acrylic from behind*, the sky taken off the white with the picker: *Open in xTool Studio* gives two projects. *Print 1* in Studio shows the colour mirrored, with no white; print it. Without moving the acrylic, *Print 2* shows white alone where the mask is; print it. Seen from the front, the white should lie behind the colour within 0.2 mm all round, and nowhere in the sky.
-7. **Aligned.** Lift the acrylic and lay it back a little off, *Start scan*, *Align to print*: the picture should lie on the print within 0.3 mm, and a third print of varnish land on it.
-8. **Blanks.** Three keychains on the board, one lying across, a logo selected, *Place on blanks*. Each keychain takes the logo in its middle, turned with it. In xTool Studio, the preview should show each print on its keychain.
-9. **Cut parts.** Cut a few parts of a design on the X1, lay them on the board turned and one turned over, scan, *Print onto cut parts*. Each part takes its print except the one turned over, which the sheet names. Print a test on paper laid over the parts first.
-10. **Jig.** Cut a jig and its corner stop on the X1, lay the stop into the top left corner of the board and the jig against it, blanks in it, *Print into the jig*. Each pocket should take the design within half a millimetre.
+| Test | What it finds out | What it takes | About |
+| --- | --- | --- | --- |
+| The board in the O1 | Does Promptline tell which board lies in the O1? | The small and the large board of the O1. | 2 min |
+| Scan the small board | Does Promptline start a scan on the O1, and does it lie right? | The small board of the O1. A card, such as a postcard. | 5 min |
+| Scan the large board | Does Promptline join the two strips of the large board right? | The large board of the O1. A long card or a ruler. | 6 min |
+| Outline of a blank on the scan of the O1 | Does the outline follow the edge exactly, clear acrylic too? | A coaster or a tag. If you have it: a piece of clear acrylic. | 5 min |
+| Print onto cut parts | Does Promptline tell the parts that the X1 cut, and does the O1 print right on them? | Plywood, 3 mm, about 22 × 11 cm. The small board of the O1. The tags of it serve the next tests too. | 25 min |
+| Print onto blanks | Does a sign come onto each tag, turned as it lies? | The three tags alike of the test before, or three blanks alike. The small board. | 10 min |
+| Jig for blanks | Does the X1 cut a jig that fits, and does the print hit each pocket? | Plywood, 3 mm, about 42 × 11 cm. The tags. Paper. The small board. | 30 min |
+| Colour and white on each other | Do two prints lie exactly on each other, and does the white print only where it should? | Clear acrylic, about 8 × 8 cm. The small board of the O1. | 20 min |
+| Align to an earlier print | Does Promptline find an earlier print again and print right on it? | The printed acrylic of the test before. Varnish in the O1. | 12 min |
+| Cup on the rotary attachment | Does xTool Studio open the cup with the right sizes, and does the print fit all round? | The rotary attachment of the O1. A straight cup or a glass without a handle. A strip of paper, tape, callipers. | 20 min |
 
 ## What the first tests decide
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and whether its height matches the one that xTool Studio shows on the same material.
 - Whether the head stops where the detail photo asks, and how well the photos of the close camera meet at their seams.
+- Where a design lands along a cup on the RA3 of the X1 and which way up, and by how much Studio's image correction widens it on a cup that tapers.
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
 - Whether the O1 and the C1 answer *Start scan* as they answered xTool Studio in its logs: the O1's events of each move and measurement and its report of its mode, the C1's answer to `Scan` and the result of a scan that failed.

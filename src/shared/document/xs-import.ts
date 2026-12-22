@@ -15,6 +15,7 @@ import { base64Bytes } from "../base64.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { C1_PROCESSES, type C1Settings, c1Read } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
+import { cupArtboard, X1_ROTARY } from "./cup.ts";
 import { dataUrlOf, pictureSize } from "./image.ts";
 import {
   type Beam,
@@ -28,6 +29,7 @@ import {
 } from "./materials.ts";
 import {
   type Artboard,
+  type Cup,
   type CutMode,
   checkObject,
   createDocument,
@@ -53,6 +55,7 @@ import { plateOf } from "./plate-objects.ts";
 import { multiply } from "./transform.ts";
 import { variantsOf } from "./variants.ts";
 import { evenOdd } from "./winding.ts";
+import { readRotary, rotaryUnframe } from "./x1-rotary.ts";
 import { type XsMachine, xsMachineFrom } from "./xs.ts";
 
 /**
@@ -526,8 +529,10 @@ interface CanvasRead {
   readonly groupNames: ReadonlyMap<string, string | undefined>;
   /** The machine of its mode, such as the O1 on its small board. */
   readonly machine: XsMachine | undefined;
-  /** The data of its mode, with the frame round a cup. */
+  /** The data of its mode, with the frame round a cup on the O1. */
   readonly data: Json;
+  /** The cup on the X1's rotary attachment; none elsewhere. */
+  readonly cup: Cup | undefined;
 }
 
 /**
@@ -628,15 +633,20 @@ function readCanvas(
   );
   const machine = xsMachineFrom(device, processing.activeMode, data);
   const { settings, ignored } = settingsOf(files, device, canvasId);
-  // xTool Studio's canvas of the X1 begins where its overview camera's frame does.
+  // The cup on the X1's rotary attachment, where the canvas is of one.
+  const cup =
+    machine?.machine === X1_ROTARY
+      ? readRotary(processing.activeMode, data)
+      : undefined;
+  // From xTool Studio's canvas to the artboard: that of the X1 begins where its overview
+  // camera's frame does, and turned as it holds a cup.
   const [ox, oy] = machine?.machine === "x1" ? X1_ORIGIN : [0, 0];
+  const back: Matrix = cup ? rotaryUnframe(cup) : [1, 0, 0, 1, -ox, -oy];
   // Where a display lies on the canvas of xTool Studio, a part of a component by its frame.
   const onCanvas = (display: Json, frame: Matrix | undefined): Matrix =>
     frame ? multiply(frame, xsMatrix(display)) : xsMatrix(display);
-  const placed = (display: Json, frame: Matrix | undefined): Matrix => {
-    const [a, b, c, d, e, f] = onCanvas(display, frame);
-    return [a, b, c, d, e - ox, f - oy];
-  };
+  const placed = (display: Json, frame: Matrix | undefined): Matrix =>
+    multiply(back, onCanvas(display, frame));
   // The groups of xTool Studio by their tags, and the components, each with its name.
   const groupNames = new Map(
     Object.entries(record(canvas.groupData)).map(([tag, data]) => [
@@ -773,6 +783,7 @@ function readCanvas(
     ),
     machine,
     data,
+    cup,
   };
 }
 
@@ -1013,7 +1024,18 @@ function documentOf(
   // The data of the mode of the first canvas, with the frame round a cup.
   const frame = first?.data ?? {};
   let artboard: Artboard;
-  if (machine) {
+  if (first?.cup) {
+    // As long as the machine starts with, or as the design reaches along the cup.
+    const reach = Object.values(objects)
+      .map(boxOf)
+      .filter((box) => box !== null)
+      .map((box) => Math.ceil(box.y + box.height));
+    artboard = cupArtboard(
+      first.cup,
+      Math.max((machine as XsMachine).height, ...reach),
+      X1_ROTARY,
+    );
+  } else if (machine) {
     // Round a cup, the frame that xTool Studio measured it as.
     artboard = {
       width: (machine.rotary && positive(frame.frameWidth)) || machine.width,

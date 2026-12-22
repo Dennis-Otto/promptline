@@ -46,6 +46,7 @@ import {
   saidInChat,
   sessionOf,
   thumbOf,
+  userMessages,
   withJobPictures,
   withoutResume,
   withSession,
@@ -247,6 +248,7 @@ import {
   type StepHost,
   waitQuestion,
 } from "./device-steps.ts";
+import { DeviceTests, deviceTestHandlers, searched } from "./device-tests.ts";
 import { DeviceWork } from "./device-work.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
@@ -439,6 +441,8 @@ import {
   type Updater,
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
+import { webBrowser } from "./web/browser.ts";
+import { WebTrail } from "./web/guard.ts";
 import { pageWebp, readableFiles } from "./webp.ts";
 import {
   MIN_HEIGHT,
@@ -539,6 +543,11 @@ export interface AppPaths {
   phones?: string;
   /** The key and certificate of the phone server's HTTPS bridge, which Safari is opened by. */
   phoneCertificate?: string;
+  /**
+   * The folder of the results of the guided test of the devices, with the photos kept
+   * with them; without it, they stay in memory.
+   */
+  deviceTests?: string;
   /**
    * The worker that nests beside the main process, dist/main/nest-worker.cjs; without
    * it, the main process nests itself, a slice at a time.
@@ -1140,6 +1149,9 @@ export function startApp(
   // Atomm, xTool's community of projects, for the agent, with the user's own sign-in
   // there in a window of its own, which shows only Atomm and the accounts of its sign-in.
   const atomm = atommAccount(electron, () => windowText("atomm.signIn"));
+  // The pages of the web that the agent of the chat reads, in a session of their own; a
+  // test serves its pages at the address that the environment names.
+  const web = webBrowser(electron, () => environment.PROMPTLINE_WEB_STAND_IN);
   /** The window of the drawing closed: the agent ends, and the app with it, but on macOS. */
   const lastClosed = () => {
     claude?.close();
@@ -1620,6 +1632,7 @@ export function startApp(
     const folders = chatFolders(paths.chatFiles);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles(undefined, folders.toolPictures, folders);
+    const webTrail = new WebTrail();
     // A guide of the chat with what it is made of beside its PDF: its guide.json and the
     // pictures that it names by their keys. Only a guide that the chat offered is read,
     // in the folder where the app keeps it, and from its files on disk, so a chat that
@@ -2447,6 +2460,55 @@ export function startApp(
         return null;
       }
     });
+    // The guided test of the user's devices: its results beside the settings, its
+    // drawings in tabs of their own, and where it stands, for the window, the phones
+    // and the chat. The window runs each step by its own calls, with their questions.
+    const deviceTests = new DeviceTests({
+      folder: paths.deviceTests ?? null,
+      app: app.getVersion(),
+      locale: () => locale,
+      devices: {
+        ...(laser ? { x1: searched(laser) } : {}),
+        ...(cutter ? { c1: searched(cutter) } : {}),
+        ...(printer ? { o1: searched(printer) } : {}),
+      },
+      document: () => history.document,
+      tabs: () => {
+        const { active, tabs: open } = tabbed.list();
+        return { active, ids: open.map(({ id }) => id) };
+      },
+      selectTab: (id) => tabbed.select(id),
+      putAway: (id) => tabbed.putAway(id),
+      openDrawing: (made, name) =>
+        tabbed.open(() =>
+          opened.openMade(
+            made,
+            name,
+            // Their files for xTool Studio beside the results, not where the user is asked.
+            paths.deviceTests && path.join(paths.deviceTests, "xtool"),
+          ),
+        ),
+      // The tools that draw them load with the MCP server, not before the window opens.
+      draw: async (design, language) =>
+        (await import("./device-test-designs.ts")).testDesignDocument(
+          design,
+          language,
+          opened.decodePicture,
+        ),
+      changed: (state) => {
+        for (const window of appWindows()) {
+          window.webContents.send("device-tests-changed", state);
+        }
+        phones?.update();
+      },
+    });
+    deviceTestHandlers(
+      ipcMain,
+      deviceTests,
+      (report) => void copyText(clipboard, report),
+      dialog,
+      () => locale,
+    );
     // How the steps of a project made on several devices open in xTool Studio, each
     // alone and marked opened, and the parts of the test of the offset between the
     // devices, for the window and the chat alike; Promptline starts no job.
@@ -2542,6 +2604,22 @@ export function startApp(
         keepFile: (bytes, name) =>
           keptDownload(bytes, name, folders.exports()).file,
       },
+      // The pages of the web, by the addresses that the agent was given.
+      web: {
+        on: () => settings.webAccess,
+        browser: web,
+        trail: webTrail,
+        messages: () => userMessages(chatLog),
+        // A WebP as the PNG or the JPEG that the window makes of it.
+        keepFile: async (name, bytes) => {
+          const [file] = await readableFiles(
+            [{ name, data: bytes }],
+            convertWebp,
+          );
+          const { data, name: kept } = file as Attachment;
+          return keptDownload(data, kept, folders.exports()).file;
+        },
+      },
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
@@ -2604,6 +2682,10 @@ export function startApp(
         },
       },
       openOffsetTest: offsetTest,
+      deviceTests: {
+        results: () => deviceTests.state().results,
+        photo: (id) => deviceTests.photo(id),
+      },
       // What the canvas shows of the bed, as the toggles of the status bar, which the
       // chat turns too.
       bedView: {
@@ -3409,6 +3491,7 @@ export function startApp(
       configFile: (agents as AgentHost).configFile(mcpConfig(url, chatToken)),
       session: sessionOf(chatLog, "claude"),
       read,
+      web: settings.webAccess,
       model,
       effort: settings.chatEffort,
     });
@@ -3684,6 +3767,7 @@ export function startApp(
         const chosen = chosenPicture(picked);
         // What the agent says, its answers to send next beside its message.
         const emit = (raw: unknown) => {
+          webTrail.follow(raw);
           const chat = withReplies(raw);
           chatLog = logged(chatLog, chat);
           tell(chat);
@@ -3897,7 +3981,7 @@ export function startApp(
             tell({ type: "steered", id, ...said });
           }
         };
-        // The addresses that the user wrote, loaded for the agent, which has no web.
+        // The addresses that the user wrote, loaded for the agent.
         const links = await loadLinks(
           linksOf(prompt),
           (url, init) => net.fetch(url, init),
@@ -3968,6 +4052,7 @@ export function startApp(
                   model: settings.codexModel,
                   effort: quick ? "low" : settings.chatEffort,
                   images,
+                  web: settings.webAccess,
                 },
                 text,
                 signal,
@@ -4008,6 +4093,7 @@ export function startApp(
             ),
             links,
             linkPaths,
+            settings.webAccess,
           ) +
           lowNote +
           triedNote +
@@ -4689,6 +4775,11 @@ export function startApp(
           shortcuts: shortcuts.get(),
           plate: opened.plate,
           ...(() => {
+            // The step of the test of the devices, to read beside the machine.
+            const test = deviceTests.step();
+            return test ? { test } : {};
+          })(),
+          ...(() => {
             const jobs = jobsHere();
             return jobs.length > 0 ? { jobs } : {};
           })(),
@@ -4704,6 +4795,16 @@ export function startApp(
           },
         }),
         act: async (action) => {
+          // The answer to the step of the test of the devices, for the step it shows.
+          if (action.type === "device-test") {
+            const { answer, note } = action;
+            const step = deviceTests.step();
+            if (step?.test !== action.test || step.at !== action.at) {
+              return { ok: false };
+            }
+            deviceTests.act({ do: "answer", answer, note });
+            return { ok: true };
+          }
           // A job of pictures cancelled on the phone, as its button in the window does.
           if (action.type === "cancel-pictures") {
             return { ok: pictureJobs.cancel(action.id) };

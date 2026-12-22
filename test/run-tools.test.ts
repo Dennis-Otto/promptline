@@ -883,6 +883,26 @@ describe("run_tools", () => {
   });
 });
 
+describe("the web in the chat", () => {
+  it("says what it looks for, and the site that it reads", () => {
+    const de = textOf("de");
+    for (const [name, input, label] of [
+      [
+        "web_search",
+        { query: " Nistkasten Meise " },
+        "Sucht im Internet: Nistkasten Meise",
+      ],
+      ["web_search", { url: "https://www.nabu.de/a" }, "Liest nabu.de"],
+      ["web_search", {}, "Im Internet suchen"],
+      ["read_web_page", { url: "https://rspb.org.uk/" }, "Liest rspb.org.uk"],
+      ["read_web_page", null, "Eine Internetseite lesen"],
+      ["read_web_page", { url: "nonsense" }, "Eine Internetseite lesen"],
+    ] as const) {
+      assert.equal(toolLabel(name, de, input), label);
+    }
+  });
+});
+
 describe("run_tools in the chat", () => {
   const de = textOf("de");
   const en = textOf("en");

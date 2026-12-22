@@ -19,7 +19,7 @@ import {
 import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { crystalProblem, lookProblem, modelProblem } from "./crystal.ts";
-import { cupProblem } from "./cup.ts";
+import { type CupEnd, type CupGrip, cupProblem } from "./cup.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
@@ -608,14 +608,19 @@ export type CutMode = (typeof CUT_MODES)[number];
 export const MAX_KERF = 2;
 
 /**
- * A cup that the O1 prints round on its rotary attachment, as the design stands on it:
- * its diameter at the top of the artboard and at its bottom, in mm, the same for a
- * straight one, and the degrees round it that its handle takes, 0 without one.
+ * A cup that the O1 prints round or the X1 engraves round on its rotary attachment, as
+ * the design stands on it: its diameter at the top of the artboard and at its bottom, in
+ * mm, the same for a straight one, and the degrees round it that its handle takes, 0
+ * without one; on the X1 also how the attachment holds it.
  */
 export interface Cup {
   readonly top: number;
   readonly bottom: number;
   readonly handle: number;
+  /** What holds it on the X1; none on the O1. */
+  readonly grip?: CupGrip | undefined;
+  /** Which end of it lies at the motor of the X1's attachment; none on the O1. */
+  readonly motorEnd?: CupEnd | undefined;
 }
 
 /**
@@ -668,7 +673,7 @@ export interface Artboard {
    * artboard of paper or of a size of the user's.
    */
   readonly machine?: string | undefined;
-  /** The cup that the artboard is the surface of, unrolled, on the O1's rotary attachment. */
+  /** The cup that the artboard is the surface of, unrolled, on a rotary attachment. */
   readonly cup?: Cup | undefined;
   /** The block of crystal that the artboard is the front face of, on the X1 that engraves inside it. */
   readonly crystal?: Crystal | undefined;

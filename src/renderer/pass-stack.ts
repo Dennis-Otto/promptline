@@ -9,6 +9,7 @@
  * without a page; the page keeps which pass is being edited and its tools (PassUi).
  */
 import { ArrowDown, ArrowUp, Eye, EyeOff, X } from "lucide";
+import type { MarkStates } from "../shared/device-tests.ts";
 import type { Picture } from "../shared/document/model.ts";
 import type { Point } from "../shared/document/path-data.ts";
 import { onO1Plate } from "../shared/document/plate-passes.ts";
@@ -46,6 +47,7 @@ import {
   withPass,
 } from "../shared/document/print-passes.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
+import { markWords } from "./device-mark.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
 import type { Edit } from "./tools/shapes.ts";
@@ -71,6 +73,8 @@ export interface PassUi {
   readonly look: PassLook | null;
   /** What the last alignment or opening said. */
   readonly note: string;
+  /** What the user's tests of their O1 said of the prints; none tested without it. */
+  readonly marks?: MarkStates;
 }
 
 export const PASS_UI: PassUi = {
@@ -171,10 +175,19 @@ export function passStackHtml(stack: PassStack, locale: Locale = "en"): string {
       label: text(`pass.preset.${preset}`),
     }),
   ).join("");
+  const { passes, ui } = stack;
+  const mark = markWords(
+    "o1-passes",
+    ui.marks ?? {},
+    text("laser.experimentalO1Hint"),
+    locale,
+  );
   const title =
     `<span class="title">${escapeHtml(text("pass.title"))}` +
-    ` <em class="pass-experimental">${escapeHtml(text("pass.experimental"))}</em></span>`;
-  const { passes, ui } = stack;
+    (mark
+      ? ` <em class="pass-experimental" title="${escapeHtml(mark.hint)}">${escapeHtml(mark.label)}</em>`
+      : "") +
+    "</span>";
   if (!passes) {
     return (
       `<div class="passes">${title}<p class="hint">${escapeHtml(text("pass.none"))}</p>` +

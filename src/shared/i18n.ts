@@ -144,7 +144,7 @@ const EN = {
   "chat.intro":
     "Describe what to draw, and Claude Code or Codex draws it on the canvas.",
   "chat.plan":
-    "Claude Code and Codex work with your own plans, through the tools of Promptline only.",
+    "Claude Code and Codex work with your own plans, through the tools of Promptline, and look things up on the web where you ask.",
   "chat.message": "Message",
   "chat.placeholder": "Draw a box of 10 × 8 cm…",
   "chat.send": "Send",
@@ -489,6 +489,10 @@ const EN = {
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
   "chat.tool.import_xs": "Import an xTool Studio project",
+  "chat.tool.web_search": "Search the web",
+  "chat.web.search": "Searching the web: {query}",
+  "chat.tool.read_web_page": "Read a page of the web",
+  "chat.web.read": "Reading {site}",
   "chat.tool.read_atomm": "Read a project of Atomm",
   "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
@@ -2496,6 +2500,41 @@ const EN = {
   "inspector.crystalInvert": "Invert",
   "setup.machine.x1-crystal": "laser, inside a crystal",
   "machine.x1-crystal": "xTool X1 · inside crystal",
+  // The X1 round a cup, on its rotary attachment RA3.
+  "setup.machine.x1-rotary": "laser, round a cup",
+  "machine.x1-rotary": "xTool X1 · rotary",
+  "inspector.rotary": "Rotary attachment RA3",
+  "inspector.cupNarrowerRolled": " · {narrow} % narrower at its narrow end",
+  "inspector.cupHint":
+    "The artboard is the surface of the cup unrolled, its middle on the front. Its left and its right edge meet on the back, or at the handle: a design all round the cup ends at both edges alike.",
+  "inspector.rotaryUntried":
+    "No X1 has engraved round a cup from Promptline yet: check in xTool Studio where the design lies and which way up, and try it first on a cup that may go wrong",
+  "inspector.grip.outside": "Jaws outside",
+  "inspector.grip.inside": "Jaws inside",
+  "inspector.grip.rollers": "Rollers",
+  "inspector.motorEnd.top": "Top at the motor",
+  "inspector.motorEnd.bottom": "Bottom at the motor",
+  "hint.grip.outside":
+    "The jaws of the chuck grip the object from outside: 5 to 95 mm across, with their extensions to 130 mm",
+  "hint.grip.inside":
+    "The jaws of the chuck grip the object from inside, such as a ring or an open tumbler",
+  "hint.grip.rollers":
+    "The object lies on the rollers: straight, 5 to 100 mm across, for areas and pictures. The CO₂ module doesn't work there, so the diode engraves unless a layer names another",
+  "hint.motorEnd.top":
+    "The top of the artboard lies at the motor, at the left in xTool Studio, as xTool shows a tumbler: on a cup that tapers, the wide end belongs there",
+  "hint.motorEnd.bottom":
+    "The bottom of the artboard lies at the motor, at the left in xTool Studio, such as for a bottle held at its base",
+  "layers.offRollers": "{module} (not on the rollers)",
+  "laser.roundCup":
+    "The artboard is the surface of a cup unrolled, so no photo of the bed fits under it. xTool Studio measures the cup on the RA3 itself.",
+  "check.rotary-co2":
+    "The layer {layer} runs on the CO₂ module, which doesn't work with the rollers of the RA3: choose another module for it, or hold the cup in the chuck.",
+  "check.rotary-size":
+    "An end of the cup is {size} mm across, which the RA3 doesn't hold there: its jaws grip 5 to 130 mm from outside, its rollers carry 5 to 100 mm.",
+  "check.rotary-taper":
+    "The cup tapers, and the rollers of the RA3 carry straight ones only: hold it in the chuck, where xTool Studio measures it along its length.",
+  "check.rotary-line":
+    "{count} {count:line runs|lines run} round a cup on the rollers: xTool Studio advises the chuck for lines and the rollers for areas and pictures.",
   "model3d.product": "Product picture…",
   "model3d.productTitle": "Product picture",
   "model3d.productHint":
@@ -3033,7 +3072,6 @@ const EN = {
   "laser.problemFailed": "Promptline couldn't finish this: {message}",
   "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
   "pass.title": "Prints on the O1",
-  "pass.experimental": "Experimental",
   "pass.none":
     "Prints once: colour on white. Several prints go on the same object at the same place, each with its own ink and mask.",
   "pass.add": "Add print",
@@ -3720,6 +3758,10 @@ const EN = {
     "The recipe ends here, as its last message didn't come to an end. Messages not sent: {count}.",
   "chat.review":
     "Promptline's check found {count} new {count:problem; the assistant fixes it, or leaves it where it is meant so|problems; the assistant fixes them or leaves what is meant so}.",
+  "settings.webAccess": "Assistant uses the web",
+  "settings.webAccess.hint":
+    "It searches the web and reads pages where you ask it to, or where a fact decides the design. Never your home network",
+  "takes.webAccess": "Takes on or off.",
   "settings.selfCheck": "Assistant checks its work",
   "settings.selfCheck.hint":
     "After a turn that changed the drawing, Promptline checks it for the machine and lets the assistant fix new problems once.",
@@ -4219,8 +4261,8 @@ const EN = {
   "c1.tool.knife": "Cutting blade",
   "c1.tool.rotary": "Rotary blade",
   "c1.tool.ultrasonic": "Ultrasonic cutter",
-  "c1.tool.ultrasonic-chop": "Ultrasonic chop (experimental)",
-  "c1.tool.ultrasonic-punch": "Ultrasonic punch (experimental)",
+  "c1.tool.ultrasonic-chop": "Ultrasonic chop",
+  "c1.tool.ultrasonic-punch": "Ultrasonic punch",
   "c1.tool.emboss-line": "Emboss, line",
   "c1.tool.foil-line": "Hot foil pen, line",
   "c1.tool.pen-line": "Pen, line",
@@ -4388,6 +4430,105 @@ const EN = {
   "field.bleed": "Bleed",
   "hint.bleed":
     "How far the print of a sticker reaches beyond its cut, so that no white rim shows",
+  // The guided test of the devices (src/shared/device-tests.ts); its steps are data of their own in device-test-list.ts.
+  "deviceTest.menu": "Test My Devices…",
+  "deviceTest.title": "Test My Devices",
+  "deviceTest.intro":
+    "Many functions never ran on a real device. Here you test them, one step after the other. Nothing moves by itself: you allow each movement first, and you start each job.",
+  "deviceTest.count": "{done} of {of} {of:test|tests} done",
+  "deviceTest.countFailed": "{failed} didn't work",
+  "deviceTest.devices": "Which devices do you test?",
+  "deviceTest.paired": "paired",
+  "deviceTest.pair": "Pair {device}",
+  "deviceTest.goOn": "Go On",
+  "deviceTest.begin": "Begin",
+  "deviceTest.allDone": "Every test for these devices is done.",
+  "deviceTest.stage.look": "Only look",
+  "deviceTest.stage.move": "The device moves",
+  "deviceTest.stage.make": "Cut, engrave and print",
+  "deviceTest.minutes": "about {minutes} min",
+  "deviceTest.state.works": "works",
+  "deviceTest.state.fails": "doesn't work",
+  "deviceTest.state.skipped": "skipped",
+  "deviceTest.state.open": "open",
+  "deviceTest.does.none": "Nothing moves in this test.",
+  "deviceTest.does.moves":
+    "The device moves in this test. You allow it each time.",
+  "deviceTest.does.makes":
+    "Something is cut, engraved or printed in this test. You start each job yourself.",
+  "deviceTest.needs": "What you need",
+  "deviceTest.pass": "This is how it looks right",
+  "deviceTest.wrong": "What may go wrong",
+  "deviceTest.marks":
+    "Once the test works, the mark “Experimental” goes away here at: {marks}.",
+  "deviceTest.last": "Last time: {state}, on {day}, with Promptline {app}.",
+  "deviceTest.start": "Start",
+  "deviceTest.startAgain": "Test Again",
+  "deviceTest.forget": "Discard Result",
+  "deviceTest.step": "Step {at} of {of}",
+  "deviceTest.look": "Look at this",
+  "deviceTest.works": "Works",
+  "deviceTest.fails": "Doesn't Work",
+  "deviceTest.skip": "Skip",
+  "deviceTest.next": "Next",
+  "deviceTest.have": "Yes, Go On",
+  "deviceTest.back": "Back",
+  "deviceTest.list": "All Tests",
+  "deviceTest.close": "Stop for Now",
+  "deviceTest.note": "What did you see? One line is enough.",
+  "deviceTest.photo": "Keep the photo or the scan with it",
+  "deviceTest.openDrawing": "Open the Test Drawing",
+  "deviceTest.noDrawing": "The drawing of this test isn't in front.",
+  "deviceTest.waits":
+    "Promptline is still working in another drawing. The test drawing opens once that is done.",
+  "deviceTest.said": "Promptline says",
+  "deviceTest.working": "Promptline is working …",
+  "deviceTest.values":
+    "The file sets these values. They are careful values to start with, not xTool's own.",
+  "deviceTest.drawing": "Test – {name}",
+  "deviceTest.copy": "Copy Report",
+  "deviceTest.save": "Save Report…",
+  "deviceTest.copied": "The report is on the clipboard.",
+  "deviceTest.saved": "The report is saved.",
+  "deviceTest.failedHere": "Didn't work",
+  "deviceTest.failedHint": "Your test on {day} didn't work. {note}",
+  "deviceTest.onComputer": "On the computer: {command}",
+  "deviceTest.warn.moves.x1":
+    "The X1 is about to move its head, and maybe its bed. Close the lid. Keep your hands off. Stay beside the machine.",
+  "deviceTest.warn.moves.c1":
+    "The C1 is about to move the mat. Keep your hands off the mat. Stay beside the machine.",
+  "deviceTest.warn.moves.o1":
+    "The O1 is about to move. Close the lid. Keep your hands off the board. Stay beside the machine.",
+  "deviceTest.warn.refuses.x1":
+    "Nothing should move here. Keep your hands off all the same. If the X1 moves, press stop.",
+  "deviceTest.warn.refuses.c1":
+    "Nothing should move here. Keep your hands off the C1 all the same.",
+  "deviceTest.warn.refuses.o1":
+    "Nothing should move here. Keep your hands out of the O1 all the same.",
+  "deviceTest.warn.makes.x1":
+    "The X1 is about to laser. You start the job. Keep the lid closed. Stay beside the machine until it is done.",
+  "deviceTest.warn.makes.c1":
+    "The C1 is about to cut, write or print. You start the job. Keep your hands off the knife and the mat. Stay beside the machine until it is done.",
+  "deviceTest.warn.makes.o1":
+    "The O1 is about to print. You start the job. Keep the lid closed. Stay beside the machine until it is done.",
+  "deviceTest.report.title": "Test of the xTool devices with Promptline",
+  "deviceTest.report.test": "Test",
+  "deviceTest.report.device": "Device",
+  "deviceTest.report.result": "Result",
+  "deviceTest.report.day": "Date",
+  "deviceTest.report.app": "Promptline",
+  "deviceTest.report.firmware": "Firmware",
+  "deviceTest.report.note": "Seen",
+  "deviceTest.report.step": "Step {at} of {of}",
+  "deviceTest.report.said": "Promptline said in step {at}",
+  "deviceTest.report.failed": "What didn't work",
+  "deviceTest.report.open": "Still open",
+  "deviceTest.report.photo":
+    "Promptline kept a photo or a scan with it, which the chat can look at.",
+  "deviceTest.report.file": "xTool devices test",
+  "words.device-test":
+    "test, try out, experimental, check, devices, X1, C1, O1, results, guide",
+  "chat.tool.read_device_tests": "Read the device tests",
 } as const;
 
 export type MessageKey = keyof typeof EN;
@@ -4524,7 +4665,7 @@ const DE: Record<MessageKey, string> = {
   "chat.intro":
     "Beschreibe, was du zeichnen möchtest, und Claude Code oder Codex zeichnet es auf die Zeichenfläche.",
   "chat.plan":
-    "Claude Code und Codex arbeiten mit deinen eigenen Abos, und nur mit den Werkzeugen von Promptline.",
+    "Claude Code und Codex arbeiten mit deinen eigenen Abos und den Werkzeugen von Promptline. Im Internet schlagen sie nach, wenn du willst.",
   "chat.message": "Nachricht",
   "chat.placeholder": "Zeichne eine Box 10 × 8 cm …",
   "chat.send": "Senden",
@@ -4872,6 +5013,10 @@ const DE: Record<MessageKey, string> = {
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
+  "chat.tool.web_search": "Im Internet suchen",
+  "chat.web.search": "Sucht im Internet: {query}",
+  "chat.tool.read_web_page": "Eine Internetseite lesen",
+  "chat.web.read": "Liest {site}",
   "chat.tool.read_atomm": "Atomm-Projekt lesen",
   "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
@@ -6904,6 +7049,41 @@ const DE: Record<MessageKey, string> = {
   "inspector.crystalInvert": "Umkehren",
   "setup.machine.x1-crystal": "Laser, innen im Kristall",
   "machine.x1-crystal": "xTool X1 · Kristall-Innengravur",
+  // The X1 round a cup, on its rotary attachment RA3.
+  "setup.machine.x1-rotary": "Laser, rund um einen Becher",
+  "machine.x1-rotary": "xTool X1 · Drehaufsatz",
+  "inspector.rotary": "Drehaufsatz RA3",
+  "inspector.cupNarrowerRolled": " · am schmalen Ende {narrow} % schmaler",
+  "inspector.cupHint":
+    "Die Arbeitsfläche ist die abgewickelte Oberfläche des Bechers, ihre Mitte liegt vorn. Links und rechts treffen sich hinten oder am Griff: Ein Motiv rund um den Becher endet an beiden Kanten gleich.",
+  "inspector.rotaryUntried":
+    "Noch hat kein X1 aus Promptline um einen Becher graviert: Prüfe in xTool Studio, wo das Motiv liegt und wie herum, und probier es zuerst an einem Becher, der misslingen darf",
+  "inspector.grip.outside": "Backen außen",
+  "inspector.grip.inside": "Backen innen",
+  "inspector.grip.rollers": "Rollen",
+  "inspector.motorEnd.top": "Oben am Motor",
+  "inspector.motorEnd.bottom": "Unten am Motor",
+  "hint.grip.outside":
+    "Die Backen des Spannfutters greifen das Objekt von außen: 5 bis 95 mm Durchmesser, mit ihren Verlängerungen bis 130 mm",
+  "hint.grip.inside":
+    "Die Backen des Spannfutters greifen das Objekt von innen, etwa einen Ring oder einen offenen Becher",
+  "hint.grip.rollers":
+    "Das Objekt liegt auf den Rollen: gerade, 5 bis 100 mm Durchmesser, für Flächen und Bilder. Das CO₂-Modul arbeitet dort nicht, deshalb graviert die Diode, wenn eine Ebene kein anderes nennt",
+  "hint.motorEnd.top":
+    "Der obere Rand der Arbeitsfläche liegt am Motor, in xTool Studio links, wie xTool einen Becher zeigt: Bei einem konischen Becher gehört das weite Ende dorthin",
+  "hint.motorEnd.bottom":
+    "Der untere Rand der Arbeitsfläche liegt am Motor, in xTool Studio links, etwa bei einer Flasche, die am Boden gespannt ist",
+  "layers.offRollers": "{module} (nicht auf den Rollen)",
+  "laser.roundCup":
+    "Die Arbeitsfläche ist die abgewickelte Oberfläche eines Bechers, darunter passt kein Foto des Betts. xTool Studio vermisst den Becher auf dem RA3 selbst.",
+  "check.rotary-co2":
+    "Die Ebene „{layer}“ läuft mit dem CO₂-Modul, das auf den Rollen des RA3 nicht arbeitet: Wähle ein anderes Modul für sie oder spann den Becher ins Spannfutter.",
+  "check.rotary-size":
+    "Ein Ende des Bechers hat {size} mm Durchmesser, das hält der RA3 dort nicht: Seine Backen greifen von außen 5 bis 130 mm, seine Rollen tragen 5 bis 100 mm.",
+  "check.rotary-taper":
+    "Der Becher ist konisch, die Rollen des RA3 tragen aber nur gerade: Spann ihn ins Spannfutter, dort vermisst ihn xTool Studio der Länge nach.",
+  "check.rotary-line":
+    "{count} {count:Linie läuft|Linien laufen} um einen Becher auf den Rollen: Für Linien rät xTool Studio zum Spannfutter, für Flächen und Bilder zu den Rollen.",
   "model3d.product": "Produktbild …",
   "model3d.productTitle": "Produktbild",
   "model3d.productHint":
@@ -7448,7 +7628,6 @@ const DE: Record<MessageKey, string> = {
   "laser.problemTransfer":
     "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
   "pass.title": "Drucke auf dem O1",
-  "pass.experimental": "Experimentell",
   "pass.none":
     "Druckt einmal: Farbe auf Weiß. Mehrere Drucke gehen auf dasselbe Objekt an dieselbe Stelle, jeder mit eigener Tinte und Maske.",
   "pass.add": "Druck hinzufügen",
@@ -8153,6 +8332,10 @@ const DE: Record<MessageKey, string> = {
     "Das Rezept endet hier, da seine letzte Nachricht nicht zu Ende kam. Nicht gesendete Nachrichten: {count}.",
   "chat.review":
     "Die Prüfung von Promptline fand {count} {count:neues Problem; der Assistent behebt es oder lässt es, wenn es so gewollt ist|neue Probleme; der Assistent behebt sie oder lässt, was so gewollt ist}.",
+  "settings.webAccess": "Assistent nutzt das Internet",
+  "settings.webAccess.hint":
+    "Er sucht im Internet und liest Seiten, wenn du ihn darum bittest oder wenn eine Angabe über den Entwurf entscheidet. Nie in deinem Heimnetz",
+  "takes.webAccess": "Erlaubt ist an oder aus.",
   "settings.selfCheck": "Assistent prüft seine Arbeit",
   "settings.selfCheck.hint":
     "Nach einem Zug, der die Zeichnung geändert hat, prüft Promptline sie für die Maschine und lässt den Assistenten neue Probleme einmal beheben.",
@@ -8658,8 +8841,8 @@ const DE: Record<MessageKey, string> = {
   "c1.tool.knife": "Schneidklinge",
   "c1.tool.rotary": "Rotationsklinge",
   "c1.tool.ultrasonic": "Ultraschall-Schneider",
-  "c1.tool.ultrasonic-chop": "Ultraschall hacken (experimentell)",
-  "c1.tool.ultrasonic-punch": "Ultraschall stanzen (experimentell)",
+  "c1.tool.ultrasonic-chop": "Ultraschall hacken",
+  "c1.tool.ultrasonic-punch": "Ultraschall stanzen",
   "c1.tool.emboss-line": "Prägen, Linie",
   "c1.tool.foil-line": "Heißprägestift, Linie",
   "c1.tool.pen-line": "Stift, Linie",
@@ -8828,6 +9011,105 @@ const DE: Record<MessageKey, string> = {
   "field.bleed": "Anschnitt",
   "hint.bleed":
     "Wie weit der Druck eines Stickers über seinen Schnitt reicht, damit kein weißer Rand bleibt",
+  // Der geführte Test der Geräte.
+  "deviceTest.menu": "Meine Geräte testen …",
+  "deviceTest.title": "Meine Geräte testen",
+  "deviceTest.intro":
+    "Viele Funktionen liefen noch nie an einem echten Gerät. Hier testest du sie, einen Schritt nach dem anderen. Nichts bewegt sich von selbst: Du erlaubst jede Bewegung vorher, und du startest jeden Job.",
+  "deviceTest.count": "{done} von {of} {of:Test|Tests} erledigt",
+  "deviceTest.countFailed": "{failed} {failed:ging|gingen} nicht",
+  "deviceTest.devices": "Welche Geräte testest du?",
+  "deviceTest.paired": "gekoppelt",
+  "deviceTest.pair": "{device} koppeln",
+  "deviceTest.goOn": "Weitermachen",
+  "deviceTest.begin": "Anfangen",
+  "deviceTest.allDone": "Alle Tests für diese Geräte sind erledigt.",
+  "deviceTest.stage.look": "Nur schauen",
+  "deviceTest.stage.move": "Das Gerät bewegt sich",
+  "deviceTest.stage.make": "Schneiden, gravieren und drucken",
+  "deviceTest.minutes": "etwa {minutes} Min.",
+  "deviceTest.state.works": "geht",
+  "deviceTest.state.fails": "geht nicht",
+  "deviceTest.state.skipped": "übersprungen",
+  "deviceTest.state.open": "offen",
+  "deviceTest.does.none": "Bei diesem Test bewegt sich nichts.",
+  "deviceTest.does.moves":
+    "Bei diesem Test bewegt sich das Gerät. Du erlaubst es jedes Mal.",
+  "deviceTest.does.makes":
+    "Bei diesem Test wird geschnitten, graviert oder gedruckt. Du startest jeden Job selbst.",
+  "deviceTest.needs": "Was du brauchst",
+  "deviceTest.pass": "So sieht es richtig aus",
+  "deviceTest.wrong": "Was schiefgehen kann",
+  "deviceTest.marks":
+    "Klappt der Test, verschwindet hier „Experimentell“ bei: {marks}.",
+  "deviceTest.last": "Letztes Mal: {state}, am {day}, mit Promptline {app}.",
+  "deviceTest.start": "Starten",
+  "deviceTest.startAgain": "Noch einmal testen",
+  "deviceTest.forget": "Ergebnis verwerfen",
+  "deviceTest.step": "Schritt {at} von {of}",
+  "deviceTest.look": "Schau hin",
+  "deviceTest.works": "Geht",
+  "deviceTest.fails": "Geht nicht",
+  "deviceTest.skip": "Überspringen",
+  "deviceTest.next": "Weiter",
+  "deviceTest.have": "Ja, weiter",
+  "deviceTest.back": "Zurück",
+  "deviceTest.list": "Alle Tests",
+  "deviceTest.close": "Für jetzt aufhören",
+  "deviceTest.note": "Was hast du gesehen? Eine Zeile genügt.",
+  "deviceTest.photo": "Foto oder Scan dazu behalten",
+  "deviceTest.openDrawing": "Testzeichnung öffnen",
+  "deviceTest.noDrawing": "Die Zeichnung dieses Tests liegt nicht vorn.",
+  "deviceTest.waits":
+    "Promptline arbeitet noch in einer anderen Zeichnung. Die Testzeichnung öffnet sich, sobald das fertig ist.",
+  "deviceTest.said": "Promptline sagt",
+  "deviceTest.working": "Promptline arbeitet …",
+  "deviceTest.values":
+    "Die Datei setzt diese Werte. Es sind vorsichtige Startwerte, nicht die von xTool.",
+  "deviceTest.drawing": "Test – {name}",
+  "deviceTest.copy": "Bericht kopieren",
+  "deviceTest.save": "Bericht speichern …",
+  "deviceTest.copied": "Der Bericht ist in der Zwischenablage.",
+  "deviceTest.saved": "Der Bericht ist gespeichert.",
+  "deviceTest.failedHere": "Ging nicht",
+  "deviceTest.failedHint": "Bei deinem Test am {day} ging es nicht. {note}",
+  "deviceTest.onComputer": "Am Computer: {command}",
+  "deviceTest.warn.moves.x1":
+    "Gleich fährt der Kopf des X1, vielleicht auch das Bett. Deckel zu. Hände weg. Bleib neben der Maschine.",
+  "deviceTest.warn.moves.c1":
+    "Gleich bewegt der C1 die Matte. Hände weg von der Matte. Bleib neben der Maschine.",
+  "deviceTest.warn.moves.o1":
+    "Gleich bewegt sich der O1. Deckel zu. Hände weg von der Platte. Bleib neben der Maschine.",
+  "deviceTest.warn.refuses.x1":
+    "Hier soll sich nichts bewegen. Halte die Hände trotzdem fern. Bewegt sich der X1 doch, drück Stopp.",
+  "deviceTest.warn.refuses.c1":
+    "Hier soll sich nichts bewegen. Halte die Hände trotzdem vom C1 fern.",
+  "deviceTest.warn.refuses.o1":
+    "Hier soll sich nichts bewegen. Halte die Hände trotzdem aus dem O1.",
+  "deviceTest.warn.makes.x1":
+    "Gleich lasert der X1. Du startest den Job. Lass den Deckel zu. Bleib neben der Maschine, bis er fertig ist.",
+  "deviceTest.warn.makes.c1":
+    "Gleich schneidet, schreibt oder druckt der C1. Du startest den Job. Hände weg von Messer und Matte. Bleib neben der Maschine, bis er fertig ist.",
+  "deviceTest.warn.makes.o1":
+    "Gleich druckt der O1. Du startest den Job. Lass den Deckel zu. Bleib neben der Maschine, bis er fertig ist.",
+  "deviceTest.report.title": "Test der xTool-Geräte mit Promptline",
+  "deviceTest.report.test": "Test",
+  "deviceTest.report.device": "Gerät",
+  "deviceTest.report.result": "Ergebnis",
+  "deviceTest.report.day": "Datum",
+  "deviceTest.report.app": "Promptline",
+  "deviceTest.report.firmware": "Firmware",
+  "deviceTest.report.note": "Gesehen",
+  "deviceTest.report.step": "Schritt {at} von {of}",
+  "deviceTest.report.said": "Promptline sagte in Schritt {at}",
+  "deviceTest.report.failed": "Was nicht ging",
+  "deviceTest.report.open": "Noch offen",
+  "deviceTest.report.photo":
+    "Promptline hat ein Foto oder einen Scan dazu behalten, den der Chat ansehen kann.",
+  "deviceTest.report.file": "Test der xTool-Geräte",
+  "words.device-test":
+    "Test, ausprobieren, experimentell, prüfen, Geräte, X1, C1, O1, Ergebnisse, Anleitung",
+  "chat.tool.read_device_tests": "Gerätetests lesen",
 };
 
 export const MESSAGES: Record<Locale, Record<MessageKey, string>> = {

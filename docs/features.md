@@ -8,7 +8,7 @@ An overview by theme, each with the page that goes deeper. If you want to try it
 
 ## Made for xTool
 
-The artboard is the working area of your machine: the bed of the X1 laser, a board of the O1 printer or a cup on its rotary attachment, or the mat of the C1 cutter. Everything measures in millimetres.
+The artboard is the working area of your machine: the bed of the X1 laser, a board of the O1 printer, a cup on the rotary attachment of either, or the mat of the C1 cutter. Everything measures in millimetres.
 
 Each layer says what the machine does: cut, score, engrave as lines, engrave in greys, print, or print and cut. On the X1 it also says with which laser module, such as the diode for engraving and the CO2 laser for cutting.
 
@@ -33,7 +33,7 @@ More: [Material tests](xtool-devices.md#material-tests).
 
 ## The chat draws, you decide
 
-Claude Code or Codex runs with your own plan and only with the tools of Promptline. The chat needs no key of an AI service. Where you add a key for pictures or 3D models, it stays sealed in the keychain of your system.
+Claude Code or Codex runs with your own plan and with the tools of Promptline. The chat needs no key of an AI service. Where you add a key for pictures or 3D models, it stays sealed in the keychain of your system.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
@@ -41,6 +41,7 @@ Claude Code or Codex runs with your own plan and only with the tools of Promptli
 </picture>
 
 - **Send it anything that helps:** words, photos, PDFs, drawings, or a sketch by hand. The link of a project of Atomm, xTool's community, works too: the chat reads it with its pictures, settings and comments, and imports it with your own sign-in.
+- **It looks things up.** Send a link or ask: the chat searches, reads pages, and takes their pictures, plans and models into the drawing, with its source ([research on the web](check-and-chat.md#research-on-the-web)).
 - **Steer it.** Write in between while it works, and it reads that at its next step.
 - **Take it back.** Every step of the agent is one step of the history, and all steps of an answer go back at once.
 - **Compare.** Ask for variants, and it lays two or three side by side. A click keeps the one you like, and the others go.
@@ -119,7 +120,7 @@ More: [Inside a crystal](xtool-devices.md#inside-a-crystal).
 
 ## Print and cut
 
-Several of these parts are experimental: they follow what xTool Studio does and haven't all run on a real machine yet.
+Several of these parts are experimental: they follow what xTool Studio does and haven't all run on a real machine yet. *Test My Devices…* leads you through [a test of each on your own devices](xtool-devices.md#a-checklist-for-the-first-tests), step by step, and a test that passed takes the mark away.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/vinyl.dark.png">

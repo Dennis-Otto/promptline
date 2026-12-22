@@ -249,6 +249,24 @@ describe("the tabs of the documents", () => {
     assert.equal(working.duplicate(), false);
   });
 
+  it("put a drawing made for a moment away without a question, for reopen to bring back", () => {
+    const { history, made, asked } = tabs();
+    made.add();
+    history.commit(hide);
+    // Not the one worked on; another with its changes, which come back with it.
+    assert.equal(made.putAway(2), false);
+    made.select(1);
+    assert.equal(made.putAway(2), true);
+    assert.deepEqual(
+      made.list().tabs.map(({ id }) => id),
+      [1],
+    );
+    assert.deepEqual(asked, []);
+    assert.equal(made.putAway(2), false);
+    assert.equal(made.reopen(), true);
+    assert.equal(history.canUndo, true);
+  });
+
   it("keep as many closed tabs as reopen brings back", async () => {
     const { made } = tabs();
     for (let count = 0; count < CLOSED_TABS + 2; count += 1) {
