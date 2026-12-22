@@ -124,6 +124,40 @@ function blurred(
   return out;
 }
 
+/**
+ * How many cells from the edge of the picture its template leaves out: as far as an edge
+ * reaches by the difference of the cells beside it and by blurring twice. The edge of the
+ * print on the board shows on the scan, but the picture can't tell it: a photo that fills
+ * its frame was found on no light board, as its cells beside that edge were alike to
+ * nothing there.
+ */
+const RIM = 4;
+/** The fewest cells that a template goes by; a smaller picture takes its rim as well. */
+const LEAST_CELLS = 200;
+
+/**
+ * The cells of strengths in the order of their strength, the strongest first, as whole
+ * numbers of its rank and its cell, which the sort of an array of numbers takes at once:
+ * a sort that asks which of two cells is stronger took more than a second for the two
+ * million cells of a picture as large as the board.
+ */
+function byStrength(
+  cells: readonly number[],
+  strength: Float32Array,
+): number[] {
+  // The bits of a number from 0 on grow with it; the last three tell no edges apart.
+  const bits = new Uint32Array(strength.buffer);
+  const highest = 2 ** 29;
+  const total = strength.length;
+  const keys = Float64Array.from(
+    { length: cells.length },
+    (_, n) =>
+      (highest - ((bits[cells[n] as number] as number) >>> 3)) * total +
+      (cells[n] as number),
+  ).sort();
+  return Array.from(keys, (key) => key % total);
+}
+
 /** The strongest edges of the picture as it prints, in mm of its own box, with their strengths. */
 interface Template {
   readonly points: Float64Array;
@@ -145,10 +179,17 @@ function template(
     (row + 0.5) * (source.height / rows),
   ]);
   const strength = edges(values, columns, rows);
+  const cells: number[] = [];
+  for (let row = RIM; row < rows - RIM; row += 1) {
+    for (let column = RIM; column < columns - RIM; column += 1) {
+      cells.push(row * columns + column);
+    }
+  }
   // The strongest edges, and as many of the rest spread over the picture, so that the
   // likeness tells edges on edges from edges on nothing.
-  const sorted = Array.from(strength.keys()).sort(
-    (a, b) => (strength[b] as number) - (strength[a] as number),
+  const sorted = byStrength(
+    cells.length < LEAST_CELLS ? [...strength.keys()] : cells,
+    strength,
   );
   const rest = sorted.slice(most);
   const stride = Math.max(1, Math.ceil(rest.length / most));
@@ -245,33 +286,36 @@ export function turnedAbout(
 
 /**
  * How alike the edges of the picture placed so are to those of the scan, as their
- * correlation from -1 to 1, over the points of the template whose indices `only` lists.
+ * correlation from -1 to 1, over the points of the template that `of` lists, each a pair
+ * of numbers of `points`.
  */
 function likeness(
-  points: Point[],
+  points: Float64Array,
   weights: Float32Array,
   scanField: Field,
   dx: number,
   dy: number,
-  only?: readonly number[],
+  of: Uint32Array,
 ): number {
   let st = 0;
   let ss = 0;
   let stt = 0;
   let sss = 0;
   let sts = 0;
-  const indices = only ?? points.keys();
-  let n = 0;
-  for (const at of indices) {
-    const [x, y] = points[at] as Point;
+  const n = of.length;
+  for (let i = 0; i < n; i += 1) {
+    const at = of[i] as number;
     const t = weights[at] as number;
-    const s = sample(scanField, x + dx, y + dy);
+    const s = sample(
+      scanField,
+      (points[2 * at] as number) + dx,
+      (points[2 * at + 1] as number) + dy,
+    );
     st += t;
     ss += s;
     stt += t * t;
     sss += s * s;
     sts += t * s;
-    n += 1;
   }
   const cov = sts - (st * ss) / n;
   const vt = stt - (st * st) / n;
@@ -279,26 +323,29 @@ function likeness(
   return vt <= 0 || vs <= 0 ? 0 : cov / Math.sqrt(vt * vs);
 }
 
-/** The points of the template on the canvas, the picture turned by degrees about its middle. */
+/**
+ * The points of the template on the canvas, the picture turned by degrees about its
+ * middle, x and y in turn.
+ */
 function placedPoints(
   shares: Float64Array,
   picture: Placed,
   middle: Point,
   degrees: number,
-): Point[] {
+): Float64Array {
   const turned = {
     ...picture,
     transform: turnedAbout(picture.transform, middle, degrees, 0, 0),
   };
-  const out: Point[] = [];
-  for (let n = 0; n < shares.length / 2; n += 1) {
+  const out = new Float64Array(shares.length);
+  for (let n = 0; n < shares.length; n += 2) {
     // The shares are on the board's side already: placed unmirrored.
-    out.push(
-      boardPoint(turned, false, [
-        shares[n * 2] as number,
-        shares[n * 2 + 1] as number,
-      ]),
-    );
+    const [x, y] = boardPoint(turned, false, [
+      shares[n] as number,
+      shares[n + 1] as number,
+    ]);
+    out[n] = x;
+    out[n + 1] = y;
   }
   return out;
 }
@@ -321,6 +368,7 @@ function search(
   around: { turn: number; dx: number; dy: number },
 ): Best {
   let best: Best = { ...around, likeness: -2 };
+  const all = Uint32Array.from(shares.weights.keys());
   for (const turn of turns) {
     const points = placedPoints(
       shares.points,
@@ -336,6 +384,7 @@ function search(
           scanField,
           around.dx + mx,
           around.dy + my,
+          all,
         );
         if (value > best.likeness) {
           best = {
@@ -421,15 +470,21 @@ export function registerOnScan(
   // own to where it lies best near there.
   const points = placedPoints(fineTemplate.points, picture, middle, fine.turn);
   const parts = new Map<number, number[]>();
-  for (let n = 0; n < points.length; n += 1) {
+  for (let n = 0; n < fineTemplate.weights.length; n += 1) {
     const part =
       Math.min(2, Math.floor((fineTemplate.points[n * 2] as number) * 3)) * 3 +
       Math.min(2, Math.floor((fineTemplate.points[n * 2 + 1] as number) * 3));
-    parts.set(part, [...(parts.get(part) ?? []), n]);
+    const indices = parts.get(part);
+    if (indices) {
+      indices.push(n);
+    } else {
+      parts.set(part, [n]);
+    }
   }
   const shifts: number[] = [];
   const near = range(1, 0.25);
-  for (const indices of parts.values()) {
+  for (const part of parts.values()) {
+    const indices = Uint32Array.from(part);
     let best = { x: 0, y: 0, value: -2 };
     for (const mx of near) {
       for (const my of near) {
