@@ -461,12 +461,6 @@ export function productPlan(
   const target = whole.min.map(
     (value, axis) => (value + (whole.max[axis] as number)) / 2,
   ) as unknown as Vector;
-  const base = {
-    pose: ask.pose,
-    floor: whole.min[2] as number,
-    target,
-    radius: radiusOf(whole),
-  };
   // Apart, each part the way that it comes off, as the exploded view of a guide.
   const moves = ask.apart
     ? stillPlan(model, order, {
@@ -478,18 +472,23 @@ export function productPlan(
         lift: false,
       }).moves
     : {};
-  if (ask.motion === "still") {
-    const floor = Math.min(
-      base.floor,
+  const base = {
+    pose: ask.pose,
+    // Under the parts where they lie and where they show, as one that comes off downward.
+    floor: Math.min(
+      whole.min[2],
       ...boxes.map(
         (box, at) =>
           (box.min[2] as number) +
           ((moves[shownIds[at] as string] ?? [0, 0, 0])[2] as number),
       ),
-    );
+    ),
+    target,
+    radius: radiusOf(whole),
+  };
+  if (ask.motion === "still") {
     return {
       ...base,
-      floor,
       frames: [{ shown: shownIds, moves, yaw: angles[0], pitch: angles[1] }],
       delay: 0,
       turning: false,

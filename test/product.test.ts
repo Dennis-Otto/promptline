@@ -218,6 +218,13 @@ describe("the plans of product pictures and animations", () => {
       "front",
     ]);
     assert.ok(two.floor < 0);
+    // So for a turn round the parts apart: the shadow lies under them, not among them.
+    const turned = productPlan(
+      BOX,
+      ORDER,
+      asked({ motion: "turntable", format: "gif", parts: 2, apart: true }),
+    );
+    assert.equal(turned.floor, two.floor);
     // More parts asked than the model has shows all of them.
     assert.equal(
       productPlan(BOX, ORDER, asked({ parts: 9 })).frames[0]?.shown.length,
