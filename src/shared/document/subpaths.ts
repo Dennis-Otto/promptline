@@ -11,6 +11,7 @@
  * along, as nothing is left for it to lie in. As plain functions, so that the window
  * and the chat do it alike, and the tests run them without a page.
  */
+import { nearBoxes } from "../solid/near.ts";
 import { polylines } from "./dxf.ts";
 import {
   type Document,
@@ -146,28 +147,30 @@ function partsOf(object: DrawObject): Subpath[] | null {
   const areas = lines.map((line) =>
     line.closed && line.points.length > 2 ? areaOf(line.points) * scale : 0,
   );
-  // A part that holds another starts left of it: from the left, each part is tried
-  // only against those that start before it, which keeps a drawing of many parts fast.
-  const order = lines
-    .map((_, index) => index)
-    .sort(
-      (one, two) => (boxes[one] as Bounds).left - (boxes[two] as Bounds).left,
-    );
+  // The box of a part that holds another is round the corner of its box: each part is
+  // tried only against those, as the drawing of a traced photo has tens of thousands of
+  // parts, which took the window most of a minute with every pair.
+  const near = nearBoxes(
+    boxes.map(({ left, top, right, bottom }) => ({
+      min: [left, top, 0],
+      max: [right, bottom, 0],
+    })),
+  );
   return lines.map((line, index) => {
     const box = boxes[index] as Bounds;
-    const holders: number[] = [];
-    for (const at of order) {
-      const around = boxes[at] as Bounds;
-      if (around.left > box.left) {
-        break;
-      }
-      if (
-        (areas[at] as number) > (areas[index] as number) &&
-        within(line.points, box, (lines[at] as Line).points, around)
-      ) {
-        holders.push(at);
-      }
-    }
+    const corner = [box.left, box.top, 0];
+    const holders = near
+      .within(corner, corner)
+      .filter(
+        (at) =>
+          (areas[at] as number) > (areas[index] as number) &&
+          within(
+            line.points,
+            box,
+            (lines[at] as Line).points,
+            boxes[at] as Bounds,
+          ),
+      );
     const holder = holders.reduce(
       (smallest, at) =>
         smallest === -1 || (areas[at] as number) < (areas[smallest] as number)

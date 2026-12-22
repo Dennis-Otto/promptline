@@ -13,6 +13,7 @@ import {
   type Document,
   type DrawObject,
   type Layer,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import type { Bounds } from "../src/shared/document/region.ts";
@@ -200,6 +201,58 @@ describe("the drawings of SVG files that the chat places", () => {
     assert.equal(
       groupBox(applied(document, huge.operations), huge.groups[0] as string).x,
       3,
+    );
+  });
+
+  it("lie side by side on a plate further right, up to its own edge", () => {
+    const document = applyAll(createDocument({ width: 100, height: 100 }), [
+      { type: "set-plates", plates: 2 },
+    ]).document;
+    const [left] = plateCornerOf(document, 1);
+    const made = svgFilesEdit(document, squares(3), 40, {
+      x: left,
+      y: 0,
+      gap: 5,
+    });
+    const after = applied(document, made.operations);
+    assert.deepEqual(
+      made.groups.map((group) => {
+        const { x, y } = groupBox(after, group);
+        return [x - left, y];
+      }),
+      [
+        [0, 0],
+        [45, 0],
+        [0, 45],
+      ],
+    );
+  });
+
+  it("go onto a layer that cuts and shows, rather than one that the user hid", () => {
+    const document = createDocument({ width: 100, height: 100 });
+    const layer = document.layers[0] as (typeof document.layers)[number];
+    const cut = (id: string, visible: boolean) => ({
+      ...layer,
+      id,
+      name: id,
+      process: "cut" as const,
+      visible,
+      objects: [],
+    });
+    const made = svgFilesEdit(
+      { ...document, layers: [layer, cut("seen", true), cut("hid", false)] },
+      squares(1),
+      10,
+    );
+    assert.ok(
+      made.operations.every(
+        (operation) =>
+          operation.type !== "add-object" || operation.layer === "seen",
+      ),
+    );
+    assert.equal(
+      made.operations.some((operation) => operation.type === "add-layer"),
+      false,
     );
   });
 

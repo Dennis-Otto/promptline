@@ -1,7 +1,8 @@
 /**
  * Shapes out of an SVG file, as drawings from other programs come: rectangles,
  * circles, ellipses, lines, polylines, polygons and paths, in groups with transforms
- * and styles, measured in mm from the size of the file and its viewBox. Without a
+ * and styles, and those that a use tag draws again, as the symbols of Illustrator and
+ * the clones of Inkscape, measured in mm from the size of the file and its viewBox. Without a
  * parser of XML of its own, as it takes only the tags and attributes of shapes; what
  * it can't draw yet, such as text and images, it counts, so that the user learns of
  * it. A path filled by the rule of even and odd, from its attribute, its style or the
@@ -578,7 +579,34 @@ const SKIPPED_CONTAINERS = new Set([
   "foreignObject",
 ]);
 
-const NOT_YET = new Set(["text", "image", "use"]);
+const NOT_YET = new Set(["text", "image"]);
+
+/** The element that a use tag draws again, by its id; none for one of another file. */
+function usedId(tag: Tag): string | null {
+  const href = tag.attributes.href ?? tag.attributes["xlink:href"] ?? "";
+  return href.startsWith("#") ? href.slice(1) : null;
+}
+
+/** Where what an open tag holds ends: at the tag that closes it, itself where it holds nothing. */
+function endOf(all: readonly Tag[], from: number): number {
+  let open = 0;
+  for (let at = from; at < all.length; at += 1) {
+    const { closing, selfClosing } = all[at] as Tag;
+    open += closing ? -1 : selfClosing ? 0 : 1;
+    if (open <= 0) {
+      return at;
+    }
+  }
+  return all.length - 1;
+}
+
+/** Where a tag is drawn: its place, what it inherits, and the room that lengths in % are of. */
+interface Frame {
+  readonly matrix: Matrix;
+  readonly paint: Paint;
+  readonly room: Room;
+  readonly skip: boolean;
+}
 
 /**
  * The shapes of an SVG file in mm, its size, and what it left out; throws a plain
@@ -641,15 +669,13 @@ export function importSvg(markup: string, scale = 1): SvgImport {
   const shapes: ImportedShape[] = [];
   const skipped = new Set<string>();
   const classes = classRules(markup);
-  // The paint that the svg element itself sets, such as fill="none", goes to all inside it.
-  const stack: { matrix: Matrix; paint: Paint; room: Room; skip: boolean }[] = [
-    {
-      matrix: origin,
-      paint: paintOf(root.attributes, INHERITED, classes, whole),
-      room: whole,
-      skip: false,
-    },
-  ];
+  // Where each element with an id is, for the use tags that draw it again.
+  const places = new Map<string, number>();
+  all.forEach(({ attributes, closing }, at) => {
+    if (attributes.id && !closing && !places.has(attributes.id)) {
+      places.set(attributes.id, at);
+    }
+  });
   const counts: Record<string, number> = {};
   const nameOf = (tag: Tag, kind: string) => {
     const label =
@@ -662,24 +688,44 @@ export function importSvg(markup: string, scale = 1): SvgImport {
     counts[kind] = (counts[kind] ?? 0) + 1;
     return `${kind} ${counts[kind]}`;
   };
-  let inside = false;
-  for (const tag of all) {
-    if (tag === root) {
-      inside = true;
-      continue;
-    }
-    if (!inside) {
-      continue;
-    }
-    const top = stack.at(-1) as (typeof stack)[number];
-    if (tag.closing) {
-      if (tag.name === "svg" && stack.length === 1) {
-        break;
+  let count = 0;
+  // Draws the tags from one place to another within a frame; `within` names the use tags
+  // that are being drawn, so that an element that uses itself, or one that uses it, ends.
+  const draw = (
+    from: number,
+    to: number,
+    frame: Frame,
+    within: readonly number[] = [],
+  ) => {
+    const stack: Frame[] = [frame];
+    for (let at = from; at <= to; at += 1) {
+      const tag = all[at] as Tag;
+      const top = stack.at(-1) as Frame;
+      if (tag.closing) {
+        if (tag.name === "svg" && stack.length === 1) {
+          break;
+        }
+        if (stack.length > 1) {
+          stack.pop();
+        }
+        continue;
       }
-      if (stack.length > 1) {
-        stack.pop();
-      }
-      continue;
+      drawTag(at, top, stack, within);
+    }
+  };
+  const drawTag = (
+    place: number,
+    top: Frame,
+    stack: Frame[],
+    within: readonly number[],
+  ) => {
+    const tag = all[place] as Tag;
+    // A few elements that use each other can draw millions.
+    count += 1;
+    if (count > MAX_ELEMENTS) {
+      throw new Error(
+        `The file draws more than ${MAX_ELEMENTS} elements, some of them again and again; Promptline takes ${MAX_ELEMENTS} at most.`,
+      );
     }
     const inner = tag.name === "svg" ? innerSvg(tag, top.room) : null;
     const room = inner?.room ?? top.room;
@@ -697,11 +743,15 @@ export function importSvg(markup: string, scale = 1): SvgImport {
       });
     }
     if (top.skip || paint.hidden) {
-      continue;
+      return;
     }
     if (NOT_YET.has(tag.name)) {
       skipped.add(tag.name);
-      continue;
+      return;
+    }
+    if (tag.name === "use") {
+      drawUsed(tag, { matrix, paint, room, skip: false }, [...within, place]);
+      return;
     }
     const shape = shapeOf(tag, matrix, paint, room, drawn, nameOf);
     if (shape === "broken") {
@@ -709,7 +759,63 @@ export function importSvg(markup: string, scale = 1): SvgImport {
     } else if (shape) {
       shapes.push(shape);
     }
-  }
+  };
+  // Draws the element that a use tag names, moved by its x and y, in its paint; a symbol
+  // or an svg in the room that the tag gives it, as another would be there itself.
+  const drawUsed = (tag: Tag, frame: Frame, within: readonly number[]) => {
+    const at = places.get(usedId(tag) ?? "");
+    const end = at === undefined ? -1 : endOf(all, at);
+    if (
+      at === undefined ||
+      within.some((place) => place >= at && place <= end)
+    ) {
+      skipped.add(tag.name);
+      return;
+    }
+    const used = all[at] as Tag;
+    const { x, y, width: across, height: down } = tag.attributes;
+    const matrix = multiply(frame.matrix, [
+      1,
+      0,
+      0,
+      1,
+      lengthIn(x, frame.room, "width"),
+      lengthIn(y, frame.room, "height"),
+    ]);
+    if (used.name !== "symbol" && used.name !== "svg") {
+      draw(at, end, { ...frame, matrix }, within);
+      return;
+    }
+    const inner = innerSvg(
+      {
+        ...used,
+        attributes: {
+          ...used.attributes,
+          ...(across === undefined ? {} : { width: across }),
+          ...(down === undefined ? {} : { height: down }),
+        },
+      },
+      frame.room,
+    );
+    draw(
+      at + 1,
+      end - 1,
+      {
+        matrix: multiply(matrix, inner.matrix),
+        paint: paintOf(used.attributes, frame.paint, classes, frame.room),
+        room: inner.room,
+        skip: false,
+      },
+      within,
+    );
+  };
+  // The paint that the svg element itself sets, such as fill="none", goes to all inside it.
+  draw(all.indexOf(root) + 1, all.length - 1, {
+    matrix: origin,
+    paint: paintOf(root.attributes, INHERITED, classes, whole),
+    room: whole,
+    skip: false,
+  });
   return { shapes, skipped: [...skipped], size };
 }
 

@@ -2331,17 +2331,31 @@ const EN = {
   "vectorize.threshold": "Dark below",
   "vectorize.thresholdHint":
     "The grey from 0 (black) to 255 (white) under which a pixel counts as dark",
+  "vectorize.automatic": "Automatic",
+  "vectorize.automaticHint":
+    "Halfway between the ink and the paper of this picture, also for a faint pencil or a photo of a sheet",
+  "vectorize.speck": "Leave out specks up to (mm²)",
+  "vectorize.speckHint":
+    "Shapes and holes smaller than this stay out, such as the grain of a scan",
+  "vectorize.preview": "The drawing over the picture",
+  "vectorize.previewing": "Drawing…",
+  "vectorize.noPreview":
+    "With AI, the picture is prepared first, so the drawing shows once it is made.",
+  "vectorize.size": "{shapes} shapes, {points} points.",
+  "vectorize.manyShapes":
+    "That is a lot for the laser: leave out more specks, smooth more, or engrave the picture as it is.",
   "vectorize.keep": "Keep the picture",
   "vectorize.svg": "Also save as SVG file",
   "vectorize.make": "Vectorize",
   "vectorize.nothing":
     "Nothing in the picture is dark enough to vectorize; try a higher value.",
   "vectorize.refusedThreshold": "The value is 1 to 254.",
+  "vectorize.refusedSpeck": "Specks are 0 to {most} mm² large.",
   "vectorize.of": "Vector of {name}",
   "vectorize.layerEngrave": "Vector engraving",
   "vectorize.layerScore": "Lines",
   "vectorize.ask":
-    "Prepare the picture {name} {how} with the picture model, then vectorize it for the laser with vectorize_picture: mode {mode}, smoothness {smoothness}, threshold {threshold}, keepPicture {keep}, saveSvg {svg}.",
+    "Prepare the picture {name} {how} with the picture model, then vectorize it for the laser with vectorize_picture: {options}.",
   "vectorize.howLineArt": "as a clean black line drawing on white",
   "vectorize.howSilhouette": "as a solid black silhouette on white",
   "inspector.crop": "Crop",
@@ -6888,17 +6902,31 @@ const DE: Record<MessageKey, string> = {
   "vectorize.threshold": "Dunkel unter",
   "vectorize.thresholdHint":
     "Der Grauwert von 0 (schwarz) bis 255 (weiß), unter dem ein Pixel als dunkel zählt",
+  "vectorize.automatic": "Automatisch",
+  "vectorize.automaticHint":
+    "In der Mitte zwischen Farbe und Papier dieses Bildes, auch bei blassem Bleistift oder dem Foto eines Blattes",
+  "vectorize.speck": "Krümel weglassen bis (mm²)",
+  "vectorize.speckHint":
+    "Kleinere Formen und Löcher bleiben weg, etwa das Korn eines Scans",
+  "vectorize.preview": "Die Zeichnung über dem Bild",
+  "vectorize.previewing": "Wird gezeichnet …",
+  "vectorize.noPreview":
+    "Mit KI wird das Bild erst vorbereitet, darum zeigt sich die Zeichnung erst danach.",
+  "vectorize.size": "{shapes} Formen, {points} Punkte.",
+  "vectorize.manyShapes":
+    "Das ist viel für den Laser: Lass mehr Krümel weg, glätte stärker oder graviere das Bild, wie es ist.",
   "vectorize.keep": "Bild behalten",
   "vectorize.svg": "Auch als SVG-Datei speichern",
   "vectorize.make": "Vektorisieren",
   "vectorize.nothing":
     "Nichts im Bild ist dunkel genug zum Vektorisieren; versuch einen höheren Wert.",
   "vectorize.refusedThreshold": "Der Wert liegt zwischen 1 und 254.",
+  "vectorize.refusedSpeck": "Krümel sind 0 bis {most} mm² groß.",
   "vectorize.of": "Vektor von {name}",
   "vectorize.layerEngrave": "Vektorgravur",
   "vectorize.layerScore": "Linien",
   "vectorize.ask":
-    "Bereite das Bild {name} {how} mit dem Bildmodell vor und vektorisiere es dann für den Laser mit vectorize_picture: mode {mode}, smoothness {smoothness}, threshold {threshold}, keepPicture {keep}, saveSvg {svg}.",
+    "Bereite das Bild {name} {how} mit dem Bildmodell vor und vektorisiere es dann für den Laser mit vectorize_picture: {options}.",
   "vectorize.howLineArt": "als saubere schwarze Strichzeichnung auf Weiß",
   "vectorize.howSilhouette": "als massive schwarze Silhouette auf Weiß",
   "inspector.crop": "Zuschneiden",

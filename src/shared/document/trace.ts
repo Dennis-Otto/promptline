@@ -9,13 +9,7 @@
  */
 
 import { circleSegments, roundOf } from "./arcs.ts";
-import {
-  type Document,
-  type DrawObject,
-  type Id,
-  type Matrix,
-  newId,
-} from "./model.ts";
+import { type Document, type Id, type Matrix, newId } from "./model.ts";
 import type { Operation } from "./operations.ts";
 
 type Point = readonly [number, number];
@@ -69,17 +63,29 @@ export function loopsOf(
     }
   }
   // Each edge from a corner to the next, the shape on its right, the corners by
-  // their number, x + y * (width + 1); the corners in the order that their first
-  // edge comes, and each corner's edges in the order that they come.
+  // their number, x + y * (width + 1). At most two edges leave a corner, where two
+  // pixels touch at it: where they lead, plus 1 so that 0 is none, the first to come in
+  // front; and the corners in the order that their first edge comes. In arrays of
+  // numbers, as a map of lists took a noisy photo half a gigabyte.
   const corners = width + 1;
-  const next = new Map<number, number[]>();
+  const first = new Int32Array(corners * (height + 1));
+  const second = new Int32Array(first.length);
+  const starts = new Int32Array(first.length);
+  let started = 0;
   const add = (from: number, to: number) => {
-    const ends = next.get(from);
-    if (ends) {
-      ends.push(to);
+    if (first[from] === 0) {
+      first[from] = to + 1;
+      starts[started] = from;
+      started += 1;
     } else {
-      next.set(from, [to]);
+      second[from] = to + 1;
     }
+  };
+  const leave = (from: number): number => {
+    const to = first[from] as number;
+    first[from] = second[from] as number;
+    second[from] = 0;
+    return to - 1;
   };
   for (let y = 0; y < height; y += 1) {
     for (
@@ -109,13 +115,11 @@ export function loopsOf(
     Math.floor(corner / corners),
   ];
   const loops: Point[][] = [];
-  for (const [start, ends] of next) {
-    while (ends.length > 0) {
+  for (const start of starts.subarray(0, started)) {
+    while (first[start] !== 0) {
       const loop: Point[] = [pointOf(start)];
-      let at = ends.shift() as number;
-      while (at !== start) {
+      for (let at = leave(start); at !== start; at = leave(at)) {
         loop.push(pointOf(at));
-        at = (next.get(at) as number[]).shift() as number;
       }
       loops.push(loop);
     }
@@ -240,12 +244,66 @@ export function smoothLoop(
   ].join(" ")} Z`;
 }
 
+/** Where a point of the pixels lies on the artboard, in mm. */
+export type Place = (point: Point) => Point;
+
+/** The pixels of a picture: how many across and down, and how large the picture is in mm. */
+export interface PixelSize {
+  readonly width: number;
+  readonly height: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+}
+
+/** Where the pixels of a picture lie on the artboard, as its transform puts them. */
+export function placeOf(
+  { width, height, widthMm, heightMm }: PixelSize,
+  [a, b, c, d, e, f]: Matrix,
+): Place {
+  const [sx, sy] = [widthMm / width, heightMm / height];
+  return ([px, py]) => {
+    const [x, y] = [px * sx, py * sy];
+    return [a * x + c * y + e, b * x + d * y + f];
+  };
+}
+
 /**
- * The loops as path data in mm on the artboard, for a picture of a width and a height
- * in mm: a loop that is a circle, as roundOf finds it, as that circle; any other
- * made straight within 0.7 of a pixel and smooth where it turns gently. A picture
+ * A loop as path data: one that is a circle, as roundOf finds it, as that circle; any
+ * other made straight within 0.7 of a pixel and smooth where it turns gently. A picture
  * made a whole number of times larger says so as its pixel.
  */
+export function pathOfLoop(
+  loop: readonly Point[],
+  place: Place,
+  pixel = 1,
+): string {
+  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  const pair = (point: Point) => place(point).map(tidy).join(" ");
+  // The middles of the edges, which lose the steps of the pixels.
+  const middles = loop.map((point, index): Point => {
+    const next = loop[(index + 1) % loop.length] as Point;
+    return [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
+  });
+  const round = roundOf(middles, pixel);
+  if (round) {
+    const { start, segments } = circleSegments(
+      round,
+      middles[0] as Point,
+      turning(loop) > 0,
+    );
+    return `M${pair(start)} ${segments
+      .map((each) => `C${pair(each.c1)} ${pair(each.c2)} ${pair(each.to)}`)
+      .join(" ")} Z`;
+  }
+  // Closed: the start once more at the end, so that the first corner is kept.
+  const straight = simplified([...loop, loop[0] as Point], 0.7 * pixel).slice(
+    0,
+    -1,
+  );
+  return smoothLoop(straight.map(place), tidy);
+}
+
+/** The loops as path data in mm on the artboard, each as pathOfLoop draws it. */
 export function pathOfLoops(
   loops: readonly (readonly Point[])[],
   width: number,
@@ -253,47 +311,9 @@ export function pathOfLoops(
   widthMm: number,
   heightMm: number,
   transform: Matrix,
-  pixel = 1,
 ): string {
-  const sx = widthMm / width;
-  const sy = heightMm / height;
-  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
-  const [a, b, c, d, e, f] = transform;
-  // A point in mm, then where the transform of the picture puts it.
-  const place = ([px, py]: Point): Point => {
-    const [x, y] = [px * sx, py * sy];
-    return [a * x + c * y + e, b * x + d * y + f];
-  };
-  const pair = (point: Point) => {
-    const [x, y] = place(point);
-    return `${tidy(x)} ${tidy(y)}`;
-  };
-  return loops
-    .map((loop) => {
-      // The middles of the edges, which lose the steps of the pixels.
-      const middles = loop.map((point, index): Point => {
-        const next = loop[(index + 1) % loop.length] as Point;
-        return [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
-      });
-      const round = roundOf(middles, pixel);
-      if (round) {
-        const { start, segments } = circleSegments(
-          round,
-          middles[0] as Point,
-          turning(loop) > 0,
-        );
-        return `M${pair(start)} ${segments
-          .map((each) => `C${pair(each.c1)} ${pair(each.c2)} ${pair(each.to)}`)
-          .join(" ")} Z`;
-      }
-      // Closed: the start once more at the end, so that the first corner is kept.
-      const straight = simplified(
-        [...loop, loop[0] as Point],
-        0.7 * pixel,
-      ).slice(0, -1);
-      return smoothLoop(straight.map(place), tidy);
-    })
-    .join(" ");
+  const place = placeOf({ width, height, widthMm, heightMm }, transform);
+  return loops.map((loop) => pathOfLoop(loop, place)).join(" ");
 }
 
 /** The least area in mm² on the artboard of a hole or a shape of an outline with holes; a smaller one is a speck and goes. */
@@ -398,6 +418,74 @@ export function traceOutline(
     : pathOfLoops(loops, width, height, widthMm, heightMm, transform);
 }
 
+/** The grey under which a pixel is dark where the edges of a picture don't say. */
+export const PLAIN_THRESHOLD = 128;
+
+/** How far the greys on both sides of the strongest edge lie apart at least, for the edges to say what is dark. */
+const LEAST_CONTRAST = 40;
+
+/** The share of the strongest edge from which another counts, so that the grain of the paper doesn't. */
+const EDGE_SHARE = 1 / 4;
+
+/**
+ * The grey under which the pixels of a picture are dark, from the picture itself: on
+ * each edge the grey halfway between its two sides, and the mean of these, each as much
+ * as the edge is strong. So it lies between the ink and the paper of a faint pencil
+ * drawing and of a sheet photographed in the light of a room as well, however little ink
+ * there is. PLAIN_THRESHOLD for a picture without an edge, such as empty paper.
+ */
+export function darkThreshold(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): number {
+  const greys = new Uint8Array(width * height);
+  for (let at = 0; at < greys.length; at += 1) {
+    greys[at] = Math.round(greyAt(rgba, at));
+  }
+  // Of the edges of each strength, how many there are, and twice the greys halfway
+  // between their sides, added up.
+  const counts = new Float64Array(256);
+  const sums = new Float64Array(256);
+  for (let at = 0; at < greys.length; at += 1) {
+    const x = at % width;
+    const own = greys[at] as number;
+    const left = x > 0 ? (greys[at - 1] as number) : own;
+    const right = x < width - 1 ? (greys[at + 1] as number) : own;
+    const above = at >= width ? (greys[at - width] as number) : own;
+    const below =
+      at + width < greys.length ? (greys[at + width] as number) : own;
+    const [across, down] = [Math.abs(right - left), Math.abs(below - above)];
+    const edge = Math.max(across, down);
+    counts[edge] = (counts[edge] as number) + 1;
+    sums[edge] =
+      (sums[edge] as number) + (across > down ? left + right : above + below);
+  }
+  const strongest = counts.findLastIndex((count) => count > 0);
+  if (strongest < LEAST_CONTRAST) {
+    return PLAIN_THRESHOLD;
+  }
+  let [sum, weight] = [0, 0];
+  for (
+    let edge = Math.ceil(strongest * EDGE_SHARE);
+    edge <= strongest;
+    edge += 1
+  ) {
+    sum += (edge * edge * (sums[edge] as number)) / 2;
+    weight += edge * edge * (counts[edge] as number);
+  }
+  return Math.min(254, Math.max(1, Math.round(sum / weight)));
+}
+
+/** The grey of a pixel, from 0 for black to 255 for white. */
+function greyAt(rgba: Uint8Array, at: number): number {
+  return (
+    0.299 * (rgba[at * 4] as number) +
+    0.587 * (rgba[at * 4 + 1] as number) +
+    0.114 * (rgba[at * 4 + 2] as number)
+  );
+}
+
 /** The mask of the dark pixels: those whose grey is below a threshold from 0 to 255. */
 export function darkMask(
   rgba: Uint8Array,
@@ -407,11 +495,7 @@ export function darkMask(
 ): Uint8Array {
   const mask = new Uint8Array(width * height);
   for (let at = 0; at < width * height; at += 1) {
-    const grey =
-      0.299 * (rgba[at * 4] as number) +
-      0.587 * (rgba[at * 4 + 1] as number) +
-      0.114 * (rgba[at * 4 + 2] as number);
-    mask[at] = grey < threshold ? 1 : 0;
+    mask[at] = greyAt(rgba, at) < threshold ? 1 : 0;
   }
   return mask;
 }
@@ -419,30 +503,21 @@ export function darkMask(
 /** The fewest pixels that a shape or a hole of a tracing has, below which it is a speck and goes. */
 export const MIN_TRACE_PIXELS = 4;
 
+/** The largest area in mm² below which the shapes and the holes of a tracing may be left out. */
+export const MAX_SPECK = 100;
+
 /**
- * A picture traced into a drawing: the dark pixels, below a threshold of grey, as the
- * outlines of their shapes with their holes, each hole turning the other way, so that
- * a fill leaves it open; specks of fewer than four pixels go. Path data in mm on the
- * artboard; null where nothing is dark.
+ * Twice the least area of a shape or a hole of a tracing, in pixels, as turning measures
+ * them: of an area in mm² on the artboard, and of MIN_TRACE_PIXELS at least.
  */
-export function traceDrawing(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  widthMm: number,
-  heightMm: number,
-  transform: Matrix = [1, 0, 0, 1, 0, 0],
-  threshold = 128,
-  pixel = 1,
-): string | null {
-  const loops = loopsOf(
-    darkMask(rgba, width, height, threshold),
-    width,
-    height,
-  ).filter((loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS);
-  return loops.length === 0
-    ? null
-    : pathOfLoops(loops, width, height, widthMm, heightMm, transform, pixel);
+export function leastTurning(
+  { width, height, widthMm, heightMm }: PixelSize,
+  [a, b, c, d]: Matrix,
+  speck: number,
+): number {
+  const pixel =
+    (widthMm / width) * (heightMm / height) * Math.abs(a * d - b * c);
+  return 2 * Math.max(MIN_TRACE_PIXELS, pixel > 0 ? speck / pixel : 0);
 }
 
 /**
@@ -485,238 +560,4 @@ export function tracedEdit(
     ],
     id,
   };
-}
-
-/** The fewest and the most colours that a picture is traced in. */
-export const MIN_TRACE_COLORS = 2;
-export const MAX_TRACE_COLORS = 16;
-
-/** The grey from which a colour of a tracing is the paper, which stays untraced. */
-export const PAPER_GREY = 235;
-
-/**
- * The colours of a picture, at most a count of them, found by the median cut of its
- * histogram of 15 bits a pixel: the box of colours with the most pixels and some range
- * is split at its median along the channel of the widest range, until there are as
- * many boxes as colours; each colour is the mean of its box. Then each pixel takes the
- * colour nearest to it, -1 for a clear one. The same picture gives the same colours.
- */
-export function quantized(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  count: number,
-): { palette: [number, number, number][]; labels: Int16Array } {
-  const bins = new Float64Array(32_768);
-  const sums = new Float64Array(32_768 * 3);
-  const bin = (at: number) =>
-    (((rgba[at * 4] as number) >> 3) << 10) |
-    (((rgba[at * 4 + 1] as number) >> 3) << 5) |
-    ((rgba[at * 4 + 2] as number) >> 3);
-  const pixels = width * height;
-  for (let at = 0; at < pixels; at += 1) {
-    if ((rgba[at * 4 + 3] as number) >= 128) {
-      const index = bin(at);
-      bins[index] = (bins[index] as number) + 1;
-      for (let channel = 0; channel < 3; channel += 1) {
-        sums[index * 3 + channel] =
-          (sums[index * 3 + channel] as number) +
-          (rgba[at * 4 + channel] as number);
-      }
-    }
-  }
-  const used: number[] = [];
-  bins.forEach((pixelCount, index) => {
-    if (pixelCount > 0) {
-      used.push(index);
-    }
-  });
-  const channel = (index: number, which: number) =>
-    (index >> (10 - 5 * which)) & 31;
-  const weight = (box: readonly number[]) =>
-    box.reduce((sum, index) => sum + (bins[index] as number), 0);
-  const widest = (box: readonly number[]) =>
-    [0, 1, 2]
-      .map((which) => {
-        const values = box.map((index) => channel(index, which));
-        return { which, range: Math.max(...values) - Math.min(...values) };
-      })
-      .reduce((best, each) => (each.range > best.range ? each : best));
-  const boxes: number[][] = used.length > 0 ? [used] : [];
-  while (boxes.length < count) {
-    // The box of the most pixels that can still be split.
-    let splittable: { box: number[]; at: number; weight: number } | null = null;
-    for (const [at, box] of boxes.entries()) {
-      const each = { box, at, weight: weight(box) };
-      if (
-        widest(box).range > 0 &&
-        (!splittable || each.weight > splittable.weight)
-      ) {
-        splittable = each;
-      }
-    }
-    if (!splittable) {
-      break;
-    }
-    const { which } = widest(splittable.box);
-    const sorted = [...splittable.box].sort(
-      (a, b) => channel(a, which) - channel(b, which),
-    );
-    // The median by pixels, so that each half holds about as many.
-    let seen = 0;
-    let cut = 1;
-    for (let at = 0; at < sorted.length - 1; at += 1) {
-      seen += bins[sorted[at] as number] as number;
-      cut = at + 1;
-      if (seen >= splittable.weight / 2) {
-        break;
-      }
-    }
-    boxes.splice(splittable.at, 1, sorted.slice(0, cut), sorted.slice(cut));
-  }
-  const palette = boxes.map((box): [number, number, number] => {
-    const total = weight(box);
-    return [0, 1, 2].map((which) =>
-      Math.round(
-        box.reduce(
-          (sum, index) => sum + (sums[index * 3 + which] as number),
-          0,
-        ) / total,
-      ),
-    ) as [number, number, number];
-  });
-  // Each bin of the histogram once to its nearest colour, then each pixel by its bin.
-  const nearest = new Int16Array(32_768).fill(-1);
-  for (const index of used) {
-    let best = 0;
-    let distance = Number.POSITIVE_INFINITY;
-    palette.forEach(([r, g, b], at) => {
-      const [dr, dg, db] = [
-        (sums[index * 3] as number) / (bins[index] as number) - r,
-        (sums[index * 3 + 1] as number) / (bins[index] as number) - g,
-        (sums[index * 3 + 2] as number) / (bins[index] as number) - b,
-      ];
-      const each = dr * dr + dg * dg + db * db;
-      if (each < distance) {
-        distance = each;
-        best = at;
-      }
-    });
-    nearest[index] = best;
-  }
-  const labels = new Int16Array(pixels);
-  for (let at = 0; at < pixels; at += 1) {
-    labels[at] =
-      (rgba[at * 4 + 3] as number) >= 128 ? (nearest[bin(at)] as number) : -1;
-  }
-  return { palette, labels };
-}
-
-/** A colour as #rrggbb. */
-function hex([r, g, b]: readonly [number, number, number]): string {
-  return `#${[r, g, b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/**
- * A picture traced in colours: its pixels in at most a count of colours, each colour
- * but the paper, a grey of 235 or more, as the outlines of its shapes with their holes,
- * specks left out; the colour of the most pixels first, so that the drawings lie as
- * the picture does. Path data in mm on the artboard, with the colour of each.
- */
-export function traceColors(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  widthMm: number,
-  heightMm: number,
-  transform: Matrix = [1, 0, 0, 1, 0, 0],
-  count = 6,
-  pixel = 1,
-): { color: string; d: string }[] {
-  const { palette, labels } = quantized(rgba, width, height, count);
-  const pixels = palette.map(() => 0);
-  for (const label of labels) {
-    if (label >= 0) {
-      pixels[label] = (pixels[label] as number) + 1;
-    }
-  }
-  return palette
-    .map((color, label) => ({ color, label, pixels: pixels[label] as number }))
-    .filter(
-      ({ color: [r, g, b] }) => 0.299 * r + 0.587 * g + 0.114 * b < PAPER_GREY,
-    )
-    .sort((a, b) => b.pixels - a.pixels)
-    .flatMap(({ color, label }) => {
-      const mask = new Uint8Array(width * height);
-      labels.forEach((each, at) => {
-        mask[at] = each === label ? 1 : 0;
-      });
-      const loops = loopsOf(mask, width, height).filter(
-        (loop) => Math.abs(turning(loop)) >= 2 * MIN_TRACE_PIXELS,
-      );
-      return loops.length === 0
-        ? []
-        : [
-            {
-              color: hex(color),
-              d: pathOfLoops(
-                loops,
-                width,
-                height,
-                widthMm,
-                heightMm,
-                transform,
-                pixel,
-              ),
-            },
-          ];
-    });
-}
-
-/**
- * The step that puts the drawings traced in colours from a picture right above it,
- * each filled in its colour without a stroke, in the process of its layer; null where
- * the picture is gone or nothing was traced. It also gives the ids of the drawings,
- * which become the selection.
- */
-export function colorTracedEdit(
-  document: Document,
-  pictureId: Id,
-  drawings: readonly { color: string; d: string }[],
-  name: string,
-): { label: string; operations: Operation[]; ids: Id[] } | null {
-  const picture = document.objects[pictureId];
-  const layer = document.layers.find((each) =>
-    each.objects.includes(pictureId),
-  );
-  if (picture?.kind !== "image" || !layer || drawings.length === 0) {
-    return null;
-  }
-  const ids: Id[] = [];
-  // The ids taken: those of the document, by the record itself rather than a copy of
-  // its 10,000 objects for each colour, and those of the step so far.
-  const taken = Object.create(document.objects) as Record<Id, DrawObject>;
-  const named = { ...document, objects: taken };
-  const operations = drawings.map(({ color, d }, at): Operation => {
-    // Each id new beside those taken before it in the same step.
-    const id = newId(named, "path");
-    taken[id] = picture;
-    ids.push(id);
-    return {
-      type: "add-object",
-      layer: layer.id,
-      index: layer.objects.indexOf(pictureId) + 1 + at,
-      object: {
-        id,
-        kind: "path",
-        name: `${name} ${color}`,
-        transform: [1, 0, 0, 1, 0, 0],
-        style: { fill: color, stroke: null, strokeWidth: 0 },
-        process: null,
-        ...(picture.group ? { group: picture.group } : {}),
-        d,
-      },
-    };
-  });
-  return { label: `Trace ${picture.name} in colours`, operations, ids };
 }

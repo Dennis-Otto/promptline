@@ -43,11 +43,8 @@ import type {
   Picture,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
-import {
-  traceColors,
-  traceDrawing,
-  traceOutline,
-} from "../../shared/document/trace.ts";
+import { darkThreshold, traceOutline } from "../../shared/document/trace.ts";
+import { traceColors } from "../../shared/document/trace-colors.ts";
 import {
   MOST_TRACE_PIXELS,
   traceScale,
@@ -862,31 +859,6 @@ function tracePixels(
 }
 
 /**
- * A picture traced into a drawing: its dark pixels, below a threshold of grey, as the
- * outlines of their shapes with their holes, on white, as tracePixels reads it; path
- * data in mm on the artboard, or null where nothing is dark or CanvasKit can't read it.
- */
-export function pictureDrawing(
-  kit: Kit,
-  picture: Picture,
-  threshold = 128,
-): string | null {
-  const read = tracePixels(kit, picture);
-  return read
-    ? traceDrawing(
-        read.pixels,
-        read.width,
-        read.height,
-        picture.width,
-        picture.height,
-        picture.transform,
-        threshold,
-        read.pixel,
-      )
-    : null;
-}
-
-/**
  * The outlines of the sheets of a layered picture, from the bottom up, as layered.ts
  * makes them, at a density in pixels per mm and at most 4 million pixels: path data in
  * mm from the corner of a frame; null where the picture has one tone only or CanvasKit
@@ -916,56 +888,80 @@ export function pictureLayers(
     : null;
 }
 
+/** How a picture is made into a drawing for the laser. */
+export interface VectorizeOptions {
+  readonly mode: VectorizeMode;
+  /** The grey from 0 to 255 under which a pixel is dark; null as the picture says itself. */
+  readonly threshold: number | null;
+  readonly smoothness: Smoothness;
+  /** The area in mm² below which a shape or a hole is a speck and goes; 0 unless given. */
+  readonly speck?: number | undefined;
+}
+
+/** A picture made into a drawing: its path data, null where nothing is dark, and the grey under which it took a pixel as dark. */
+export interface Vectorized {
+  readonly d: string | null;
+  readonly threshold: number;
+}
+
 /**
  * A picture made into a drawing for the laser, as vectorize.ts makes it, from the
- * pixels that tracePixels reads: path data in mm on the artboard, or null where
- * nothing is dark or CanvasKit can't read it.
+ * pixels that tracePixels reads: path data in mm on the artboard; null where CanvasKit
+ * can't read it.
  */
 export function pictureVectorized(
   kit: Kit,
   picture: Picture,
-  options: {
-    readonly mode: VectorizeMode;
-    readonly threshold: number;
-    readonly smoothness: Smoothness;
-  },
-): string | null {
+  options: VectorizeOptions,
+): Vectorized | null {
   const read = tracePixels(kit, picture);
-  return read
-    ? vectorized(
-        read.pixels,
-        read.width,
-        read.height,
-        picture.width,
-        picture.height,
-        picture.transform,
-        { ...options, pixel: read.pixel },
-      )
-    : null;
+  if (!read) {
+    return null;
+  }
+  const threshold =
+    options.threshold ?? darkThreshold(read.pixels, read.width, read.height);
+  const d = vectorized(
+    read.pixels,
+    read.width,
+    read.height,
+    picture.width,
+    picture.height,
+    picture.transform,
+    {
+      mode: options.mode,
+      smoothness: options.smoothness,
+      speck: options.speck ?? 0,
+      threshold,
+      pixel: read.pixel,
+    },
+  );
+  return { d, threshold };
 }
 
 /**
  * A picture traced in colours: at most a count of them, each but the paper as the
- * outlines of its shapes with their holes, from the pixels that tracePixels reads;
- * path data in mm on the artboard with the colour of each, or none where CanvasKit
- * can't read it.
+ * outlines of its shapes with their holes, specks of less than an area in mm² left out,
+ * from the pixels that tracePixels reads; path data in mm on the artboard with the
+ * colour of each, or none where CanvasKit can't read it.
  */
 export function pictureColors(
   kit: Kit,
   picture: Picture,
   count: number,
+  speck = 0,
 ): { color: string; d: string }[] {
   const read = tracePixels(kit, picture);
   return read
     ? traceColors(
         read.pixels,
-        read.width,
-        read.height,
-        picture.width,
-        picture.height,
+        {
+          width: read.width,
+          height: read.height,
+          widthMm: picture.width,
+          heightMm: picture.height,
+        },
         picture.transform,
-        count,
-        read.pixel,
+        { count, pixel: read.pixel, speck },
       )
     : [];
 }

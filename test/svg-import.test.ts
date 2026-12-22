@@ -249,6 +249,69 @@ describe("importing an SVG file", () => {
     );
   });
 
+  it("draws what a use tag names again, moved, in its paint, as clones and symbols are", () => {
+    const { shapes, skipped } =
+      importSvg(`<svg width="100mm" height="100mm" viewBox="0 0 100 100">
+  <defs>
+    <g id="leaf"><rect width="4" height="2"/><circle cx="9" r="1" fill="none" stroke="red"/></g>
+    <symbol id="star" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>
+  </defs>
+  <use href="#leaf" x="10" y="20" fill="blue"/>
+  <use xlink:href="#leaf" transform="translate(50 0) scale(2)"/>
+  <use href="#star" x="5" y="6" width="20" height="20"/>
+  <svg id="own" x="70" y="70" width="10" height="10"><rect width="100%" height="50%"/></svg>
+  <use href="#own" x="-10"/>
+  <use href="#leaf" display="none"/>
+</svg>`);
+    assert.deepEqual(skipped, []);
+    assert.deepEqual(
+      shapes.map(({ kind, style, transform: [a, , , d, x, y], ...shape }) => [
+        kind,
+        "width" in shape
+          ? [shape.width * a, shape.height * d]
+          : "radiusX" in shape && shape.radiusX * a,
+        x,
+        y,
+        style.fill,
+        style.stroke,
+      ]),
+      [
+        ["rect", [4, 2], 10, 20, "#0000ff", null],
+        ["ellipse", 1, 19, 20, null, "#ff0000"],
+        ["rect", [8, 4], 50, 0, "#000000", null],
+        ["ellipse", 2, 68, 0, null, "#ff0000"],
+        ["rect", [20, 20], 5, 6, "#000000", null],
+        ["rect", [10, 5], 70, 70, "#000000", null],
+        ["rect", [10, 5], 60, 70, "#000000", null],
+      ],
+    );
+  });
+
+  it("names a use of nothing in the file, and ends one that uses itself or draws without end", () => {
+    const { shapes, skipped } = importSvg(`<svg>
+  <use href="other.svg#a"/><use/><use href="#none"/>
+  <g id="a"><rect width="96" height="96"/><use href="#a"/></g>
+</svg>`);
+    assert.equal(shapes.length, 1);
+    assert.deepEqual(skipped, ["use"]);
+    // One that never closes holds all that follows.
+    assert.equal(
+      importSvg(
+        '<svg><use href="#open"/><g id="open"><rect width="96" height="96"/>',
+      ).shapes.length,
+      2,
+    );
+    // Ten of ten of ten and so on, of nothing at all, would take for ever.
+    const rows = Array.from(
+      { length: 9 },
+      (_, at) => `<g id="g${at + 1}">${`<use href="#g${at}"/>`.repeat(10)}</g>`,
+    ).join("");
+    assert.throws(
+      () => importSvg(`<svg><g id="g0"/>${rows}</svg>`),
+      /draws more than 20000 elements, some of them again and again/,
+    );
+  });
+
   it("measures by the height where the width is a percentage, and by pixels without a size", () => {
     const tall = importSvg(
       '<svg width="100%" height="50mm" viewBox="0 0 10 5"><rect width="10" height="5"/></svg>',

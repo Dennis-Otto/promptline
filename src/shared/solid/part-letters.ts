@@ -37,8 +37,13 @@ import {
 } from "../document/text.ts";
 import { buildParts, type ChosenPart } from "./build.ts";
 import { areCopies } from "./copies.ts";
-import { HIDDEN_FACE, type PartFace, pieceSight } from "./mark-check.ts";
-import { backArea, type FaceArea, frontArea, isLetter } from "./marks.ts";
+import {
+  HIDDEN_FACE,
+  type PartFace,
+  partFaces,
+  pieceSight,
+} from "./mark-check.ts";
+import { type FaceArea, isLetter, MARKING } from "./marks.ts";
 import { type SolidPart, solidParts } from "./parts.ts";
 import { WALL_LEAN } from "./upright.ts";
 
@@ -234,7 +239,8 @@ function onArea({ box, outline }: FaceArea, point: Point): boolean {
 
 /**
  * The letters engraved on each placed part, by its id: the letters of label_parts whose
- * middles lie on its laser side, or on the back that place_parts gave it.
+ * middles lie on its laser side, or on the back that place_parts gave it, and in none of
+ * its holes, where another part may lie on the plate, such as a door in its wall.
  */
 export function engravedLetters(
   document: Document,
@@ -243,12 +249,15 @@ export function engravedLetters(
   const letters = letterObjects(document);
   const found = new Map<string, { letters: string[]; ids: Id[] }>();
   for (const { part, placement } of letters.length > 0 ? chosen : []) {
-    const areas = [
-      frontArea(part),
-      ...(placement.back ? [backArea(document, part, placement.back)] : []),
-    ];
+    // Where the faces lie on their plates, which the thickness has no part in.
+    const faces = partFaces(document, { part, placement }, 0).filter(
+      ({ drawn }) => drawn,
+    );
     const on = letters.filter(({ middle }) =>
-      areas.some((area) => onArea(area, middle)),
+      faces.some(
+        ({ area, holes }) =>
+          onArea(area, middle) && !holes.some((hole) => inZone([hole], middle)),
+      ),
     );
     if (on.length > 0) {
       found.set(part.id, {
@@ -715,6 +724,26 @@ function freshId(document: Document, prefix: string, taken: Set<Id>): Id {
 }
 
 /**
+ * Refuses a layer whose letters would spoil the parts or never come: one that cuts, as
+ * the laser would cut the letters through the parts, one that nothing makes, and one that
+ * is hidden or locked.
+ */
+function refuseLayer(layer: Layer): void {
+  if (!MARKING.includes(layer.process)) {
+    throw new DocumentError(
+      layer.process === "cut"
+        ? `The layer ${layer.name} cuts: the laser would cut the letters through the parts. Name a layer that scores or engraves, or none for a layer of their own.`
+        : `Nothing on the layer ${layer.name} is made, so no part would get its letter. Name a layer that scores or engraves, or none for a layer of their own.`,
+    );
+  }
+  if (!layer.visible || layer.locked) {
+    throw new DocumentError(
+      `The layer ${layer.name} is ${layer.visible ? "locked" : "hidden, and the laser leaves a hidden layer out"}: ${layer.visible ? "unlock" : "show"} it with update_layer first, or name another.`,
+    );
+  }
+}
+
+/**
  * The step that scores the letter of each placed part onto it where the assembled piece
  * hides it, as label_parts makes it: the letters of the guide's parts or in the order of
  * place_parts, on the parts asked for, which lose their letters of before; or that takes
@@ -794,6 +823,9 @@ export function letterEdit(
     document.layers.find(
       (each) => each.name.toLowerCase() === name.toLowerCase(),
     );
+  if (layer) {
+    refuseLayer(layer);
+  }
   const ids = new Set<Id>();
   const layerId = layer?.id ?? freshId(document, "layer", ids);
   const names = new Set([
