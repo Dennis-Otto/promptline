@@ -33,6 +33,8 @@ Each operation runs in the build of the app in Electron, through Playwright, as 
 - **Memory:** the working set of the page and of the GPU process, the resident memory and heap of the main process, the heap of the page.
 - **IPC:** the bytes that the main process sends the page and gets from it, by channel, as V8 serializes them.
 
+Three operations hold what grew with the square of the drawing before: `many` duplicates, groups and deletes 500 parts by the commands of the window, `count_fits` counts how many more of a part fit, and `import` brings in an SVG with half as many paths as the project has. Each takes its step back.
+
 `--profile` records a profile of the CPU of the page and of the main process for the operations named, and lists the functions that took the most time, with and without what they called.
 
 ### How to run it
