@@ -24378,11 +24378,7 @@ async function sketchSteps(page, app) {
     await page.fill('.composer textarea[name="prompt"]', "A lid like this");
     await page.press('.composer textarea[name="prompt"]', "Enter");
     await agentSays(page, "The user drew this sketch by hand");
-    const heard = await page.evaluate(
-      () =>
-        [...document.querySelectorAll("#messages .message.agent")].at(-1)
-          ?.textContent ?? "",
-    );
+    const heard = await lastHeard(page);
     const file = heard.match(/- (\S+Sketch\.png): over a faint picture/)?.[1];
     const bytes = file ? readFileSync(file) : null;
     expect(
@@ -24392,13 +24388,12 @@ async function sketchSteps(page, app) {
       `The agent heard ${heard.slice(0, 600)}.`,
     );
     // The text and the dimension as lines of their own, in mm of the drawing.
-    const written = await lastHeard(page);
     const mm = "-?[\\d.]+ mm";
     expect(
       new RegExp(
         `Written on it by the user, in mm of the drawing:\\n  - text "Lid" in red, beginning at x = ${mm}, y = ${mm}\\n  - dimension "30 mm" in red, from x = ${mm}, y = ${mm} to x = ${mm}, y = ${mm}, [\\d.]+ mm long as drawn`,
-      ).test(written) && /A text or a dimension says in words/.test(written),
-      `The agent read the text and the dimension as ${written.slice(0, 1600)}.`,
+      ).test(heard) && /A text or a dimension says in words/.test(heard),
+      `The agent read the text and the dimension as ${heard.slice(0, 1600)}.`,
     );
     // On blank paper: an idea, which has no place.
     await page.click(".composer .sketch");
