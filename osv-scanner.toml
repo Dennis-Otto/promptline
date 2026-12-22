@@ -7,6 +7,11 @@
 # .github/renovate-accepted.json5 keeps Renovate from a fix that the lock file can't
 # take: python3 .github/blueprint.py advisories --fix writes it from this file. Delete
 # the entry with the update that moves the version.
+#
+# An entry of [[IgnoredVulns]] accepts one advisory, by its id, until ignoreUntil,
+# after which OSV-Scanner reports it again and a person looks again; every other
+# advisory of the same version still fails the scan. It writes no rule of Renovate, so
+# the update that fixes it comes as any other: delete the entry with it.
 
 [[PackageOverrides]]
 # GHSA-c6wh-w8c3-cv3g: glob skips an absolute ignore pattern when the path of its root
@@ -24,3 +29,22 @@ and rimraf 2.6. Only the jobs that build the installers run it, on Promptline's 
 files in the folder of the runner, whose path holds no braces, with no pattern from
 outside. The update of electron-builder that moves @electron/asar to a newer glob
 ends it."""
+
+[[IgnoredVulns]]
+# CVE-2026-124078: plist, chained references of a binary plist exhaust the memory.
+id = "GHSA-rwwr-mcmf-whxp"
+ignoreUntil = 2027-01-19
+reason = """No version of plist 3 fixes the advisory, only plist 5.0.1: app-builder-lib
+26.18.0, the newest of electron-builder, pins plist 3.1.0, as 26.18.1 and
+27.0.0-alpha.18 do, and @electron/osx-sign and @electron/universal ask for plist 3 up
+to their newest versions 2.7.2 and 3.0.6, on 2026-12-21. The advisory is in the parser
+of binary property lists, which came with plist 5.0.0: plist 3.1.0 parses only XML,
+with @xmldom/xmldom, and has no such parser, so the code of the advisory is not in it.
+plist comes here with these three tools alone, which read and write the property lists
+of the app, such as its Info.plist and its entitlements, when they build and sign it
+for macOS, and merge two builds into a universal one. Only a build of the installers
+runs them, in the jobs of the installers or on the machine of a developer, on
+Promptline's own files and the Electron that electron-builder downloads, with no
+property list from outside. The lock file marks plist as a tool of development, which
+the app doesn't ship, so nothing of it reaches a user. The update of electron-builder
+that takes plist 5 ends it."""
