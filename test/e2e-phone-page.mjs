@@ -311,6 +311,53 @@ async function writingStep(phone, fake, expect) {
 }
 
 /**
+ * The Live tab while Promptline is away, then while it refuses: it asks a few times,
+ * ever later, not hundreds of times a second, and says why it shows no video; Try Again
+ * asks at once.
+ */
+async function liveStep(phone, fake, expect) {
+  for (const state of ["away", "no"]) {
+    fake.away.clear();
+    if (state === "away") {
+      fake.away.add("/api/live");
+    } else {
+      fake.answers["/api/live"] = { status: 503, body: "{}" };
+    }
+    fake.asked.length = 0;
+    await phone.click('[data-tab="live"]');
+    await phone.waitForTimeout(2_500);
+    const seen = await phone.evaluate(() => ({
+      note: document.querySelector(".live-note").textContent,
+      again: document.querySelector(".live-again").checkVisibility(),
+    }));
+    // At once, then ever later; Chromium asks once more itself where the app hung up.
+    const asks = fake.asks("/api/live").length;
+    expect(
+      asks >= 1 &&
+        asks <= 6 &&
+        /can't be reached/.test(seen.note) &&
+        seen.again,
+      `The Live tab asked a Promptline that is ${state} ${asks} times in 2.5 s and shows ${JSON.stringify(seen)}.`,
+    );
+    await phone.click(".live-again");
+    await phone.waitForTimeout(100);
+    expect(
+      fake.asks("/api/live").length > asks,
+      "Try Again of the Live tab asked nothing.",
+    );
+    await phone.click('[data-tab="chat"]');
+  }
+}
+
+/** The X1's live video as the app tells the phone of it, which nobody watches yet. */
+const LIVE = {
+  paired: true,
+  state: "off",
+  camera: "far",
+  asked: { n: 0, on: false, camera: "far" },
+};
+
+/**
  * Walks the page of the phone. `open` opens an address in a window of its own, with a
  * store of its own, and gives its page; `folder` holds the files of the page as built.
  */
@@ -319,7 +366,11 @@ export async function phonePageSteps(
   { expect, folder = path.join("dist", "renderer", "phone") },
 ) {
   const started = Date.now();
-  const steps = [[unsentStep], [writingStep]];
+  const steps = [
+    [unsentStep],
+    [writingStep],
+    [liveStep, { extras: extras({ live: LIVE }) }],
+  ];
   for (const [step, first, size] of steps) {
     const fake = await standIn(folder, firstOf(first));
     let phone = null;
