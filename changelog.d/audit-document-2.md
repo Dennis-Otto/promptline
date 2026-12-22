@@ -13,6 +13,8 @@
 - After *Order the cuts inside out*, a box and a kit still take a measured kerf, keep the outline of each panel under its name when their numbers change, and go together in 3D as before.
 - An object that follows an ellipse stays where it is dropped beside it, where it jumped along the ellipse.
 - The words on a card or an envelope stay in the middle of its front when its size or its fold changes, smaller where they no longer fit: they stayed where the front was, even beside the card.
+- A tag that stands upright, higher than wide, has its hole in the middle at its top, where it lay outside the tag.
+- A text made much larger on the canvas goes into the DXF and the file for xTool Studio with smooth curves, no longer in lines of several mm.
 
 ### Performance
 
