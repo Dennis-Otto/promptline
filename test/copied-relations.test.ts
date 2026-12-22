@@ -585,6 +585,9 @@ describe("the new ids of a step", () => {
       ["path-1", "path-4"],
     );
     assert.equal(ids.next("path"), "path-6");
+    // The id of a group that the step takes away is free as well.
+    ids.free("path-2");
+    assert.equal(ids.next("path"), "path-2");
     // One freed before its number came is found on the way, and any other id is none.
     const early = newIds(document);
     early.free("path-1");

@@ -9,7 +9,7 @@ import type { Document, Id } from "./model.ts";
 export interface NewIds {
   /** The next id for an object, a group or a layer of a kind, as newId would give it. */
   next(prefix: string): Id;
-  /** Tells that the step took an object of the document away, whose id is free again. */
+  /** Tells that the step took an object or a group of the document away, whose id is free again. */
   free(id: Id): void;
 }
 
@@ -19,8 +19,7 @@ export function newIds(document: Document): NewIds {
   const gone = new Set<Id>();
   const taken = (id: Id) =>
     layers.has(id) ||
-    Boolean(document.groups?.[id]) ||
-    (Boolean(document.objects[id]) && !gone.has(id));
+    (!gone.has(id) && Boolean(document.objects[id] || document.groups?.[id]));
   // The number to look on from for each kind: every one below it is taken, but for
   // those that the step freed since.
   const numbers = new Map<string, number>();
