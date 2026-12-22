@@ -17,6 +17,7 @@ import {
   DEFAULT_STYLE,
   type Document,
   type DrawObject,
+  plateTop,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { spreadEdit } from "../src/shared/document/spread.ts";
@@ -157,6 +158,38 @@ describe("an object that follows a side of a path", () => {
     );
   });
 
+  it("goes onto any plate, however far from its side, and keeps to it from there", () => {
+    const history = new History(
+      applyAll(plate(), [
+        { type: "set-plates", plates: 30 },
+        {
+          type: "update-object",
+          id: "hole",
+          patch: { follows: { id: "panel", side: 0, at: 0.5 } },
+        },
+      ]).document,
+    );
+    // The tenth row of plates lies more than three metres below the first.
+    const down = plateTop(history.document, 28) + 50;
+    assert.ok(down > 3000);
+    const move = (id: string, e: number, f: number) =>
+      history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "update-object",
+            id,
+            patch: { transform: [1, 0, 0, 1, e, f] },
+          },
+        ],
+      });
+    move("hole", 60, down);
+    assert.deepEqual(centre(history.document, "hole"), [60, down]);
+    move("panel", 20, 20);
+    assert.deepEqual(centre(history.document, "hole"), [70, down]);
+  });
+
   it("names another path and one of its sides, at a share from 0 to 1", () => {
     const { call } = chat(plate());
     for (const wrong of [
@@ -170,7 +203,7 @@ describe("an object that follows a side of a path", () => {
       { id: "panel", side: 0, at: 2 },
       { id: "hole", side: 0, at: 0.5 },
       { id: "panel", side: -1, at: 0.5 },
-      { id: "panel", side: 0, at: 0.5, offset: 1001 },
+      { id: "panel", side: 0, at: 0.5, offset: 10_001 },
       { id: "panel", side: 0, at: 0.5, offset: "5" },
       null,
     ]) {

@@ -2127,8 +2127,15 @@ const EN = {
   "formula.name":
     "A name of a parameter is letters, digits and underscores, a letter first: {name}",
   "formula.shapeRefuses": "The shape takes no {key} of {value}.",
+  "formula.noShape": "{name} makes no shape of {numbers}.",
+  "formula.noWidth": "{name} would be {value} mm wide; a width is more than 0.",
+  "formula.noHeight":
+    "{name} would be {value} mm high; a height is more than 0.",
+  "formula.noRadius":
+    "{name} would have corners of {value} mm; a radius is 0 or more.",
   "refused.formulaSize":
     "A formula of the size takes a rectangle, an ellipse or a picture.",
+  "refused.formulaCorners": "A formula of the corner radius takes a rectangle.",
   "textTool.default": "Text",
   "field.text": "Text",
   "field.fontSize": "Size",
@@ -6680,8 +6687,16 @@ const DE: Record<MessageKey, string> = {
   "formula.name":
     "Ein Name eines Parameters besteht aus Buchstaben, Ziffern und Unterstrichen und beginnt mit einem Buchstaben: {name}",
   "formula.shapeRefuses": "Die Form nimmt {value} für {key} nicht an.",
+  "formula.noShape": "{name} ergibt mit {numbers} keine Form.",
+  "formula.noWidth":
+    "{name} würde {value} mm breit; eine Breite ist größer als 0.",
+  "formula.noHeight":
+    "{name} würde {value} mm hoch; eine Höhe ist größer als 0.",
+  "formula.noRadius":
+    "{name} hätte Ecken von {value} mm; ein Radius ist 0 oder mehr.",
   "refused.formulaSize":
     "Eine Formel der Größe nimmt ein Rechteck, eine Ellipse oder ein Bild.",
+  "refused.formulaCorners": "Eine Formel des Eckenradius nimmt ein Rechteck.",
   "textTool.default": "Text",
   "field.text": "Text",
   "field.fontSize": "Größe",

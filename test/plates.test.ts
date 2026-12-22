@@ -544,6 +544,9 @@ describe("the names of the plates", () => {
     assert.equal(tidyPlateName("  Oak \n\t Ash\u0007 "), "Oak Ash");
     assert.equal(tidyPlateName(`${"x".repeat(39)} y`), "x".repeat(39));
     assert.equal(tidyPlateName("   "), "");
+    // An emoji that the name has no room for goes whole, never by half.
+    assert.equal(tidyPlateName(`${"x".repeat(39)}😀`), "x".repeat(39));
+    assert.equal(tidyPlateName(`${"x".repeat(38)}😀`), `${"x".repeat(38)}😀`);
   });
 
   it("go with a step of the plates, which undo takes back, and those of plates that go with them", () => {

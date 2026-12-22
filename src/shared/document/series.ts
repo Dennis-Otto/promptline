@@ -16,6 +16,7 @@ import {
   type Text as TextObject,
 } from "./model.ts";
 import { nestEdit } from "./nest.ts";
+import { newIds } from "./new-ids.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
 import { cellsOf } from "./table.ts";
 
@@ -145,19 +146,7 @@ export function* seriesSteps(
   const lists = new Map(
     document.layers.map((layer): [Id, Id[]] => [layer.id, [...layer.objects]]),
   );
-  // The number after the last one given for each prefix: ids are only ever taken, so
-  // none before it comes free. It counts those given for objects not yet added too.
-  const numbers = new Map<string, number>();
-  const fresh = (prefix: string): Id => {
-    let number = numbers.get(prefix) ?? 1;
-    const id = () => `${prefix}-${number}`;
-    while (objects[id()] || groups[id()] || lists.has(id())) {
-      number += 1;
-    }
-    const taken = id();
-    numbers.set(prefix, number + 1);
-    return taken;
-  };
+  const { next: fresh } = newIds(document);
   // A text of the design changed for a line, as the fill says.
   const withText = (object: DrawObject, row: SeriesRow, at: number) =>
     object.kind === "text" ? fill.text(object, row, at) : {};

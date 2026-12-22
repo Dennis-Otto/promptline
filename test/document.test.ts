@@ -20,6 +20,7 @@ import {
   layerHolding,
   noSuchLayer,
   objectOf,
+  processLayer,
   processOf,
 } from "../src/shared/document/model.ts";
 import {
@@ -545,6 +546,34 @@ describe("the layers", () => {
       roundTrip(document, { type: "remove-layer", id: "layer-2" }).layers
         .length,
       1,
+    );
+  });
+
+  it("gives new work the top layer of its process that shows and is free, else a new one", () => {
+    const document = applyAll(createDocument(), [
+      { type: "add-layer", index: 1, layer: layer("cut-1") },
+      { type: "add-layer", index: 2, layer: layer("cut-2") },
+      { type: "add-layer", index: 3, layer: layer("cut-3") },
+      ...["cut-1", "cut-2", "cut-3"].map(
+        (id): Operation => ({
+          type: "update-layer",
+          id,
+          patch: { process: "cut" },
+        }),
+      ),
+      { type: "update-layer", id: "cut-3", patch: { visible: false } },
+      { type: "update-layer", id: "cut-2", patch: { locked: true } },
+    ]).document;
+    const made = processLayer(document, "cut", "Jig");
+    assert.deepEqual([made.layer.id, made.added], ["cut-1", false]);
+    // On a hidden one nobody would see it, and no export takes it.
+    const hidden = applyAll(document, [
+      { type: "update-layer", id: "cut-1", patch: { visible: false } },
+    ]).document;
+    const { layer: fresh, added } = processLayer(hidden, "cut", "Jig");
+    assert.deepEqual(
+      [added, fresh.id, fresh.name, fresh.process, fresh.visible],
+      [true, "layer-2", "Jig", "cut", true],
     );
   });
 
