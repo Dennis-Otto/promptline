@@ -164,5 +164,13 @@ describe("spreading an object along its side", () => {
       html,
       /<div class="follow-spread">.*<input name="spread-count" value="3"[^>]*>.*data-act="follow:spread"[^>]*>Entlang der Seite verteilen<\/button><\/div>/,
     );
+    // The number typed last, which the button takes, shows for the next object too.
+    assert.match(
+      inspectorHtml({
+        ...inspect(plate(), ["slot"], () => null, "de"),
+        spread: "5",
+      }),
+      /<input name="spread-count" value="5"/,
+    );
   });
 });

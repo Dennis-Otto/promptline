@@ -187,7 +187,7 @@ import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
 import { fitSteps, fitsAt } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
-import type { Gradient } from "../shared/document/gradient.ts";
+import { type Gradient, sortedStops } from "../shared/document/gradient.ts";
 import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import {
   type Icon,
@@ -614,6 +614,7 @@ import {
   recolored,
   reversed,
   startGradient,
+  stopStep,
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
@@ -3065,13 +3066,11 @@ function showInspector(shown: Document, selected: readonly string[]) {
   const html =
     selectedPointHtml(shown) +
     inspectorHtml(
-      withPassUi(
-        price && inspection
-          ? { ...inspection, price }
-          : fits && inspection
-            ? { ...inspection, fits }
-            : inspection,
-      ),
+      withPassUi({
+        ...inspection,
+        spread: spreadCount,
+        ...(price ? { price } : fits ? { fits } : {}),
+      }),
       locale,
       selectedStop,
       keepRatio,
@@ -14989,6 +14988,44 @@ inspector.addEventListener("pointerup", (event) => {
   );
   selectedStop = moved.index;
   void commit(gradientEdit(current, selection, moved.gradient));
+});
+
+// By the keyboard, Enter or Space on a marker selects it, as a click does, and the
+// arrows move it along the bar, those in a row one step that undo takes back at once.
+inspector.addEventListener("click", (event) => {
+  const stop = (event.target as Element).closest<HTMLElement>(".stop");
+  // The pointer selected it as it was let go.
+  if (stop && event.detail === 0) {
+    selectedStop = Number(stop.dataset.stop);
+    repaint();
+  }
+});
+inspector.addEventListener("keydown", (event) => {
+  const stop = (event.target as Element).closest<HTMLElement>(".stop");
+  const by = stop ? stopStep(event.key, event.shiftKey) : null;
+  const gradient = shownGradient();
+  if (!(stop && by !== null && gradient && current)) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const index = Number(stop.dataset.stop);
+  const moved = movedStop(
+    gradient,
+    index,
+    (sortedStops(gradient)[index]?.offset ?? 0) + by,
+  );
+  selectedStop = moved.index;
+  sliding = nudgeRun(sliding, [...selection, "stop"], performance.now());
+  const edit = gradientEdit(current, selection, moved.gradient);
+  void commit(edit && { ...edit, joins: sliding.key }).then(() => {
+    // Past another marker, it has that one's place in the row, and the focus with it.
+    if (moved.index !== index) {
+      inspector
+        .querySelector<HTMLElement>(`.stop[data-stop="${moved.index}"]`)
+        ?.focus({ preventScroll: true });
+    }
+  });
 });
 
 // The tree of the objects in the panel of the layers: a click selects an object or a

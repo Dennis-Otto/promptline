@@ -230,6 +230,39 @@ describe("a value typed into the inspector", () => {
     assert.deepEqual([flat.radiusY, flat.transform[5]], [10, 70]);
   });
 
+  it("names each control beside another in one label, which names only its first", () => {
+    const text = {
+      ...inspect(welcome, ["title"], bounds),
+      bend: { direction: "up", degrees: 90, radius: "10" },
+    } as const;
+    for (const inspection of [
+      text,
+      inspect(welcome, ["frame"], bounds),
+      inspect(welcome, ["star"], bounds),
+      inspect(welcome, [], bounds),
+    ]) {
+      const html = inspectorHtml(inspection);
+      for (const [, label] of html.matchAll(
+        /<label\b[^>]*>([\s\S]*?)<\/label>/g,
+      )) {
+        const controls = (label as string).match(
+          /<(?:input|select|button)\b[^>]*>/g,
+        );
+        for (const control of (controls ?? []).slice(1)) {
+          assert.match(control, / aria-label="[^"]+"/);
+        }
+      }
+    }
+    assert.match(
+      inspectorHtml(inspect(welcome, ["frame"], bounds, "de"), "de"),
+      /<input name="fill" aria-label="Füllung"/,
+    );
+    assert.match(
+      inspectorHtml(text, "de"),
+      /<input name="bend-degrees" [^>]*aria-label="Winkel"/,
+    );
+  });
+
   it("sizes a turned ellipse along its own side, the edge at the left or the top staying", () => {
     const circle = welcome.objects.circle as Ellipse;
     /** The end of a side that stays, and the one that moves, of an ellipse turned by degrees and widened. */

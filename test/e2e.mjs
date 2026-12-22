@@ -3331,7 +3331,52 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
-  for (let step = 0; step < 4; step += 1) {
+  // By the keyboard: Tab goes to a colour, the arrows move it, which keeps the focus,
+  // and Enter chooses the next one.
+  const doneSteps = () =>
+    page.evaluate(async () => (await window.app.history()).done.length);
+  const stepsOfGradient = await doneSteps();
+  const offsetOf = () =>
+    page.$eval('.gradient-bar .stop[data-stop="1"]', (stop) =>
+      Number(stop.dataset.offset),
+    );
+  const stopBefore = await offsetOf();
+  const stopMoved = (hundredths) =>
+    page.waitForFunction(
+      (offset) => {
+        const stop = document.querySelector(
+          '.gradient-bar .stop[data-stop="1"]',
+        );
+        return (
+          stop !== null &&
+          stop === document.activeElement &&
+          Math.abs(Number(stop.dataset.offset) - offset) < 0.002
+        );
+      },
+      stopBefore + hundredths / 100,
+      { timeout: 5_000 },
+    );
+  await page.focus('.gradient-bar .stop[data-stop="0"]');
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowRight");
+  await stopMoved(1);
+  await page.keyboard.press("Shift+ArrowRight");
+  await stopMoved(11);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => {
+      const stop = document.querySelector('.gradient-bar .stop[data-stop="2"]');
+      return (
+        stop === document.activeElement &&
+        stop?.getAttribute("aria-pressed") === "true"
+      );
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const byKeys = (await doneSteps()) - stepsOfGradient;
+  for (let step = 0; step < 4 + byKeys; step += 1) {
     await page.evaluate(() => window.app.undo());
   }
   await page.waitForFunction(
