@@ -1,0 +1,4 @@
+# How the screenshot bot renders the pictures of scripts/screenshots.sh, as
+# CONTRIBUTING.md describes. The app takes some fifty films and pictures in each theme,
+# which one runner would need most of an hour for.
+shards = ["1-of-3", "2-of-3", "3-of-3"]
