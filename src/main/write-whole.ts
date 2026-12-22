@@ -100,6 +100,22 @@ async function writtenOver(file: string, bytes: Uint8Array): Promise<void> {
   }
 }
 
+/**
+ * Writes a new file, whole or not at all: where a full disk breaks it off, what was
+ * written of it goes again. Throws EEXIST where there is a file of the name, which stays.
+ */
+export async function writeNew(file: string, bytes: Uint8Array): Promise<void> {
+  const opened = await open(file, "wx");
+  try {
+    await opened.writeFile(bytes);
+    await opened.close();
+  } catch (error) {
+    await opened.close().catch(() => {});
+    await rm(file, { force: true });
+    throw error;
+  }
+}
+
 async function written(
   file: string,
   bytes: Uint8Array,

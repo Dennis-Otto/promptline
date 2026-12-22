@@ -40,7 +40,15 @@ export class PictureSpend {
         .slice(0, KEPT_MONTHS),
     );
     if (this.#file) {
-      writeWholeSync(this.#file, `${JSON.stringify(this.#months, null, 2)}\n`);
+      try {
+        writeWholeSync(
+          this.#file,
+          `${JSON.stringify(this.#months, null, 2)}\n`,
+        );
+      } catch {
+        // On a full disk it counts for as long as the app runs, and the pictures that
+        // were paid for come all the same.
+      }
     }
   }
 }

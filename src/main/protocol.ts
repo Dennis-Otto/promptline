@@ -37,20 +37,16 @@ export function resolveAppFile(
  * serves the files of a model to the window's worker, or null for any other request.
  */
 export function modelPathOf(requestUrl: string): string | null {
-  let url: URL;
   try {
-    url = new URL(requestUrl);
+    const url = new URL(requestUrl);
+    return url.protocol === `${SCHEME}:` &&
+      url.host === HOST &&
+      url.pathname.startsWith("/models/")
+      ? decodeURIComponent(url.pathname.slice("/models/".length))
+      : null;
   } catch {
     return null;
   }
-  if (
-    url.protocol !== `${SCHEME}:` ||
-    url.host !== HOST ||
-    !url.pathname.startsWith("/models/")
-  ) {
-    return null;
-  }
-  return decodeURIComponent(url.pathname.slice("/models/".length));
 }
 
 /** Whether a page may navigate to an address: only within the app itself. */

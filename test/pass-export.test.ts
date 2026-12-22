@@ -336,7 +336,7 @@ describe("the prints of the passes in xTool Studio", () => {
     const asked: string[] = [];
     const folder = tempFolder("promptline-passes-");
     const fake = {
-      save: async () => path.join(folder, "Night"),
+      save: async () => path.join(folder, "Night.promptline"),
       folder: async () => folder,
       failed: async (message: string, detail?: string) => {
         asked.push(`failed ${message} ${detail ?? ""}`);

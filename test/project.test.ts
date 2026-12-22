@@ -302,6 +302,17 @@ describe("the project of the window", () => {
     assert.equal(opened.name, "Test – X1");
   });
 
+  it("says why the folder of a drawing that Promptline made can't be made", async () => {
+    const { opened, asked } = project({});
+    const file = path.join(folder, "No folder");
+    writeFileSync(file, "");
+    await opened.openMade(welcomeDocument(), "Test", path.join(file, "deep"));
+    assert.equal(await opened.openInXtool(), null);
+    assert.deepEqual(asked, [
+      "failed The drawing couldn't be opened in xTool Studio.",
+    ]);
+  });
+
   it("takes a copy after a crash back with its changes", () => {
     const { history, shown } = project({});
     history.commit(hide);
@@ -391,7 +402,7 @@ describe("the project of the window", () => {
     assert.deepEqual(asked, ["over Mine"]);
     assert.deepEqual(unpackProject(readFileSync(mine)), saved);
     assert.equal(opened.name, "Other");
-    // Back in its tab, the file is as it was saved then. Save As would save the other tab.
+    // Back in its tab, the file is as it was saved then.
     opened.resume(parked);
     asked.length = 0;
     answers.asking = undefined;
@@ -402,8 +413,15 @@ describe("the project of the window", () => {
     answers.asking = () => {
       opened.resume({ file: null, named: { title: "Other" }, saved: -1 });
     };
-    assert.equal(await opened.run("save"), false);
-    assert.deepEqual(asked, ["over Mine"]);
+    const third = path.join(folder, "Third.promptline");
+    answers.save = third;
+    asked.length = 0;
+    // Save As saves the project that it asked about, not that of the other tab.
+    assert.equal(await opened.run("save"), true);
+    assert.deepEqual(asked, ["over Mine", "save Mine.promptline"]);
+    assert.deepEqual(unpackProject(readFileSync(third)), saved);
+    assert.equal(opened.name, "Other");
+    assert.equal(opened.describe(parked, 0).name, "Third");
   });
 
   it("asks nothing where a file only got another time, or is gone", async () => {
@@ -422,7 +440,7 @@ describe("the project of the window", () => {
     assert.deepEqual(asked, []);
   });
 
-  it("leaves the project of another tab as it is, where a tab is chosen while a save is packed", async () => {
+  it("counts for its own project, and leaves that of another tab as it is, where a tab is chosen while a save is packed", async () => {
     const history = new History(welcomeDocument());
     const file = path.join(folder, "Overtaken.promptline");
     const { fake } = dialogs({ save: file });
@@ -442,11 +460,14 @@ describe("the project of the window", () => {
         return inlineWork.run(job, input);
       },
     };
+    let shown = 0;
     const overtaken = new Project(
       history,
       fake,
       "0.1.0",
-      () => {},
+      () => {
+        shown += 1;
+      },
       undefined,
       undefined,
       undefined,
@@ -459,13 +480,181 @@ describe("the project of the window", () => {
     const saving = overtaken.save();
     await packed;
     // Another tab is chosen while the project is packed.
+    const parked = overtaken.park();
     overtaken.resume({ file: null, named: { title: "Probe" }, saved: -1 });
+    shown = 0;
     finish();
     assert.equal(await saving, true);
     assert.equal(existsSync(file), true);
     assert.equal(overtaken.file, null);
     assert.equal(overtaken.name, "Probe");
     assert.equal(overtaken.dirty, true);
+    // The tab that it was saved from has its file and no changes left, which the tab bar
+    // hears of at once: it asked where to save it a second time before.
+    assert.equal(shown, 1);
+    assert.deepEqual(overtaken.describe(parked, history.revision), {
+      name: "Overtaken",
+      dirty: false,
+    });
+    overtaken.resume(parked);
+    assert.equal(overtaken.file, file);
+    assert.equal(overtaken.dirty, false);
+  });
+
+  /** A project whose dialogs show another tab before they answer, and that says what it says in full. */
+  function overtaken(answers: Parameters<typeof dialogs>[0]) {
+    const made = project(answers);
+    const said: string[] = [];
+    const history = new History(welcomeDocument());
+    const { fake } = dialogs(answers);
+    let parked = made.opened.park();
+    const leaving =
+      <Args extends unknown[], Answer>(
+        ask: (...args: Args) => Promise<Answer>,
+      ) =>
+      (...args: Args) => {
+        parked = opened.park();
+        opened.resume({ file: null, named: { title: "Other" }, saved: 0 });
+        return ask(...args);
+      };
+    const opened: Project = new Project(
+      history,
+      {
+        ...fake,
+        save: leaving(fake.save),
+        exportTo: leaving(fake.exportTo),
+        importFrom: leaving(fake.importFrom),
+        failed: async (message, detail) => {
+          said.push(`${message} ${detail}`);
+        },
+      },
+      "0.1.0",
+      () => {},
+    );
+    return { history, opened, said, parked: () => parked };
+  }
+
+  it("saves the project that the dialog asked about, where another tab shows by the answer", async () => {
+    const file = path.join(folder, "Asked.promptline");
+    const { opened, parked } = overtaken({ save: file });
+    assert.equal(await opened.saveFirst("First"), file);
+    assert.equal(opened.name, "Other");
+    assert.equal(opened.file, null);
+    assert.equal(parked().file, file);
+    assert.deepEqual(unpackProject(readFileSync(file)), welcomeDocument());
+  });
+
+  it("neither exports nor imports for another tab that shows by the answer, and says so", async () => {
+    const svg = path.join(folder, "Overtaken.svg");
+    const out = overtaken({ exportTo: svg });
+    assert.equal(await out.opened.export(), false);
+    assert.equal(existsSync(svg), false);
+    assert.match(out.said[0] ?? "", /^Overtaken\.svg couldn't be exported\. /);
+    writeFileSync(svg, '<svg><rect width="10" height="10"/></svg>');
+    const back = overtaken({ importFrom: svg });
+    assert.equal(await back.opened.import(), false);
+    assert.equal(back.history.canUndo, false);
+    assert.match(back.said[0] ?? "", /^Overtaken\.svg couldn't be imported\. /);
+  });
+
+  it("asks again with the whole name before it writes over a file that has the name with the ending", async () => {
+    const theirs = "mine since yesterday";
+    for (const [command, ending] of [
+      ["save-as", ".promptline"],
+      ["export", ".svg"],
+    ] as const) {
+      const typed = path.join(folder, `Taken ${command}`);
+      const whole = `${typed}${ending}`;
+      writeFileSync(whole, theirs);
+      const answers: Parameters<typeof dialogs>[0] = {};
+      const asked: string[] = [];
+      const history = new History(welcomeDocument());
+      const { fake } = dialogs(answers);
+      let given: (string | null)[] = [typed, null];
+      const ask = async (suggested: string) => {
+        asked.push(suggested);
+        return given.shift() ?? null;
+      };
+      const opened = new Project(
+        history,
+        { ...fake, save: ask, exportTo: ask },
+        "0.1.0",
+        () => {},
+      );
+      assert.equal(await opened.run(command), false);
+      assert.deepEqual(asked, [
+        `Untitled${command === "export" ? ".svg" : ".promptline"}`,
+        whole,
+      ]);
+      assert.equal(readFileSync(whole, "utf8"), theirs);
+      // The dialog asked about the whole name, which the user lets go.
+      given = [typed, whole];
+      assert.equal(await opened.run(command), true);
+      assert.notEqual(readFileSync(whole, "utf8"), theirs);
+    }
+    // An ending in capitals is one too.
+    const loud = path.join(folder, "Loud.PROMPTLINE");
+    const { opened } = project({ save: loud });
+    assert.equal(await opened.run("save"), true);
+    assert.equal(opened.file, loud);
+    assert.equal(opened.name, "Loud");
+  });
+
+  it("leaves a file exported before as it was where an export breaks off, and says why", async () => {
+    const said: string[] = [];
+    for (const name of ["Plan.svg", "Plan.dxf", "Plan.png"]) {
+      const file = path.join(folder, name);
+      writeFileSync(file, "before");
+      // The file beside it can't be written, as on a full disk: here a folder has its name.
+      mkdirSync(path.join(`${file}.part`, "full"), { recursive: true });
+      const { fake } = dialogs({ exportTo: file });
+      const opened = new Project(
+        new History(welcomeDocument()),
+        {
+          ...fake,
+          failed: async (message) => {
+            said.push(message);
+          },
+        },
+        "0.1.0",
+        () => {},
+        undefined,
+        async () => new Uint8Array([1]),
+      );
+      assert.equal(await opened.export(), false);
+      assert.equal(readFileSync(file, "utf8"), "before");
+    }
+    // A DXF that the thread can't make says why too.
+    const { fake } = dialogs({ exportTo: path.join(folder, "Thread.dxf") });
+    const opened = new Project(
+      new History(welcomeDocument()),
+      {
+        ...fake,
+        failed: async (message, detail) => {
+          said.push(`${message} ${detail}`);
+        },
+      },
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        run: async () => {
+          throw new Error("The thread ended.");
+        },
+      },
+    );
+    assert.equal(await opened.export(), false);
+    assert.deepEqual(said, [
+      "Plan.svg couldn't be exported.",
+      "Plan.dxf couldn't be exported.",
+      "Plan.png couldn't be exported.",
+      "Thread.dxf couldn't be exported. The thread ended.",
+    ]);
   });
 
   it("saves what changes while it is written before the project is left, and asks again where it goes on", async () => {
@@ -858,8 +1047,22 @@ describe("the project of the window", () => {
     assert.equal(await missing.opened.import(), false);
     const huge = path.join(folder, "huge.svg");
     writeFileSync(huge, Buffer.alloc(MAX_IMPORT + 1, 32));
-    const large = project({ importFrom: huge });
-    assert.equal(await large.opened.import(), false);
+    const large = dialogs({ importFrom: huge });
+    large.fake.failed = async (message, detail) => {
+      large.asked.push(`${message} ${detail}`);
+    };
+    const german = new Project(
+      new History(welcomeDocument()),
+      large.fake,
+      "0.1.0",
+      () => {},
+      textOf("de"),
+    );
+    assert.equal(await german.import(), false);
+    assert.equal(
+      large.asked.at(-1),
+      "„huge.svg“ konnte nicht importiert werden. Sie hat 21 MB, und Promptline liest bis zu 20 MB.",
+    );
   });
 
   it("says which texts of an older Promptline the export lacks, without an outline", async () => {
@@ -1273,6 +1476,92 @@ describe("the project of the window", () => {
     refused.history.commit(hide);
     assert.equal(await refused.opened.open(), false);
     assert.deepEqual(refused.asked, ["unsaved Untitled"]);
+  });
+
+  it("says in the language of the window why a file doesn't open, and what of one that opens stayed behind", async () => {
+    const file = path.join(folder, "Kiste.promptline");
+    const said: string[] = [];
+    const open = async (bytes: Uint8Array | null) => {
+      rmSync(file, { force: true });
+      if (bytes) {
+        writeFileSync(file, bytes);
+      }
+      said.length = 0;
+      const history = new History(createDocument());
+      const say = async (message: string, detail: string) => {
+        said.push(message, ...detail.split("\n"));
+      };
+      const opened = new Project(
+        history,
+        { ...dialogs({}).fake, failed: say, warned: say },
+        "1.9.0",
+        () => {},
+        textOf("de"),
+      );
+      return (await opened.open(file)) ? opened : null;
+    };
+    /** The project with its document or its manifest changed, as another Promptline or a disk leaves it. */
+    const changed = (
+      name: string,
+      change: (data: Record<string, unknown>) => unknown,
+    ) => {
+      const files = unzipSync(packProject(welcomeDocument(), "1.10.0"));
+      const data = JSON.parse(new TextDecoder().decode(files[name]));
+      return zipSync({
+        ...files,
+        [name]: strToU8(JSON.stringify(change(data))),
+      });
+    };
+    assert.equal(await open(null), null);
+    assert.deepEqual(said, [
+      "„Kiste.promptline“ konnte nicht geöffnet werden.",
+      "Die Datei oder ihr Ordner ist nicht da, oder ihr Datenträger ist nicht verbunden.",
+    ]);
+    // Cut off, as by a copy that broke off.
+    const whole = packProject(welcomeDocument(), "1.10.0");
+    assert.equal(await open(whole.subarray(0, whole.length / 2)), null);
+    assert.match(said[1] ?? "", /^Die Datei ist beschädigt/);
+    // Of a newer Promptline: the document in a newer format, or with what this one doesn't know.
+    const newer = /^Ein neueres Promptline hat sie gespeichert\./;
+    for (const patch of [{ version: FORMAT_VERSION + 1 }, { units: "nm" }]) {
+      assert.equal(
+        await open(changed("document.json", (data) => ({ ...data, ...patch }))),
+        null,
+      );
+      assert.match(said[1] ?? "", newer);
+    }
+    // One that opens says what a save would take out of the file.
+    const more = await open(
+      changed("document.json", (data) => ({ ...data, holograms: [1] })),
+    );
+    assert.ok(more);
+    assert.equal(more.file, file);
+    assert.equal(more.dirty, false);
+    assert.equal(
+      said[0],
+      "„Kiste.promptline“ ist offen, aber nicht alles kam herein.",
+    );
+    assert.match(
+      said[1] ?? "",
+      /^Promptline 1\.10\.0 hat die Datei gespeichert\./,
+    );
+    assert.match(
+      said[2] ?? "",
+      /„Speichern unter …“ lässt die Datei, wie sie ist\.$/,
+    );
+    // One that the disk damaged and whose chat is gone says so.
+    const files = unzipSync(whole);
+    const hurt = zipSync({ ...files, "chat.json": strToU8("{") });
+    const name = Buffer.from(hurt).lastIndexOf("manifest.json");
+    // The checksum of the manifest in the directory of the zip, 30 bytes before its name.
+    hurt[name - 30] = (hurt[name - 30] as number) ^ 1;
+    assert.ok(await open(hurt));
+    assert.match(said[1] ?? "", /^Teile der Datei sind beschädigt/);
+    assert.equal(said[2], "Ihr Chat ließ sich nicht lesen.");
+    assert.equal(said.length, 4);
+    // A project as it should be says nothing, whichever Promptline wrote it.
+    assert.ok(await open(whole));
+    assert.deepEqual(said, []);
   });
 
   it("asks before it drops changes, and saves them, drops them or stays", async () => {

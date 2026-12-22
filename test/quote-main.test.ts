@@ -182,7 +182,7 @@ describe("the quote of the window", () => {
     );
     assert.match(
       refused && "problem" in refused ? refused.problem : "",
-      /ENOENT/,
+      /^The file or its folder isn.t there/,
     );
     answer = { canceled: true };
     assert.equal(

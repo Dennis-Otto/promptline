@@ -895,7 +895,7 @@ describe("xTool Studio", () => {
     const project = new Project(
       new History(onX1()),
       {
-        save: async () => path.join(folder, "Box"),
+        save: async () => path.join(folder, "Box.promptline"),
         failed: async (message: string, detail: string) => {
           asked.push(`${message} ${detail}`);
         },
@@ -952,7 +952,7 @@ describe("the button Open in xTool Studio", () => {
     const fake = {
       save: async (suggested: string, why?: string) => {
         asked.push(`save ${suggested} ${why ?? ""}`);
-        return path.join(folder, named);
+        return path.join(folder, `${named}.promptline`);
       },
       failed: async (message: string, detail?: string) => {
         asked.push(`failed ${message} ${detail ?? ""}`);

@@ -3381,6 +3381,7 @@ export function startApp(
         made.html,
         made.name,
         folders.exports(),
+        text,
       );
       return saved && "file" in saved
         ? { name: path.basename(saved.file) }

@@ -83,6 +83,7 @@ describe("modelPathOf", () => {
       "app://other/models/x.onnx",
       "https://bundle/models/x.onnx",
       "not an address",
+      "app://bundle/models/%E0%A4%A",
     ]) {
       assert.equal(modelPathOf(address), null);
     }

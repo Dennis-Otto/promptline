@@ -41,6 +41,14 @@ describe("what the pictures of the user's own keys cost", () => {
     assert.equal(spend.month(), 0.5);
   });
 
+  it("count while the app runs where the file can't be written, and stop no picture", () => {
+    const gone = path.join(path.dirname(file()), "gone", "picture-spend.json");
+    const spend = new PictureSpend(gone, () => Date.UTC(2026, 11, 1));
+    spend.add(0.5);
+    spend.add(0.25);
+    assert.equal(spend.month(), 0.75);
+  });
+
   it("keep the last twelve months", () => {
     const where = file();
     let month = 0;

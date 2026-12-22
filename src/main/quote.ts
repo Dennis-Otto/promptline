@@ -5,7 +5,6 @@
  * as a PDF, as the assembly guide is (guide-pdf.ts), saved where the user chooses or
  * offered in the chat. docs/xtool-devices.md
  */
-import { writeFileSync } from "node:fs";
 import { leanDocument } from "../shared/document/check.ts";
 import type { Material } from "../shared/document/materials.ts";
 import type { Document } from "../shared/document/model.ts";
@@ -17,12 +16,14 @@ import {
   type Quote,
   quoteOf,
 } from "../shared/document/quote.ts";
-import type { Locale } from "../shared/i18n.ts";
+import { type Locale, type Text, textOf } from "../shared/i18n.ts";
 import { quoteDate, quoteFileName, quotePage } from "../shared/quote-page.ts";
 import type { Settings } from "../shared/settings.ts";
 import type { ElectronApi } from "./app.ts";
+import { failureWords } from "./failure-words.ts";
 import { guidePdf } from "./guide-pdf.ts";
 import type { Work } from "./work/jobs.ts";
+import { writeWhole } from "./write-whole.ts";
 
 /** What a quote of the window is reckoned from. */
 export interface QuoteHost {
@@ -121,6 +122,7 @@ export async function saveQuotePdf(
   html: string,
   name: string,
   folder: string,
+  text: Text = textOf("en"),
 ): Promise<QuoteSaved | null> {
   const chosen = await electron.dialog.showSaveDialog({
     defaultPath: name,
@@ -131,9 +133,9 @@ export async function saveQuotePdf(
   }
   const bytes = await guidePdf(electron, html, folder);
   try {
-    writeFileSync(chosen.filePath, bytes);
+    await writeWhole(chosen.filePath, bytes);
   } catch (error) {
-    return { problem: (error as Error).message };
+    return { problem: failureWords(error, text) };
   }
   return { file: chosen.filePath };
 }
