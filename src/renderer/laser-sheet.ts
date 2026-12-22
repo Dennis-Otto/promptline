@@ -81,7 +81,10 @@ import {
   plateArtboard,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
-import { plateMachineEdit } from "../shared/document/plates.ts";
+import {
+  artboardOperations,
+  plateMachineEdit,
+} from "../shared/document/plates.ts";
 import {
   formatNumber,
   type Locale,
@@ -90,6 +93,7 @@ import {
 } from "../shared/i18n.ts";
 import { markHtml } from "./device-mark.ts";
 import { escapeHtml } from "./html.ts";
+import { parseMm } from "./inspector.ts";
 import { iconSvg } from "./layers.ts";
 import { livePanelHtml, type SheetLive } from "./live-view.ts";
 import { materialPickerHtml } from "./material-picker.ts";
@@ -292,14 +296,13 @@ export function deviceEdit(
         (artboard.width === machine.width &&
           artboard.height === machine.height)));
   if (!same) {
-    operations.push({
-      type: "set-artboard",
-      artboard: {
+    operations.push(
+      ...artboardOperations(document, {
         width: machine.width,
         height: machine.height,
         machine: machine.id,
-      },
-    });
+      }),
+    );
   }
   if (bed?.photo && sourceDevice(bed.photo.camera) !== device) {
     operations.push({ type: "set-bed", bed: null });
@@ -346,16 +349,11 @@ export function boardEdit(document: Document, board: string): Edit | null {
     ? null
     : {
         label: "Use the board in the xTool O1",
-        operations: [
-          {
-            type: "set-artboard",
-            artboard: {
-              width: machine.width,
-              height: machine.height,
-              machine: board,
-            },
-          },
-        ],
+        operations: artboardOperations(document, {
+          width: machine.width,
+          height: machine.height,
+          machine: board,
+        }),
       };
 }
 
@@ -1442,11 +1440,8 @@ export function readThickness(
   value: string,
   locale: Locale = "en",
 ): number | string {
-  const thickness = Number(value.trim().replace(",", "."));
-  return value.trim() !== "" &&
-    Number.isFinite(thickness) &&
-    thickness >= 0 &&
-    thickness <= 60
+  const thickness = parseMm(value);
+  return thickness !== null && thickness >= 0 && thickness <= 60
     ? thickness
     : textOf(locale)("laser.refusedThickness");
 }

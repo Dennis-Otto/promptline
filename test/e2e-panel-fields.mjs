@@ -11,6 +11,8 @@ const LID = "fields-lid";
  * the inspector pressed right after a value typed, which does what it says; two
  * parameters changed one after the other, each its own; and the power and the speed of a
  * layer typed with Tab between them, the speed while a step of somebody else comes.
+ * Also a width refused, with why below it, and typed as a sum and in cm, and the stroke
+ * of both plates at once.
  */
 export async function panelFieldSteps(page, layers, { expect }) {
   const read = () => page.evaluate(() => window.app.document());
@@ -217,6 +219,67 @@ export async function panelFieldSteps(page, layers, { expect }) {
     ({ objects }) =>
       objects[LID].width === 55 && objects[LID].transform[4] === 0,
     "a lid 55 mm wide at the left edge, by a value typed and a button pressed after it.",
+  );
+
+  // A width that is none says why below its field, until a sum and a length in cm do.
+  const refusal = "#panel-inspector .field-refused";
+  await page.waitForSelector(`#panel-inspector ${width}`);
+  await typeOver(width, "-5");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(refusal, { timeout: 5_000 });
+  const why = await page.textContent(refusal);
+  expect(
+    why === (await page.getAttribute(`#panel-inspector ${width}`, "title")),
+    `The line below the refused width says ${JSON.stringify(why)}.`,
+  );
+  for (const [typed, wide] of [
+    ["90/2 + 5", 50],
+    ["4.5 cm", 45],
+  ]) {
+    await typeOver(width, typed);
+    await page.keyboard.press("Enter");
+    await until(
+      ({ objects }) => objects[LID].width === wide,
+      `a lid ${wide} mm wide, typed as ${typed}.`,
+    );
+  }
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector) === null,
+    refusal,
+    { timeout: 5_000 },
+  );
+
+  // Both plates at once: a stroke that differs says so, and one typed goes to both.
+  await page.evaluate(
+    (id) =>
+      window.app.edit("A wider line", [
+        {
+          type: "update-object",
+          id,
+          patch: { style: { fill: null, stroke: "#000000", strokeWidth: 1 } },
+        },
+      ]),
+    LID,
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("ControlOrMeta+A");
+  const stroke = '#panel-inspector input[name="strokeWidth"]';
+  await page.waitForFunction(
+    (selector) => {
+      const field = document.querySelector(selector);
+      return field?.value === "" && field.placeholder !== "";
+    },
+    stroke,
+    { timeout: 5_000 },
+  );
+  await typeOver('input[name="strokeWidth"]', "0.3");
+  await page.keyboard.press("Enter");
+  await until(
+    ({ objects }) =>
+      [PLATE, LID].every((id) => objects[id].style.strokeWidth === 0.3) &&
+      objects[LID].style.fill === null &&
+      objects[PLATE].style.fill === "#cccccc",
+    "a stroke of 0.3 mm around both plates, each with its own fill.",
   );
 
   // Two parameters, one after the other: each keeps what was typed into it.

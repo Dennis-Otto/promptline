@@ -24,6 +24,7 @@ import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { LivePlace, LiveStatus } from "../shared/live.ts";
 import type { View } from "./canvas/view.ts";
 import { escapeHtml } from "./html.ts";
+import { parseMm } from "./inspector.ts";
 import { iconSvg } from "./layers.ts";
 import { LIVE_SCALE, type LiveStats } from "./live-frame.ts";
 import { FIT, type Zoom, zoomText } from "./live-zoom.ts";
@@ -301,12 +302,8 @@ export function liveThickness(
   typed: string | undefined,
   material: number | undefined,
 ): number {
-  const value = Number((typed ?? "").trim().replace(",", "."));
-  return typed !== undefined &&
-    typed.trim() !== "" &&
-    Number.isFinite(value) &&
-    value >= 0 &&
-    value <= 60
+  const value = parseMm(typed ?? "");
+  return value !== null && value >= 0 && value <= 60
     ? value
     : (material ?? LIVE_THICKNESS);
 }

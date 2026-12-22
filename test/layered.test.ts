@@ -272,6 +272,10 @@ describe("a layered picture", () => {
 
   it("is chosen in a sheet with a picture of the stack, and read from it", () => {
     const html = layeredSheetHtml(LAYERED_DEFAULTS, "de");
+    assert.match(
+      layeredSheetHtml({ ...LAYERED_DEFAULTS, frame: 6.5 }, "de"),
+      /name="frame" value="6,5"/,
+    );
     assert.match(html, /<option value="4" selected>4<\/option>/);
     assert.match(html, /<option value="levels" selected>Helligkeitsstufen/);
     assert.match(html, /<option value="tones">Farbtönen des Bildes/);

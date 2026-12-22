@@ -14,6 +14,7 @@ import { type JobTime, jobTime, seedJobTime } from "./job.ts";
 import { lengthsOf, seedLength } from "./length.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import {
+  type Artboard,
   backAt,
   bedPlate,
   type Document,
@@ -27,9 +28,9 @@ import {
   PLATE_MACHINES,
   plateArtboard,
   plateAt,
+  plateCornerOf,
   plateLeft,
   plateNameOf,
-  plateSlot,
   platesOf,
   plateTop,
   tidyPlateName,
@@ -46,7 +47,7 @@ import {
   same,
 } from "./plate-objects.ts";
 import { isTwoSided, sideJob } from "./sides.ts";
-import { variantsOf } from "./variants.ts";
+import { variantShift, variantsOf } from "./variants.ts";
 
 export { plateAt, plateLeft, plateObjects, plateOf, platesOf, plateTop };
 
@@ -134,6 +135,70 @@ export function movedBy(
         ]
       : [];
   });
+}
+
+/** A place of the drawing: a plate, or that of a draft of the variants beside the artboard. */
+interface Place {
+  /** What lies there. */
+  readonly ids: readonly Id[];
+  /** Its left and top edge in mm, in this document or in one whose plates have another size. */
+  readonly corner: (of: Document) => readonly [number, number];
+  /** Whether it is as large as the artboard, rather than the working area of a machine of its own. */
+  readonly artboard: boolean;
+}
+
+/** The places of a drawing, in their order: its plates, then the drafts B and C of its variants, which lie on none. */
+export function placesOf(document: Document): Place[] {
+  return [
+    ...Array.from(
+      { length: platesOf(document) },
+      (_, at): Place => ({
+        ids: plateObjects(document, at),
+        corner: (of) => plateCornerOf(of, at),
+        artboard: ownPlateMachine(document, at) === "",
+      }),
+    ),
+    ...variantsOf(document)
+      .filter(({ name }) => name !== "A")
+      .map(
+        ({ name, ids }): Place => ({
+          ids,
+          corner: (of) => [variantShift(of, name), 0],
+          artboard: true,
+        }),
+      ),
+  ];
+}
+
+/**
+ * The steps that move each place of a drawing with what lies on it to where it is in
+ * another document of it, whose plates have another size, so that each plate and each
+ * draft keeps its parts; none for one that stays where it is, as the first plate does.
+ */
+function placesMoved(document: Document, after: Document): Operation[] {
+  return placesOf(document).flatMap(({ ids, corner }) => {
+    const [left, top] = corner(document);
+    const [newLeft, newTop] = corner(after);
+    return left === newLeft && top === newTop
+      ? []
+      : movedBy(document, ids, newLeft - left, newTop - top);
+  });
+}
+
+/**
+ * The operations that make the artboard another one, such as the working area of another
+ * machine. The plates after the first and the drafts of variants lie beside it by its
+ * size, so they move with what lies on them: left where they were, the parts of plate 2
+ * would lie on plate 3 of a smaller artboard, or between two plates.
+ */
+export function artboardOperations(
+  document: Document,
+  artboard: Artboard,
+): Operation[] {
+  return [
+    ...placesMoved(document, { ...document, artboard }),
+    { type: "set-artboard", artboard },
+  ];
 }
 
 /**
@@ -870,20 +935,7 @@ export function plateMachineEdit(
     { type: "set-plates", plates, machines },
   ]).document;
   // Every plate moves from its place to its place in the new size of the places.
-  const was = plateSlot(document);
-  const now = plateSlot(after);
-  const moved = was.width !== now.width || was.height !== now.height;
-  const moves = Array.from(
-    { length: moved ? plates : 0 },
-    (_, each) => each,
-  ).flatMap((each) =>
-    movedBy(
-      document,
-      plateObjects(document, each),
-      plateLeft(after, each) - plateLeft(document, each),
-      plateTop(after, each) - plateTop(document, each),
-    ),
-  );
+  const moves = placesMoved(document, after);
   const photo = document.bed?.photo;
   const strange =
     photo !== undefined &&

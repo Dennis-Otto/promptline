@@ -1418,13 +1418,24 @@ body.thinking .working {
   color: var(--danger);
 }
 
+/* Why the field above it refused its value, across the whole row. */
+#panel-inspector .field-refused {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 .field .unit {
   color: var(--text-secondary);
   font-size: 11px;
 }
 
-/* "As material" is no number of mm. */
-.field input[name="partThickness"]:placeholder-shown ~ .unit {
+/* "As material" and "Mixed" are no number of mm. */
+.field
+  input:is([name="partThickness"], [name="strokeWidth"]):placeholder-shown
+  ~ .unit {
   display: none;
 }
 
@@ -1443,6 +1454,17 @@ body.thinking .working {
     var(--danger) 45% 55%,
     transparent 55%
   );
+}
+
+/* Several objects of several colours. */
+.swatch.mixed {
+  background-image: conic-gradient(
+    var(--text-secondary) 25%,
+    transparent 25% 50%,
+    var(--text-secondary) 50% 75%,
+    transparent 75%
+  );
+  background-size: 8px 8px;
 }
 
 /* The rulers: thin strips along the top and the left of the canvas, as in CAD. */

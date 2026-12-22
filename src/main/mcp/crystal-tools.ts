@@ -60,6 +60,7 @@ import {
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { plateOf } from "../../shared/document/plate-objects.ts";
+import { artboardOperations } from "../../shared/document/plates.ts";
 import { asItCame } from "../../shared/document/ppi.ts";
 import { memberIds, objectRef } from "../../shared/document/refs.ts";
 import { placeEdit, reshapeEdit } from "../../shared/document/scale.ts";
@@ -850,7 +851,7 @@ export const CRYSTAL_TOOLS: readonly Tool[] = [
       const after = commit(
         workspace,
         `Make the artboard a crystal of ${round(width)} × ${round(height)} × ${round(depth)} mm`,
-        [{ type: "set-artboard", artboard }],
+        artboardOperations(document, artboard),
       );
       return { block: blockEntry(blockOf(after)) };
     },
