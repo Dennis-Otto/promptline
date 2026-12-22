@@ -466,6 +466,16 @@ export type LargeFilesOf<Part extends string> = Readonly<Record<Part, string>>;
 /** The paths of TripoSR's files, each checked. */
 export type TriposrFiles = LargeFilesOf<TriposrPart>;
 
+/** The errors of a disk that takes no more of a file. */
+const ON_DISK = new Set([
+  "EACCES",
+  "EDQUOT",
+  "EIO",
+  "ENOSPC",
+  "EPERM",
+  "EROFS",
+]);
+
 /** A model of large files in the folder of models, downloaded once they are first asked for. */
 export class LargeModel<Part extends string> {
   readonly #folder: string;
@@ -633,7 +643,12 @@ export class LargeModel<Part extends string> {
       }
     } catch (error) {
       sink.abort();
-      throw offline((error as Error).message);
+      // A full disk isn't a broken connection.
+      throw ON_DISK.has(String((error as NodeJS.ErrnoException).code))
+        ? new Error(
+            `The model couldn't be written to the disk (${(error as Error).message}): make room for it and try again.`,
+          )
+        : offline((error as Error).message);
     }
     if (hash.digest("hex") !== spec.sha256) {
       sink.abort();

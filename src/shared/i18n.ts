@@ -671,6 +671,7 @@ const EN = {
   "depth.failed.picture": "The picture model made none: {why}",
   "depth.failed.gone": "The picture is gone.",
   "depth.failed.window": "The picture couldn't be read.",
+  "depth.failed.broke": "It broke off: {why}",
   "hint.depthMap":
     "Make a depth map of the picture in greys for relief engraving, near white and far black, here on the computer",
   "hint.depthPictureModel":
@@ -4730,6 +4731,7 @@ const DE: Record<MessageKey, string> = {
   "depth.failed.picture": "Das Bildmodell hat keine erstellt: {why}",
   "depth.failed.gone": "Das Bild ist nicht mehr da.",
   "depth.failed.window": "Das Bild ließ sich nicht lesen.",
+  "depth.failed.broke": "Abgebrochen: {why}",
   "hint.depthMap":
     "Eine Tiefenkarte des Bildes in Graustufen für die Reliefgravur erstellen, Nahes weiß und Fernes schwarz, hier auf dem Computer",
   "hint.depthPictureModel":
