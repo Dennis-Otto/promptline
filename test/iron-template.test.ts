@@ -53,6 +53,7 @@ import {
 import { vinylEdit } from "../src/shared/document/vinyl.ts";
 import { objectLines } from "../src/shared/document/weeding.ts";
 import { decodePng } from "../src/shared/png.ts";
+import { germanRefusal } from "./refused.ts";
 
 const C1 = { width: 304.8, height: 304.8, machine: "c1" } as const;
 
@@ -455,6 +456,10 @@ describe("the templates of a design", () => {
       () => templatePlan(badge("dark-paper", 13.5), kids),
       /no margin of 1.9 mm/,
     );
+    assert.match(
+      germanRefusal(() => templatePlan(badge("dark-paper", 13.5), kids)),
+      /^Teil 1 von .+ ist bedruckt .+ keine 1,9 mm für eine Kerbe/,
+    );
     // A picture that bled keeps its notch outside what it shows.
     const picture = {
       id: "photo",
@@ -511,6 +516,10 @@ describe("the templates of a design", () => {
       () => templatePlan(createDocument(C1), kids),
       /No layer cuts a material ironed onto fabric/,
     );
+    assert.match(
+      germanRefusal(() => templatePlan(createDocument(C1), kids)),
+      /^Keine Ebene schneidet etwas zum Aufbügeln/,
+    );
     const wide = applyAll(twoColours(), [
       {
         type: "update-object",
@@ -521,6 +530,12 @@ describe("the templates of a design", () => {
     assert.throws(
       () => templatePlan(wide, { ...kids, placement: "left-chest" }),
       /more than 35 % of the/,
+    );
+    assert.match(
+      germanRefusal(() =>
+        templatePlan(wide, { ...kids, placement: "left-chest" }),
+      ),
+      /^Das Motiv ist 150 mm breit, mehr als 35 % der \d+ mm des Kleidungsstücks/,
     );
   });
 
@@ -631,10 +646,38 @@ describe("the step that makes the templates", () => {
         }),
       /or make the template of plywood on the X1/,
     );
+    assert.match(
+      germanRefusal(() =>
+        ironTemplateEdit(tall, { ...kids, garment: "pillow", size: "50x50" }),
+      ),
+      /mehr als die 304,8 × 304,8 mm, die der C1 schneidet: .+ näher an den Rand, oder nimm eine Schablone aus Sperrholz/,
+    );
+    const taller = applyAll(tall, [
+      {
+        type: "update-object",
+        id: "star",
+        patch: { transform: [1, 0, 0, 14, 60, 20] },
+      },
+    ]).document;
+    assert.match(
+      germanRefusal(() =>
+        ironTemplateEdit(taller, {
+          ...kids,
+          garment: "pillow",
+          size: "50x50",
+          material: "acrylic",
+        }),
+      ),
+      /mehr als die 615 × 320 mm, die der X1 schneidet: .+ näher an den Rand\.$/,
+    );
     const many = applyAll(twoColours(), [
       { type: "set-plates", plates: 49 },
     ]).document;
     assert.throws(() => ironTemplateEdit(many, kids), /more plates/);
+    assert.equal(
+      germanRefusal(() => ironTemplateEdit(many, kids)),
+      "2 weitere Platten sind zu viele: Eine Zeichnung hat höchstens 50.",
+    );
   });
 
   it("cuts the printed pieces anew with their notch", () => {
@@ -775,9 +818,23 @@ describe("the sheet of the template", () => {
       garment: "tote",
       size: defaultGarmentSize("tote"),
     });
-    assert.equal(typeof readIronTemplateSheet({ clearance: "2" }), "string");
-    assert.equal(typeof readIronTemplateSheet({ distance: "x" }), "string");
-    assert.equal(typeof readIronTemplateSheet({ width: "5" }), "string");
+    assert.deepEqual(readIronTemplateSheet({ width: "500" }), {
+      ...DEFAULT_IRON_TEMPLATE,
+      size: defaultGarmentSize(DEFAULT_IRON_TEMPLATE.garment),
+      width: 500,
+    });
+    assert.equal(
+      readIronTemplateSheet({ clearance: "2" }, "de"),
+      "Spiel um ein Teil: eine Zahl von 0,3 bis 0,5 mm.",
+    );
+    assert.equal(
+      readIronTemplateSheet({ distance: "x" }, "de"),
+      "Abstand zum Kragen: eine Zahl von 10 bis 400 mm.",
+    );
+    assert.equal(
+      readIronTemplateSheet({ width: "5" }),
+      "Garment width: a number from 100 to 1000 mm.",
+    );
   });
 });
 
@@ -945,6 +1002,17 @@ describe("the edges of the templates", () => {
           distance: 10,
         }),
       /comes over the brim/,
+    );
+    assert.equal(
+      germanRefusal(() =>
+        templatePlan(wide, {
+          ...kids,
+          garment: "cap",
+          size: "56-60",
+          distance: 10,
+        }),
+      ),
+      "Teil 1 von Cut ragt über den Schirm oder die Kerbe des Mittelbruchs: Setze das Motiv weiter weg davon.",
     );
   });
 

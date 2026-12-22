@@ -6,10 +6,42 @@
  * each other; a loop among them is refused with the chain that makes it.
  */
 
+import type { Refusal } from "../refusal.ts";
+
 /** Why a formula can't be read or computed, which the user or the agent corrects. */
 export class FormulaError extends Error {
   override name = "FormulaError";
+  /** What the window says of it, in the language of the user. */
+  readonly refusal: Refusal;
+
+  constructor(
+    message: string,
+    key: `formula.${FormulaRefusal}`,
+    values: NonNullable<Refusal["values"]> = {},
+  ) {
+    super(message);
+    this.refusal = { key, values };
+  }
 }
+
+/** Why a formula or a parameter is wrong, by the text of the window that says it. */
+type FormulaRefusal =
+  | "sign"
+  | "empty"
+  | "ends"
+  | "needs"
+  | "end"
+  | "unknown"
+  | "divides"
+  | "function"
+  | "takes"
+  | "finite"
+  | "loop"
+  | "name"
+  | "shape";
+
+/** What a formula needs where it has something else: a sign, or a number or a name. */
+const NUMBER_OR_NAME = { key: "formula.numberOrName" } as const;
 
 /** A name of a parameter: letters, digits and underscores, a letter first. */
 export const NAME = /^[A-Za-zÄÖÜäöüß_][A-Za-zÄÖÜäöüß_0-9]*$/;
@@ -58,7 +90,11 @@ function tokens(text: string): string[] {
     (token) => !/^(\d|\.|[A-Za-zÄÖÜäöüß_]|[-+*/^();])/.test(token),
   );
   if (bad) {
-    throw new FormulaError(`The formula has a sign it doesn't know: ${bad}`);
+    throw new FormulaError(
+      `The formula has a sign it doesn't know: ${bad}`,
+      "formula.sign",
+      { sign: bad },
+    );
   }
   return found;
 }
@@ -67,18 +103,24 @@ function tokens(text: string): string[] {
 export function parseFormula(text: string): Node {
   const list = tokens(text.trim().replace(/^=/, ""));
   if (list.length === 0) {
-    throw new FormulaError("The formula is empty.");
+    throw new FormulaError("The formula is empty.", "formula.empty");
   }
   let at = 0;
   const peek = () => list[at];
   const take = (expected?: string) => {
     const token = list[at];
     if (expected !== undefined && token !== expected) {
-      throw new FormulaError(
-        token === undefined
-          ? `The formula ends where it needs ${expected}.`
-          : `The formula has ${token} where it needs ${expected}.`,
-      );
+      throw token === undefined
+        ? new FormulaError(
+            `The formula ends where it needs ${expected}.`,
+            "formula.ends",
+            { needs: expected },
+          )
+        : new FormulaError(
+            `The formula has ${token} where it needs ${expected}.`,
+            "formula.needs",
+            { has: token, needs: expected },
+          );
     }
     at += 1;
     return token as string;
@@ -124,6 +166,8 @@ export function parseFormula(text: string): Node {
     if (token === undefined) {
       throw new FormulaError(
         "The formula ends where it needs a number or a name.",
+        "formula.ends",
+        { needs: NUMBER_OR_NAME },
       );
     }
     if (token === "(") {
@@ -152,11 +196,17 @@ export function parseFormula(text: string): Node {
     }
     throw new FormulaError(
       `The formula has ${token} where it needs a number or a name.`,
+      "formula.needs",
+      { has: token, needs: NUMBER_OR_NAME },
     );
   };
   const tree = sum();
   if (at < list.length) {
-    throw new FormulaError(`The formula has ${list[at]} where it should end.`);
+    throw new FormulaError(
+      `The formula has ${list[at]} where it should end.`,
+      "formula.end",
+      { has: list[at] as string },
+    );
   }
   return tree;
 }
@@ -193,7 +243,11 @@ export function evaluate(
         const value =
           values.get(node.name) ?? CONSTANTS[node.name.toLowerCase()];
         if (value === undefined) {
-          throw new FormulaError(`The document has no parameter ${node.name}.`);
+          throw new FormulaError(
+            `The document has no parameter ${node.name}.`,
+            "formula.unknown",
+            { name: node.name },
+          );
         }
         return value;
       }
@@ -210,7 +264,10 @@ export function evaluate(
             return a * b;
           case "/":
             if (b === 0) {
-              throw new FormulaError("The formula divides by 0.");
+              throw new FormulaError(
+                "The formula divides by 0.",
+                "formula.divides",
+              );
             }
             return a / b;
           default:
@@ -220,10 +277,18 @@ export function evaluate(
       case "call": {
         const fn = FUNCTIONS[node.name.toLowerCase()];
         if (!fn) {
-          throw new FormulaError(`The formula has no function ${node.name}.`);
+          throw new FormulaError(
+            `The formula has no function ${node.name}.`,
+            "formula.function",
+            { name: node.name },
+          );
         }
         if (fn.arity !== "many" && node.args.length !== fn.arity) {
-          throw new FormulaError(`${node.name} takes ${fn.arity} value(s).`);
+          throw new FormulaError(
+            `${node.name} takes ${fn.arity} value(s).`,
+            "formula.takes",
+            { name: node.name, count: fn.arity },
+          );
         }
         return fn.run(...node.args.map(run));
       }
@@ -231,7 +296,10 @@ export function evaluate(
   };
   const value = run(parseFormula(text));
   if (!Number.isFinite(value)) {
-    throw new FormulaError("The formula has no finite value.");
+    throw new FormulaError(
+      "The formula has no finite value.",
+      "formula.finite",
+    );
   }
   return value;
 }
@@ -258,6 +326,8 @@ export function parameterValues(
       const loop = [...visiting.slice(visiting.indexOf(name)), name];
       throw new FormulaError(
         `The parameters refer to each other in a loop: ${loop.join(" → ")}.`,
+        "formula.loop",
+        { loop: loop.join(" → ") },
       );
     }
     // Only the names of the map come here, which each have an expression.

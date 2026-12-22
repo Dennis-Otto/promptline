@@ -38,6 +38,7 @@ import {
 } from "../src/shared/document/materials.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { germanRefusal } from "./refused.ts";
 
 const PLYWOOD = MATERIALS[0] as Material;
 const THUMBNAIL = "data:image/png;base64,iVBORw0KGgo=";
@@ -572,6 +573,10 @@ describe("the presets of a material", () => {
     assert.throws(
       () => withPreset(full, "cut", "One more", light),
       /at most 20 presets/,
+    );
+    assert.equal(
+      germanRefusal(() => withPreset(full, "cut", "One more", light)),
+      "Ein Prozess eines Materials behält höchstens 20 Presets: Lösche zuerst eines.",
     );
     // One of a name it has stays possible.
     withPreset(full, "cut", "P 3", light);

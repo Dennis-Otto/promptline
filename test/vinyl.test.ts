@@ -38,6 +38,7 @@ import {
 import { weedingCuts } from "../src/shared/document/weeding.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { decodePng, encodePng } from "../src/shared/png.ts";
+import { germanRefusal } from "./refused.ts";
 
 const C1 = { width: 304.8, height: 304.8, machine: "c1" };
 
@@ -196,6 +197,10 @@ describe("vinyl in colours", () => {
       { type: "add-object", layer: "design", index: 1, object: picture() },
     ]).document;
     assert.throws(() => vinylEdit(pictured, ["photo"]), /vectorize_picture/);
+    assert.match(
+      germanRefusal(() => vinylEdit(pictured, ["photo"])),
+      / ist ein Bild und lässt sich nicht aus Folie schneiden: Zeichne es zuerst in Farben nach\.$/,
+    );
     const empty = applyAll(document, [
       {
         type: "add-object",
@@ -211,6 +216,10 @@ describe("vinyl in colours", () => {
       },
     ]).document;
     assert.throws(() => vinylEdit(empty, ["flat"]), /has an outline/);
+    assert.equal(
+      germanRefusal(() => vinylEdit(empty, ["flat"])),
+      "Keines der Objekte hat einen Umriss zum Schneiden.",
+    );
     const variants = applyAll(
       design([shape("red", 20, "#e03131"), shape("blue", 60, "#1971c2")]),
       [{ type: "update-object", id: "blue", patch: { variant: "A" } }],
@@ -229,6 +238,10 @@ describe("vinyl in colours", () => {
     assert.throws(
       () => vinylEdit(drafted, ["red", "blue"]),
       /Pick a variant first/,
+    );
+    assert.match(
+      germanRefusal(() => vinylEdit(drafted, ["red", "blue"])),
+      /^Nimm zuerst eine Variante/,
     );
     const many = applyAll(
       design([shape("red", 20, "#e03131"), shape("blue", 60, "#1971c2")]),

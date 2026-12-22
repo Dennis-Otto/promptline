@@ -1915,6 +1915,74 @@ const EN = {
   "parameters.name": "Name",
   "parameters.expression": "Value or formula",
   "inspector.keepRatio": "Keep the proportions",
+  "formula.sign": "The formula has a sign that it doesn't know: {sign}",
+  "formula.empty": "The formula is empty.",
+  "formula.ends": "The formula ends where it needs {needs}.",
+  "formula.needs": "The formula has {has} where it needs {needs}.",
+  "formula.numberOrName": "a number or a name",
+  "formula.end": "The formula has {has} where it should end.",
+  "formula.unknown": "The drawing has no parameter {name}.",
+  "formula.divides": "The formula divides by 0.",
+  "formula.function": "There is no function {name}.",
+  "formula.takes":
+    "{name} takes another number of values, parted by semicolons: {count}.",
+  "formula.finite": "The formula comes to no finite number.",
+  "formula.loop": "The parameters refer to each other in a loop: {loop}.",
+  "formula.name":
+    "The name of a parameter is letters, digits and underscores, a letter first, not {name}.",
+  "formula.shape": "{field} can't be {value} here.",
+  "refused.gone": "The object is gone.",
+  "refused.locked":
+    "{name} is locked or lies on a locked layer: unlock it first.",
+  "refused.noOutline": "None of the objects has an outline to cut.",
+  "refused.plates":
+    "{count} more plates are too many: a drawing has at most {most}.",
+  "refused.presets":
+    "A process of a material keeps at most {most} presets: delete one first.",
+  "refused.stretchFlat":
+    "The path is flattened to a line, so it has no length to stretch.",
+  "refused.stretchNothing":
+    "No line of the path crosses the cut at {at} mm, so nothing stretches there.",
+  "refused.stretchCurve":
+    "A curve crosses the cut at {at} mm, which only straight lines may: cut where straight lines run, such as along a stake.",
+  "refused.stretchFold":
+    "The straight lines at {at} mm run {room} mm without a corner, so the path gets shorter there by less than that.",
+  "refused.stretchNone":
+    "{name} has no place that only straight lines cross, so it can't stretch that way.",
+  "refused.living":
+    "These numbers make no hinge: the part is too narrow across the bend for slits in material this thick, or the bend is too tight.",
+  "refused.livingEdge":
+    "The bend takes {flex} mm, but {name} is only {length} mm long there: bend it less or round a smaller radius.",
+  "refused.stickerContour":
+    "The sticker needs a closed contour to cut: make a sticker of the design first, or select its contour with it.",
+  "refused.sheetLarge":
+    "The sheet of {width} × {height} mm is larger than the artboard.",
+  "refused.stickerLarge":
+    "The sticker is larger than the sheet within its edges.",
+  "refused.peelBorder":
+    "The peel border of the sticker can't be computed: take a tab, or no peel help.",
+  "refused.vinylPicture":
+    "{name} is a picture, which can't be cut from vinyl: trace it in colours first.",
+  "refused.vinylVariant":
+    "Take a variant first: each colour goes on a plate of its own, where the variants lie now.",
+  "refused.ironNone":
+    "No layer cuts anything to iron on: cut the design in vinyl first with Iron-on vinyl switched on, or choose at a layer that cuts what it is ironed on as.",
+  "refused.ironWide":
+    "The design is {width} mm wide, more than {share} % of the {garment} mm of the garment: make it smaller, or place it on the chest or the back.",
+  "refused.ironNotch":
+    "Piece {number} of {name} is printed and fits its window more than one way round, and its cut leaves no {margin} mm around the print for a notch: cut it at least 2 mm outside the print.",
+  "refused.ironOver":
+    "Piece {number} of {name} comes over {edge} or the notch of the crease: place the design further from it.",
+  "refused.ironLarge":
+    "The template is {width} × {height} mm, larger than the {areaWidth} × {areaHeight} mm that the X1 cuts: make the design smaller, or bring it nearer {edge}.",
+  "refused.ironLargeC1":
+    "The template is {width} × {height} mm, larger than the {areaWidth} × {areaHeight} mm that the C1 cuts: make the design smaller, bring it nearer {edge}, or take a template of plywood from the X1.",
+  "ironTemplate.edge.neck": "the collar",
+  "ironTemplate.edge.brim": "the brim",
+  "ironTemplate.edge.straight": "the edge",
+  "ironTemplate.refused": "{field}: a number from {least} to {most} mm.",
+  "refused.repeatMany": "A repeat makes at most {most} objects.",
+  "refused.spread": "The count is a whole number from 2 to {most}.",
   "parameters.none":
     "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
@@ -5981,6 +6049,74 @@ const DE: Record<MessageKey, string> = {
   "parameters.name": "Name",
   "parameters.expression": "Wert",
   "inspector.keepRatio": "Seitenverhältnis beibehalten",
+  "formula.sign": "Die Formel hat ein Zeichen, das sie nicht kennt: {sign}",
+  "formula.empty": "Die Formel ist leer.",
+  "formula.ends": "Die Formel endet, wo sie {needs} braucht.",
+  "formula.needs": "In der Formel steht {has}, wo sie {needs} braucht.",
+  "formula.numberOrName": "eine Zahl oder einen Namen",
+  "formula.end": "In der Formel steht {has}, wo sie enden sollte.",
+  "formula.unknown": "Die Zeichnung hat keinen Parameter {name}.",
+  "formula.divides": "Die Formel teilt durch 0.",
+  "formula.function": "Eine Funktion {name} gibt es nicht.",
+  "formula.takes":
+    "{name} nimmt eine andere Anzahl an Werten, mit Strichpunkten getrennt: {count}.",
+  "formula.finite": "Die Formel ergibt keine endliche Zahl.",
+  "formula.loop": "Die Parameter verweisen im Kreis aufeinander: {loop}.",
+  "formula.name":
+    "Der Name eines Parameters besteht aus Buchstaben, Ziffern und Unterstrichen, mit einem Buchstaben am Anfang, nicht {name}.",
+  "formula.shape": "{field} kann hier nicht {value} sein.",
+  "refused.gone": "Das Objekt ist nicht mehr da.",
+  "refused.locked":
+    "{name} ist gesperrt oder liegt auf einer gesperrten Ebene: Entsperre das zuerst.",
+  "refused.noOutline": "Keines der Objekte hat einen Umriss zum Schneiden.",
+  "refused.plates":
+    "{count} weitere Platten sind zu viele: Eine Zeichnung hat höchstens {most}.",
+  "refused.presets":
+    "Ein Prozess eines Materials behält höchstens {most} Presets: Lösche zuerst eines.",
+  "refused.stretchFlat":
+    "Der Pfad ist zu einer Linie zusammengedrückt und hat keine Länge zum Strecken.",
+  "refused.stretchNothing":
+    "Keine Linie des Pfads kreuzt den Schnitt bei {at} mm, dort streckt sich nichts.",
+  "refused.stretchCurve":
+    "Eine Kurve kreuzt den Schnitt bei {at} mm, das dürfen nur gerade Linien: Schneide dort, wo gerade Linien laufen, etwa entlang eines Stabs.",
+  "refused.stretchFold":
+    "Die geraden Linien bei {at} mm laufen {room} mm ohne Ecke, dort lässt sich der Pfad nur um weniger als das kürzen.",
+  "refused.stretchNone":
+    "{name} hat keine Stelle, die nur gerade Linien kreuzen, und lässt sich in dieser Richtung nicht strecken.",
+  "refused.living":
+    "Diese Zahlen ergeben kein Scharnier: Das Teil ist quer zur Biegung zu schmal für Schlitze in so starkem Material, oder die Biegung ist zu eng.",
+  "refused.livingEdge":
+    "Die Biegung braucht {flex} mm, {name} ist dort aber nur {length} mm lang: Biege weniger oder um einen kleineren Radius.",
+  "refused.stickerContour":
+    "Der Sticker braucht eine geschlossene Kontur zum Schneiden: Mach aus dem Motiv zuerst einen Sticker, oder wähle seine Kontur mit aus.",
+  "refused.sheetLarge":
+    "Der Bogen von {width} × {height} mm ist größer als die Arbeitsfläche.",
+  "refused.stickerLarge":
+    "Der Sticker ist größer als der Bogen innerhalb seiner Ränder.",
+  "refused.peelBorder":
+    "Der Abziehrand des Stickers lässt sich nicht berechnen: Nimm eine Lasche oder keine Abziehhilfe.",
+  "refused.vinylPicture":
+    "{name} ist ein Bild und lässt sich nicht aus Folie schneiden: Zeichne es zuerst in Farben nach.",
+  "refused.vinylVariant":
+    "Nimm zuerst eine Variante: Jede Farbe kommt auf eine eigene Platte, und dort liegen jetzt die Varianten.",
+  "refused.ironNone":
+    "Keine Ebene schneidet etwas zum Aufbügeln: Schneide das Motiv zuerst als Flexfolie, oder wähle bei einer Ebene, die schneidet, als was sie aufgebügelt wird.",
+  "refused.ironWide":
+    "Das Motiv ist {width} mm breit, mehr als {share} % der {garment} mm des Kleidungsstücks: Mach es kleiner, oder setze es auf die Brust oder den Rücken.",
+  "refused.ironNotch":
+    "Teil {number} von {name} ist bedruckt und passt in mehr als einer Lage in sein Fenster, und sein Schnitt lässt um den Druck keine {margin} mm für eine Kerbe: Schneide es mindestens 2 mm außerhalb des Drucks.",
+  "refused.ironOver":
+    "Teil {number} von {name} ragt über {edge} oder die Kerbe des Mittelbruchs: Setze das Motiv weiter weg davon.",
+  "refused.ironLarge":
+    "Die Schablone misst {width} × {height} mm, mehr als die {areaWidth} × {areaHeight} mm, die der X1 schneidet: Mach das Motiv kleiner, oder setze es näher an {edge}.",
+  "refused.ironLargeC1":
+    "Die Schablone misst {width} × {height} mm, mehr als die {areaWidth} × {areaHeight} mm, die der C1 schneidet: Mach das Motiv kleiner, setze es näher an {edge}, oder nimm eine Schablone aus Sperrholz vom X1.",
+  "ironTemplate.edge.neck": "den Kragen",
+  "ironTemplate.edge.brim": "den Schirm",
+  "ironTemplate.edge.straight": "den Rand",
+  "ironTemplate.refused": "{field}: eine Zahl von {least} bis {most} mm.",
+  "refused.repeatMany": "Eine Wiederholung erstellt höchstens {most} Objekte.",
+  "refused.spread": "Die Anzahl ist eine ganze Zahl von 2 bis {most}.",
   "parameters.none":
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",

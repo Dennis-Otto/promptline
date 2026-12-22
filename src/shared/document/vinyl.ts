@@ -200,6 +200,7 @@ export function vinylEdit(
   if (picture) {
     throw new DocumentError(
       `${picture.name} is a picture, which vinyl doesn't cut: turn it into shapes of its colours first (vectorize_picture).`,
+      { key: "refused.vinylPicture", values: { name: picture.name } },
     );
   }
   const boxes = objects.flatMap((object) => {
@@ -207,7 +208,9 @@ export function vinylEdit(
     return box && objectLines(object).length > 0 ? [box] : [];
   });
   if (boxes.length === 0) {
-    throw new DocumentError("None of the objects has an outline to cut.");
+    throw new DocumentError("None of the objects has an outline to cut.", {
+      key: "refused.noOutline",
+    });
   }
   const design = around(boxes);
   const colors = [...new Set(objects.map(vinylColor))];
@@ -221,11 +224,13 @@ export function vinylEdit(
   if (more > 0 && variantsOf(document).length > 0) {
     throw new DocumentError(
       "Pick a variant first: each colour of the vinyl goes on a plate of its own, where the variants lie now.",
+      { key: "refused.vinylVariant" },
     );
   }
   if (plates + more > MAX_PLATES) {
     throw new DocumentError(
       `Each colour goes on a plate of its own, and ${colors.length} colours take more plates than the ${MAX_PLATES} that a drawing has.`,
+      { key: "refused.plates", values: { count: more, most: MAX_PLATES } },
     );
   }
   let running = document;

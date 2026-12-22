@@ -322,7 +322,7 @@ import {
   registrationEdit,
   stickerEdit,
 } from "../shared/document/print-cut.ts";
-import { repeatEdit } from "../shared/document/repeat.ts";
+import { MAX_COPIES, repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
 import { sidedNames } from "../shared/document/sides.ts";
@@ -331,7 +331,7 @@ import {
   singleLineFont,
 } from "../shared/document/single-line.ts";
 import { smoothEdit } from "../shared/document/smooth-path.ts";
-import { spreadEdit } from "../shared/document/spread.ts";
+import { MAX_ALONG, spreadEdit } from "../shared/document/spread.ts";
 import {
   DEFAULT_STAMP,
   STAMP_RUBBER,
@@ -414,6 +414,7 @@ import {
   recipeName,
   recipePrompts,
 } from "../shared/recipes.ts";
+import { refusalWords } from "../shared/refusal.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { GridChoice, Settings } from "../shared/settings.ts";
 import {
@@ -9523,7 +9524,7 @@ inspector.addEventListener("change", (event) => {
     const name =
       input.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
     if (name) {
-      commitParameter(input, parameterEdit(current, name, input.value));
+      commitParameter(input, parameterStep(current, name, input.value));
     }
     return;
   }
@@ -11322,7 +11323,11 @@ inspector.addEventListener("click", (event) => {
               boundsOf(object, measure),
             );
       if (typeof made === "string") {
-        act.title = made;
+        // The numbers are right each by itself, so the copies are too many.
+        act.title =
+          typeof repeat === "string"
+            ? repeat
+            : text("refused.repeatMany", { most: MAX_COPIES });
         act.setAttribute("aria-invalid", "true");
         return;
       }
@@ -11339,7 +11344,8 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       const made = spreadEdit(current, id, Number(spreadCount.trim()));
       if (typeof made === "string") {
-        act.title = made;
+        // The object follows a side, or the button wouldn't be there: the count is wrong.
+        act.title = text("refused.spread", { most: MAX_ALONG });
         act.setAttribute("aria-invalid", "true");
         return;
       }
@@ -13809,7 +13815,7 @@ presetForm.addEventListener("submit", (event) => {
       ? renamedPreset(material, process, asked.renamed, field.value)
       : withPreset(material, process, field.value, laser, layer.kerf).material;
   } catch (error) {
-    refusal.textContent = (error as Error).message;
+    refusal.textContent = refusalWords(error, locale);
     refusal.hidden = false;
     return;
   }
@@ -16557,6 +16563,16 @@ addEventListener(
 
 // The parameters below the artboard: a value or a formula for each, one that is new,
 // and one that goes; each change computes every field that names it, in one step.
+/** The step of a parameter, or why not in the language of the window. */
+function parameterStep(
+  shown: Document,
+  name: string,
+  expression: string | null,
+) {
+  return parameterEdit(shown, name, expression, undefined, (error) =>
+    refusalWords(error, locale),
+  );
+}
 /** Commits the step of a parameter, or marks the field with why not. */
 function commitParameter(
   field: HTMLElement,
@@ -16586,7 +16602,7 @@ function changeParameter(what: string, from: HTMLElement) {
     const name =
       from.closest<HTMLElement>("[data-parameter]")?.dataset.parameter;
     if (name) {
-      commitParameter(from, parameterEdit(current, name, null));
+      commitParameter(from, parameterStep(current, name, null));
     }
     return;
   }
@@ -16597,7 +16613,7 @@ function changeParameter(what: string, from: HTMLElement) {
     'input[name="parameter-new"]',
   );
   if (name && value && name.value.trim() && value.value.trim()) {
-    const edit = parameterEdit(current, name.value.trim(), value.value);
+    const edit = parameterStep(current, name.value.trim(), value.value);
     // Taken, the row is empty for the next one.
     if (edit && typeof edit !== "string") {
       name.value = "";
@@ -18889,7 +18905,7 @@ function weedingMade(): ReturnType<typeof weedingEdit> | string | null {
             layer: text("sticker.layer"),
           });
   } catch (error) {
-    made = (error as Error).message;
+    made = refusalWords(error, locale);
   }
   return made;
 }
@@ -18940,7 +18956,7 @@ function vinylMade(): ReturnType<typeof vinylEdit> | string | null {
           vinylNamesOf(locale),
         );
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showVinylPreview = previewSheet(vinylSheet, vinylForm, vinylMade);
@@ -18989,12 +19005,10 @@ ironTemplateForm.addEventListener("change", (event) => {
   if (field.name !== "garment") {
     return;
   }
-  const kept = readIronTemplateSheet({
-    ...ironTemplateValues(),
-    size: "",
-    distance: "",
-    width: "",
-  });
+  const kept = readIronTemplateSheet(
+    { ...ironTemplateValues(), size: "", distance: "", width: "" },
+    locale,
+  );
   // A number typed wrong goes with the garment before.
   const chosen =
     typeof kept === "string"
@@ -19015,13 +19029,13 @@ function ironTemplateMade():
   if (!current) {
     return null;
   }
-  const template = readIronTemplateSheet(ironTemplateValues());
+  const template = readIronTemplateSheet(ironTemplateValues(), locale);
   try {
     return typeof template === "string"
       ? template
       : ironTemplateEdit(current, template, ironTemplateNamesOf(locale));
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showIronTemplatePreview = previewSheet(
@@ -19431,7 +19445,7 @@ async function stickerMade(): Promise<
         : sheetMade;
     }
   } catch (error) {
-    made = (error as Error).message;
+    made = refusalWords(error, locale);
   }
   return made;
 }
@@ -19719,7 +19733,7 @@ function foldingMade(): ReturnType<typeof foldingWithTextEdit> | string | null {
       foldingTextNamesOf(locale),
     );
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showFoldingPreview = previewSheet(foldingSheet, foldingForm, foldingMade);
@@ -20281,8 +20295,9 @@ function boxMade(): ReturnType<typeof boxEdit> | string | null {
       typeof size === "string" || !layer
         ? String(size)
         : boxEdit(current, size, { x: boxAt[0], y: boxAt[1], layer: layer.id });
-  } catch (error) {
-    made = (error as Error).message;
+  } catch {
+    // Only its numbers make no box.
+    made = text("refused.box");
   }
   return made;
 }
@@ -20521,7 +20536,7 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
       mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);
     return generators.mechanismEdit(current, kit, { x, y, layer: layer.id });
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showMechanismPreview = previewSheet(
@@ -20582,7 +20597,7 @@ function livingMade(): (Edit & { id: string }) | string | null {
       thickness: sheetThickness(current),
     });
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showLivingPreview = previewSheet(livingSheet, livingForm, livingMade);
@@ -20629,7 +20644,7 @@ function stretchMade(): Edit | string | null {
   try {
     return generators.stretchEdit(current, stretchPath, request);
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showStretchPreview = previewSheet(stretchSheet, stretchForm, stretchMade);
@@ -20679,7 +20694,7 @@ function slotsMade(): Edit | string | null {
   try {
     return generators.keepSlotsEdit(current, slotsObjects, wanted);
   } catch (error) {
-    return (error as Error).message;
+    return refusalWords(error, locale);
   }
 }
 const showSlotsPreview = previewSheet(slotsSheet, slotsForm, slotsMade);

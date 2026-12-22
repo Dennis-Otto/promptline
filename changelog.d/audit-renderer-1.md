@@ -7,6 +7,7 @@
 - A button, a list and a box of the inspector reached by the keyboard keep the focus after they were used.
 - An address typed to pair a device stays in its field as the search ends, and so does the focus.
 - The width or height typed for a turned ellipse no longer moves it to the side: its left or top edge stays, as that of one that isn't turned.
+- The window says in German, too, why a formula, a parameter, a stretch, a living hinge, a sticker sheet, vinyl in colours, weeding lines, words on a card or an iron-on template can't be made, and what helps there. It showed the English words meant for the agent, with the names of its tools.
 
 ### Performance
 
