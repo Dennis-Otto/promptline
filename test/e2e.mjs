@@ -5086,14 +5086,15 @@ async function steps(page, app) {
     null,
     { timeout: 5_000 },
   );
+  const kerfFile = file.replace(/\.promptline$/, "-kerf.svg");
   await app.evaluate(({ dialog }, chosen) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen });
-  }, svgFile);
+  }, kerfFile);
   await page.evaluate(() => window.app.project("export"));
   const kerfed = await app.evaluate(
     (_electron, path) =>
       process.getBuiltinModule("node:fs").readFileSync(path, "utf8"),
-    svgFile,
+    kerfFile,
   );
   expect(
     kerfed !== svg && kerfed.includes('data-process="cut"'),
