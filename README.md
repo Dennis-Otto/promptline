@@ -81,6 +81,7 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 - **In 3D before you cut.** Turn the assembled piece, take it apart, get an assembly guide as a PDF and product pictures for your shop ([in 3D](docs/3d.md)).
 - **From a 3D model to a kit.** Drop an STL or a 3MF onto the window: it comes apart into boards with fingers and slots, or into layers ([a 3D model in flat parts](docs/3d.md#a-3d-model-in-flat-parts)).
 - **Inside crystal.** Photos, texts and 3D models as a cloud of points in K9 glass, for the X1 with its UV module ([inside a crystal](docs/xtool-devices.md#inside-a-crystal)).
+- **Round a cup.** Cups, tumblers and bottles drawn as they stand, for the rotary attachment of the O1 and, still experimental, of the X1 ([round a cup](docs/xtool-devices.md#round-a-cup-on-the-x1)).
 - **Print and cut.** Every tool of the C1 and prints of the O1 in passes, cut out by the X1 or the C1. Several parts are experimental ([on several devices](docs/xtool-devices.md#a-project-on-several-devices)), and a guide leads you through [a test of each on your own](docs/xtool-devices.md#a-checklist-for-the-first-tests).
 - **Small production.** Names and orders from a list, nested onto as many plates as they need, with the time, the price and a quote as a PDF ([series and orders](docs/features.md#small-production)).
 - **Pictures that engrave well.** Subjects cut out, line drawings, text read and every dither method compared, all on your computer ([pictures](docs/pictures.md)).

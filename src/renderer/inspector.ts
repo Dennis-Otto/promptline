@@ -57,11 +57,21 @@ import {
   LOOK_RANGES,
 } from "../shared/document/crystal.ts";
 import {
+  bedAway,
+  CUP_ENDS,
+  CUP_GRIPS,
   CUP_RANGES,
+  type CupEnd,
+  type CupGrip,
   cupArtboard,
+  cupDiameters,
   cupOf,
   cupProblem,
+  isRotary,
+  movedCup,
   narrower,
+  ROTARY,
+  X1_ROTARY,
 } from "../shared/document/cup.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import {
@@ -435,6 +445,14 @@ const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
   right: TextAlignEnd,
 };
 
+/** Rows of buttons that each choose one, below a title. */
+interface Choices {
+  readonly title: string;
+  /** Why it is marked Experimental, as the tooltip of its tag says; none where it ran on a real device. */
+  readonly untried?: string;
+  readonly rows: readonly (readonly Action[])[];
+}
+
 export interface Inspection {
   /** What is selected, which decides the buttons in sight: none for the artboard. */
   readonly kind?: "text" | "shape" | "image" | "several" | "part";
@@ -467,10 +485,9 @@ export interface Inspection {
    * The crystal that the artboard is the front of, or how the selection lies inside it:
    * rows of buttons that each choose one, such as its shape or a form.
    */
-  readonly crystal?: {
-    readonly title: string;
-    readonly rows: readonly (readonly Action[])[];
-  };
+  readonly crystal?: Choices;
+  /** How the rotary attachment of the X1 holds the cup that the artboard is the surface of. */
+  readonly rotary?: Choices;
   /** The title of the buttons of the actions that are icons, such as the lines of a text. */
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
@@ -618,13 +635,13 @@ export function readRepeat(
 
 /**
  * The name of a machine in the language of the window: the O1's with its board, said
- * so, and the X1's inside a crystal; the others' as they are named.
+ * so, and the X1's round a cup and inside a crystal; the others' as they are named.
  */
 export function machineName(
   machine: Machine,
   text: Text = textOf("en"),
 ): string {
-  return isO1(machine.id) || machine.crystal
+  return isO1(machine.id) || machine.rotary || machine.crystal
     ? text(`machine.${machine.id}` as MessageKey)
     : machine.name;
 }
@@ -894,7 +911,16 @@ function artboardInspection(
       ? text("inspector.sizeOn", {
           ...size,
           machine: machineName(machine, text),
-        }) + (narrow > 0 ? text("inspector.cupNarrower", { narrow }) : "")
+        }) +
+        (narrow > 0
+          ? text(
+              // On the rollers of the X1's attachment, nothing makes up for it.
+              cup?.grip === "rollers"
+                ? "inspector.cupNarrowerRolled"
+                : "inspector.cupNarrower",
+              { narrow },
+            )
+          : "")
       : text("inspector.size", size),
     fields: [
       ...(cup
@@ -926,6 +952,29 @@ function artboardInspection(
           ]
         : []),
     ],
+    // How the RA3 of the X1 holds the cup, and which end of it lies at the motor.
+    ...(cup && machine?.id === X1_ROTARY
+      ? {
+          rotary: {
+            title: text("inspector.rotary"),
+            untried: text("inspector.rotaryUntried"),
+            rows: [
+              CUP_GRIPS.map((grip) => ({
+                act: `cup-grip:${grip}`,
+                label: text(`inspector.grip.${grip}`),
+                hint: text(`hint.grip.${grip}`),
+                pressed: cup.grip === grip,
+              })),
+              CUP_ENDS.map((end) => ({
+                act: `cup-motor:${end}`,
+                label: text(`inspector.motorEnd.${end}`),
+                hint: text(`hint.motorEnd.${end}`),
+                pressed: cup.motorEnd === end,
+              })),
+            ],
+          },
+        }
+      : {}),
     ...(crystal
       ? {
           crystal: {
@@ -990,7 +1039,7 @@ function artboardInspection(
             },
           ]),
     ],
-    hint: text("inspector.artboardHint"),
+    hint: text(cup ? "inspector.cupHint" : "inspector.artboardHint"),
     parameters: parameterRows(document, locale),
   };
 }
@@ -2640,7 +2689,8 @@ export function inspectorHtml(
     `<form class="fields">${fields}</form>` +
     ppi +
     warning +
-    crystalHtml(inspection) +
+    choicesHtml(inspection.rotary, text) +
+    choicesHtml(inspection.crystal, text) +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.passes ? passStackHtml(inspection.passes, locale) : "") +
     (inspection.gradient
@@ -2654,21 +2704,24 @@ export function inspectorHtml(
   );
 }
 
-/** The rows of buttons of the crystal, each of which chooses one, as the inspection lists them. */
-function crystalHtml(inspection: Inspection): string {
-  if (!inspection.crystal) {
+/** Rows of buttons, each of which chooses one, such as those of the crystal, as the inspection lists them. */
+function choicesHtml(choices: Choices | undefined, text: Text): string {
+  if (!choices) {
     return "";
   }
-  const { title, rows } = inspection.crystal;
+  const { title, untried, rows } = choices;
+  const tag = untried
+    ? ` <span class="experimental" title="${escapeHtml(untried)}">${escapeHtml(text("laser.experimental"))}</span>`
+    : "";
   return (
-    `<div class="crystal-look" role="group" aria-label="${escapeHtml(title)}"><span class="crystal-look-title">${escapeHtml(title)}</span>` +
+    `<div class="crystal-look" role="group" aria-label="${escapeHtml(title)}"><span class="crystal-look-title">${escapeHtml(title)}${tag}</span>` +
     rows
       .map(
         (row) =>
           `<div class="crystal-look-row">${row
             .map(
               (action) =>
-                `<button type="button" class="crystal-option" data-act="${escapeHtml(action.act)}" aria-pressed="${action.pressed === true}">${escapeHtml(action.label)}</button>`,
+                `<button type="button" class="crystal-option" data-act="${escapeHtml(action.act)}"${action.hint ? ` title="${escapeHtml(action.hint)}"` : ""} aria-pressed="${action.pressed === true}">${escapeHtml(action.label)}</button>`,
             )
             .join("")}</div>`,
       )
@@ -2833,9 +2886,9 @@ export function artboardEdit(
 }
 
 /**
- * The step that lays the artboard round a cup on the O1's rotary attachment, the print
- * as long as `length` along it; the refusal where the cup is wrong, and null where it
- * stays.
+ * The step that lays the artboard round a cup on the rotary attachment that it is on, the
+ * O1's or the X1's, the design as long as `length` along it; the refusal where the cup is
+ * wrong, and null where it stays.
  */
 export function cupEdit(
   document: Document,
@@ -2844,11 +2897,16 @@ export function cupEdit(
   text: Text = textOf("en"),
 ): Edit | string | null {
   if (cupProblem(cup) !== null) {
-    const [low, high] = CUP_RANGES.diameter;
+    const [low, high] = cupDiameters(cup);
     const [none, most] = CUP_RANGES.handle;
     return text("refused.cup", { low, high, none, most });
   }
-  const artboard = cupArtboard(cup, length);
+  const { machine } = document.artboard;
+  const artboard = cupArtboard(
+    cup,
+    length,
+    isRotary(machine) ? machine : ROTARY,
+  );
   if (JSON.stringify(artboard) === JSON.stringify(document.artboard)) {
     return null;
   }
@@ -2858,8 +2916,27 @@ export function cupEdit(
       : `${formatMm(cup.top)}/${formatMm(cup.bottom)}`;
   return {
     label: `Lay the artboard round a cup of ${diameters} mm`,
-    operations: [{ type: "set-artboard", artboard }],
+    operations: [{ type: "set-artboard", artboard }, ...bedAway(document)],
   };
+}
+
+/** The step of a button of the rotary attachment of the X1: what holds the cup, or which end of it lies at the motor. */
+function cupActEdit(document: Document, act: string): Edit | null {
+  const [kind, value] = act.split(":") as [string, string];
+  const cup = cupOf(document.artboard);
+  const artboard = cupArtboard(
+    kind === "cup-grip"
+      ? { ...cup, grip: value as CupGrip }
+      : { ...cup, motorEnd: value as CupEnd },
+    document.artboard.height,
+    X1_ROTARY,
+  );
+  return JSON.stringify(artboard.cup) === JSON.stringify(cup)
+    ? null
+    : {
+        label: "Hold the cup another way",
+        operations: [{ type: "set-artboard", artboard }],
+      };
 }
 
 /**
@@ -3031,11 +3108,31 @@ export function actionEdit(
   if (act === "fit") {
     return fitEdit(document, pathBounds);
   }
+  if (act.startsWith("cup-")) {
+    return cupActEdit(document, act);
+  }
   // A machine's working area lies as xTool Studio places the design on its bed.
   const machine = allMachines(own).find((each) => `machine:${each.id}` === act);
-  return machine
-    ? artboardEdit(document, machine.width, machine.height, machine.id)
-    : null;
+  if (!machine) {
+    return null;
+  }
+  // The cup goes along from the rotary attachment of the O1 to the X1's and back.
+  const moved = movedCup(document.artboard, machine.id);
+  if (moved) {
+    return {
+      label: `Set the artboard to ${formatMm(moved.width)} × ${formatMm(moved.height)} mm`,
+      operations: [{ type: "set-artboard", artboard: moved }],
+    };
+  }
+  const edit = artboardEdit(
+    document,
+    machine.width,
+    machine.height,
+    machine.id,
+  );
+  return edit && machine.rotary
+    ? { ...edit, operations: [...edit.operations, ...bedAway(document)] }
+    : edit;
 }
 
 /**
@@ -3415,6 +3512,7 @@ export function fieldEdit(
     return cupEdit(
       document,
       {
+        ...cup,
         top: key === "cupTop" ? value : cup.top,
         bottom: key === "cupBottom" ? value : cup.bottom,
         handle: key === "cupHandle" ? value : cup.handle,

@@ -59,7 +59,7 @@ The project file keeps how many plates the drawing takes, their names, their own
 
 The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1, the C1 and the O1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
 
-- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
+- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 unless the drawing is round a cup or inside a crystal on it already, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
 - **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it. The pairing stays, its key encrypted by the keychain of the system; on a Linux without a keyring, Promptline writes no key to a file, and the device asks for its button again after the next start.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
@@ -275,6 +275,36 @@ With its UV module of 5 W, the X1 engraves inside a block of K9 crystal: xTool S
 - **For xTool Studio.** *Export for xTool Studio* writes the points as a PLY, exactly those shown, in mm, the front face up; xTool Studio imports it under *Inner engraving* as a point cloud model. Choose *Keep size* there, so that it keeps its millimetres and the distance of its points, and keep the file under 100 MB. The export also writes STL, OBJ, 3MF, AMF or GLB, a closed mesh of the bodies, for xTool Studio to make its own points of.
 - **The chat.** `set_crystal` sets the block, `place_in_crystal` how and where objects lie in it, larger, smaller, deeper or thicker, `add_3d_model` and `turn_3d_model` put in and turn a model, `render_crystal` shows it from views for the agent to look at, `show_crystal` opens the view in 3D, and `export_crystal` offers the file. [The tools](mcp.md#the-tools) say more.
 - **Not yet tested** on an X1 by Promptline: the cloud of points follows what xTool says of its mode *Inner engraving* and its files, and the block thicker than 50 mm only in the strip of 60 mm at the right edge of the bed, where the X1 takes thicker glass.
+
+### Round a cup on the X1
+
+*Experimental: no X1 has engraved round a cup from Promptline yet.* With its rotary attachment RA3, the X1 engraves round cups, tumblers, bottles, pens and rings. *X1 · Rotary* in the inspector of the artboard, the machine *xTool X1 · rotary* in the setup and in the settings, or `set_cup` in the chat, which calls it `x1-rotary`, makes the artboard the surface of the cup unrolled, upright as the cup stands, just as [for the O1](#round-a-cup) ([decision 0709](decisions/0709-a-cup-stands-upright-for-the-x1-too.md)):
+
+- **Its size.** *⌀ top* and *⌀ bottom*, 5 to 200 mm, the *Handle* in degrees, and *H*, how long the design is along the cup. The X1 starts with a mug of 80 mm. A cup that you drew for the O1 comes along with a click on *X1 · Rotary*, and goes back the same way.
+- **All round.** The left and the right edge of the artboard are the same line on the back of the cup, or the two sides of its handle, and its middle is the front. A design that goes all round has to end at both edges alike, such as a pattern whose width goes into the width of the artboard without a rest. What reaches over an edge is an error of the check.
+- **What holds it.** *Jaws outside* and *Jaws inside* are the chuck, *Rollers* the rollers of the RA3. *Top at the motor* or *Bottom at the motor* says which end lies at its motor, which is at the left in xTool Studio: the top, unless you choose, as xTool shows a tumbler, and always the wide end of a cup that tapers, which xTool wants there where the RA3 is tilted.
+- **What it does there.** Lines, areas, texts and pictures. xTool Studio offers no cut round a cup, so a layer that cuts stays out of the job, and the check says so. Each layer runs on its module as on the flat bed, but the CO2 doesn't work with the rollers: a layer that names no module runs on the diode there, as in xTool Studio.
+- **The check** also warns where the RA3 doesn't hold an end of the cup, 5 to 130 mm across for the jaws from outside, from 95 mm with their extensions, and 5 to 100 mm for the rollers; where a cup that tapers or lines are on the rollers, which xTool advises the chuck for; and it is an error where a layer names the CO2 on the rollers.
+- **A cup that tapers** comes out narrower towards its narrow end. In the chuck, the export turns on xTool Studio's image correction for areas and pictures, which widens them there; lines stay as they are. xTool advises against it for a design that goes all round: turn it off in xTool Studio then.
+- **In xTool Studio** the project opens in the mode of the chuck or of the rollers, the design turned by 90° as the RA3 holds the cup, in the automatic mode of the RA3: close the lid and press the button that models the cup, and Studio measures how thick it is, how it tapers and where it begins, before anything else runs. Then look where the design lies and move it along the cup where it has to go.
+- **Projects of xTool Studio** round a cup open on *xTool X1 · rotary*, upright again, with the diameter that Studio measured or you typed there. They come back as a straight cup without a handle, as Studio's project keeps no more of its shape.
+- **No photo of the bed.** A photo of the flat bed, a height of the red dot, *Place on Material* and *Align to marks* have no place under a cup: the sheet of the X1 offers only the live video there, and a photo that lay under the drawing goes as you choose the cup. A cup has no back to engrave as a second side either.
+
+How the project says all this comes from xTool Studio 1.11 itself, its extension of the X1 (JS001) and its editor:
+
+| What | In the project | Where it comes from |
+| --- | --- | --- |
+| The mode | `LASER_CYLINDER_CATCH` for the chuck, `LASER_CYLINDER_ROLLER` for the rollers | The editor keeps the two apart by the name of the mode; an older project says `LASER_CYLINDER` with `rotaryAttachmentType`, which Promptline reads too |
+| The RA3 | `rotaryAttachmentModel` is `ra3`, its automatic mode; `ra3_manual` is the other | The menu of the mode in the extension |
+| The jaws | `rotaryAttachmentGripMode` is `external` or `internal` | The same menu; `external` where it is missing |
+| How round | `diameter` in mm and `perimeter`, π times as much to a tenth | The fields of the manual mode, which takes up to 200 mm; the automatic mode writes over them as it measures |
+| The canvas | 770 × 630 mm, the length of the cup from left to right and the way round it from top to bottom | The area of the mode and the lines that Studio draws at 0°, 90°, 270° and 360° |
+| Where the cup begins | 125.5 mm from the left, and 15 mm on where the jaws reach over it | The place of the RA3 until Studio has measured the cup |
+| The processes | Lines, areas and pictures, no cut | The list of processes of the mode |
+
+All that a project leaves out, xTool Studio fills in: the order of the paths, the distance and the height, which it measures.
+
+- **Not yet tested** on an X1: where the design lands along the cup, which way up, and whether the image correction widens it by the right amount. [The checklist](#x1-with-a-cup-on-the-ra3) says what to look at.
 
 ## O1
 
@@ -637,6 +667,21 @@ The values of the test files for the blades of the C1 are careful values to star
 | Cut a print of the O1 out on the X1 | Does the X1 find the printed marks and cut right round the print? | White card, about 1 mm, A5. The large board of the O1. | 20 min |
 | Engraving in a crystal (UV) | Does xTool Studio take the points of Promptline, and do they lie right in the glass? | The UV module, 5 W. A crystal, 50 × 80 × 50 mm. | 30 min |
 
+### X1, with a cup on the RA3
+
+Take a straight cup that may go wrong, 60 to 90 mm across, such as an anodised tumbler, and measure its diameter with a caliper.
+
+1. **The project.** *X1 · Rotary*, both diameters typed, an arrow that points up with an L beside it in the middle of the artboard, an area on the diode, *Open in xTool Studio*. Studio should open in the mode *Chuck* with *RA3 Auto Mode* and *Outer Grip* chosen, and the arrow should point to the left, to the motor.
+2. **The model.** Set the RA3 onto its pins, the cup in the jaws with its top at the motor, the lid closed, and press the button that models it in Studio. The diameter that Studio measures should be the one of the caliper within a millimetre, and its lines at 0° and 360° should lie on the edges of what was the artboard.
+3. **Where it lies.** In Studio's preview in 3D, the arrow should stand upright on the cup with its point at the rim, not mirrored. Note how far from the jaws it begins, and compare it with the *Y* of the arrow in Promptline: this is the number that Promptline can't know before Studio has measured.
+4. **The frame.** *Framing* in Studio first: the red light should go round the place on the front of the cup where the arrow belongs.
+5. **The first engraving.** A low power, then the arrow and the L measured with a strip of paper: both as long along the cup and round it as in Promptline, within half a millimetre.
+6. **All round.** A line of 0.5 mm height as wide as the artboard: its ends should meet on the back without a step or a gap of more than half a millimetre.
+7. **The other end.** *Bottom at the motor*, the cup turned round in the jaws: the arrow should still point at the rim.
+8. **A cup that tapers,** its wide end at the motor, with a square of 30 mm near the narrow end: with Studio's image correction on, the square should be square on the cup.
+9. **The rollers.** *Rollers* in Promptline, a layer without a module of its own: Studio should open in the mode *Roller* with the diode, and turn a straight cup without a complaint of the CO2.
+10. **Back.** Save the project in Studio after it measured the cup and drop it into Promptline: the arrow should stand upright on an artboard as wide as the cup is round.
+
 ### C1, with a printed sheet on the 12-inch mat
 
 | Test | What it finds out | What it takes | About |
@@ -679,6 +724,7 @@ xTool Studio 1.11 offers no chop and no punch of the ultrasonic cutter for the C
 
 - Whether the X1 answers the measurement by the red dot as xTool Studio expects, and whether its height matches the one that xTool Studio shows on the same material.
 - Whether the head stops where the detail photo asks, and how well the photos of the close camera meet at their seams.
+- Where a design lands along a cup on the RA3 of the X1 and which way up, and by how much Studio's image correction widens it on a cup that tapers.
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
 - Whether the O1 and the C1 answer *Start scan* as they answered xTool Studio in its logs: the O1's events of each move and measurement and its report of its mode, the C1's answer to `Scan` and the result of a scan that failed.

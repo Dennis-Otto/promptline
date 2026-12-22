@@ -2496,6 +2496,41 @@ const EN = {
   "inspector.crystalInvert": "Invert",
   "setup.machine.x1-crystal": "laser, inside a crystal",
   "machine.x1-crystal": "xTool X1 · inside crystal",
+  // The X1 round a cup, on its rotary attachment RA3.
+  "setup.machine.x1-rotary": "laser, round a cup",
+  "machine.x1-rotary": "xTool X1 · rotary",
+  "inspector.rotary": "Rotary attachment RA3",
+  "inspector.cupNarrowerRolled": " · {narrow} % narrower at its narrow end",
+  "inspector.cupHint":
+    "The artboard is the surface of the cup unrolled, its middle on the front. Its left and its right edge meet on the back, or at the handle: a design all round the cup ends at both edges alike.",
+  "inspector.rotaryUntried":
+    "No X1 has engraved round a cup from Promptline yet: check in xTool Studio where the design lies and which way up, and try it first on a cup that may go wrong",
+  "inspector.grip.outside": "Jaws outside",
+  "inspector.grip.inside": "Jaws inside",
+  "inspector.grip.rollers": "Rollers",
+  "inspector.motorEnd.top": "Top at the motor",
+  "inspector.motorEnd.bottom": "Bottom at the motor",
+  "hint.grip.outside":
+    "The jaws of the chuck grip the object from outside: 5 to 95 mm across, with their extensions to 130 mm",
+  "hint.grip.inside":
+    "The jaws of the chuck grip the object from inside, such as a ring or an open tumbler",
+  "hint.grip.rollers":
+    "The object lies on the rollers: straight, 5 to 100 mm across, for areas and pictures. The CO₂ module doesn't work there, so the diode engraves unless a layer names another",
+  "hint.motorEnd.top":
+    "The top of the artboard lies at the motor, at the left in xTool Studio, as xTool shows a tumbler: on a cup that tapers, the wide end belongs there",
+  "hint.motorEnd.bottom":
+    "The bottom of the artboard lies at the motor, at the left in xTool Studio, such as for a bottle held at its base",
+  "layers.offRollers": "{module} (not on the rollers)",
+  "laser.roundCup":
+    "The artboard is the surface of a cup unrolled, so no photo of the bed fits under it. xTool Studio measures the cup on the RA3 itself.",
+  "check.rotary-co2":
+    "The layer {layer} runs on the CO₂ module, which doesn't work with the rollers of the RA3: choose another module for it, or hold the cup in the chuck.",
+  "check.rotary-size":
+    "An end of the cup is {size} mm across, which the RA3 doesn't hold there: its jaws grip 5 to 130 mm from outside, its rollers carry 5 to 100 mm.",
+  "check.rotary-taper":
+    "The cup tapers, and the rollers of the RA3 carry straight ones only: hold it in the chuck, where xTool Studio measures it along its length.",
+  "check.rotary-line":
+    "{count} {count:line runs|lines run} round a cup on the rollers: xTool Studio advises the chuck for lines and the rollers for areas and pictures.",
   "model3d.product": "Product picture…",
   "model3d.productTitle": "Product picture",
   "model3d.productHint":
@@ -6994,6 +7029,41 @@ const DE: Record<MessageKey, string> = {
   "inspector.crystalInvert": "Umkehren",
   "setup.machine.x1-crystal": "Laser, innen im Kristall",
   "machine.x1-crystal": "xTool X1 · Kristall-Innengravur",
+  // The X1 round a cup, on its rotary attachment RA3.
+  "setup.machine.x1-rotary": "Laser, rund um einen Becher",
+  "machine.x1-rotary": "xTool X1 · Drehaufsatz",
+  "inspector.rotary": "Drehaufsatz RA3",
+  "inspector.cupNarrowerRolled": " · am schmalen Ende {narrow} % schmaler",
+  "inspector.cupHint":
+    "Die Arbeitsfläche ist die abgewickelte Oberfläche des Bechers, ihre Mitte liegt vorn. Links und rechts treffen sich hinten oder am Griff: Ein Motiv rund um den Becher endet an beiden Kanten gleich.",
+  "inspector.rotaryUntried":
+    "Noch hat kein X1 aus Promptline um einen Becher graviert: Prüfe in xTool Studio, wo das Motiv liegt und wie herum, und probier es zuerst an einem Becher, der misslingen darf",
+  "inspector.grip.outside": "Backen außen",
+  "inspector.grip.inside": "Backen innen",
+  "inspector.grip.rollers": "Rollen",
+  "inspector.motorEnd.top": "Oben am Motor",
+  "inspector.motorEnd.bottom": "Unten am Motor",
+  "hint.grip.outside":
+    "Die Backen des Spannfutters greifen das Objekt von außen: 5 bis 95 mm Durchmesser, mit ihren Verlängerungen bis 130 mm",
+  "hint.grip.inside":
+    "Die Backen des Spannfutters greifen das Objekt von innen, etwa einen Ring oder einen offenen Becher",
+  "hint.grip.rollers":
+    "Das Objekt liegt auf den Rollen: gerade, 5 bis 100 mm Durchmesser, für Flächen und Bilder. Das CO₂-Modul arbeitet dort nicht, deshalb graviert die Diode, wenn eine Ebene kein anderes nennt",
+  "hint.motorEnd.top":
+    "Der obere Rand der Arbeitsfläche liegt am Motor, in xTool Studio links, wie xTool einen Becher zeigt: Bei einem konischen Becher gehört das weite Ende dorthin",
+  "hint.motorEnd.bottom":
+    "Der untere Rand der Arbeitsfläche liegt am Motor, in xTool Studio links, etwa bei einer Flasche, die am Boden gespannt ist",
+  "layers.offRollers": "{module} (nicht auf den Rollen)",
+  "laser.roundCup":
+    "Die Arbeitsfläche ist die abgewickelte Oberfläche eines Bechers, darunter passt kein Foto des Betts. xTool Studio vermisst den Becher auf dem RA3 selbst.",
+  "check.rotary-co2":
+    "Die Ebene „{layer}“ läuft mit dem CO₂-Modul, das auf den Rollen des RA3 nicht arbeitet: Wähle ein anderes Modul für sie oder spann den Becher ins Spannfutter.",
+  "check.rotary-size":
+    "Ein Ende des Bechers hat {size} mm Durchmesser, das hält der RA3 dort nicht: Seine Backen greifen von außen 5 bis 130 mm, seine Rollen tragen 5 bis 100 mm.",
+  "check.rotary-taper":
+    "Der Becher ist konisch, die Rollen des RA3 tragen aber nur gerade: Spann ihn ins Spannfutter, dort vermisst ihn xTool Studio der Länge nach.",
+  "check.rotary-line":
+    "{count} {count:Linie läuft|Linien laufen} um einen Becher auf den Rollen: Für Linien rät xTool Studio zum Spannfutter, für Flächen und Bilder zu den Rollen.",
   "model3d.product": "Produktbild …",
   "model3d.productTitle": "Produktbild",
   "model3d.productHint":

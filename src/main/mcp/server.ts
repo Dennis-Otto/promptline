@@ -140,6 +140,7 @@ export interface McpOptions {
   readonly openStep?: Workspace["openStep"];
   readonly deviceOffsets?: Workspace["deviceOffsets"];
   readonly openOffsetTest?: Workspace["openOffsetTest"];
+  readonly deviceTests?: Workspace["deviceTests"];
   readonly cutter?: Workspace["cutter"];
   /** The user's O1, for fetch_o1_scan. */
   readonly printer?: Workspace["printer"];

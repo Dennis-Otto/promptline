@@ -23,7 +23,7 @@ import {
   pairName,
   pairOf,
 } from "../shared/document/device-offset.ts";
-import { isO1 } from "../shared/document/machines.ts";
+import { isO1, takesModules } from "../shared/document/machines.ts";
 import {
   C1_MATS,
   type Document,
@@ -179,7 +179,9 @@ export function nextSheetDevice(
   const device = next?.device;
   return isO1(device)
     ? "o1"
-    : device === "x1" || device === "c1"
-      ? device
-      : undefined;
+    : takesModules(device)
+      ? "x1"
+      : device === "c1"
+        ? device
+        : undefined;
 }

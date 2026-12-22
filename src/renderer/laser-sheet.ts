@@ -64,6 +64,7 @@ import {
   type Point,
 } from "../shared/document/bed.ts";
 import { CRYSTAL_MACHINE, isCrystal } from "../shared/document/crystal.ts";
+import { X1_ROTARY } from "../shared/document/cup.ts";
 import { isO1, MACHINES, type Machine } from "../shared/document/machines.ts";
 import type { ChosenMaterial } from "../shared/document/material-library.ts";
 import {
@@ -122,13 +123,13 @@ export function deviceOf(found: Pick<FoundLaser, "code">): SheetDevice {
   return DEVICE_CODES[found.code] ?? "x1";
 }
 
-/** The device of a machine by its id: the O1 on each of its boards, the X1 inside a crystal too; none for another. */
+/** The device of a machine by its id: the O1 on each of its boards, the X1 round a cup and inside a crystal too; none for another. */
 export function machineDevice(
   machine: string | undefined,
 ): SheetDevice | undefined {
   return isO1(machine)
     ? "o1"
-    : machine === CRYSTAL_MACHINE
+    : machine === CRYSTAL_MACHINE || machine === X1_ROTARY
       ? "x1"
       : SHEET_DEVICES.find((each) => each === machine);
 }
@@ -276,7 +277,10 @@ export function deviceEdit(
 ): Edit | null {
   const { artboard, bed } = document;
   const id =
-    device === "o1" && isO1(artboard.machine) ? artboard.machine : device;
+    (device === "o1" && isO1(artboard.machine)) ||
+    (device === "x1" && artboard.machine === X1_ROTARY)
+      ? artboard.machine
+      : device;
   const machine = MACHINES.find((each) => each.id === id) as Machine;
   const operations: Operation[] = [];
   // Round a cup, the artboard is the cup's, whatever its size, and inside a crystal,
@@ -409,6 +413,7 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   "no-material": "laser.problemNoMaterial",
   "scan-failed": "laser.problemScanFailed",
   "home-failed": "laser.problemHomeFailed",
+  "round-cup": "laser.roundCup",
   failed: "laser.problemFailed",
 };
 
@@ -1177,6 +1182,22 @@ export function laserSheetHtml(
       plates +
       actionsHtml(actions, state, locale) +
       shown +
+      message +
+      close
+    );
+  }
+  // Round a cup, no picture of the flat bed fits under the drawing: only the live video,
+  // which the user watches the cup turn by.
+  if (machine === X1_ROTARY) {
+    return (
+      list +
+      plates +
+      `<p class="hint">${say("laser.roundCup")}</p>` +
+      actionsHtml(
+        X1_ACTIONS.filter((each) => each.action === "live"),
+        state,
+        locale,
+      ) +
       message +
       close
     );

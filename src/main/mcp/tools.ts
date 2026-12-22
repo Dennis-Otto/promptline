@@ -323,6 +323,7 @@ import {
 } from "../../shared/document/living-hinge.ts";
 import {
   allMachines,
+  isLaserMachine,
   isO1,
   MACHINE_RANGES,
   MACHINES,
@@ -676,6 +677,7 @@ import {
   weedingEdit,
 } from "../../shared/document/weeding.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
+import { modulesOn, namesCup } from "../../shared/document/x1-rotary.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
@@ -859,9 +861,16 @@ import {
   worldPoint,
 } from "../../shared/document/assembly.ts";
 import {
+  bedAway,
+  CUP_ENDS,
+  CUP_GRIPS,
   cupArtboard,
   cupProblem,
+  movedCup,
   narrower,
+  ROTARIES,
+  ROTARY,
+  X1_ROTARY,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import { groupThickness, withAssembled } from "../../shared/solid/assemble.ts";
@@ -1883,6 +1892,11 @@ function modulesIn(workspace: Workspace): ProcessModules {
   return workspace.modules?.get() ?? DEFAULT_MODULES;
 }
 
+/** The modules that run the layers of the drawing where they name none, as those of the settings work on it. */
+function modulesHere(workspace: Workspace): ProcessModules {
+  return modulesOn(workspace.history.document.artboard, modulesIn(workspace));
+}
+
 /** A material as the agent hears of it: its values, its presets and how many example photos it has. */
 function materialEntry(material: Material) {
   return {
@@ -2178,6 +2192,20 @@ function pairedLaser(workspace: Workspace): BedLaser {
     );
   }
   return workspace.laser;
+}
+
+/**
+ * The X1 of the workspace for a picture or a measurement of its bed; a DocumentError says
+ * what is missing, also where the artboard is the surface of a cup, under which nothing of
+ * the flat bed lies.
+ */
+function bedLaser(workspace: Workspace): BedLaser {
+  if (workspace.history.document.artboard.machine === X1_ROTARY) {
+    throw new DocumentError(
+      "The artboard is the surface of a cup unrolled, so no photo and no height of the flat bed fits under it: xTool Studio measures the cup on the RA3 itself. set_artboard with the machine x1 makes it the bed.",
+    );
+  }
+  return pairedLaser(workspace);
 }
 
 /**
@@ -4624,6 +4652,7 @@ function knownKey(document: Document, key: string): boolean {
       .split("+")
       .every(
         (id) =>
+          namesCup(document, id) ||
           document.objects[id] !== undefined ||
           document.groups?.[id] !== undefined,
       )
@@ -5654,7 +5683,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, vinyl on a plate that a laser cuts (vinyl-laser: it is PVC, which gives off chlorine, so never let it stand), a layer of the CO2 module round a cup on the rollers of the X1 (rotary-co2), parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), texts and small closed marks burnt mostly onto one part that reach over its edge, into a slot of a finger joint or over a hole (mark-on-cut, with the mark and the part or the hole; not patterns, areas with a bleed, pictures, prints, or a mark that lies across several parts or in a group with its cut), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, the engravings, texts and pictures of the parts that place_parts placed as Promptline's own 3D model of the assembled piece shows them, each with the mark and its part, at the middle of the mark: one that another part covers once the piece is assembled (mark-covered, size: how much of it in %, with the part that covers it too), marks on the side of a part that faces into the piece while its other side shows (mark-facing-in), texts and pictures on a wall that stand on their heads or lie on their sides (mark-upside-down, mark-sideways), and those on a lying face that read from a side where the parts round them hide them, or across the texts of the other lying faces (mark-unreadable, mark-across), the size of each how far to turn the mark, in degrees clockwise as transform_objects rotate turns; marks to glue or to place parts by and patterns that fill their face don't count, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Round a cup on the X1's rotary attachment also: an end of the cup that it doesn't hold (rotary-size, size: how many mm it is across), and on its rollers a cup that tapers (rotary-taper) and lines (rotary-line), both of which belong into its chuck. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -6803,7 +6832,7 @@ export const TOOLS: readonly Tool[] = [
                     const preset = matchingPreset(
                       own,
                       layer,
-                      moduleOf(layer, modulesIn(workspace)),
+                      moduleOf(layer, modulesHere(workspace)),
                     );
                     return {
                       id: layer.id,
@@ -6832,7 +6861,7 @@ export const TOOLS: readonly Tool[] = [
         workspace.history.document,
         materialById(workspace, material),
         "en",
-        modulesIn(workspace),
+        modulesHere(workspace),
       );
       step(workspace, made.label, made.operations);
       return { layers: made.layers };
@@ -7054,7 +7083,7 @@ export const TOOLS: readonly Tool[] = [
           material,
           layer.process,
           name,
-          moduleOf(layer, modulesIn(workspace)),
+          moduleOf(layer, modulesHere(workspace)),
         );
         if (!preset) {
           throw new DocumentError(
@@ -7066,7 +7095,7 @@ export const TOOLS: readonly Tool[] = [
           layer.id,
           material,
           preset.id,
-          modulesIn(workspace),
+          modulesHere(workspace),
         ).operations;
       });
       step(
@@ -9422,7 +9451,12 @@ export const TOOLS: readonly Tool[] = [
       }
       const modules = workspace.modules.set(changes);
       const document = workspace.history.document;
-      const made = modulesEdit(document, kinds, modules, libraryOf(workspace));
+      const made = modulesEdit(
+        document,
+        kinds,
+        modulesOn(document.artboard, modules),
+        libraryOf(workspace),
+      );
       if (made.operations.length > 0) {
         step(workspace, made.label, made.operations);
       }
@@ -12218,7 +12252,7 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, { camera, thickness, material, measure }) => {
-      const laser = pairedLaser(workspace);
+      const laser = bedLaser(workspace);
       if (measure && camera === "near") {
         throw new DocumentError(
           "The height is measured with a photo of the overview camera, far, only.",
@@ -12360,7 +12394,7 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, { x, y, width, height, thickness, material }) => {
-      const laser = pairedLaser(workspace);
+      const laser = bedLaser(workspace);
       const given = [x, y, width, height];
       if (given.some((value) => value !== undefined)) {
         if (!given.every((value) => value !== undefined)) {
@@ -13492,7 +13526,7 @@ export const TOOLS: readonly Tool[] = [
           "Name the points to measure at, or forget the heights measured.",
         );
       }
-      const laser = pairedLaser(workspace);
+      const laser = bedLaser(workspace);
       const allowed =
         (await workspace.confirmMove?.({ kind: "measure" })) ?? false;
       if (!allowed) {
@@ -17924,7 +17958,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_artboard",
     title: "Set the artboard",
     description:
-      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), c1 (the C1, its mat of 304.8 × 304.8 mm), o1 (the O1 printer on its large board, 330 × 420 mm), o1-small (the O1 on its small board, 330 × 122 mm), o1-rotary (the O1 round a cup on its rotary attachment, which set_cup sizes), x1-crystal (the X1 with its UV laser inside a block of crystal, the artboard its front, which set_crystal sizes with its depth), or one of the user's own that list_machines names. The O1 prints and cuts nothing: a layer of print-and-cut, engrave-vector or engrave-raster prints in colour, with white under it; cut and score stay out of its job. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
+      "Sets the size of the artboard, or makes it the working area of a machine, which the export to xTool Studio and check_document then go by: x1 (the xTool X1, 615 × 320 mm), c1 (the C1, its mat of 304.8 × 304.8 mm), o1 (the O1 printer on its large board, 330 × 420 mm), o1-small (the O1 on its small board, 330 × 122 mm), o1-rotary and x1-rotary (the O1 and the X1 round a cup on their rotary attachments, which set_cup sizes), x1-crystal (the X1 with its UV laser inside a block of crystal, the artboard its front, which set_crystal sizes with its depth), or one of the user's own that list_machines names. The O1 prints and cuts nothing: a layer of print-and-cut, engrave-vector or engrave-raster prints in colour, with white under it; cut and score stay out of its job. A machine without a size takes its working area; with a size, the artboard keeps the machine's name, as for a turned artboard. A size without a machine is paper or a size of the user's.",
     input: {
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
@@ -17957,12 +17991,18 @@ export const TOOLS: readonly Tool[] = [
       const was = workspace.history.document.artboard;
       const crystal =
         named?.crystal && was.crystal ? { crystal: was.crystal } : {};
-      const artboard = {
+      // The cup goes along from one rotary attachment to the other.
+      const moved =
+        named && width === undefined ? movedCup(was, named.id) : null;
+      const artboard = moved ?? {
         ...size,
         ...(named ? { machine: named.id } : {}),
         ...crystal,
       };
-      step(workspace, "Set the artboard", [{ type: "set-artboard", artboard }]);
+      step(workspace, "Set the artboard", [
+        { type: "set-artboard", artboard },
+        ...(named?.rotary ? bedAway(workspace.history.document) : []),
+      ]);
       return { artboard };
     },
   }),
@@ -17970,7 +18010,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_cup",
     title: "Lay the artboard round a cup",
     description:
-      "Makes the artboard the surface of a cup, a tumbler or a bottle unrolled, which the O1 prints round on its rotary attachment (machine o1-rotary), as xTool Studio lays it out: as wide as the cup is round at its widest end, less the degrees that its handle takes, and as high as the print is long along the cup. top and bottom are the diameters where the top and the bottom of the artboard lie on the cup standing upright; give only top for a straight cylinder. A cup that tapers prints narrower towards its narrow end by the percent returned; the export turns on xTool Studio's image correction for it, which widens each object there. Place the design within the artboard; in xTool Studio the user measures the cup on the O1 before it prints.",
+      "Makes the artboard the surface of a cup, a tumbler, a bottle or a ring unrolled, which the O1 prints round or the X1 engraves round on its rotary attachment (machine o1-rotary or x1-rotary): as wide as the cup is round at its widest end, less the degrees that its handle takes, and as high as the design is long along the cup. top and bottom are the diameters where the top and the bottom of the artboard lie on the cup standing upright; give only top for a straight cylinder. Without a handle, the left and the right edge meet on the back of the cup, so a design that goes all round ends at both edges alike. A cup that tapers comes out narrower towards its narrow end by the percent returned; the export turns on xTool Studio's image correction for it, which widens each area and picture there. Draw upright, as the cup stands: the export turns the design as the X1 holds the cup. The X1's attachment, the RA3, is experimental: it scores and engraves and cuts nothing, grip and motorEnd say how it holds the cup, and check_document what it doesn't hold. In xTool Studio the user measures the cup on the device before it runs and checks where the design lies.",
     input: {
       top: mm("The diameter at the top of the artboard").positive(),
       bottom: mm(
@@ -17987,17 +18027,51 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The degrees round the cup that its handle takes, which nothing prints on; 0 without one",
         ),
+      machine: z
+        .enum(ROTARIES)
+        .optional()
+        .describe(
+          "The device: unless given, the X1 where the artboard is one of the X1's or grip or motorEnd is given, else the O1",
+        ),
+      grip: z
+        .enum(CUP_GRIPS)
+        .optional()
+        .describe(
+          "What holds the cup on the X1: the jaws of its chuck from outside, unless given, or from inside, or its rollers, for straight cups of 5 to 100 mm across, where the CO2 module doesn't work",
+        ),
+      motorEnd: z
+        .enum(CUP_ENDS)
+        .optional()
+        .describe(
+          "Which end of the cup lies at the motor of the X1's attachment, at the left in xTool Studio: top unless given, as xTool shows a tumbler; the wide end of a cup that tapers belongs there",
+        ),
     },
     readOnly: false,
-    run: (workspace, { top, bottom, length, handle }) => {
+    run: (
+      workspace,
+      { top, bottom, length, handle, machine, grip, motorEnd },
+    ) => {
+      const document = workspace.history.document;
+      const held = grip !== undefined || motorEnd !== undefined;
+      const on =
+        machine ??
+        (held || isLaserMachine(document.artboard.machine)
+          ? X1_ROTARY
+          : ROTARY);
+      if (held && on === ROTARY) {
+        throw new DocumentError(
+          "grip and motorEnd are of the X1's rotary attachment: leave them out for the O1, or give the machine x1-rotary.",
+        );
+      }
       const cup = { top, bottom: bottom ?? top, handle: handle ?? 0 };
-      const problem = cupProblem(cup);
+      const artboard = cupArtboard({ ...cup, grip, motorEnd }, length, on);
+      const problem = cupProblem(artboard.cup);
       if (problem) {
         throw new DocumentError(`The cup is wrong: ${problem}.`);
       }
-      const artboard = cupArtboard(cup, length);
       step(workspace, "Lay the artboard round a cup", [
         { type: "set-artboard", artboard },
+        ...bedAway(document),
       ]);
       return { artboard, narrower: narrower(cup) };
     },

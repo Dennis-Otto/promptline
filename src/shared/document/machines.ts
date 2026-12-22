@@ -10,8 +10,8 @@ import type { Artboard, Process } from "./model.ts";
 
 export interface Machine {
   /**
-   * "x1", "c1" and the O1's "o1", "o1-small" and "o1-rotary" for those of xTool,
-   * "own-…" for one of the user's own.
+   * "x1", "x1-rotary" and "x1-crystal", "c1" and the O1's "o1", "o1-small" and
+   * "o1-rotary" for those of xTool, "own-…" for one of the user's own.
    */
   readonly id: string;
   readonly name: string;
@@ -29,9 +29,9 @@ export interface Machine {
   /** What it does: the processes that it offers, as xTool Studio maps them for it. */
   readonly processes: readonly Process[];
   /**
-   * Whether it prints round an object that turns, such as a cup: its working area is
-   * then the surface of that object unrolled, which the artboard takes, so that no
-   * size of an artboard says that machine.
+   * Whether it prints or engraves round an object that turns, such as a cup: its working
+   * area is then the surface of that object unrolled, which the artboard takes, so that
+   * no size of an artboard says that machine.
    */
   readonly rotary?: true;
   /**
@@ -85,17 +85,26 @@ export function isO1(machine: string | undefined): boolean {
   return machine === "o1" || machine === "o1-small" || machine === "o1-rotary";
 }
 
-/** Whether a machine of xTool works with a laser: the X1, inside a crystal too. */
+/**
+ * Whether the X1 runs each layer on one of its modules, which the user chooses: flat and
+ * round a cup, not inside a crystal, where only its UV laser works.
+ */
+export function takesModules(machine: string | undefined): boolean {
+  return machine === "x1" || machine === "x1-rotary";
+}
+
+/** Whether a machine of xTool works with a laser: the X1, round a cup and inside a crystal too. */
 export function isLaserMachine(machine: string | undefined): boolean {
-  return machine === "x1" || machine === "x1-crystal";
+  return takesModules(machine) || machine === "x1-crystal";
 }
 
 /**
  * The machines of xTool that Promptline is made for, with their working areas as
  * xTool gives them: the X1's; the O1's on its large board, on its small board and round
  * a cup on its rotary attachment, there a straight cup of 100 mm unrolled, about the
- * size that xTool Studio starts with before it measures the cup; and the 12-inch mat of
- * the C1. The finest details are starting values: the kerf of the X1's CO2 laser of about
+ * size that xTool Studio starts with before it measures the cup; the 12-inch mat of the
+ * C1; and the X1 round a cup, there a straight one of 80 mm, as xTool Studio draws one
+ * that it hasn't measured, and inside a crystal. The finest details are starting values: the kerf of the X1's CO2 laser of about
  * 0.1 mm, the O1's ink at 720 dpi and about 0.5 mm that the C1's blade still cuts
  * cleanly. A test of the material tells better.
  */
@@ -121,6 +130,17 @@ export const MACHINES: readonly Machine[] = [
     processes: ALL_PROCESSES,
   },
   ...O1_BOARDS,
+  {
+    id: "x1-rotary",
+    name: "xTool X1 · rotary",
+    width: 251.33,
+    height: 150,
+    finest: 0.1,
+    linesPerMm: 10,
+    // xTool Studio engraves round a cup and offers no cut there.
+    processes: ["score", "engrave-vector", "engrave-raster"],
+    rotary: true,
+  },
   {
     id: "x1-crystal",
     name: "xTool X1 · inside crystal",

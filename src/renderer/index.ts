@@ -391,6 +391,7 @@ import {
   type VectorizeMode,
   vectorizedEdit,
 } from "../shared/document/vectorize.ts";
+import { modulesOn } from "../shared/document/x1-rotary.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
@@ -12978,7 +12979,12 @@ settingsForm.addEventListener("change", async (event) => {
     [control.name]: controlValue(control),
   });
   if (current && kind && modules && refused.length === 0) {
-    const made = modulesEdit(current, [kind], modules, library.materials);
+    const made = modulesEdit(
+      current,
+      [kind],
+      modulesOn(current.artboard, modules),
+      library.materials,
+    );
     if (made.operations.length > 0) {
       await commit(made);
     }
@@ -13147,7 +13153,7 @@ function showLayers(shown: Document, stepped = false) {
       },
       library.materials,
       shows && treePartsShown,
-      modulesOf(settings),
+      modulesHere(),
     );
     if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
@@ -13182,7 +13188,7 @@ function rowsShown(): string {
           { selection: [], collapsed: collapsedGroups, marks: deviceMarks },
           library.materials,
           treePartsShown,
-          modulesOf(settings),
+          modulesHere(),
         )
       : "";
   }
@@ -13482,7 +13488,7 @@ layerList.addEventListener("change", (event) => {
         current,
         id,
         select.value as LaserModule,
-        modulesOf(settings),
+        modulesHere(),
         library.materials,
       ),
     );
@@ -14132,12 +14138,7 @@ function chooseMaterial(id: string): string | null {
   if (!(current && material)) {
     return null;
   }
-  const made = chooseMaterialEdit(
-    current,
-    material,
-    locale,
-    modulesOf(settings),
-  );
+  const made = chooseMaterialEdit(current, material, locale, modulesHere());
   const said = chosenText(material, made.layers.length, locale);
   materialSelect.title =
     made.layers.length > 0 ? text("layers.materialHint") : said;
@@ -14260,7 +14261,7 @@ async function choosePreset(layerId: string, value: string) {
   const matched = matchingPreset(
     material,
     layer,
-    moduleOf(layer, modulesOf(settings)),
+    moduleOf(layer, modulesHere()),
   );
   // The dropdown shows the layer as it is until the step or the sheet changes it.
   showLayers(current);
@@ -14283,9 +14284,7 @@ async function choosePreset(layerId: string, value: string) {
       );
     }
   } else {
-    await commit(
-      presetEdit(current, layerId, material, value, modulesOf(settings)),
-    );
+    await commit(presetEdit(current, layerId, material, value, modulesHere()));
   }
 }
 // The small sheet that names a preset: the values of a layer kept by a name, or a
@@ -14323,7 +14322,7 @@ function openPresetSheet(
         values: laserText(
           laser,
           layer.process as MaterialProcess,
-          moduleOf(layer, modulesOf(settings)),
+          moduleOf(layer, modulesHere()),
           locale,
         ),
       }),
@@ -16500,7 +16499,7 @@ async function answerOf(
       stampNames(),
       request.material,
       locale,
-      modulesOf(settings),
+      modulesHere(),
     );
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
@@ -18143,6 +18142,10 @@ async function deviceStatuses(): Promise<DeviceStatuses> {
   syncLive();
   return { x1, c1, o1 };
 }
+/** The modules that run the layers of the drawing where they name none, as those of the settings work on it. */
+function modulesHere() {
+  return modulesOn(current?.artboard, modulesOf(settings));
+}
 /** The machine whose working area the artboard of the document is. */
 function documentMachine(): string | undefined {
   return current
@@ -19180,7 +19183,7 @@ function runLaser(action: string) {
         current,
         locale,
         library.materials,
-        modulesOf(settings),
+        modulesHere(),
       );
       showLaser(taken.changes);
       if (taken.edit) {
@@ -19892,7 +19895,7 @@ function stampMade(): ReturnType<typeof stampEdit> | string | null {
       stampNames(),
       stampChosen(),
       locale,
-      modulesOf(settings),
+      modulesHere(),
     ) ?? text("stamp.nothing")
   );
 }
