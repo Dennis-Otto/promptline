@@ -51,10 +51,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
-import type {
-  GuidePictureChoice,
-  GuidePictureRef,
-} from "../main/guide-edit.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
@@ -408,12 +404,9 @@ import { modulesOn } from "../shared/document/x1-rotary.ts";
 import type { GeometryRequest } from "../shared/geometry-request.ts";
 import {
   formatNumber,
-  type Locale,
   type MessageKey,
   plateTitle,
   resolveLocale,
-  type Text,
-  textOf,
 } from "../shared/i18n.ts";
 import type {
   CreditLook,
@@ -458,8 +451,7 @@ import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { accentProperties } from "./accent.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
-import { alertHtml } from "./alert.ts";
-import { AlertTurns } from "./alert-turns.ts";
+import { askPage, tell } from "./alerts/index.ts";
 import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
@@ -666,27 +658,7 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
-import {
-  changedGuide,
-  coverHtml,
-  draftOf,
-  type EditorGuide,
-  editorOf,
-  editorRefusals,
-  editRefusalText,
-  movedStep,
-  ordered,
-  type Picking,
-  picked,
-  pickerHtml,
-  pictureUrlOf,
-  stepDropPlace,
-  stepsHtml,
-  typed,
-  unpictured,
-  withNewStep,
-  withoutStep,
-} from "./guide-editor.ts";
+import { editGuide } from "./guide-sheet/index.ts";
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
@@ -738,6 +710,7 @@ import {
   keyFocus,
   leavesDrawing,
 } from "./keys.ts";
+import { locale, speak, text } from "./language.ts";
 import { LargerPictures } from "./larger-kept.ts";
 import {
   alignedText,
@@ -1437,8 +1410,7 @@ for (const [name, value] of Object.entries(
 document.body.dataset.platform = appearance.platform;
 
 // The language of the interface: the system's until the settings are read.
-let locale: Locale = resolveLocale("system", navigator.language);
-let text: Text = textOf(locale);
+speak(resolveLocale("system", navigator.language));
 
 // A failure as the page starts shows in the window, and marks it for the E2E test;
 // each error of the page goes into the report of problems as well.
@@ -2064,8 +2036,7 @@ const nearBox = (object: DrawObject) => {
 };
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
-locale = resolveLocale(settings.language, navigator.language);
-text = textOf(locale);
+speak(resolveLocale(settings.language, navigator.language));
 /** The grid: shown or not, its spacing, and whether drawing and moving snap to it. */
 let gridSetting: GridSetting = "auto";
 /** The style that Copy Style took, which Paste Style gives the selection. */
@@ -8723,287 +8694,6 @@ messages.addEventListener("click", (event) => {
   }
 });
 
-// An assembly guide edited by hand, from Edit on its card: the title, the cover, and
-// each step's words, notes and pictures, which come from the pictures of the chat;
-// the steps dragged by their handles, or moved by the arrow keys on them, added and
-// deleted. Save makes a new version of the PDF by the rules of make_assembly_guide:
-// the sheet says why it can't, as the main process does. docs/mcp.md
-const guideEditor = document.querySelector(
-  "#guide-editor",
-) as HTMLDialogElement;
-const guideForm = guideEditor.querySelector(
-  ".guide-edit-form",
-) as HTMLFormElement;
-const guideTitle = guideForm.querySelector(
-  'input[name="title"]',
-) as HTMLInputElement;
-const guideList = guideEditor.querySelector(".guide-edit-list") as HTMLElement;
-const guideCover = guideEditor.querySelector(
-  ".guide-edit-cover-slot",
-) as HTMLElement;
-const guidePicker = guideEditor.querySelector(".guide-picker") as HTMLElement;
-const guideRefused = guideEditor.querySelector(
-  ".guide-edit-refused",
-) as HTMLElement;
-const guideSave = guideEditor.querySelector(
-  ".guide-edit-save",
-) as HTMLButtonElement;
-let guideEdited: EditorGuide | null = null;
-/** The guide as the editor opened with it. */
-let guideOpened: EditorGuide | null = null;
-/** The pictures of the guide edited by their names, and those of the chat to choose from. */
-let guideUrls: Readonly<Record<string, string>> = {};
-let guideChoices: readonly GuidePictureChoice[] = [];
-let guidePicking: Picking | null = null;
-const guideUrl = (picture: GuidePictureRef) =>
-  pictureUrlOf(picture, guideUrls, guideChoices);
-function showGuideEditor() {
-  if (!guideEdited) {
-    return;
-  }
-  guideCover.innerHTML = coverHtml(guideEdited, guideUrl, text);
-  guideList.innerHTML = stepsHtml(guideEdited, guideUrl, text);
-  guideEditor.dataset.steps = String(guideEdited.steps.length);
-}
-function guideSaid(message: string | null) {
-  guideRefused.hidden = message === null;
-  guideRefused.textContent = message ?? "";
-}
-async function editGuide(file: string, button: HTMLButtonElement) {
-  button.disabled = true;
-  try {
-    const [read, choices] = await Promise.all([
-      window.app.guideRead(file),
-      window.app.guidePictures(),
-    ]);
-    if (!read) {
-      button.title = text("guide.gone");
-      button.dataset.done = "gone";
-      return;
-    }
-    guideOpened = editorOf(file, read.source);
-    guideEdited = guideOpened;
-    guideUrls = read.pictures;
-    guideChoices = choices;
-    guidePicking = null;
-    guideTitle.value = guideEdited.title;
-    guidePicker.hidden = true;
-    guideSaid(null);
-    showGuideEditor();
-    guideEditor.showModal();
-  } finally {
-    button.disabled = false;
-  }
-}
-/** The place of the step of an element of the list, from 0; -1 for none. */
-function guideStepOf(element: Element): number {
-  const row = element.closest<HTMLElement>(".guide-edit-step");
-  return row
-    ? [...guideList.querySelectorAll(".guide-edit-step")].indexOf(row)
-    : -1;
-}
-function openGuidePicker(picking: Picking) {
-  if (!guideEdited) {
-    return;
-  }
-  guidePicking = picking;
-  guidePicker.innerHTML = pickerHtml(
-    guideChoices,
-    picking,
-    guideEdited,
-    guideUrl,
-    text,
-  );
-  guidePicker.hidden = false;
-  guidePicker.querySelector<HTMLButtonElement>(".guide-pick")?.focus();
-}
-guideTitle.addEventListener("input", () => {
-  if (guideEdited) {
-    guideEdited = { ...guideEdited, title: guideTitle.value };
-  }
-});
-guideList.addEventListener("input", (event) => {
-  const field = event.target as HTMLInputElement | HTMLTextAreaElement;
-  const step = guideStepOf(field);
-  if (
-    guideEdited &&
-    step >= 0 &&
-    (field.name === "text" || field.name === "tip" || field.name === "warning")
-  ) {
-    guideEdited = typed(guideEdited, step, field.name, field.value);
-  }
-});
-guideList.addEventListener("click", (event) => {
-  const target = event.target as Element;
-  const step = guideStepOf(target);
-  if (!guideEdited) {
-    return;
-  }
-  const swap = target.closest<HTMLElement>("[data-swap]");
-  const remove = target.closest<HTMLElement>("[data-remove]");
-  if (swap) {
-    openGuidePicker({ kind: "swap", step, at: Number(swap.dataset.swap) });
-  } else if (target.closest(".guide-edit-add-picture")) {
-    openGuidePicker({ kind: "add", step });
-  } else if (remove) {
-    guideEdited = unpictured(guideEdited, step, Number(remove.dataset.remove));
-    showGuideEditor();
-  } else if (target.closest(".guide-edit-delete")) {
-    guideEdited = withoutStep(guideEdited, step);
-    showGuideEditor();
-  } else if (target.closest(".guide-edit-add-step")) {
-    guideEdited = withNewStep(guideEdited);
-    showGuideEditor();
-    guideList
-      .querySelector<HTMLTextAreaElement>(
-        ".guide-edit-step:last-child textarea",
-      )
-      ?.focus();
-  }
-});
-guideCover.addEventListener("click", () => openGuidePicker({ kind: "cover" }));
-guidePicker.addEventListener("click", (event) => {
-  const pick = (event.target as Element).closest<HTMLElement>(".guide-pick");
-  if (!(pick && guideEdited && guidePicking)) {
-    return;
-  }
-  const choice = guideChoices[Number(pick.dataset.pick)];
-  guideEdited = picked(
-    guideEdited,
-    guidePicking,
-    pick.dataset.design ? null : choice ? { file: choice.file } : null,
-  );
-  guidePicking = null;
-  guidePicker.hidden = true;
-  showGuideEditor();
-});
-// A step goes up or down by the arrow keys on its handle, as a drag would move it.
-guideList.addEventListener("keydown", (event) => {
-  const handle = (event.target as Element).closest(".guide-edit-handle");
-  const step = guideStepOf(event.target as Element);
-  const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-  if (!(handle && guideEdited && by)) {
-    return;
-  }
-  event.preventDefault();
-  guideEdited = movedStep(guideEdited, step, step + by);
-  showGuideEditor();
-  guideList
-    .querySelectorAll<HTMLButtonElement>(".guide-edit-handle")
-    [Math.min(Math.max(step + by, 0), guideEdited.steps.length - 1)]?.focus();
-});
-// A step dragged by its handle: it moves in the list as the pointer passes the middle
-// of another, and the order is taken when it lets go.
-let guideDragged: HTMLElement | null = null;
-guideList.addEventListener("pointerdown", (event) => {
-  const handle = (event.target as Element).closest<HTMLElement>(
-    ".guide-edit-handle",
-  );
-  const row = handle?.closest<HTMLElement>(".guide-edit-step");
-  if (!(handle && row) || event.button !== 0) {
-    return;
-  }
-  event.preventDefault();
-  handle.setPointerCapture(event.pointerId);
-  guideDragged = row;
-  row.classList.add("dragging");
-});
-guideList.addEventListener("pointermove", (event) => {
-  const row = guideDragged;
-  if (!row) {
-    return;
-  }
-  const others = [
-    ...guideList.querySelectorAll<HTMLElement>(".guide-edit-step"),
-  ].filter((each) => each !== row);
-  const place = stepDropPlace(
-    others.map((each) => {
-      const box = each.getBoundingClientRect();
-      return box.top + box.height / 2;
-    }),
-    event.clientY,
-  );
-  const before = others[place] ?? null;
-  if (row.nextElementSibling !== before) {
-    row.parentElement?.insertBefore(row, before);
-  }
-});
-function guideDropped() {
-  const row = guideDragged;
-  guideDragged = null;
-  if (!(row && guideEdited)) {
-    return;
-  }
-  row.classList.remove("dragging");
-  guideEdited = ordered(
-    guideEdited,
-    [...guideList.querySelectorAll<HTMLElement>(".guide-edit-step")].map(
-      (each) => Number(each.dataset.id),
-    ),
-  );
-  showGuideEditor();
-}
-guideList.addEventListener("pointerup", guideDropped);
-guideList.addEventListener("pointercancel", guideDropped);
-/** Closes the editor, once the user agrees to lose what was changed in it. */
-async function leaveGuide() {
-  if (
-    !(guideOpened && guideEdited && changedGuide(guideOpened, guideEdited)) ||
-    (await askPage(
-      text("guide.leave"),
-      text("guide.leaveDetail"),
-      text("guide.leaveAct"),
-    ))
-  ) {
-    guideEditor.close();
-  }
-}
-guideEditor
-  .querySelector(".guide-edit-cancel")
-  ?.addEventListener("click", () => void leaveGuide());
-// Escape closes the picker first, then the sheet. By its key, as the browser closes a
-// sheet by a second Escape whatever the page says to its event cancel.
-guideEditor.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") {
-    return;
-  }
-  event.preventDefault();
-  if (guidePicker.hidden) {
-    void leaveGuide();
-  } else {
-    guidePicker.hidden = true;
-    guidePicking = null;
-  }
-});
-guideForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!guideEdited) {
-    return;
-  }
-  const refused = editorRefusals(guideEdited);
-  if (refused.length > 0) {
-    guideSaid(editRefusalText(refused, text));
-    return;
-  }
-  guideSave.disabled = true;
-  guideSave.textContent = text("guide.saving");
-  void window.app
-    .guideSave(draftOf(guideEdited))
-    .then(
-      (saved) => {
-        if ("file" in saved) {
-          guideEditor.close();
-        } else {
-          guideSaid(editRefusalText(saved.refused, text));
-        }
-      },
-      () => guideSaid(text("guide.refusedFailed")),
-    )
-    .finally(() => {
-      guideSave.disabled = false;
-      guideSave.textContent = text("guide.save");
-    });
-});
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
   const slideshow = target.closest<HTMLElement>(".slideshow");
@@ -12805,8 +12495,7 @@ function applySettings(next: Settings) {
   // A new language takes effect at once: the page, its lists, and an open sheet.
   const language = resolveLocale(next.language, navigator.language);
   if (language !== locale) {
-    locale = language;
-    text = textOf(locale);
+    speak(language);
     localizePage();
     if (tabList) {
       showTabs(tabList);
@@ -14860,29 +14549,6 @@ async function applyMaterialKerf(from: "test" | "drawing") {
     await applyKerf(material, from === "drawing");
   }
 }
-/**
- * A question of the page as an alert: what, why, and the button that does it beside
- * Cancel; true where the user chose it.
- */
-function askPage(
-  message: string,
-  detail: string,
-  button: string,
-): Promise<boolean> {
-  return new Promise((resolve) =>
-    alertTurns.ask(
-      {
-        kind: "warning",
-        message,
-        detail,
-        buttons: [button, text("file.cancel")],
-        defaultId: 0,
-        cancelId: 1,
-      },
-      (response) => resolve(response === 0),
-    ),
-  );
-}
 // The sheet of the materials: the library on the left, the one chosen on the right,
 // each change of a field kept at once; a new one starts from the one shown.
 const materialsSheet = document.querySelector(
@@ -15260,49 +14926,6 @@ layerList.addEventListener("dragend", () => {
     row.classList.remove("dragging");
   }
 });
-
-// An alert of the main process, as a sheet of the page: a button answers it, Escape
-// answers Cancel, Enter the default button, which has the focus.
-const alertSheet = document.querySelector("#alert") as HTMLDialogElement;
-// The questions of the main process and those of the page take turns in it, each until
-// it is answered; the main process asking anew answers its question before with Cancel.
-const alertTurns = new AlertTurns((request) => {
-  if (!request) {
-    alertSheet.close();
-    return;
-  }
-  alertSheet.innerHTML = alertHtml(request);
-  if (!alertSheet.open) {
-    alertSheet.showModal();
-  }
-  alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
-});
-alertSheet.addEventListener("click", (event) => {
-  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
-    "button[data-answer]",
-  );
-  if (button) {
-    alertTurns.answered(Number(button.dataset.answer));
-  }
-});
-alertSheet.addEventListener("cancel", (event) => {
-  event.preventDefault();
-  alertTurns.answered();
-});
-// Chromium may close it on Escape without a cancel event: that answers Cancel too. The
-// event of a sheet closed here comes later, when it may show the next alert already.
-alertSheet.addEventListener("close", () => {
-  if (!alertSheet.open) {
-    alertTurns.answered();
-  }
-});
-window.app.onAlert((alert) =>
-  alertTurns.ask(
-    alert,
-    (response) => window.app.answerAlert(alert.id, response),
-    true,
-  ),
-);
 
 // The frame of the selection, which scales and turns it.
 /** The box around the boxes, or null without any. */
@@ -20486,21 +20109,6 @@ function placeMarks() {
       text("marks.noRoom", { by: formatNumber(locale, placed.by) }),
     );
   }
-}
-
-/** A note of the page that what it was asked can't be done, as an alert with OK. */
-function tell(message: string, detail: string) {
-  alertTurns.ask(
-    {
-      kind: "error",
-      message,
-      detail,
-      buttons: [text("file.ok")],
-      defaultId: 0,
-      cancelId: 0,
-    },
-    () => {},
-  );
 }
 
 // Peel tabs for die-cut stickers: each selected closed shape gets its tab, cut
