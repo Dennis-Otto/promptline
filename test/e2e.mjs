@@ -21432,6 +21432,9 @@ async function phoneWindow(app, address) {
           backgroundThrottling: false,
         },
       });
+      // The app keeps its own windows from going to another address, which would keep
+      // this one from loading its page anew, as the browser of a phone does.
+      window.webContents.removeAllListeners("will-navigate");
       void window.loadURL(address);
     }, address),
   ]);
