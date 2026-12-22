@@ -184,7 +184,8 @@ export class Tabs {
     }
     this.select(id);
     const copy: Parked = {
-      history: this.#history.park(),
+      // A drawing of its own, which a call at work on the other doesn't change.
+      history: { ...this.#history.park(), drawing: undefined },
       project: { file: null, named: null, saved: -1 },
       chat: this.#chat.get(),
     };

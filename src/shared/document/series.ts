@@ -16,6 +16,7 @@ import {
 } from "./model.ts";
 import { nestEdit } from "./nest.ts";
 import type { ObjectPatch, Operation } from "./operations.ts";
+import { cellsOf } from "./table.ts";
 
 /** The most copies that a series makes at once. */
 export const MAX_SERIES = 500;
@@ -54,10 +55,10 @@ export function seriesRows(
     : first.includes(";")
       ? ";"
       : ",";
-  const header = first.split(separator).map((cell) => cell.trim());
+  const header = cellsOf(first, separator);
   if (lines.length > 1 && header.some((cell) => fields.includes(cell))) {
     return lines.slice(1).map((line) => {
-      const cells = line.split(separator).map((cell) => cell.trim());
+      const cells = cellsOf(line, separator);
       return Object.fromEntries(
         header.map((name, at) => [name, cells[at] ?? ""]),
       );

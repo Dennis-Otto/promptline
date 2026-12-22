@@ -27,6 +27,8 @@ import { type HomeAssistant, homeAssistantOf } from "./notify.ts";
 export const MAX_PHONES = 10;
 /** The wrong codes that end a pairing, so that six digits can't be guessed. */
 export const MAX_MISSES = 5;
+/** How long no code pairs after them, in ms, so that a new one is no new chance to guess at once. */
+export const MISS_PAUSE = 20_000;
 /** How long a link that hands a phone's pairing to Safari holds, in ms. */
 export const HANDOVER_TIME = 2 * 60_000;
 /** What the name of a phone paired by such a link ends in. */
@@ -117,6 +119,8 @@ export class PairedPhones {
   private handovers = new Map<string, Handover>();
   /** The wrong codes since the pairing began. */
   private misses = 0;
+  /** When a new code may take the place of one that wrong codes ended, in ms since 1970. */
+  private pausedUntil = 0;
   private readonly file: string | null;
   private readonly now: () => Date;
 
@@ -154,6 +158,11 @@ export class PairedPhones {
     return this.stored.phones.map(shownOf);
   }
 
+  /** Whether wrong codes ended the last pairing a moment ago, so that there is no new code yet. */
+  get paused(): boolean {
+    return this.now().getTime() < this.pausedUntil;
+  }
+
   /** The code that pairs one more phone: the one of before while it holds, else a new one. */
   code(): PairingCode {
     const now = this.now().getTime();
@@ -170,10 +179,13 @@ export class PairedPhones {
 
   /**
    * Pairs a phone by the code of the QR code or by the six digits, which then pair no
-   * other, and returns the key of the phone; null for a code that is wrong or ran
-   * out. The fifth wrong code ends the pairing.
+   * other, and returns the key of the phone, and the ids of those that made room for
+   * it; null for a code that is wrong or ran out. The fifth wrong code ends the pairing.
    */
-  pair(code: string, name: string): { key: string; phone: PairedPhone } | null {
+  pair(
+    code: string,
+    name: string,
+  ): { key: string; phone: PairedPhone; gone: string[] } | null {
     const pairing = this.pairing;
     if (!pairing || pairing.expires <= this.now().getTime()) {
       return null;
@@ -186,6 +198,7 @@ export class PairedPhones {
       this.misses += 1;
       if (this.misses >= MAX_MISSES) {
         this.pairing = null;
+        this.pausedUntil = this.now().getTime() + MISS_PAUSE;
       }
       return null;
     }
@@ -196,15 +209,20 @@ export class PairedPhones {
       name,
       created: this.now().toISOString(),
     };
+    const before = this.stored.phones;
     this.stored = {
       ...this.stored,
       phones: [
-        ...this.stored.phones.slice(-(MAX_PHONES - 1)),
+        ...before.slice(-(MAX_PHONES - 1)),
         { ...phone, hash: hashOf(key).toString("hex") },
       ],
     };
     this.save();
-    return { key, phone };
+    return {
+      key,
+      phone,
+      gone: before.slice(0, -(MAX_PHONES - 1)).map((each) => each.id),
+    };
   }
 
   /** The phone of a key, its use noted; undefined for a key of no paired phone. */
@@ -267,12 +285,15 @@ export class PairedPhones {
    * Pairs the browser that opened a link to Safari, as "<name of the phone> · Safari",
    * and returns its key, as pair() does. Where the phone paired a browser so before,
    * that one gets the new key, so that each phone has one Safari on the list and the
-   * key of before gets 401. Null for a link that is wrong, used, ran out, or whose
+   * key of before gets 401: its id is among those gone. Null for a link that is wrong, used, ran out, or whose
    * phone was taken off the list, and while the server is off.
    */
-  takeHandover(
-    code: string,
-  ): { key: string; phone: PairedPhone; replaced: boolean } | null {
+  takeHandover(code: string): {
+    key: string;
+    phone: PairedPhone;
+    replaced: boolean;
+    gone: string[];
+  } | null {
     const from = this.useHandover(code);
     if (!from) {
       return null;
@@ -285,7 +306,9 @@ export class PairedPhones {
     const before = this.stored.phones.find((each) => each.from === from.id);
     let phones: Kept[];
     let kept: Kept;
+    const gone: string[] = [];
     if (before) {
+      gone.push(before.id);
       kept = { ...before, name, hash };
       phones = this.stored.phones.map((each) =>
         each === before ? kept : each,
@@ -301,16 +324,17 @@ export class PairedPhones {
       phones = [...this.stored.phones];
       // At the most, the phone paired first makes room, never the one of the link.
       while (phones.length >= MAX_PHONES) {
-        phones.splice(
+        const [first] = phones.splice(
           phones.findIndex((each) => each !== from),
           1,
-        );
+        ) as [Kept];
+        gone.push(first.id);
       }
       phones.push(kept);
     }
     this.stored = { ...this.stored, phones };
     this.save();
-    return { key, phone: shownOf(kept), replaced: before !== undefined };
+    return { key, phone: shownOf(kept), replaced: before !== undefined, gone };
   }
 
   /** The phone that a link to Safari came from, the link used up; null for none that holds. */

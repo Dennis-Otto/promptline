@@ -18,6 +18,18 @@ body:
     attributes:
       label: Area
       options:
+        - Chat and agents
+        - Canvas and tools
+        - Check for the machine
+        - "3D, guides and product pictures"
+        - Pictures
+        - xTool X1
+        - xTool O1
+        - xTool C1
+        - "Open in xTool Studio, import and export"
+        - Phone
+        - Installation and updates
+        - Documentation
         - Other
   - type: textarea
     id: proposal

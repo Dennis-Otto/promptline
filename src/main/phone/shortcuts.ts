@@ -1,6 +1,6 @@
 /**
  * The shortcuts of the phone: the recipes of the chat and the user's templates, each
- * with the fields that it asks for, read anew at most every few seconds.
+ * with the fields that it asks for, looked for anew at most every few seconds.
  */
 import {
   type Template,
@@ -12,7 +12,7 @@ import { type Recipe, recipeFields } from "../../shared/recipes.ts";
 /** The most templates that the phone lists, by their names. */
 export const MAX_PHONE_TEMPLATES = 100;
 
-/** How long the shortcuts hold before they are read anew, in ms. */
+/** How long the shortcuts hold before they are looked for anew, in ms. */
 export const SHORTCUTS_FRESH = 3000;
 
 /** A field without a value of its own. */
@@ -42,18 +42,27 @@ export function phoneShortcuts(
   ];
 }
 
-/** A value read anew at most every `ms`, and at once after it is cleared. */
+/**
+ * A value read anew at once after it is cleared, else only where what it is read from
+ * changed: `state` says it by a word that is another then, asked at most every `ms`.
+ */
 export function cached<T>(
   read: () => T,
   ms: number,
+  state: () => string,
   now: () => number = Date.now,
 ): { get(): T; clear(): void } {
-  let kept: { value: T; at: number } | null = null;
+  let kept: { value: T; state: string; at: number } | null = null;
   return {
     get: () => {
       const at = now();
       if (!kept || at - kept.at >= ms) {
-        kept = { value: read(), at };
+        // Asked before it is read, so that a change meanwhile shows at the next look.
+        const found = state();
+        kept =
+          kept?.state === found
+            ? { ...kept, at }
+            : { value: read(), state: found, at };
       }
       return kept.value;
     },

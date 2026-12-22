@@ -20,7 +20,7 @@ export const SHORT_MESSAGE = 160;
  * a picture, a box or a series. A message with one of them goes to the strongest model.
  */
 const NEW_WORK =
-  /\b(draw|drawing|create|design|generate|build|new|picture|photo|box|series|zeichne\w*|erstell\w*|entw[iuü]rf\w*|gestalt\w*|generier\w*|baue?|neue?[nrs]?|bild\w*|foto\w*|box\w*|schachtel\w*|serie\w*)\b/i;
+  /\b(draw|drawing|create|design|generate|build|new|picture|photo|box|series|zeichn\w*|erstell\w*|entw[eiuü]rf\w*|gestalt\w*|generier\w*|bau(?:en?|t)?|neue?[mnrs]?|bild\w*|foto\w*|box\w*|schachtel\w*|serie\w*)\b/i;
 
 /** What the rule reads of a message. */
 export interface AutoMessage {

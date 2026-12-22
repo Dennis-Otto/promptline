@@ -684,6 +684,18 @@ describe("the plate that the window shows, from the chat", () => {
       /no plate 2: the drawing takes 1, 1\. The drafts of the variants beside the artboard are no plates: pick_variant keeps one\./,
     );
     assert.equal(plateNamed(space.history.document, "3"), 2);
+    // A name of digits alone, such as the size of a sheet, is a name before a number.
+    space.history.commit({
+      label: "Names",
+      author: { kind: "user" },
+      operations: [{ type: "set-plates", plates: 3, names: ["200", "1", ""] }],
+    });
+    const named = space.history.document;
+    assert.deepEqual(
+      ["200", "1", "3", 1].map((plate) => plateNamed(named, plate)),
+      [0, 1, 2, 0],
+    );
+    assert.throws(() => plateNamed(named, "9"), /There is no plate 9: /);
     // A client without the window shows nothing.
     assert.throws(
       () => workspace(1).call("show_plate", { plate: 1 }),

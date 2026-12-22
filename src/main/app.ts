@@ -188,12 +188,14 @@ import {
 } from "./agents/codex.ts";
 import {
   askCodex,
+  CODEX_RULES_FILE,
   CODEX_TOKEN_VARIABLE,
   type CodexModel,
   codexModels,
 } from "./agents/codex-chat.ts";
 import { CodexRollouts } from "./agents/codex-usage.ts";
 import { agentReadiness, readiness } from "./agents/readiness.ts";
+import { RunningProcesses } from "./agents/running.ts";
 import {
   isPicture,
   type MessageBlock,
@@ -310,6 +312,7 @@ import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
 import { localAnswer, localRequestOf } from "./local-turn.ts";
 import { MaterialStore, markedBox } from "./material-store.ts";
+import { askedNow } from "./mcp/asked.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { putModel } from "./mcp/crystal-tools.ts";
 import { lateMcp } from "./mcp/later.ts";
@@ -958,8 +961,11 @@ export interface AgentHost {
     command: string,
     environment?: Readonly<Record<string, string>>,
   ): ReturnType<Spawn>;
-  /** Writes the configuration where only the user may read it, and returns its path. */
-  configFile(content: string): string;
+  /**
+   * Writes a file into the folder that the agents run in, where only the user may read
+   * it, the configuration of MCP unless named, and returns its path.
+   */
+  configFile(content: string, name?: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
   attachments(files: readonly Attachment[]): string[];
   /**
@@ -1580,6 +1586,8 @@ export function startApp(
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
       shrink(bytes),
     );
+    // The processes of Codex that run, for a message or for pictures.
+    const processes = new RunningProcesses();
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
     const pictureHost: PictureHost = {
       program: namedFirst(
@@ -1597,7 +1605,7 @@ export function startApp(
         ),
       ),
       spawn: agents
-        ? (args, program) => agents.spawn(args, program)
+        ? (args, program) => processes.kept(agents.spawn(args, program))
         : undefined,
       // Asked anew for each job, as the end-to-end test sets it while the app runs.
       get home() {
@@ -2629,7 +2637,7 @@ export function startApp(
             }
             const status = await liveView.show(request);
             return request.phone
-              ? { ...status, phones: phone.status().connected }
+              ? { ...status, phones: phone.status(false).connected }
               : status;
           }
         : undefined,
@@ -3184,7 +3192,7 @@ export function startApp(
         )
       : null;
     const chatting = claude;
-    // The app goes once the process of the chat ended, or a few seconds after.
+    // The app goes once the processes of the agents ended, or a few seconds after.
     app.on("will-quit", (event: { preventDefault(): void }) => {
       // The server of the phone ends with the app; the user's choice stays for the next start.
       void phone.close();
@@ -3192,9 +3200,17 @@ export function startApp(
       signingIn?.abort();
       // The live video of the X1 ends with the app too.
       live?.live.end();
-      if (chatting?.running) {
+      // No agent works on once the app is gone: the turn and the pictures that it makes
+      // stop, and their processes with them.
+      turn?.abort();
+      for (const { id } of pictureJobs.running()) {
+        pictureJobs.cancel(id);
+      }
+      if (chatting?.running || processes.any) {
         event.preventDefault();
-        void chatting.end().then(() => app.quit());
+        void Promise.all([chatting?.end(), processes.end()]).then(() =>
+          app.quit(),
+        );
       }
     });
     // The stop button of the chat, in the window or on the phone.
@@ -3455,7 +3471,11 @@ export function startApp(
           ) as (typeof TOOLS)[number];
           const before = history.steps.length;
           try {
-            const result = await tool.run(workHere(), local.input as never);
+            // On the drawing that is open now, also where the user goes to another tab.
+            const result = await tool.run(
+              askedNow(workHere()),
+              local.input as never,
+            );
             chatLog = logged(chatLog, {
               type: "user",
               local: true,
@@ -3559,6 +3579,11 @@ export function startApp(
         if (agent === "codex" && !codex) {
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
+        }
+        if (codex) {
+          // The rules of the server, of which Codex reads only the first line.
+          const { RULES } = await import("./mcp/server.ts");
+          agents.configFile(RULES, CODEX_RULES_FILE);
         }
         const stopping = new AbortController();
         turn = stopping;
@@ -3671,9 +3696,11 @@ export function startApp(
           agent === "codex"
             ? askCodex(
                 (args) =>
-                  agents.spawn(args, codex as string, {
-                    [CODEX_TOKEN_VARIABLE]: codexToken,
-                  }),
+                  processes.kept(
+                    agents.spawn(args, codex as string, {
+                      [CODEX_TOKEN_VARIABLE]: codexToken,
+                    }),
+                  ),
                 message,
                 {
                   url: running.url,
@@ -4303,11 +4330,12 @@ export function startApp(
         window.webContents.send(channel, payload);
       }
     };
-    // The recipes and templates that a phone runs with a tap, read anew at most every
-    // few seconds, and at once after the user changes them.
+    // The recipes and templates that a phone runs with a tap, read anew after the user
+    // changes them, and where a file of a template changed, looked for every few seconds.
     const shortcuts = cached(
       () => phoneShortcuts(recipes, templates.list()),
       SHORTCUTS_FRESH,
+      () => templates.state(),
     );
     // The window runs one as a click there does: null once it did, else why not.
     const askRun = askPage<Omit<PhoneRun, "id">, string | null>(
@@ -4507,7 +4535,9 @@ export function startApp(
       },
       () => toWindows("phone-changed"),
     );
-    ipcMain.handle("phone-status", () => phone.status());
+    ipcMain.handle("phone-status", (_event, pairs: unknown) =>
+      phone.status(pairs !== false),
+    );
     ipcMain.handle("phone-set", async (_event, on: unknown) => {
       const status =
         typeof on === "boolean" ? await phone.set(on) : phone.status();

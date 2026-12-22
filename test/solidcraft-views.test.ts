@@ -634,6 +634,42 @@ describe("a view of the model in SolidCraft's window", () => {
     assert.ok(ORBIT_PIXELS > 34 + right);
   });
 
+  it("lets the window answer between the pictures of a turn while it looks for the model", async () => {
+    const window = solidWindow();
+    const taken = await takeView(
+      window.link,
+      { ...STILL, orbit: true, seconds: 8 },
+      PARTS,
+    );
+    // 64 frames, every fourth with the window without the model.
+    assert.equal(taken.shots.empty.size, 16);
+    let turns = 0;
+    let counting = true;
+    const count = () => {
+      turns += 1;
+      if (counting) {
+        setImmediate(count);
+      }
+    };
+    setImmediate(count);
+    const readAt: number[] = [];
+    await madeView(
+      {
+        ...fakeCodec,
+        createFromBuffer: (buffer) => {
+          readAt.push(turns);
+          return fakeCodec.createFromBuffer(buffer);
+        },
+      },
+      taken,
+      async () => new Uint8Array(),
+    );
+    counting = false;
+    // Two pictures for each of them, and other work after each two.
+    const pairs = readAt.slice(0, 32).filter((_, at) => at % 2 === 0);
+    assert.equal(new Set(pairs).size, 16);
+  });
+
   it("moves, then goes round: no empty window where the camera hasn't turned yet", async () => {
     const window = solidWindow({ grid: false });
     const view = await captureView(

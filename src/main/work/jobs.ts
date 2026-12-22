@@ -69,7 +69,7 @@ import {
   type CrystalView,
   crystalPicture,
 } from "../../shared/crystal/render.ts";
-import { keysOf } from "../../shared/document/acknowledge.ts";
+import { keysOf, withSource } from "../../shared/document/acknowledge.ts";
 import type { BedPhoto } from "../../shared/document/bed.ts";
 import {
   boxesOf,
@@ -90,8 +90,11 @@ import type {
 import type {
   Document,
   DrawObject,
+  Id,
   ModelOf,
 } from "../../shared/document/model.ts";
+import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
+import type { Operation } from "../../shared/document/operations.ts";
 import {
   BOARD_GREY,
   type Box,
@@ -121,7 +124,15 @@ import type {
   PassMask,
 } from "../../shared/document/print-passes.ts";
 import { quoteJob } from "../../shared/document/quote.ts";
-import { drawingStairs } from "../../shared/document/smooth-path.ts";
+import {
+  drawingStairs,
+  smoothEdit,
+} from "../../shared/document/smooth-path.ts";
+import {
+  type SvgFile,
+  type SvgFilesOptions,
+  svgFilesEdit,
+} from "../../shared/document/svg-files.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import {
   type UnfoldModel,
@@ -352,6 +363,13 @@ export interface BlankSearch {
  */
 let opened: { readonly opening: number; readonly document: Document } | null =
   null;
+/** Paths to clean up, by their ids, or all of the drawing. */
+interface PathsAsk {
+  readonly document: Document;
+  readonly ids: readonly Id[] | undefined;
+  readonly tolerance: number | undefined;
+}
+
 /** How many projects the thread opened. */
 let openings = 0;
 
@@ -410,6 +428,16 @@ export const JOBS = {
     gap?: number | undefined;
     accepted?: boolean | undefined;
   }) => checkReport(document, machines, gap, accepted),
+  /** Every finding of a design with all its places, as acknowledge_findings lets them stand. */
+  findings: ({
+    document,
+    machines,
+    gap,
+  }: {
+    document: Document;
+    machines: readonly Machine[];
+    gap?: number | undefined;
+  }) => findingsOf(document, machines, gap === undefined ? {} : { gap }),
   /** How long the laser runs a document, as timeOf. */
   time: ({
     document,
@@ -471,6 +499,52 @@ export const JOBS = {
     drawings: readonly (DrawObject & { kind: "path" })[];
     longest: number;
   }) => drawingStairs(drawings, longest),
+  /** The step that makes paths smooth, as smoothEdit: a second for some fifty parts of a trace. */
+  smooth: ({
+    document,
+    ids,
+    tolerance,
+  }: {
+    document: Document;
+    ids: readonly Id[];
+    tolerance: number | undefined;
+  }) => smoothEdit(document, ids, tolerance),
+  /** The step that cleans up paths, as normalizeEdit; null where nothing would change. */
+  normalize: ({ document, ids, tolerance }: PathsAsk) =>
+    normalizeEdit(document, ids, tolerance),
+  /** What cleaning paths up would do, as pathTrouble. */
+  pathTrouble: ({ document, ids, tolerance }: PathsAsk) =>
+    pathTrouble(document, ids, tolerance),
+  /** The step that places SVG files, as svgFilesEdit, with the findings that they bring (withSource). */
+  svgFiles: ({
+    document,
+    files,
+    size,
+    options,
+    machines,
+  }: {
+    document: Document;
+    files: readonly SvgFile[];
+    size: number | null;
+    options: SvgFilesOptions;
+    machines: readonly Machine[];
+  }) => {
+    const made = svgFilesEdit(document, files, size, options);
+    return {
+      ...made,
+      operations: withSource(document, made.operations, machines),
+    };
+  },
+  /** What marks the findings that the objects of a file bring, as withSource adds it to their step. */
+  source: ({
+    document,
+    operations,
+    machines,
+  }: {
+    document: Document;
+    operations: readonly Operation[];
+    machines: readonly Machine[];
+  }) => withSource(document, operations, machines).slice(operations.length),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
   /**

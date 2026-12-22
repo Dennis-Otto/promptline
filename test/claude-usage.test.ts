@@ -435,6 +435,21 @@ describe("what Claude Code tells of its cost and the limits", () => {
     assert.equal(usageAnswer(line({ type: "control_response" })), null);
     assert.equal(usageAnswer(line({ type: "result" })), null);
     assert.equal(usageAnswer("not json"), null);
+    // What only speaks of such an id is no answer either.
+    assert.equal(usageAnswer("not json of usage-1"), null);
+    assert.equal(
+      usageAnswer(line({ type: "assistant", text: "usage-1" })),
+      null,
+    );
+    assert.equal(
+      usageAnswer(
+        line({
+          type: "control_response",
+          response: { request_id: "model-1", error: "no usage-1" },
+        }),
+      ),
+      null,
+    );
   });
 });
 

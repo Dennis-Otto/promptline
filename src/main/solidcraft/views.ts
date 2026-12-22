@@ -660,12 +660,14 @@ async function takeShots(
 /**
  * Where the model lies in the pictures of the window: the pixels that differ from the
  * window without it, over each frame that has one, with a margin; the whole window
- * where nothing differs.
+ * where nothing differs. Between the frames, each of which takes two pictures of the
+ * whole window, the main process answers the window: a turn round the model has 16.
  */
-function modelBox(codec: ViewCodec, shots: Shots): PixelBox {
+async function modelBox(codec: ViewCodec, shots: Shots): Promise<PixelBox> {
   let box: PixelBox | null = null;
   let size = { width: 0, height: 0 };
   for (const [at, empty] of shots.empty) {
+    await new Promise((resolve) => setImmediate(resolve));
     const frame = codec.createFromBuffer(
       Buffer.from(shots.frames[at] as Uint8Array),
     );
@@ -883,7 +885,7 @@ export async function madeView(
   gif: GifMaker = gifHere,
 ): Promise<CapturedView> {
   const { frames, shots } = taken;
-  const box = modelBox(codec, shots);
+  const box = await modelBox(codec, shots);
   const still = new Uint8Array(
     cut(firstFrame(codec, shots), box, PICTURE_PIXELS).toJPEG(90),
   );

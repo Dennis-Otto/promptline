@@ -108,6 +108,8 @@ export interface HistoryState {
   readonly revision: number;
   /** Its checkpoints; none where none was kept. */
   readonly checkpoints?: readonly Checkpoint[];
+  /** What tells this drawing from any other, as History.drawing; a new drawing has none yet. */
+  readonly drawing?: object | undefined;
 }
 
 export class History {
@@ -116,6 +118,7 @@ export class History {
   readonly #undone: Step[] = [];
   #checkpoints: Checkpoint[] = [];
   #revision = 0;
+  #drawing: object = {};
   /** The answer of the agent that made each step, by its id, where one did. */
   readonly #turns = new WeakMap<Transaction, string>();
   /**
@@ -153,8 +156,18 @@ export class History {
     return this.#revision;
   }
 
+  /**
+   * What tells the drawing that the history holds from any other that it held or will
+   * hold, by what it is alone: the same while its steps go on and once it is taken up
+   * again from a parked state, another one after a reset.
+   */
+  get drawing(): object {
+    return this.#drawing;
+  }
+
   /** Starts again with another document, such as one opened from a file, without steps. */
   reset(document: Document): void {
+    this.#drawing = {};
     this.#document = document;
     this.#done.length = 0;
     this.#undone.length = 0;
@@ -170,6 +183,7 @@ export class History {
       undone: [...this.#undone],
       revision: this.#revision,
       checkpoints: [...this.#checkpoints],
+      drawing: this.#drawing,
     };
   }
 
@@ -180,6 +194,7 @@ export class History {
     this.#undone.splice(0, this.#undone.length, ...state.undone);
     this.#checkpoints = [...(state.checkpoints ?? [])];
     this.#revision = state.revision;
+    this.#drawing = state.drawing ?? {};
   }
 
   /** The checkpoints, the oldest first. */
@@ -373,8 +388,9 @@ export class History {
    * Makes steps that are done one step under a label, such as the steps of the tools
    * that an agent ran in one call: each run of them in a row becomes one step, which
    * undo takes back and redo applies as one. A step of someone else between them stays
-   * a step of its own, and one of them that is no longer done is left as it is. How
-   * many steps they are now.
+   * a step of its own, and one of them that is no longer done is left as it is. The
+   * one step belongs to the answer that any of them was marked for, so that the chat
+   * still takes the answer back. How many steps they are now.
    */
   merge(steps: readonly Transaction[], label: string): number {
     const ours = new Set(steps);
@@ -384,13 +400,20 @@ export class History {
     const close = () => {
       const [first] = run;
       if (first) {
+        const transaction: Transaction = {
+          label,
+          author: first.transaction.author,
+          operations: run.flatMap(allOf),
+        };
+        for (const step of run) {
+          const turn = this.#turns.get(step.transaction);
+          if (turn !== undefined) {
+            this.#turns.set(transaction, turn);
+          }
+        }
         // Their operations in the order they were made, undone the other way round.
         merged.push({
-          transaction: {
-            label,
-            author: first.transaction.author,
-            operations: run.flatMap(allOf),
-          },
+          transaction,
           inverses: [...run].reverse().flatMap((step) => step.inverses),
         });
         count += 1;
@@ -609,15 +632,4 @@ export function historyList(history: History): HistoryList {
         }
       : {}),
   };
-}
-
-/**
- * The document after a transaction, without committing it: what the proposal mode
- * shows beside the document as it is, before the user takes the step or leaves it.
- */
-export function propose(
-  document: Document,
-  transaction: Transaction,
-): Document {
-  return applyAll(document, transaction.operations).document;
 }

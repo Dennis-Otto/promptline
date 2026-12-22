@@ -214,6 +214,32 @@ describe("the steps in the chat", () => {
     assert.equal(space.history.document, before);
   });
 
+  it("makes all that a call sets one step, or none of it where any is refused", async () => {
+    const { space, call } = workspace(printThenCut());
+    const all = {
+      step: 2,
+      cutter: "c1",
+      mat: "electrostatic",
+      state: "done",
+    };
+    await assert.rejects(
+      async () => call("set_step", all),
+      /Step 2 takes the material after step 1/,
+    );
+    // The mat and the cutter stayed before, of which the refusal said nothing.
+    assert.equal(space.history.steps.length, 0);
+    const { workflow } = space.history.document;
+    assert.equal(workflow, undefined);
+    await call("set_step", { step: 1, state: "done" });
+    await call("set_step", all);
+    assert.deepEqual(
+      space.history.steps.map((step) => step.label),
+      ["Step 1 done", "Step 2 done"],
+    );
+    assert.deepEqual(space.history.document.workflow?.cutters, ["c1"]);
+    assert.equal(space.history.document.workflow?.mat, "electrostatic");
+  });
+
   it("chooses the cutter of an O1 plate and the mat of the C1, and refuses a cutter elsewhere", async () => {
     const { space, call } = workspace(printThenCut());
     const cut = await call("set_step", {

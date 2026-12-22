@@ -12,6 +12,7 @@
  * window and the chat make the same.
  */
 import { boxOf } from "./check.ts";
+import { isLaserMachine, isO1, machineOf } from "./machines.ts";
 import {
   type Document,
   DocumentError,
@@ -20,6 +21,8 @@ import {
   type Layer,
   MAX_PLATES,
   newId,
+  ownPlateMachine,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateNameOf,
@@ -97,6 +100,9 @@ export interface VinylNames {
   readonly mark: string;
   readonly frame: string;
   readonly weeding: typeof WEEDING_NAMES;
+  /** Why a plate that a laser cuts takes no vinyl, and one of the O1 none either, by its number and its machine. */
+  readonly laser: string;
+  readonly printer: string;
 }
 
 export const VINYL_NAMES: VinylNames = {
@@ -105,6 +111,10 @@ export const VINYL_NAMES: VinylNames = {
   mark: "Registration mark",
   frame: "Frame",
   weeding: WEEDING_NAMES,
+  laser:
+    "Vinyl is PVC, which the laser of the {machine} must never cut: it gives off chlorine. Make plate {plate} one of the C1 first (set_plate_machine with machine c1; set_artboard for the first plate and those that follow it).",
+  printer:
+    "The {machine} prints and cuts nothing: make plate {plate} one of the C1 first (set_plate_machine with machine c1; set_artboard for the first plate and those that follow it).",
 };
 
 const fill = (pattern: string, values: Record<string, string | number>) =>
@@ -176,7 +186,8 @@ export function markPlaces(
  * lies and each other on a new plate after the last, as far from its plate's corner as
  * the design is from its own; each colour with the same marks or frame, and its own
  * weeding lines; mirrored where it is heat transfer vinyl. Throws a DocumentError where
- * the objects have no outline, for a picture, and where the plates are too many.
+ * the objects have no outline, for a picture, where the plates are too many, and where
+ * any of the plates is made on a machine that must not or can't cut vinyl.
  */
 export function vinylEdit(
   document: Document,
@@ -211,11 +222,24 @@ export function vinylEdit(
   }
   const design = around(boxes);
   const colors = [...new Set(objects.map(vinylColor))];
-  const first = plateAt(
-    document,
-    design.x + design.width / 2,
-    design.y + design.height / 2,
-  );
+  const lyingOn = (box: Rectangle) =>
+    plateAt(document, box.x + box.width / 2, box.y + box.height / 2);
+  const first = lyingOn(design);
+  // By the machine of each plate that the design lies on, not by the artboard's, which a
+  // plate of its own machine doesn't follow.
+  for (const plate of new Set([first, ...boxes.map(lyingOn)])) {
+    const machine = machineOf(plateArtboard(document, plate));
+    const refusal = isLaserMachine(machine?.id)
+      ? names.laser
+      : isO1(machine?.id)
+        ? names.printer
+        : null;
+    if (machine && refusal) {
+      throw new DocumentError(
+        fill(refusal, { machine: machine.name, plate: plate + 1 }),
+      );
+    }
+  }
   const plates = platesOf(document);
   const more = colors.length - 1;
   if (more > 0 && variantsOf(document).length > 0) {
@@ -237,9 +261,21 @@ export function vinylEdit(
   // The plates of the colours, each other colour on a new one, named after its colour.
   const plateOf = (at: number) => (at === 0 ? first : plates + at - 1);
   if (more > 0) {
+    // On the machine of the design's plate: a new plate follows the artboard, whose
+    // laser would cut the vinyl of the other colours.
+    const own = ownPlateMachine(document, first);
     run({
       type: "set-plates",
       plates: plates + more,
+      ...(own
+        ? {
+            machines: Array.from({ length: plates + more }, (_, each) =>
+              each < plates
+                ? ((document.plateMachines as readonly string[])[each] ?? "")
+                : own,
+            ),
+          }
+        : {}),
       names: Array.from({ length: plates + more }, (_, each) => {
         const own = plateNameOf(document, each);
         const color = colors.findIndex((_, at) => plateOf(at) === each);
@@ -281,7 +317,9 @@ export function vinylEdit(
         locked: false,
         process: "cut",
         cutMode: "kiss",
-        ...(vinyl.iron ? { ironOn: "vinyl" as const } : {}),
+        ...(vinyl.iron
+          ? { ironOn: "vinyl" as const }
+          : { vinyl: true as const }),
         objects: [],
       },
       index: running.layers.length,

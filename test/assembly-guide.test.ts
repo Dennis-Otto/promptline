@@ -174,6 +174,13 @@ describe("the parts of an assembly guide", () => {
         ["B", "Peg", 4],
       ],
     );
+    // A layer stands for its objects, by its id or its name.
+    assert.deepEqual(
+      guideParts(design, [{ name: "All", ids: ["Cut"], count: 1 }]).map(
+        ({ objects, width }) => [objects, width],
+      ),
+      [[["a", "b"], 145.25]],
+    );
     // What a step takes shows filled in the accent.
     const taken = partsPicture(design, ["b"], true)?.svg ?? "";
     assert.match(taken, /fill="#d6e6ff" stroke="none"/);
@@ -639,6 +646,40 @@ describe("the page of an assembly guide", () => {
     assert.doesNotMatch(
       guideHtml({ ...full, plates: [] }, de),
       /class="plates"/,
+    );
+  });
+
+  it("shows its chapters on the cover, each with the piece as its steps leave it, and before their steps", () => {
+    const step = (text: string, chapter?: string) => ({
+      text,
+      parts: [],
+      pictures: [],
+      chapter,
+    });
+    const chaptered: Guide = {
+      ...full,
+      chapters: [{ title: "Rahmen <1>", picture: PICTURE }],
+      steps: [
+        step("Eins."),
+        step("Zwei.", "Rahmen <1>"),
+        step("Drei.", "Rahmen <1>"),
+        step("Vier.", "Deckel"),
+      ],
+    };
+    const html = guideHtml(chaptered, de);
+    assert.match(
+      html,
+      /<section class="cover chaptered">.*<ol class="chapters"><li><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><b>Rahmen &lt;1&gt;<\/b><small>Schritte 2 bis 3<\/small><\/li><li><b>Deckel<\/b><small>Schritt 4<\/small><\/li><\/ol><div class="made">/,
+    );
+    assert.equal(html.match(/<h2 class="chapter">/g)?.length, 2);
+    assert.match(
+      html,
+      /<h2 class="chapter">Rahmen &lt;1&gt; <span>Schritte 2 bis 3<\/span><\/h2><div class="step"><div class="number">2<\/div>/,
+    );
+    // One chapter alone needs no overview.
+    assert.doesNotMatch(
+      guideHtml({ ...chaptered, steps: chaptered.steps.slice(0, 3) }, de),
+      /class="chapters"/,
     );
   });
 
