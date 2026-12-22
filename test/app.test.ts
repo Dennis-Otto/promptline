@@ -1942,12 +1942,12 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
       headers: { cookie: cookie as string },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-  const connected = async () =>
-    (
-      (await fake.handlers.get("phone-status")?.(
-        ...([{}, false] as never[]),
-      )) as PhoneStatus
-    ).connected;
+  const connected = async () => {
+    const status = (await fake.handlers.get("phone-status")?.(
+      ...([{}, false] as never[]),
+    )) as PhoneStatus;
+    return status.connected;
+  };
   const extras = async () => {
     const before = await connected();
     const events = await ask("GET", "/api/events");
