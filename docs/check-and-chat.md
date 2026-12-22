@@ -8,6 +8,13 @@ The check holds the design to the artboard and to the machine, as [Agents over M
 
 ## Findings with their places
 
+A click on the shield in the status bar lists what the check found, and a click on a finding shows its place with a red ring:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/check.dark.png">
+  <img src="images/screenshots/check.png" alt="Four findings of the check in a gearbox, the first chosen: a red ring where two wheels lie 0.4 mm apart, and the answer of the chat." width="1280">
+</picture>
+
 The check looks at the parts of all layers at once. A part is a group, or an object of no group. It finds:
 
 - **Parts on each other:** parts whose outlines cross, of whatever layers, and a group that lies wholly on another group, as a plate laid on a plate. A hole or an engraving of no group inside a part belongs to the part and is no finding.
@@ -64,6 +71,15 @@ After a turn that changed the drawing, Promptline checks it and gives the agent,
 
 - **Where:** the artboard, some objects or groups alone (`ids`), only their box (`zoom`), or a region in mm (`region`), up to 1600 pixels and 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How:** as the window draws it, as outlines in the colour of their process without fills (`outline`), so that the openings of letters show as the laser follows them, over the photo of the bed (`material`), or as it looks burnt into its material (`as-lasered`).
+
+## Drafts to choose from
+
+Ask for drafts, such as *show me three*, and the agent lays two or three side by side: one on the artboard, the others beside it. A click on *Take Variant B* keeps that one and takes the others away, as one step that undo takes back. Or say it in the chat: *take B*.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/variants.dark.png">
+  <img src="images/screenshots/variants.png" alt="Three drafts of a sign for a reading room side by side in birch, a plate, an arch with laurel and a round one, each with its button." width="1160">
+</picture>
 
 ## A turn that hangs
 

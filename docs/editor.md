@@ -22,7 +22,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/palette.dark.png">
-  <img src="images/screenshots/palette.png" alt="The search of commands over the sample project, with the command Nest on the artboard and the question to the chat." width="1280">
+  <img src="images/screenshots/palette.png" alt="The search of commands over the sample project: for the word material, six commands of four groups, and the question to the chat." width="1280">
 </picture>
 
 *Quote…*, *Turn the Model in 3D* and *Assemble in 3D* have no button in the window: they are in this search and in the chat.

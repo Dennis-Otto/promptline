@@ -24,6 +24,52 @@ Free and open source · Windows, macOS and Linux · the chat runs on your own Cl
 
 </div>
 
+## What you can make
+
+**[A chest that you take apart in 3D](docs/3d.md)** before you cut it, and **[a lantern, photographed for your shop](docs/3d.md#product-pictures)** before it is cut:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/apart.dark.gif">
+  <img src="docs/images/screenshots/apart.gif" alt="A tool chest of poplar in the 3D view, its six panels taken apart by a slider, turned, and put together again." width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/product.dark.png">
+  <img src="docs/images/screenshots/product.jpg" alt="A product picture of a lantern of walnut, its walls a lattice of stars, its joints dark from the laser." width="400">
+</picture>
+
+**[An armillary sphere inside K9 crystal](docs/xtool-devices.md#inside-a-crystal)**, and **[the assembly guide that comes with a box](docs/3d.md#assembly-guides)**:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/crystal.dark.gif">
+  <img src="docs/images/screenshots/crystal.gif" alt="A block of crystal turning once: an armillary sphere of tiny points in it, 50° N below, and its sizes in mm along its edges." width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/guide.dark.png">
+  <img src="docs/images/screenshots/guide.png" alt="Two pages of an assembly guide: the cover with the finished box, and steps with the new parts in blue and arrows." width="400">
+</picture>
+
+**[Stickers for the C1](docs/xtool-devices.md#sticker-sheets)**, each with a tab to peel it, and **[key fobs on the board of the O1](docs/xtool-devices.md#series-on-the-board)**, each printed where it lies:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/stickers.dark.png">
+  <img src="docs/images/screenshots/stickers.png" alt="A sheet of round stickers with mountains at sunset, each with a cut line and a small tab, and a registration mark at the corner." width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/blanks.dark.png">
+  <img src="docs/images/screenshots/blanks.png" alt="Key fobs of maple laid by hand on the board of the O1, each with the same print, turned as the fob lies." width="400">
+</picture>
+
+**[A photo in every raster method](docs/pictures.md#raster-engraving)** before you burn it, and **[all of it on your phone](docs/phone.md)**:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/compare.dark.png">
+  <img src="docs/images/screenshots/compare.png" alt="One photo of mountains engraved on birch in eight raster methods side by side, from grey to halftone." width="400">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/phone.dark.png">
+  <img src="docs/images/screenshots/phone.png" alt="Three pages of Promptline on a phone: the chat, the lid of the chest as lasered, and the chest in 3D." width="400">
+</picture>
+
 ## What it does
 
 xTool Studio drives the machine. Promptline is where the design comes from: you say what you want to make, the agent draws it on the canvas, and you keep working by hand. What it hands over is ready for the machine.
@@ -44,23 +90,32 @@ xTool Studio drives the machine. Promptline is where the design comes from: you 
 
 ## See it work
 
-### A box that follows its material
+### A chest that follows its material
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/box.dark.gif">
-  <img src="docs/images/screenshots/box.gif" alt="The chat makes a box with finger joints and an engraved lid, lays its panels onto the X1, and then makes the same box for thicker plywood." width="1024">
+  <img src="docs/images/screenshots/box.gif" alt="The chat draws a tool chest with finger joints, a compass rose and a name plate, lays its panels onto the X1, and makes it anew for thicker plywood." width="1024">
 </picture>
 
-A box of 160 × 100 × 70 mm with finger joints and a lid, from 4 mm poplar, with a compass rose engraved on the lid. *Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid wherever nesting puts it.
+A chest of 220 × 140 × 90 mm from 4 mm poplar, with a compass rose on its lid, a name plate on its front and hand holes in its sides. *Make it for 6 mm poplar* changes one number: every finger is drawn again, the outer sizes stay, and the rose stays on the middle of the lid.
+
+### A model of 3D that becomes paper
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/papercraft.dark.gif">
+  <img src="docs/images/screenshots/papercraft.gif" alt="A lampshade sent as an OBJ file to the chat, unfolded into one piece with coloured faces, tabs, folds and numbered edges, on the mat of the C1." width="1024">
+</picture>
+
+Send an OBJ or another file of 3D to the chat, and it unfolds into as few pieces as the mat of the C1 takes: each face in its colour, tabs to glue, folds to press, and the same number on both sides of each edge ([papercraft from 3D](docs/xtool-devices.md#papercraft-from-3d)).
 
 ### A series for a whole makerspace, and what it costs
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/series.dark.gif">
-  <img src="docs/images/screenshots/series.gif" alt="The chat designs a hexagonal key ring, makes one for each of eighteen names, lays them out on the X1 and answers with a table of what the sheet costs." width="1024">
+  <img src="docs/images/screenshots/series.gif" alt="The chat designs a hexagonal key ring, makes one for each of forty names, lays them out on the X1 and answers with a table of what the sheet costs." width="1024">
 </picture>
 
-One design with `{Name}` in its text, a copy for each of eighteen names, laid out on the sheet, and the price as a table: material, laser time, setup, the total with its markup, and the price of one key ring.
+One design with `{Name}` in its text, a copy for each of forty names, laid out on the sheet, and the price as a table: material, laser time, setup, the total with its markup, and the price of one key ring. *Quote…* makes a quote of it as a PDF ([a quote for a job](docs/xtool-devices.md#a-quote-for-a-job)).
 
 ### As the laser makes it
 
@@ -69,52 +124,9 @@ One design with `{Name}` in its text, a copy for each of eighteen names, laid ou
   <img src="docs/images/screenshots/look.png" alt="The clock in the material preview, on birch plywood with its grain, and beside it the layers with their processes, power, speed and passes." width="1280">
 </picture>
 
-The material preview shows the design as it comes off the bed: the colour and the grain of the material, the burn of each engraving. The layers carry the process and the values of the machine.
+The material preview shows the design as it comes off the bed: the colour and the grain of the material, the burn of each engraving in its grey. The layers carry the process and the values of the machine.
 
-### Parametric to the core
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/features.dark.png">
-  <img src="docs/images/screenshots/features.png" alt="The panel Features: the parameters of the clock, and below them each object that follows them, such as the wheels whose module is a formula." width="1280">
-</picture>
-
-The feature tree shows the parameters and everything that follows them: here the module of every wheel, the arbors, and the thickness that the kerf comb tests.
-
-### What a job takes and costs
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/price.dark.png">
-  <img src="docs/images/screenshots/price.png" alt="The inspector with nothing selected: the artboard of the X1, the length of the paths, the time of the job and the price for a quantity." width="1280">
-</picture>
-
-The inspector reckons the time of the laser and a quick price as you draw. *Quote…* in the search of the commands makes a quote of it for a count of pieces, by your own rates, markup and VAT and the prices of your materials, per plate and machine, as a PDF ([a quote for a job](docs/xtool-devices.md#a-quote-for-a-job)).
-
-### Your xTool devices
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/devices.dark.png">
-  <img src="docs/images/screenshots/devices.png" alt="The sheet xTool devices with the X1, the C1 and the O1, each with its working area, and the field that pairs a device." width="1280">
-</picture>
-
-The button in the title bar names the device that the drawing is set up for. A click on another one sets the artboard to its working area; pairing takes the button on the device. [The xTool devices](docs/xtool-devices.md) says what Promptline asks each one for, and what has been tested.
-
-### A material test in one sheet
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/material-test.dark.png">
-  <img src="docs/images/screenshots/material-test.png" alt="The sheet Material test: the material, the process, the powers and speeds to try, the size of the cells, and the grid on the artboard." width="1280">
-</picture>
-
-A grid of every power with every speed around the values of your material, each cell on a layer of its own, labelled, which xTool Studio takes over as it is. After lasering, a click on the best cell and *Save as Preset…* keep its values, such as *Dark*. A kerf test does the same for the kerf, and brings every box and kit of the design to it in one step.
-
-### Every command at hand
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/palette.dark.png">
-  <img src="docs/images/screenshots/palette.png" alt="The search of commands over the drawing: typing nest offers Nest on the artboard, and to ask the chat." width="1280">
-</picture>
-
-Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, finds every command that runs on the selection, by its name in English or German or another word for it, such as *QR*, *Stamp* or *depth map*. Enter runs it, and what names no command goes to the chat.
+More pictures stand in the guides: [the number lock](docs/3d.md#hinges-latches-and-locks), [the check](docs/check-and-chat.md#findings-with-their-places), [the live video under the design](docs/xtool-devices.md#live-video), [vinyl in colours](docs/xtool-devices.md#vinyl-in-colours) and [three drafts to choose from](docs/check-and-chat.md#drafts-to-choose-from).
 
 ## How it works
 
@@ -198,7 +210,7 @@ Every change goes through a pull request whose title follows [Conventional Commi
 bash scripts/check.sh
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains the set-up and the rules. The screenshots of this README come from the app itself: `bash scripts/screenshots.sh` builds it in a container and lets a stand-in for Claude Code draw with the real tools, as [test/pictures/](test/pictures/demo-agent.mjs) shows. The diagram is a picture of its Mermaid source in [docs/diagrams/](docs/diagrams/from-a-message-to-the-machine.mmd), which `bash scripts/diagrams.sh` draws.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the set-up and the rules. The pictures of this README come from the app itself: `bash scripts/screenshots.sh` builds it in a container and lets a stand-in for Claude Code draw with the real tools, scene by scene as [test/pictures/scenes.mjs](test/pictures/scenes.mjs) tells it. The diagram is a picture of its Mermaid source in [docs/diagrams/](docs/diagrams/from-a-message-to-the-machine.mmd), which `bash scripts/diagrams.sh` draws.
 
 ## Releases
 

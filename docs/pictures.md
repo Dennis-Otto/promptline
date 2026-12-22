@@ -74,6 +74,11 @@ The menu writes each line that it is sure of as a text in its place, right above
 - **Adjustments.** Brightness, contrast, gamma and sharpen have a slider each, which shows the picture live and makes one step when you let it go. They stay on the picture, which keeps itself as it came, so you can change them again at any time. *Optimise for Engraving* sets what suits most photos, *Auto Levels* stretches the greys, and *Invert* swaps light and dark, as for slate.
 - **Compare.** *Compare…* shows the picture in each method side by side, in the colours of the material, whole, at its actual size, or zoomed until the dots show. A click on one takes it, with the adjustments. A large picture is compared on its middle. In the chat, `compare_engraving` shows them and leaves the choice to you.
 
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/compare.dark.png">
+    <img src="images/screenshots/compare.png" alt="One photo of mountains engraved on birch in eight raster methods side by side, from grey to halftone." width="828">
+  </picture>
+
 ## Sharp for its size
 
 A picture with fewer pixels than its size needs is engraved or printed blurred. Under 80 % of the lines per mm of its engraving, 254 dpi on the X1, or of 300 dpi for a print of the O1, the inspector and the check say that it is coarse.

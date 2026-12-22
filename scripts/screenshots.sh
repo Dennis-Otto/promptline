@@ -9,17 +9,30 @@
 # the height that the pages name for one of another size. It needs Pillow:
 # `python3 -m pip install --require-hashes -r .github/screenshots-requirements.txt`.
 #
+# With names, as in `bash scripts/screenshots.sh box apart`, it takes only the pictures
+# of the app whose names begin so, which is quicker while you work on one. Of the shards
+# of .github/screenshots.toml, which render side by side, SCREENSHOTS_SHARD names one,
+# such as 2-of-3: a share of the scenes of the app, and with the first the website and
+# the social preview, whose picture of the clock comes from its scenes.
+#
 # It photographs in docs/images/screenshots/, each as <name>.png or <name>.gif in the
 # light theme and <name>.dark.png or <name>.dark.gif in the dark one:
 #
 # - website: the home page of the website, which it builds with the tools in
 #   .venv-docs, as CONTRIBUTING.md sets them up;
 # - the app itself, which test/pictures/ builds and starts in a container of its own,
-#   its chat drawn by a stand-in for Claude Code that calls the real tools: the GIFs
-#   clock (the kit of a clock, drawn from the start page, then in the material
-#   preview), box (a box with finger joints, then for thicker plywood) and series (key
-#   rings for a list of names, with their price), and the pictures start, clock-look,
-#   look, features, price, devices, palette and material-test;
+#   its chat drawn by a stand-in for Claude Code that calls the real tools:
+#   - the GIFs clock (the kit of a clock, drawn from the start page, then in the material
+#     preview), box (a chest with finger joints, then for thicker plywood), series (key
+#     rings for a list of names, with their price), papercraft (a model of 3D unfolded),
+#     material-test (its sheet, the grid, and a cell kept as a preset), and of the views
+#     in 3D apart (the chest taken apart), lock (a number lock and its lid) and crystal
+#     (an armillary sphere in its block, turning once);
+#   - the pictures start, clock-look, look, features, price, palette, devices, quote,
+#     check, compare, stickers, vinyl, blanks, variants, live, phone (three pages of a
+#     paired phone) and guide (two pages of an assembly guide);
+#   - product, the picture that the chat renders of a lantern: product.jpg on light grey,
+#     and product.dark.png on a clear background, so that it stands on a dark page;
 #
 # and last the social preview, .github/social-preview.png, from
 # .github/social-preview.html, which shows one of them.
@@ -39,6 +52,11 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 pictures=docs/images/screenshots
+shard="${SCREENSHOTS_SHARD:-1-of-1}"
+if [[ ! "$shard" =~ ^[1-9][0-9]*-of-[1-9][0-9]*$ ]]; then
+  echo "SCREENSHOTS_SHARD is $shard; a shard is one such as 1-of-3." >&2
+  exit 1
+fi
 
 work="$(mktemp -d)"
 # The containers and their network, by a name of this run.
@@ -49,6 +67,35 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+
+# Git Bash on Windows: keep the container's paths and mount the Windows paths.
+export MSYS_NO_PATHCONV=1
+root="$(pwd -W 2>/dev/null || pwd)"
+
+# The app: test/pictures/run.sh builds it from a copy of the repository, which the
+# container reads only, and starts it on a virtual screen. The app keeps the sandbox
+# of Chromium on, whose helper needs SYS_ADMIN in a container, and Chromium draws with
+# more shared memory than the 64 MB that Docker gives.
+if ! log="$(docker build --quiet --tag promptline-pictures test/pictures 2>&1)"; then
+  printf '%s\n' "$log" >&2
+  echo "Building the computer that photographs the app failed." >&2
+  exit 1
+fi
+if ! docker run --rm --init --interactive --name "$run-app" --cap-add SYS_ADMIN \
+  --shm-size 2g --volume "$root:/work:ro" promptline-pictures \
+  bash /work/test/pictures/run.sh "--shard=$shard" "$@" >"$work/app.tar"; then
+  echo "Photographing the app failed; the lines above say why." >&2
+  exit 1
+fi
+mkdir -p "$pictures"
+tar -xf "$work/app.tar" -C "$pictures"
+echo "Rendered the pictures of the app in $pictures."
+
+# The website and the social preview, which show some of these, go with the first shard,
+# and with no name.
+if [[ $# -gt 0 || "$shard" != 1-of-* ]]; then
+  exit 0
+fi
 
 # The website, built as the Docs workflow builds it, with the tools of its preview.
 mkdocs=""
@@ -63,15 +110,14 @@ if [[ -z "$mkdocs" ]]; then
   exit 1
 fi
 mkdir "$work/site"
-if ! log="$(NO_MKDOCS_2_WARNING=true "$mkdocs" build --site-dir "$work/site" 2>&1)"; then
+# A program of Windows takes the folder as Git Bash turns it into its own path.
+if ! log="$(env -u MSYS_NO_PATHCONV NO_MKDOCS_2_WARNING=true \
+  "$mkdocs" build --site-dir "$work/site" 2>&1)"; then
   printf '%s\n' "$log" >&2
   echo "The website fails to build with $mkdocs; the log above says why." >&2
   exit 1
 fi
 
-# Git Bash on Windows: keep the container's paths and mount the Windows paths.
-export MSYS_NO_PATHCONV=1
-root="$(pwd -W 2>/dev/null || pwd)"
 site="$(cd "$work/site" && (pwd -W 2>/dev/null || pwd))"
 
 # The browser: the image of the social preview, which Renovate keeps current, with
@@ -223,23 +269,5 @@ mkdir -p "$pictures"
 tar -xf "$work/pictures.tar" -C "$pictures"
 echo "Rendered the pictures of the website in $pictures."
 
-# The app: test/pictures/run.sh builds it from a copy of the repository, which the
-# container reads only, and starts it on a virtual screen. The app keeps the sandbox
-# of Chromium on, whose helper needs SYS_ADMIN in a container, and Chromium draws with
-# more shared memory than the 64 MB that Docker gives.
-if ! log="$(docker build --quiet --tag promptline-pictures test/pictures 2>&1)"; then
-  printf '%s\n' "$log" >&2
-  echo "Building the computer that photographs the app failed." >&2
-  exit 1
-fi
-if ! docker run --rm --interactive --name "$run-app" --cap-add SYS_ADMIN \
-  --shm-size 2g --volume "$root:/work:ro" promptline-pictures \
-  bash /work/test/pictures/run.sh >"$work/app.tar"; then
-  echo "Photographing the app failed; the lines above say why." >&2
-  exit 1
-fi
-tar -xf "$work/app.tar" -C "$pictures"
-echo "Rendered the pictures of the app in $pictures."
-
-# Last, as it shows a picture of the app that the step above has just rendered.
+# Last, as it shows a picture of the app that the steps above have just rendered.
 bash scripts/social-preview.sh

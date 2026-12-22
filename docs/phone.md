@@ -6,6 +6,11 @@ description: "Promptline Lite on your phone: the chat and the canvas in the brow
 
 Promptline Lite, the page of Promptline for your phone, shows the chat and the canvas in its browser and writes to the agent, so you can send the next step from the sofa or from beside the laser. Promptline on your computer serves it in your home network, and your phone opens it after it scans a QR code. There is nothing to install from a store, no account and nothing in the cloud. The phone reaches Promptline only while it is in the same Wi-Fi.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/phone.dark.png">
+  <img src="images/screenshots/phone.png" alt="Three pages of Promptline on a phone: the chat, the lid of a chest as lasered, and the chest in 3D." width="1200">
+</picture>
+
 ## Set it up
 
 1. Choose **File > Phone…**, or the phone button in the title bar.
