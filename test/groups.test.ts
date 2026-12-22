@@ -483,6 +483,23 @@ describe("the groups of a large drawing", () => {
     assert.ok(performance.now() - started < 5_000);
   });
 
+  it("drop thousands of objects at once, from below and from above their new place", () => {
+    const many = drawingOf(8_000);
+    const [bottom, top] = many.layers.map((layer) => layer.objects);
+    const onto = (bottom as readonly string[])[2_000] as string;
+    const chosen = [
+      ...(bottom as readonly string[]).slice(0, 1_000),
+      ...(top as readonly string[]),
+    ];
+    const made = after(dropEdit(many, chosen, { object: onto }), many);
+    assert.deepEqual(made.layers[0]?.objects, [
+      ...(bottom as readonly string[]).slice(1_000, 2_001),
+      ...chosen,
+      ...(bottom as readonly string[]).slice(2_001),
+    ]);
+    assert.deepEqual(made.layers[1]?.objects, []);
+  });
+
   it("gather on their layer below the top one, in their order", () => {
     const many = drawingOf(60);
     const [layer] = many.layers;

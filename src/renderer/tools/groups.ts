@@ -274,9 +274,12 @@ export function dropEdit(
     const layer = steps
       .layers()
       .find((each) => each.id === layerId) as Document["layers"][number];
-    const without = layer.objects.filter((each) => each !== id);
-    const index = below === null ? 0 : without.indexOf(below) + 1;
-    if (!holds(layer, id) || layer.objects.indexOf(id) !== index) {
+    // Its place once it is taken out, which moves what lies above it down by one; without
+    // a list of its own for each of thousands of objects.
+    const from = layer.objects.indexOf(id);
+    const under = below === null ? -1 : layer.objects.indexOf(below);
+    const index = under + (from !== -1 && from < under ? 0 : 1);
+    if (from !== index) {
       steps.run({ type: "move-object", id, layer: layer.id, index });
     }
     const next = group ?? (own !== null && stays(own) ? own : null);
