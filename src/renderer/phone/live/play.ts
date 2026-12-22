@@ -222,6 +222,34 @@ export function askAgainAfter(refused: number): number {
   return Math.min(ASK_AT_LATEST, 1000 * 2 ** (refused - 1));
 }
 
+/**
+ * How long the view shows the last picture as live, in ms: a laser that a phone shows as
+ * it was, as the Wi-Fi broke off, looks fine and may burn.
+ */
+export const STILL_AFTER = 3000;
+
+/** Whether the video stands still: it went on last too long ago. */
+export function standsStill(movedAt: number, now: number): boolean {
+  return now - movedAt > STILL_AFTER;
+}
+
+/** How long a video may take to its first picture, in ms, before the page plays it anew. */
+export const FIRST_WITHIN = 15_000;
+
+/**
+ * Whether the page plays the video anew, as Promptline answers again: one that stood
+ * still at once, as its connection of before may never say that it is gone, and one
+ * that showed no picture yet once it had its time; the video of a camera that films.
+ */
+export function playsAnew(
+  state: LiveState | undefined,
+  playing: boolean,
+  stood: boolean,
+  since: number,
+): boolean {
+  return state === "live" && !playing && (stood || since > FIRST_WITHIN);
+}
+
 /** How much of the video the player keeps behind it, in s; older parts are let go. */
 export const KEEP_BEHIND = 10;
 

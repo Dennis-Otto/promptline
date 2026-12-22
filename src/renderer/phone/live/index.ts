@@ -27,6 +27,8 @@ import {
   pictureOfInit,
   picturesPerSecond,
   pipWay,
+  playsAnew,
+  standsStill,
   turnsItself,
 } from "./play.ts";
 import { SAFARI_WAIT, safariLink, safariOpened } from "./safari.ts";
@@ -36,7 +38,11 @@ export interface LiveHost {
   /** The texts in the language of the app now. */
   text(): Text;
   toast(message: string): void;
-  post(path: string, body: unknown): Promise<Response>;
+  post(
+    path: string,
+    body: unknown,
+    signal?: AbortSignal | null,
+  ): Promise<Response>;
 }
 
 /** The live view, as the page drives it. */
@@ -65,6 +71,9 @@ interface WebKitVideo extends HTMLVideoElement {
 
 /** How often the page tells the app that it still watches, in ms. */
 const BEAT = 4000;
+
+/** How long the page waits for an answer of the app about the video, in ms. */
+const ASK_WITHIN = 8000;
 
 /** How long before the page plays again after the video broke off, in ms. */
 const AGAIN = 1500;
@@ -185,8 +194,16 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   let pip = false;
   let touched = false;
   let failed = false;
-  /** Whether a picture shows, and when the pictures showed, for the pictures a second. */
+  /** Whether pictures show, and when they did, for the pictures a second. */
   let playing = false;
+  /** Whether the last picture stands still, as where the Wi-Fi broke off, and when the page began to play. */
+  let stood = false;
+  let since = 0;
+  /** When the video last went on: a picture showed, or its time moved, and to where. */
+  let movedAt = 0;
+  let movedTo = 0;
+  /** Whether the app left the last beat of the watch without an answer. */
+  let unheard = false;
   /** The timer of the pictures per second shown, while the video plays. */
   let fpsTimer: number | undefined;
   let shownAt: number[] = [];
@@ -219,12 +236,16 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
 
   const ask = async (body: Record<string, unknown>): Promise<Answer | null> => {
     try {
-      const answer = await host.post("/api/live", {
-        mode,
-        visible: !document.hidden,
-        pip,
-        ...body,
-      });
+      const answer = await host.post(
+        "/api/live",
+        {
+          mode,
+          visible: !document.hidden,
+          pip,
+          ...body,
+        },
+        AbortSignal.timeout(ASK_WITHIN),
+      );
       return answer.ok ? ((await answer.json()) as Answer) : null;
     } catch {
       return null;
@@ -305,7 +326,25 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     }
     const wasTouched = touched;
     touched = false;
-    void ask({ on: true, watcher, touched: wasTouched }).then(took);
+    const key = watcher;
+    void ask({ on: true, watcher: key, touched: wasTouched }).then((answer) => {
+      took(answer);
+      if (watcher !== key) {
+        return;
+      }
+      if (unheard !== (answer === null)) {
+        unheard = answer === null;
+        show();
+      }
+      if (
+        answer &&
+        playsAnew(state?.state, playing, stood, performance.now() - since)
+      ) {
+        window.clearTimeout(againTimer);
+        detach?.();
+        play(key);
+      }
+    });
   };
 
   /** Stops playing and forgets the watch. */
@@ -318,6 +357,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     detach = null;
     watcher = null;
     playing = false;
+    stood = false;
+    unheard = false;
     shownAt = [];
   };
 
@@ -348,18 +389,42 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     }
   };
 
+  /**
+   * The pictures per second under the video, and whether it goes on: a picture that stands
+   * still is live no more. By the time of the video too, as not every browser tells each
+   * picture; none tells them of a page behind another, whose video plays on in picture in
+   * picture.
+   */
+  const follow = () => {
+    if (document.hidden) {
+      return;
+    }
+    const now = performance.now();
+    if (mode !== "jpeg" && video.currentTime !== movedTo) {
+      movedTo = video.currentTime;
+      movedAt = now;
+      if (stood) {
+        shown();
+      }
+    }
+    if (playing && standsStill(movedAt, now)) {
+      playing = false;
+      stood = true;
+      show();
+    } else if (playing && !badge.hidden) {
+      showFps();
+    }
+  };
+
   const shown = () => {
     if (!playing) {
       playing = true;
+      stood = false;
       show();
-      // The pictures per second under the video, while it plays: no timer wakes the
-      // phone while none plays.
-      fpsTimer ??= window.setInterval(() => {
-        if (playing && !badge.hidden) {
-          showFps();
-        }
-      }, 500);
+      // While it plays: no timer wakes the phone while none plays.
+      fpsTimer ??= window.setInterval(follow, 500);
     }
+    movedAt = performance.now();
     shownAt.push(performance.now());
     if (shownAt.length > 60) {
       shownAt = shownAt.slice(-30);
@@ -584,6 +649,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
 
   const play = (key: string) => {
     playing = false;
+    stood = false;
+    since = performance.now();
     shownAt = [];
     failed = false;
     stage.dataset.mode = mode;
@@ -721,7 +788,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     } else if (stopped) {
       noteText = text("live.off");
       start = true;
-    } else if (refused > 0 && !watcher) {
+    } else if (watcher ? unheard && !playing : refused > 0) {
       noteText = text("phone.away");
       again = true;
     } else {
@@ -887,6 +954,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       }
     }
     if (!document.hidden && watcher) {
+      // Nothing was followed while the page was behind.
+      movedAt = performance.now();
       beat();
     }
     syncNow();

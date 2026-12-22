@@ -8,11 +8,15 @@ import {
   codecOfInit,
   EDGE,
   edgeJump,
+  FIRST_WITHIN,
   liveNoteKey,
   type PipFeatures,
   pictureOfInit,
   picturesPerSecond,
   pipWay,
+  playsAnew,
+  STILL_AFTER,
+  standsStill,
   turnsItself,
 } from "../src/renderer/phone/live/play.ts";
 import { LiveRemux } from "../src/shared/live-mp4.ts";
@@ -140,6 +144,19 @@ describe("how the phone plays the live video", () => {
     // Close enough, and too far behind.
     assert.equal(edgeJump({ start: 500, end: 502 }, 501), null);
     assert.equal(edgeJump({ start: 500, end: 510 }, 501), 510 - EDGE.behind);
+  });
+
+  it("takes a picture that stands still for live no more, and plays anew once the app answers", () => {
+    assert.equal(standsStill(6_000, 6_000 + STILL_AFTER), false);
+    assert.equal(standsStill(6_000, 6_001 + STILL_AFTER), true);
+    // One that stood still at once, one that showed none yet once it had its time.
+    assert.equal(playsAnew("live", false, true, 0), true);
+    assert.equal(playsAnew("live", false, false, FIRST_WITHIN), false);
+    assert.equal(playsAnew("live", false, false, FIRST_WITHIN + 1), true);
+    // Not while it plays, nor while the camera films nothing.
+    assert.equal(playsAnew("live", true, false, FIRST_WITHIN + 1), false);
+    assert.equal(playsAnew("paused", false, true, 0), false);
+    assert.equal(playsAnew(undefined, false, true, 0), false);
   });
 
   it("asks a Promptline that refuses or is closed again after a second, then ever later", () => {

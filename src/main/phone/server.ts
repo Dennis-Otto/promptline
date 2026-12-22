@@ -77,6 +77,7 @@ import {
 } from "./guard.ts";
 import { type PhoneLive, serveLive } from "./live.ts";
 import type { PairedPhones } from "./phones.ts";
+import { sizeOfPicked } from "./size.ts";
 
 /** The files of the page, by the path that the phone asks for. */
 export const ASSETS: Readonly<Record<string, string>> = {
@@ -1192,6 +1193,16 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           ),
           "picture",
         );
+      }
+      // The size of the objects that the phone points at, as the window measures them.
+      case "GET /api/size": {
+        const size = sizeOfPicked(
+          options.document(),
+          url.searchParams.getAll("id").slice(0, MAX_OBJECTS),
+        );
+        return size
+          ? answer(response, 200, size)
+          : answer(response, 404, { error: "objects" });
       }
       // A picture of the chat, small in the chat, whole on a tap, and saved by its name.
       case "GET /api/picture":

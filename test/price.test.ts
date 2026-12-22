@@ -213,6 +213,19 @@ describe("the price of a job", () => {
         .reduce((sum, [, amount]) => sum + amount, 0);
       assert.equal(parts.toFixed(2), rows.at(-1)?.[1].toFixed(2));
     }
+    // A markup of less than a cent is nothing, without a minus before it.
+    const small = priceOf(sheet(), { ...DEFAULT_RATES, margin: 1 }, 1);
+    assert.ok(small);
+    assert.match(
+      priceHtml({
+        ...small,
+        material: 0.1,
+        laser: 0.2,
+        setup: 0,
+        total: 0.303,
+      }),
+      /<dt>Markup \(1 %\)<\/dt><dd>0\.00 €<\/dd>/,
+    );
     // Without a markup there is none to name.
     assert.ok(amounts(0, 1).every(([label]) => !label?.startsWith("Markup")));
   });
