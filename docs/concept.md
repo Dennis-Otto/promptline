@@ -118,7 +118,7 @@ Professional, calm and technical, like an editor of the Mac with the precision o
 | Desktop app | Electron, for Windows, macOS and Linux from one code base | the same Chromium on every system, and Node for the agents and the MCP server |
 | Document | a model of its own in TypeScript, in mm, with layers, operations and device profiles | what the AI changes is a model that it can read and describe, not pixels |
 | Changes | every change is an operation, by hand or by the AI, and the window gets only what a step changed | undo and redo for free, each in a time that grows with the step, not with the drawing |
-| Drawing | CanvasKit, Skia in WebAssembly, on WebGL | fast with many objects, and the path operations of Skia |
+| Drawing | CanvasKit, Skia in WebAssembly, on WebGL, or in software without a graphics card | fast with many objects, and the path operations of Skia |
 | Geometry | Skia's path operations, also for offsets | booleans and kerf compensation |
 | Text | opentype.js | text to paths, which the laser and the cutter need |
 | PDF | pdf.js of Mozilla, under the Apache License 2.0, in the main process | the paths, colours, text outlines and pictures of a PDF or an Illustrator file, true to size |

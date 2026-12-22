@@ -120,6 +120,12 @@ const median = (values) =>
 /** The unit of each number of the guard other than a time in ms, for its report. */
 const UNITS = { editIpcKb: "KB", idleCores: "cores" };
 
+/** How the canvas drew, by the name that it gives its renderer, for the report. */
+const drewBy = (renderer) =>
+  renderer === "webgl"
+    ? "The canvas drew by WebGL."
+    : "The canvas drew in software.";
+
 /** A budget on a machine whose budgets of time count factor times. */
 const budgetOf = (name, factor) =>
   FIXED.has(name)
@@ -159,7 +165,7 @@ export function guardReport(result, seconds) {
       : `Over its budget: ${result.over.map(({ name }) => name).join(", ")}; docs/performance.md says what each measures.`;
   return [
     ...(result.over.length === 0 ? ["<!-- quiet -->"] : []),
-    `The guard opened the project of size M, with ${shape.pictures} pictures at 500 pixels per inch, ${shape.paths} paths, ${shape.plates} plates and a chat of ${shape.chat} entries, and measured it in ${seconds} s. The fixed piece of work took ${result.calibrateMs} ms here and ${REFERENCE_MS} ms on the machine of the budgets, so each budget of time counts ${result.factor} times here. ${verdict}`,
+    `The guard opened the project of size M, with ${shape.pictures} pictures at 500 pixels per inch, ${shape.paths} paths, ${shape.plates} plates and a chat of ${shape.chat} entries, and measured it in ${seconds} s. The fixed piece of work took ${result.calibrateMs} ms here and ${REFERENCE_MS} ms on the machine of the budgets, so each budget of time counts ${result.factor} times here. ${drewBy(result.renderer)} ${verdict}`,
     "",
     "| What | Measured | Budget here | Of the budget |",
     "| --- | ---: | ---: | ---: |",
@@ -438,6 +444,8 @@ export async function performanceGuardSteps(page, app, { folder }) {
   }
   return {
     seen,
+    // By a GPU or in software: the two take other times, so the report names it.
+    renderer: await page.$eval("#canvas", (canvas) => canvas.dataset.renderer),
     calibrateMs: speed.ms,
     factor: Math.round(factor * 100) / 100,
     budgets: Object.fromEntries(
@@ -481,7 +489,7 @@ async function main(argv) {
   const shape = BENCH_SHAPES.M;
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(
-    `The guard of the speed with a project of size M (${shape.pictures} pictures, ${shape.paths} paths) took ${seconds} s; the fixed piece of work took ${result.calibrateMs} ms, so the budgets of time count ${result.factor} times:`,
+    `The guard of the speed with a project of size M (${shape.pictures} pictures, ${shape.paths} paths) took ${seconds} s; the fixed piece of work took ${result.calibrateMs} ms, so the budgets of time count ${result.factor} times. ${drewBy(result.renderer)}`,
   );
   for (const [name, value] of Object.entries(result.seen)) {
     console.log(`  ${name}: ${value}`);

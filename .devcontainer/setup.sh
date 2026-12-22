@@ -6,7 +6,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # Without the install scripts of the packages, as in the CI: a package can't run
-# code of its own as it installs.
+# code of its own as it installs. A download that stalls ends after 30 seconds, not
+# after the five minutes of npm's own limit.
+export NPM_CONFIG_FETCH_TIMEOUT=30000
 npm ci --ignore-scripts
 git config core.hooksPath .githooks
 # Git runs a hook only when its file is executable. Where git ignores the modes of
