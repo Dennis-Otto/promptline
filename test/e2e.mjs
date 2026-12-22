@@ -4980,7 +4980,50 @@ async function steps(page, app) {
     "The exported DXF lacks its version or its polylines.",
   );
   // A kerf on the layer that cuts, typed in its row: the export asks the window to
-  // move the cut outlines outwards, so that the SVG differs, and undo takes it back.
+  // move the cut outlines outwards, so that the SVG differs, and undo takes it back. A
+  // wheel of many points, whose outline a worker makes, keeps its hole, though it runs
+  // the same way round, and its tabs, and the bore that is a shape of its own shrinks.
+  await page.evaluate(() => {
+    const round = (radius) =>
+      `M${Array.from({ length: 400 }, (_, at) => {
+        const angle = (at * Math.PI) / 200;
+        return `${(radius * Math.cos(angle)).toFixed(3)} ${(radius * Math.sin(angle)).toFixed(3)}`;
+      }).join("L")}Z`;
+    const shape = {
+      style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+      process: "cut",
+    };
+    return window.app.edit("Add a wheel", [
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...shape,
+          id: "kerf-wheel",
+          name: "Wheel",
+          kind: "path",
+          transform: [1, 0, 0, 1, 590, 295],
+          d: `${round(20)}${round(6)}`,
+          tabs: { count: 3, width: 1 },
+        },
+      },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          ...shape,
+          id: "kerf-bore",
+          name: "Bore",
+          kind: "ellipse",
+          transform: [1, 0, 0, 1, 603, 295],
+          radiusX: 2,
+          radiusY: 2,
+        },
+      },
+    ]);
+  });
   await page.click('[data-panel="layers"]');
   await page.fill(
     '#layers .layer[data-layer="layer-1"] input[name="kerf"]',
@@ -5011,11 +5054,30 @@ async function steps(page, app) {
     kerfed !== svg && kerfed.includes('data-process="cut"'),
     "The kerf of the layer that cuts didn't change the exported SVG.",
   );
+  const pathOf = (id) =>
+    new RegExp(`<path id="${id}"[^>]* d="([^"]*)"`).exec(kerfed)?.[1] ?? "";
+  const wheelLines = (pathOf("kerf-wheel").match(/M/g) ?? []).length;
+  expect(
+    wheelLines === 6,
+    `The wheel has ${wheelLines} lines between its tabs once its kerf is made up for, not 3 round it and 3 round its hole.`,
+  );
+  const boreAcross = (pathOf("kerf-bore").match(/-?[\d.]+ -?[\d.]+/g) ?? [])
+    .map((pair) => Number(pair.split(" ")[0]))
+    .reduce(
+      ([least, most], x) => [Math.min(least, x), Math.max(most, x)],
+      [Infinity, -Infinity],
+    );
+  expect(
+    Math.abs(boreAcross[1] - boreAcross[0] - 3.5) < 0.05,
+    `The bore of 4 mm is cut along a line of ${boreAcross[1] - boreAcross[0]} mm for a kerf of 0.5 mm, not 3.5.`,
+  );
   const kerfStep = await page.evaluate(() => window.app.undo());
   expect(
     kerfStep === "Set the kerf of Cut to 0.5 mm",
     `The kerf was the step "${kerfStep}".`,
   );
+  const wheelStep = await page.evaluate(() => window.app.undo());
+  expect(wheelStep === "Add a wheel", `The wheel was the step "${wheelStep}".`);
   // With a name that ends in .png, the window draws the artboard at 300 dpi.
   const exportedPng = file.replace(/\.promptline$/, ".png");
   await app.evaluate(({ dialog }, chosen) => {

@@ -11097,18 +11097,18 @@ inspector.addEventListener("input", (event) => {
 let changingLetters = false;
 /**
  * The step of a button of the letters for the selection, whose outlines the workers may
- * take a while to make, the button waiting: made again where the drawing changed
- * meanwhile. False where nothing of the selection takes it.
+ * take a while to make: made again where the drawing changed meanwhile. False where
+ * nothing of the selection takes it.
  */
 async function changeLetters(
-  button: HTMLButtonElement,
+  button: HTMLElement,
   make: (shown: Document, ids: string[]) => Promise<Edit | string>,
 ): Promise<boolean> {
   if (changingLetters) {
     return true;
   }
   changingLetters = true;
-  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
   try {
     const chosen = selection;
     let shown = current;
@@ -11118,7 +11118,7 @@ async function changeLetters(
         if (typeof made === "string") {
           return false;
         }
-        await commit(made);
+        void commit(made);
         return true;
       }
       shown = current;
@@ -11126,7 +11126,7 @@ async function changeLetters(
     return true;
   } finally {
     changingLetters = false;
-    button.disabled = false;
+    button.removeAttribute("aria-busy");
   }
 }
 inspector.addEventListener("focusout", (event) => {
@@ -11199,7 +11199,7 @@ inspector.addEventListener("click", (event) => {
         inspector.querySelector<HTMLInputElement>(
           'input[data-act="letters:bar"]',
         )?.checked === true;
-      void changeLetters(act as HTMLButtonElement, (shown, ids) =>
+      void changeLetters(act, (shown, ids) =>
         what === "letters:stencil"
           ? stencilEdit(shown, ids, width, outlinesFor(shown, ids))
           : weldEdit(
