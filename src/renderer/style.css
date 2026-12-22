@@ -2114,12 +2114,18 @@ body[data-guide-drag="x"] {
   background: var(--warning);
 }
 
-/* A finding and its button that lets it stand, side by side; the word of a template
-   and the place shown after the text. */
+/* A finding with the button that lets it stand at its side and the one that fixes it
+   below; the word of a template and the place shown after the text. */
 #check-list .findings li {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 2px;
+  gap: 0 2px;
+}
+
+#check-list .findings .finding {
+  flex: 1;
+  min-width: 0;
 }
 
 #check-list .finding .what {
@@ -2151,6 +2157,27 @@ body[data-guide-drag="x"] {
   height: 28px;
   padding: 0;
   color: var(--text-secondary);
+}
+
+/* On a row of its own, under the words of the finding. */
+#check-list .findings li::after {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+
+#check-list .fix {
+  order: 2;
+  margin: 0 0 6px 24px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+#check-list .fix:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 #check-list .accept:hover {

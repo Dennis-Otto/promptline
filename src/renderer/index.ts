@@ -133,6 +133,7 @@ import {
   type Place,
   seedBoxes,
 } from "../shared/document/check.ts";
+import { fixEdit } from "../shared/document/check-fix.ts";
 import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
@@ -156,6 +157,8 @@ import {
   pathConstraints,
   pathFreedom,
   pins,
+  pinsAfterInsert,
+  pinsAfterRemove,
   pointIndex,
   pointsOf,
   previousPoint,
@@ -164,6 +167,7 @@ import {
   type Solver,
   smoothed,
   unconstrainEdit,
+  withPins,
 } from "../shared/document/constraints.ts";
 import { isCrystal } from "../shared/document/crystal.ts";
 import {
@@ -10586,6 +10590,8 @@ inspector.addEventListener("submit", (event) => event.preventDefault());
 // The commands of the context menu and of their shortcuts. What copy keeps stays in
 // the page, for this window.
 let copied: Copied[] = [];
+/** The tab of the drawing that they were copied from. */
+let copiedIn: number | null = null;
 /**
  * What the clipboard holds for what Promptline copied last, to know its own copy again:
  * its SVG, or what lay there before where that didn't fit onto it.
@@ -10617,6 +10623,7 @@ async function run(command: MenuCommand) {
         return;
       }
       copied = copyOf(current, selection);
+      copiedIn = shownTab;
       // Other drawing programs paste it as SVG.
       clipboardOwn = keepOnClipboard(clipboardSvg(current, selection)).catch(
         () => null,
@@ -10627,7 +10634,7 @@ async function run(command: MenuCommand) {
       return;
     case "paste-in-place": {
       // What Promptline copied, right where it was.
-      const made = pasteEdit(current, copied, 0);
+      const made = pasteEdit(current, copied, 0, copiedIn !== shownTab);
       if (made) {
         await commit(made.edit);
         selection = made.ids;
@@ -10658,7 +10665,12 @@ async function run(command: MenuCommand) {
         command === "paste"
           ? foreign
             ? pastedEdit(current, foreign)
-            : pasteEdit(current, copied, settings.copyOffset)
+            : pasteEdit(
+                current,
+                copied,
+                settings.copyOffset,
+                copiedIn !== shownTab,
+              )
           : duplicateEdit(current, selection, settings.copyOffset);
       if (made) {
         await commit(made.edit);
@@ -15583,13 +15595,26 @@ function showFindings(shown: Document, found: Finding[], accepted = 0) {
     ? String(count)
     : "";
   if (!checkList.hidden) {
-    checkList.innerHTML = checkListHtml(
-      findings,
-      shown,
-      text,
-      locale,
-      checkState,
-    );
+    drawCheckList(shown);
+  }
+}
+/** Draws the list of the findings, the keyboard on the button at the place where it was. */
+function drawCheckList(shown: Document) {
+  const buttons = () => [...checkList.querySelectorAll("button")];
+  const held = buttons().indexOf(document.activeElement as HTMLButtonElement);
+  checkList.innerHTML = checkListHtml(
+    findings,
+    shown,
+    text,
+    locale,
+    checkState,
+  );
+  if (held >= 0) {
+    (
+      buttons()
+        .slice(0, held + 1)
+        .at(-1) ?? checkButton
+    ).focus();
   }
 }
 function closeCheck() {
@@ -15631,13 +15656,7 @@ checkButton.addEventListener("click", (event) => {
     return;
   }
   if (current) {
-    checkList.innerHTML = checkListHtml(
-      findings,
-      current,
-      text,
-      locale,
-      checkState,
-    );
+    drawCheckList(current);
   }
   checkList.hidden = false;
   checkButton.setAttribute("aria-expanded", "true");
@@ -15660,6 +15679,13 @@ checkList.addEventListener("click", (event) => {
     void commit(acknowledgeEdit(shown, findingKeys([standing]), [standing]));
     return;
   }
+  // What needs no eye for the design is fixed at once, as one step that undo takes back.
+  const fix = target.closest<HTMLElement>("[data-fix]");
+  const fixed = fix && findings[Number(fix.dataset.fix)];
+  if (fixed) {
+    void commit(fixEdit(shown, fixed));
+    return;
+  }
   const button = target.closest<HTMLElement>("[data-finding]");
   const index = Number(button?.dataset.finding);
   const finding = button && findings[index];
@@ -15677,13 +15703,7 @@ checkList.addEventListener("click", (event) => {
     ...checkState,
     shown: nextPlace(checkState.shown, index, finding.places.length),
   };
-  checkList.innerHTML = checkListHtml(
-    findings,
-    shown,
-    text,
-    locale,
-    checkState,
-  );
+  drawCheckList(shown);
   showPlace(shown, finding.places[checkState.shown?.place ?? 0] as Place);
 });
 document.addEventListener("click", () => {
@@ -16254,16 +16274,17 @@ canvas.addEventListener("dblclick", (event) => {
     const added = insertPoint(points.parts, local, tolerance * 1.5);
     if (added) {
       points.selected = added.ref;
+      const at = pointIndex(added.parts, added.ref.part, added.ref.index);
       void commit(
-        pointsEdit(
-          current,
-          points.id,
-          added.parts,
-          "Add a point",
-          constraintsAfterInsert(
-            pathConstraints(object),
-            pointIndex(added.parts, added.ref.part, added.ref.index),
+        withPins(
+          pointsEdit(
+            current,
+            points.id,
+            added.parts,
+            "Add a point",
+            constraintsAfterInsert(pathConstraints(object), at),
           ),
+          pinsAfterInsert(current, points.id, at),
         ),
       );
     }
@@ -16362,17 +16383,21 @@ addEventListener(
       const next = removePoint(points.parts, selected);
       points.selected = null;
       if (next) {
+        const at = pointIndex(points.parts, selected.part, selected.index);
         void commit(
-          pointsEdit(
-            current,
-            points.id,
-            next,
-            "Delete a point",
-            constraintsAfterRemove(
-              points.parts,
-              pathConstraints(current.objects[points.id]),
-              pointIndex(points.parts, selected.part, selected.index),
+          withPins(
+            pointsEdit(
+              current,
+              points.id,
+              next,
+              "Delete a point",
+              constraintsAfterRemove(
+                points.parts,
+                pathConstraints(current.objects[points.id]),
+                at,
+              ),
             ),
+            pinsAfterRemove(current, points.id, at),
           ),
         );
       } else {

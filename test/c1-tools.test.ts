@@ -19,6 +19,7 @@ import {
   c1ExportType,
   c1ExportValues,
   c1FitProblem,
+  c1Pace,
   c1PrintValues,
   c1Problem,
   c1Range,
@@ -229,6 +230,21 @@ describe("the tools of the C1", () => {
     );
   });
 
+  it("fill as far apart as their tip asks, also for the time that a layer takes", () => {
+    const spacing = (c1: C1Settings) =>
+      c1Pace({ process: "engrave-vector", c1 }, "engrave-vector")?.spacing;
+    assert.equal(spacing({ tool: "emboss-fill" }), 0.25);
+    assert.equal(spacing({ tool: "emboss-fill", tip: "bold" }), 0.3);
+    assert.equal(
+      c1Values("emboss-fill", { tip: "bold" }).lineOffset,
+      spacing({ tool: "emboss-fill", tip: "bold" }),
+    );
+    assert.equal(
+      spacing({ tool: "emboss-fill", tip: "bold", spacing: 0.7 }),
+      0.7,
+    );
+  });
+
   it("know the tool of a layer, its own or the first of its process", () => {
     assert.equal(c1ToolOf({ process: "cut" }), "fine-cut");
     assert.equal(
@@ -333,6 +349,7 @@ describe("the tools of the C1", () => {
       { tool: "rotary", speed: 30 },
       { tool: "ultrasonic", power: 40, passes: 2 },
       { tool: "ultrasonic-chop" },
+      { tool: "ultrasonic-chop", passes: 3 },
       { tool: "ultrasonic-punch" },
       { tool: "emboss-line", foil: "silver", tip: "fine" },
       { tool: "foil-line", foil: "rose-gold", tip: "medium", temperature: 70 },
@@ -416,6 +433,20 @@ describe("the check of the C1", () => {
       c1Items(unlisted, () => true).map((item) => item.kind),
       ["tool-unlisted", "iron-on"],
     );
+    // An object that says the process of its layer itself runs with its tool too, and one
+    // of another process doesn't.
+    const own = onC1(
+      "engrave-vector",
+      [
+        { ...open, process: "engrave-vector" },
+        { ...open, id: "cut", name: "Cut", process: "cut" },
+      ],
+      { c1: { tool: "pen-fill" } },
+    );
+    assert.deepEqual(
+      c1Items(own, () => true).map(({ ids }) => ids),
+      [["line"]],
+    );
     // Off the C1, or nothing on the layer: nothing found.
     assert.deepEqual(
       c1Items(unlisted, () => false),
@@ -490,6 +521,12 @@ describe("the check of the C1", () => {
       /open path/,
     );
     assert.equal(c1ToolRefusal(fill, layer, "print"), null);
+    // Nothing makes a helper, whatever tool the layer has.
+    const helped = onC1("engrave-vector", [{ ...open, helper: true }]);
+    assert.equal(
+      c1ToolRefusal(helped, helped.layers[1] as Layer, "emboss-fill"),
+      null,
+    );
     const pen = onC1("score", [words("Inter")]);
     assert.match(
       c1ToolRefusal(pen, pen.layers[1] as Layer, "pen-line") as string,

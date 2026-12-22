@@ -1,8 +1,9 @@
 /**
- * The check of a design before it goes to the machine: what xTool Studio would cut
- * twice, could not cut out, would not get, or would get without a process, parts that
- * lie on each other, too close together or on an area kept free, webs of material too
- * thin to hold, and holes that don't fit the pins through them. Each finding
+ * The check of a design before it goes to the machine: what xTool Studio would cut or
+ * engrave twice, could not cut out, would not get, or would get without a process, a
+ * material that no laser may burn, parts that lie on each other, too close together, on
+ * an area kept free or over a hole of the sheet, webs of material too thin to hold, and
+ * holes that don't fit the pins through them. Each finding
  * names its objects and the places on the artboard where it lies, so that the window
  * zooms to them and the chat fixes them; findings that came with a file are marked so,
  * and those that the user or the agent let stand stay out. Plain functions over the
@@ -64,15 +65,18 @@ import {
   plateAt,
   plateLeft,
   plateTop,
+  processOf as processIn,
   withOnly,
   withoutHelpers,
 } from "./model.ts";
 import { parsePath } from "./path-data.ts";
 import { argumentsOf, EXPONENT, NUMBER, pathTokens } from "./path-tokens.ts";
+import { ringed } from "./rings.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
 import { leftOpen } from "./slits.ts";
 import { deviceName, projectSteps } from "./steps.ts";
+import { unsafeForLaser } from "./unsafe-material.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
 import { rotaryItems } from "./x1-rotary.ts";
 
@@ -82,6 +86,8 @@ export { WEB_LEAST, WEB_SHARE, webWidth };
 export type Severity = "error" | "warning" | "info";
 
 export const FINDINGS = [
+  // What harms the user and the machine comes before what spoils a workpiece.
+  "unsafe-material",
   "outside",
   "beyond-machine",
   "not-offered",
@@ -150,6 +156,8 @@ export interface Finding {
   readonly machine?: string;
   /** The process that the machine doesn't offer. */
   readonly process?: Process;
+  /** The name of the material that it is about, where it is about that of the drawing. */
+  readonly material?: string;
   /** The width in mm that a detail is finer than, or the least gap between parts. */
   readonly size?: number;
   /** Each object or pair that it names, and where it lies. */
@@ -166,6 +174,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "beyond-machine": "error",
   "not-offered": "error",
   "vinyl-laser": "error",
+  "unsafe-material": "error",
   reserved: "error",
   "off-material": "warning",
   overlap: "warning",
@@ -332,17 +341,46 @@ function placedLines(object: DrawObject): readonly Line[] {
   return object.kind === "image" ? [] : keptPlaced(object);
 }
 
-/** The outlines of an object on the artboard, read from its shape. */
+/** The outlines of an object on the artboard, read from its shape, a ring of its open lines as one. */
 function readPlacedLines(object: DrawObject): readonly Line[] {
   const [a, b, c, d, e, f] = object.transform;
-  return (polylines(object) ?? []).map(({ points, closed }) => ({
-    id: object.id,
-    points: points.map(
-      ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
-    ),
-    closed,
-  }));
+  return ringed(
+    (polylines(object) ?? []).map(({ points, closed }) => ({
+      id: object.id,
+      points: points.map(
+        ([x, y]): Point => [a * x + c * y + e, b * x + d * y + f],
+      ),
+      closed,
+    })),
+  );
 }
+
+/** The outlines of an object as lines apart from each other, for the searches among several objects. */
+const linesApart = (object: DrawObject): Line[] =>
+  placedLines(object).map((line, at) => ({ ...line, id: String(at) }));
+
+/** Where two outlines of one object cross each other first, as the letters of a script do; null for none. */
+const keptOwnCrossing = keptBy(
+  objectKey,
+  (object: DrawObject): Point | null =>
+    meetings(
+      linesApart(object).map((line) => ({
+        ...line,
+        part: null,
+        crossable: line.closed,
+      })),
+      0,
+    ).crossings[0]?.at ?? null,
+  KEPT,
+);
+
+/** Where two lines of one object run along each other first, as an outline drawn twice; null for none. */
+const keptOwnDouble = keptBy(
+  objectKey,
+  (object: DrawObject): Point | null =>
+    doubleLineSpots(linesApart(object))[0]?.at ?? null,
+  KEPT,
+);
 
 interface Outline {
   /** The points of the path and its handles, which hold the whole curve between them. */
@@ -753,16 +791,64 @@ export function offZonePoint(
   return null;
 }
 
-/** What makes two objects the same shape in the same place, whatever their names. */
+/** A picture as the check reads it, with what tells its pixels from those of another of its size. */
+type LeanPicture = Picture & { readonly pixels?: string };
+
+/** What makes two objects the same shape in the same place, whatever else they say. */
 function geometryKey(object: DrawObject): string {
-  const {
-    id: _id,
-    name: _name,
-    style: _style,
-    process: _process,
-    ...shape
-  } = object;
-  return JSON.stringify(shape);
+  const { kind, transform } = object;
+  const shape =
+    kind === "rect"
+      ? [object.width, object.height, object.cornerRadius]
+      : kind === "ellipse"
+        ? [object.radiusX, object.radiusY]
+        : kind === "image"
+          ? [
+              object.width,
+              object.height,
+              (object as LeanPicture).pixels ?? pixelsKey(object.src),
+            ]
+          : [object.d];
+  return JSON.stringify([kind, transform, shape]);
+}
+
+/** How many characters of a picture tell it from another as long. */
+const PIXEL_SAMPLES = 256;
+
+/**
+ * What tells the pixels of a picture from those of another: how long its data is, and
+ * some of its characters evenly along it, as its millions would take the check long.
+ */
+function pixelsKey(src: string): string {
+  const step = Math.max(1, src.length / PIXEL_SAMPLES);
+  let key = `${src.length} `;
+  for (let at = 0; at < src.length; at += step) {
+    key += src[Math.floor(at)];
+  }
+  return key;
+}
+
+/**
+ * What makes a second object work the same place again: the same shape, cut or scored,
+ * on whatever layer, or painted alike on the same layer, whose engraving burns twice as
+ * deep. A layer above that engraves the shape again is a pass of its own, as one that
+ * cleans up the first, and so is one as deep elsewhere in a crystal.
+ */
+function twiceKey(object: DrawObject, process: Process, layer: Id): string {
+  const { fill, gradient, stroke, strokeWidth } = object.style;
+  const work =
+    process === "cut" || process === "score"
+      ? [process]
+      : [
+          process,
+          layer,
+          fill,
+          gradient ?? null,
+          stroke,
+          strokeWidth,
+          object.crystal ?? null,
+        ];
+  return `${JSON.stringify(work)} ${geometryKey(object)}`;
 }
 
 /** What a check may be asked for beside the document. */
@@ -786,6 +872,7 @@ interface Item {
   readonly layer?: Id;
   readonly machine?: string;
   readonly process?: Process;
+  readonly material?: string;
   readonly size?: number;
 }
 
@@ -1059,6 +1146,10 @@ export function checkReport(
   // The closed outlines that cut parts and holes out, and the marks that a laser burns.
   const cutOut: Line[] = [];
   const burnt: BurntMark[] = [];
+  // The closed outlines to cut on the plate that the photo of the bed lies under.
+  const onZone: Line[] = [];
+  // What a laser burns, of whatever material the drawing is.
+  const lasered: Id[] = [];
   // The lines to cut of each part, a group or an object alone, that close and that don't.
   const closing = new Map<Id, { open: Line[]; closed: Line[] }>();
   for (const layer of document.layers) {
@@ -1190,13 +1281,32 @@ export function checkReport(
         add("not-offered", [object.id], boxed(object), { ...named, process });
       }
       // PVC gives off chlorine under a laser, on whatever plate it lies.
-      if (cutsVinyl(layer) && isLaserMachine(machine?.id)) {
-        add("vinyl-laser", [object.id], boxed(object), named);
+      if (isLaserMachine(machine?.id)) {
+        if (cutsVinyl(layer)) {
+          add("vinyl-laser", [object.id], boxed(object), named);
+        } else {
+          lasered.push(object.id);
+        }
       }
       if (lines.following.includes(applied)) {
         following.push(...placed);
+        // A letter of a single line may run back over itself.
+        const twice =
+          object.kind === "path" && placed.length > 1
+            ? keptOwnDouble(object)
+            : null;
+        if (twice) {
+          add("double-line", [object.id], twice);
+        }
       }
       if (cuts) {
+        const crossed = placed.length > 1 ? keptOwnCrossing(object) : null;
+        if (crossed) {
+          add("crossing", [object.id], crossed);
+        }
+        if (plate === zonePlate) {
+          onZone.push(...placed.filter((line) => line.closed));
+        }
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
         const lines = cutting.get(finest);
         if (lines) {
@@ -1271,20 +1381,34 @@ export function checkReport(
           add("tiny", [object.id], centre(box));
         }
       }
-      if (process === "cut" || process === "score") {
-        const key = `${process}:${geometryKey(object)}`;
-        const first = seen.get(key);
-        if (first) {
-          duplicates.push({
-            kind: "duplicate",
-            key: findingKey("duplicate", [first, object.id]),
-            ids: [first, object.id],
-            at: boxed(object),
-          });
-        } else {
-          seen.set(key, object.id);
-        }
+      const key = twiceKey(object, process, layer.id);
+      const first = seen.get(key);
+      if (first) {
+        duplicates.push({
+          kind: "duplicate",
+          key: findingKey("duplicate", [first, object.id]),
+          ids: [first, object.id],
+          at: boxed(object),
+        });
+      } else {
+        seen.set(key, object.id);
       }
+    }
+  }
+  // The material of the drawing, once for all that a laser burns of it.
+  const material = document.material;
+  if (material && lasered.length > 0 && unsafeForLaser(material.name)) {
+    add("unsafe-material", lasered, null, { material: material.name }, [
+      material.id,
+    ]);
+  }
+  // A hole of the sheet, such as a part cut from it before, or a burn within a part.
+  const off = new Set(
+    items.flatMap((item) => (item.kind === "off-material" ? item.ids : [])),
+  );
+  for (const [id, at] of holesUnder(zone ?? [], onZone, document)) {
+    if (!off.has(id)) {
+      add("off-material", [id], at);
     }
   }
   // Where the first line of an object that stays open ends; a slit in a part is meant so.
@@ -1340,8 +1464,9 @@ export function checkReport(
   }
   const thickness = checkThickness(document);
   const sheets = objectSheets(document, thickness);
+  const webs = webItems(webbed, thickness, sheets);
   items.push(
-    ...webItems(webbed, thickness, sheets),
+    ...webs,
     ...sheetItems(document, thickness, sheets),
     ...assemblyItems(document, thickness),
   );
@@ -1350,7 +1475,14 @@ export function checkReport(
     ...met.approaches,
     ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
   ];
-  items.push(...partItems(drawn, made, areas, near, cut, gap));
+  // Two holes near each other are a web of their part, not parts too close.
+  const thin = new Set(webs.map(({ ids }) => findingKey("too-close", ids)));
+  items.push(
+    ...partItems(drawn, made, areas, near, cut, gap).filter(
+      ({ kind, ids }) =>
+        kind !== "too-close" || !thin.has(findingKey(kind, ids)),
+    ),
+  );
   // What the back of a plate engraves off its blank lands on the sheet round it.
   for (const id of offBlank(document)) {
     add("off-blank", [id], boxed(document.objects[id] as DrawObject));
@@ -1406,6 +1538,82 @@ export function checkReport(
   }
   items.push(...later);
   return report(items, drawn);
+}
+
+/**
+ * How far from the box of a mark the zone keeps off its burn at most, in mm: its margin,
+ * and what a photo and a drawing differ by.
+ */
+const MARK_REACH = 5;
+
+/** How many points of a loop tell whether it goes round a mark of the drawing. */
+const LOOP_SAMPLES = 16;
+
+/**
+ * Whether a loop of the zone goes round what the drawing itself engraves or prints, shown
+ * or not: on a photo taken after that job, black print and an engraving look like burns.
+ */
+function ownMark(loop: readonly Point[], marks: readonly ObjectBox[]): boolean {
+  const every = Math.ceil(loop.length / LOOP_SAMPLES);
+  return loop
+    .filter((_, at) => at % every === 0)
+    .every(([x, y]) =>
+      marks.some(
+        (mark) =>
+          x >= mark.x - MARK_REACH &&
+          x <= mark.x + mark.width + MARK_REACH &&
+          y >= mark.y - MARK_REACH &&
+          y <= mark.y + mark.height + MARK_REACH,
+      ),
+    );
+}
+
+/**
+ * The parts to cut that lie over a hole of the zone of the material or over a burn in it,
+ * each with a point of the hole's edge: a loop of the zone inside the part, which its own
+ * outline never meets. The part is the innermost of the outlines round it; where they
+ * are an even number, the loop lies in a hole of the part. What the drawing engraved or
+ * printed there before the photo is no hole.
+ */
+function holesUnder(
+  zone: readonly (readonly Point[])[],
+  outlines: readonly Line[],
+  document: Document,
+): Map<Id, Point> {
+  const boxes = outlines.map((line) => ({ line, box: boundsOf([line]) }));
+  const found = new Map<Id, Point>();
+  let marks: ObjectBox[] | undefined;
+  for (const loop of zone) {
+    const at = loop[0] as Point;
+    const around = boxes.filter(
+      ({ line, box: [x0, y0, x1, y1] }) =>
+        at[0] >= x0 &&
+        at[0] <= x1 &&
+        at[1] >= y0 &&
+        at[1] <= y1 &&
+        inZone([line.points], at),
+    );
+    if (around.length % 2 === 0) {
+      continue;
+    }
+    marks ??= Object.values(document.objects).flatMap((object) => {
+      const process = processIn(document, object.id);
+      const box =
+        process === "cut" || process === "none" ? null : boxOf(object);
+      return box ? [box] : [];
+    });
+    if (ownMark(loop, marks)) {
+      continue;
+    }
+    const size = ([x0, y0, x1, y1]: Bounds) => (x1 - x0) * (y1 - y0);
+    const { line } = around.reduce((least, each) =>
+      size(each.box) < size(least.box) ? each : least,
+    );
+    if (!found.has(line.id)) {
+      found.set(line.id, at);
+    }
+  }
+  return found;
 }
 
 /**
@@ -1819,6 +2027,7 @@ function report(items: readonly Item[], drawn: Document): CheckReport {
       ...(first.layer ? { layer: first.layer } : {}),
       ...(first.machine ? { machine: first.machine } : {}),
       ...(first.process ? { process: first.process } : {}),
+      ...(first.material ? { material: first.material } : {}),
       ...(first.size !== undefined ? { size: first.size } : {}),
       places,
       ...(from ? { source: true as const } : {}),
@@ -1897,18 +2106,19 @@ export function sizeOnly(src: string): string {
  * long as it is unchanged: reading the size of each picture from its pixels took a
  * drawing of forty pictures of 500 PPI a second for each check.
  */
-const leanPictures = new WeakMap<Picture, Picture>();
+const leanPictures = new WeakMap<Picture, LeanPicture>();
 
 /** A picture without its pixels, with a head of a PNG of their size in their place. */
-function leanPicture(object: Picture): Picture {
+function leanPicture(object: Picture): LeanPicture {
   const known = leanPictures.get(object);
   if (known) {
     return known;
   }
   const { original: _original, ...picture } = object;
   const size = sizeOnly(object.original ?? object.src);
-  const lean: Picture = {
+  const lean: LeanPicture = {
     ...picture,
+    pixels: pixelsKey(object.src),
     // As a JPEG where its pixels can't be turned for transfer paper, which the check
     // tells of; the head says its size in either.
     src: mirrorable(object.src) ? size : size.replace("/png;", "/jpeg;"),

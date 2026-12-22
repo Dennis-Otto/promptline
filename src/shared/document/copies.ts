@@ -83,6 +83,8 @@ export interface Copied {
    * group of the same id, whose marks and numbers of a box aren't its own.
    */
   readonly group?: Group | undefined;
+  /** Whether all of its group was copied with it, so that another drawing takes the group too. */
+  readonly whole?: boolean;
 }
 
 export function named(count: number, single: string): string {
@@ -92,13 +94,15 @@ export function named(count: number, single: string): string {
 /**
  * The groups that the copies of a step come in: a group whose every object is copied is
  * copied as a group of its own, the numbers of a box with it; the copies of some of a
- * group, or of one that is gone, are loose. The new group of each, by its original.
+ * group, or of one that is gone, are loose. Those from another drawing, which has no
+ * such group, go by what was copied there. The new group of each, by its original.
  */
 function copiedGroups(
   document: Document,
   copied: readonly Copied[],
   copies: ReadonlyMap<Id, Id>,
   ids: NewIds,
+  foreign: boolean,
 ): Map<Id, Group> {
   // How many objects of each group the document holds, and how many are copied.
   const members = new Map<Id, number>();
@@ -108,15 +112,23 @@ function copiedGroups(
     }
   }
   const chosen = new Map<Group, number>();
-  for (const { group } of copied) {
+  const whole = new Set<Group>();
+  for (const { group, whole: all } of copied) {
     if (group) {
       chosen.set(group, (chosen.get(group) ?? 0) + 1);
+      if (all) {
+        whole.add(group);
+      }
     }
   }
   const nameOf = freeNames(document);
   const groups = new Map<Id, Group>();
   for (const [kept, count] of chosen) {
-    if (document.groups?.[kept.id] && members.get(kept.id) === count) {
+    if (
+      foreign
+        ? whole.has(kept)
+        : document.groups?.[kept.id] && members.get(kept.id) === count
+    ) {
       groups.set(kept.id, {
         ...copiedGroup(kept, (each) => copies.get(each)),
         id: ids.next("group"),
@@ -131,8 +143,9 @@ function copiedGroups(
  * The step that adds copies of the objects, each on its layer where that is open and
  * on the top open layer otherwise, or all on the layer named, moved by dx, dy, each
  * with an id of its own, and related to the copies of what the original relates to; null
- * without objects or without an open layer. It also gives the ids of the copies, which
- * become the selection.
+ * without objects or without an open layer. Copies of a `foreign` drawing relate to one
+ * another alone, as an object of the same id here is another one. It also gives the ids
+ * of the copies, which become the selection.
  */
 export function copiesEdit(
   document: Document,
@@ -141,6 +154,7 @@ export function copiesEdit(
   dy: number,
   verb: string,
   into?: Id,
+  foreign = false,
 ): { edit: Step; ids: Id[] } | null {
   const top = topOpenLayer(document);
   if (copied.length === 0 || !top) {
@@ -151,14 +165,15 @@ export function copiesEdit(
   for (const { object } of copied) {
     copies.set(object.id, fresh.next(object.kind));
   }
-  const groups = copiedGroups(document, copied, copies, fresh);
+  const groups = copiedGroups(document, copied, copies, fresh, foreign);
   const layers = new Map(document.layers.map((layer) => [layer.id, layer]));
   // How many objects each layer holds as the step goes on, where the next goes on top.
   const heights = new Map<Id, number>();
   const copying: Copying = {
     copyOf: (id) => copies.get(id),
     matrix: [1, 0, 0, 1, dx, dy],
-    stays: dx === 0 && dy === 0,
+    stays: !foreign && dx === 0 && dy === 0,
+    there: () => !foreign,
   };
   const operations: Operation[] = [];
   const added = new Set<Id>();
@@ -204,6 +219,11 @@ export function copiesEdit(
 /** What copy keeps of the selection, from the bottom up as the canvas stacks it. */
 export function copyOf(document: Document, selection: readonly Id[]): Copied[] {
   const chosen = new Set(stillThere(document, selection));
+  const broken = new Set(
+    Object.values(document.objects).flatMap(({ id, group }) =>
+      group && !chosen.has(id) ? [group] : [],
+    ),
+  );
   return document.layers.flatMap((layer) =>
     layer.objects
       .filter((id) => chosen.has(id))
@@ -213,6 +233,7 @@ export function copyOf(document: Document, selection: readonly Id[]): Copied[] {
           object,
           layer: layer.id,
           group: document.groups?.[object.group ?? ""],
+          ...(object.group && !broken.has(object.group) ? { whole: true } : {}),
         };
       }),
   );
@@ -248,12 +269,14 @@ const SHAPE = [
 /**
  * The step that pastes what copy kept, a little beside where it was; as much further on
  * for each paste of it that lies there already, as a second one right on the first
- * would look like one and be cut twice.
+ * would look like one and be cut twice; `foreign` where it was copied from another
+ * drawing.
  */
 export function pasteEdit(
   document: Document,
   copied: readonly Copied[],
   offset = COPY_OFFSET,
+  foreign = false,
 ): { edit: Step; ids: Id[] } | null {
   const first = copied[0]?.object;
   const objects = Object.values(document.objects);
@@ -274,7 +297,8 @@ export function pasteEdit(
   while (first && offset !== 0 && pasted(offset * times)) {
     times += 1;
   }
-  return copiesEdit(document, copied, offset * times, offset * times, "Paste");
+  const by = offset * times;
+  return copiesEdit(document, copied, by, by, "Paste", undefined, foreign);
 }
 
 export type Arrangement = "front" | "forward" | "backward" | "back";

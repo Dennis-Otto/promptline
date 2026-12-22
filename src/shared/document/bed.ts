@@ -301,7 +301,7 @@ export function bedProblem(bed: unknown): string | null {
       !BED_SOURCES.includes(photo.camera as BedSource) ||
       typeof photo.taken !== "string"
     ) {
-      return "the photo of the bed names its camera, far, near or scan, and when it was taken";
+      return `the photo of the bed names what took it, ${BED_SOURCES.join(", ")}, and when it was taken`;
     }
   }
   if (raw.heights !== undefined) {

@@ -34,6 +34,7 @@ const EXACT: Record<string, string> = {
   "Change the layout of the text": "Textlayout ändern",
   "Change the gradient": "Farbverlauf ändern",
   "Remove the gradient": "Farbverlauf entfernen",
+  "Remove the doubled lines": "Doppelte Linien entfernen",
   "Change the size": "Größe ändern",
   "Clear the guides": "Hilfslinien entfernen",
   "Set the guides": "Hilfslinien setzen",
@@ -271,6 +272,15 @@ const count = (many: string, noun: string, plural = "e") =>
 
 /** Names with the name of an object or a number, by their pattern, the first that fits. */
 const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
+  [
+    /^Remove (\d+) doubled object\(s\)$/,
+    (a) =>
+      `${a} ${a === "1" ? "doppeltes Objekt" : "doppelte Objekte"} entfernen`,
+  ],
+  [
+    /^Close (\d+) outline\(s\)$/,
+    (a) => `${count(a, "Kontur", "en")} schließen`,
+  ],
   [/^Add plate (\d+)$/, (a) => `Platte ${a} hinzufügen`],
   [/^Remove plate (\d+)$/, (a) => `Platte ${a} entfernen`],
   [/^Name plate (\d+)$/, (a) => `Platte ${a} benennen`],

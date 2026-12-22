@@ -25,6 +25,7 @@ const REVIEWED: readonly FindingKind[] = [
   "beyond-machine",
   "not-offered",
   "vinyl-laser",
+  "unsafe-material",
   "reserved",
   "overlap",
   "too-close",
@@ -89,7 +90,10 @@ export function newProblems(
 }
 
 /** What each kind of problem means, as the agent reads it. */
-const MEANING: Record<string, (problem: Finding) => string> = {
+const MEANING: Record<
+  string,
+  (problem: Finding, ids: readonly string[]) => string
+> = {
   outside: () => "lies beyond the artboard",
   "beyond-machine": (problem) =>
     `reaches beyond the working area of the ${problem.machine}`,
@@ -101,10 +105,16 @@ const MEANING: Record<string, (problem: Finding) => string> = {
   "too-close": (problem) =>
     `lie nearer than ${problem.size} mm to each other, too close to cut apart`,
   "open-cut": () => "is an open line on a layer that cuts",
-  duplicate: () => "lie exactly on each other and would be cut twice",
-  "double-line": () => "share a line, which the machine would follow twice",
-  crossing: () =>
-    "cross each other as parts to cut, so that both come out in pieces",
+  duplicate: () =>
+    "lie exactly on each other and would be cut or engraved twice",
+  "double-line": (_, ids) =>
+    ids.length === 1
+      ? "has lines on each other, which the machine would follow twice: normalize_paths takes them away"
+      : "share a line, which the machine would follow twice",
+  crossing: (_, ids) =>
+    ids.length === 1
+      ? "has outlines to cut that cross each other, so that it comes out in pieces: join the letters of a text with weld_letters, unite the parts of a path"
+      : "cross each other as parts to cut, so that both come out in pieces",
   "too-fine": (problem) =>
     `has a detail or a gap narrower than ${problem.size} mm, which the laser burns away`,
   "thin-web": (problem) =>
@@ -143,21 +153,23 @@ export function reviewPrompt(
   // An object and the area kept free that it lies on, a mark of the assembled piece and
   // its part, or the objects of a place and what is wrong with them.
   const said = (problem: Finding, ids: readonly string[]) =>
-    problem.kind === "reserved"
-      ? `${named(ids[0] as string)} lies on the area kept free ${named(ids[1] as string)}, or nearer to it than ${problem.size} mm`
-      : (MARK_KINDS as readonly string[]).includes(problem.kind)
-        ? markProblemText(
-            {
-              kind: problem.kind as MarkKind,
-              mark: ids[0] as string,
-              part: ids[1] as string,
-              by: ids[2],
-              share: problem.size,
-              turn: problem.size,
-            },
-            named,
-          )
-        : `${ids.map(named).join(" and ")} ${(MEANING[problem.kind] as (problem: Finding) => string)(problem)}`;
+    problem.kind === "unsafe-material"
+      ? `The drawing is made of ${problem.material}, which no laser may burn: it gives off toxic gas, eats the machine or catches fire. Tell the user, and propose another material or the C1`
+      : problem.kind === "reserved"
+        ? `${named(ids[0] as string)} lies on the area kept free ${named(ids[1] as string)}, or nearer to it than ${problem.size} mm`
+        : (MARK_KINDS as readonly string[]).includes(problem.kind)
+          ? markProblemText(
+              {
+                kind: problem.kind as MarkKind,
+                mark: ids[0] as string,
+                part: ids[1] as string,
+                by: ids[2],
+                share: problem.size,
+                turn: problem.size,
+              },
+              named,
+            )
+          : `${ids.map(named).join(" and ")} ${(MEANING[problem.kind] as (typeof MEANING)[string])(problem, ids)}`;
   const lines = problems.flatMap((problem) => {
     const shown = problem.places.slice(0, NAMED_PLACES).map((place) => {
       const where =
