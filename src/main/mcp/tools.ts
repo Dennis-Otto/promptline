@@ -679,6 +679,8 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
+import { looseBoards, meshOfBoards, VIEWS } from "../../shared/flat/boards.ts";
+import { KIT_NAMES, kitObjects } from "../../shared/flat/edit.ts";
 import { KIT_WAYS, UPS } from "../../shared/flat/kit.ts";
 import { noteText } from "../../shared/flat/notes.ts";
 import { textOf } from "../../shared/i18n.ts";
@@ -729,7 +731,12 @@ import {
 } from "../../shared/window-view.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import type { OffsetPart } from "../device-steps.ts";
-import { FLAT_LIMITS, type FlatSource, makeFlat } from "../flat.ts";
+import {
+  FLAT_LIMITS,
+  type FlatAsk,
+  type FlatSource,
+  makeFlat,
+} from "../flat.ts";
 import {
   guidePage,
   guidePictureName,
@@ -801,6 +808,7 @@ import {
   recording,
   runTools,
 } from "./run-tools.ts";
+import { SOLID_WORDS, solidInput } from "./solid-input.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -4741,6 +4749,60 @@ export const MAX_NAMES = 30;
 /** What the picture model is asked for each name of personalize_picture. */
 export function designPrompt(name: string, more?: string): string {
   return `The same design as this picture, in its style, its line weights and its layout, but with the words "${name}" in place of its own words, written the way the picture writes them.${more ? ` ${more}` : ""} Black shapes on white, crisp and clean, for a laser.`;
+}
+
+/**
+ * The parts that a model or described boards come apart into, laid onto plates and put
+ * together in 3D as one step, and what became of them, as make_flat_parts and
+ * make_board_kit answer.
+ */
+async function flatParts(workspace: Workspace, ask: FlatAsk) {
+  const made = await makeFlat(
+    {
+      history: workspace.history,
+      commit: (label, operations) => {
+        step(workspace, label, operations);
+      },
+      read: workspace.attachment,
+      solidcraft: workspace.papercraft?.solidcraft,
+      thickness: () =>
+        materialThickness(workspace.history.document, libraryOf(workspace)),
+      work: workspace.work ?? inlineWork,
+      nesting: nestingOf(workspace),
+      show: (look) => workspace.progress?.(look),
+    },
+    ask,
+  );
+  if (!made) {
+    throw new DocumentError(
+      "The drawing changed while the model came apart, so nothing was added: ask again.",
+    );
+  }
+  const [first] = made.plates;
+  if (first && first.at > 0) {
+    showPlateIn(workspace, first.at);
+  }
+  const { notes, plates, size, ...rest } = made;
+  return {
+    ...rest,
+    size: size.map(hundredth),
+    parts: made.parts.map((part) => ({
+      ...part,
+      width: hundredth(part.width),
+      height: hundredth(part.height),
+      thickness: hundredth(part.thickness),
+    })),
+    bodies: made.bodies.map((each) => ({
+      ...each,
+      thickness: hundredth(each.thickness),
+      size: each.size.map(hundredth),
+    })),
+    plates: plates.map(({ at, sheet }) => ({
+      plate: at + 1,
+      sheet: hundredth(sheet),
+    })),
+    notes: notes.map((each) => noteText(each)),
+  };
 }
 
 /**
@@ -17881,7 +17943,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_flat_parts",
     title: "Take a 3D model apart into flat parts",
     description:
-      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together in the 3D view, in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as one of them first), the model that an object of the drawing holds (picture, as add_3d_model made it), or the body that SolidCraft has open (solidcraft; body names one of several). Each board becomes a part with its outline, its holes and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards; boards that take the same place get fingers at corners, tabs in slots where one ends on another, or half a slot each where they cross. A body that is no board, such as a vase, comes apart into layers as thick as the sheet, each with the line where the next one stands. sheet is the thickness of the material in mm: the drawing's, else that of the model's boards, unless given; a board as thick as two sheets is glued of them. size makes the model so long along its longest side; scale makes it so large that its boards are as thick as sheet, so that its own joints fit. letters scores each part's letter where the piece hides it, as label_parts does; for layers unless given. A part of another thickness goes onto a plate of its own; a rod is named to buy. Refuses a model whose parts are larger than the plate, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user. The parts stand together already: offer_3d_view and make_assembly_guide take them without assemble_parts.",
+      "Takes a model of 3D apart into flat parts for the laser, lays them onto plates and puts them together in the 3D view, in one step: a file of STL, 3MF, OBJ, AMF, PLY or GLB sent with a message of the chat (file; a STEP is exported as one of them first), the model that an object of the drawing holds (picture, as add_3d_model made it), a round body that you describe as shapes (solid), or the body that SolidCraft has open (solidcraft; body names one of several). Each board becomes a part with its outline, its holes and what is carved into it as an engraving, named as the file names it. A model in one piece, such as a box, comes apart into its boards; boards that take the same place get fingers at corners, tabs in slots where one ends on another, or half a slot each where they cross. A body that is no board, such as a vase, comes apart into layers as thick as the sheet, each with the line where the next one stands. sheet is the thickness of the material in mm: the drawing's, else that of the model's boards, unless given; boards drawn for another become as thick as it, their fingers and slots made anew, while the model stays as large; keep leaves them as drawn and glues one as thick as two sheets of them. size makes the model so long along its longest side; scale makes all of it so large that its boards are as thick as sheet. letters scores each part's letter where the piece hides it, as label_parts does; for layers unless given. A part of another thickness goes onto a plate of its own; a rod is named to buy. Refuses a model whose parts are larger than the plate, with the size that fits. Returns the parts with their ids and sizes, what became of each body, the plates with their sheets, and notes to tell the user. The parts stand together already: offer_3d_view and make_assembly_guide take them without assemble_parts.",
     input: {
       file: z
         .string()
@@ -17893,6 +17955,11 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe("The id of an object of the drawing that holds a model"),
+      solid: solidInput
+        .optional()
+        .describe(
+          `A round body that you describe, such as an animal or a vase, for layers. ${SOLID_WORDS}`,
+        ),
       solidcraft: z
         .boolean()
         .optional()
@@ -17922,6 +17989,12 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe(
           "Whether the model becomes so large that its boards are as thick as sheet",
+        ),
+      keep: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the boards stay as thick as the model has them where sheet is another; they become as thick as sheet unless given",
         ),
       way: z
         .enum(KIT_WAYS)
@@ -17957,7 +18030,10 @@ export const TOOLS: readonly Tool[] = [
         .describe("Whether each part gets its letter where the piece hides it"),
     },
     readOnly: false,
-    run: async (workspace, { file, picture, solidcraft, body, ...ask }) => {
+    run: async (
+      workspace,
+      { file, picture, solid, solidcraft, body, ...ask },
+    ) => {
       const sources: FlatSource[] = [
         ...(file === undefined ? [] : [{ kind: "file" as const, file }]),
         ...(picture === undefined
@@ -17968,63 +18044,117 @@ export const TOOLS: readonly Tool[] = [
                 id: objectId(workspace.history.document, picture),
               },
             ]),
+        ...(solid === undefined ? [] : [{ kind: "solid" as const, solid }]),
         ...(solidcraft ? [{ kind: "solidcraft" as const, body }] : []),
       ];
       if (sources.length !== 1) {
         throw new DocumentError(
-          "Give one model to take apart: a file, a picture or solidcraft.",
+          "Give one model to take apart: a file, a picture, a solid or solidcraft.",
         );
       }
       // The body of SolidCraft would wait behind what SolidCraft does.
       if (solidcraft) {
         notBusy(workspace.solidcraft);
       }
-      const made = await makeFlat(
-        {
-          history: workspace.history,
-          commit: (label, operations) => {
-            step(workspace, label, operations);
-          },
-          read: workspace.attachment,
-          solidcraft: workspace.papercraft?.solidcraft,
-          thickness: () =>
-            materialThickness(workspace.history.document, libraryOf(workspace)),
-          work: workspace.work ?? inlineWork,
-          nesting: nestingOf(workspace),
-          show: (look) => workspace.progress?.(look),
-        },
-        { ...ask, source: sources[0] as FlatSource },
-      );
-      if (!made) {
-        throw new DocumentError(
-          "The drawing changed while the model came apart, so nothing was added: ask again.",
-        );
-      }
-      const [first] = made.plates;
-      if (first && first.at > 0) {
-        showPlateIn(workspace, first.at);
-      }
-      const { notes, plates, size, ...rest } = made;
-      return {
-        ...rest,
-        size: size.map(hundredth),
-        parts: made.parts.map((part) => ({
-          ...part,
-          width: hundredth(part.width),
-          height: hundredth(part.height),
-          thickness: hundredth(part.thickness),
-        })),
-        bodies: made.bodies.map((each) => ({
-          ...each,
-          thickness: hundredth(each.thickness),
-          size: each.size.map(hundredth),
-        })),
-        plates: plates.map(({ at, sheet }) => ({
-          plate: at + 1,
-          sheet: hundredth(sheet),
-        })),
-        notes: notes.map((each) => noteText(each)),
-      };
+      return flatParts(workspace, {
+        ...ask,
+        source: sources[0] as FlatSource,
+      });
+    },
+  }),
+  tool({
+    name: "make_board_kit",
+    title: "Make a piece of boards",
+    description:
+      "Makes a piece of boards from where its boards are, such as a birdhouse, a shelf, an organizer, a stand or a house for dolls, in one step: where boards run into each other, it gives them fingers at a corner, tabs in slots where one ends on another, and half a slot each where they cross; it lays the parts onto plates and puts them together in the 3D view. Describe the piece whole, never its joints. In mm: x to the right, y to the back, z up, the floor z = 0. Draw each board as one sees it: seen from the top across x and up y, from the front across x and up z, from the side across y and up z, by rect or path, with holes; at says where its near face lies, its lower one in z, its front one in y or its left one in x, from where it is as thick as the sheet upward, to the back or to the right; more places make more of it. Give one that leans, such as a roof, by the corners of its lower face in space. Boards get joints only where they take the same place: at a corner, let both reach the outside; let a floor, a shelf or a divider reach through the wall to its outside. Boards that only touch are glued. A box of 100 × 80 × 60 outside of 3 mm: floor top rect [0,0,100,80] at 0; front and back front rect [0,0,100,60] at [0,77]; sides side rect [0,0,80,60] at [0,97]. To change a piece, call it again with all of its boards and the ids of the old parts in replaces. Returns the parts with their ids, the plates, loose: boards that touch no other, and notes to tell the user. Look at it with render_3d, then offer_3d_view. For a box alone, take add_finger_box; for a hinge or a lock, add_mechanism after it.",
+    input: {
+      name: z
+        .string()
+        .min(1)
+        .max(60)
+        .describe("What the piece is called, in the user's language"),
+      boards: z
+        .array(
+          z.object({
+            name: z
+              .string()
+              .min(1)
+              .max(60)
+              .describe("Its name for the guide, in the user's language"),
+            seen: z.enum(VIEWS).optional().describe("How rect or path show it"),
+            rect: z
+              .tuple([z.number(), z.number(), z.number(), z.number()])
+              .optional()
+              .describe(
+                "A rectangle: its lowest place across and up, then its highest",
+              ),
+            path: z
+              .string()
+              .optional()
+              .describe(
+                "Any other outline as SVG path data whose second numbers go up, with openings as further closed lines",
+              ),
+            holes: z
+              .array(z.tuple([z.number(), z.number(), z.number().positive()]))
+              .optional()
+              .describe("Round holes: across, up and the diameter of each"),
+            at: z
+              .array(z.number())
+              .min(1)
+              .optional()
+              .describe("Where its near face lies; a board for each place"),
+            corners: z
+              .array(z.tuple([z.number(), z.number(), z.number()]))
+              .min(3)
+              .optional()
+              .describe(
+                "Of a board that leans, the corners x, y, z of its lower face in their order, in place of seen, its outline and at",
+              ),
+            thickness: mm("How thick it is, where it is of another sheet")
+              .min(FLAT_LIMITS.sheet[0])
+              .max(FLAT_LIMITS.sheet[1])
+              .optional(),
+          }),
+        )
+        .min(1),
+      sheet: mm(
+        "How thick the sheet is; as the drawing's material unless given, else 3",
+      )
+        .min(FLAT_LIMITS.sheet[0])
+        .max(FLAT_LIMITS.sheet[1])
+        .optional(),
+      fingers: z
+        .boolean()
+        .optional()
+        .describe(
+          "false ends one board at the other, to glue; true unless given",
+        ),
+      letters: z
+        .boolean()
+        .optional()
+        .describe("Whether each part gets its letter where the piece hides it"),
+      replaces: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The parts of the piece as it was, by their ids, which go in the same step",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { boards, replaces = [], ...ask }) => {
+      const { document } = workspace.history;
+      const gone = [
+        ...new Set(replaces.flatMap((ref) => namedOf(document, ref).ids)),
+      ];
+      noLocked(document, gone);
+      const made = await flatParts(workspace, {
+        ...ask,
+        source: { kind: "boards", boards },
+        names: { ...KIT_NAMES, step: "Build {name} from boards" },
+        replaces: kitObjects(document, gone),
+      });
+      const loose = looseBoards(meshOfBoards(boards, made.sheet));
+      return { ...made, ...(loose.length > 0 ? { loose } : {}) };
     },
   }),
   tool({

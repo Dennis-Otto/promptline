@@ -43,6 +43,8 @@ export interface FlatSheetState {
   readonly across: "auto" | Up;
   readonly up: "auto" | Up;
   readonly fingers: boolean;
+  /** Whether boards drawn for another sheet become as thick as this one, with their joints made anew. */
+  readonly adapt: boolean;
   readonly pins: string;
   readonly letters: (typeof LETTERS)[number];
 }
@@ -59,9 +61,15 @@ export const FLAT_SHEET_START: FlatSheetState = {
   across: "auto",
   up: "auto",
   fingers: true,
+  adapt: true,
   pins: "",
   letters: "auto",
 };
+
+/** Whether the boards of the model can be of another thickness than the sheet, as a model has them. */
+function adapts({ way, fit }: FlatSheetState): boolean {
+  return way !== "layers" && fit !== "sheet";
+}
 
 /** The form of the sheet as HTML, in the language. */
 export function flatSheetHtml(
@@ -84,6 +92,11 @@ export function flatSheetHtml(
         )
         .join("")}</select>`,
     );
+  const check = (name: "fingers" | "adapt") =>
+    row(
+      `flat.${name}`,
+      `<input type="checkbox" role="switch" name="${name}"${state[name] ? " checked" : ""}>`,
+    );
   const mm = (name: "size" | "sheet" | "pins", hint: string) =>
     row(
       `flat.${name}` as MessageKey,
@@ -104,14 +117,9 @@ export function flatSheetHtml(
       state.material === null
         ? text("flat.sheetHint")
         : formatNumber(locale, state.material),
-    )}</div>` +
+    )}${adapts(state) ? check("adapt") : ""}</div>` +
     `<div class="settings-group">${select("way", WAYS)}${
-      state.way === "layers"
-        ? ""
-        : row(
-            "flat.fingers",
-            `<input type="checkbox" role="switch" name="fingers"${state.fingers ? " checked" : ""}>`,
-          )
+      state.way === "layers" ? "" : check("fingers")
     }${
       state.way === "boards"
         ? ""
@@ -146,6 +154,7 @@ export function flatSheetState(
     up: among(UP, values.up, before.up),
     fingers:
       values.fingers === undefined ? before.fingers : values.fingers === "true",
+    adapt: values.adapt === undefined ? before.adapt : values.adapt === "true",
     pins: values.pins ?? before.pins,
     letters: among(LETTERS, values.letters, before.letters),
   };
@@ -178,6 +187,7 @@ export function flatSheetAsk(
     ),
     ...(state.source === "file" && state.up !== "auto" ? { up: state.up } : {}),
     ...(state.fit === "sheet" ? { scale: true } : {}),
+    ...(adapts(state) && !state.adapt ? { keep: true } : {}),
     ...(state.way === "layers" ? {} : { fingers: state.fingers }),
     ...(state.way === "boards" || state.across === "auto"
       ? {}

@@ -1429,6 +1429,67 @@ async function birdhouse({ call, say, sent }) {
   );
 }
 
+/** A spice rack of boards that the chat describes in space, whose joints Promptline makes. */
+async function rack({ call, say }) {
+  await say(
+    "Four jars side by side on each shelf, a low rail in front of them, and two holes in the back to hang it up. I describe its seven boards in space, and Promptline makes their joints.",
+  );
+  await call("set_material", { material: "poplar-3" });
+  const seen = (view, name, at, rect, more = {}) => ({
+    name,
+    seen: view,
+    at,
+    ...(typeof rect === "string" ? { path: rect } : { rect }),
+    ...more,
+  });
+  const { parts, placed, plates, loose } = await call("make_board_kit", {
+    name: "Spice rack",
+    boards: [
+      seen("front", "Back", [57], [0, 0, 220, 258], {
+        holes: [
+          [30, 242, 5],
+          [190, 242, 5],
+        ],
+      }),
+      seen(
+        "side",
+        "Side",
+        [0, 217],
+        "M 0 0 H 60 V 258 H 48 C 22 258 0 202 0 167 Z",
+      ),
+      seen("top", "Shelf", [0, 130], [0, 0, 220, 60]),
+      seen("front", "Lower rail", [0], [0, 0, 220, 24]),
+      seen("front", "Upper rail", [0], [0, 130, 220, 154]),
+    ],
+  });
+  sure(
+    parts.length === 7 &&
+      placed === 7 &&
+      plates.length === 1 &&
+      loose === undefined,
+    JSON.stringify({ parts, plates, loose }),
+  );
+  const layer = await call("add_layer", {
+    name: "Engrave",
+    process: "engrave-vector",
+  });
+  const words = await call("add_text", {
+    text: "SPICES",
+    x: 0,
+    y: 0,
+    capHeight: 9,
+    letterSpacing: 2,
+    layer: layer.id,
+  });
+  const rail = parts.find(({ name }) => name === "Upper rail");
+  await call("centre_on", { id: words.id, on: rail.id });
+  await clean(call);
+  await call("offer_3d_view", { title: "Spice rack" });
+  await say(
+    "Seven boards on one plate of the X1: tabs of the shelves in slots of the back and the sides, fingers at the corners, and SPICES engraved on the upper rail. It is 220 × 258 × 60 mm.",
+  );
+}
+
 /**
  * A gearbox to turn by hand, with four mistakes that one makes: a hole at the edge, two
  * wheels nearly touching, a lever whose outline is open, and a bore drawn twice.
@@ -1684,6 +1745,11 @@ export const SCENES = {
     prompt:
       "I built this birdhouse as a 3D model. Make it from 3 mm plywood on the X1.",
     draw: birdhouse,
+  },
+  "board-kit": {
+    prompt:
+      "A spice rack from 3 mm poplar for 8 jars, 48 mm wide and 95 mm high, on two shelves, to hang up. SPICES on its upper rail.",
+    draw: rack,
   },
   crystal: {
     prompt:

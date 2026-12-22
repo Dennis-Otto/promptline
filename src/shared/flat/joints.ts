@@ -36,10 +36,16 @@ import {
   THIN,
   waysOf,
 } from "./plates.ts";
-import { onPlane, sectionOf, straightened } from "./section.ts";
+import {
+  onPlane,
+  STRAIGHT,
+  sectionOf,
+  spaceAt,
+  straightened,
+} from "./section.ts";
 
 /** How much more than asked a cut takes away, in mm, so that no edge lies on another: far less than a laser sees. */
-const HAIR = 1e-4;
+export const HAIR = 1e-4;
 
 /** How far beside a board the material of the other is looked for, in mm. */
 const BESIDE = 0.05;
@@ -192,10 +198,10 @@ const LEAST_LEVEL = 0.0005;
 const PLACES = 48;
 
 /** Whether a point of a board is its own: where both of its faces show, not only what its plane cuts of others. */
-function ownAt({ loops, faces }: Board, point: Point): boolean {
+export function ownAt({ loops, faces, own }: Board, point: Point): boolean {
   return (
     inZone(loops, point) &&
-    (!faces || faces.every((face) => inZone(face, point)))
+    (own ? own.at(point) : !faces || faces.every((face) => inZone(face, point)))
   );
 }
 
@@ -369,10 +375,11 @@ export function boardsWithin(body: Body): Board[] | null {
 export interface Joined {
   /** Each board as it is cut out, more than one part where others run right through it or its plane holds several. */
   readonly boards: readonly (readonly Board[])[];
-  /** How many of its corners got fingers, how many boards end on another with tabs, and how many cross. */
+  /** How many of its corners got fingers, how many boards end on another with tabs, how many cross, and how many go through a slot of another. */
   readonly corners: number;
   readonly tabs: number;
   readonly crossings: number;
+  readonly passes: number;
 }
 
 /** Where one board stands by another along the line that they share. */
@@ -391,6 +398,9 @@ interface Side {
   readonly free: number;
 }
 
+/** How much of its thickness a board reaches beyond the end of a joint at most for that to go as well. */
+const TIP = 0.25;
+
 /** How high the middle of a board lies along its normal. */
 const midOf = (board: Board) => board.high - board.thickness / 2;
 
@@ -408,23 +418,18 @@ function alongside(one: Board, other: Board): boolean {
 type Box3 = readonly [Vec3, Vec3];
 
 /** The box in space round a board. */
-function boxAround({ plane, high, thickness, loops }: Board): Box3 {
+export function boxAround({ plane, high, thickness, loops }: Board): Box3 {
   const corners = loops
     .flat()
-    .flatMap(([x, y]) =>
-      [high, high - thickness].map((height) =>
-        plus(
-          plus(times(plane.x, x), times(plane.y, y)),
-          times(plane.normal, height),
-        ),
-      ),
+    .flatMap((point) =>
+      [high, high - thickness].map((height) => spaceAt(plane, point, height)),
     );
   const { min, max } = spaceOf(corners);
   return [min, max];
 }
 
 /** Whether two boxes in space touch or overlap. */
-function touch([low, high]: Box3, [least, most]: Box3): boolean {
+export function touch([low, high]: Box3, [least, most]: Box3): boolean {
   return [0, 1, 2].every(
     (axis) =>
       (low[axis] as number) <= (most[axis] as number) + BESIDE &&
@@ -433,7 +438,7 @@ function touch([low, high]: Box3, [least, most]: Box3): boolean {
 }
 
 /** How far the volume of the parts may change by their joints, which only hand it from one to another. */
-const HANDED = 0.003;
+const HANDED = 0.001;
 
 /** The volume of all the parts, in mm³. */
 const volumeOf = ({ boards }: Joined) =>
@@ -462,7 +467,13 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
     u: readonly [number, number];
     v: readonly [number, number];
   }[][] = boards.map(() => []);
-  let [corners, tabs, crossings] = [0, 0, 0];
+  // Each by the two boards, which meet along one line only, however often it is broken.
+  const met = {
+    corners: new Set<string>(),
+    tabs: new Set<string>(),
+    crossings: new Set<string>(),
+    passes: new Set<string>(),
+  };
   const boxes = boards.map(boxAround);
   boards.forEach((a, first) => {
     boards.forEach((b, second) => {
@@ -472,6 +483,7 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
       ) {
         return;
       }
+      const pair = `${first} ${second}`;
       const [na, nb] = [a.plane.normal, b.plane.normal];
       const way = cross(na, nb);
       const sine = Math.hypot(...way);
@@ -541,12 +553,37 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
         ...thirds.flatMap(({ from, to }) => [from, to]),
         ...sides.flatMap((side) =>
           offsets(side).flatMap((off) =>
-            [side.board.loops, ...(side.board.faces ?? [])].flatMap((loops) =>
+            [
+              side.board.loops,
+              ...(side.board.faces ?? []),
+              side.board.own?.lines ?? [],
+            ].flatMap((loops) =>
               crossingsOf(loops, pointOf(side, 0, off), side.along),
             ),
           ),
         ),
-      ].sort((one, other) => one - other);
+      ]
+        .sort((one, other) => one - other)
+        // Those that a file has a hair apart as one, so that nothing between them stays.
+        .reduce<number[]>((kept, stop) => {
+          if (stop - (kept.at(-1) ?? -Infinity) > STRAIGHT) {
+            kept.push(stop);
+          }
+          return kept;
+        }, []);
+      // How far a board reaches beyond the end of a joint, in mm, where that is next to
+      // nothing, as the tip of a wall whose top slopes: it would only break off.
+      const beyond = (side: Side, end: number, way: 1 | -1) => {
+        const rest = side.board.thickness * TIP;
+        const holds = (s: number) =>
+          [-0.9, 0, 0.9].some((share) =>
+            inZone(
+              side.board.loops,
+              pointOf(side, end + way * s, share * side.half),
+            ),
+          );
+        return holds(BESIDE) && !holds(rest) ? rest : 0;
+      };
       const remove = (
         side: Side,
         from: number,
@@ -559,7 +596,10 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
         const quarter: Point = [-across[1], across[0]];
         const start = at[0] * quarter[0] + at[1] * quarter[1];
         const sign = along[0] * quarter[0] + along[1] * quarter[1];
-        const [one, other] = [start + sign * from, start + sign * to];
+        const [one, other] = [
+          start + sign * (from - beyond(side, from, -1)),
+          start + sign * (to + beyond(side, to, 1)),
+        ];
         cuts[side.at]?.push({
           across,
           u: [middle + low, middle + high],
@@ -595,7 +635,6 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
           inZone(side.board.loops, pointOf(side, s, off));
         // Both all through each other, not one that ends in a groove of the other.
         if (
-          to - from < HAIR ||
           !sides.every((side) =>
             DEEP.every((part) => within(side, part * side.half)),
           )
@@ -706,10 +745,34 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
             remove(sideB, from, to);
           }
         } else if (kind === "cross") {
-          const middle = (from + to) / 2;
-          remove(sideA, from, middle);
-          remove(sideB, middle, to);
-          crossings += 1;
+          // Whether a board goes on past each end of the place that both take, where a slot
+          // of its own would be closed and the other could not slide in.
+          const closed = (side: Side) =>
+            [from - BESIDE, to + BESIDE].map((end) =>
+              [1, -1].some((way) => {
+                const out = times(side.away, way);
+                return goesOn(
+                  side.board,
+                  plus(plus(base, times(line, end)), times(out, side.half)),
+                  out,
+                );
+              }),
+            ) as [boolean, boolean];
+          const [[lowA, highA], [lowB, highB]] = [closed(sideA), closed(sideB)];
+          if (lowA && highA && !(lowB && highB)) {
+            // One that ends on both sides goes through the other, which gets the whole slot.
+            remove(sideA, from, to);
+            met.passes.add(pair);
+          } else if (lowB && highB) {
+            remove(sideB, from, to);
+            met.passes.add(pair);
+          } else {
+            const middle = (from + to) / 2;
+            const turned = (lowA || highB) && !(highA || lowB);
+            remove(turned ? sideB : sideA, from, middle);
+            remove(turned ? sideA : sideB, middle, to);
+            met.crossings.add(pair);
+          }
         } else {
           const [through, ending] =
             kind === "first ends" ? [sideB, sideA] : [sideA, sideB];
@@ -745,11 +808,7 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
               from + (long * (at + 1)) / count,
             );
           }
-          if (kind === "corner") {
-            corners += 1;
-          } else {
-            tabs += 1;
-          }
+          met[kind === "corner" ? "corners" : "tabs"].add(pair);
         }
       }
     });
@@ -757,8 +816,8 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
   return {
     boards: boards.map((board, at) => {
       const own = cuts[at] as (typeof cuts)[number];
-      const { faces, ...rest } = board;
-      if (own.length === 0 && !faces) {
+      const { faces, own: owned, ...rest } = board;
+      if (own.length === 0 && !faces && !owned) {
         return [board];
       }
       const loops = own.reduce<readonly (readonly Point[])[]>(
@@ -777,14 +836,15 @@ function withJoints(boards: readonly Board[], fingers: boolean): Joined {
         .sort((one, other) => areaWithin(other) - areaWithin(one))
         .map((piece) => ({ ...rest, loops: piece }));
     }),
-    corners,
-    tabs,
-    crossings,
+    corners: met.corners.size,
+    tabs: met.tabs.size,
+    crossings: met.crossings.size,
+    passes: met.passes.size,
   };
 }
 
 /** Where a line crosses the edges of an area, by how far along it they do. */
-function crossingsOf(
+export function crossingsOf(
   loops: readonly (readonly Point[])[],
   [x, y]: Point,
   [dx, dy]: Point,

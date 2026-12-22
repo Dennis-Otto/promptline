@@ -28,6 +28,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   "engrave_picture",
   "generate_pictures",
   "import_svg",
+  "make_board_kit",
   "search_icons",
   "vectorize_picture",
   // What arranges and changes it.
