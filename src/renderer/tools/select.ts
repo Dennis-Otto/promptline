@@ -75,6 +75,48 @@ export function boundsOf(
   return box;
 }
 
+/** The box of an object as boundsOf gives it, where it is measured already; undefined where it isn't. */
+export function boundsKnown(
+  object: DrawObject,
+  pathBounds: PathBounds,
+): Box | null | undefined {
+  return boxes.get(pathBounds)?.get(object);
+}
+
+/** How far beyond a box that isn't measured a click still looks at its object, in mm: more than the rounding of its numbers. */
+const UNMEASURED = 0.01;
+
+/**
+ * Whether a point surely lies beyond the reach of an object, by a box of it that is
+ * known though the canvas hasn't measured it yet, as of a project that is still opening:
+ * the first click measured every path of it, half a second for 10,000 of them. Only for
+ * an object that isn't turned, whose measured box is the same.
+ */
+function surelyBeyond(
+  object: DrawObject,
+  [x, y]: readonly [number, number],
+  tolerance: number,
+  known: (object: DrawObject) => Readonly<Box> | null | undefined,
+): boolean {
+  const [, b, c] = object.transform;
+  const box = b === 0 && c === 0 ? known(object) : null;
+  if (!box) {
+    return false;
+  }
+  const wide =
+    tolerance +
+    UNMEASURED +
+    (object.style.stroke
+      ? (object.style.strokeWidth / 2) * scaleOf(object.transform)
+      : 0);
+  return (
+    x < box.x - wide ||
+    y < box.y - wide ||
+    x > box.x + box.width + wide ||
+    y > box.y + box.height + wide
+  );
+}
+
 function measuredBounds(
   object: DrawObject,
   pathBounds: PathBounds,
@@ -290,13 +332,16 @@ function solidCell(document: Document, object: DrawObject): boolean {
  * the first that shows something there, its line or its area; else the top path whose
  * line encloses the point, else the one whose box holds it, so that what lies in a
  * contour is picked by a click on it, and the contour by one beside. Null where there
- * is none. A cell of a material test is hit inside as though filled.
+ * is none. A cell of a material test is hit inside as though filled. `known` gives the
+ * box of an object that the canvas needn't measure to tell that the point lies elsewhere.
  */
 export function objectAt(
   document: Document,
   point: readonly [number, number],
   tolerance: number,
   pathBounds: PathBounds,
+  known: (object: DrawObject) => Readonly<Box> | null | undefined = () =>
+    undefined,
 ): Id | null {
   let enclosed: Id | null = null;
   let boxed: Id | null = null;
@@ -306,7 +351,11 @@ export function objectAt(
     }
     for (const id of [...layer.objects].reverse()) {
       const object = document.objects[id];
-      if (!object || object.locked) {
+      if (
+        !object ||
+        object.locked ||
+        surelyBeyond(object, point, tolerance, known)
+      ) {
         continue;
       }
       const shown =

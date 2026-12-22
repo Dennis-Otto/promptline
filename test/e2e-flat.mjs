@@ -78,12 +78,20 @@ export async function flatSteps(page, { expect, mcpClient, callTool }) {
     );
     await page.click('#flat-form button[type="submit"]');
     await page.waitForSelector("#flat-sheet[open]", { state: "detached" });
-    // The 3D view opens by itself, the boards coming together.
+    // The 3D view opens by itself, the boards coming together. A system without WebGL, as
+    // a server of the CI without a graphics card, says why it shows none.
+    await page.waitForSelector("#model-sheet[open]", { timeout: 60_000 });
+    const webgl = await page.evaluate(() =>
+      Boolean(document.createElement("canvas").getContext("webgl2")),
+    );
     await page.waitForFunction(
-      () =>
-        document.querySelector("#model-sheet .model3d-stage")?.model3d?.state()
-          .drawn,
-      null,
+      (drawn) => {
+        const sheet = document.querySelector("#model-sheet");
+        return drawn
+          ? sheet.querySelector(".model3d-stage")?.model3d?.state().drawn
+          : /WebGL/.test(sheet.querySelector(".model3d-note")?.textContent);
+      },
+      webgl,
       { timeout: 60_000 },
     );
     const label = await last();

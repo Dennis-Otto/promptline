@@ -5,25 +5,31 @@
  * time, 42 MB for a long chat with pictures, which held the main process for a fifth of
  * a second and the page for as long again.
  */
+import { type AsJson, asJson, fromJson } from "./as-json.ts";
 import type { ChatEntry, ChatLog } from "./chat-log.ts";
 
 /**
  * A chat for a window, with a number of its own: the chat whole, or `on` the chat of
  * the number `base` of the same tab that the window got, the entries after `kept`
  * entries of it from its entry `skip` on, as the oldest go past the most that a chat
- * keeps; the rest of the chat as it is.
+ * keeps; the rest of the chat as it is. A whole chat comes as its JSON, each of its
+ * pictures once.
  */
-export interface ChatMessage {
+export type ChatMessage = {
   readonly number: number;
   /** The tab whose chat this is; none before the tabs are made. */
   readonly tab?: number | undefined;
-  readonly log: ChatLog;
-  readonly on?: {
-    readonly base: number;
-    readonly skip: number;
-    readonly kept: number;
-  };
-}
+} & (
+  | { readonly whole: AsJson }
+  | {
+      readonly log: ChatLog;
+      readonly on: {
+        readonly base: number;
+        readonly skip: number;
+        readonly kept: number;
+      };
+    }
+);
 
 /** How many tabs a window keeps the chat of, as it keeps their documents. */
 export const KEPT_CHATS = 8;
@@ -110,7 +116,7 @@ export class ChatFeed {
           log: { ...log, entries: log.entries.slice(kept) },
           on: { base: last.number, skip, kept },
         }
-      : { number: this.#count, tab, log };
+      : { number: this.#count, tab, whole: asJson(log) };
   }
 
   /** Forgets all that a window had, as it asked for the chat whole. */
@@ -141,12 +147,13 @@ export class ChatStream {
 
   /** Takes a message of the main process, and shows its chat. */
   take(message: ChatMessage): void {
-    const { on } = message;
-    if (!on) {
-      this.#kept.keep(message.tab, message.log, message.number);
-      this.#show(message.log);
+    if ("whole" in message) {
+      const log = fromJson<ChatLog>(message.whole);
+      this.#kept.keep(message.tab, log, message.number);
+      this.#show(log);
       return;
     }
+    const { on } = message;
     const last = this.#kept.of(message.tab);
     if (last && last.number === on.base) {
       const log: ChatLog = {

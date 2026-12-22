@@ -16,8 +16,8 @@ A project of size M, with 2,000 paths, 20 pictures at 500 PPI on 4 plates and a 
 
 | Operation | Now | 1.34 |
 | --- | ---: | ---: |
-| Open the project, until it is drawn | 0.8 s | 3.7 s |
-| Open the project, until its chat shows | 0.9 s | 3.8 s |
+| Open the project, until it is drawn | 0.8 s before [it opened in parts](#how-a-large-project-opens) | 3.7 s |
+| Open the project, until its chat shows | 0.9 s before that | 3.8 s |
 | Move a part | 61 ms | 952 ms |
 | Add a part | 60 ms | not measured |
 | Select everything | 49 ms | 637 ms |
@@ -32,7 +32,7 @@ A project of size L, with 10,000 paths, 45 pictures on 10 plates and a chat of 2
 
 | Operation | Now | 1.34 | Measured in |
 | --- | ---: | ---: | --- |
-| Open the project, until it is drawn | 8 to 11 s | 14 s | [#576](https://github.com/Dennis-Otto/promptline/pull/576), [#581](https://github.com/Dennis-Otto/promptline/pull/581) |
+| Open the project, until it is drawn | 8 to 11 s before [it opened in parts](#how-a-large-project-opens) | 14 s | [#576](https://github.com/Dennis-Otto/promptline/pull/576), [#581](https://github.com/Dennis-Otto/promptline/pull/581) |
 | Move, add or remove a part, the chat shown | 49 ms | 6.4 s | [#621](https://github.com/Dennis-Otto/promptline/pull/621) |
 | The same, the inspector shown | 115 to 132 ms | 6.4 s | [#621](https://github.com/Dennis-Otto/promptline/pull/621) |
 | Select everything | 118 ms | 7.1 s | [#576](https://github.com/Dennis-Otto/promptline/pull/576) |
@@ -43,7 +43,7 @@ A project of size L, with 10,000 paths, 45 pictures on 10 plates and a chat of 2
 | Save | 2.1 s | 46 s | [#548](https://github.com/Dennis-Otto/promptline/pull/548) |
 | Open a plate in xTool Studio | 1.1 to 1.3 s | 10 s | [#581](https://github.com/Dennis-Otto/promptline/pull/581) |
 
-Size XL, twice as large as L, hasn't been measured since 1.34, when it took 137 s to open. The full tables of 1.34, with the sizes S and XL, the memory and the bytes sent to the page, stand in [this page as version 1.46 had it](https://github.com/Dennis-Otto/promptline/blob/v1.46.0/docs/performance.md).
+Size XL, twice as large as L, took 137 s to open in 1.34, on the laptop; [below](#how-a-large-project-opens) is what it takes now on a desktop computer. The full tables of 1.34, with the sizes S and XL, the memory and the bytes sent to the page, stand in [this page as version 1.46 had it](https://github.com/Dennis-Otto/promptline/blob/v1.46.0/docs/performance.md).
 
 ### What the review of December 2026 brought
 
@@ -62,6 +62,34 @@ In December 2026 every line of Promptline was read, with an eye to what is slow.
 | Delete them | M | 65 ms | 32 ms |
 
 Duplicating 500 parts at size L froze the window for more than a minute before, and takes 0.2 s now. The rest of [the guard](#the-guard)'s operations stayed as fast as they were.
+
+### How a large project opens
+
+A project shows as soon as the window has its document: the canvas draws it in parts, each as much as a frame or two may take, and answers clicks, zooms and steps between them. The panels, such as the bar of the plates with its times, show it once, when all is known. [Decision 0712](decisions/0712-a-large-project-opens-in-parts.md) says why.
+
+These times are of the desktop computer of [the review](#what-the-review-of-december-2026-brought), version 1.48 and the change after it by turns, each the best of three to five runs. Other tests kept the computer busy meanwhile, 31 to 95 % of it. *At a quarter* holds every process of Promptline still for three quarters of the time, 6 of every 8 ms: the page and the main process, their threads and the one that draws, which the brake of the DevTools would leave as fast as they are. That is slower than the laptop above, whose fixed piece of work of [the guard](#the-guard) takes a quarter of the 0.7 s that it takes there.
+
+| From opening the project | Size | Before | After | Before, at a quarter | After, at a quarter |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Until the first of the drawing shows | M | 0.95 s | 0.41 s | 2.4 s | 0.9 s |
+| | L | 2.3 s | 0.64 s | 6.4 s | 1.4 s |
+| | XL | 5.3 s | 1.1 s | 12.0 s | 2.5 s |
+| Until all of it is drawn | M | 0.95 s | 0.71 s | 2.4 s | 1.9 s |
+| | L | 2.3 s | 1.2 s | 6.4 s | 3.3 s |
+| | XL | 5.3 s | 2.3 s | 12.0 s | 5.3 s |
+| Until its pictures are sharp too | L | 3.2 s | 1.4 s | 8.4 s | 3.3 s |
+| Until a click on a part answered | L | 2.5 s | 0.8 s | 6.9 s | 2.0 s |
+| The longest that the page was busy at once | M | 549 ms | 165 ms | 1.4 s | 0.29 s |
+| | L | 1.5 s | 202 ms | 4.3 s | 0.45 s |
+| | XL | 3.6 s | 297 ms | 7.9 s | 0.69 s |
+| Memory of all processes of Promptline, the most | L | 2.0 GB | 1.8 GB | | |
+| | XL | 3.0 GB | 2.7 GB | | |
+
+- **By a double click** on the file of size L, with the app itself still to start, the first of the drawing shows after 1.5 s instead of 3.3 s, and all of it after 2.1 s.
+- **Without a graphics card** it is as fast: the first of size L shows after 0.6 s instead of 2.8 s, all of it after 1.3 s.
+- **With the brake of the DevTools** at a rate of 4, which slows the page's own thread alone, and more than that on a computer as busy as this one was, the first of size L shows after 1.3 s instead of 15 s, all of it after 10 s.
+- **Where the time goes now,** at size L until the first of the drawing shows: 0.3 s in the thread that reads the file, 0.15 s in the main process, which takes the document and sends it on, and 0.2 s in the page, which makes objects of it and draws the first part. The rest of the drawing takes 0.6 s more, half of it CanvasKit's own work with 10,000 paths.
+- **A click before the boxes came,** within the first moments of a project of size XL, still reads the paths itself: up to a second at a quarter of the speed.
 
 ## What made it slow
 
@@ -84,13 +112,16 @@ Profiles of 1.34 named the causes. Most came down to one thing: each step read t
 | The files for xTool Studio and the masks of print passes held up the app | Threads beside the main process make them | [#547](https://github.com/Dennis-Otto/promptline/pull/547), [#581](https://github.com/Dennis-Otto/promptline/pull/581) |
 | Work on the pixels of a picture froze the window | A worker of its own does it ([decision 0577](decisions/0577-the-work-on-pictures-runs-in-a-worker-of-its-own.md)) | [#577](https://github.com/Dennis-Otto/promptline/pull/577) |
 | New path data was read twice, by a slow reader | It is read once, by a reader of Promptline's own | [#612](https://github.com/Dennis-Otto/promptline/pull/612), [#621](https://github.com/Dennis-Otto/promptline/pull/621) |
+| Opening read the file in the slowest ways, copied the drawing object by object from thread to thread, and drew all of it with all its panels in one go | The thread reads what it wrote only once and works ahead, the drawing travels as text, and the canvas draws it in parts | This page, [above](#how-a-large-project-opens) |
+| Paths with arcs, such as rounded corners, went to CanvasKit's slow reader | Promptline's own reader works out the arcs as well, to the last bit | The same |
+| A canvas without a graphics card drew the picture that it keeps of a drawing pixel by pixel, 140 ms for each frame of a drag | It copies the pixels, in 3 ms | The same |
 | A new drawing asked every object again which plate it lies on | Plates, boxes and prices stay where a step left them alone | [#621](https://github.com/Dennis-Otto/promptline/pull/621) |
 
 Every one of these changes gives the same drawing, the same files and the same findings of the check as before, which tests compare.
 
 ## What is left
 
-- **Opening a large project.** Size L still takes 8 to 11 seconds until it is drawn, most of it in the window, which reads and draws 10,000 paths.
+- **Opening a large project, the rest of it.** At size L the first of it shows after 0.6 s on a desktop computer, and after 0.4 s where the same drawing has no pictures: they come from the file into the window as text, with the drawing. The drawing could go first and its pictures after it, but every step on a picture, an export and a copy would have to wait for them. A project that comes back after a crash still draws at once, as does a tab chosen before all of its drawing was drawn.
 - **The order of the cuts.** While the inspector shows, it reckons the best order after each step, 15 to 30 ms at L. Starting from the order before saved nothing, as a small move changes most of the way.
 - **Pictures in memory.** The drawing holds each picture as text in memory. [Decision 0548](decisions/0548-the-project-file-keeps-each-picture-as-an-entry-of-its-own.md) says why it stays so for now: a step sends the window only the pictures that it changed.
 - **A new picture.** A step that brings one sends it whole to the window, close to a megabyte at 500 PPI.
@@ -124,8 +155,10 @@ The project L of the audit of the 3D view: 10,190 objects on 10 plates, 45 pictu
 
 | What | Budget | Quiet | Under load | Runner of GitHub |
 | --- | ---: | ---: | ---: | ---: |
-| `openMs`: from asking to open the project until the canvas drew it | 3 s | 797 ms | 1.7 s | 707 ms – 1.1 s |
-| `openChatMs`: until its chat of 500 entries showed | 3.5 s | 880 ms | 1.7 s | 814 ms – 1.3 s |
+| `openFirstMs`: from asking to open the project until the canvas drew the first of it | 1.5 s | 391 ms | 940 ms | – |
+| `openMs`: until it drew all of it | 2 s | 474 ms | 1.2 s | – |
+| `openTaskMs`: the longest that the page was busy at once until the panels showed it too | 750 ms | 133 ms | 228 ms | – |
+| `openChatMs`: until its chat of 500 entries showed | 2 s | 461 ms | 1.1 s | – |
 | `editMs`: a part moved in the window, until drawn, the middle of three | 500 ms | 61 ms | 77 ms | 107–204 ms |
 | `editIpcKb`: what that move sends the page | 64 KB | 1 KB | 1 KB | 1 KB |
 | `addMs`: a part added in the window beside the one moved, until drawn, the middle of three | 500 ms | 60 ms | – | 147–206 ms |
@@ -147,13 +180,13 @@ Measured on the main branch after #576:
 - **A traced photo** came with the change that reads new path data fast, and was measured in two quiet runs on the laptop, whose fixed piece of work took 191 and 200 ms. The main branch before it took 561 and 598 ms: it read the megabyte twice with CanvasKit's own reader, for the box and for the drawing, and reckoned the price of the hidden inspector. Four runs of the workflow *Performance* on its pull request took 463 to 835 ms, so its budget is about two and a half times the slowest of them. What is left of the 326 to 362 ms is mostly the length of the new outline for the time of the job on the plates, and its box for the steps of the devices, read by `parsePath` and `outlineOf` of `src/shared/document/`.
 - **What waits for frames** takes up to four and a half times as long on a runner of GitHub as on the laptop, an edit, an added part and everything selected, and a drag's frames up to seven times. The runner draws without a graphics card, and the fixed piece of work, which measures the processor, doesn't see that. So these budgets are at least two and a half times the slowest run on a runner, more than three times the laptop: with the budget of 100 ms that came with #576, a drag's frames of 133 ms failed on a slow runner.
 - **Without a graphics card,** as on a runner of GitHub, CanvasKit draws the canvas in software, on the processor. Chromium may offer a WebGL there that the processor computes too, by SwiftShader, and the canvas took it where it came in time. A traced photo then took 1.7 to 3.3 s on a runner, against 0.3 to 0.5 s in software: small on the screen, as here, three of them are 3.3 million corners for a graphics card, which the processor computed one by one. Which of the two drew was a race at the start of the app, so `tracedMs` was slow in about one run in twenty. The canvas now leaves such a WebGL alone. In exchange, a part moved or added takes about 50 ms longer on a runner than it took there, and a frame of a drag about 30 ms; in a window of 3000 × 1700 pixels on four processors, a frame of a drag takes 0.2 s, 70 ms before. The report of the guard says how the canvas drew.
-- **Opening the project** varied the most on the laptop, from 0.8 to 1.7 s in runs that were quiet or nearly so, so its budgets are about three times the middle of those.
+- **Opening the project** was measured anew with [the change that opens it in parts](#how-a-large-project-opens), on the desktop computer of that change: quiet, with the fixed piece of work in 176 ms, and under load, in 457 ms. The version before took 676, 716, 363 and 713 ms in the quiet run beside it. A runner of GitHub took 707 ms to 1.1 s until all was drawn then, so about 0.5 to 0.75 s now, and the budgets are at least two and a half times that.
 - **An operation of a frame or two,** such as a key or the chat shown again, has a budget of more than three times, as frames come in steps of 17 ms.
 
 How the budgets stay fair to a slow machine and keep what the fixes gained:
 
 - **A slower machine** gets more time: the guard times a fixed piece of work first, and multiplies each budget of time by how much longer it takes than on the machine of the budgets, up to four times. The bytes of IPC and the idle CPU don't scale.
-- **The budgets follow the fixes:** once a change of [the list](#what-made-it-slow) makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained. The fixes #542, #548, #549, #553, #554, #559, #565, #570 and #576 made opening the project four times faster, an edit fifteen times, the ten changes of the agent three times until answered and sixteen times until shown, render_preview and the chat shown again twice. Their budgets came down from 12 s, 12 s, 3 s, 4 s, 25 s, 500 ms and 400 ms. Selecting everything and the drag got their budgets with #576, an added part with #602, a traced photo with the change that reads new path data fast. The bytes of an edit, a key and the idle CPU kept their budgets, as no fix changed them.
+- **The budgets follow the fixes:** once a change of [the list](#what-made-it-slow) makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained. The fixes #542, #548, #549, #553, #554, #559, #565, #570 and #576 made opening the project four times faster, an edit fifteen times, the ten changes of the agent three times until answered and sixteen times until shown, render_preview and the chat shown again twice. Their budgets came down from 12 s, 12 s, 3 s, 4 s, 25 s, 500 ms and 400 ms; those of opening from 3 and 3.5 s to 2 s with the change that opens a project in parts, which brought the first part and the longest task theirs. Selecting everything and the drag got their budgets with #576, an added part with #602, a traced photo with the change that reads new path data fast. The bytes of an edit, a key and the idle CPU kept their budgets, as no fix changed them.
 - **It takes about 25 s** here, up to 100 s under load, and 30 to 40 s on a runner of GitHub, in a job of about a minute, longer than the step *App* of the check has left of its 15 minutes, so it is a step of its own: `performanceGuardSteps` in `test/bench/guard.mjs` runs it in an app already started too.
 
 ### In the CI
@@ -183,6 +216,7 @@ It only reports: *performance (M)* is no required check of `main`. The bots of t
 Each operation runs in the build of the app in Electron, through Playwright, as the step *App* of the check runs it. For each it notes:
 
 - **Time:** until the user sees the result: the canvas drew the change, the chat showed, the agent got its answer, a frame came.
+- **Opening:** until the canvas shows the first of the project (`firstMs`), all of it (`drawnMs`), and until the panels show it too (`settledMs`), with the longest that the page was busy at once (`openTaskMs`).
 - **CPU:** of the main process, the page and the GPU process, from `app.getAppMetrics()` and `process.cpuUsage()`; the busy time, script and layout of the page from the Chrome DevTools Protocol.
 - **Stalls:** the longest time the main process didn't answer a timer of 5 ms, and the longest task of the page.
 - **Frames:** the gaps between frames of the page while a drag, a zoom, a pan or a stream goes on.

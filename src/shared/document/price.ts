@@ -6,6 +6,7 @@
  * device, and the ink of the O1 counts as well (device-cost.ts).
  */
 import { DEFAULT_SETTINGS } from "../settings.ts";
+import { boxSeen } from "./check.ts";
 import {
   bySteps,
   DEFAULT_INK_PRICES,
@@ -14,8 +15,17 @@ import {
 } from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
 import { jobTime } from "./job.ts";
-import { backAt, type Document, type Id, withoutHelpers } from "./model.ts";
+import { outlineLength } from "./length.ts";
+import { outlineBox } from "./measure.ts";
+import {
+  backAt,
+  type Document,
+  type Id,
+  platesOf,
+  withoutHelpers,
+} from "./model.ts";
 import { plateOf } from "./plate-objects.ts";
+import { plateDocument } from "./plates.ts";
 
 /**
  * What a job costs: an hour of the machine, the setup of an order, a m² of material, all
@@ -153,6 +163,38 @@ export function priceOf(
   const price = priceAnew(document, rates, quantity);
   prices.set(document, { asked, price });
   return price;
+}
+
+/**
+ * Works out what the frame and the price of a selection of all objects of a drawing ask of
+ * each, and a move of all of them, an object for each step of what it returns: Select All
+ * and the first move after it held up the window for them, half a second at 10,000 objects.
+ */
+export function* measuredAhead(document: Document): Generator<undefined, void> {
+  for (const object of Object.values(document.objects)) {
+    outlineBox(object);
+    // The box of an object that has none yet, as one just moved, comes from its path data,
+    // which is read here for it and kept: the thread that read the project told the boxes
+    // of the objects alone.
+    boxSeen({ ...object });
+    yield;
+  }
+}
+
+/**
+ * Works out what the price of a drawing asks of each of its objects, an object for each
+ * step of what it returns, so that the window goes on between them: for a drawing of
+ * 10,000 objects that was just opened, the price held it up for most of a second.
+ */
+export function* pricedAhead(document: Document): Generator<undefined, void> {
+  yield* measuredAhead(document);
+  for (let at = 0; at < platesOf(document); at += 1) {
+    for (const object of Object.values(plateDocument(document, at).objects)) {
+      boxSeen(object);
+      outlineLength(object);
+      yield;
+    }
+  }
 }
 
 /** The price of a quantity of the document's parts, reckoned. */

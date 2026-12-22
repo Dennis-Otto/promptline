@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
+import { asJson, fromJson } from "../src/shared/as-json.ts";
 import {
   documentFrom,
   packProject,
@@ -68,6 +69,9 @@ describe("the files of every format so far", () => {
       const { document, chat } = unpackProjectFile(fixtureFile(name));
       assert.equal(document.version, FORMAT_VERSION, name);
       assert.ok(document.layers.length > 0, name);
+      // The window gets both as their JSON, and makes the very same of it.
+      assert.deepEqual(fromJson(asJson(document)), document, name);
+      assert.deepEqual(fromJson(asJson(chat)), chat, name);
       const again = unpackProjectFile(packProject(document, "test", chat));
       assert.deepEqual(again.document, document, name);
       assert.deepEqual(again.chat, chat, name);

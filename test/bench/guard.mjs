@@ -27,6 +27,8 @@ import {
   idleCpu,
   installProbes,
   measure,
+  pageNow,
+  projectShown,
   removeProbes,
   settled,
   startFrames,
@@ -52,10 +54,14 @@ import {
  * that they come from.
  */
 export const GUARD_BUDGETS = {
-  /** From asking to open the project until the canvas drew it. */
-  openMs: 3_000,
+  /** From asking to open the project until the canvas drew the first of its objects. */
+  openFirstMs: 1_500,
+  /** From asking to open the project until the canvas drew all of it. */
+  openMs: 2_000,
+  /** The longest that the page was busy at once until the panels showed the project too. */
+  openTaskMs: 750,
   /** From asking to open the project until its chat of 500 entries showed. */
-  openChatMs: 3_500,
+  openChatMs: 2_000,
   /** One part moved by the window, until the canvas drew it, the middle of three. */
   editMs: 500,
   /** What the main process sends the page for that edit: a patch, never the document. */
@@ -275,30 +281,39 @@ export async function performanceGuardSteps(page, app, { folder }) {
       });
     }, file);
     await page.click('[data-panel="chat"]');
-    const asked = performance.now();
+    const asked = await pageNow(page);
     void page.evaluate(() => window.app.project("open"));
-    await page.waitForFunction(
-      () =>
-        document.querySelector("#title")?.textContent === "Guard M" &&
-        Number(document.querySelector("#canvas").dataset.objects) > 0,
-      null,
-      { timeout: 120_000, polling: 20 },
-    );
-    seen.openMs = Math.round(performance.now() - asked);
-    await page.waitForFunction(
-      () => document.querySelector("#messages .message.user") !== null,
-      null,
-      { timeout: 120_000, polling: 20 },
-    );
-    seen.openChatMs = Math.round(performance.now() - asked);
+    // The chat comes while the canvas still draws, so both are waited for at once.
+    const [opened, chat] = await Promise.all([
+      projectShown(
+        page,
+        "Guard M",
+        Object.keys(drawing.objects).length,
+        120_000,
+      ),
+      page
+        .waitForFunction(
+          () =>
+            document.querySelector("#messages .message.user") !== null &&
+            performance.now(),
+          null,
+          { timeout: 120_000, polling: "raf" },
+        )
+        .then((at) => at.jsonValue()),
+    ]);
+    seen.openFirstMs = Math.round(opened.firstAt - asked);
+    seen.openMs = Math.round(opened.allAt - asked);
+    seen.openTaskMs = opened.longestTaskMs;
+    seen.openChatMs = Math.round(chat - asked);
     await page.waitForFunction(
       () => document.querySelector("#canvas").dataset.decoding === "0",
       null,
       { timeout: 120_000, polling: 50 },
     );
     await settled(page);
-    // Nothing to do while nothing happens, once the pictures are drawn.
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    // Nothing to do while nothing happens, once the pictures are drawn and the window
+    // worked out what follows an opening, a second or so on a busy machine.
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
     const idle = await idleCpu(probe, 4_000);
     seen.idleCores =
       Math.round((idle.mainCores + idle.pageCores + idle.gpuCores) * 100) / 100;

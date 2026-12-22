@@ -262,6 +262,29 @@ describe("the pictures of a project file of the format 3", () => {
         ),
       /is a data URL of PNG or JPEG/,
     );
+    // An entry without a byte vouches for no picture.
+    assert.throws(
+      () =>
+        unpackProjectFile(
+          zipSync({ ...files, [`${BLOBS}${hashOf(photo)}`]: new Uint8Array() }),
+        ),
+      /is a data URL of PNG or JPEG/,
+    );
+    // The previews of the pictures of the chat come back too.
+    const views = {
+      session: null,
+      entries: [
+        {
+          type: "views",
+          title: "The box",
+          pictures: [{ path: "/box.png", key: "box", thumb: chatPicture }],
+        },
+      ],
+    } as unknown as ChatLog;
+    assert.deepEqual(
+      unpackProjectFile(packProject(document, "0.1.0", views)).chat,
+      views,
+    );
     // A chat that names a picture that the file lacks is no chat; the drawing opens.
     const withChat = unzipSync(
       packProject(document, "0.1.0", {

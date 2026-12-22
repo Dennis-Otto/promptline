@@ -137,6 +137,7 @@ function randomData(seed: number, commands: string): string {
     S: 4,
     Q: 4,
     T: 2,
+    A: 7,
     Z: 0,
   };
   for (let at = 0; at < count; at += 1) {
@@ -147,7 +148,13 @@ function randomData(seed: number, commands: string): string {
     let text = command;
     for (let set = 0; set < sets; set += 1) {
       for (let number = 0; number < (takes[letter] as number); number += 1) {
-        const value = written(next);
+        // An arc turns by up to a round, and its two flags are 0 or 1.
+        const value =
+          letter !== "A" || number < 2 || number > 4
+            ? written(next)
+            : number === 2
+              ? (next() * 720 - 360).toFixed(1)
+              : String(Math.round(next()));
         text +=
           set === 0 && number === 0
             ? next() < 0.5
@@ -197,17 +204,86 @@ describe("the reader of path data of the canvas", () => {
 
   it("reads 2000 paths of random commands and spellings as CanvasKit does", () => {
     // Some of them aren't paths for CanvasKit either, such as numbers after a close.
-    let read = 0;
-    for (let seed = 1; seed <= 2000; seed += 1) {
-      read += same(randomData(seed, "MLHVCSQTZ"), null) ? 1 : 0;
-    }
-    assert.ok(read > 1000, `read ${read} of 2000`);
+    const read = (commands: string) => {
+      let count = 0;
+      for (let seed = 1; seed <= 2000; seed += 1) {
+        count += same(randomData(seed, commands), null) ? 1 : 0;
+      }
+      return count;
+    };
+    const plain = read("MLHVCSQTZ");
+    assert.ok(plain > 1000, `read ${plain} of 2000`);
+    // With arcs among them, whose sizes go beyond the floats in some.
+    const arcs = read("MLHVCSQTAZ");
+    assert.ok(arcs > 800, `read ${arcs} of 2000 with arcs`);
   });
 
-  it("leaves arcs and what isn't a path to CanvasKit's reader", () => {
+  it("makes the arcs of CanvasKit's reader, float for float", () => {
     for (const d of [
       "M0 0 A5 5 0 0 1 10 0",
       "M0 0 a5 5 0 1 0 10 0 L1 1",
+      // The flags right before what follows them, and more arcs after one letter.
+      "M10 10 a5,5 0 0110 0 5 5 0 10-3.5 2",
+      "M10 10 A5 5 0 01 20 10A5 5 30 1,1 10 10 Z",
+      // After a close, from where the part began, also in data that starts without a move.
+      "M1 2 L9 9 Z A5 5 0 0 1 7 8",
+      "L9 9 L3 1 Z A5 5 0 0 1 7 8 Z a5 5 0 0 1 3 3",
+      // No radius, or nowhere to go: a line.
+      "M1 2 A0 5 0 0 1 3 4 L5 6",
+      "M1 2 A5 0 0 0 1 3 4 T9 9",
+      "M1 2 A5 5 0 0 1 1 2 S1 2 3 4",
+      // Radii that don't reach, and ones below 0.
+      "M0 0 A1 2 20 0 1 30 40",
+      "M0 0 A-30 -20 45 1 1 10 10",
+      // Turned by quarters and more than a round, and so little that it is none.
+      "M0 0 A30 20 90 0 1 10 10 A30 20 -720.5 1 0 40 10",
+      "M0 0 A30 20 0.0001 0 1 10 10",
+      // So little of a circle that it is a line, and as good as straight up.
+      "M0 0 A100000000 100000000 0 0 1 1 0",
+      "M2 46 A9 9 0 0 0 11 37 M8 21 A9 9 0 0 0 -1 12",
+      "M0 0 A10 10 0 0 1 10 10 A10 10 0 0 1 0 20",
+      // Numbers beyond the floats, and at their end.
+      "M0 0 A1e18 1e18 0 0 1 1e18 1e18",
+      "M0 0 A1e-9 1e-9 0 0 1 1e-9 0",
+      // So flat that its conic is a quadratic curve; whole numbers that a float just
+      // holds; and one that ends on -0.
+      "M-0.02329 0.002339 A3865 1203 -165.4 0 0 0.00478 0.003986",
+      "M-2214000 -0.0391 A92200 44250 -56.9 0 0 -14900000 -2240000",
+      "M1965 0.00004412 A0.1013 -0.000002538 180 1 1 0.0000000207 36130000",
+    ]) {
+      same(d);
+    }
+    // Rounded corners and half circles in hundredths of a mm, as parts have them, whole
+    // numbers, and arcs of every kind.
+    const next = random(3);
+    const tidy = (most: number) => Number((next() * most).toFixed(2));
+    const flag = () => (next() < 0.5 ? 0 : 1);
+    for (let at = 0; at < 3000; at += 1) {
+      const [x, y, r] = [tidy(200), tidy(200), tidy(9) + 0.01];
+      const [a, b] = [next() < 0.5 ? r : -r, next() < 0.5 ? r : -r];
+      const whole = Math.ceil(r);
+      same(`M${x} ${y} a${r} ${r} 0 0 ${flag()} ${a} ${b}`);
+      same(`M${x} ${y} a${r} ${r} 0 ${flag()} ${flag()} ${2 * a} 0`);
+      same(
+        `M${Math.round(x)} ${Math.round(y)} a${whole} ${whole} 0 ${flag()} ${flag()} ${whole} ${-whole}`,
+      );
+      same(
+        `M${x} ${y} A${tidy(60)} ${tidy(60)} ${tidy(720) - 360} ${flag()} ${flag()} ${tidy(200)} ${tidy(200)}`,
+      );
+    }
+  });
+
+  it("leaves what isn't a path to CanvasKit's reader", () => {
+    for (const d of [
+      // Arcs whose sizes go beyond the floats on the way.
+      "M2.577e-15 4e-10 A0.158e11 -1.64e14 263 0 1 -3.227e-12 -1.094e-10",
+      "M295600 -259100000 A5.41e-10 -3.398e20 210.3 0 1 0.0302 -3868000000",
+      // An arc turned round and round.
+      "M0 0 A5 3 3601 0 1 10 0",
+      "M0 0 A5 5 0 2 1 10 0",
+      "M0 0 A5 5 0 1",
+      "M0 0 A5 5 0 1 1 10",
+      "M0 0 A5",
       "M0 0 ~1 2 3 4",
       "M0 0 X1 1",
       "5 5",
@@ -316,7 +392,7 @@ describe("the reader of path data of the canvas", () => {
     assert.deepEqual(slow, []);
     // Data that the reader can't say goes to CanvasKit's.
     assert.equal(
-      counted.Path.MakeFromSVGString("M0 0 A1 1 0 0 1 2 2")?.delete(),
+      counted.Path.MakeFromSVGString("M0 0 A1 1 0 2 1 2 2")?.delete(),
       undefined,
     );
     assert.equal(slow.length, 1);

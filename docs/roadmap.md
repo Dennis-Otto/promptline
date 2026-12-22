@@ -88,8 +88,6 @@ The next release holds what is merged already, as its [release pull request](htt
 
 - The tests of what is still marked *Experimental* on a real X1, O1 and C1, with [the guide *Test My Devices…*](xtool-devices.md#a-checklist-for-the-first-tests): the red dot, the detail photo, the scans started from Promptline, print passes, alignment marks, a cup on the rotary attachment of the X1 and the tools of the C1.
 - Assembly guides that check each of their steps against the 3D model.
-- 3D models from a file that come apart into flat parts for the laser ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)).
-- Projects of size L that open faster, as [Performance](performance.md#what-is-left) says.
 
 ## Later
 

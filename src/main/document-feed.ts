@@ -14,6 +14,7 @@ import {
   type DocumentMessage,
   documentPatch,
   KeptDocuments,
+  type OpenedJson,
 } from "../shared/document/patch.ts";
 
 /** What a message says of the document besides itself. */
@@ -27,11 +28,21 @@ export interface DocumentAbout {
 export class DocumentFeed {
   /** The documents sent to each window, by its contents. */
   readonly #sent = new WeakMap<object, KeptDocuments>();
+  /** The projects opened that no window was sent yet, as the thread that read them gave them. */
+  readonly #opened = new WeakMap<Document, OpenedJson>();
   #count = 0;
 
   /**
-   * The message that shows a window the document: a patch on the last of its tab that
-   * the window got, else the whole.
+   * Keeps a project that was just opened as the thread that read it gave it, which the
+   * next message of its document then sends rather than all its objects.
+   */
+  opened(document: Document, json: OpenedJson): void {
+    this.#opened.set(document, json);
+  }
+
+  /**
+   * The message that shows a window the document: a project that was just opened as its
+   * JSON, a patch on the last of its tab that the window got, else the whole.
    */
   message(
     window: object,
@@ -46,6 +57,12 @@ export class DocumentFeed {
     const last = sent.of(about.tab);
     this.#count += 1;
     sent.keep(about.tab, document, this.#count);
+    const opened = this.#opened.get(document);
+    if (opened) {
+      // Once, as it holds the texts of all pictures a second time.
+      this.#opened.delete(document);
+      return { number: this.#count, ...about, opened };
+    }
     return last
       ? {
           number: this.#count,

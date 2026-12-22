@@ -7,6 +7,7 @@
  * come, the newest shows with the next frame, once for all that came meanwhile. A
  * command or a hand of the user shows it at once, so that it acts on the newest.
  */
+import { fromJson } from "../shared/as-json.ts";
 import {
   type CarriedDocument,
   documentCarried,
@@ -133,6 +134,10 @@ export class DocumentStream {
     // document that it was made from.
     if ("document" in message) {
       this.#take(message.document, message);
+      return;
+    }
+    if ("opened" in message) {
+      this.#take(fromJson<Document>(message.opened), message);
       return;
     }
     const base = this.#kept.of(message.tab);

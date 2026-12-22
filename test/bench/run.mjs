@@ -35,8 +35,10 @@ import {
   ipcCounted,
   mainStall,
   measure,
+  pageNow,
   profileTop,
   profileTotal,
+  projectShown,
   settled,
   startFrames,
   startMainProfile,
@@ -274,16 +276,19 @@ async function bench(args, size) {
         }, file);
         await page.click('[data-panel="chat"]');
         const asked = performance.now();
+        const askedAt = await pageNow(page);
         const times = {};
         const opening = page.evaluate(() => window.app.project("open"));
-        await page.waitForFunction(
-          (n) =>
-            document.querySelector("#title")?.textContent === n &&
-            Number(document.querySelector("#canvas").dataset.objects) > 0,
+        // The first of its objects, and all of them, then its panels.
+        const shown = await projectShown(
+          page,
           name,
-          { timeout: 600_000, polling: 20 },
+          Object.keys(drawing.objects).length,
         );
-        times.drawnMs = Math.round(performance.now() - asked);
+        times.firstMs = Math.round(shown.firstAt - askedAt);
+        times.drawnMs = Math.round(shown.allAt - askedAt);
+        times.openTaskMs = shown.longestTaskMs;
+        times.settledMs = Math.round(performance.now() - asked);
         await opening;
         times.answeredMs = Math.round(performance.now() - asked);
         await page.waitForFunction(

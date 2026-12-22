@@ -127,9 +127,11 @@ import {
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import { MISSED_BASE } from "../shared/document/carried.ts";
 import {
+  boxKnown,
   type Finding,
   leanDocument,
   type Place,
+  seedBoxes,
 } from "../shared/document/check.ts";
 import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
@@ -321,9 +323,14 @@ import {
   plateSummaries,
   platesOf,
   removePlateEdit,
+  takeAhead,
 } from "../shared/document/plates.ts";
 import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
-import { priceOf } from "../shared/document/price.ts";
+import {
+  measuredAhead,
+  pricedAhead,
+  priceOf,
+} from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
   plateSheet,
@@ -462,6 +469,7 @@ import {
   drawFindingMark,
   drawGuides,
   drawHighlight,
+  drawingRun,
   drawMarquee,
   drawMeasure,
   drawPoints,
@@ -503,6 +511,7 @@ import {
   RENEW_WAIT,
   showRenewed,
 } from "./canvas/kit-life.ts";
+import { Parts } from "./canvas/parts.ts";
 import {
   drawPassOverlay,
   drawPassStroke,
@@ -514,15 +523,20 @@ import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
 import {
   liftedRegion,
   objectsWithin,
-  picturesRegion,
+  pictureRegions,
+  type Redrawn,
+  type Region,
+  type RegionDrawing,
   redrawnObjects,
   redrawRegion,
+  regionDrawings,
 } from "./canvas/redraw.ts";
 import {
   drawScene,
   panelsDue,
   panelsWait,
   REST,
+  type Scene,
   Scenes,
   sameView,
 } from "./canvas/scene.ts";
@@ -838,6 +852,7 @@ import {
   offsetSheetHtml,
   offsetSheetState,
 } from "./offset-sheet.ts";
+import { AHEAD, Opening, pagePace } from "./opening.ts";
 import {
   MAX_ORDER_FILE,
   orderFileText,
@@ -1065,6 +1080,7 @@ import {
 } from "./tools/points.ts";
 import { changedObjects, draggedTo } from "./tools/preview.ts";
 import {
+  boundsKnown,
   boundsOf,
   moveEdit,
   type NudgeRun,
@@ -1559,6 +1575,9 @@ const scenes = new Scenes();
 const decoder = resizeRunner(
   () => new Worker("resize-worker.js") as unknown as ResizeWorker,
 );
+// A project just opened, which the canvas draws in parts, and those parts.
+const opening = new Opening(pagePace(framePace().frame));
+const parts = new Parts();
 let decodedSoon = false;
 // The data of the pictures that came together, and whether each decoded; the next
 // drawing draws anew where they lie, over the picture of the drawing.
@@ -1566,28 +1585,48 @@ let decodedSrcs = new Set<string>();
 let decodedWell = true;
 let picturesCame: ReadonlySet<string> | null = null;
 decodeOffPage({
-  decode: (src, width, height) => decoder.decode(src, width, height),
+  // Of a project just opened, each in a task of its own once its first part shows, as
+  // sending the pictures to the worker takes as long as drawing a part.
+  decode: async (src, width, height) => {
+    if (opening.drawing) {
+      await new Promise<void>((resolve) =>
+        framePace().frame(() => setTimeout(resolve)),
+      );
+    }
+    return decoder.decode(src, width, height);
+  },
   decoded: (src, fine) => {
     decodedSrcs.add(src);
     decodedWell &&= fine;
-    if (!decodedSoon) {
-      decodedSoon = true;
-      setTimeout(() => {
-        decodedSoon = false;
-        // During a drag, or where one decoded not, the whole is drawn anew.
-        if (decodedWell && !gesture) {
-          picturesCame = decodedSrcs;
-          scenes.forgetOther();
-        } else {
-          scenes.forget();
-        }
-        decodedSrcs = new Set();
-        decodedWell = true;
-        liveRedraw();
-      }, DECODED_DRAW);
-    }
+    drawDecodedSoon(DECODED_DRAW);
   },
 });
+/** Draws the pictures that came decoded, those of a while together. */
+function drawDecodedSoon(ms: number) {
+  if (!decodedSoon) {
+    decodedSoon = true;
+    setTimeout(() => {
+      decodedSoon = false;
+      drawDecoded();
+    }, ms);
+  }
+}
+/** Draws the pictures that came decoded; those of a project that is still being drawn once it is. */
+function drawDecoded() {
+  if (opening.drawing || decodedSrcs.size === 0) {
+    return;
+  }
+  // During a drag, or where one decoded not, the whole is drawn anew.
+  if (decodedWell && !gesture) {
+    picturesCame = decodedSrcs;
+    scenes.forgetOther();
+  } else {
+    scenes.forget();
+  }
+  decodedSrcs = new Set();
+  decodedWell = true;
+  liveRedraw();
+}
 // CanvasKit made anew where it trapped, the canvas drawn again; told once.
 let renewing = false;
 renewKit = (reason) => {
@@ -1625,6 +1664,7 @@ renewKit = (reason) => {
       forgetKit(kit);
       forgetPassOverlay();
       scenes.drop();
+      parts.forget();
       drawing.renewed();
       showRenewed(document, text("canvas.renewed"), life.renewals);
       repaint();
@@ -1980,6 +2020,17 @@ const pen: { draft: Draft | null; dragging: boolean; hover: Point | null } = {
 const measure = (d: string) => pathBounds(kit, d);
 /** The box of an object on the artboard as the canvas measures it, one function for the counts to keep their silhouettes by. */
 const measuredBox = (object: DrawObject) => boundsOf(object, measure);
+/**
+ * The box of an object as the canvas measures it, or, where it hasn't yet, as the
+ * thread that read its project worked it out: what asks only which objects may reach
+ * somewhere needn't wait until the canvas has read the paths of all of them.
+ */
+const nearBox = (object: DrawObject) => {
+  const measured = boundsKnown(object, measure);
+  return measured === undefined
+    ? (boxKnown(object) ?? measuredBox(object))
+    : measured;
+};
 /** The settings of the app, which the sheet of the settings changes. */
 let settings: Settings = await window.app.settings();
 locale = resolveLocale(settings.language, navigator.language);
@@ -2149,7 +2200,9 @@ function showPlates(at: View, shown: Document) {
   const whole = current ?? shown;
   const plates = platesOf(whole);
   plateShown = Math.min(plateShown, plates - 1);
-  const summaries = plates > 1 ? plateSummaries(whole) : [];
+  // Of a project that is still coming, the plates show once their times are known.
+  const summaries =
+    plates > 1 && !opening.settling ? plateSummaries(whole) : [];
   const key = `${locale}:${plateShown}:${JSON.stringify(summaries)}`;
   if (plateBar.dataset.shown !== key) {
     // The focus stays in the bar: on the button that had it, such as the one that adds
@@ -2327,8 +2380,13 @@ function seePlates(shown: Document) {
   const plates = platesOf(shown);
   const seen = platesSeen ?? plates;
   platesSeen = plates;
-  if (plates > seen) {
+  if (plates > seen && !opening.settling) {
     fitArtboard();
+  } else if (plates > seen && view) {
+    // A project that was just opened shows whole from its first part on, rather than
+    // drawn in the view of the drawing before and then once more in its own.
+    gliding += 1;
+    view = zoomedView(shown, view, "fit");
   }
 }
 /**
@@ -2503,7 +2561,7 @@ function shownBoxes(
         layer.objects.flatMap((id) => {
           const box = without.has(id)
             ? null
-            : boundsOf(shown.objects[id] as DrawObject, measure);
+            : nearBox(shown.objects[id] as DrawObject);
           return box ? [box] : [];
         }),
       ),
@@ -2665,10 +2723,11 @@ function drawRulers(shown: View) {
 /**
  * How the canvas draws: "whole" draws the document anew with the inspector and the
  * panels that follow the document and the selection; "view", for a view that moves,
- * draws the canvas alone, a large document as the picture of its last drawing; and
- * "sharp" draws the canvas alone anew, once a moving view rests.
+ * draws the canvas alone, a large document as the picture of its last drawing; "sharp"
+ * draws the canvas alone anew, once a moving view rests; and "part" draws the next part
+ * of a project that was just opened.
  */
-type Frame = "whole" | "view" | "sharp";
+type Frame = "whole" | "view" | "sharp" | "part";
 /** How long the last drawing of the canvas took to reach the screen, in ms. */
 let lastFlush = 0;
 /** Whether the canvas shows the picture of a drawing, scaled, until it draws it sharp. */
@@ -2698,10 +2757,10 @@ function shownOnly(document: Document, shown: View): Shown | null {
       document,
       { x: 0, y: 0, width: canvas.width, height: canvas.height },
       shown,
-      measuredBox,
+      nearBox,
       LINE_PIXELS * window.devicePixelRatio,
     ),
-    drawable: (object) => measuredBox(object) !== null,
+    drawable: (object) => nearBox(object) !== null,
   };
 }
 
@@ -2745,11 +2804,23 @@ function draw(shown: Document, frame: Frame = "whole") {
   // pictures came decoded since, which are drawn anew over it where they lie.
   const came = picturesCame;
   picturesCame = null;
-  const scene = came
-    ? null
-    : scenes.usable(surface, shows, frame === "view" ? null : view);
-  const drawOf = (document: Document, part: DrawPart | null = null) =>
-    drawDocument(
+  const scene =
+    came || frame === "part"
+      ? null
+      : scenes.usable(surface, shows, frame === "view" ? null : view);
+  /** Puts a picture of a drawing onto the canvas, where the view shows it now. */
+  const putPicture = (picture: Pick<Scene, "image" | "view">) =>
+    drawScene(
+      kit,
+      surface.getCanvas(),
+      picture,
+      view as View,
+      colors.background,
+      hole,
+      drawing.renderer === "software",
+    );
+  const drawingOf = (document: Document, part: DrawPart | null = null) =>
+    [
       kit,
       surface.getCanvas(),
       document,
@@ -2770,7 +2841,9 @@ function draw(shown: Document, frame: Frame = "whole") {
       // No line thinner than 1.5 pixels of the screen, as the phone draws them.
       LINE_PIXELS * ratio,
       part && !("skip" in part) ? null : shownOnly(document, view as View),
-    );
+    ] as const;
+  const drawOf = (document: Document, part: DrawPart | null = null) =>
+    drawDocument(...drawingOf(document, part));
   // A frame of a drag of a slow drawing: the objects it moves over the picture of the
   // others, which the first frame takes.
   const moved =
@@ -2779,41 +2852,52 @@ function draw(shown: Document, frame: Frame = "whole") {
       : null;
   // A frame of a step of a slow drawing, such as a move of an object, a nudge or an
   // agent's: the picture of the drawing before it, and the part of the canvas that it
-  // changes.
+  // changes; or of the drawing, and the parts where pictures came decoded.
   const before =
-    !scene && !moved && frame !== "view"
+    !scene && !moved && frame !== "view" && frame !== "part"
       ? came
         ? scenes.shown(surface, shows, view)
         : scenes.before(surface, shows, view)
       : null;
-  const region =
-    before &&
-    (came
-      ? picturesRegion(
-          shown,
-          came,
-          view,
-          measuredBox,
-          LINE_PIXELS * ratio,
-          canvas.width,
-          canvas.height,
-        )
-      : redrawRegion(
-          before.shows[0] as Document,
-          shown,
-          view,
-          measuredBox,
-          LINE_PIXELS * ratio,
-          canvas.width,
-          canvas.height,
-          pictureFailed,
-          before.drawn,
-          materialView ? lookOf(documentMaterial(shown)) : null,
-        ));
-  const stepped = before && region ? ([before, region] as const) : null;
+  let anew: { drawings: RegionDrawing[]; step?: Redrawn } | null = null;
+  if (before && came) {
+    const regions = pictureRegions(
+      shown,
+      came,
+      view,
+      nearBox,
+      LINE_PIXELS * ratio,
+      canvas.width,
+      canvas.height,
+    );
+    anew = regions && {
+      drawings: regionDrawings(
+        shown,
+        regions,
+        view,
+        nearBox,
+        LINE_PIXELS * ratio,
+      ),
+    };
+  } else if (before) {
+    const step = redrawRegion(
+      before.shows[0] as Document,
+      shown,
+      view,
+      nearBox,
+      LINE_PIXELS * ratio,
+      canvas.width,
+      canvas.height,
+      pictureFailed,
+      before.drawn,
+      materialView ? lookOf(documentMaterial(shown)) : null,
+    );
+    anew = step && { drawings: [], step };
+  }
+  const stepped = before && anew ? ([before, anew] as const) : null;
   let drawn: Drawn;
   if (scene) {
-    drawScene(kit, surface.getCanvas(), scene, view, colors.background, hole);
+    putPicture(scene);
     drawn = scene.drawn;
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
@@ -2829,7 +2913,7 @@ function draw(shown: Document, frame: Frame = "whole") {
         current,
         moved,
         view,
-        measuredBox,
+        nearBox,
         LINE_PIXELS * ratio,
         canvas.width,
         canvas.height,
@@ -2837,9 +2921,9 @@ function draw(shown: Document, frame: Frame = "whole") {
     // The others count as in the drawing as it began, less what the moved ones count.
     const others = { objects: 0, skipped: 0 };
     if (under) {
-      drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
+      putPicture(under);
     } else if (start && lifting) {
-      drawScene(kit, surface.getCanvas(), start, view, colors.background, hole);
+      putPicture(start);
       surface.getCanvas().save();
       surface
         .getCanvas()
@@ -2852,7 +2936,7 @@ function draw(shown: Document, frame: Frame = "whole") {
         current,
         lifting,
         view,
-        measuredBox,
+        nearBox,
         LINE_PIXELS * ratio,
       );
       for (const id of moved) {
@@ -2881,29 +2965,79 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else if (stepped) {
     // A step that changed a few objects of a slow drawing: the picture of the drawing
     // before it, and anew only where they were and are; or where pictures came.
-    const [before, region] = stepped;
-    drawScene(kit, surface.getCanvas(), before, view, colors.background, hole);
-    surface.getCanvas().save();
-    surface
-      .getCanvas()
-      .clipRect(
-        kit.XYWHRect(region.x, region.y, region.width, region.height),
-        kit.ClipOp.Intersect,
-        false,
+    const [before, { drawings, step }] = stepped;
+    putPicture(before);
+    drawn = before.drawn;
+    const drawAnew = (
+      region: Region,
+      document: Document,
+      redraw: ReadonlySet<string>,
+    ) => {
+      surface.getCanvas().save();
+      surface
+        .getCanvas()
+        .clipRect(
+          kit.XYWHRect(region.x, region.y, region.width, region.height),
+          kit.ClipOp.Intersect,
+          false,
+        );
+      const redrawn = drawOf(document, { redraw });
+      surface.getCanvas().restore();
+      return redrawn;
+    };
+    const enough = opening.part();
+    for (const [at, { region, document, redraw }] of drawings.entries()) {
+      // Where they take long, as all pictures of a large drawing that came at once, the
+      // others come with the next frame.
+      if (at > 0 && enough()) {
+        for (const id of drawings
+          .slice(at)
+          .flatMap((each) => [...each.redraw])) {
+          const object = shown.objects[id];
+          if (object?.kind === "image" && came?.has(object.src)) {
+            decodedSrcs.add(object.src);
+          }
+        }
+        drawDecodedSoon(0);
+        break;
+      }
+      drawAnew(region, document, redraw);
+    }
+    if (step) {
+      const within = redrawnObjects(
+        shown,
+        step,
+        view,
+        nearBox,
+        LINE_PIXELS * ratio,
+        () => shownOnly(shown, view as View) !== null,
       );
-    const parts = redrawnObjects(
-      shown,
-      region,
-      view,
-      measuredBox,
-      LINE_PIXELS * ratio,
-      () => shownOnly(shown, view as View) !== null,
-    );
-    const redrawn = drawOf(shown, { redraw: parts.redraw });
-    surface.getCanvas().restore();
-    // It counts each object as the drawing before did, but those it counts anew.
-    drawn = parts.counted(before.drawn, redrawn);
+      // It counts each object as the drawing before did, but those it counts anew.
+      drawn = within.counted(drawn, drawAnew(step, shown, within.redraw));
+    }
     scenes.redrew(surface, shows, drawn);
+  } else if (opening.drawing && !gesture && !looking) {
+    // A project that was just opened: as much of it as a frame may take, over what the
+    // frames before drew.
+    const part = parts.next(
+      scenes,
+      surface,
+      view,
+      shows,
+      () => drawingRun(...drawingOf(shown)),
+      () => opening.part(),
+      (image) => putPicture({ image, view: view as View }),
+      shownTab,
+      lastFlush,
+    );
+    if (part.over) {
+      // Begun anew for another view or after a step: what showed stays until it is back.
+      putPicture(part.over);
+    }
+    if (part.done) {
+      opening.drew();
+    }
+    drawn = part.drawn;
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
@@ -2919,6 +3053,7 @@ function draw(shown: Document, frame: Frame = "whole") {
     );
   }
   blurred = scene !== null && !sameView(scene.view, view);
+  canvas.toggleAttribute("data-coming", opening.settling);
   // Which picture the canvas shows: of the last drawing, scaled or as it was; of all
   // but what a drag moves, under it; of the drawing before a step, drawn anew where
   // the step changed it; or none, drawn anew.
@@ -2982,7 +3117,9 @@ function draw(shown: Document, frame: Frame = "whole") {
   }
   showDistanceTags(view);
   showVariantPicks(view, shown);
-  showPlates(view, shown);
+  if (frame !== "part") {
+    showPlates(view, shown);
+  }
   if (snapMark) {
     drawSnapMark(kit, surface.getCanvas(), snapMark, view, ratio);
   }
@@ -3073,6 +3210,12 @@ const panelPress = new PanelPress();
 function showPanels(shown: Document, selected: readonly string[]) {
   const now = performance.now();
   clearTimeout(panelsLater);
+  // A project that is still coming shows in them once it is there, but what the user
+  // selects of it shows at once.
+  if (opening.settling && selected.length === 0) {
+    showStartPage(shown);
+    return;
+  }
   if (panelPress.holds("inspector", () => showPanels(shown, selected))) {
     return;
   }
@@ -3101,13 +3244,15 @@ function paint(shown: Document) {
   seeVariants(shown);
   seePlates(shown);
   showPlateComing(shown);
-  showDeviceButton();
+  if (!opening.settling) {
+    showDeviceButton();
+  }
   if (pendingText && shown.objects[pendingText]) {
     selection = [pendingText];
   }
   selection = stillThere(shown, selection);
   syncPoints(shown);
-  if (shown !== checked) {
+  if (shown !== checked && !opening.settling) {
     showCheck(shown);
   }
   // A document changed under an open sheet, by an agent or by undo: its preview anew.
@@ -3116,7 +3261,7 @@ function paint(shown: Document) {
   }
   const drawn = draw(looking ?? shown);
   // The picture of the tab, while WebGL still holds the drawing, which it clears once shown.
-  if (pictureTab !== null) {
+  if (pictureTab !== null && !opening.drawing) {
     pictures.keep(pictureTab, pictureOf(), drawn.objects);
   }
   return drawn;
@@ -4177,6 +4322,14 @@ const documents = new DocumentStream(
       message.tab !== undefined &&
       shownTab !== null &&
       message.tab !== shownTab;
+    // Another tab or another project takes the place of one that was still coming.
+    const project = "opened" in message ? message.opened : null;
+    if (switched || project) {
+      opening.end();
+      openedProject = null;
+      parts.drop(scenes);
+      decodedSrcs = new Set();
+    }
     if (switched) {
       enterTab(message.tab as number, changed);
     }
@@ -4210,8 +4363,16 @@ const documents = new DocumentStream(
       ? pictures.picture(message.tab as number, pictureOf())
       : null;
     hidePicture();
+    if (project) {
+      beginOpening(changed, project.opening);
+    }
     if (!picture) {
       paint(changed);
+      if (project && !opening.drawing) {
+        // A small project shows whole at once, its panels too.
+        opening.end();
+        paint(changed);
+      }
       if (refit) {
         fitArtboard();
       }
@@ -4244,6 +4405,72 @@ const documents = new DocumentStream(
   framePace(),
 );
 window.app.onDocumentChanged((message) => documents.take(message));
+/** The project that opens now, by the number of its opening, and what the thread worked out of it, a plate at a time. */
+let openedProject: {
+  readonly opening: number;
+  readonly document: Document;
+  taking: Generator<undefined, void> | null;
+} | null = null;
+window.app.onOpenedAhead((message) => {
+  if (openedProject?.opening !== message.opening) {
+    return;
+  }
+  if ("boxes" in message) {
+    seedBoxes(openedProject.document, message.boxes);
+    return;
+  }
+  if (message.ahead) {
+    openedProject.taking = takeAhead(openedProject.document, message.ahead);
+  }
+  opening.aheadCame();
+});
+/**
+ * Begins to show a project that was just opened: its drawing in parts, then, a bit at a
+ * time, what the first click, the first step and the panels would ask of every object,
+ * and last the panels.
+ */
+function beginOpening(project: Document, number: number) {
+  const opened: NonNullable<typeof openedProject> = {
+    opening: number,
+    document: project,
+    taking: null,
+  };
+  openedProject = opened;
+  // The findings of the drawing before are none of this one, whose check comes last.
+  checkButton.dataset.checking = "";
+  opening.begin({
+    draw() {
+      // Not over a drag or a view that moves, which draw the canvas themselves.
+      if (current && !gesture && !looking && !blurred) {
+        draw(current, "part");
+      }
+    },
+    *follow() {
+      // The box of each object as the canvas measures it, which its pictures ask for too.
+      for (const object of Object.values(project.objects)) {
+        measuredBox(object);
+        yield;
+      }
+      drawDecoded();
+      yield AHEAD;
+      // How long each plate takes, as the thread worked it out.
+      if (opened.taking) {
+        yield* opened.taking;
+      }
+      // What the price takes, which the inspector shows where nothing is selected.
+      if (!inspector.hidden) {
+        yield* pricedAhead(project);
+      }
+    },
+    settle() {
+      openedProject = null;
+      if (current) {
+        paint(current);
+      }
+    },
+    rest: () => measuredAhead(project),
+  });
+}
 // A shortcut, a click or a drag acts on the newest document, not on one that waits for
 // its frame; a key that only types into a field leaves it to its frame.
 for (const type of ["keydown", "pointerdown", "pointerup"]) {
@@ -5714,6 +5941,7 @@ canvas.addEventListener("pointerdown", (event) => {
       pointIn(event, view),
       (4 * window.devicePixelRatio) / view.scale,
       measure,
+      boxKnown,
     );
     if (hit && current.objects[hit]?.kind === "text") {
       setTimeout(() => editWords(hit));
@@ -5773,6 +6001,7 @@ canvas.addEventListener("pointerdown", (event) => {
       point,
       (4 * window.devicePixelRatio) / view.scale,
       measure,
+      boxKnown,
     );
     selection = selectOnCanvas(current, selection, hit, event.shiftKey);
     pickedCell = testCellOf(current, hit) ? hit : null;
@@ -10992,6 +11221,7 @@ canvas.addEventListener("pointermove", (event) => {
             pointIn(event, view),
             (6 * window.devicePixelRatio) / view.scale,
             measure,
+            boxKnown,
           ),
           pointIn(event, view),
           locale,
@@ -11017,6 +11247,7 @@ canvas.addEventListener(
       point,
       (6 * window.devicePixelRatio) / view.scale,
       measure,
+      boxKnown,
     );
     const path = hit && hit !== follower ? current.objects[hit] : undefined;
     const side = path ? nearestSide(path, point) : null;
@@ -11068,6 +11299,7 @@ canvas.addEventListener("pointermove", (event) => {
           pointIn(event, view),
           (6 * window.devicePixelRatio) / view.scale,
           measure,
+          boxKnown,
         )
       : null;
   const takes = (id: string) => {
@@ -11104,6 +11336,7 @@ canvas.addEventListener(
       pointIn(event, view),
       (6 * window.devicePixelRatio) / view.scale,
       measure,
+      boxKnown,
     );
     const object = current.objects[text];
     const made =
@@ -11182,6 +11415,7 @@ canvas.addEventListener(
       point,
       (6 * window.devicePixelRatio) / view.scale,
       measure,
+      boxKnown,
     );
     // The middle of the text goes where the curve was clicked.
     const at =
@@ -11222,6 +11456,7 @@ canvas.addEventListener(
       pointIn(event, view),
       (6 * window.devicePixelRatio) / view.scale,
       measure,
+      boxKnown,
     );
     if (!hit || hit === centred) {
       return;
@@ -11255,6 +11490,7 @@ canvas.addEventListener("contextmenu", (event) => {
     pointIn(event, view),
     (4 * window.devicePixelRatio) / view.scale,
     measure,
+    boxKnown,
   );
   if (hit === null || !selection.includes(hit)) {
     selection = hit === null ? [] : withGroups(current, [hit]);
@@ -15978,6 +16214,7 @@ function pointsDown(event: PointerEvent, point: [number, number]): boolean {
     point,
     (4 * window.devicePixelRatio) / view.scale,
     measure,
+    boxKnown,
   );
   if (on === points.id) {
     points.selected = null;
@@ -16037,6 +16274,7 @@ canvas.addEventListener("dblclick", (event) => {
     point,
     (4 * window.devicePixelRatio) / view.scale,
     measure,
+    boxKnown,
   );
   const kind = hit ? current.objects[hit]?.kind : undefined;
   const hitObject = hit ? current.objects[hit] : undefined;

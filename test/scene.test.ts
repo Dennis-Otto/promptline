@@ -135,6 +135,26 @@ describe("the picture of a slow drawing", () => {
     assert.equal(scenes.usable(surface, shows, { ...VIEW, scale: 4 }), null);
   });
 
+  it("gives the picture of the last drawing on a surface, and lets it go alone", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    assert.equal(scenes.latest(surface), null);
+    scenes.forgetLatest();
+    scenes.drew(surface, VIEW, DRAWN, ["first"], 50, 1);
+    scenes.drew(surface, VIEW, DRAWN, ["second"], 50, 2);
+    scenes.drewUnder(surface, VIEW, DRAWN, ["under"]);
+    assert.equal(scenes.latest(surface)?.image, pictures[1]);
+    assert.equal(scenes.latest(fakeSurface().surface), null);
+    scenes.forgetLatest();
+    assert.deepEqual(
+      pictures.map(({ deleted }) => deleted),
+      [false, true, true],
+    );
+    assert.equal(scenes.latest(surface), null);
+    // That of the tab before stays.
+    assert.equal(scenes.usable(surface, ["first"])?.image, pictures[0]);
+  });
+
   it("keeps the picture under a drag, until a drawing of the whole canvas", () => {
     const scenes = new Scenes();
     const { surface, pictures } = fakeSurface();
@@ -342,6 +362,56 @@ describe("the picture of a slow drawing", () => {
       "image 0,0,400,300 to 0,0,400,300",
       "paint.delete",
     ]);
+  });
+
+  it("copies the picture in software where the view shows it as it was, else draws it", () => {
+    const { surface } = fakeSurface();
+    const scenes = new Scenes();
+    scenes.drew(surface, VIEW, DRAWN, [], 50);
+    const scene = scenes.usable(surface, []);
+    assert.ok(scene);
+    const zoomed = { ...VIEW, scale: 4 };
+    const draw = (
+      pixels: Uint8Array | null,
+      view = VIEW,
+      software = true,
+      takes: boolean | null = true,
+    ) => {
+      const fake = fakeKit(false);
+      Object.assign(fake.kit, {
+        ColorType: { RGBA_8888: "rgba" },
+        AlphaType: { Unpremul: "apart" },
+        ColorSpace: { SRGB: "srgb" },
+      });
+      if (takes !== null) {
+        Object.assign(fake.canvas, {
+          writePixels: (bytes: Uint8Array, ...rest: unknown[]) => {
+            fake.calls.push(`pixels ${bytes.length} ${rest.join(",")}`);
+            return takes;
+          },
+        });
+      }
+      Object.assign(scene.image, { readPixels: () => pixels });
+      drawScene(fake.kit, fake.canvas, scene, view, "#f1f3f5", null, software);
+      return fake.calls;
+    };
+    const copied = "pixels 8 400,300,0,0,apart,rgba,srgb";
+    assert.deepEqual(draw(new Uint8Array(8)), [copied]);
+    const drawn = [
+      "clear #f1f3f5",
+      "image 0,0,400,300 to 0,0,400,300",
+      "paint.delete",
+    ];
+    // With a graphics card, and where the pixels can't be read or put.
+    assert.deepEqual(draw(new Uint8Array(8), VIEW, false), drawn);
+    assert.deepEqual(draw(null), drawn);
+    assert.deepEqual(draw(new Uint8Array(8), VIEW, true, false), [
+      copied,
+      ...drawn,
+    ]);
+    assert.deepEqual(draw(new Uint8Array(8), VIEW, true, null), drawn);
+    // Scaled, it is drawn.
+    assert.equal(draw(new Uint8Array(8), zoomed)[0], "clear #f1f3f5");
   });
 
   it("leaves the frame of the live video clear under the picture", () => {

@@ -48,10 +48,39 @@ export function outlineLength(object: DrawObject): number | null {
   return length;
 }
 
+/**
+ * The lengths of the outlines of all objects of a document, in the order of its objects,
+ * NaN for one without: worked out by the thread that read it (OpenedAhead).
+ */
+export function lengthsOf(document: Document): Float64Array {
+  return Float64Array.from(
+    Object.values(document.objects),
+    (object) => outlineLength(object) ?? Number.NaN,
+  );
+}
+
+/**
+ * Takes the length of an object as lengthsOf gave it for the same one, for its path data
+ * too, so that a move measures it no more; what is known already stays.
+ */
+export function seedLength(object: DrawObject, length: number): void {
+  if (measured.has(object)) {
+    return;
+  }
+  const own = Number.isNaN(length) ? null : length;
+  measured.set(object, own);
+  if (object.kind === "path" && !object.tabs) {
+    pathLengths(object.d).set(turnOf(object), own);
+  }
+}
+
+/** The turn and the scale of an object, by which the lengths of its path data are kept. */
+const turnOf = ({ transform: [a, b, c, d] }: DrawObject) =>
+  `${a} ${b} ${c} ${d}`;
+
 function pathLength(object: DrawObject & { d: string }): number | null {
-  const [a, b, c, d] = object.transform;
   const lengths = pathLengths(object.d);
-  const turned = `${a} ${b} ${c} ${d}`;
+  const turned = turnOf(object);
   if (lengths.has(turned)) {
     return lengths.get(turned) as number | null;
   }

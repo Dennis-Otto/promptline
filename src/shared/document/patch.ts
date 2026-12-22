@@ -6,8 +6,10 @@
  * object that the step left alone as the same object, with all that it worked out
  * about it, such as its length and its outline.
  */
+import type { AsJson } from "../as-json.ts";
 import { changedSince } from "./lineage.ts";
 import type { Document, DrawObject, Id, Layer } from "./model.ts";
+import type { OpenedAhead } from "./plates.ts";
 
 /**
  * A list of ids by what it shares with the one before: an id stands for itself, and
@@ -428,8 +430,9 @@ export class KeptDocuments {
 /**
  * What the main process sends a window after each step: the document whole, the first
  * time and after the window asked for it, else what changed since the last one sent,
- * which the window applies to the one it has. Each has a number, one more than the
- * last, and a patch names the number of the document that it changes.
+ * which the window applies to the one it has; a project that was just opened, whole as
+ * its JSON, with the number of its opening. Each has a number, one more than the last,
+ * and a patch names the number of the document that it changes.
  */
 export type DocumentMessage = {
   readonly number: number;
@@ -439,8 +442,23 @@ export type DocumentMessage = {
   readonly revision?: number | undefined;
 } & (
   | { readonly document: Document }
+  | { readonly opened: OpenedJson }
   | { readonly base: number; readonly patch: DocumentPatch }
 );
+
+/**
+ * What the thread that read a project just opened worked out ahead of it, by the number
+ * of its opening: the boxes of its objects, then the rest, null where it couldn't.
+ */
+export type AheadMessage = { readonly opening: number } & (
+  | { readonly boxes: Float64Array }
+  | { readonly ahead: OpenedAhead | null }
+);
+
+/** A project that was just opened, as the thread that read it gave it, by the number of its opening. */
+export interface OpenedJson extends AsJson {
+  readonly opening: number;
+}
 
 function sameKeys(one: readonly string[], other: readonly string[]): boolean {
   return (
