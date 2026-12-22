@@ -35,13 +35,19 @@ function apply(matrix: Matrix, [x, y]: Point): Point {
   ];
 }
 
-/** The points of a cubic curve, as many as its length needs. */
-function curve(p0: Point, p1: Point, p2: Point, p3: Point): Point[] {
+/** The points of a cubic curve, as many as its length needs in lines of a step at most. */
+function curve(
+  p0: Point,
+  p1: Point,
+  p2: Point,
+  p3: Point,
+  longest: number,
+): Point[] {
   const reach =
     Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) +
     Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) +
     Math.hypot(p3[0] - p2[0], p3[1] - p2[1]);
-  const steps = Math.min(256, Math.max(2, Math.ceil(reach / STEP)));
+  const steps = Math.min(256, Math.max(2, Math.ceil(reach / longest)));
   const points: Point[] = [];
   for (let step = 1; step <= steps; step += 1) {
     const t = step / steps;
@@ -162,8 +168,11 @@ const keptLines = kept((d) => {
     : null;
 }, KEPT_LINES);
 
-/** The polylines of path data; null for data that isn't a path of SVG. */
-function pathLines(d: string): { points: Point[]; closed: boolean }[] | null {
+/** The polylines of path data, their lines a step at most; null for data that isn't a path of SVG. */
+function pathLines(
+  d: string,
+  longest = STEP,
+): { points: Point[]; closed: boolean }[] | null {
   const parts = parsePath(d);
   if (!parts) {
     return null;
@@ -179,7 +188,7 @@ function pathLines(d: string): { points: Point[]; closed: boolean }[] | null {
       if (from.out || to.in) {
         // The reader gives each curve both of its handles.
         points.push(
-          ...curve(from.at, from.out as Point, to.in as Point, to.at),
+          ...curve(from.at, from.out as Point, to.in as Point, to.at, longest),
         );
       } else {
         points.push(to.at);
@@ -191,6 +200,26 @@ function pathLines(d: string): { points: Point[]; closed: boolean }[] | null {
     }
     return { points, closed: part.closed };
   });
+}
+
+/**
+ * The outlines of an object for a file of a machine, in its own coordinates: with its
+ * holding tabs, and its curves in lines as short on the artboard as STEP says, also
+ * where its transform makes it larger, as that of a text scaled on the canvas does.
+ */
+export function outlinesToMake(
+  object: DrawObject,
+): { points: Point[]; closed: boolean }[] | null {
+  if (object.tabs) {
+    return tabbedPolylines(object, object.tabs);
+  }
+  const [a, b, c, d] = object.transform;
+  const scale = Math.max(Math.hypot(a, b), Math.hypot(c, d));
+  return (object.kind === "text" || object.kind === "path") &&
+    object.d &&
+    scale > 1 + 1e-9
+    ? pathLines(object.d, STEP / scale)
+    : polylines(object);
 }
 
 /** A name of a layer as DXF takes it: letters, digits, - and _, without spaces. */
@@ -271,9 +300,7 @@ export function documentDxf(document: Document): {
   for (const layer of visible) {
     for (const id of layer.objects) {
       const object = document.objects[id] as DrawObject;
-      const outlines = object.tabs
-        ? tabbedPolylines(object, object.tabs)
-        : polylines(object);
+      const outlines = outlinesToMake(object);
       if (!outlines) {
         skipped.push(object.name);
         continue;
