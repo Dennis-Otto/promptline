@@ -311,17 +311,14 @@ export function designOf(objects: readonly DrawObject[]): {
         : [];
     }),
   );
-  const design = objects.reduce<Outlines>(
-    (all, object) => {
-      const own = outlinesOf(object);
-      return {
-        loops: [...all.loops, ...own.loops],
-        lines: [...all.lines, ...own.lines],
-      };
+  const outlines = objects.map((object) => outlinesOf(object));
+  return {
+    box,
+    design: {
+      loops: outlines.flatMap((own) => own.loops),
+      lines: outlines.flatMap((own) => own.lines),
     },
-    { loops: [], lines: [] },
-  );
-  return { box, design };
+  };
 }
 
 /** The operations that put objects where a matrix lays them, those kept to a centre turned with it. */

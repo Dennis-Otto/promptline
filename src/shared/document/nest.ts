@@ -127,7 +127,12 @@ export function nestEdit(
     const object = document.objects[id];
     if (object) {
       const key = object.group ?? id;
-      groups.set(key, [...(groups.get(key) ?? []), id]);
+      const members = groups.get(key);
+      if (members) {
+        members.push(id);
+      } else {
+        groups.set(key, [id]);
+      }
     }
   }
   // A single group nests its parts, as the panels of a box onto the material.

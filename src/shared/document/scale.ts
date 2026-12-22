@@ -95,11 +95,11 @@ export interface Reshaped extends TransformStep {
 export function nameOf(document: Document, ids: readonly Id[]): string {
   const first = document.objects[ids[0] as Id] as DrawObject;
   const group = first.group ? document.groups?.[first.group] : undefined;
-  const members = group ? membersOf(document, group.id) : [];
+  const members = new Set(group ? membersOf(document, group.id) : []);
   if (
     group &&
-    members.length === ids.length &&
-    ids.every((id) => members.includes(id))
+    members.size === ids.length &&
+    ids.every((id) => members.has(id))
   ) {
     return group.name;
   }

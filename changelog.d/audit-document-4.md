@@ -10,8 +10,12 @@
 - A row whose first cell is empty, copied from a spreadsheet, keeps its columns in a series of names: its second cell, such as a date, was engraved as the name.
 - The copies of a series, of an order and on the pieces of the bed stay where they were laid when a parameter changes, also where the place of the design is a formula: they all jumped onto the first.
 - A picture with a clear background keeps its edge when it is made larger, smaller or sharp: a dark line grew round what was cut out, which the laser engraved and the O1 printed.
+- The single-line fonts draw ’ ‘ ‚ „ … and ẞ, which phones, macOS and Word type by themselves: *Anna’s* lost its apostrophe and *„Café“* its first quotation mark.
+- A picture on a plate of the O1 in a drawing for the X1 is judged by what the O1 needs, 300 dpi, so that one too coarse to print is warned of.
+- A PDF of far too many paths says so, rather than *Maximum call stack size exceeded*.
 
 ### Performance
 
 - A plate of two sides with many cuts no longer slows every step down: with 2,000 parts, the job of its back took more than a second after each step. Panning, zooming and dragging stay smooth too, as the front turned over is drawn from what was worked out before.
 - Peel tabs for a sheet of stickers come at once: 50 stickers froze the window for more than two seconds, 200 for 40.
+- A black and white scan in a PDF comes in without holding the app for seconds, and nesting many round parts with *Turn parts* starts sooner.

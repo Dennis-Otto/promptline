@@ -19,6 +19,7 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
+  layerHolding,
   layoutInputs,
   MAX_PLATES,
   ownPlateMachine,
@@ -58,11 +59,9 @@ export function plateMiddle(
   at: number,
 ): [number, number] | null {
   const boxes = plateObjects(document, at).flatMap((id) => {
-    const shows = document.layers.some(
-      (layer) => layer.visible && layer.objects.includes(id),
-    );
     const object = document.objects[id] as DrawObject;
-    const box = shows && !object.helper ? boxOf(object) : null;
+    const shows = layerHolding(document, id).visible && !object.helper;
+    const box = shows ? boxOf(object) : null;
     return box ? [box] : [];
   });
   if (boxes.length === 0) {
@@ -515,7 +514,12 @@ export function nestParts(
         object.group && !document.groups?.[object.group]?.box
           ? object.group
           : id;
-      groups.set(key, [...(groups.get(key) ?? []), id]);
+      const members = groups.get(key);
+      if (members) {
+        members.push(id);
+      } else {
+        groups.set(key, [id]);
+      }
     }
   }
   const all = [...groups.values()];
