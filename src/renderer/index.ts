@@ -4290,6 +4290,10 @@ function showPanel(panel: Panel) {
 
 /** Plays an animation of the CSS once, by its class, again where it played before. */
 function animate(element: Element, name: string) {
+  // Without motion no animation comes, nor its end, which would take the listener off.
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
   element.classList.remove(name);
   // Read the layout, so that the class takes again.
   void (element as HTMLElement).offsetWidth;
