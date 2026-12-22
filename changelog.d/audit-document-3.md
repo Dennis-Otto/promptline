@@ -5,6 +5,7 @@
 - What goes into the free space of a plate that is made on another machine than the artboard, such as the board of the O1 in a project for the X1, lands on that plate, and *measure* tells its free rest: both took the size of the artboard.
 - A PDF with a path of thousands of curves, such as a traced picture or a map, comes in, where the import stopped with "Maximum call stack size exceeded".
 - *Align to print* finds photos that fill their frame, also on a light board, where it said that the scan shows nothing like them, and no longer tells a residual where they lie exactly. It takes about half the time.
+- The check no longer says of every PNG on transfer paper for light fabric that it can't be mirrored: the window and the chat checked without its pixels.
 
 ### Performance
 

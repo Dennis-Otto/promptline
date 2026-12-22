@@ -33,6 +33,7 @@ import {
 import { pictureSize } from "./image.ts";
 import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
 import { MATERIALS } from "./materials.ts";
+import { mirrorable } from "./mirror-pixels.ts";
 import type {
   AcceptedPlace,
   Document,
@@ -1600,9 +1601,12 @@ function leanPicture(object: Picture): Picture {
     return known;
   }
   const { original: _original, ...picture } = object;
+  const size = sizeOnly(object.original ?? object.src);
   const lean: Picture = {
     ...picture,
-    src: sizeOnly(object.original ?? object.src),
+    // As a JPEG where its pixels can't be turned for transfer paper, which the check
+    // tells of; the head says its size in either.
+    src: mirrorable(object.src) ? size : size.replace("/png;", "/jpeg;"),
     // Whether it keeps 500 pixels per inch, without its pixels.
     ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
   };
