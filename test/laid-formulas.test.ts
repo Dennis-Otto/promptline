@@ -12,6 +12,7 @@ import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { orderPlan } from "../src/shared/document/order.ts";
 import { parameterEdit } from "../src/shared/document/parametric.ts";
 import {
+  laidOperations,
   onMaterialEdit,
   piecesSeriesEdit,
 } from "../src/shared/document/pieces.ts";
@@ -107,5 +108,9 @@ describe("objects laid at a place", () => {
     const pieces = piecesSeriesEdit(tag(), ["tag"], NAMES, outline);
     assert.deepEqual(widened(pieces.operations), [42, 42]);
     assert.deepEqual(widened(onMaterialEdit(tag(), ["tag"]).operations), [42]);
+    // The design itself, as it goes onto the first blank or into the first pocket.
+    const design = tag().objects.tag as DrawObject;
+    const laid = laidOperations([design], [1, 0, 0, 1, 90, 50]);
+    assert.deepEqual(widened(laid), [42]);
   });
 });

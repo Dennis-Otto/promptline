@@ -269,7 +269,7 @@ export function laidOnPieces(
     if (laid.scale < 1 - 1e-9) {
       smaller += 1;
     }
-    operations.push(...onPiece(objects, laid.matrix));
+    operations.push(...laidOperations(objects, laid.matrix));
   });
   const placed = made.copies.length;
   return {
@@ -364,22 +364,11 @@ export function laidOperations(
             after[key],
           ]),
         ),
+        // No formula of a place puts it back at the next change of a parameter.
+        ...laidFormulas(object),
       },
     };
   });
-}
-
-/** The operations that lay a design onto a piece, where no formula of a place puts it back. */
-function onPiece(objects: readonly DrawObject[], matrix: Matrix): Operation[] {
-  return [
-    ...laidOperations(objects, matrix),
-    ...objects.flatMap((object): Operation[] => {
-      const patch = laidFormulas(object);
-      return patch.formulas
-        ? [{ type: "update-object", id: object.id, patch }]
-        : [];
-    }),
-  ];
 }
 
 /** A design laid onto the material of the bed: the step, and whether it lies wholly on it. */
@@ -449,7 +438,7 @@ export function onMaterialEdit(
     );
   return {
     label: "Place on the material",
-    operations: onPiece(objects, fitting ?? placing(from, to, 0, 1)),
+    operations: laidOperations(objects, fitting ?? placing(from, to, 0, 1)),
     fits: fitting !== undefined,
     piece,
   };
