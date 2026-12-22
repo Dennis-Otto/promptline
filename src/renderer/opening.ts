@@ -12,8 +12,11 @@
 /** How long one part of the work may hold up the page, in ms. */
 export const PART_MS = 40;
 
-/** How long the page waits at most, once all is drawn, for what the thread that read the project works out, in ms. */
+/** How long what follows the drawing waits at most for what the thread that read the project works out, in ms. */
 export const AHEAD_LONGEST = 3000;
+
+/** What a step says where the next needs what the thread that read the project worked out. */
+export const AHEAD = "ahead";
 
 /** When the parts come: the time, the next frame, and the next moment that the page is free. */
 export interface OpeningPace {
@@ -32,19 +35,21 @@ export function pagePace(
 
 /** What an opening does. */
 export interface OpeningWork {
-  /** Draws the next part, as long as part() lets it; whether all is drawn. One that waits, as for a drag to end, draws nothing. */
-  draw(): boolean;
-  /** What follows once all is drawn, each step until `enough` says so; whether it is done. */
-  readonly follow: readonly ((enough: () => boolean) => boolean)[];
+  /** Draws the next part, as long as part() lets it, and says drew() with the last. One that waits, as for a drag to end, draws nothing. */
+  draw(): void;
+  /** What follows once all is drawn, a bit for each step of what it returns; a step that says AHEAD waits for what the thread worked out. */
+  follow(): Iterator<typeof AHEAD | undefined>;
   /** Shows the drawing in the panels too, once all of it is known. */
   settle(): void;
 }
 
-/** An opening that goes on, and how many of the steps that follow it did. */
+/** An opening that goes on. */
 interface Run {
   readonly work: OpeningWork;
-  follows: number;
 }
+
+/** What follows a drawing, bit by bit. */
+type Follows = ReturnType<OpeningWork["follow"]>;
 
 export class Opening {
   readonly #pace: OpeningPace;
@@ -52,7 +57,6 @@ export class Opening {
   #run: Run | null = null;
   #drawing = false;
   #ahead = false;
-  #drawn = 0;
 
   constructor(pace: OpeningPace) {
     this.#pace = pace;
@@ -70,19 +74,19 @@ export class Opening {
 
   /** Begins with a drawing: the caller draws its first part right after. */
   begin(work: OpeningWork): void {
-    const run = { work, follows: 0 };
+    const run: Run = { work };
     this.#run = run;
     this.#drawing = true;
     this.#ahead = false;
     this.#next(run);
   }
 
-  /** What the thread worked out came, or won't come: what follows the drawing needn't wait for it. */
+  /** What the thread worked out came, or won't come: nothing waits for it any longer. */
   aheadCame(): void {
     this.#ahead = true;
   }
 
-  /** The drawing drew all of itself, as in one part. */
+  /** All is drawn. */
   drew(): void {
     this.#drawing = false;
   }
@@ -108,34 +112,40 @@ export class Opening {
     if (this.#run !== run) {
       return;
     }
-    if (this.#drawing && run.work.draw()) {
-      this.#drawing = false;
-    }
     if (this.#drawing) {
+      run.work.draw();
       this.#next(run);
     } else {
-      this.#drawn = this.#pace.now();
-      this.#pace.soon(() => this.#follow(run));
+      this.#follow(run, run.work.follow());
     }
   }
 
-  #follow(run: Run): void {
+  #follow(run: Run, follows: Follows): void {
     if (this.#run !== run) {
       return;
     }
-    if (!this.#ahead && this.#pace.now() - this.#drawn < AHEAD_LONGEST) {
-      this.#pace.frame(() => this.#follow(run));
-      return;
+    const enough = this.part();
+    do {
+      const step = follows.next();
+      if (step.done) {
+        this.#run = null;
+        run.work.settle();
+        return;
+      }
+      if (step.value === AHEAD) {
+        this.#wait(run, follows, this.#pace.now());
+        return;
+      }
+    } while (!enough());
+    this.#pace.soon(() => this.#follow(run, follows));
+  }
+
+  /** Goes on once what the thread worked out came, or doesn't come for too long. */
+  #wait(run: Run, follows: Follows, since: number): void {
+    if (this.#ahead || this.#pace.now() - since >= AHEAD_LONGEST) {
+      this.#follow(run, follows);
+    } else {
+      this.#pace.frame(() => this.#wait(run, follows, since));
     }
-    const next = run.work.follow[run.follows];
-    if (!next) {
-      this.#run = null;
-      run.work.settle();
-      return;
-    }
-    if (next(this.part())) {
-      run.follows += 1;
-    }
-    this.#pace.soon(() => this.#follow(run));
   }
 }

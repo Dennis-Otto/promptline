@@ -9,15 +9,16 @@ import type { KitImage, Surface } from "./kit.ts";
 import { type Scene, type Scenes, sameView } from "./scene.ts";
 import type { View } from "./view.ts";
 
-/** A drawing in parts: where it draws, what it shows, and what is left of it. */
+/** A drawing in parts: where it draws, what it shows, what is left of it and the picture of its parts so far. */
 interface Going {
   readonly surface: Surface;
   readonly view: View;
   readonly shows: readonly unknown[];
   readonly run: DrawingRun;
-  /** The picture of its parts while the drawing before it shows; null once its own does. */
-  behind: KitImage | null;
-  took: number;
+  readonly picture: KitImage;
+  /** The scene that has the picture, which shows it; null while the drawing before it shows. */
+  readonly scene: Scene | null;
+  readonly took: number;
 }
 
 /** What a part drew: how much of the drawing, whether all, and the picture to show instead. */
@@ -60,28 +61,25 @@ export class Parts {
     flush = 0,
   ): PartDrawn {
     const started = this.#now();
-    const own = scenes.shown(surface, shows, view);
-    const picture = this.#fits(surface, view, shows)
-      ? (this.#going?.behind ?? own?.image)
-      : undefined;
-    let going = this.#going;
-    if (going && picture) {
-      put(picture);
+    const going = this.#fitting(scenes, surface, view, shows);
+    if (going) {
+      put(going.picture);
     } else {
-      going?.run.stop();
-      going?.behind?.delete();
-      going = { surface, view, shows, run: begin(), behind: null, took: 0 };
-      this.#going = going;
+      this.#free();
     }
-    const done = going.run.go(enough);
-    const { drawn } = going.run;
-    going.took += this.#now() - started;
-    going.behind?.delete();
-    going.behind = null;
+    const run = going?.run ?? begin();
+    const done = run.go(enough);
+    const { drawn } = run;
+    const took = (going?.took ?? 0) + this.#now() - started;
+    if (going && !going.scene) {
+      going.picture.delete();
+    }
     // The picture of the drawing before the change that began it anew.
-    const before = this.#shown && !own ? scenes.latest(surface) : null;
+    const before = this.#shown && !going?.scene ? scenes.latest(surface) : null;
+    const on = { surface, view, shows, run, took };
     if (!done && before && before.drawn.objects > drawn.objects) {
-      going.behind = surface.makeImageSnapshot();
+      const picture = surface.makeImageSnapshot();
+      this.#going = { ...on, picture, scene: null };
       return { drawn: before.drawn, done, over: before };
     }
     scenes.drew(
@@ -89,31 +87,46 @@ export class Parts {
       view,
       drawn,
       shows,
-      done ? going.took + flush : Number.POSITIVE_INFINITY,
+      done ? took + flush : Number.POSITIVE_INFINITY,
       of,
     );
+    const scene = scenes.latest(surface);
     this.#shown = !done;
-    if (done) {
-      this.#going = null;
-    }
+    this.#going =
+      !scene || done ? null : { ...on, picture: scene.image, scene };
     return { drawn, done, over: null };
   }
 
-  /** Whether the next part goes on with the parts before it. */
-  #fits(surface: Surface, view: View, shows: readonly unknown[]): boolean {
+  /** What goes on where the next part shows the same in the same view on the same surface, and its picture is still there; else null. */
+  #fitting(
+    scenes: Scenes,
+    surface: Surface,
+    view: View,
+    shows: readonly unknown[],
+  ): Going | null {
     const going = this.#going;
-    return (
-      going !== null &&
+    return going &&
       going.surface === surface &&
       sameView(going.view, view) &&
-      going.shows.every((each, at) => each === shows[at])
-    );
+      going.shows.every((each, at) => each === shows[at]) &&
+      (!going.scene || going.scene === scenes.latest(surface))
+      ? going
+      : null;
+  }
+
+  /** Gives up what goes on, and frees what it holds; a scene keeps its picture. */
+  #free(): void {
+    const going = this.#going;
+    this.#going = null;
+    going?.run.stop();
+    if (going && !going.scene) {
+      going.picture.delete();
+    }
   }
 
   /** Gives up the drawing in parts, as for another drawing or one that is drawn at once. */
   drop(): void {
-    this.#going?.run.stop();
-    this.#going?.behind?.delete();
+    this.#free();
     this.forget();
   }
 

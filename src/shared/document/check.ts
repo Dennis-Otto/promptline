@@ -513,9 +513,17 @@ export function boxesOf(document: Document): Float64Array {
   return numbers;
 }
 
-/** Takes the boxes of the objects of a document as boxesOf gave them for the same one; what is known already stays. */
+/**
+ * Takes the boxes of the objects of a document as boxesOf gave them for the same one,
+ * for each object whose box isn't known yet; none where their number isn't that of the
+ * objects.
+ */
 export function seedBoxes(document: Document, numbers: Float64Array): void {
-  Object.values(document.objects).forEach((object, at) => {
+  const objects = Object.values(document.objects);
+  if (numbers.length !== objects.length * BOX_NUMBERS) {
+    return;
+  }
+  objects.forEach((object, at) => {
     if (!boxes.has(object)) {
       const from = at * BOX_NUMBERS;
       boxes.set(

@@ -8,6 +8,7 @@ import {
   SLOW_SHOW,
   typesInField,
 } from "../src/renderer/document-stream.ts";
+import { asJson } from "../src/shared/as-json.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -15,6 +16,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
+import type { DocumentMessage } from "../src/shared/document/patch.ts";
 
 /** A document with one rectangle of each id on its one layer. */
 function withObjects(...ids: string[]): Document {
@@ -159,6 +161,41 @@ describe("DocumentStream.flush", () => {
     stream.take(feed.message(window, first));
     stream.flush();
     assert.deepEqual(shown, [first]);
+  });
+});
+
+describe("a project that was just opened", () => {
+  it("comes to the window as its JSON, once, and the next step as a patch on it", () => {
+    const feed = new DocumentFeed();
+    const [window, other] = [{}, {}];
+    const shown: [Document, DocumentMessage][] = [];
+    const stream = new DocumentStream(
+      async () => {
+        throw new Error("never asked");
+      },
+      (document, message) => shown.push([document, message]),
+    );
+    stream.take(feed.message(window, withObjects("before"), { tab: 1 }));
+    const opened = withObjects("a", "b");
+    feed.opened(opened, { ...asJson(opened), opening: 3 });
+    const message = feed.message(window, opened, { tab: 1, revision: 5 });
+    assert.ok("opened" in message);
+    assert.deepEqual(
+      [message.number, message.tab, message.revision, message.opened.opening],
+      [2, 1, 5, 3],
+    );
+    stream.take(message);
+    assert.deepEqual(shown.at(-1), [opened, message]);
+    // Another window gets it whole, as the JSON goes once.
+    assert.ok("document" in feed.message(other, opened, { tab: 1 }));
+    // A step changes the document that the window made of the JSON.
+    const stepped = apply(opened, { type: "remove-object", id: "a" }).document;
+    const patch = feed.message(window, stepped, { tab: 1 });
+    assert.ok("patch" in patch);
+    const kept = shown.at(-1)?.[0].objects.b;
+    stream.take(patch);
+    assert.deepEqual(shown.at(-1)?.[0], stepped);
+    assert.equal(shown.at(-1)?.[0].objects.b, kept);
   });
 });
 

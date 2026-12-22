@@ -20,6 +20,7 @@ import {
   type Unsaved,
 } from "../src/main/project.ts";
 import { inlineWork, packTabs, type Work } from "../src/main/work/jobs.ts";
+import { fromJson } from "../src/shared/as-json.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import { boxOf } from "../src/shared/document/check.ts";
 import {
@@ -838,30 +839,33 @@ describe("the project of the window", () => {
     assert.equal(shown.length, 0);
   });
 
-  it("takes the boxes of the objects of a project it opened from the thread that opened it", async () => {
+  it("hands on what the thread that opened a project read and worked out of it", async () => {
     const file = path.join(folder, "Boxed.promptline");
     writeFileSync(file, packProject(welcomeDocument(), "0.1.0"));
     // The boxes that the thread gives, told apart from those worked out here by an x of 1234.
-    const opening = async (answer: "boxes" | "none" | "fails") => {
+    const opening = async (answer: "all" | "none" | "fails") => {
       const asked: string[] = [];
       const work: Work = {
         run: async (job, input, progress) => {
           asked.push(job);
-          if (job === "open") {
-            // A copy, as a thread hands over what it opened.
-            const made = await inlineWork.run(job, input as Uint8Array);
-            return structuredClone(made) as never;
-          }
-          if (job !== "openedBoxes") {
+          if (job !== "openedAhead") {
             return inlineWork.run(job, input, progress);
           }
           if (answer === "fails") {
             throw new Error("The thread ended.");
           }
-          const made = (await inlineWork.run(job, input)) as Uint8Array;
-          const numbers = new Float64Array(made.buffer);
-          numbers[1] = 1234;
-          return (answer === "boxes" ? made : null) as never;
+          const tell = progress as ((boxes: Float64Array) => void) | undefined;
+          const made = await inlineWork.run(
+            "openedAhead",
+            input as number,
+            (boxes) => {
+              boxes[1] = 1234;
+              if (answer === "all") {
+                tell?.(boxes);
+              }
+            },
+          );
+          return (answer === "all" ? made : null) as never;
         },
       };
       const history = new History(welcomeDocument());
@@ -878,21 +882,48 @@ describe("the project of the window", () => {
         undefined,
         work,
       );
+      const heard: unknown[] = [];
+      let number = -1;
+      opened.opened = (document, json) => {
+        assert.deepEqual(fromJson(json), document);
+        number = json.opening;
+        heard.push(document);
+      };
+      const done = new Promise<void>((resolve) => {
+        opened.ahead = (worked) => {
+          assert.equal(worked.opening, number);
+          if ("boxes" in worked) {
+            heard.push("boxes");
+          } else {
+            heard.push(worked.ahead ? "ahead" : "nothing");
+            setTimeout(resolve, 20);
+          }
+        };
+      });
       assert.equal(await opened.run("open"), true);
-      await new Promise((resolve) => setImmediate(resolve));
+      // The document that the window hears of is the one worked on.
+      assert.equal(heard[0], history.document);
+      await done;
       const [first] = Object.values(history.document.objects);
-      return { asked, x: boxOf(first as DrawObject)?.x };
+      return {
+        asked,
+        heard: heard.slice(1),
+        x: boxOf(first as DrawObject)?.x,
+      };
     };
-    const seeded = await opening("boxes");
-    assert.deepEqual(seeded.asked, ["open", "openedBoxes"]);
+    const seeded = await opening("all");
+    assert.deepEqual(seeded.asked, ["open", "openedAhead"]);
+    assert.deepEqual(seeded.heard, ["boxes", "ahead"]);
     assert.equal(seeded.x, 1234);
     // Without them from the thread, the boxes are worked out here as before.
     const worked = boxOf(
       Object.values(welcomeDocument().objects)[0] as DrawObject,
     )?.x;
     assert.notEqual(worked, 1234);
-    assert.equal((await opening("none")).x, worked);
-    assert.equal((await opening("fails")).x, worked);
+    for (const answer of ["none", "fails"] as const) {
+      const without = await opening(answer);
+      assert.deepEqual([without.heard, without.x], [["nothing"], worked]);
+    }
   });
 
   /** A project of xTool Studio for the X1 with a path to cut and a display of another kind. */

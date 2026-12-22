@@ -319,7 +319,7 @@ import {
   takeAhead,
 } from "../shared/document/plates.ts";
 import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
-import { priceOf } from "../shared/document/price.ts";
+import { pricedAhead, priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
   plateSheet,
@@ -838,7 +838,7 @@ import {
   offsetSheetHtml,
   offsetSheetState,
 } from "./offset-sheet.ts";
-import { Opening, pagePace } from "./opening.ts";
+import { AHEAD, Opening, pagePace } from "./opening.ts";
 import {
   MAX_ORDER_FILE,
   orderFileText,
@@ -4325,6 +4325,11 @@ const documents = new DocumentStream(
     }
     if (!picture) {
       paint(changed);
+      if (project && !opening.drawing) {
+        // A small project shows whole at once, its panels too.
+        opening.end();
+        paint(changed);
+      }
       if (refit) {
         fitArtboard();
       }
@@ -4388,38 +4393,30 @@ function beginOpening(project: Document, number: number) {
     taking: null,
   };
   openedProject = opened;
-  const objects = Object.values(project.objects);
-  let measured = 0;
   opening.begin({
     draw() {
       // Not over a drag or a view that moves, which draw the canvas themselves.
       if (current && !gesture && !looking && !blurred) {
         draw(current, "part");
       }
-      return !opening.drawing;
     },
-    follow: [
+    *follow() {
+      // The box of each object as the canvas measures it, which its pictures ask for too.
+      for (const object of Object.values(project.objects)) {
+        measuredBox(object);
+        yield;
+      }
+      drawDecoded();
+      yield AHEAD;
       // How long each plate takes, as the thread worked it out.
-      (enough) => {
-        let done = opened.taking === null;
-        while (!done && !enough()) {
-          done = opened.taking?.next().done === true;
-        }
-        return done;
-      },
-      // The box of each object as the canvas measures it.
-      (enough) => {
-        while (measured < objects.length && !enough()) {
-          measuredBox(objects[measured] as DrawObject);
-          measured += 1;
-        }
-        return measured >= objects.length;
-      },
-      () => {
-        drawDecoded();
-        return true;
-      },
-    ],
+      if (opened.taking) {
+        yield* opened.taking;
+      }
+      // What the price takes, which the inspector shows where nothing is selected.
+      if (!inspector.hidden) {
+        yield* pricedAhead(project);
+      }
+    },
     settle() {
       openedProject = null;
       if (current) {

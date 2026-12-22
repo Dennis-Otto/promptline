@@ -51,6 +51,7 @@ import { ProviderKeys } from "../src/main/provider-keys.ts";
 import { filesPutAside } from "../src/main/write-whole.ts";
 import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
+import { fromJson } from "../src/shared/as-json.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { ChatMessage } from "../src/shared/chat-patch.ts";
@@ -4807,7 +4808,12 @@ describe("the chat of the app", () => {
       fake.sent
         .filter(([channel]) => channel === "chat-replaced")
         .at(-1)?.[1] as ChatMessage | undefined;
-    assert.deepEqual(replaced()?.log, { session: null, entries: [] });
+    const whole = () => {
+      const message = replaced();
+      assert.ok(message && "whole" in message);
+      return fromJson<ChatLog>(message.whole);
+    };
+    assert.deepEqual(whole(), { session: null, entries: [] });
     // A tab shown again sends only the entries that came since the window got its chat.
     await chat?.(...([event, "Hello", [], []] as never[]));
     const entries = log().entries;
@@ -4817,8 +4823,9 @@ describe("the chat of the app", () => {
     await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
     await fake.handlers.get("project")?.(...([{}, "previous-tab"] as never[]));
     const again = replaced();
-    assert.equal(again?.on?.kept, entries.length);
-    assert.deepEqual(again?.log.entries, []);
+    assert.ok(again && "on" in again);
+    assert.equal(again.on.kept, entries.length);
+    assert.deepEqual(again.log.entries, []);
     // A window that asked for the chat whole, as its page loaded again, gets it whole.
     const window = fake.windows[0];
     fake.handlers.get("chat-log")?.(
@@ -4826,8 +4833,7 @@ describe("the chat of the app", () => {
     );
     await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
     await fake.handlers.get("project")?.(...([{}, "previous-tab"] as never[]));
-    assert.deepEqual(replaced()?.log.entries, entries);
-    assert.equal(replaced()?.on, undefined);
+    assert.deepEqual(whole().entries, entries);
   });
 
   it("stops the turn that runs when the page asks, and nothing when none runs", async () => {

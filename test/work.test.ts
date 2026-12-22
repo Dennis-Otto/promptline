@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it, mock } from "node:test";
 import { Worker } from "node:worker_threads";
 import { deflateSync, strFromU8, unzipSync } from "fflate";
@@ -26,6 +28,7 @@ import {
 } from "../src/main/work/thread.ts";
 import { digestOf } from "../src/main/written-files.ts";
 import { zipFiles } from "../src/main/zip-pack.ts";
+import { fromJson, inTexts } from "../src/shared/as-json.ts";
 import {
   emptyMosaic,
   greyTile,
@@ -46,10 +49,12 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { personalRequest } from "../src/shared/document/personalize.ts";
+import { workedAhead } from "../src/shared/document/plates.ts";
 import { DEFAULT_RATES, priceOf } from "../src/shared/document/price.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { textOutline } from "../src/shared/document/text.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import { tempFolder } from "./temp.ts";
 
 const CHAT: ChatLog = {
   session: "s-1",
@@ -135,33 +140,48 @@ describe("the long work of the main process", () => {
     assert.throws(() => JOBS.unpack(new Uint8Array([1, 2, 3])), DocumentError);
   });
 
-  it("opens a project and gives the boxes of its objects next, once, for the project opened last", () => {
-    const bytes = JOBS.pack({ document: drawing(), chat: CHAT, app: "0.1.0" });
-    const first = JOBS.open(bytes);
-    assert.deepEqual(
-      { document: first.document, chat: first.chat },
-      { document: drawing(), chat: CHAT },
+  it("opens a project by its file as its JSON, and works out what is asked of it first, once, for the project opened last", () => {
+    const folder = tempFolder("promptline-work-");
+    const file = path.join(folder, "Probe.promptline");
+    writeFileSync(
+      file,
+      JOBS.pack({ document: drawing(), chat: CHAT, app: "0.1.0" }),
     );
-    const second = JOBS.open(bytes);
+    const first = JOBS.open(file);
+    assert.deepEqual(fromJson(inTexts(first.json)), drawing());
+    assert.deepEqual(fromJson(inTexts(first.chat)), CHAT);
+    const second = JOBS.open(file);
     assert.equal(second.opening, first.opening + 1);
-    // The boxes of the first are gone with the second, and those of the second come once.
-    assert.equal(JOBS.openedBoxes(first.opening), null);
-    const boxes = JOBS.openedBoxes(second.opening) as Uint8Array;
+    // What was asked of the first is gone with the second, and that of the second comes
+    // once, its boxes before the rest.
+    assert.equal(JOBS.openedAhead(first.opening), null);
+    const document = fromJson<Document>(inTexts(second.json));
+    const told: Float64Array[] = [];
+    const ahead = JOBS.openedAhead(second.opening, (boxes) => {
+      told.push(boxes);
+    });
+    assert.deepEqual(told, [boxesOf(document)]);
     assert.deepEqual(
-      [...new Float64Array(boxes.buffer)],
-      [...boxesOf(second.document)],
+      ahead,
+      workedAhead(document, () => {}),
     );
-    assert.equal(JOBS.openedBoxes(second.opening), null);
-    assert.throws(() => JOBS.open(new Uint8Array([1, 2, 3])), DocumentError);
-    // The main process takes them for the same objects; boxes of another number it leaves.
-    const copy = structuredClone(second.document);
+    assert.equal(JOBS.openedAhead(second.opening), null);
+    // Where nothing hears the boxes on the way, the rest comes all the same.
+    const third = JOBS.open(file);
+    assert.deepEqual(JOBS.openedAhead(third.opening), ahead);
+    writeFileSync(file, new Uint8Array([1, 2, 3]));
+    assert.throws(() => JOBS.open(file), DocumentError);
+    assert.throws(() => JOBS.open(path.join(folder, "Gone")), /ENOENT/);
+    // The main process takes the boxes for the same objects; boxes of another number it leaves.
+    const boxes = told[0] as Float64Array;
+    const copy = structuredClone(document);
     seedBoxes(copy, new Float64Array(3).fill(1234));
-    assert.deepEqual(boxesOf(copy), boxesOf(second.document));
-    const seeded = structuredClone(second.document);
-    seedBoxes(seeded, new Float64Array(boxes.buffer));
-    assert.deepEqual(boxesOf(seeded), boxesOf(second.document));
+    assert.deepEqual(boxesOf(copy), boxes);
+    const seeded = structuredClone(document);
+    seedBoxes(seeded, boxes);
+    assert.deepEqual(boxesOf(seeded), boxes);
     // An object that the thread found without a box keeps none.
-    const boxless = structuredClone(second.document);
+    const boxless = structuredClone(document);
     const numbers = Object.keys(boxless.objects).length * 5;
     seedBoxes(boxless, new Float64Array(numbers));
     assert.deepEqual([...boxesOf(boxless)], new Array(numbers).fill(0));
@@ -424,6 +444,20 @@ describe("the long work of the main process", () => {
     assert.deepEqual(transferOf(packed), [
       (packed as { output: Uint8Array }).output.buffer,
     ]);
+    // The pictures of a project just read, those of its document and those of its chat.
+    const bytes = [new Uint8Array(3), new Uint8Array(4)] as const;
+    const read = { json: "{}", places: [] };
+    assert.deepEqual(
+      transferOf({
+        id: 8,
+        output: {
+          json: { ...read, beside: [bytes[0]] },
+          chat: { ...read, beside: [bytes[1]] },
+          opening: 1,
+        },
+      }),
+      bytes.map(({ buffer }) => buffer),
+    );
     const failed = answer({ id: 5, job: "unpack", input: new Uint8Array(1) });
     assert.ok("error" in failed);
     assert.equal(failed.error.name, "DocumentError");

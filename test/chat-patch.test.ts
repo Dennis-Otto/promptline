@@ -60,36 +60,39 @@ describe("ChatFeed and ChatStream", () => {
     const { chats, shown } = stream();
     const first = chat(said("a"), said("b"));
     const whole = feed.message(window, 1, first);
-    assert.equal(whole.on, undefined);
+    assert.ok("whole" in whole);
     chats.take(whole);
     chats.take(feed.message(window, 2, chat(said("other"))));
     // Tab 1 again, with an entry more: only that one goes.
     const longer = { ...first, entries: [...first.entries, said("c")] };
     const patch = feed.message(window, 1, longer);
+    assert.ok("on" in patch);
     assert.deepEqual(patch.on, { base: whole.number, skip: 0, kept: 2 });
     assert.deepEqual(patch.log.entries, [said("c")]);
     chats.take(patch);
     assert.deepEqual(shown.at(-1), longer);
     // The same chat again: nothing of it goes.
     const same = feed.message(window, 1, longer);
+    assert.ok("on" in same);
     assert.deepEqual(same.log.entries, []);
     chats.take(same);
     assert.deepEqual(shown.at(-1), longer);
     // The oldest gone past the most that a chat keeps: the rest goes on from there.
     const on = { ...longer, entries: [...longer.entries.slice(1), said("d")] };
     const shifted = feed.message(window, 1, on);
-    assert.deepEqual([shifted.on?.skip, shifted.on?.kept], [1, 2]);
+    assert.ok("on" in shifted);
+    assert.deepEqual([shifted.on.skip, shifted.on.kept], [1, 2]);
     assert.deepEqual(shifted.log.entries, [said("d")]);
     chats.take(shifted);
     assert.deepEqual(shown.at(-1), on);
     // A chat with none of the same entries, as of a project opened in the tab: whole.
     const opened = chat(said("new"));
     const replaced = feed.message(window, 1, opened);
-    assert.equal(replaced.on, undefined);
+    assert.ok("whole" in replaced);
     chats.take(replaced);
     assert.deepEqual(shown.at(-1), opened);
     // Another window gets its own first chat whole.
-    assert.equal(feed.message({}, 1, longer).on, undefined);
+    assert.ok("whole" in feed.message({}, 1, longer));
   });
 
   it("make the chat of the main process from any run of chats of tabs", () => {
@@ -149,7 +152,7 @@ describe("ChatFeed and ChatStream", () => {
     // The main process forgets the window as it asks: the next chat comes whole.
     feed.forget(window);
     const whole = feed.message(window, 1, now);
-    assert.equal(whole.on, undefined);
+    assert.ok("whole" in whole);
     chats.take(whole);
     assert.deepEqual(shown.at(-1), now);
   });

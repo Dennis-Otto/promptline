@@ -1,16 +1,19 @@
 /** The entries of a project file as unzipped reads them, against fflate's own reader. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { strToU8, unzipSync, type Zippable, zipSync } from "fflate";
 import { unzipped } from "../src/shared/document/unzip.ts";
 
 const files = {
   "manifest.json": strToU8('{"format":"promptline"}'),
   "document.json": strToU8(JSON.stringify({ d: "M0 0 L10 10 ".repeat(500) })),
-  "blobs/a": [Uint8Array.from({ length: 300 }, (_, at) => at % 251), { level: 0 }],
+  "blobs/a": [
+    Uint8Array.from({ length: 300 }, (_, at) => at % 251),
+    { level: 0 },
+  ],
   "Größe.txt": strToU8("ä"),
   empty: new Uint8Array(),
-} as const;
+} satisfies Zippable;
 
 /** The entries as plain arrays, as zlib gives a Buffer where fflate gives a Uint8Array. */
 const plain = (entries: Record<string, Uint8Array>) =>
@@ -48,24 +51,20 @@ describe("the entries of a project file", () => {
   it("are left to fflate in a zip too large for its fields", () => {
     const zip = zipSync({ a: strToU8("one") });
     const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
-    // An offset that stands elsewhere, which this zip hasn't.
+    // What a reader makes of it: the entries, or why it fails.
+    const made = (read: (bytes: Uint8Array) => unknown) => {
+      try {
+        return read(zip);
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    // Its directory, or how many files it has, stands elsewhere, which this zip lacks.
     view.setUint32(zip.length - 6, 0xffffffff, true);
-    assert.deepEqual(unzipped(zip), unzipSync(zip));
+    assert.deepEqual(made(unzipped), made(unzipSync));
     view.setUint32(zip.length - 6, 0, true);
     view.setUint16(zip.length - 12, 0xffff, true);
-    let fflates: unknown;
-    try {
-      fflates = unzipSync(zip);
-    } catch (error) {
-      fflates = (error as Error).message;
-    }
-    let ours: unknown;
-    try {
-      ours = unzipped(zip);
-    } catch (error) {
-      ours = (error as Error).message;
-    }
-    assert.deepEqual(ours, fflates);
+    assert.deepEqual(made(unzipped), made(unzipSync));
   });
 
   it("fail where the bytes are no zip, or hold not what they list", () => {
