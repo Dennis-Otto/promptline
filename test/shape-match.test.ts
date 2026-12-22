@@ -17,6 +17,7 @@ import {
 import { inZone } from "../src/shared/document/bed.ts";
 import type { Matrix } from "../src/shared/document/model.ts";
 import { piecesOf } from "../src/shared/document/region.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** A circle of points about a middle. */
 function circle(cx: number, cy: number, r: number, count = 48): Point[] {
@@ -245,12 +246,12 @@ describe("the measures of a loop", () => {
   it("looks no longer than it must among many areas", () => {
     // Four million ways to choose four, each tried before.
     const areas = Array.from({ length: 100 }, (_, at) => 900 - at * 0.01);
-    const started = performance.now();
+    const spent = cpuClock();
     assert.equal(makeUp(areas, 4, 3500, 420), true);
     assert.equal(makeUp(areas, 4, 5000, 600), false);
     assert.equal(makeUp(areas, 3, 1500, 180), false);
     assert.equal(makeUp(Array(200).fill(900), 4, 3150, 30), false);
-    assert.ok(performance.now() - started < 1000);
+    assert.ok(spent() < 1000);
   });
 });
 

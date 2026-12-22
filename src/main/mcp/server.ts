@@ -27,6 +27,7 @@ import {
 } from "../../shared/document/model.ts";
 import { textOf } from "../../shared/i18n.ts";
 import { knownFont } from "../font.ts";
+import { listenAt } from "../free-port.ts";
 import type { AskGeometry, AskPicture } from "../geometry.ts";
 import { askedNow } from "./asked.ts";
 import { AT_ONCE, CORE_TOOLS } from "./core.ts";
@@ -587,20 +588,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       response.destroy();
     });
   });
-  const listen = (port: number) =>
-    new Promise<number>((resolve, reject) => {
-      const failed = (error: Error) => {
-        http.off("listening", listening);
-        reject(error);
-      };
-      const listening = () => {
-        http.off("error", failed);
-        resolve((http.address() as AddressInfo).port);
-      };
-      http.once("error", failed);
-      http.once("listening", listening);
-      http.listen(port, "127.0.0.1");
-    });
+  const listen = (port: number) => listenAt(http, "127.0.0.1", port);
   let port: number;
   try {
     port = await listen(options.port ?? 0);

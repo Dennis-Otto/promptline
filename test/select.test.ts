@@ -301,6 +301,34 @@ describe("a click", () => {
     assert.ok(!hits(text, [64, 30], 2.5, bounds));
   });
 
+  it("misses a turned picture and a turned text beside them, though within their boxes", () => {
+    // Turned by 45°, each stands on a corner in a box with four empty ones.
+    const half = Math.SQRT1_2;
+    const turned = (more: object) =>
+      ({
+        ...rect("t", 0, 0),
+        transform: [half, half, -half, half, 0, 0],
+        ...more,
+      }) as unknown as DrawObject;
+    for (const object of [
+      turned({ kind: "image", src: "", width: 10, height: 10 }),
+      turned({ kind: "text", d: "M0 0H10V10H0Z", style: BLACK }),
+    ]) {
+      assert.ok(hits(object, [0, 7], 0.5, bounds), object.kind);
+      for (const corner of [
+        [-6, 1],
+        [6, 1],
+        [-6, 13],
+        [6, 13],
+      ] as const) {
+        assert.ok(
+          !hits(object, corner, 0.5, bounds),
+          `${object.kind} ${corner}`,
+        );
+      }
+    }
+  });
+
   it("selects what it hits, or nothing; with Shift it adds or takes away", () => {
     assert.deepEqual(select(["a"], "b", false), ["b"]);
     assert.deepEqual(select(["a", "b"], "b", false), ["a", "b"]);

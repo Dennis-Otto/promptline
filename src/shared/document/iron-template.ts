@@ -276,6 +276,13 @@ const EDGE_NAMES = {
   straight: { key: "ironTemplate.edge.straight" },
 } as const;
 
+/** The same edges in the words of the tools of the chat. */
+const EDGE_WORDS = {
+  neck: "collar",
+  brim: "brim",
+  straight: "edge",
+} as const;
+
 /** The edge of the garment that the template lies against. */
 type Edge =
   | { readonly kind: "neck"; readonly width: number; readonly depth: number }
@@ -1256,7 +1263,7 @@ export function templatePlan(
       }
       if (!window.every((point) => inside(outline, point))) {
         throw new DocumentError(
-          `Piece ${number} of ${layer.layer.name} doesn't fit on its template: it comes over the ${garment.edge.kind === "neck" ? "collar" : garment.edge.kind === "brim" ? "brim" : "edge"} or the notch of the crease. Place the design further from it (distance).`,
+          `Piece ${number} of ${layer.layer.name} doesn't fit on its template: it comes over the ${EDGE_WORDS[garment.edge.kind]} or the notch of the crease. Place the design further from it (distance).`,
           {
             key: "refused.ironOver",
             values: {
@@ -1433,7 +1440,7 @@ export function ironTemplateEdit(
     box.width + 2 * PLATE_MARGIN <= area.height;
   if (!(upright || turned)) {
     throw new DocumentError(
-      `The template is ${tidy(box.width)} × ${tidy(box.height)} mm, larger than the ${area.width} × ${area.height} mm that the ${machine.toUpperCase()} cuts: make the design smaller, bring it nearer the ${plan.garment.edge.kind === "neck" ? "collar" : plan.garment.edge.kind === "brim" ? "brim" : "edge"}${machine === "c1" ? ", or make the template of plywood on the X1" : ""}.`,
+      `The template is ${tidy(box.width)} × ${tidy(box.height)} mm, larger than the ${area.width} × ${area.height} mm that the ${machine.toUpperCase()} cuts: make the design smaller, bring it nearer the ${EDGE_WORDS[plan.garment.edge.kind]}${machine === "c1" ? ", or make the template of plywood on the X1" : ""}.`,
       {
         key: machine === "c1" ? "refused.ironLargeC1" : "refused.ironLarge",
         values: {

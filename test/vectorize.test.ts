@@ -24,6 +24,7 @@ import {
   vectorizedEdit,
 } from "../src/shared/document/vectorize.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 type Point = readonly [number, number];
 
@@ -304,9 +305,9 @@ describe("the middle lines of strokes", () => {
         Math.hypot((index % size) - 500, Math.floor(index / size) - 500) < 480,
       ),
     );
-    const before = performance.now();
+    const spent = cpuClock();
     assert.ok(thinned(area, size, size).some((pixel) => pixel === 1));
-    const took = performance.now() - before;
+    const took = spent();
     assert.ok(took < 8000, `${took} ms`);
   });
 

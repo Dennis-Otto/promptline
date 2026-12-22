@@ -273,6 +273,21 @@ describe("importing an SVG file", () => {
     );
   });
 
+  it("leaves a shape empty whose own paint it can't read, below a group without a fill", () => {
+    const { shapes } = importSvg(`<svg viewBox="0 0 10 10">
+  <g fill="none" stroke="none"><rect width="5" height="5" fill="url(#g)" stroke="url(#g)"/></g>
+  <g fill="#00f"><rect width="5" height="5" fill="url(#g)"/></g>
+</svg>`);
+    assert.deepEqual(
+      shapes.map(({ style }) => [style.fill, style.stroke]),
+      [
+        // A line in a paint that it can't read is a line, which the laser follows.
+        [null, "#000000"],
+        ["#0000ff", null],
+      ],
+    );
+  });
+
   /** What each shape draws, by its box on the artboard: left, top, width and height in mm. */
   const boxes = (markup: string) =>
     importSvg(markup).shapes.map((shape) => {

@@ -724,7 +724,8 @@ function applyWhole(
         throw new DocumentError(`The group ${id} measures no list of objects.`);
       }
       if (
-        Object.hasOwn(document.groups ?? {}, id) ||
+        // A draft gives a document with its groups, also one that has none (#regroup).
+        Object.hasOwn(document.groups as Readonly<Record<Id, Group>>, id) ||
         Object.hasOwn(document.objects, id)
       ) {
         throw new DocumentError(

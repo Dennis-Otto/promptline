@@ -194,10 +194,8 @@ export function projectSteps(
       const printed = printing ? passes(document, plate, ids) : null;
       const parts = printed ?? [{ ids, inks: undefined, height: undefined }];
       parts.forEach((part, pass) => {
-        const key =
-          printed && printed.length > 1
-            ? `${plate}:${device || "none"}:${pass}`
-            : `${plate}:${device || "none"}`;
+        const own = `${plate}:${device || "none"}`;
+        const key = printed && printed.length > 1 ? `${own}:${pass}` : own;
         const at = made.length;
         made.push({
           key,

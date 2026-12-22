@@ -19,6 +19,7 @@ import type { Picture } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { importSvg } from "../src/shared/document/svg-import.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -263,10 +264,10 @@ describe("copy and paste with other programs", () => {
     assert.ok(shape);
     const taken = pastedEdit(document, { shapes: [shape] });
     const before = applyAll(document, taken?.edit.operations ?? []).document;
-    const started = performance.now();
+    const spent = cpuClock();
     const made = pastedEdit(before, { shapes: Array(5_000).fill(shape) });
     // Before, each took a drawing of its own: a quarter of a minute.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
     assert.equal(new Set(made?.ids).size, 5_000);
     assert.equal(made?.ids.includes(taken?.ids[0] as string), false);
     const after = applyAll(before, made?.edit.operations ?? []).document;

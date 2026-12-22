@@ -32,6 +32,7 @@ import {
   type SolidPart,
   solidParts,
 } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 import {
   BASE_D,
   circle,
@@ -408,9 +409,9 @@ describe("the parts of a design", () => {
         ...[0, 1].map(() => {
           runs += 1;
           const drawing = gridOf(count, runs);
-          const started = performance.now();
+          const spent = cpuClock();
           found = solidParts(drawing).length;
-          return performance.now() - started;
+          return spent();
         }),
       );
     const quarter = timeOf(400);

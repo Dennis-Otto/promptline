@@ -10,6 +10,7 @@ import {
   MIN_CONTRAST,
   markCentre,
 } from "../src/shared/camera/marks.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 type Colour = readonly [number, number, number];
 
@@ -755,9 +756,9 @@ describe("the marks that lay the X1's cut onto a print", () => {
       4,
       { blur: 0.35, noise: 4 },
     );
-    const started = performance.now();
+    const spent = cpuClock();
     const found = findMarks(bed, 4, [0, 0], DESIGN);
-    const took = performance.now() - started;
+    const took = spent();
     found.marks.forEach((mark, k) => {
       assert.ok(mark && distance(mark.at, truth[k] as Point) < 0.5);
     });

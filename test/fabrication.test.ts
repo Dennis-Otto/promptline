@@ -13,6 +13,7 @@ import {
   sharedLength,
   webSpots,
 } from "../src/shared/document/fabrication.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const square = (id: string, x: number, y: number, size: number): Line => ({
   id,
@@ -493,7 +494,7 @@ describe("fine paths, whose lines are less than a thousandth of a mm long", () =
       ring("over", 0.5, 0),
       ring("twice", 14, 0, 1000),
     ];
-    const started = performance.now();
+    const spent = cpuClock();
     const { crossings: crossed, approaches } = met(lines);
     assert.deepEqual(
       crossed.map(({ ids }) => ids),
@@ -519,7 +520,7 @@ describe("fine paths, whose lines are less than a thousandth of a mm long", () =
     assert.deepEqual(doubleLines(lines), [["r7", "twice"]]);
     assert.deepEqual(finerThan(lines, 0.3), ["r0", "r1", "over"]);
     // It took a quarter of a minute while every two lines in a cell of 5 mm were held together.
-    assert.ok(performance.now() - started < 10_000);
+    assert.ok(spent() < 10_000);
   });
 
   it("name the first of several places as near, as coarse ones do", () => {

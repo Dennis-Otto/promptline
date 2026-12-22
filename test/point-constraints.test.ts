@@ -182,6 +182,23 @@ describe("constraints between points of a path", () => {
     ]);
   });
 
+  it("keeps two points as they are about a side of no length, which mirrors nothing", () => {
+    const points: Point[] = [
+      [5, 5],
+      [5, 5],
+      [0, 0],
+      [3, 4],
+    ];
+    assert.ok(
+      holds(points, { kind: "symmetric", from: 2, to: 3, with: [0, 1] }),
+    );
+    // About a side of a length it doesn't hold: neither lies across it.
+    points[1] = [5, 15];
+    assert.ok(
+      !holds(points, { kind: "symmetric", from: 2, to: 3, with: [0, 1] }),
+    );
+  });
+
   it("mirrors a point about a side, and keeps it so as the points move", () => {
     const document = withObjects(path("M0 0 L0 40 L-10 20 L13 25"));
     const made = constrainEdit(

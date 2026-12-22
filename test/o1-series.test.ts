@@ -452,6 +452,8 @@ describe("prints onto the parts that the X1 cut", () => {
     );
     assert.equal(parts[2]?.loops.length, 2);
     assert.equal(cutPlate(design(), 1), 0);
+    // The scan lies on the only plate that cuts.
+    assert.equal(cutPlate(design(), 0), 0);
     assert.equal(cutPlate(drawing(), 0), null);
   });
 

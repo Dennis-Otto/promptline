@@ -37,6 +37,7 @@ import { laidOperations } from "../src/shared/document/pieces.ts";
 import { copiesAt, repeatEdit } from "../src/shared/document/repeat.ts";
 import { seriesEdit } from "../src/shared/document/series.ts";
 import type { OutlineFont } from "../src/shared/document/text.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** A rectangle of a size with its top left corner at a place. */
 function rect(
@@ -540,10 +541,10 @@ describe("many copies at once", () => {
 
   /** Runs a step and asks that it takes a time in the number of its objects, not in its square. */
   function quickly<T>(run: () => T): T {
-    const start = performance.now();
+    const spent = cpuClock();
     const made = run();
     // Some 100 ms here; the square took from 14 s to minutes.
-    assert.ok(performance.now() - start < 5000, "The step took too long.");
+    assert.ok(spent() < 5000, "The step took too long.");
     return made;
   }
 

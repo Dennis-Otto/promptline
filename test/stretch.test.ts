@@ -16,6 +16,7 @@ import {
   stretchedPath,
 } from "../src/shared/document/stretch.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 import { germanRefusal } from "./refused.ts";
 
 /** A topper as letters in a box of 60 × 20 mm on two stakes, their points ending at 90 mm. */
@@ -97,9 +98,9 @@ describe("a path stretched at a cut", () => {
       const angle = (at * Math.PI) / 10_000;
       return `${(100 * Math.cos(angle)).toFixed(4)} ${(100 * Math.sin(angle)).toFixed(4)}`;
     });
-    const before = performance.now();
+    const spent = cpuClock();
     const bands = stretchBands(`M${points.join("L")}Z`, IDENTITY, "x");
-    const took = performance.now() - before;
+    const took = spent();
     assert.ok(bands.length > 5000);
     assert.ok(took < 3000, `${took} ms`);
   });

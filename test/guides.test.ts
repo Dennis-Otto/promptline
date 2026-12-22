@@ -7,6 +7,7 @@ import type { Box } from "../src/renderer/tools/shapes.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const artboard = { width: 300, height: 200 };
 
@@ -227,7 +228,7 @@ describe("smart guides", () => {
     }));
     const board = { width: 2000, height: 1500 };
     smartSnap({ x: 0, y: 0, width: 1, height: 1 }, others, board, 0.5);
-    const started = performance.now();
+    const spent = cpuClock();
     for (let frame = 0; frame < 100; frame += 1) {
       smartSnap(
         { x: 100 + frame, y: 200, width: 30, height: 20 },
@@ -236,7 +237,7 @@ describe("smart guides", () => {
         0.5,
       );
     }
-    const took = performance.now() - started;
+    const took = spent();
     // Looking through each mark of each took tens of ms a frame.
     assert.ok(took < 500, `100 frames took ${took} ms`);
   });

@@ -22,6 +22,7 @@ import {
   withoutPictureData,
 } from "../src/renderer/chat-find.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const english = textOf("en");
 const german = textOf("de");
@@ -70,9 +71,9 @@ describe("the search of the chat", () => {
     const long = "Die Rätselbox hat 12 Teile. Make the LID 5 mm wider. ".repeat(
       40_000,
     );
-    const started = performance.now();
+    const spent = cpuClock();
     const folded = foldCase(long);
-    const took = performance.now() - started;
+    const took = spent();
     assert.equal(folded.length, long.length);
     assert.ok(took < 60, `Folding 2 MB took ${Math.round(took)} ms.`);
   });

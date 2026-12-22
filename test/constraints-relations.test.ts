@@ -232,6 +232,21 @@ describe("constraints between two sides of a path", () => {
     );
   });
 
+  it("never shrink a side to a point to make it as long as a side of no length", () => {
+    const document = withPath("M0 0 L0 0 L5 0 L5 5");
+    assert.match(
+      String(
+        constrainEdit(
+          document,
+          "p",
+          { kind: "equal", from: 2, other: 0 },
+          solve,
+        ),
+      ),
+      /contradict/,
+    );
+  });
+
   it("say why where the other point starts no other side", () => {
     const document = withPath("M0 0 L10 0 L10 10");
     for (const other of [undefined, 0, 2, 9]) {

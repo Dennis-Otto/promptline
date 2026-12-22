@@ -5,6 +5,7 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Path } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 function workspace() {
   const space: Workspace = {
@@ -23,7 +24,7 @@ function workspace() {
 describe("a shape that add_shape draws", () => {
   it("is refused by its numbers before its outline is worked out", () => {
     const { space, call } = workspace();
-    const started = performance.now();
+    const spent = cpuClock();
     assert.throws(
       () =>
         call("add_shape", {
@@ -43,7 +44,7 @@ describe("a shape that add_shape draws", () => {
       /The star is wrong: it has 3 to 360 corners/,
     );
     // The outlines of both took more than ten seconds before they were refused.
-    assert.ok(performance.now() - started < 1_000);
+    assert.ok(spent() < 1_000);
     assert.equal(space.history.steps.length, 0);
   });
 

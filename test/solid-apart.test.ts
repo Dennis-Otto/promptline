@@ -4,6 +4,7 @@ import fc from "fast-check";
 import type { Vector } from "../src/shared/document/assembly.ts";
 import type { WorldBox } from "../src/shared/solid/aim.ts";
 import { APART_REACH, apartMoves } from "../src/shared/solid/apart.ts";
+import { cpuClock } from "./cpu-time.ts";
 import { apartMovesBefore } from "./solid-apart-reference.ts";
 
 /** A box from its two corners. */
@@ -206,9 +207,9 @@ describe("the model taken apart", () => {
       const [x, y] = [(at % 100) * 5, Math.floor(at / 100) * 5];
       puzzle.set(`piece ${at}`, box([x, y, 0], [x + 5, y + 5, 3]));
     }
-    const started = performance.now();
+    const spent = cpuClock();
     const moves = apartMoves(puzzle);
-    const took = performance.now() - started;
+    const took = spent();
     assert.equal(moves.size, 10_000);
     assert.ok(took < 2000, `${Math.round(took)} ms`);
   });
