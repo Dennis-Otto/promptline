@@ -3380,6 +3380,21 @@ describe("the chat of the app", () => {
     const window = fake.windows[0];
     assert.ok(window);
     window.loading = false;
+    // It says of each picture that it can't bring it to 500 pixels per inch, so that it
+    // stays as it came: of this one and, where that waited until now, the one before.
+    const { send } = window.webContents;
+    window.webContents.send = (channel, ...args) => {
+      const count = send(channel, ...args);
+      const asked = args[0] as Asked[1];
+      if (channel === "geometry" && asked.request.kind === "ppi") {
+        queueMicrotask(() =>
+          fake.ipcListeners.get("geometry-answer")?.(
+            ...([{ sender: window.webContents }, asked.id, null] as never[]),
+          ),
+        );
+      }
+      return count;
+    };
     const picked = pick(picture, true);
     type Asked = [
       string,
@@ -3409,26 +3424,11 @@ describe("the chat of the app", () => {
       ] as never[]),
     );
     assert.equal(await picked, true);
-    // A moment after, the window brings it to 500 pixels per inch of its size; this
-    // one says that it can't, and the picture stays as it came.
-    const ppi = () => askedFor("ppi");
-    await until(() => ppi().length === 1);
-    fake.ipcListeners.get("geometry-answer")?.(
-      ...([
-        { sender: window.webContents },
-        (ppi()[0] as Asked)[1].id,
-        null,
-      ] as never[]),
-    );
-    // Then it asks for the other picture placed, which it can't bring there either:
-    // answered, so that no question waits for the window's minute after the test.
-    await until(() => ppi().length === 2);
-    fake.ipcListeners.get("geometry-answer")?.(
-      ...([
-        { sender: window.webContents },
-        (ppi()[1] as Asked)[1].id,
-        null,
-      ] as never[]),
+    // A moment after, the window is asked to bring it to 500 pixels per inch of its size.
+    await until(() =>
+      askedFor("ppi").some(([, asked]) =>
+        asked.request.ids.includes(request.ids[0] as string),
+      ),
     );
     const onPart = options?.history.document.objects[request.ids[0] as string];
     assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
