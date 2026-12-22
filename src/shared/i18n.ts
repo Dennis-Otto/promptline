@@ -1982,7 +1982,7 @@ const EN = {
   "hint.removeBackground":
     "Cut the subject of the picture out and make the rest clear, here on the computer: a plain background from the edges inwards, any other with ISNet",
   "hint.nest":
-    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is left over",
+    "Nest the selected parts by their shapes, interlocked, so that as little material as possible is wasted; what lies on a part, such as its holes and its text, goes with it",
   "hint.nestTurn":
     "Let the parts turn by the degree, so that they lie as tightly as they can; without it they turn only half round, which keeps the grain of wood",
   "hint.fitText":
@@ -6540,7 +6540,7 @@ const DE: Record<MessageKey, string> = {
   "hint.removeBackground":
     "Das Motiv des Bildes freistellen und den Rest durchsichtig machen, hier auf dem Computer: einen einfarbigen Hintergrund von den Rändern her, jeden anderen mit ISNet",
   "hint.nest":
-    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Material übrig bleibt",
+    "Die gewählten Teile nach ihrer Form ineinander verschachteln, damit möglichst wenig Verschnitt entsteht; was auf einem Teil liegt, etwa Löcher und Text, geht mit",
   "hint.nestTurn":
     "Die Teile dürfen sich gradweise drehen, damit sie so eng wie möglich liegen; ohne nur um 180°, was die Maserung des Holzes erhält",
   "hint.fitText":

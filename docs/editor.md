@@ -69,7 +69,7 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 The inspector shows the few buttons that a selection needs most. *More…* holds the rest by task: *Make*, *Arrange*, *Shape*, *Picture* and *Laser*. It stays open or closed as you left it.
 
 - **Align and distribute** two or more objects, or one on the artboard.
-- **Nest on the artboard** packs the selection by the real shapes of its parts, onto as many [plates](xtool-devices.md#several-plates) as they need. *Turn parts* lets them turn by the degree; without it they only turn half round, which keeps the grain of the wood.
+- **Nest on the artboard** packs the selection by the real shapes of its parts, onto as many [plates](xtool-devices.md#several-plates) as they need. *Turn parts* lets them turn by the degree; without it they only turn half round, which keeps the grain of the wood. What lies on a part goes with it, grouped or not: its holes, the text on it, the print inside the outline of a sticker.
 - **Repeat** as a grid or in a circle, and place as many more copies as fit the free material.
 - **Order.** *Bring to Front*, *Bring Forward*, *Send Backward* and *Send to Back* move an object within its layer.
 - **Follow.** *Follow a side* keeps an object on a side of a path, *Centre on an object* on the middle of another ([Parametric design](parametric.md#objects-that-follow-a-side)).
