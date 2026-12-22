@@ -1329,7 +1329,7 @@ const EN = {
   "templates.taken": "The library has a template {name} already.",
   "grid.title": "Material test",
   "grid.hint":
-    "A cell for each power and speed, each on a layer of its own with its values. Laser it once in xTool Studio on a rest of the material, then click the best cell and choose Save as Preset….",
+    "A cell for each power and speed, each on a layer of its own with its values. Laser it once in xTool Studio on a rest of the material, then click the best cell and choose “Save as Preset…”.",
   "grid.process": "Process",
   "grid.power": "Power",
   "grid.powerHint": "From the lowest to the highest power, in percent",
@@ -1369,10 +1369,11 @@ const EN = {
     "The tab is wider than twice the largest kerf and 1 mm, at most 50 mm; the slots go 3 to 50 mm deep.",
   "test.grid": "Material test",
   "test.kerf": "Kerf test",
-  "test.gridHint": "After lasering, click the best cell, then Save as Preset….",
+  "test.gridHint":
+    "After lasering, click the best cell, then “Save as Preset…”.",
   "test.cell": "{power} %, {speed} mm/s, {passes}×",
   "test.cellPicked":
-    "Cell {power} %, {speed} mm/s, {passes}×. Save as Preset… keeps its values for {material}.",
+    "Cell {power} %, {speed} mm/s, {passes}×. “Save as Preset…” keeps its values for {material}.",
   "test.kerfHint":
     "Push the tab into the slots: the narrowest it still goes into, tight, tells the kerf. Click its number to keep it for {material}.",
   "test.kerfNow": "The kerf is {kerf} now.",

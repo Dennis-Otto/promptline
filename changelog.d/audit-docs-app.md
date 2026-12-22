@@ -10,3 +10,4 @@
 - The names in the panels *Features* and *History* stand at the left below each other, where they were centred, so that the indents of the features show what hangs on what.
 - The field for the IP address of a device and the code of a number lock have no arrows up and down any more, which turned a half typed address into another number and lost the first 0 of a code.
 - The price in the inspector names the markup, so that its rows add up to the total.
+- The hints on the material test put *Save as Preset…* in quotation marks, instead of a sentence that ends in four dots.

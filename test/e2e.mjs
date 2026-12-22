@@ -26142,7 +26142,7 @@ async function materialTestSteps(page, app) {
   await page.waitForFunction(
     () =>
       document.querySelector("#panel-inspector p.hint")?.textContent ===
-      "Cell 23 %, 75 mm/s, 1×. Save as Preset… keeps its values for Birch plywood 3 mm.",
+      "Cell 23 %, 75 mm/s, 1×. “Save as Preset…” keeps its values for Birch plywood 3 mm.",
     null,
     { timeout: 5_000 },
   );
