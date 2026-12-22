@@ -252,8 +252,11 @@ describe("the tools with groups", () => {
   });
 
   it("change and move thousands of objects at once in a moment", () => {
-    const { space, call } = workspace(many(6_000, ["a", "b"]));
+    // A drawing of its own for each of the runs that it measures, as each changes it.
+    let made = workspace(createDocument());
     const took = cpuTime(() => {
+      made = workspace(many(6_000, ["a", "b"]));
+      const { call } = made;
       call("update_object", {
         id: "layer-1",
         stroke: "#e03131",
@@ -266,7 +269,7 @@ describe("the tools with groups", () => {
     });
     // A document after each of them took ten seconds and more.
     assert.ok(took < 5_000, `${took} ms`);
-    const { layers, objects } = space.history.document;
+    const { layers, objects } = made.space.history.document;
     assert.equal(layers[0]?.objects.length, 2_999);
     // One that lies there already goes up to the top, then the next upon it.
     assert.deepEqual(layers[1]?.objects.slice(-2), ["dot-0", "dot-1"]);
