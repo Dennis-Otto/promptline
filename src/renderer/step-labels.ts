@@ -644,6 +644,12 @@ const COUNTS: readonly [RegExp, string][] = [
   [/\b(\d+) SVG files\b/g, "$1 SVG-Dateien"],
 ];
 
+/** A number or numbers alone, such as 67.19 or 12.5 × 40, with the comma that German writes; anything else as it is. */
+const germanNumber = (part: string) =>
+  /^-?\d+(?:\.\d+)?(?: [×x] -?\d+(?:\.\d+)?)*$/.test(part)
+    ? part.replaceAll(".", ",")
+    : part;
+
 /** The name of a step in the language of the window; as it is in English, or where none fits. */
 export function stepLabel(label: string, locale: Locale): string {
   if (locale !== "de") {
@@ -660,7 +666,7 @@ export function stepLabel(label: string, locale: Locale): string {
   for (const [pattern, german] of PATTERNS) {
     const found = pattern.exec(counted);
     if (found) {
-      return german(...found.slice(1));
+      return german(...found.slice(1).map(germanNumber));
     }
   }
   return counted;

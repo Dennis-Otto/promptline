@@ -105,6 +105,8 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
   };
   let sketch: Sketch = EMPTY_SKETCH;
   let drawing: Stroke | null = null;
+  /** The pointer that draws: another one meanwhile, such as the palm beside a pen, draws nothing. */
+  let pointer = -1;
   /** The text or the dimension whose words are being typed into the field. */
   let typing: Stroke | null = null;
   let tool: SketchTool = "pen";
@@ -215,18 +217,19 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
     };
   };
   const down = (event: PointerEvent) => {
-    if (event.button !== 0) {
+    if (event.button !== 0 || (drawing && event.pointerId !== pointer)) {
       return;
     }
     event.preventDefault();
     // A tap beside the field ends its typing, and begins what the tool draws.
     closeField(true);
     ink.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
     drawing = { tool, color, width: lineWidth, points: [pointOf(event)] };
     paintInk();
   };
   const move = (event: PointerEvent) => {
-    if (!drawing) {
+    if (!drawing || event.pointerId !== pointer) {
       return;
     }
     // The points that the system gathered between two frames, for an even line.
@@ -238,7 +241,7 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
   };
   const up = (event: PointerEvent) => {
     const stroke = drawing;
-    if (!stroke) {
+    if (!stroke || event.pointerId !== pointer) {
       return;
     }
     drawing = null;
@@ -325,7 +328,11 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
       }
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "z"
+    ) {
       event.preventDefault();
       sketch = undone(sketch);
       changed();

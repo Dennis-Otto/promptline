@@ -171,7 +171,7 @@ describe("the measured kerf for the whole design", () => {
     assert.equal(plan.label, "Apply the kerf of 0.2 mm to the design");
     assert.equal(
       stepLabel(plan.label, "de"),
-      "Fuge von 0.2 mm auf den Entwurf anwenden",
+      "Fuge von 0,2 mm auf den Entwurf anwenden",
     );
     assert.deepEqual(plan.changes, [
       { kind: "box", id: made.box, name: "Box 1", from: 0.1, to: 0.2 },

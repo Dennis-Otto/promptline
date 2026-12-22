@@ -62,41 +62,46 @@ describe("the sheet of the settings", () => {
     assert.match(html, /<option value="auto" selected>By the zoom<\/option>/);
     assert.match(
       html,
-      /<input type="checkbox" role="switch" name="gridShown" id="setting-gridShown">/,
+      /<input type="checkbox" role="switch" name="gridShown" id="setting-gridShown" aria-describedby="setting-gridShown-refusal">/,
     );
     assert.match(
       html,
-      /<input type="checkbox" role="switch" name="snapping" id="setting-snapping" checked>/,
+      /<input type="checkbox" role="switch" name="snapping" id="setting-snapping" aria-describedby="setting-snapping-refusal" checked>/,
     );
     // The toggles of the photo of the bed and of what was found on it, as the status bar left them.
     assert.match(
       html,
-      /<label for="setting-bedPhotoShown">Show the photo or scan<\/label>.*<input type="checkbox" role="switch" name="bedPhotoShown" id="setting-bedPhotoShown" checked>/s,
+      /<label for="setting-bedPhotoShown">Show the photo or scan<\/label>.*<input type="checkbox" role="switch" name="bedPhotoShown" id="setting-bedPhotoShown" aria-describedby="setting-bedPhotoShown-refusal" checked>/s,
     );
     assert.match(
       html,
-      /<input type="checkbox" role="switch" name="bedFoundShown" id="setting-bedFoundShown">/,
+      /<input type="checkbox" role="switch" name="bedFoundShown" id="setting-bedFoundShown" aria-describedby="setting-bedFoundShown-refusal">/,
     );
     assert.match(
       html,
-      /name="nudge" id="setting-nudge" inputmode="decimal" value="0.5"><span class="unit">mm<\/span>/,
+      /name="nudge" id="setting-nudge" aria-describedby="setting-nudge-refusal" inputmode="decimal" value="0.5"><span class="unit">mm<\/span>/,
     );
     assert.match(
       html,
-      /name="mcpPort" id="setting-mcpPort" inputmode="numeric" value="47321"/,
+      /name="mcpPort" id="setting-mcpPort" aria-describedby="setting-mcpPort-hint setting-mcpPort-refusal" inputmode="numeric" value="47321"/,
     );
     assert.match(
       html,
-      /name="sidebarWidth" id="setting-sidebarWidth" inputmode="numeric" value="320"><span class="unit">px<\/span>/,
+      /name="sidebarWidth" id="setting-sidebarWidth" aria-describedby="setting-sidebarWidth-refusal" inputmode="numeric" value="320"><span class="unit">px<\/span>/,
     );
     assert.match(html, /value="C:\\Tools\\&lt;claude&gt;.cmd"/);
     assert.match(html, /<label for="setting-theme">Appearance<\/label>/);
     assert.match(
       html,
-      /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
+      /<p class="hint" id="setting-mcpPort-hint">On this computer only; a restart takes it up.<\/p>/,
     );
     assert.match(html, /<option value="x1" selected>xTool X1<\/option>/);
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 36);
+    assert.equal(
+      html.match(
+        /class="refusal" id="setting-\w+-refusal" role="alert" hidden/g,
+      )?.length,
+      36,
+    );
   });
 
   it("shows the figures of a quote empty until given, money in the sign of the currency", () => {
@@ -104,11 +109,11 @@ describe("the sheet of the settings", () => {
     assert.match(empty, /<h3>Angebot<\/h3>/);
     assert.match(
       empty,
-      /name="machineRate" id="setting-machineRate" inputmode="decimal" placeholder="–" value=""><span class="unit">€\/h<\/span>/,
+      /name="machineRate" id="setting-machineRate" aria-describedby="setting-machineRate-hint setting-machineRate-refusal" inputmode="decimal" placeholder="–" value=""><span class="unit">€\/h<\/span>/,
     );
     assert.match(
       empty,
-      /name="jobMinutes" id="setting-jobMinutes" inputmode="decimal" placeholder="–" value=""><span class="unit">min<\/span>/,
+      /name="jobMinutes" id="setting-jobMinutes" aria-describedby="setting-jobMinutes-hint setting-jobMinutes-refusal" inputmode="decimal" placeholder="–" value=""><span class="unit">min<\/span>/,
     );
     assert.match(
       empty,
@@ -125,7 +130,7 @@ describe("the sheet of the settings", () => {
     );
     assert.match(
       given,
-      /name="labourRate" id="setting-labourRate" inputmode="decimal" placeholder="–" value="22,5"><span class="unit">CHF\/h<\/span>/,
+      /name="labourRate" id="setting-labourRate" aria-describedby="setting-labourRate-hint setting-labourRate-refusal" inputmode="decimal" placeholder="–" value="22,5"><span class="unit">CHF\/h<\/span>/,
     );
     assert.match(given, /name="vatRate" id="setting-vatRate"[^>]*value="0">/);
     assert.equal(currencySign("EUR"), "€");

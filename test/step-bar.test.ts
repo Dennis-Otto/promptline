@@ -84,7 +84,7 @@ describe("the bar of the steps", () => {
     const html = stepBarHtml(document, {}, "de");
     assert.match(
       html,
-      /<span class="device-step-chip state-open" data-step="0:o1"><input type="checkbox" class="device-step-done" data-step-done="0:o1" title="Abhaken, sobald der O1 ihn gemacht hat" aria-label="Erledigt"><button type="button" class="device-step-open" data-step-open="0:o1" title="In xTool Studio öffnen: nur der Job des O1">1 · O1 drucken<svg/,
+      /<span class="device-step-chip state-open" data-step="0:o1"><input type="checkbox" class="device-step-done" data-step-done="0:o1" title="Abhaken, sobald der O1 ihn gemacht hat" aria-label="Erledigt: 1 · O1 drucken"><button type="button" class="device-step-open" data-step-open="0:o1" title="In xTool Studio öffnen: nur der Job des O1">1 · O1 drucken<svg/,
     );
     assert.match(html, /data-step-open="0:x1"[^>]*>2 · X1 schneiden/);
     assert.match(html, /class="device-step-arrow"/);

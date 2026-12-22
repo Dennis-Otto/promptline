@@ -58,7 +58,7 @@ export function stampSheetHtml(
     `<label class="setting"><span>${escapeHtml(text("stamp.margin"))}</span><span class="with-unit"><input name="margin" value="${escapeHtml(formatNumber(locale, stamp.margin))}" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("stamp.handle"))}</span><input type="checkbox" role="switch" name="handle"${stamp.handle ? " checked" : ""}></label></div>` +
     `<p class="hint">${escapeHtml(text("stamp.hint"))}</p>` +
-    '<p class="refusal" hidden></p>' +
+    '<p class="refusal" role="alert" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-stamp="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("stamp.make"))}</button></div>`
   );

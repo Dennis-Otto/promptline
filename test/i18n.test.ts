@@ -362,7 +362,7 @@ describe("the page in German", () => {
     assert.match(html, /<option value="auto" selected>Nach dem Zoom<\/option>/);
     assert.match(
       html,
-      /name="nudge" id="setting-nudge" inputmode="decimal" value="0,5"/,
+      /name="nudge" id="setting-nudge" aria-describedby="setting-nudge-refusal" inputmode="decimal" value="0,5"/,
     );
     assert.equal(
       refusalText("mcpPort", "de"),

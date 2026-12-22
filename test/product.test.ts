@@ -4,9 +4,14 @@ import {
   LOOKS as MATERIAL_LOOKS,
   mixColour,
 } from "../src/shared/document/look.ts";
-import type { Document, DrawObject } from "../src/shared/document/model.ts";
+import type {
+  Document,
+  DrawObject,
+  Layer,
+} from "../src/shared/document/model.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
 import {
+  burnIn,
   easeIn,
   formatKind,
   GRAIN_PIXELS,
@@ -410,7 +415,122 @@ describe("the look of a piece made of its material", () => {
     assert.equal(of("acrylic-3"), "gloss");
     assert.equal(of("anodised-aluminium"), "metal");
     assert.equal(of("mdf-3"), "matte");
-    assert.equal(of("cork-9"), "wood");
+    assert.equal(of("rest-9"), "wood");
+    // One that only its name tells of, as one of the user's own.
+    assert.equal(of("cork-9"), "matte");
+  });
+
+  it("leaves the edges of slate and aluminium as they are, which no laser cuts, and those of acrylic clear", () => {
+    const of = (id: string) =>
+      productLook({ ...boxDocument(), material: { id, name: id } });
+    for (const id of ["slate", "anodised-aluminium"]) {
+      assert.equal(of(id).edge, MATERIAL_LOOKS[id]?.sheet);
+    }
+    assert.equal(of("acrylic-3").edge, MATERIAL_LOOKS["acrylic-3"]?.cut);
+    // One of the user's own looks as its name says.
+    const own = productLook({
+      ...boxDocument(),
+      material: { id: "own-1", name: "Schiefer rund" },
+    });
+    assert.deepEqual(own, of("slate"));
+  });
+
+  it("burns a picture in as deep as it is dark, on slate as on wood, and leaves its light and its clear parts", () => {
+    for (const id of ["slate", "plywood-3"]) {
+      const { sheet, engrave } = MATERIAL_LOOKS[id] as {
+        sheet: string;
+        engrave: string;
+      };
+      // White, black, a grey, black half clear, and nothing.
+      const pixels = Uint8ClampedArray.of(
+        ...[255, 255, 255, 255],
+        ...[0, 0, 0, 255],
+        ...[128, 128, 128, 255],
+        ...[0, 0, 0, 128],
+        ...[0, 0, 0, 0],
+      );
+      burnIn(pixels, engrave);
+      const shown = [0, 1, 2, 3, 4].map((at) =>
+        mixColour(
+          sheet,
+          `#${[0, 1, 2].map((channel) => (pixels[at * 4 + channel] as number).toString(16).padStart(2, "0")).join("")}`,
+          (pixels[at * 4 + 3] as number) / 255,
+        ),
+      );
+      const half = mixColour(sheet, engrave, 127 / 255);
+      assert.deepEqual(
+        [shown[0], shown[1], shown[2], shown[4]],
+        [sheet, engrave, half, sheet],
+        id,
+      );
+      assert.equal(shown[3], mixColour(sheet, engrave, 128 / 255));
+    }
+  });
+
+  it("keeps the colours of what the O1 prints, and the C1 with its ink, each by the machine of its plate", () => {
+    const document = boxDocument();
+    const on = (
+      machine: "o1" | "c1" | "x1",
+      change: (layer: Layer) => Layer = (layer) => layer,
+    ): Document => ({
+      ...document,
+      artboard: { ...document.artboard, machine },
+      layers: document.layers.map(change),
+    });
+    const filled: DrawObject = {
+      ...(document.objects.mark as DrawObject),
+      process: "engrave-vector",
+      style: { fill: "#d02020", stroke: null, strokeWidth: 0 },
+    };
+    const marked = (from: Document): Document => ({
+      ...from,
+      objects: { ...from.objects, mark: filled },
+    });
+    const engrave = MATERIAL_LOOKS["plywood-3"]?.engrave;
+    const x1 = marked(on("x1"));
+    assert.equal(productDocument(x1).objects.mark?.style.fill, engrave);
+    assert.equal(productLook(x1).burnt.length, 3);
+    for (const machine of ["o1", "c1"] as const) {
+      const printed = marked(on(machine));
+      assert.equal(productDocument(printed).objects.mark, filled, machine);
+      assert.deepEqual(productLook(printed).burnt, [], machine);
+    }
+    // The C1 presses with another tool than its ink.
+    const pressed = marked(
+      on("c1", (layer) => ({ ...layer, c1: { tool: "emboss-fill" } })),
+    );
+    assert.equal(productDocument(pressed).objects.mark?.style.fill, engrave);
+    // What is scored round a print of the O1 burns, as the X1 scores it.
+    const board = on("o1");
+    const scored: Document = {
+      ...board,
+      objects: { ...board.objects, mark: { ...filled, process: "score" } },
+    };
+    assert.equal(
+      productDocument(scored).objects.mark?.style.stroke,
+      MATERIAL_LOOKS["plywood-3"]?.score,
+    );
+  });
+
+  it("shows no picture to score, of which no machine makes anything", () => {
+    const document = boxDocument();
+    const photo = {
+      ...(document.objects.photo as DrawObject),
+      process: "score" as const,
+    };
+    const scored: Document = {
+      ...document,
+      objects: { ...document.objects, photo },
+    };
+    const pictures = (from: Document) =>
+      solidModel(productDocument(from), [])
+        .parts.flatMap((part) => part.front ?? [])
+        .flatMap((layer) => (layer.kind === "picture" ? [layer.id] : []))
+        .sort();
+    assert.ok(pictures(document).includes("photo"));
+    assert.ok(!pictures(scored).includes("photo"));
+    assert.ok(!productLook(scored).burnt.includes("photo"));
+    assert.equal(scored.objects.photo, photo);
   });
 
   it("burns the engraved drawings into the faces of the model, and leaves the rest as it is", () => {

@@ -158,7 +158,8 @@ export interface Resizer {
  * The pictures of the page, made another size and encoded by a worker that it starts at
  * the first one and ends a while after the last; their pixels move to the worker, so
  * that the page no longer has them. Where the worker fails, the pictures that wait get
- * none, and the next starts a new one.
+ * none, and the next starts a new one; one that never starts, or a picture that can't
+ * move to it, gives none either.
  */
 export function resizeRunner(
   start: () => ResizeWorker,
@@ -183,22 +184,24 @@ export function resizeRunner(
       done(null);
     }
   };
+  /** Gives a picture its answer; the worker ends a while after the last. */
+  const answer = (id: number, reply: ResizeReply | null) => {
+    const done = waiting.get(id);
+    waiting.delete(id);
+    done?.(reply);
+    if (waiting.size === 0 && timer === null) {
+      timer = wait(() => {
+        timer = null;
+        end();
+      }, idle);
+    }
+  };
   const ready = (): ResizeWorker => {
     if (worker) {
       return worker;
     }
     const started = start();
-    started.onmessage = ({ data }) => {
-      const done = waiting.get(data.id);
-      waiting.delete(data.id);
-      done?.(data);
-      if (waiting.size === 0 && timer === null) {
-        timer = wait(() => {
-          timer = null;
-          end();
-        }, idle);
-      }
-    };
+    started.onmessage = ({ data }) => answer(data.id, data);
     started.onerror = () => end();
     worker = started;
     return started;
@@ -214,20 +217,30 @@ export function resizeRunner(
       forget(timer);
       timer = null;
     }
-    const running = ready();
+    let running: ResizeWorker;
+    try {
+      running = ready();
+    } catch {
+      return Promise.resolve(null);
+    }
     const id = next;
     next += 1;
     return new Promise((resolve) => {
       waiting.set(id, resolve);
-      // The pixels and the picture move to the worker, not copied.
-      running.postMessage(
-        { ...message, id } as ResizeMessage,
-        "pixels" in message
-          ? [message.pixels.rgba.buffer as ArrayBuffer]
-          : "bitmap" in message
-            ? [message.bitmap]
-            : [],
-      );
+      try {
+        // The pixels and the picture move to the worker, not copied.
+        running.postMessage(
+          { ...message, id } as ResizeMessage,
+          "pixels" in message
+            ? [message.pixels.rgba.buffer as ArrayBuffer]
+            : "bitmap" in message
+              ? [message.bitmap]
+              : [],
+        );
+      } catch {
+        // Pixels that moved elsewhere already: the worker goes on with the others.
+        answer(id, null);
+      }
     });
   };
   return {
