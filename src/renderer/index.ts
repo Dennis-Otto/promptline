@@ -435,6 +435,8 @@ import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
+import { AlertTurns } from "./alert-turns.ts";
+import { answered } from "./answered.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
@@ -492,6 +494,7 @@ import {
 } from "./canvas/kit-life.ts";
 import {
   drawPassOverlay,
+  drawPassStroke,
   forgetPassOverlay,
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
@@ -605,6 +608,7 @@ import { failureMessage, showFailure, showLaterFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
+import { FontCache } from "./font-cache.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -679,6 +683,8 @@ import {
   variablesMenuHtml,
   variablesOf,
 } from "./inspector.ts";
+import { KeptLast } from "./kept-last.ts";
+import { LargerPictures } from "./larger-kept.ts";
 import {
   canvasTakes,
   enterIsCanvas,
@@ -744,6 +750,7 @@ import {
   type TreeParts,
   treePartHtml,
   typedLaser,
+  wholeGroups,
 } from "./layers.ts";
 import { drawnBy, lineDrawingOf, linesFileOf } from "./line-drawing.ts";
 import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
@@ -867,6 +874,7 @@ import {
   strokeEdit as passStrokeEdit,
   pickEdit,
   tintOf,
+  toolOver,
 } from "./pass-stack.ts";
 import {
   type NotifySaid,
@@ -890,6 +898,7 @@ import {
   plateWhat,
   wheelAcross,
 } from "./plate-bar.ts";
+import { fieldsSay, PreviewPace } from "./preview-pace.ts";
 import { problemSheetHtml } from "./problem-sheet.ts";
 import { type KeyRefusal, providerKeysHtml } from "./provider-keys-view.ts";
 import {
@@ -904,6 +913,7 @@ import {
 } from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { languagesOf, readTextIn } from "./read-text.ts";
+import { redrawn, rewritten } from "./redraw-form.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -922,6 +932,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
+import { SliderHold } from "./slider-hold.ts";
 import { sliderSteps } from "./slider-steps.ts";
 import { type SmoothWorker, smoothOffPage, stillAsked } from "./smoother.ts";
 import { startPageHtml } from "./start-page.ts";
@@ -1669,13 +1680,21 @@ let looking: Document | null = null;
 // last made from (see previewSheet).
 let sheetPreview: (() => SheetMade | Promise<SheetMade>) | null = null;
 let sheetPreviewRun = 0;
-let sheetPreviewFrame = 0;
+// When it is made anew: at the next frame, or once the keys rest where it takes long.
+const previewPace = new PreviewPace(() => void showSheetPreview(), {
+  frame: (run) => {
+    const asked = requestAnimationFrame(run);
+    return () => cancelAnimationFrame(asked);
+  },
+  rest: (run, ms) => {
+    const asked = setTimeout(run, ms);
+    return () => clearTimeout(asked);
+  },
+});
 let sheetPreviewBase: Document | null = null;
-// Whether the slider of a bent text moves, while the inspector stays as it is.
-let bending = false;
-// Whether a slider of the adjustments of a picture moves, while the inspector stays
-// as it is and the canvas shows the picture adjusted so far.
-let adjusting = false;
+// Whether the slider of a bent text or of the adjustments of a picture moves, while the
+// inspector stays as it is and the canvas shows the text or the picture so far.
+const sliderHold = new SliderHold();
 /** The steps of a slider of the adjustments in a row, which undo takes back as one. */
 let sliding: NudgeRun | null = null;
 // The object under the pointer that a click would take while a side, a curve or another
@@ -2961,7 +2980,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
   // The inspector stays while a marker of a gradient or the slider of a bend or of an
   // adjustment moves, and while the view alone moves, which changes nothing it shows.
-  if (frame === "whole" && !(draggedStop || bending || adjusting)) {
+  if (frame === "whole" && !(draggedStop || sliderHold.held)) {
     showPanels(shown, selected);
   }
   const flushed = performance.now();
@@ -2985,7 +3004,13 @@ let panelsLater: ReturnType<typeof setTimeout> | undefined;
 function showPanels(shown: Document, selected: readonly string[]) {
   const now = performance.now();
   clearTimeout(panelsLater);
-  if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
+  // The pen between two points, a guide and the edge of the sidebar drag as well.
+  const dragging =
+    gesture ||
+    pen.draft ||
+    guideDrag ||
+    document.body.classList.contains("resizing-sidebar");
+  if (dragging && !panelsDue(now, panelsAt, panelsTook)) {
     panelsLater = setTimeout(
       () => showPanels(shown, selected),
       panelsWait(now, panelsAt, panelsTook),
@@ -3015,7 +3040,7 @@ function paint(shown: Document) {
   }
   // A document changed under an open sheet, by an agent or by undo: its preview anew.
   if (sheetPreview && shown !== sheetPreviewBase) {
-    scheduleSheetPreview();
+    previewPace.ask();
   }
   const drawn = draw(looking ?? shown);
   // The picture of the tab, while WebGL still holds the drawing, which it clears once shown.
@@ -5106,6 +5131,8 @@ type Gesture =
       edit: Edit | null;
       /** The boxes of the objects that show, which its corners line up with. */
       others: Box[];
+      /** Its name, looked for once for the drawing, not at each move of the pointer. */
+      name: KeptLast<string>;
     }
   | {
       kind: "move";
@@ -5586,6 +5613,7 @@ canvas.addEventListener("pointerdown", (event) => {
       from: guided(snappedIn(event, view), others),
       edit: null,
       others,
+      name: new KeptLast(),
     };
   } else if (tool === "select") {
     // While its points are edited, a point or a handle moves, and the path stays.
@@ -5918,6 +5946,7 @@ canvas.addEventListener("pointermove", (event) => {
   if (gesture.kind !== "shape") {
     return;
   }
+  const shown = current;
   const kind = shapeOfTool(canvas.dataset.activeTool);
   const box =
     kind &&
@@ -5929,7 +5958,14 @@ canvas.addEventListener("pointermove", (event) => {
     });
   gesture.edit =
     kind && box
-      ? shapeEdit(current, kind, box, freeName(current, text(`kind.${kind}`)))
+      ? shapeEdit(
+          shown,
+          kind,
+          box,
+          gesture.name.of([shown, kind], () =>
+            freeName(shown, text(`kind.${kind}`)),
+          ),
+        )
       : null;
   showSizeTag(event, box ? sizeText(box, locale) : null);
   draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
@@ -9578,8 +9614,13 @@ function offeredNow(): Offered {
     ].map((each) => each.dataset.act as string),
   };
 }
+// The commands offered while the search is open, worked out once for the drawing and
+// its selection, which each key of the search asks for: a traced picture took it a while.
+const offeredKept = new KeptLast<PaletteEntry[]>();
 function paletteEntriesNow(): PaletteEntry[] {
-  return paletteEntries(offeredNow(), recipes, recentCommands(), locale);
+  return offeredKept.of([current, selection, recipes, locale], () =>
+    paletteEntries(offeredNow(), recipes, recentCommands(), locale),
+  );
 }
 // A command of the search runs as its menu entry, its button or its key would.
 function runCommand(id: CommandId) {
@@ -9688,6 +9729,8 @@ paletteList.addEventListener("click", (event) => {
     choosePalette(paletteShown[Number(at)]);
   }
 });
+// The next search offers what runs then.
+palette.addEventListener("close", () => offeredKept.forget());
 // A click beside the palette closes it.
 palette.addEventListener("click", (event) => {
   if (event.target === palette) {
@@ -9826,7 +9869,7 @@ inspector.addEventListener("change", (event) => {
   // A slider of the adjustments, let go: the picture engraved so as one step.
   const slider = sliderKey(input.name);
   if (slider) {
-    adjusting = false;
+    sliderHold.end();
     const id = stillThere(current, selection)[0] as string;
     // The steps of one slider in a row, as its arrow keys make them, undo takes back as one.
     sliding = nudgeRun(sliding, [id, slider], performance.now());
@@ -9912,7 +9955,7 @@ inspector.addEventListener("change", (event) => {
   }
   // The angle of a bent text, from its slider, as one step when it is let go.
   if (input.name === "bend-angle") {
-    bending = false;
+    sliderHold.end();
     const made = bendTo(snapBend(Number(input.value)));
     if (made) {
       void commit(made);
@@ -12100,18 +12143,24 @@ let pictureSpend: PictureSpendLook | null = null;
 // What is left of the credit of OpenRouter, and whether its sign-in waits for the browser.
 let openRouterCredit: CreditLook | null = null;
 let signingIn = false;
-/** The section of the keys as it stands, with why a key was refused and whether the budget was. */
-function keysSectionHtml(
+/**
+ * Shows the section of the keys as it stands, with why a key was refused and whether the
+ * budget was, each row anew only where it changed: a key that is being typed as the
+ * credit of OpenRouter comes from the network stays in its field.
+ */
+function showKeysSection(
   refused: KeyRefusal | null = null,
   budgetRefused = false,
 ) {
-  return providerKeysHtml(keysListed, locale, {
+  const rows = document.createElement("template");
+  rows.innerHTML = providerKeysHtml(keysListed, locale, {
     refused,
     spend: pictureSpend,
     budgetRefused,
     credit: openRouterCredit,
     signingIn,
   });
+  rewritten<Element>(providerKeysSection, [...rows.content.children]);
 }
 // The left edge of the sidebar: a drag makes it wider or narrower, the arrow keys
 // too, a double click brings back its width at first; the settings keep the width.
@@ -12141,10 +12190,10 @@ grip.addEventListener("pointermove", (event) => {
   const gap = Number.parseFloat(
     getComputedStyle(document.documentElement).getPropertyValue("--gap"),
   );
+  // The canvas follows as the page lays the sidebar out anew, which `refit` hears.
   showSidebarWidth(
     sidebarWidth(event.clientX - gripOffset, innerWidth, gap || 0),
   );
-  repaint();
 });
 grip.addEventListener("pointerup", (event) => {
   grip.releasePointerCapture(event.pointerId);
@@ -12211,7 +12260,7 @@ function applySettings(next: Settings) {
     if (settingsSheet.open) {
       settingsForm.innerHTML = settingsHtml(settings, locale);
       mcpClientsSection.innerHTML = mcpClientsHtml(mcpView, locale);
-      providerKeysSection.innerHTML = keysSectionHtml();
+      showKeysSection();
     }
   }
   showSetup();
@@ -12430,7 +12479,7 @@ styleMenu.addEventListener("click", (event) => {
     void window.app.styleReference({ remove: true });
   }
 });
-window.app.onDocumentChanged(() => queueMicrotask(showStyleReference));
+documents.follow(showStyleReference);
 chatEffortSelect.addEventListener("change", () => {
   void window.app.setSettings({ chatEffort: chatEffortSelect.value });
 });
@@ -12500,12 +12549,12 @@ async function showProviderKeys(
   if (!keysListed.openrouter) {
     openRouterCredit = null;
   }
-  providerKeysSection.innerHTML = keysSectionHtml(refused, budgetRefused);
+  showKeysSection(refused, budgetRefused);
   // The credit of OpenRouter comes after, as OpenRouter answers.
   if (keysListed.openrouter) {
     openRouterCredit = await window.app.openRouterCredit();
     if (keysListed.openrouter) {
-      providerKeysSection.innerHTML = keysSectionHtml(refused, budgetRefused);
+      showKeysSection(refused, budgetRefused);
     }
   }
 }
@@ -12541,7 +12590,7 @@ providerKeysSection.addEventListener("click", async (event) => {
     if (!keysListed.openrouter) {
       openRouterCredit = null;
     }
-    providerKeysSection.innerHTML = keysSectionHtml();
+    showKeysSection();
   } else if (button?.dataset.keyPage) {
     void window.app.openKeyPage(button.dataset.keyPage as KeyProvider);
   } else if (button?.dataset.creditPage) {
@@ -12549,7 +12598,7 @@ providerKeysSection.addEventListener("click", async (event) => {
   } else if (button?.dataset.signIn && !signingIn) {
     // The sign-in waits for the browser, and says so, until OpenRouter gave a key or not.
     signingIn = true;
-    providerKeysSection.innerHTML = keysSectionHtml();
+    showKeysSection();
     const saved = await window.app.signInOpenRouter();
     signingIn = false;
     await showProviderKeys(
@@ -12561,6 +12610,8 @@ providerKeysSection.addEventListener("click", async (event) => {
 settingsSheet.addEventListener("close", () => {
   mcpView = { ...mcpView, made: null, refused: null };
   mcpClientsSection.innerHTML = "";
+  // Nor does a key that was typed and not saved wait for the next time.
+  providerKeysSection.innerHTML = "";
 });
 applySettings(settings);
 window.app.onSettingsChanged(applySettings);
@@ -12717,8 +12768,9 @@ function repaintPen() {
     pen.draft && pen.hover && !pen.dragging
       ? addAnchor(pen.draft, pen.hover)
       : pen.draft;
-  const edit =
-    shown && pathEdit(current, shown, freeName(current, text("kind.path")));
+  // Its name comes with the step: to look for a free one among thousands of objects at
+  // each move of the pointer held the pen up, and the canvas doesn't show it.
+  const edit = shown && pathEdit(current, shown);
   draw(edit ? applyAll(current, edit.operations).document : current);
 }
 function penDown(event: PointerEvent) {
@@ -13021,11 +13073,12 @@ function markTree(selected: readonly string[]) {
   for (const node of tree.querySelectorAll<HTMLElement>(".node[data-object]")) {
     mark(node, chosen.has(node.dataset.object as string));
   }
-  for (const node of tree.querySelectorAll<HTMLElement>(".node[data-group]")) {
-    const members = current
-      ? membersOf(current, node.dataset.group as string)
-      : [];
-    mark(node, members.length > 0 && members.every((id) => chosen.has(id)));
+  const groups = tree.querySelectorAll<HTMLElement>(".node[data-group]");
+  if (groups.length > 0 && current) {
+    const whole = wholeGroups(current, chosen);
+    for (const node of groups) {
+      mark(node, whole.has(node.dataset.group as string));
+    }
   }
 }
 function layerIdOf(target: EventTarget | null): string | null {
@@ -13372,6 +13425,9 @@ let orderDesign: string[] = [];
 let orderShown = 0;
 // Whether the files of the order are being saved, while the button waits.
 let orderSaving = false;
+// The order as reckoned last, which the buttons take from the preview: hundreds of
+// copies take a moment to nest.
+const orderKept = new KeptLast<Order | string>();
 /** The view of all the plates side by side, left of the sheet, as their number changes. */
 function showOrderPlates(plates: number) {
   if (!current || plates === orderShown) {
@@ -13407,24 +13463,30 @@ function orderNow(): Order | string {
   if (font) {
     return text("order.noFont", { font });
   }
-  return orderOf(
-    current,
-    design,
-    {
-      rows: field("rows").value,
-      each: field("each").valueAsNumber,
-      gap: field("gap").valueAsNumber,
-      turn: field("turn").checked,
-    },
-    (object, words) =>
-      outline(
-        words,
-        object.fontSize,
-        straightLayout(object),
-        object.fontFamily,
+  const shown = current;
+  const form = {
+    rows: field("rows").value,
+    each: field("each").valueAsNumber,
+    gap: field("gap").valueAsNumber,
+    turn: field("turn").checked,
+  };
+  return orderKept.of(
+    [shown, orderDesign, ...Object.values(form), settings, locale],
+    () =>
+      orderOf(
+        shown,
+        design,
+        form,
+        (object, words) =>
+          outline(
+            words,
+            object.fontSize,
+            straightLayout(object),
+            object.fontFamily,
+          ),
+        settings,
+        locale,
       ),
-    settings,
-    locale,
   );
 }
 const showOrderPreview = previewSheet(orderSheet, orderForm, () => {
@@ -13631,6 +13693,7 @@ orderForm
   });
 // Closed, the view goes back to the artboard where it showed several plates.
 orderSheet.addEventListener("close", () => {
+  orderKept.forget();
   if (orderShown > 1) {
     fitArtboard();
   }
@@ -14136,30 +14199,19 @@ function askPage(
   detail: string,
   button: string,
 ): Promise<boolean> {
-  alertSheet.innerHTML = alertHtml({
-    kind: "warning",
-    message,
-    detail,
-    buttons: [button, text("file.cancel")],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  return new Promise((resolve) => {
-    alertSheet.onclick = (event) => {
-      const chosen = (event.target as HTMLElement).closest<HTMLElement>(
-        "button[data-answer]",
-      );
-      if (chosen) {
-        alertSheet.onclose = null;
-        alertSheet.close();
-        resolve(chosen.dataset.answer === "0");
-      }
-    };
-    alertSheet.oncancel = null;
-    alertSheet.onclose = () => resolve(false);
-    alertSheet.showModal();
-    alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
-  });
+  return new Promise((resolve) =>
+    alertTurns.ask(
+      {
+        kind: "warning",
+        message,
+        detail,
+        buttons: [button, text("file.cancel")],
+        defaultId: 0,
+        cancelId: 1,
+      },
+      (response) => resolve(response === 0),
+    ),
+  );
 }
 // The sheet of the materials: the library on the left, the one chosen on the right,
 // each change of a field kept at once; a new one starts from the one shown.
@@ -14531,41 +14583,45 @@ layerList.addEventListener("dragend", () => {
 // An alert of the main process, as a sheet of the page: a button answers it, Escape
 // answers Cancel, Enter the default button, which has the focus.
 const alertSheet = document.querySelector("#alert") as HTMLDialogElement;
-let answerShown: ((response: number) => void) | null = null;
-window.app.onAlert((alert) => {
-  // A new alert answers one still open with its Cancel.
-  answerShown?.(-1);
-  alertSheet.innerHTML = alertHtml(alert);
-  let answered = false;
-  const answer = (response: number) => {
-    if (answered) {
-      return;
-    }
-    answered = true;
-    answerShown = null;
-    if (alertSheet.open) {
-      alertSheet.close();
-    }
-    window.app.answerAlert(alert.id, response < 0 ? alert.cancelId : response);
-  };
-  answerShown = answer;
-  alertSheet.onclick = (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
-      "button[data-answer]",
-    );
-    if (button) {
-      answer(Number(button.dataset.answer));
-    }
-  };
-  alertSheet.oncancel = (event) => {
-    event.preventDefault();
-    answer(alert.cancelId);
-  };
-  // Chromium may close it on Escape without a cancel event: that answers Cancel too.
-  alertSheet.onclose = () => answer(alert.cancelId);
-  alertSheet.showModal();
+// The questions of the main process and those of the page take turns in it, each until
+// it is answered; the main process asking anew answers its question before with Cancel.
+const alertTurns = new AlertTurns((request) => {
+  if (!request) {
+    alertSheet.close();
+    return;
+  }
+  alertSheet.innerHTML = alertHtml(request);
+  if (!alertSheet.open) {
+    alertSheet.showModal();
+  }
   alertSheet.querySelector<HTMLButtonElement>("button.default")?.focus();
 });
+alertSheet.addEventListener("click", (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
+    "button[data-answer]",
+  );
+  if (button) {
+    alertTurns.answered(Number(button.dataset.answer));
+  }
+});
+alertSheet.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  alertTurns.answered();
+});
+// Chromium may close it on Escape without a cancel event: that answers Cancel too. The
+// event of a sheet closed here comes later, when it may show the next alert already.
+alertSheet.addEventListener("close", () => {
+  if (!alertSheet.open) {
+    alertTurns.answered();
+  }
+});
+window.app.onAlert((alert) =>
+  alertTurns.ask(
+    alert,
+    (response) => window.app.answerAlert(alert.id, response),
+    true,
+  ),
+);
 
 // The frame of the selection, which scales and turns it.
 /** The box around the boxes, or null without any. */
@@ -14728,7 +14784,7 @@ async function showAdjusted(id: string, raster: Raster) {
     return;
   }
   adjustBusy = true;
-  while (adjustNext && adjusting && current) {
+  while (adjustNext && sliderHold.held && current) {
     const next = adjustNext;
     adjustNext = null;
     const picture = current.objects[next.id];
@@ -14742,7 +14798,7 @@ async function showAdjusted(id: string, raster: Raster) {
             most: ADJUSTING_PIXELS,
           })
         : null;
-    if (src && adjusting && current?.objects[next.id] === picture) {
+    if (src && sliderHold.held && current?.objects[next.id] === picture) {
       draw(
         applyAll(current, [
           {
@@ -15846,6 +15902,16 @@ async function layeredStep(
     : null;
 }
 
+/**
+ * Why the page couldn't do what the main process asked, for its answer: the failure goes
+ * into the report of problems, and a trap of CanvasKit starts the canvas again.
+ */
+function failedHere(why: unknown, what: string): string {
+  keepProblem(why);
+  renewKit?.(why);
+  return `the window couldn't ${what}: ${failureMessage(why)}`;
+}
+
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 // The document of a request comes as a patch on the last one that the page got, else
@@ -15857,7 +15923,9 @@ window.app.onGeometry((carried) => {
     window.app.answerGeometry(id, MISSED_BASE);
     return;
   }
-  void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
+  void answered(
+    answerOf(asked, request, () => window.app.geometryProgress(id)),
+    (why) => ({ unavailable: failedHere(why, "make the step") }),
     (answer) => window.app.answerGeometry(id, answer),
   );
 });
@@ -15944,12 +16012,8 @@ async function upscaleStep(
   upscaledLocally = request.method === "model" && made.local ? id : null;
   return upscaleEdit(asked, id, made.src, made.engraved);
 }
-/**
- * What the model made four times larger of the pictures that came last, by the picture
- * that each came as: a new size of one takes it again at once, without the minutes of
- * the model. Two at most, as each holds many megabytes.
- */
-const ppiLarger = new Map<string, Pixels>();
+/** What the model made four times larger of the pictures that came last, for a new size of one. */
+const ppiLarger = new LargerPictures();
 
 /**
  * The step that brings a picture to 500 pixels per inch of its size, from the picture
@@ -15969,8 +16033,7 @@ async function ppiStep(
   }
   const unscaled = picture.unscaled;
   // What the model made of it before moves to the worker, and back with the answer.
-  const larger = ppiLarger.get(unscaled);
-  ppiLarger.delete(unscaled);
+  const larger = ppiLarger.take(unscaled);
   const made = await sharpening(
     {
       kind: "ppi",
@@ -15990,10 +16053,7 @@ async function ppiStep(
       showDepthLook({ kind: "ppi", name: picture.name, done, total }),
   );
   if (made?.larger) {
-    ppiLarger.set(unscaled, made.larger);
-    for (const old of [...ppiLarger.keys()].slice(0, -2)) {
-      ppiLarger.delete(old);
-    }
+    ppiLarger.keep(unscaled, made.larger);
   }
   return made ? ppiEdit(asked, id, made.src, made.engraved, made.sharp) : null;
 }
@@ -16296,39 +16356,56 @@ void fetch("fonts/Inter-Regular.woff")
     fonts.set(FONT_FAMILY, font);
   })
   .catch((error: Error) => console.warn("The font didn't load:", error));
-/** The fonts that the page has read, by their families: Inter, and those asked for. */
-const fonts = new Map<string, OutlineFont>();
 /** The bytes of a data URL. */
 function bytesOfUrl(url: string): ArrayBuffer {
   return dataUrlBytes(url).buffer as ArrayBuffer;
 }
+/** A font of its bytes, whose letters are read as they are asked for: a font of Chinese holds tens of thousands. */
+async function parsedFont(bytes: ArrayBuffer): Promise<OutlineFont> {
+  await opentypeLoaded();
+  return opentype.parse(bytes, { lowMemory: true });
+}
+/**
+ * The font of a family from what the document keeps of it, or of this computer; null
+ * where neither has it. One `listed` is only for its preview in the list of the fonts,
+ * and the main process doesn't keep it for texts along a curve.
+ */
+async function readFont(
+  family: string,
+  own: string | null,
+  listed = false,
+): Promise<OutlineFont | null> {
+  const bytes = own
+    ? bytesOfUrl(own)
+    : family === FONT_FAMILY
+      ? null
+      : ((await window.app.fontBytes(family, listed))?.slice().buffer ?? null);
+  return bytes
+    ? parsedFont(bytes as ArrayBuffer).catch((): null => null)
+    : null;
+}
+/** The fonts that the page has read, by their families: Inter, and those of its texts. */
+const fonts = new FontCache<OutlineFont>(readFont);
+// A font may have been installed while another program was in front.
+addEventListener("focus", () => fonts.forgetMissing());
 /**
  * The font of a family, read once: one that the document keeps, or one of this
  * computer; null for one that neither has.
  */
 async function fontFor(family: string): Promise<OutlineFont | null> {
-  const known = fonts.get(family) ?? singleLineFont(family);
-  if (known) {
-    fonts.set(family, known);
-    return known;
+  const single = fonts.has(family) ? null : singleLineFont(family);
+  if (single) {
+    fonts.set(family, single);
   }
-  const own = current?.fonts?.[family];
-  const bytes = own
-    ? bytesOfUrl(own.src)
-    : family === FONT_FAMILY
-      ? null
-      : ((await window.app.fontBytes(family))?.slice().buffer ?? null);
-  if (!bytes) {
-    return null;
-  }
-  try {
-    await opentypeLoaded();
-    const parsed = opentype.parse(bytes as ArrayBuffer);
-    fonts.set(family, parsed);
-    return parsed;
-  } catch {
-    return null;
-  }
+  return fonts.read(family, current?.fonts?.[family]?.src ?? null);
+}
+/** A font for its preview in the list, which goes again once it is drawn: together, the fonts of a computer take gigabytes. */
+async function listedFont(family: string): Promise<OutlineFont | null> {
+  return (
+    fonts.get(family) ??
+    singleLineFont(family) ??
+    readFont(family, current?.fonts?.[family]?.src ?? null, true)
+  );
 }
 /**
  * The step that bends a text by the radius of another object as given, where it
@@ -16477,7 +16554,7 @@ inspector.addEventListener("input", (event) => {
   if (!(key && id && picture?.kind === "image" && picture.raster)) {
     return;
   }
-  adjusting = true;
+  sliderHold.move();
   const value = valueOfSlider(key, Number(input.value));
   const typed = input.parentElement?.querySelector<HTMLInputElement>(
     `input[name="${key}"]`,
@@ -16495,7 +16572,7 @@ inspector.addEventListener("input", (event) => {
   if (input.name !== "bend-angle" || !current) {
     return;
   }
-  bending = true;
+  sliderHold.move();
   // The angle beside it follows, straight near the middle as letting go makes it.
   const snapped = snapBend(Number(input.value));
   const typed = input.parentElement?.querySelector<HTMLInputElement>(
@@ -16509,6 +16586,20 @@ inspector.addEventListener("input", (event) => {
     draw(applyAll(current, made.operations).document);
   }
 });
+
+// A slider brought back to where it began sends no change: the inspector follows the
+// selection again all the same, once the pointer is let go wherever it is.
+for (const type of ["pointerup", "pointercancel"]) {
+  addEventListener(
+    type,
+    () =>
+      sliderHold.pointerUp(
+        () => repaint(),
+        (run) => setTimeout(run),
+      ),
+    { capture: true },
+  );
+}
 
 /** The outline of a text in a font that the page has read, or null before it is. */
 function outline(
@@ -16642,7 +16733,7 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
           const family = place.dataset.preview as string;
-          void fontFor(family).then((each) => {
+          void listedFont(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
             const svg = fontPreviewSvg(
               d,
@@ -16709,8 +16800,7 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
       }
       closeFonts();
       try {
-        await opentypeLoaded();
-        fonts.set(loaded.family, opentype.parse(bytesOfUrl(loaded.src)));
+        fonts.set(loaded.family, await parsedFont(bytesOfUrl(loaded.src)));
       } catch {
         return;
       }
@@ -17274,8 +17364,10 @@ window.app.onCompare((carried) => {
     window.app.answerCompare(id, MISSED_BASE);
     return;
   }
-  void compareAnswer(asked, request).then((answer) =>
-    window.app.answerCompare(id, answer),
+  void answered(
+    compareAnswer(asked, request),
+    (why) => failedHere(why, "compare the methods"),
+    (answer) => window.app.answerCompare(id, answer),
   );
 });
 /** The previews that the chat asked for, of the methods that the sheet made, or why there are none. */
@@ -17389,15 +17481,6 @@ layeredForm.addEventListener("submit", (event) => {
 // the canvas beside the sheet while it is open and as the numbers change; nothing is a
 // step until its button. A refusal shows nothing, and says why only on the button.
 type SheetMade = Edit | string | null;
-/** Makes the preview anew at the next frame, once however often it is asked. */
-function scheduleSheetPreview() {
-  if (!sheetPreviewFrame) {
-    sheetPreviewFrame = requestAnimationFrame(() => {
-      sheetPreviewFrame = 0;
-      void showSheetPreview();
-    });
-  }
-}
 /** Makes the sheet preview what `made` makes; the returned function shows it now. */
 function previewSheet(
   sheet: HTMLDialogElement,
@@ -17405,15 +17488,24 @@ function previewSheet(
   made: () => SheetMade | Promise<SheetMade>,
 ): () => void {
   sheet.classList.add("previews");
+  // What the fields said as the preview was asked for last.
+  let said = "";
+  const says = () => fieldsSay(form.elements as Iterable<HTMLInputElement>);
   const show = () => {
     if (!sheet.open) {
       return;
     }
     sheetPreview = made;
-    scheduleSheetPreview();
+    said = says();
+    previewPace.ask();
   };
   form.addEventListener("input", show);
-  form.addEventListener("change", show);
+  // Leaving a field says again what its last key said, for which the preview is made.
+  form.addEventListener("change", () => {
+    if (says() !== said) {
+      show();
+    }
+  });
   sheet.addEventListener("close", () => {
     if (sheetPreview === made) {
       endSheetPreview();
@@ -17429,6 +17521,7 @@ async function showSheetPreview() {
     return;
   }
   sheetPreviewBase = base;
+  const started = performance.now();
   let shown: Document | null = null;
   try {
     const made = await make();
@@ -17445,12 +17538,14 @@ async function showSheetPreview() {
   looking = shown;
   draw(looking ?? base);
   canvas.dataset.previewing = String(looking !== null);
+  previewPace.took(performance.now() - started);
 }
 /** Ends the preview; the canvas shows the document again, unless a step comes at once. */
 function endSheetPreview(repaintNow = true) {
   sheetPreview = null;
   sheetPreviewBase = null;
   sheetPreviewRun += 1;
+  previewPace.end();
   delete canvas.dataset.previewing;
   if (looking) {
     looking = null;
@@ -17508,11 +17603,17 @@ async function openGridSheet(
   material: string | null = drawingMaterial(),
 ) {
   await sheetsLoaded();
-  gridForm.innerHTML = testGridSheetHtml(
-    process,
-    locale,
-    library.materials,
-    material,
+  redrawn(
+    gridForm,
+    () => {
+      gridForm.innerHTML = testGridSheetHtml(
+        process,
+        locale,
+        library.materials,
+        material,
+      );
+    },
+    document.activeElement,
   );
   showGridSummary();
   if (!gridSheet.open) {
@@ -17658,7 +17759,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
   );
   const plates = current ? platesOf(current) : 1;
   const live = liveSheet();
-  laserForm.innerHTML = laserSheetHtml(
+  const html = laserSheetHtml(
     // The holders that no area keeps free yet, whose button keeps them free; the live
     // picture where it is open.
     {
@@ -17685,6 +17786,14 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     chosen,
     bedView,
     current ? markGroups(current).length > 0 : false,
+  );
+  // A step of an agent that comes while a number is typed leaves the cursor in it.
+  redrawn(
+    laserForm,
+    () => {
+      laserForm.innerHTML = html;
+    },
+    document.activeElement,
   );
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
@@ -18904,9 +19013,9 @@ addEventListener("keydown", (event) => {
   }
 });
 // The sheet follows the document: a photo taken shows its boxes.
-window.app.onDocumentChanged(() => {
+documents.follow(() => {
   if (laserSheet.open) {
-    queueMicrotask(() => showLaser(laserFields()));
+    showLaser(laserFields());
   }
 });
 // The sheet that reports a problem: the report of the last errors, to read, then to
@@ -19477,22 +19586,17 @@ function placeMarks() {
 
 /** A note of the page that what it was asked can't be done, as an alert with OK. */
 function tell(message: string, detail: string) {
-  alertSheet.innerHTML = alertHtml({
-    kind: "error",
-    message,
-    detail,
-    buttons: [text("file.ok")],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  alertSheet.onclick = (event) => {
-    if ((event.target as HTMLElement).closest("button[data-answer]")) {
-      alertSheet.close();
-    }
-  };
-  alertSheet.oncancel = null;
-  alertSheet.onclose = null;
-  alertSheet.showModal();
+  alertTurns.ask(
+    {
+      kind: "error",
+      message,
+      detail,
+      buttons: [text("file.ok")],
+      defaultId: 0,
+      cancelId: 0,
+    },
+    () => {},
+  );
 }
 
 // Peel tabs for die-cut stickers: each selected closed shape gets its tab, cut
@@ -20003,7 +20107,16 @@ papercraftForm.addEventListener("change", (event) => {
       (event.target as HTMLInputElement).name,
     )
   ) {
-    papercraftForm.innerHTML = papercraft.papercraftSheetHtml(state, locale);
+    redrawn(
+      papercraftForm,
+      () => {
+        papercraftForm.innerHTML = papercraft.papercraftSheetHtml(
+          state,
+          locale,
+        );
+      },
+      document.activeElement,
+    );
   }
 });
 papercraftForm.addEventListener("click", async (event) => {
@@ -20289,8 +20402,7 @@ async function readTemplateFonts(
     }
     if (own && !current?.fonts?.[family]) {
       try {
-        await opentypeLoaded();
-        fonts.set(family, opentype.parse(bytesOfUrl(own.src)));
+        fonts.set(family, await parsedFont(bytesOfUrl(own.src)));
       } catch {
         // Its texts keep the outlines they were saved with.
       }
@@ -20722,7 +20834,11 @@ mechanismForm.addEventListener("change", (event) => {
     const kit = mechanismChanging
       ? current.groups?.[mechanismChanging]?.mechanism
       : undefined;
-    showMechanismForm(select.value as MechanismKind, kit);
+    redrawn(
+      mechanismForm,
+      () => showMechanismForm(select.value as MechanismKind, kit),
+      document.activeElement,
+    );
   }
 });
 hideRefusal(mechanismForm);
@@ -21024,7 +21140,6 @@ function withPassUi<T extends { readonly passes?: unknown } | null>(
 }
 /** The stack and the canvas shown again after a change of the stack's state. */
 function passShowAgain() {
-  canvas.dataset.passTool = passUi.tool ?? "";
   if (current) {
     showInspector(current, stillThere(current, selection));
   }
@@ -21040,7 +21155,6 @@ async function passDo(
   }
   if (action.kind === "edit") {
     passUi = { ...action.ui, note: "" };
-    canvas.dataset.passTool = passUi.tool ?? "";
     await commit(action.edit);
     return;
   }
@@ -21165,6 +21279,7 @@ function drawPasses(
 ) {
   const picture = passTarget(shown);
   canvas.dataset.passes = picture?.passes ? (passUi.look ?? "mask") : "";
+  canvas.dataset.passTool = toolOver(passUi, passUiOf, picture) ?? "";
   if (!picture?.passes) {
     return;
   }
@@ -21175,6 +21290,23 @@ function drawPasses(
   }
   if (passShown?.id === picture.id) {
     drawPassOverlay(kit, surface, passShown.overlay, shownView);
+  }
+  // The stroke that the brush draws now, which the mask takes once it is let go.
+  const pass = picture.passes.passes[activeOf(picture.passes, passUi)];
+  if (passStroke?.id === picture.id && pass) {
+    drawPassStroke(
+      kit,
+      surface,
+      {
+        transform: picture.transform,
+        width: picture.width,
+        height: picture.height,
+        points: passStroke.points,
+        brush: passUi.brush,
+        tint: passUi.tool === "brush" ? tintOf(pass) : null,
+      },
+      shownView,
+    );
   }
 }
 /** Makes what the canvas shows over a picture: the tint of the mask of the pass being edited, or the prints on the material. */
@@ -21280,6 +21412,7 @@ function passDown(event: PointerEvent, shownView: View): boolean {
   }
   passStroke = { id: picture.id, points: [share] };
   canvas.setPointerCapture(event.pointerId);
+  liveRedraw();
   return true;
 }
 canvas.addEventListener("pointermove", (event) => {
@@ -21291,6 +21424,14 @@ canvas.addEventListener("pointermove", (event) => {
   const local = pictureShare(picture, false, pointIn(event, view), true);
   if (local) {
     passStroke.points.push(local);
+    liveRedraw();
+  }
+});
+// A stroke that the system took away, as a gesture of the pen does, makes no step.
+canvas.addEventListener("pointercancel", () => {
+  if (passStroke) {
+    passStroke = null;
+    liveRedraw();
   }
 });
 canvas.addEventListener("pointerup", () => {
@@ -21298,7 +21439,12 @@ canvas.addEventListener("pointerup", () => {
   passStroke = null;
   const picture = stroke && current?.objects[stroke.id];
   if (stroke && picture?.kind === "image") {
-    void passDo(picture, passStrokeEdit(picture, passUi, stroke.points));
+    const action = passStrokeEdit(picture, passUi, stroke.points);
+    void passDo(picture, action);
+    // A mask with as many strokes as it takes gets no more: this one goes again.
+    if (!action) {
+      liveRedraw();
+    }
   }
 });
 

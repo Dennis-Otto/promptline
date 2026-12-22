@@ -302,6 +302,25 @@ function itemHtml(
  */
 export const TREE_PART = 60;
 
+/**
+ * The groups of which every object is selected, found in one pass over the objects, as
+ * the tree marks its groups anew at each change of the selection, such as each frame of
+ * a selection rectangle.
+ */
+export function wholeGroups(
+  document: Document,
+  selected: ReadonlySet<Id>,
+): ReadonlySet<Id> {
+  const whole = new Set<Id>();
+  const parted = new Set<Id>();
+  for (const { id, group } of Object.values(document.objects)) {
+    if (group) {
+      (selected.has(id) ? whole : parted).add(group);
+    }
+  }
+  return new Set([...whole].filter((group) => !parted.has(group)));
+}
+
 /** Which parts of the tree of a layer show in full; the others wait as placeholders. */
 export type TreeParts = (layer: Id, part: number) => boolean;
 

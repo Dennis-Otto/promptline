@@ -5108,10 +5108,12 @@ export function startApp(
     );
     // The fonts of the system, and a font file that the user loads.
     ipcMain.handle("fonts", () => fonts.families());
-    // The main process keeps each font it reads, for the texts along a curve.
-    ipcMain.handle("font-bytes", async (_event, family: unknown) => {
+    // The main process keeps each font it reads, for the texts along a curve, but not
+    // those that the list of the fonts only previews: hundreds of them take gigabytes,
+    // and reading one of Chinese holds everything up for a second.
+    ipcMain.handle("font-bytes", async (_event, family: unknown, listed) => {
       const bytes = await fonts.bytes(family);
-      if (typeof family === "string") {
+      if (typeof family === "string" && listed !== true) {
         learnFont(family, bytes);
       }
       return bytes;

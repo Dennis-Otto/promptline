@@ -4355,6 +4355,28 @@ async function steps(page, app) {
     [textId, half],
     { timeout: 5_000 },
   );
+  // Brought back to where it began, the slider sends no change, as Chromium has it: the
+  // inspector follows the selection again all the same once the pointer is let go.
+  const bent = await arcOf();
+  await bendSlider.evaluate((input) => {
+    const began = input.value;
+    for (const value of ["20", "40", began]) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    input.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await bendSlider.waitFor({ state: "detached", timeout: 5_000 });
+  expect(
+    (await arcOf()) === bent,
+    "The slider brought back to where it began bent the text.",
+  );
+  await page.click('[data-panel="layers"]');
+  await page.click(`#layers .node[data-object="${textId}"]`);
+  await page.click('[data-panel="inspector"]');
+  await bendSlider.waitFor({ state: "visible", timeout: 5_000 });
   // It takes the radius of a circle where it stands, and follows it.
   const circle = await page.evaluate(
     async () =>
@@ -4665,7 +4687,29 @@ async function steps(page, app) {
     buttons.map((button) => button.textContent).join(),
   );
   expect(order === "Don't Save,Cancel,Save", `The sheet offers ${order}.`);
+  // A note of the page, as that a drawing without a print takes no alignment marks,
+  // waits for the answer rather than taking the place of the question.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "align-marks",
+    ),
+  );
+  await page.waitForTimeout(200);
+  expect(
+    (await page.textContent("#alert-title")) === asked,
+    "A note of the page took the place of the question about the changes.",
+  );
   await page.click('#alert button[data-answer="2"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#alert")?.open &&
+      document.querySelector("#alert-title")?.textContent ===
+        "No alignment marks",
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#alert button[data-answer="0"]');
   await page.waitForSelector("#alert[open]", { state: "detached" });
   expect(
     (await title()) === "Untitled — Edited",
@@ -11237,6 +11281,43 @@ async function o1PassesSteps(page, app) {
       `The picks of the white are ${JSON.stringify(mask.picks)}.`,
     );
     await page.click('#panel-inspector [data-act="pass:tool:pick"]');
+    // The brush paints the mask, one stroke for each time that the pointer goes down,
+    // as a step that undo takes back; its cursor goes with the picture.
+    await page.click('#panel-inspector [data-act="pass:tool:brush"]');
+    const passTool = (tool) =>
+      page.waitForFunction(
+        (tool) => document.querySelector("#canvas")?.dataset.passTool === tool,
+        tool,
+        { timeout: 5_000 },
+      );
+    const strokes = (count) =>
+      page.waitForFunction(
+        async (count) =>
+          (
+            (await window.app.document()).objects["night-window"].passes
+              .passes[1].mask.strokes ?? []
+          ).length === count,
+        count,
+        { timeout: 15_000 },
+      );
+    await passTool("brush");
+    const [brushX, brushY] = await at([65, 70]);
+    await page.mouse.move(brushX, brushY);
+    await page.mouse.down();
+    await page.mouse.move(brushX + 30, brushY, { steps: 4 });
+    await page.mouse.up();
+    await strokes(1);
+    await page.evaluate(() => window.app.undo());
+    await strokes(0);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Escape");
+    await passTool("");
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="night-window"]');
+    await page.click('[data-panel="inspector"]');
+    await passTool("brush");
+    await page.click('#panel-inspector [data-act="pass:tool:brush"]');
+    await passTool("");
     // On the material, with the white; then back to the mask.
     await page.click('#panel-inspector [data-act="pass:look:white"]');
     await page.waitForFunction(
@@ -19707,6 +19788,18 @@ async function materialPickerSteps(page, app) {
   expect(
     tested.open && tested.test === "walnut-3" && tested.drawing === "plywood-3",
     `After the library, the material test shows ${JSON.stringify(tested)}.`,
+  );
+  // Another process writes the sheet anew with the values that fit it, and its list
+  // keeps the focus, so that the arrow keys go on through it.
+  await page.focus('#grid-form [name="process"]');
+  await page.selectOption('#grid-form [name="process"]', "score");
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector('#grid-form [name="process"]');
+      return list?.value === "score" && document.activeElement === list;
+    },
+    null,
+    { timeout: 5_000 },
   );
   await page.click('#grid-form [data-grid="cancel"]');
   await page.waitForSelector("#grid-sheet", { state: "hidden" });
