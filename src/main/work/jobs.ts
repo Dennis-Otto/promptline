@@ -51,6 +51,7 @@ import {
 } from "../../shared/camera/stitch.ts";
 import type { ChatLog } from "../../shared/chat-log.ts";
 import type { Block } from "../../shared/crystal/columns.ts";
+import { fieldMesh } from "../../shared/crystal/field-mesh.ts";
 import {
   blockOf,
   crystalPieces,
@@ -81,6 +82,7 @@ import {
   type CrystalView,
   crystalPicture,
 } from "../../shared/crystal/render.ts";
+import type { Field } from "../../shared/crystal/solid.ts";
 import { type Box3, tightBox } from "../../shared/crystal/solid.ts";
 import { keysOf, withSource } from "../../shared/document/acknowledge.ts";
 import type { BedPhoto } from "../../shared/document/bed.ts";
@@ -222,6 +224,18 @@ export function listedFinding(finding: Finding): ListedFinding {
     ...(more > 0 ? { morePlaces: more } : {}),
     ...(moreIds > 0 ? { moreIds } : {}),
   };
+}
+
+/** The model that a kit is made of: its mesh, the bytes of its file, or one that the drawing holds or the chat describes. */
+export type KitModel =
+  | { readonly mesh: Mesh }
+  | { readonly bytes: Uint8Array; readonly format: ModelFormat }
+  | { readonly held: ModelOf };
+
+/** The mesh of a model of the drawing: its own, or the surface of its solid. */
+function meshHeld(held: ModelOf): Mesh {
+  const model = model3dOf(held);
+  return model.mesh ?? fieldMesh(model.field as Field, model.box);
 }
 
 /**
@@ -719,14 +733,16 @@ export const JOBS = {
     model,
     options,
   }: {
-    model:
-      | { readonly mesh: Mesh }
-      | { readonly bytes: Uint8Array; readonly format: ModelFormat };
+    model: KitModel;
     options: KitOptions;
   }): Kit | { readonly refused: KitNote } => {
     try {
       return kitOf(
-        "mesh" in model ? model.mesh : readModel(model.bytes, model.format),
+        "mesh" in model
+          ? model.mesh
+          : "held" in model
+            ? meshHeld(model.held)
+            : readModel(model.bytes, model.format),
         options,
       );
     } catch (error) {

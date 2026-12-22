@@ -106,6 +106,7 @@ Each tool describes itself in full to the agent that connects. These tables say 
 | `list_parts` | Lists the parts that the laser cuts out, each with its plate, box, area, holes and place in 3D |
 | `place_parts` | Places parts as they go together: corner, facing, turn, tilt, and what each is glued on; says what doesn't fit and which engravings are hidden |
 | `assemble_parts` | Puts boxes, kits and slotted plates together in 3D by their joints, in one step ([put the parts together](3d.md#put-the-parts-together)) |
+| `make_board_kit` | Makes a piece of boards from where they lie in space, such as a birdhouse or a shelf, with fingers, tabs and slots, on plates and together in 3D ([in your words](3d.md#a-piece-of-boards-in-your-words)) |
 | `make_flat_parts` | Takes a 3D model, such as an STL or a 3MF, apart into boards and layers for the laser, on plates and together in 3D ([a 3D model in flat parts](3d.md#a-3d-model-in-flat-parts)) |
 | `set_joints` | Sets the hinges and slides of the model, each with its axis and how far it moves |
 | `label_parts` | Scores the letter of the guide onto each part, where the piece hides it ([part letters](#part-letters)) |

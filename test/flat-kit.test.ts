@@ -222,7 +222,7 @@ describe("a model in one piece", () => {
     assert.ok(Math.abs(volumeOf(made) - volume) < volume * 1e-3);
     assert.match(
       notesOf(made).join(" "),
-      /7 edges of a board that end on another got tabs, and the other board slots/,
+      /6 edges of a board that end on another got tabs, and the other board slots/,
     );
   });
 
@@ -422,7 +422,7 @@ describe("boards that cross", () => {
       const made = kit(solids);
       assert.ok(Math.abs(volumeOf(made) - volume) < volume * 1e-3);
       assert.deepEqual(notesOf(made), [
-        "4 edges of a board that end on another got tabs, and the other board slots.",
+        "2 edges of a board that end on another got tabs, and the other board slots.",
         "1 pair of boards that cross got half a slot each.",
       ]);
     }

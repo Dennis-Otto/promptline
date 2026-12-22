@@ -4124,6 +4124,7 @@ const EN = {
   "flat.name.stands": "next layer",
   "flat.name.other": "Cut from a sheet of {thickness} mm",
   "chat.tool.make_flat_parts": "Take a 3D model apart into flat parts",
+  "chat.tool.make_board_kit": "Make a piece of boards",
   // Alignment marks: the O1 prints them beside a design, the X1 or the C1 finds them
   // and lays the cut lines onto the print.
   "marks.layer": "Alignment marks",
@@ -8566,6 +8567,7 @@ const DE: Record<MessageKey, string> = {
   "flat.name.stands": "nächste Schicht",
   "flat.name.other": "Aus {thickness} mm dickem Material geschnitten",
   "chat.tool.make_flat_parts": "Ein 3D-Modell in flache Teile zerlegen",
+  "chat.tool.make_board_kit": "Aus Brettern bauen",
   "marks.layer": "Ausrichtmarken",
   "marks.mark": "Ausrichtmarke",
   "marks.placed":

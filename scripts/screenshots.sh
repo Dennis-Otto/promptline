@@ -26,6 +26,7 @@
 #     preview), box (a chest with finger joints, then for thicker plywood), series (key
 #     rings for a list of names, with their price), papercraft (a model of 3D unfolded),
 #     flat-parts (a model of 3D taken apart into boards, which come together again),
+#     board-kit (a spice rack made of boards that the chat describes),
 #     material-test (its sheet, the grid, and a cell kept as a preset), and of the views
 #     in 3D apart (the chest taken apart), lock (a number lock and its lid) and crystal
 #     (an armillary sphere in its block, turning once);

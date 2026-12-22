@@ -4,12 +4,8 @@
  * up in the thread of the work, its parts nested onto plates for the sheets that they are
  * cut from, put together again in the 3D view, and all of it one step.
  */
-import {
-  type Mesh,
-  type ModelFormat,
-  modelFormatOf,
-} from "../shared/crystal/mesh.ts";
-import { model3dOf } from "../shared/crystal/model3d.ts";
+import { type Mesh, modelFormatOf } from "../shared/crystal/mesh.ts";
+import { type SolidNode, solidProblem } from "../shared/crystal/solid.ts";
 import { withoutPixels } from "../shared/document/dxf.ts";
 import {
   type Document,
@@ -23,6 +19,8 @@ import { lookOf, type NestProgress } from "../shared/document/nest-job.ts";
 import { applyAll, type Operation } from "../shared/document/operations.ts";
 import { plateObjects } from "../shared/document/plate-objects.ts";
 import { namePlateEdit, type PlatesEdit } from "../shared/document/plates.ts";
+import { emptiedGroups } from "../shared/document/refs.ts";
+import { type DescribedBoard, meshOfBoards } from "../shared/flat/boards.ts";
 import {
   KIT_NAMES,
   type KitNames,
@@ -33,12 +31,18 @@ import {
   sameSheet,
   sheetsOf,
 } from "../shared/flat/edit.ts";
-import type { Kit, KitBody, KitWay, Up } from "../shared/flat/kit.ts";
+import {
+  DEFAULT_SHEET,
+  type Kit,
+  type KitBody,
+  type KitWay,
+  type Up,
+} from "../shared/flat/kit.ts";
 import { type KitNote, note, noteText } from "../shared/flat/notes.ts";
 import type { NestLook } from "../shared/nest-look.ts";
 import type { Mesh as PaperMesh } from "../shared/papercraft/mesh.ts";
 import type { Nesting } from "./nesting.ts";
-import type { Work } from "./work/jobs.ts";
+import type { KitModel, Work } from "./work/jobs.ts";
 
 /** The least and the most of each number that is asked, in mm. */
 export const FLAT_LIMITS = {
@@ -52,7 +56,11 @@ export type FlatSource =
   | { readonly kind: "file"; readonly file: string }
   /** A picture of the drawing that holds a model, by its id. */
   | { readonly kind: "picture"; readonly id: Id }
-  | { readonly kind: "solidcraft"; readonly body?: string | undefined };
+  | { readonly kind: "solidcraft"; readonly body?: string | undefined }
+  /** A body that the chat describes as shapes, such as an animal, for layers. */
+  | { readonly kind: "solid"; readonly solid: SolidNode }
+  /** Boards that the chat describes, which make_board_kit makes a piece of. */
+  | { readonly kind: "boards"; readonly boards: readonly DescribedBoard[] };
 
 /** What the window or the chat asks. */
 export interface FlatAsk {
@@ -73,6 +81,8 @@ export interface FlatAsk {
   readonly letters?: boolean | undefined;
   readonly name?: string | undefined;
   readonly names?: KitNames | undefined;
+  /** The objects of an earlier kit that go in the same step, as the new one takes their place. */
+  readonly replaces?: readonly Id[] | undefined;
 }
 
 /** What taking a model apart takes from the app. */
@@ -123,11 +133,6 @@ export interface FlatMade {
   readonly notes: readonly KitNote[];
 }
 
-/** The model that a kit is made of: its mesh, or the bytes of its file. */
-type FlatModel =
-  | { readonly mesh: Mesh }
-  | { readonly bytes: Uint8Array; readonly format: ModelFormat };
-
 /** A mesh of SolidCraft as the readers of files give one. */
 function plainMesh(mesh: PaperMesh): Mesh {
   return {
@@ -151,7 +156,15 @@ function firstEmptyPlate(document: Document): number {
 async function modelFrom(
   host: FlatHost,
   source: FlatSource,
-): Promise<{ model: FlatModel; name: string; up: Up }> {
+  sheet: number | null,
+): Promise<{ model: KitModel; name: string; up: Up }> {
+  if (source.kind === "boards") {
+    return {
+      model: { mesh: meshOfBoards(source.boards, sheet ?? DEFAULT_SHEET) },
+      name: "Boards",
+      up: "z",
+    };
+  }
   if (source.kind === "solidcraft") {
     if (!host.solidcraft) {
       throw new DocumentError("This client has no SolidCraft.");
@@ -164,17 +177,20 @@ async function modelFrom(
   }
   if (source.kind === "picture") {
     const picture = host.history.document.objects[source.id];
-    const held =
-      picture?.kind === "image" && picture.model
-        ? model3dOf(picture.model).mesh
-        : null;
-    if (!held) {
+    if (picture?.kind !== "image" || !picture.model) {
       throw new DocumentError(
-        `${picture?.name ?? source.id} holds no model of 3D to take apart: give its file, or an object that add_3d_model made of one model.`,
+        `${picture?.name ?? source.id} holds no model of 3D to take apart: give its file, or an object that add_3d_model made.`,
       );
     }
     // A model on the drawing looks out of it, as a GLB does, its y up.
-    return { model: { mesh: held }, name: picture?.name as string, up: "y" };
+    return { model: { held: picture.model }, name: picture.name, up: "y" };
+  }
+  if (source.kind === "solid") {
+    const problem = solidProblem(source.solid);
+    if (problem) {
+      throw new DocumentError(`The solid is wrong: ${problem}.`);
+    }
+    return { model: { held: { solid: source.solid } }, name: "Solid", up: "y" };
   }
   const format = modelFormatOf(source.file);
   if (!host.read || format === null) {
@@ -189,6 +205,50 @@ async function modelFrom(
     name: (source.file.split(/[\\/]/).pop() as string).replace(/\.[^.]*$/, ""),
     up: format === "glb" ? "y" : "z",
   };
+}
+
+/** Whether an entry of an assembly stays, by its key and what it holds. */
+type Stays<T> = (key: string, value: T) => boolean;
+
+/** The operations that take objects away, with the groups that then hold nothing, and where they lay and moved in 3D. */
+function removalOf(document: Document, ids: readonly Id[]): Operation[] {
+  if (ids.length === 0) {
+    return [];
+  }
+  const gone = new Set(ids);
+  const { assembly } = document;
+  const kept = <T>(each: Readonly<Record<string, T>>, stays: Stays<T>) =>
+    Object.fromEntries(
+      Object.entries(each).filter(([key, value]) => stays(key, value)),
+    );
+  const stays = (id: string) => !gone.has(id);
+  return [
+    ...ids.map((id): Operation => ({ type: "remove-object", id })),
+    ...emptiedGroups(document, ids).map(
+      (id): Operation => ({ type: "remove-group", id }),
+    ),
+    ...(assembly
+      ? [
+          {
+            type: "set-assembly" as const,
+            assembly: {
+              ...assembly,
+              parts: kept(assembly.parts, stays),
+              ...(assembly.left ? { left: kept(assembly.left, stays) } : {}),
+              ...(assembly.joints
+                ? {
+                    joints: kept(
+                      assembly.joints,
+                      (_, { part, base }) =>
+                        stays(part) && (base === null || stays(base)),
+                    ),
+                  }
+                : {}),
+            },
+          },
+        ]
+      : []),
+  ];
 }
 
 /** Why nothing was made of a model, for the window in its language; its message says so in English. */
@@ -210,11 +270,18 @@ export async function makeFlat(
   host: FlatHost,
   ask: FlatAsk,
 ): Promise<FlatMade | null> {
-  const { model, name, up } = await modelFrom(host, ask.source);
+  const known = host.thickness();
+  const { model, name, up } = await modelFrom(
+    host,
+    ask.source,
+    ask.sheet ?? known,
+  );
   const title = (ask.name ?? name).slice(0, 60);
   const names = ask.names ?? KIT_NAMES;
   const start = host.history.document;
-  const known = host.thickness();
+  // What the new kit takes the place of goes first, so that its room on the plates is free.
+  const gone = removalOf(start, ask.replaces ?? []);
+  const base = applyAll(start, gone).document;
   let read: Kit | { readonly refused: KitNote };
   try {
     read = await host.work.run("kit", {
@@ -243,7 +310,7 @@ export async function makeFlat(
   if (kit.parts.length === 0) {
     throw new FlatRefused(note("flat.why.none"));
   }
-  const { width, height } = start.artboard;
+  const { width, height } = base.artboard;
   const { factor, part } = roomFor(
     kit,
     width - 2 * NEST_MARGIN,
@@ -265,9 +332,9 @@ export async function makeFlat(
   }
   const notes = [...kit.notes];
   const main = mainSheet(kit);
-  const drawn = kitEdit(start, kit, names);
-  const operations = [...drawn.operations];
-  let document = applyAll(start, drawn.operations).document;
+  const drawn = kitEdit(base, kit, names);
+  const operations = [...gone, ...drawn.operations];
+  let document = applyAll(base, drawn.operations).document;
   const run = (more: readonly Operation[]) => {
     operations.push(...more);
     document = applyAll(document, more).document;
@@ -275,9 +342,9 @@ export async function makeFlat(
   const window = host.window ? { window: true } : {};
   const plates: { at: number; sheet: number }[] = [];
   // Beside what the drawing has where that is of the same sheet, else on plates after it.
-  const there = known ?? start.assembly?.thickness ?? null;
+  const there = known ?? base.assembly?.thickness ?? null;
   let from =
-    there !== null && sameSheet(there, main) ? 0 : firstEmptyPlate(start);
+    there !== null && sameSheet(there, main) ? 0 : firstEmptyPlate(base);
   let stopped = false;
   try {
     // The parts of each sheet on plates of their own, that of most of the model first.
