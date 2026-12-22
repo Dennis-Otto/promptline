@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  bedAway,
   CUP_RANGES,
   cupArtboard,
   cupOf,
   cupProblem,
+  isRotary,
+  movedCup,
   narrower,
   unrolledWidth,
 } from "../src/shared/document/cup.ts";
 import { createDocument, DocumentError } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
 
-describe("a cup on the O1's rotary attachment", () => {
+describe("a cup on a rotary attachment", () => {
   it("unrolls round its widest end, less its handle, and says how much narrower it prints at its narrow end", () => {
     // The cup that xTool Studio measured: 86.9 mm and 67.1 mm across, 135.66 mm long.
     const cup = { top: 86.89, bottom: 67.1, handle: 0 };
@@ -70,6 +73,75 @@ describe("a cup on the O1's rotary attachment", () => {
         /The cup of the artboard is wrong: its handle takes/.test(
           error.message,
         ),
+    );
+  });
+
+  it("is held on the X1 from outside with its top at the motor until told, and as it says from then on", () => {
+    const mug = { top: 80, bottom: 80, handle: 0 };
+    const held = { ...mug, grip: "outside", motorEnd: "top" } as const;
+    assert.deepEqual(
+      cupOf({ width: 251.33, height: 90, machine: "x1-rotary" }),
+      held,
+    );
+    assert.deepEqual(cupArtboard(mug, 90, "x1-rotary").cup, held);
+    const rolled = { ...mug, grip: "rollers", motorEnd: "bottom" } as const;
+    const artboard = cupArtboard(rolled, 90, "x1-rotary");
+    assert.deepEqual(artboard.cup, rolled);
+    assert.deepEqual(cupOf(artboard), rolled);
+    // The O1 holds a cup its own way, which it doesn't say.
+    assert.deepEqual(cupArtboard(rolled, 90).cup, mug);
+    assert.deepEqual(
+      ["o1-rotary", "x1-rotary", "x1", undefined].map(isRotary),
+      [true, true, false, false],
+    );
+  });
+
+  it("is on the X1 5 to 200 mm across, and held as one of its ways", () => {
+    const pen = { top: 8, bottom: 8, handle: 0 };
+    assert.match(cupProblem(pen) ?? "", /10 to 300 mm/);
+    assert.equal(cupProblem({ ...pen, grip: "inside" }), null);
+    assert.equal(
+      cupProblem({ ...pen, top: 201, grip: "inside" }),
+      "its top diameter is 5 to 200 mm",
+    );
+    assert.equal(
+      cupProblem({ ...pen, grip: "glue" }),
+      "its grip is outside or inside or rollers",
+    );
+    assert.equal(
+      cupProblem({ ...pen, grip: "inside", motorEnd: "left" }),
+      "its motorEnd is top or bottom",
+    );
+  });
+
+  it("goes from one rotary attachment to the other as it is, where that takes it", () => {
+    const cup = { top: 86.9, bottom: 67.1, handle: 30 };
+    const printed = cupArtboard(cup, 140);
+    const engraved = cupArtboard(cup, 140, "x1-rotary");
+    assert.deepEqual(movedCup(printed, "x1-rotary"), engraved);
+    assert.deepEqual(movedCup(engraved, "o1-rotary"), printed);
+    assert.equal(movedCup(engraved, "x1-rotary"), null);
+    assert.equal(movedCup(engraved, "x1"), null);
+    assert.equal(
+      movedCup({ width: 615, height: 320, machine: "x1" }, "x1-rotary"),
+      null,
+    );
+    // A pot of 250 mm is more than xTool Studio's canvas of the X1 has room for.
+    assert.equal(
+      movedCup(
+        cupArtboard({ top: 250, bottom: 250, handle: 0 }, 90),
+        "x1-rotary",
+      ),
+      null,
+    );
+  });
+
+  it("takes the picture of a flat bed from under it, where there is one", () => {
+    const document = createDocument();
+    assert.deepEqual(bedAway(document), []);
+    assert.deepEqual(
+      bedAway({ ...document, bed: { shown: true, kept: false } }),
+      [{ type: "set-bed", bed: null }],
     );
   });
 });

@@ -23,6 +23,7 @@ import {
   photographedBed,
   zoneArea,
 } from "../../shared/document/bed.ts";
+import { X1_ROTARY } from "../../shared/document/cup.ts";
 import type { History } from "../../shared/document/history.ts";
 import { documentMaterial } from "../../shared/document/look.ts";
 import { MATERIALS, type Material } from "../../shared/document/materials.ts";
@@ -408,10 +409,20 @@ export function laserHandlers(
       material: capture.material ?? null,
     };
   };
+  // Refuses a picture or a height of the flat bed where the artboard is round a cup.
+  const flat = () => {
+    if (history.document.artboard.machine === X1_ROTARY) {
+      throw new LaserError(
+        "round-cup",
+        "The artboard is the surface of a cup, not the bed of the X1.",
+      );
+    }
+  };
   // The thickness of the last photo of the window, which the phone takes where the
   // material of the document has none.
   let lastThickness: number | null = null;
   const capture = async (camera: BedCamera, thickness: number) => {
+    flat();
     const plate = shown();
     return photographed(
       await laser.capture(camera, thickness, heightOf(measuredHeights())),
@@ -430,6 +441,7 @@ export function laserHandlers(
   // straight for the thickness given.
   ipcMain.handle("laser-capture-measured", (_event, thickness, aim) =>
     answered(async (): Promise<MeasuredShot> => {
+      flat();
       const plate = shown();
       const before = measuredHeights();
       const given = thicknessIn(thickness);
@@ -467,6 +479,7 @@ export function laserHandlers(
   // under the drawing.
   ipcMain.handle("laser-capture-mosaic", (event, thickness, area) =>
     answered(async (): Promise<MosaicShot> => {
+      flat();
       const plate = shown();
       let looked = false;
       try {
@@ -518,7 +531,10 @@ export function laserHandlers(
   // straight again where the X1 still has it, as xTool Studio does.
   ipcMain.handle("laser-measure", async (_event, raw) => {
     const plate = shown();
-    const points = await answered(() => pointsIn(raw));
+    const points = await answered(() => {
+      flat();
+      return pointsIn(raw);
+    });
     if (!points.ok) {
       return points;
     }

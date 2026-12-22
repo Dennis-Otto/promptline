@@ -1339,10 +1339,12 @@ body.thinking .working {
   padding: 4px 4px 10px;
 }
 
+/* A word of the title stays whole beside a long detail, as of a cup, and breaks only
+   where it would take most of the row. */
 .inspect-head strong {
-  min-width: 0;
+  max-width: 75%;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .inspect-head span {
@@ -4279,6 +4281,312 @@ body.resizing-sidebar {
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+/* The guided test of the devices, beside the sidebar: a column as high as the canvas,
+   read from a step away beside a machine, so its words and buttons are large. */
+#device-test {
+  --panel: min(
+    430px,
+    calc(100vw - var(--ruler) - var(--sidebar-width, 320px) - 240px)
+  );
+  position: fixed;
+  top: calc(var(--titlebar) + var(--ruler) + var(--gap));
+  right: calc(var(--sidebar-width, 320px) + 2 * var(--gap));
+  bottom: var(--gap);
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  width: max(320px, var(--panel));
+  overflow: hidden;
+  background: var(--material-solid);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+#device-test:focus {
+  outline: none;
+}
+
+body.sidebar-hidden #device-test {
+  right: var(--gap);
+}
+
+/* The start page of an empty tab gives way to it, as both have no room in a small window,
+   and comes back once it closes. */
+body.device-testing #start-page {
+  display: none;
+}
+
+#device-test header {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 0.5px solid var(--separator);
+}
+
+#device-test h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+#device-test h3 {
+  margin: 18px 0 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#device-test p {
+  margin: 0 0 10px;
+}
+
+#device-test .device-test-button {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 14px;
+}
+
+#device-test .device-test-button:hover {
+  background: var(--fill-hover);
+}
+
+#device-test .device-test-button:disabled {
+  opacity: 0.45;
+}
+
+#device-test .device-test-close,
+#device-test .device-test-back {
+  background: transparent;
+}
+
+#device-test .device-test-back {
+  margin-left: -12px;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+#device-test .device-test-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  overscroll-behavior: contain;
+}
+
+#device-test progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 4px 0 14px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--fill);
+  appearance: none;
+  overflow: hidden;
+}
+
+#device-test progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+#device-test progress::-webkit-progress-value {
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+#device-test .device-test-large {
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+#device-test .device-test-button.primary,
+#device-test .device-test-run {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#device-test .device-test-run {
+  margin-bottom: 10px;
+}
+
+/* The answer that says yes takes the accent where the step runs nothing: one button at a
+   time stands out. */
+#device-test .device-test-run ~ .device-test-answers .primary {
+  background: var(--fill);
+  color: inherit;
+}
+
+#device-test .device-test-small {
+  min-height: 28px;
+  font-size: 13px;
+}
+
+#device-test .device-test-devices {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+#device-test .device-test-list {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#device-test .device-test-device {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+#device-test .device-test-row {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 0 6px;
+  width: 100%;
+  padding: 7px 8px;
+  background: transparent;
+  text-align: left;
+  justify-items: start;
+}
+
+#device-test .device-test-state {
+  grid-row: span 2;
+  align-self: center;
+  color: var(--text-secondary);
+}
+
+#device-test .device-test-row.works .device-test-state {
+  color: var(--ok);
+}
+
+#device-test .device-test-row.fails .device-test-state {
+  color: var(--danger);
+}
+
+#device-test .device-test-name {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+#device-test .device-test-meta {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* One thing to do, and what to look at: read from a step away. */
+#device-test .device-test-say {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+#device-test .device-test-look {
+  font-size: 19px;
+  line-height: 1.35;
+}
+
+#device-test .device-test-warning {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--warning);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+#device-test .device-test-words {
+  flex: 1;
+}
+
+#device-test .device-test-drawing,
+#device-test .device-test-values {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+}
+
+#device-test .device-test-line {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#device-test .device-test-said {
+  margin-top: 10px;
+}
+
+#device-test .device-test-said.refusal {
+  color: var(--danger);
+}
+
+#device-test details {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+}
+
+#device-test input[type="text"] {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 16px;
+}
+
+#device-test .device-test-keep {
+  display: block;
+  margin-top: 8px;
+}
+
+#device-test .device-test-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Works and Doesn't Work beside each other, as large as a thumb; the rest a row each. */
+#device-test .device-test-answers > :not(.works, .fails) {
+  grid-column: 1 / -1;
+}
+
+#device-test .device-test-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+#laser-sheet .device-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  justify-content: space-between;
+}
+
+/* A test on the user's own device failed: more than untried. */
+#laser-sheet .experimental.failed {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 #solid-built[hidden] {
@@ -7537,7 +7845,7 @@ body.thinking .quick-actions {
 
 /* What moves the head and never ran on a real X1, until the user tried it: a small,
    quiet tag beside the label. */
-#laser-sheet .experimental {
+:is(#laser-sheet, #panel-inspector) .experimental {
   flex: none;
   padding: 0 5px;
   border: 0.5px solid var(--separator);
@@ -10025,6 +10333,20 @@ button.live-camera[aria-pressed="true"] {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   z-index: 18;
+}
+
+/* The bar of the steps and the one at the foot give the panel its room. */
+body.device-testing #statusbar,
+body.device-testing #step-bar {
+  max-width: calc(
+    100vw -
+    var(--ruler) -
+    5 *
+    var(--gap) -
+    60px -
+    var(--sidebar-width, 320px) -
+    430px
+  );
 }
 
 #step-bar[hidden] {

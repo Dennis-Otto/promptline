@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { printOfStep, stepOfPrint } from "../src/main/print-passes.ts";
 import { deviceFindings } from "../src/shared/document/device-check.ts";
 import {
@@ -7,6 +8,7 @@ import {
   printInk,
   stepCosts,
 } from "../src/shared/document/device-cost.ts";
+import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
   type Document,
@@ -366,6 +368,21 @@ describe("the prints of the passes as steps", () => {
       deviceFindings(high, steps, null).map((each) => [each.kind, each.step]),
       [["print-height", "0:x1"]],
     );
+    // The chat lets it stand by its key, as the window does, and none of a step that isn't there.
+    const tool = TOOLS.find((each) => each.name === "acknowledge_findings");
+    const space: Workspace = {
+      history: new History(high),
+      client: "Test",
+      changed: () => {},
+    };
+    assert.throws(
+      () => tool?.run(space, { keys: ["print-height:4:x1"] } as never),
+      /no key of a finding/,
+    );
+    tool?.run(space, { keys: ["print-height:0:x1"] } as never);
+    assert.deepEqual(space.history.document.check?.accepted, [
+      "print-height:0:x1",
+    ]);
     // A step of one print makes the plate's only print.
     assert.equal(printOfStep(high, steps[0] as never), 0);
     // A relief without a depth map yet prints all the same, flat.

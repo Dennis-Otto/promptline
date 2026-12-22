@@ -5,6 +5,7 @@
  * the plates.
  * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
  */
+import { X1_ROTARY } from "./cup.ts";
 import {
   type Blank,
   backAt,
@@ -110,6 +111,9 @@ export function twoSidedProblem(
   const machine = plateArtboard(document, at).machine;
   if (machine !== undefined && /^o1/.test(machine)) {
     return `Plate ${at + 1} is printed on the O1, which turns nothing over: print the back as a plate of its own.`;
+  }
+  if (machine === X1_ROTARY) {
+    return `Plate ${at + 1} is engraved round a cup, which has no back: the artboard goes all round it.`;
   }
   if (machine === "c1" && align === "jig") {
     return `Plate ${at + 1} is cut on the C1, whose blade cuts no blank out of a sheet to hold it: find it by a frame.`;

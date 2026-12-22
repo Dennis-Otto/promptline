@@ -34,5 +34,6 @@ export function dataPaths(data: string): DataPaths {
     chatFiles: inData("chat-files"),
     phones: inData("phones.json"),
     phoneCertificate: inData("phone-certificate.json"),
+    deviceTests: inData("device-tests"),
   };
 }

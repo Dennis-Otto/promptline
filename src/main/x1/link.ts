@@ -54,6 +54,8 @@ export type LaserProblem =
   | "scan-failed"
   /** The O1 didn't go home, the first move of a scan, so that it scanned nothing. */
   | "home-failed"
+  /** The artboard is the surface of a cup, under which no picture of the flat bed lies. */
+  | "round-cup"
   /** Promptline itself failed, not the device: an error of its own. */
   | "failed";
 
