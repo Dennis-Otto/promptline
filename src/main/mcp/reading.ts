@@ -77,6 +77,20 @@ export interface ReadRequest {
 /** How many versions of the drawing the read tools keep for since: the newest. */
 export const KEPT_VERSIONS = 64;
 
+/**
+ * How many of them may be of other drawings than the one given last, such as those of
+ * other tabs: more would keep the pictures of projects closed long ago in memory.
+ */
+export const KEPT_OTHERS = 8;
+
+/** Whether two documents are of one drawing: a step leaves some object of it as it was. */
+function related(one: Document, other: Document): boolean {
+  const ids = Object.keys(one.objects);
+  return (
+    ids.length === 0 || ids.some((id) => one.objects[id] === other.objects[id])
+  );
+}
+
 /** The most ids of objects taken away that an answer with since lists. */
 export const LISTED_REMOVED = 200;
 
@@ -86,7 +100,8 @@ export const LISTED_REMOVED = 200;
  * the user in the window, as both change the one history. A drawing that a tool gave
  * before keeps its mark. The mark names the start of the app too, so that one of a
  * start before is never taken for a drawing of this one; the newest KEPT_VERSIONS are
- * kept, each a document that the history made, which shares all that a step left alone.
+ * kept, each a document that the history made, which shares all that a step left alone,
+ * and of other drawings the newest KEPT_OTHERS.
  */
 export class Versions {
   readonly #start: string;
@@ -108,11 +123,14 @@ export class Versions {
     }
     this.#kept.delete(mark);
     this.#kept.set(mark, document);
-    for (const old of this.#kept.keys()) {
-      if (this.#kept.size <= KEPT_VERSIONS) {
-        break;
+    let [all, others] = [0, 0];
+    for (const [old, kept] of [...this.#kept].reverse()) {
+      const other = !related(kept, document);
+      all += 1;
+      others += other ? 1 : 0;
+      if (all > KEPT_VERSIONS || (other && others > KEPT_OTHERS)) {
+        this.#kept.delete(old);
       }
-      this.#kept.delete(old);
     }
     return mark;
   }

@@ -22,13 +22,23 @@ export interface AllowedClient {
   readonly lastUsed?: string;
 }
 
-/** Why a client wasn't allowed: no name or one too long, or a name that another has. */
+/** Why a client wasn't allowed: no name or one too long, or a name that another or the chat has. */
 export type AllowRefusal = "name" | "taken";
 
 interface Kept extends AllowedClient {
   /** The SHA-256 hash of its token, as hex. */
   readonly hash: string;
 }
+
+/**
+ * The names that the agents of the chat and Promptline itself give their steps: a client
+ * of the same name would have its steps counted, and taken back, as those of an answer.
+ */
+export const OWN_NAMES: readonly string[] = [
+  "Claude Code",
+  "Codex",
+  "Promptline",
+];
 
 /** The longest name of a client. */
 export const NAME_LIMIT = 40;
@@ -93,8 +103,8 @@ export class AllowedClients {
       return { refused: "name" };
     }
     if (
-      this.kept.some(
-        (each) => each.name.toLowerCase() === trimmed.toLowerCase(),
+      [...OWN_NAMES, ...this.kept.map((each) => each.name)].some(
+        (name) => name.toLowerCase() === trimmed.toLowerCase(),
       )
     ) {
       return { refused: "taken" };

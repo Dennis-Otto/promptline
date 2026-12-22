@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
 import {
   askCodex,
+  CODEX_RULES_FILE,
   CODEX_TOKEN_VARIABLE,
   catalogModels,
   codexChatArgs,
@@ -208,6 +209,10 @@ describe("Codex as the agent of the chat", () => {
       "read-only",
       "-",
     ]);
+    // The rules of Promptline come from a file of its folder.
+    assert.ok(
+      first.includes(`project_doc_fallback_filenames=['${CODEX_RULES_FILE}']`),
+    );
     // No value is quoted, for the command line of Windows.
     assert.ok(first.every((arg) => !arg.includes('"')));
     const resumed = codexChatArgs({

@@ -115,6 +115,35 @@ function workspace(
 const tool = TOOLS.find((each) => each.name === "sticker_from_picture");
 
 describe("a sticker of a picture in one step", () => {
+  it("is taken back by one undo, the picture cut out, its contour and the marks", async () => {
+    assert.ok(tool);
+    const { space } = workspace(undefined, true, {
+      label: "Remove the background of Photo",
+      operations: [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: { src: `data:image/png;base64,${"B".repeat(8)}` },
+        },
+      ],
+    });
+    const { objects, layers } = space.history.document;
+    const shown: string[] = [];
+    await tool.run({ ...space, changed: () => shown.push("drawn") }, {
+      id: "photo",
+    } as never);
+    assert.deepEqual(
+      space.history.steps.map((step) => step.label),
+      ["Make a sticker of Photo"],
+    );
+    assert.ok(space.history.document.objects["photo-contour"]);
+    // The window drew each part as it came, and the list of the history last.
+    assert.ok(shown.length > 2);
+    space.history.undo();
+    assert.deepEqual(space.history.document.objects, objects);
+    assert.deepEqual(space.history.document.layers, layers);
+  });
+
   it("frees the subject, cuts its contour, prints it and adds marks", async () => {
     assert.ok(tool);
     const prompts: string[] = [];
