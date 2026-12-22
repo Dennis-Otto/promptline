@@ -112,22 +112,26 @@ export class PictureJobs {
   readonly #wait: number;
   readonly #now: () => number;
   readonly #estimate: (count: number) => number | undefined;
+  readonly #when: (id: string, run: () => void) => void;
   #count = 0;
 
   /**
    * `estimate` says what a job of so many pictures will cost with the picture model
-   * chosen now, which the chat shows while it runs.
+   * chosen now, which the chat shows while it runs. `when` runs a hook of a job, which
+   * changes its drawing, once that drawing is open; at once unless given.
    */
   constructor(
     tell: (event: JobEvent) => void,
     wait = PICTURE_WAIT,
     now: () => number = Date.now,
     estimate: (count: number) => number | undefined = () => undefined,
+    when: (id: string, run: () => void) => void = (_id, run) => run(),
   ) {
     this.#tell = tell;
     this.#wait = wait;
     this.#now = now;
     this.#estimate = estimate;
+    this.#when = when;
   }
 
   /**
@@ -184,8 +188,8 @@ export class PictureJobs {
           ready: job.landed.length,
           ...priced,
         });
-        if (firstOnes) {
-          first?.(files);
+        if (firstOnes && first) {
+          this.#when(id, () => first(files));
         }
       },
     };
@@ -231,7 +235,9 @@ export class PictureJobs {
               },
         );
       }
-      ready?.(made);
+      if (ready) {
+        this.#when(id, () => ready(made));
+      }
       return made;
     })();
     return id;

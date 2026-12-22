@@ -243,7 +243,8 @@ export class Tabs {
     }
     this.#show(id);
     const copy: Parked = {
-      history: this.#history.park(),
+      // A drawing of its own, which a call at work on the other doesn't change.
+      history: { ...this.#history.park(), drawing: undefined },
       project: { file: null, named: null, saved: -1 },
       chat: this.#chat.get(),
     };
@@ -402,6 +403,29 @@ export class Tabs {
       }
       return true;
     });
+  }
+
+  /**
+   * Changes the chat of a parked tab, or of one closed that reopen brings back, by its
+   * drawing, as pictures made in the background come after the user went on to another
+   * tab; whether there is such a tab.
+   */
+  changeChat(drawing: object, change: (chat: ChatLog) => ChatLog): boolean {
+    for (const [id, parked] of this.#parked) {
+      if (parked.history.drawing === drawing) {
+        this.#parked.set(id, { ...parked, chat: change(parked.chat) });
+        return true;
+      }
+    }
+    const at = this.#closed.findIndex(
+      (each) => each.history.drawing === drawing,
+    );
+    const closed = this.#closed[at];
+    if (!closed) {
+      return false;
+    }
+    this.#closed[at] = { ...closed, chat: change(closed.chat) };
+    return true;
   }
 
   /** The projects with changes, each its document and its chat, in the order of the tabs. */

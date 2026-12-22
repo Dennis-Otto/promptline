@@ -327,6 +327,7 @@ import type { Printer } from "./o1/printer.ts";
 import { seriesHandlers } from "./o1/series-ipc.ts";
 import { OPENROUTER, openRouterCredit, openRouterKey } from "./openrouter.ts";
 import { signInOpenRouter } from "./openrouter-sign-in.ts";
+import { OwnDrawing } from "./own-drawing.ts";
 import { askPage } from "./page.ts";
 import { pageAgain } from "./page-again.ts";
 import { paperIpc, paperParts } from "./papercraft-ipc.ts";
@@ -1606,6 +1607,7 @@ export function startApp(
       kept: { readonly file: string; readonly size: number },
       name: string,
       guide = false,
+      drawing = history.drawing,
     ) => {
       attached.add(kept.file);
       const event = {
@@ -1616,15 +1618,21 @@ export function startApp(
         made: Date.now(),
         ...(guide ? { guide: true as const } : {}),
       } as const;
-      chatLog = logged(chatLog, event);
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send("chat-event", event);
-      }
+      intoChat(drawing, (chat) => logged(chat, event), event);
       return kept.file;
     };
     /** A file that the agent or a command made, on a card of the chat as the guide is. */
-    const offerFile = async (bytes: Uint8Array, name: string) =>
-      offered(keptDownload(bytes, name, folders.exports()), name);
+    const offerFile = async (
+      bytes: Uint8Array,
+      name: string,
+      drawing = history.drawing,
+    ) =>
+      offered(
+        keptDownload(bytes, name, folders.exports()),
+        name,
+        false,
+        drawing,
+      );
     // The product pictures and animations that the window draws, for render_product
     // and the command of the 3D view, a GIF made in the thread of the long work.
     const product = pageProduct(ipcMain, pageWindow, work);
@@ -1678,32 +1686,58 @@ export function startApp(
               : {}),
           };
         });
-        // The pictures of a job join its slideshow, which grows as each comes.
-        chatLog = job
-          ? withJobPictures(chatLog, job, shown)
-          : logged(chatLog, { type: "pictures", pictures: shown });
-        showTitles();
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", {
+        // The pictures of a job join its slideshow, which grows as each comes, in the
+        // chat that asked for them, also where the user is in another tab by now.
+        intoChat(
+          drawingOf(job),
+          (chat) =>
+            job
+              ? withJobPictures(chat, job, shown)
+              : logged(chat, { type: "pictures", pictures: shown }),
+          {
             type: "pictures",
             ...(job ? { job } : {}),
             pictures: shown.map((picture, at) => ({
               ...picture,
               url: pictures[at]?.url,
             })),
-          });
-        }
+          },
+        );
       },
     };
-    // The pictures that are made in the background, which each window shows as they
-    // run; a job cancelled says so in the chat, on the phone too.
-    // A word of the app between the messages, which the chat keeps, on the phone too.
-    const noteInChat = (said: string) => {
-      const note = { type: "note" as const, text: said };
-      chatLog = logged(chatLog, note);
-      for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send("chat-event", note);
+    /**
+     * An entry for the chat of a drawing: shown in each window where it is the one open,
+     * else put into the chat of its tab, which shows it once it is chosen again. Where
+     * its tab is gone for good, into the chat that shows, so that no picture is lost.
+     */
+    const intoChat = (
+      drawing: object,
+      change: (chat: ChatLog) => ChatLog,
+      event: unknown,
+    ) => {
+      if (drawing !== history.drawing && tabs?.changeChat(drawing, change)) {
+        showTitles();
+        return;
       }
+      const dirty = tabs?.dirty;
+      chatLog = change(chatLog);
+      if (tabs?.dirty !== dirty) {
+        showTitles();
+      }
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+    };
+    // Work that ends after the user went on to another tab goes on in its own drawing.
+    const ownDrawing = new OwnDrawing(history, () => showDepth(null));
+    // The drawing that each job of pictures was started for.
+    const jobDrawings = new Map<string, object>();
+    const drawingOf = (job: string | undefined) =>
+      (job === undefined ? undefined : jobDrawings.get(job)) ?? history.drawing;
+    // A word of the app between the messages, which the chat keeps, on the phone too.
+    const noteInChat = (said: string, drawing = history.drawing) => {
+      const note = { type: "note" as const, text: said };
+      intoChat(drawing, (chat) => logged(chat, note), note);
     };
     // What the pictures of the user's own keys cost each month, against the budget.
     const pictureSpend = new PictureSpend(paths.pictureSpend ?? null);
@@ -1712,16 +1746,23 @@ export function startApp(
       environment.PROMPTLINE_OPENROUTER_URL?.replace(/\/+$/, "") || OPENROUTER;
     // The sign-in at OpenRouter that waits for the browser, if any.
     let signingIn: AbortController | null = null;
+    // The pictures that are made in the background, which each window shows as they run,
+    // in the chat that asked for them; a job cancelled says so there, on the phone too.
     const pictureJobs = new PictureJobs(
       (event) => {
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", event);
+        const drawing = drawingOf(event.id);
+        jobDrawings.set(event.id, drawing);
+        if (drawing === history.drawing) {
+          for (const window of BrowserWindow.getAllWindows()) {
+            window.webContents.send("chat-event", event);
+          }
         }
         if (event.state === "cancelled") {
           noteInChat(
             event.count > 0
               ? text("chat.pictureJobCancelledKept", { count: event.count })
               : text("chat.pictureJobCancelled"),
+            drawing,
           );
         }
       },
@@ -1729,7 +1770,13 @@ export function startApp(
       undefined,
       // While a job runs, the chat shows what it will cost with the model chosen now.
       (count) => estimateOf(settings.pictureModel, count),
+      (job, run) => ownDrawing.when(drawingOf(job), run),
     );
+    /** The jobs of pictures that run for the drawing that is open now. */
+    const jobsHere = () =>
+      pictureJobs
+        .running()
+        .filter((job) => jobDrawings.get(job.id) === history.drawing);
     // A job of pictures cancelled in the window: its runs of Codex end, its requests stop.
     ipcMain.handle("picture-cancel", (_event, job: unknown) =>
       typeof job === "string" ? pictureJobs.cancel(job) : false,
@@ -1839,6 +1886,8 @@ export function startApp(
       framed?: Framed,
       options: PictureOptions = {},
     ): Promise<Made> => {
+      // The chat that asked hears what they cost, wherever the user is by then.
+      const { drawing } = history;
       const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
       const request = pictureRequest(prompt, count, from, framed, options);
       const model = settings.pictureModel;
@@ -1907,6 +1956,7 @@ export function startApp(
                 spent: formatDollars(text, spent),
                 budget: formatDollars(text, settings.pictureBudget),
               }),
+          drawing,
         );
         // What is left of the credit of OpenRouter after its pictures, where it tells it.
         const key = keys.get("openrouter");
@@ -1918,6 +1968,7 @@ export function startApp(
                   text("chat.pictureCredit", {
                     left: formatDollars(text, credit.left),
                   }),
+                  drawing,
                 );
               }
             },
@@ -1984,8 +2035,13 @@ export function startApp(
     let phoneAsked: PhoneLiveAsk = { n: 0, on: false, camera: "far" };
     const depthHost = {
       history,
-      geometry: askGeometry,
-      depthModel,
+      geometry: ownDrawing.own(askGeometry),
+      depthModel: depthModel && {
+        bytes: ownDrawing.own(
+          (progress: (received: number, total: number) => void) =>
+            depthModel.bytes(progress),
+        ),
+      },
       generate,
       pictureJobs,
       attachment: attached.read,
@@ -2282,15 +2338,16 @@ export function startApp(
     const image3d = (src: string, method: Image3dMethod) =>
       image3dOf(image3dHost, src, method);
     // What runs here on the computer, without an agent: the button of the inspector, and
-    // a clear request of the chat. Each takes the models of the window, as a tool does.
+    // a clear request of the chat. Each takes the models of the window, as a tool does,
+    // and what comes back once the user is in another tab waits for its own.
     const workHere = (): Workspace => ({
       history,
       client: "Promptline",
       changed,
-      geometry: askGeometry,
-      work,
-      image3d,
-      readText,
+      geometry: ownDrawing.own(askGeometry),
+      work: { run: ownDrawing.own(work.run.bind(work)) as Work["run"] },
+      image3d: ownDrawing.own(image3d),
+      readText: ownDrawing.own(readText),
       shownPlate: () => opened.plate,
     });
     // The lines of a picture written as texts in its place, by the menu, as one step of
@@ -2950,7 +3007,16 @@ export function startApp(
             "chat-replaced",
             chatFeed.message(window.webContents, tabs?.active, moved),
           );
+          // The rows of the pictures that are still being made for it.
+          for (const job of jobsHere()) {
+            window.webContents.send("chat-event", {
+              type: "picture-job",
+              state: "running",
+              ...job,
+            });
+          }
         }
+        ownDrawing.opened();
       },
     };
     // The chat whole, for a window that forgot what it had, as its page loaded again.
@@ -2993,7 +3059,7 @@ export function startApp(
                 history,
                 client: "Promptline",
                 changed,
-                geometry: askGeometry,
+                geometry: ownDrawing.own(askGeometry),
                 attachment: attached.read,
                 origin: attached.origin,
               },
@@ -3060,19 +3126,20 @@ export function startApp(
     );
     // A product picture from the command of the 3D view, as render_product makes it:
     // on a card of the chat, by the same checks.
-    ipcMain.handle("product-picture", async (_event, asked: unknown) =>
-      (await import("./mcp/tools.ts")).productFromWindow(
+    ipcMain.handle("product-picture", async (_event, asked: unknown) => {
+      const { drawing } = history;
+      return (await import("./mcp/tools.ts")).productFromWindow(
         {
           history,
           client: "Promptline",
           changed,
           materials,
           product,
-          offerFile,
+          offerFile: (bytes, name) => offerFile(bytes, name, drawing),
         },
         asked,
-      ),
-    );
+      );
+    });
     // A picture of the chat whole, for the sheet of its pictures, which has it small;
     // only one that the chat holds, else none.
     ipcMain.handle("chat-picture", (_event, file: unknown) => {
@@ -3092,12 +3159,13 @@ export function startApp(
       name: string,
       kept?: KeptGuide,
     ): Promise<string> {
+      const { drawing } = history;
       mkdirSync(folders.guides, { recursive: true, mode: 0o700 });
       const made = await keptGuide(electron, html, name, folders.guides, kept);
       for (const file of made.files) {
         attached.add(file);
       }
-      return offered(made, name, kept !== undefined);
+      return offered(made, name, kept !== undefined, drawing);
     }
     // A quote as a PDF in the chat, on a card of its own as an export is.
     async function quoteInChat(html: string, name: string): Promise<string> {
@@ -4266,7 +4334,7 @@ export function startApp(
       }
       try {
         const request = personalRequest(history.document, ask);
-        const bytes = await personalFonts(
+        const bytes = await ownDrawing.own(personalFonts)(
           history.document,
           request,
           systemFont,
@@ -4443,7 +4511,7 @@ export function startApp(
           shortcuts: shortcuts.get(),
           plate: opened.plate,
           ...(() => {
-            const jobs = pictureJobs.running();
+            const jobs = jobsHere();
             return jobs.length > 0 ? { jobs } : {};
           })(),
           pictures: {
@@ -4835,7 +4903,7 @@ export function startApp(
       if (request.do !== "align" || picture?.kind !== "image") {
         return null;
       }
-      const found = await alignedToScan(
+      const found = await ownDrawing.own(alignedToScan)(
         history.document,
         picture,
         opened.decodePicture,

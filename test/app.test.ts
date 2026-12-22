@@ -421,6 +421,13 @@ function tabsOf(fake: ReturnType<typeof fakeElectron>): readonly TabInfo[] {
   return (list() as TabList).tabs;
 }
 
+/** The chat of the tab that shows. */
+function chatOf(fake: ReturnType<typeof fakeElectron>): ChatLog {
+  const log = fake.handlers.get("chat-log");
+  assert.ok(log);
+  return log() as ChatLog;
+}
+
 /** The user closes the first window: whether it goes at once, without a question. */
 function closes(fake: ReturnType<typeof fakeElectron>): boolean {
   const window = fake.windows[0];
@@ -9167,6 +9174,147 @@ describe("depth maps in the app", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  it("makes a depth map in the project that it was asked for, once the user is back in its tab", async () => {
+    const fake = fakeElectron(false);
+    const models = tempFolder("promptline-depth-");
+    // Another project whose picture has the same id.
+    const other = path.join(models, "Other.promptline");
+    writeFileSync(other, packProject(withPicture().document, "0.1.0"));
+    const history = withPicture();
+    startApp(fake.electron, { ...paths, models }, "linux", history, fake.mcp, {
+      PROMPTLINE_DEPTH_MODEL_URL: "https://example.com/tiny.onnx",
+      PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+        .update("file")
+        .digest("hex"),
+    });
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    const made = fake.handlers.get("depth-map")?.(
+      ...([{}, { id: "photo", method: "local" }] as never[]),
+    ) as Promise<unknown>;
+    const asked = () =>
+      fake.sent.find(([channel]) => channel === "geometry")?.[1] as
+        | { id: number }
+        | undefined;
+    await until(() => asked() !== undefined);
+    const edit = depthEdit(
+      history.document,
+      "photo",
+      { src: PIXEL, engraved: null, method: "local", invert: false },
+      "Tiefenkarte von Muster",
+    );
+    assert.ok(edit);
+    await fake.handlers.get("drop-file")?.(...([{}, other] as never[]));
+    const before = history.document;
+    assert.deepEqual(
+      tabsOf(fake).map((tab) => tab.name),
+      ["Untitled", "Other"],
+    );
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asked()?.id,
+        { label: edit.label, operations: edit.operations },
+      ] as never[]),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The other project stays as it is, and its window shows nothing at work.
+    assert.equal(history.document, before);
+    const looks = () =>
+      fake.sent
+        .filter(([channel]) => channel === "depth-progress")
+        .map(([, look]) => (look as { kind: string } | null)?.kind);
+    assert.equal(looks().at(-1), undefined);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(await made, { id: "image-1", method: "local" });
+    assert.equal(history.document.objects["image-1"]?.kind, "image");
+    assert.equal(looks().at(-1), "done");
+  });
+
+  it("puts pictures made in the background into the chat that asked, with their placeholder, wherever the user is", async () => {
+    const folder = tempFolder("promptline-background-");
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(
+      standIn,
+      Buffer.from(PIXEL.slice(PIXEL.indexOf(",") + 1), "base64"),
+    );
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", withPicture(), fake.mcp, {
+      PROMPTLINE_PICTURE_STAND_IN: standIn,
+    });
+    await fake.becomeReady();
+    const served = fake.served[0];
+    const jobs = served?.pictureJobs;
+    assert.ok(served && jobs);
+    let begin: () => void = () => {};
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const hooks: string[] = [];
+    const job = jobs.start(
+      1,
+      async (run) => {
+        const made = served.generate?.("a fox", 1, [], undefined, { run });
+        await begun;
+        return (await made) as { files: string[] };
+      },
+      {
+        first: () => hooks.push("first"),
+        ready: () => hooks.push("ready"),
+      },
+    );
+    const log = () => {
+      const { entries } = chatOf(fake);
+      return entries.map((entry) => entry.type);
+    };
+    const events = () =>
+      fake.sent
+        .filter(([channel]) => channel === "chat-event")
+        .map(([, event]) => event as { type: string; state?: string });
+    // The user goes on in another tab before a picture came.
+    fake.handlers.get("edit")?.(
+      ...([{}, { label: "Hide", operations: hide }] as never[]),
+    );
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    fake.sent.length = 0;
+    await until(() => jobs.running()[0]?.ready === 1);
+    // Back while it runs: its row and its picture are there, and the placeholder fills.
+    assert.deepEqual([log(), events(), hooks], [[], [], []]);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(log(), ["pictures"]);
+    assert.deepEqual(
+      events().map(({ type, state }) => [type, state]),
+      [["picture-job", "running"]],
+    );
+    assert.deepEqual(hooks, ["first"]);
+    // Away again as it ends, and as another is cancelled, which its own chat says.
+    fake.handlers.get("tab-select")?.(...([{}, 2] as never[]));
+    fake.sent.length = 0;
+    begin();
+    await jobs.wait(job);
+    assert.deepEqual([log(), events(), hooks], [[], [], ["first"]]);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(hooks, ["first", "ready"]);
+    const cancelled = jobs.start(
+      1,
+      ({ signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => resolve({ why: "stopped" }));
+        }),
+    );
+    fake.handlers.get("tab-select")?.(...([{}, 2] as never[]));
+    assert.equal(jobs.cancel(cancelled), true);
+    await jobs.wait(cancelled);
+    assert.deepEqual(log(), []);
+    fake.handlers.get("tab-select")?.(...([{}, 1] as never[]));
+    assert.deepEqual(log(), ["pictures", "note"]);
   });
 
   it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {

@@ -387,6 +387,32 @@ describe("the tabs of the documents", () => {
     assert.equal(project.dirty, true);
   });
 
+  it("take what comes late for the chat of a parked tab, or of a closed one, by its drawing", async () => {
+    const { history, made, chat } = tabs(["discard", "discard"]);
+    const note = (text: string) => (log: ChatLog) => ({
+      ...log,
+      entries: [...log.entries, { type: "note" as const, text }],
+    });
+    const { drawing } = history;
+    // The tab worked on takes its entries itself.
+    assert.equal(made.changeChat(drawing, note("none")), false);
+    made.add();
+    made.add();
+    assert.equal(made.changeChat(drawing, note("one")), true);
+    assert.deepEqual(chat.get(), EMPTY_CHAT);
+    made.select(1);
+    assert.deepEqual(chat.get().entries, [{ type: "note", text: "one" }]);
+    assert.equal(history.drawing, drawing);
+    // Closed, it gets them all the same, for the time that it is opened again.
+    await made.close(1);
+    assert.equal(made.changeChat(drawing, note("two")), true);
+    assert.equal(made.reopen(), true);
+    assert.equal(chat.get().entries.length, 2);
+    // A copy is a drawing of its own.
+    assert.equal(made.duplicate(), true);
+    assert.notEqual(history.drawing, drawing);
+  });
+
   it("keep the tabs with changes for after a crash: one as its file, several in an archive", async () => {
     const { history, made } = tabs();
     history.commit(hide);

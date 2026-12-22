@@ -108,6 +108,8 @@ export interface HistoryState {
   readonly revision: number;
   /** Its checkpoints; none where none was kept. */
   readonly checkpoints?: readonly Checkpoint[];
+  /** What tells this drawing from any other, as History.drawing; a new drawing has none yet. */
+  readonly drawing?: object | undefined;
 }
 
 export class History {
@@ -116,6 +118,7 @@ export class History {
   readonly #undone: Step[] = [];
   #checkpoints: Checkpoint[] = [];
   #revision = 0;
+  #drawing: object = {};
   /** The answer of the agent that made each step, by its id, where one did. */
   readonly #turns = new WeakMap<Transaction, string>();
   /**
@@ -153,8 +156,18 @@ export class History {
     return this.#revision;
   }
 
+  /**
+   * What tells the drawing that the history holds from any other that it held or will
+   * hold, by what it is alone: the same while its steps go on and once it is taken up
+   * again from a parked state, another one after a reset.
+   */
+  get drawing(): object {
+    return this.#drawing;
+  }
+
   /** Starts again with another document, such as one opened from a file, without steps. */
   reset(document: Document): void {
+    this.#drawing = {};
     this.#document = document;
     this.#done.length = 0;
     this.#undone.length = 0;
@@ -170,6 +183,7 @@ export class History {
       undone: [...this.#undone],
       revision: this.#revision,
       checkpoints: [...this.#checkpoints],
+      drawing: this.#drawing,
     };
   }
 
@@ -180,6 +194,7 @@ export class History {
     this.#undone.splice(0, this.#undone.length, ...state.undone);
     this.#checkpoints = [...(state.checkpoints ?? [])];
     this.#revision = state.revision;
+    this.#drawing = state.drawing ?? {};
   }
 
   /** The checkpoints, the oldest first. */
