@@ -16,6 +16,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, mock } from "node:test";
+import { pathToFileURL } from "node:url";
 import { strToU8, zipSync } from "fflate";
 import {
   type AgentProcess,
@@ -1063,7 +1064,8 @@ describe("startApp", () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     // A yes counts once the question has shown for a moment (confirm.ts).
     let read = 0;
-    const started = performance.now();
+    // A whole number, as the difference of two fractions may fall just short.
+    const started = Math.ceil(performance.now());
     t.mock.method(performance, "now", () => started + read);
     for (const [dark, backgroundColor] of [
       [true, "#28282c"],
@@ -6203,7 +6205,7 @@ describe("the fonts of the app", () => {
     );
     const kept = JSON.parse(readFileSync(cache, "utf8"));
     assert.equal(
-      kept.files[path.join(windows, "Fonts", "inter.woff")].family,
+      kept.files[path.join(windows, "Fonts", "inter.woff")].fonts[0].family,
       "Inter",
     );
   });
@@ -6216,7 +6218,7 @@ describe("the project of the app", () => {
     await fake.becomeReady();
     assert.deepEqual(
       await fake.handlers.get("read-clipboard")?.(...([{}] as never[])),
-      { pdf: false, svg: "<svg></svg>", picture: null },
+      { files: [], pdf: false, svg: "<svg></svg>", picture: null },
     );
     // Without a PDF on the clipboard, or where it can't be read, a paste of one does nothing.
     const pastePdf = () =>
@@ -6241,6 +6243,37 @@ describe("the project of the app", () => {
       ...([{}] as never[]),
     ) as Document;
     assert.equal(pasted.layers.at(-1)?.name, "Pasted PDF");
+    // Files copied in a file manager come in as those dropped onto the window do, each
+    // by its place among the names that the page got.
+    const folder = tempFolder("promptline-pasted-");
+    const lid = path.join(folder, "Lid.svg");
+    writeFileSync(
+      lid,
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="1" y="2" width="5" height="4"/></svg>',
+    );
+    clipboard.read = async () => [
+      {
+        types: ["text/uri-list"],
+        getType: async () =>
+          new Blob([
+            `${pathToFileURL(path.join(folder, "Notes.txt")).href}\r\n${pathToFileURL(lid).href}`,
+          ]),
+      },
+    ];
+    const held = (await fake.handlers.get("read-clipboard")?.(
+      ...([{}] as never[]),
+    )) as { files: string[] };
+    assert.deepEqual(held.files, ["Lid.svg"]);
+    const pasteFile = (at: unknown) =>
+      fake.handlers.get("paste-file")?.(...([{}, at] as never[]));
+    assert.equal(await pasteFile(0), true);
+    const drawn = fake.handlers.get("document")?.(
+      ...([{}] as never[]),
+    ) as Document;
+    assert.equal(drawn.layers.at(-1)?.name, "Lid");
+    // One that isn't there any more, or no place at all.
+    assert.equal(await pasteFile(1), false);
+    assert.equal(await pasteFile("length"), false);
     assert.equal(
       await fake.handlers.get("write-clipboard")?.(
         ...([{}, "<svg></svg>"] as never[]),

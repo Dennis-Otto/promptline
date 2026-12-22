@@ -33,6 +33,10 @@ const EN = {
   "fonts.singleLine": "Single-line, to engrave lines",
   "fonts.system": "On this computer",
   "fonts.reading": "Reading the fonts of this computer…",
+  "fonts.unread": "{file} couldn't be read.",
+  "fonts.tooLarge": "{file} is larger than {most} MB.",
+  "fonts.noFont":
+    "{file} is no font that Promptline reads: TrueType, OpenType or WOFF.",
   "fonts.lacksBox":
     "The font {font} has no {characters} and draws an empty box instead, which the machine makes too. Another font may have it.",
   "fonts.lacksGap":
@@ -4566,6 +4570,10 @@ const DE: Record<MessageKey, string> = {
   "fonts.singleLine": "Einlinig, zum Linien-Gravieren",
   "fonts.system": "Auf diesem Computer",
   "fonts.reading": "Die Schriften dieses Computers werden gelesen …",
+  "fonts.unread": "{file} lässt sich nicht lesen.",
+  "fonts.tooLarge": "{file} ist größer als {most} MB.",
+  "fonts.noFont":
+    "{file} ist keine Schrift, die Promptline liest: TrueType, OpenType oder WOFF.",
   "fonts.lacksBox":
     "Die Schrift {font} hat kein {characters} und zeichnet dafür ein leeres Kästchen, das die Maschine mit herstellt. Eine andere Schrift hat es vielleicht.",
   "fonts.lacksGap":

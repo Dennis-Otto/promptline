@@ -8372,16 +8372,20 @@ window.addEventListener("drop", (event) => {
     return;
   }
   event.preventDefault();
-  void (async () => {
-    for (const file of files) {
-      const taken = await window.app.dropFile(file);
-      // A model of 3D waits in its sheet for how it comes apart.
-      if (typeof taken === "object") {
-        await openFlatSheet(taken.model);
-      }
-    }
-  })();
+  void takeFiles(files.map((file) => () => window.app.dropFile(file)));
 });
+/** Takes files dropped onto the window or pasted into it, one after the other. */
+async function takeFiles(
+  files: readonly (() => ReturnType<typeof window.app.dropFile>)[],
+) {
+  for (const take of files) {
+    const taken = await take();
+    // A model of 3D waits in its sheet for how it comes apart.
+    if (typeof taken === "object") {
+      await openFlatSheet(taken.model);
+    }
+  }
+}
 // The newest message stays in view where the list was at its end, as the field grows
 // by a line or the window gets smaller; read further up, it stays where it is.
 let pinned = true;
@@ -10643,6 +10647,13 @@ async function run(command: MenuCommand) {
       const pasted =
         command === "paste" ? await window.app.readClipboard() : null;
       const source = pasted ? pasteSource(pasted, own) : "own";
+      // Files copied in a file manager come in as those dropped onto the window do.
+      if (pasted && source === "files") {
+        await takeFiles(
+          pasted.files.map((_name, at) => () => window.app.pasteFile(at)),
+        );
+        return;
+      }
       // A PDF comes in as an import does, its paths true to size on layers by colour.
       if (source === "pdf") {
         await window.app.pastePdf();

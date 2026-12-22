@@ -41,7 +41,7 @@ Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, opens a search over
 - **Rectangle and ellipse:** drag. Shift makes a square or a circle, Alt starts from the middle.
 - **Pen:** a click sets a corner, a drag a smooth point with its handles. A click on the first point closes the path; Enter, Escape or a double click ends an open one. Shift keeps a line at 0, 45 or 90°, and Backspace takes the last point away.
 - **Text:** click where it should stand and type. Escape, Enter or a click elsewhere keeps the words. A double click on a text gives them to type over. The inspector has the font, the size or the height of the capitals, the spacing, and under *More… → Shape* the bend of a text.
-- **Fonts.** Inter, the fonts of your computer, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter.
+- **Fonts.** Inter, the fonts of your computer, those that come several in one file (`.ttc`) among them, such as Helvetica Neue, Cambria and Microsoft YaHei, a font file of your own, and single-line fonts, which the laser follows once instead of round each letter.
 - **Points:** a double click on a shape, or *Edit Points* in its context menu, shows its points. Drag a point or a handle; Alt moves one handle alone. A double click makes a corner a curve or a curve a corner, or adds a point on a line. Delete takes a point away, Escape ends it.
 - **Measure:** drag from one point to another, and the status bar says the distance and the angle. *Add Dimensions* in the inspector draws the width and the height of the selection as lines that no export takes.
 
@@ -62,7 +62,7 @@ Most of them keep the numbers they are drawn from: the inspector changes them, a
 
 - **Icons** are those of Lucide, free under the ISC licence. A word in English or German, such as *Herz*, finds them.
 - **Codes.** A QR code says a text, a web address, a Wi-Fi network that a phone joins, or a contact. Its dark fields are merged into few closed outlines, so that the laser leaves no seam between them. A code stays editable: a double click opens its sheet again. *Inverted* is for slate and anodised aluminium, which the laser makes lighter.
-- **Files.** *Import…* in the menu, a drop onto the window or a paste brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). [The concept](concept.md#fabrication) says what comes in how.
+- **Files.** *Import…* in the menu, a drop onto the window or a paste, also of files copied in Explorer or the Finder, brings in SVG, DXF, PDF and Illustrator files, pictures, and projects of xTool Studio (`.xs`) and xTool Creative Space (`.xcs`). [The concept](concept.md#fabrication) says what comes in how.
 
 ## Arrange
 

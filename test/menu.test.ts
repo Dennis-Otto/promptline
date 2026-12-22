@@ -54,8 +54,12 @@ describe("the context menu", () => {
       "Undo",
       "Redo",
     ]);
-    const paste = items[2];
-    assert.ok(paste && !("separator" in paste) && paste.enabled === false);
+    // Promptline copied nothing yet that could go right where it was; what another
+    // program copied shows only once Paste asks for it.
+    const enabled = [items[2], items[3]].map(
+      (item) => item && !("separator" in item) && item.enabled !== false,
+    );
+    assert.deepEqual(enabled, [true, false]);
   });
 
   it("offers a series of names where the selection holds a text", () => {

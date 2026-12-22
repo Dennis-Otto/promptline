@@ -1485,17 +1485,17 @@ describe("a PDF imported into the project", () => {
     );
   });
 
-  it("pastes a PDF of the clipboard: a copied file by its path, data as a pasted PDF", async () => {
+  it("pastes the data of a PDF as a pasted PDF, and imports a file of one by its name", async () => {
     const file = path.join(folder, "Copied.pdf");
     writeFileSync(file, twoPagesPdf());
     const { history, opened } = pdfProject();
-    assert.equal(await opened.pastePdf({ file }), true);
+    assert.equal(await opened.import(file), true);
     assert.equal(history.document.plates, 2);
     assert.deepEqual(
       history.document.layers.slice(-2).map((layer) => layer.name),
       ["Copied #ff0000", "Copied #0000ff"],
     );
-    assert.equal(await opened.pastePdf({ bytes: sizedPdf() }), true);
+    assert.equal(await opened.pastePdf(sizedPdf()), true);
     assert.equal(history.document.layers.at(-1)?.name, "Pasted PDF");
   });
 

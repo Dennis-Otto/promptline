@@ -78,7 +78,6 @@ import {
   xsImportEdit,
 } from "../shared/document/xs-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
-import type { ClipboardPdf } from "./clipboard.ts";
 import type { AskPicture } from "./geometry.ts";
 import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
 import {
@@ -668,11 +667,9 @@ export class Project {
     return withKeys(after, operations, keys);
   }
 
-  /** Imports a PDF that the clipboard holds: a file copied in a file manager, or the data of one. */
-  pastePdf(pdf: ClipboardPdf): Promise<boolean> {
-    return "file" in pdf
-      ? this.import(pdf.file)
-      : this.importPdf(this.#text("file.pastedPdf"), pdf.bytes);
+  /** Imports the data of a PDF that the clipboard holds. */
+  pastePdf(bytes: Uint8Array): Promise<boolean> {
+    return this.importPdf(this.#text("file.pastedPdf"), bytes);
   }
 
   /** Tells the user that the file of the name couldn't be imported, and why; false. */
