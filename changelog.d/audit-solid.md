@@ -5,6 +5,7 @@
 - Parts that differ only in where their slots, notches or holes sit get letters of their own. Before, two walls whose slots sat 10 mm apart got the same letter, and the assembly guide showed one of them as *2×*, so that one glued in the wrong one.
 - A wheel that stands turned on the floor no longer counts as below it, the size of a 3D model is that of its parts and not of the boxes round turned ones, and a hinge, a latch or a lock that nesting turned by some degrees stands on the floor: a latch floated 23 mm above it.
 - *Assemble in 3D* lays many single parts in rows. Hundreds in one row lay more than 100 m apart, and the step failed.
+- A part that you made longer to its left or its top in SolidCraft stays where it is in the assembly when its new outline is taken over. It moved by as much before, with all its slots.
 - Papercraft makes the paper round a large design again: with some tens of thousands of points it said "Maximum call stack size exceeded".
 - A 3MF of more than about 39,000 triangles, as a slicer writes them, comes into a crystal and into papercraft again, and papercraft takes models of up to 500,000 triangles, as it says: both said "Maximum call stack size exceeded".
 - A PLY whose header has an umlaut, such as the name of its maker, can be read.
