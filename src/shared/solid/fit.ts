@@ -21,6 +21,7 @@
 import {
   type Frame,
   frameOf,
+  type Joint,
   type Vector,
   worldBox,
   worldPoint,
@@ -31,9 +32,15 @@ import type { Point } from "../document/path-data.ts";
 import { KERF_WIDEST } from "../document/web.ts";
 import { contentKey } from "../kept.ts";
 import type { ChosenPart } from "./build.ts";
-import { glueGroups, holeShape } from "./moves.ts";
+import {
+  glueGroups,
+  holeShape,
+  movesTo,
+  stillGroups,
+  throughHole,
+} from "./moves.ts";
 import { nearBoxes } from "./near.ts";
-import type { SolidPart } from "./parts.ts";
+import { placedBox, type SolidPart } from "./parts.ts";
 
 /** How far apart the points along an edge lie, in mm. */
 export const FIT_STEP = 1;
@@ -495,7 +502,14 @@ function fitAmong(
     slots,
     empty,
     inside,
-    below: Math.max(0, -box.min[2]),
+    // Below the floor by its outline, where the box of a turned part says so at all.
+    below:
+      box.min[2] < 0
+        ? Math.max(
+            0,
+            -placedBox(chosen.part, chosen.placement, thickness).min[2],
+          )
+        : 0,
     touches,
   };
 }
@@ -815,8 +829,8 @@ export interface PinFit {
  * - A hole and a pin whose outlines make up for a kerf of their own, as those of a box or
  *   a kit with its kerf, overlap by half of each kerf in the drawing.
  * - A hole that turns on its pin by a hinge of the assembly turns loose by design, such
- *   as the knuckles of a lid on the pin of its hinge or the discs of a lock on their
- *   axle.
+ *   as the knuckles of a lid on the pin of its hinge, the discs of a lock on their axle, or
+ *   an axle in both walls that hold it, by its one hinge on either.
  *
  * Without a document, the parts make up for no kerf and nothing turns.
  */
@@ -831,16 +845,19 @@ export function pinFits(
     return group?.box?.kerf ?? group?.mechanism?.kerf ?? 0;
   };
   const root = glueGroups(placed);
-  const hinges = Object.values(document?.assembly?.joints ?? {}).filter(
-    (joint) => joint.kind === "hinge",
-  );
-  // A hinge turns its part, and what is glued on it, on its base, or on the world.
-  const turns = (one: string, other: string) =>
+  const joints = Object.values(document?.assembly?.joints ?? {});
+  const hinges = joints.filter((joint) => joint.kind === "hinge");
+  const still = stillGroups(placed, joints, root);
+  // A hinge turns its part, and what is glued on it, on its base, or on the world; on
+  // another part that stands still to its base only where it runs through the hole.
+  const turns = (fit: HoleFit, one: string, other: string) =>
     one !== other &&
     hinges.some(
       (joint) =>
-        root(joint.part) === one &&
-        (joint.base === null || root(joint.base) === other),
+        movesTo(joint, one, other, root, still) &&
+        (joint.base === null ||
+          root(joint.base) === other ||
+          runsThrough(joint, fit, thickness)),
     );
   return holeFits(placed, thickness).map((fit) => {
     const tight = pinTight(fit, (kerfOf(fit.part) + kerfOf(fit.pin)) / 2);
@@ -848,7 +865,25 @@ export function pinFits(
     return {
       fit,
       tight,
-      loose: !tight && pinLoose(fit, turns(hole, pin) || turns(pin, hole)),
+      loose:
+        !tight && pinLoose(fit, turns(fit, hole, pin) || turns(fit, pin, hole)),
     };
   });
+}
+
+/** Whether a hinge runs through a hole, along its axis and within its edge. */
+function runsThrough(joint: Joint, fit: HoleFit, thickness: number): boolean {
+  const { part, placement } = fit.part;
+  const frame = frameOf(placement);
+  const { width, height } = lineBox(part.holeLines[fit.hole] as Point[]);
+  return throughHole(
+    joint,
+    worldPoint(
+      frame,
+      [fit.at[0] - part.box.x, fit.at[1] - part.box.y],
+      thickness / 2,
+    ),
+    frame.normal,
+    Math.min(width, height) / 2,
+  );
 }

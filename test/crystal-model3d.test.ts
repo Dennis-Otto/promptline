@@ -14,6 +14,7 @@ import {
   modelDepth,
   modelPicture,
   modelSize,
+  openShare,
   placeModel,
   urlBytes,
 } from "../src/shared/crystal/model3d.ts";
@@ -397,6 +398,58 @@ describe("the columns of a mesh", () => {
     near(spans[1]?.[1] as number, 19);
     // Where the triangle adds a fifth crossing, the cell keeps the first four in pairs.
     assert.equal(spansOf(columns, 7 * 14 + 3).length, 2);
+  });
+
+  it("gives each cell of a relief without a back its surface, a span of no depth", () => {
+    // A roof over 10 by 10 mm, 4 mm high along its middle, open below.
+    const relief: Mesh = {
+      positions: Float32Array.of(
+        ...[0, 0, 0, 5, 0, 4, 10, 0, 0],
+        ...[0, 10, 0, 5, 10, 4, 10, 10, 0],
+      ),
+      triangles: Uint32Array.of(0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4),
+    };
+    const place = placeModel(
+      meshModel(relief),
+      pictureOf(10, 10),
+      { form: "solid", z: 15, depth: 4 },
+      BLOCK,
+      [0, 0],
+    );
+    const columns = meshColumns(
+      relief,
+      place,
+      { x: 0, y: 0, columns: 10, rows: 10, pitch: 1 },
+      1,
+    );
+    for (let cell = 0; cell < 100; cell += 1) {
+      const spans = spansOf(columns, cell);
+      assert.equal(spans.length, 1, `${cell}`);
+      const [front, back] = spans[0] as [number, number];
+      assert.equal(front, back);
+      // The ridge lies 13 mm behind the front, the edges 17.
+      const across = (cell % 10) + 0.5;
+      assert.ok(
+        Math.abs(front - (17 - 0.8 * Math.min(across, 10 - across))) < 0.01,
+      );
+    }
+  });
+
+  it("says which share of a mesh has no back, seen from its front", () => {
+    const closed = boxMesh([0, 0, 0], [10, 6, 4]);
+    // A sheet beside it, as high and as wide as the half of it.
+    const sheet: Mesh = {
+      positions: Float32Array.of(10, 0, 2, 15, 0, 2, 15, 6, 2, 10, 6, 2),
+      triangles: Uint32Array.of(0, 1, 2, 0, 2, 3),
+    };
+    assert.equal(openShare(closed), 0);
+    assert.equal(openShare(sheet), 1);
+    near(openShare(joined(closed, sheet)), 1 / 3);
+    // A cloud of points has no surface at all.
+    assert.equal(
+      openShare({ positions: sheet.positions, triangles: new Uint32Array(0) }),
+      0,
+    );
   });
 
   it("swaps the width and the depth of a turned model", () => {

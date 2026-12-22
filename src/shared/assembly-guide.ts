@@ -22,6 +22,7 @@ import { elementOf, svgNumber } from "./document/svg.ts";
 import { simplified } from "./document/trace.ts";
 import { onPlates } from "./guide-plates.ts";
 import type { Text } from "./i18n.ts";
+import { areCopies } from "./solid/copies.ts";
 import { type SolidPart, solidParts } from "./solid/parts.ts";
 
 /** The colours of the parts: the outline of each, and the fill and line of those a step takes. */
@@ -213,8 +214,9 @@ export interface PartAsked {
 }
 
 /**
- * How much copies of a part may differ in their size and their material, of each, as
- * two strips of a wheel arch drawn by hand half a mm apart in 186 mm.
+ * How much copies of a part may differ in their size, their material and where their
+ * lines lie, of each, as two strips of a wheel arch drawn by hand half a mm apart in
+ * 186 mm.
  */
 const COPY_SHARE = 0.01;
 
@@ -228,18 +230,6 @@ function holdsBox(part: Bounds, box: Bounds): boolean {
     box.y >= part.y - COPY_EDGE &&
     box.x + box.width <= part.x + part.width + COPY_EDGE &&
     box.y + box.height <= part.y + part.height + COPY_EDGE
-  );
-}
-
-/** Whether two parts that the laser cuts are copies of one: the same size, either way round, as many holes and as much material. */
-function copyOf(part: SolidPart, first: SolidPart): boolean {
-  const near = (a: number, b: number) => Math.abs(a - b) <= b * COPY_SHARE;
-  const { width, height } = first.box;
-  return (
-    part.holes === first.holes &&
-    near(part.area, first.area) &&
-    ((near(part.box.width, width) && near(part.box.height, height)) ||
-      (near(part.box.width, height) && near(part.box.height, width)))
   );
 }
 
@@ -261,7 +251,7 @@ function drawnOf(
   if (
     first === undefined ||
     outlined.length === 1 ||
-    !outlined.every((part) => copyOf(part, first))
+    !outlined.every((part) => areCopies(part, first, COPY_SHARE))
   ) {
     return {
       ids: [

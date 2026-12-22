@@ -782,7 +782,11 @@ describe("the tool add_3d_model", () => {
     assert.deepEqual(picture.transform, [1, 0, 0, 1, 4.6, 13.96]);
     assert.equal(picture.width, 20.8);
     assert.equal(picture.height, 2.08);
-    assert.deepEqual(picture.model, { solid: BAR });
+    // With the box of what the solid fills, which its frame shows.
+    assert.deepEqual(picture.model, {
+      solid: BAR,
+      box: { min: [-10, -1, -2], max: [10, 1, 2] },
+    });
     assert.deepEqual(picture.crystal, { form: "solid" });
     // The picture of its front is as long as the canvas shows it, 900 pixels.
     const front = decodePng(
@@ -817,7 +821,11 @@ describe("the tool add_3d_model", () => {
     assert.deepEqual(answer.size, { width: 10, height: 2, depth: 1 });
     const picture = objectOf(space, "image-1") as Picture;
     assert.deepEqual(picture.transform, [1, 0, 0, 1, 3, 19]);
-    assert.deepEqual(picture.model, { solid: BAR, turn: [90, 0, 0] });
+    assert.deepEqual(picture.model, {
+      solid: BAR,
+      turn: [90, 0, 0],
+      box: { min: [-10, -2, -1], max: [10, 2, 1] },
+    });
     assert.deepEqual(picture.crystal, {
       form: "solid",
       z: 12,
@@ -956,6 +964,126 @@ describe("the tool add_3d_model", () => {
   });
 });
 
+describe("a model without a back", () => {
+  it("shows its surface in the crystal, and says that it is open", async () => {
+    // A roof of 10 by 10 mm, 4 mm high along its middle.
+    const relief: Mesh = {
+      positions: Float32Array.of(
+        ...[0, 0, 0, 5, 0, 4, 10, 0, 0],
+        ...[0, 10, 0, 5, 10, 4, 10, 10, 0],
+      ),
+      triangles: Uint32Array.of(0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4),
+    };
+    const made = workspaceOf(documentOf());
+    made.files.set("/chat/Relief.stl", writeModel(relief, "stl"));
+    made.files.set("/chat/Dog.stl", writeModel(cuboid(6, 8, 4), "stl"));
+    const closed = await call(made.space, "add_3d_model", {
+      file: "/chat/Dog.stl",
+    });
+    assert.equal(closed.open, undefined);
+    made.space.history.undo();
+    const open = await call(made.space, "add_3d_model", {
+      file: "/chat/Relief.stl",
+      width: 10,
+    });
+    assert.match(
+      open.open as string,
+      /^The model has no back in 100 % of its front, as a relief or a scan/,
+    );
+    const said = saidOf(
+      (await call<ToolImage>(made.space, "render_crystal", {
+        views: ["front"],
+      })) as ToolImage,
+    );
+    // A point for each half mm of its 10 by 10 mm.
+    assert.equal(said.points, 400);
+  });
+});
+
+describe("the frame of a solid", () => {
+  /** How wide, high and deep the points of a crystal lie, as render_crystal says it. */
+  async function filled(space: Workspace): Promise<number[]> {
+    const said = saidOf(
+      (await call<ToolImage>(space, "render_crystal", {
+        views: ["front"],
+      })) as ToolImage,
+    );
+    const box = said.box as NonNullable<typeof said.box>;
+    return [box.x, box.y, box.z].map(([from, to]) => to - from);
+  }
+
+  it("is full of the solid, however its shapes lie in their boxes, turned as well", async () => {
+    const plate = { shape: "extrude", depth: 10 };
+    for (const [solid, shares] of [
+      // An outline from its corner, which lay in a frame twice as wide.
+      [
+        {
+          ...plate,
+          points: [
+            [0, 0],
+            [40, 0],
+            [40, 20],
+            [0, 20],
+          ],
+        },
+        [1, 0.5, 0.25],
+      ],
+      // Two balls in a soft join.
+      [
+        {
+          shape: "union",
+          smooth: 6,
+          of: [
+            { shape: "sphere", r: 5, at: [-5, 0, 0] },
+            { shape: "sphere", r: 5, at: [5, 0, 0] },
+          ],
+        },
+        [1, 0.5, 0.5],
+      ],
+      // A ball turned twice.
+      [
+        { shape: "union", of: [{ shape: "sphere", r: 5 }], turn: [45, 45, 0] },
+        [1, 1, 1],
+      ],
+    ] as const) {
+      const { space } = workspaceOf(documentOf([], BLOCK, "none"));
+      await call(space, "add_3d_model", { solid, width: 20 });
+      const said = `${JSON.stringify(solid)}: ${await filled(space)}`;
+      for (const [axis, side] of (await filled(space)).entries()) {
+        const wanted = 20 * (shares[axis] as number);
+        assert.ok(side > 0.9 * wanted && side < wanted + 0.3, said);
+      }
+      // Turned about its front, it fills its new frame as well.
+      await call(space, "turn_3d_model", { id: "Model", turn: [0, 0, 90] });
+      const turned = objectOf(space, "image-1") as Picture;
+      const [wide, high] = (await filled(space)) as [number, number];
+      assert.ok(wide > 0.9 * turned.width && wide <= turned.width + 0.1, said);
+      assert.ok(
+        high > 0.9 * turned.height && high <= turned.height + 0.1,
+        said,
+      );
+    }
+  });
+
+  it("stays as it was for a solid of an older drawing, whose frame is the box of its shapes", async () => {
+    const pair = {
+      shape: "union",
+      smooth: 6,
+      of: [
+        { shape: "sphere", r: 5, at: [-5, 0, 0] },
+        { shape: "sphere", r: 5, at: [5, 0, 0] },
+      ],
+    } as const;
+    const { space } = workspaceOf(
+      documentOf([modelPicture({ solid: pair })], BLOCK),
+    );
+    const { width } = objectOf(space, "image-9") as Picture;
+    // 20 mm of the 32 mm of the frame, as it was engraved before.
+    const [wide] = (await filled(space)) as [number];
+    assert.ok(Math.abs(wide - (width * 20) / 32) < 0.05 * width, `${wide}`);
+  });
+});
+
 describe("the tool add_3d_model joining models", () => {
   /** A workspace with the model of a file, a cuboid of 6 × 8 × 4 mm, its middle where asked. */
   async function withDog(
@@ -1020,6 +1148,7 @@ describe("the tool add_3d_model joining models", () => {
         ],
       },
       meshes: [dog.model?.src],
+      box: { min: [-5, -6, -2], max: [5, 4, 2] },
     });
     assert.equal(space.history.steps.at(-1)?.label, "Put Dog into the crystal");
     // Its points lie in the model and in the bar alike.
@@ -1030,6 +1159,28 @@ describe("the tool add_3d_model joining models", () => {
     );
     assert.ok(rendered.points > 0);
     assert.deepEqual(rendered.box?.y.map(Math.round), [8, 18]);
+  });
+
+  it("leaves the model where it lay in a soft join, whose box is wider than its body", async () => {
+    const { space } = await withDog();
+    await call(space, "add_3d_model", {
+      solid: { ...ON_A_BAR, smooth: 3 },
+    });
+    const joined = objectOf(space, "image-2") as Picture;
+    // The top of the model stays at 8 mm, the foot of the bar at 18, the middle at 10.
+    assert.ok(Math.abs((joined.transform[5] as number) - 8) < 0.3);
+    assert.ok(Math.abs(joined.height - 10) < 0.5, `${joined.height}`);
+    assert.ok(
+      Math.abs((joined.transform[4] as number) + joined.width / 2 - 10) < 0.2,
+    );
+    // Joined once more, it is as large as it was, and its first mesh too.
+    const { id } = await call(space, "add_3d_model", {
+      solid: { shape: "model", model: "Dog" },
+      keep: true,
+    });
+    const again = objectOf(space, id as string) as Picture;
+    assert.ok(Math.abs(again.width - joined.width) < 0.3);
+    assert.ok(Math.abs(again.height - joined.height) < 0.3);
   });
 
   it("keeps the models where keep says, and lies as large and where the call says", async () => {
@@ -1135,9 +1286,39 @@ describe("the tool turn_3d_model", () => {
     // Its middle stays where it was.
     assert.deepEqual(after.transform, [1, 0, 0, 1, 13.96, 4.6]);
     assert.notEqual(after.src, before.src);
-    assert.deepEqual(after.model, { solid: BAR, turn: [0, 0, 90] });
+    assert.deepEqual(after.model, {
+      solid: BAR,
+      turn: [0, 0, 90],
+      box: { min: [-1, -10, -2], max: [1, 10, 2] },
+    });
     assert.deepEqual(after.crystal, { form: "solid" });
     assert.equal(space.history.steps.at(-1)?.label, "Turn Model");
+  });
+
+  it("turns a mesh by the box of its triangles, and an older solid to the size that its body has", async () => {
+    const made = workspaceOf(documentOf());
+    made.files.set("/chat/Dog.stl", writeModel(cuboid(6, 8, 4), "stl"));
+    await call(made.space, "add_3d_model", {
+      file: "/chat/Dog.stl",
+      height: 8,
+    });
+    await call(made.space, "turn_3d_model", { id: "Dog", turn: [0, 0, 90] });
+    const dog = objectOf(made.space, "image-1") as Picture;
+    assert.deepEqual([dog.width, dog.height], [8, 6]);
+    assert.equal(dog.model?.box, undefined);
+    // Two balls 20 mm wide in a soft join, whose frame of 32 mm was 10 mm wide before.
+    const pair = {
+      shape: "union",
+      smooth: 6,
+      of: [
+        { shape: "sphere", r: 5, at: [-5, 0, 0] },
+        { shape: "sphere", r: 5, at: [5, 0, 0] },
+      ],
+    } as const;
+    const { space } = workspaceOf(documentOf([modelPicture({ solid: pair })]));
+    await call(space, "turn_3d_model", { id: "Kept", turn: [0, 0, 0] });
+    const kept = objectOf(space, "image-9") as Picture;
+    assert.ok(Math.abs(kept.width - (10 * 20) / 32) < 0.1, `${kept.width}`);
   });
 
   it("turns a model by degrees more, or to show a side, each within a turn", async () => {

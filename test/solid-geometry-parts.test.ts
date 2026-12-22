@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { BackSide } from "../src/shared/document/assembly.ts";
+import {
+  type BackSide,
+  frameOf,
+  type Placement,
+  worldPoint,
+} from "../src/shared/document/assembly.ts";
 import { inZone } from "../src/shared/document/bed.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import { pieceLoops, piecesOf } from "../src/shared/document/region.ts";
 import { gradientElement } from "../src/shared/document/svg.ts";
+import { fitProblems } from "../src/shared/solid/check.ts";
+import { partFits } from "../src/shared/solid/fit.ts";
 import {
   backArea,
   backPoint,
@@ -21,6 +28,7 @@ import {
 import {
   materialThickness,
   partSvg,
+  placedBox,
   type SolidPart,
   solidParts,
 } from "../src/shared/solid/parts.ts";
@@ -204,6 +212,13 @@ describe("the parts of a design", () => {
     const word = byId.word as SolidPart;
     assert.deepEqual(word.box, { x: 220, y: 100, width: 20, height: 10 });
     assert.deepEqual(word.sources, [{ object: "word", index: 0 }]);
+  });
+
+  it("write their elements for SolidCraft where they are asked for, once", () => {
+    const wall = byId.tri as SolidPart;
+    assert.equal(wall.elements, wall.elements);
+    // A copy, as a thread gets one, has them as well.
+    assert.deepEqual(structuredClone(wall).elements, wall.elements);
   });
 
   it("take an object that cuts on a layer of another process, and none of a hidden layer", () => {
@@ -497,6 +512,21 @@ describe("the thickness of the material", () => {
       2.5,
     );
     assert.equal(materialThickness(named("mdf", "MDF 4.5 MM"), []), 4.5);
+  });
+
+  it("is not the size of the sheet that the name says beside it", () => {
+    for (const [name, thickness] of [
+      ["Sperrholz 600 x 400 mm, 3 mm", 3],
+      ["Birke 300x200 mm 4 mm", 4],
+      ["Poplar 600 × 400 × 3 mm", 3],
+      ["MDF 2,5 mm x 300 mm x 300 mm", 2.5],
+      ["Pappel 3mm (300 mm * 200 mm)", 3],
+      ["Birch 300x200, 5 mm", 5],
+      ["Plywood, glued 2 x 3 mm", 3],
+      ["Acrylic 600 x 400 mm", null],
+    ] as const) {
+      assert.equal(materialThickness(named("own", name), []), thickness, name);
+    }
   });
 
   it("is unknown where the name doesn't say it", () => {
@@ -1077,5 +1107,62 @@ describe("the marks that lie on no part", () => {
       ],
     ]);
     assert.deepEqual(looseMarks(tidy, solidParts(tidy), new Map()), []);
+  });
+});
+
+describe("the box of a part in the world", () => {
+  it("is that of its outline however it turns, so that a wheel on the floor stays on it", () => {
+    const wheel = solidParts(
+      design([[layer("cut", "cut"), [circle("wheel", 200, 80, 30)]]]),
+    )[0] as SolidPart;
+    // A wheel of 60 mm standing with its middle 30 mm over the floor, turned about it.
+    for (const turn of [0, 7.5, 45, 90]) {
+      const at = worldPoint(
+        frameOf({ at: [0, 0, 0], facing: "front", turn }),
+        [30, 30],
+      );
+      const placement: Placement = {
+        at: [30 - at[0], 0, 30 - at[2]],
+        facing: "front",
+        turn,
+      };
+      const { min, max } = placedBox(wheel, placement, 3);
+      for (const [value, wanted] of [
+        [min[0], 0],
+        [min[1], 0],
+        [min[2], 0],
+        [max[0], 60],
+        [max[1], 3],
+        [max[2], 60],
+      ] as const) {
+        assert.ok(Math.abs(value - wanted) < 0.05, `${turn}°: ${value}`);
+      }
+      // Beside a part on the floor, it stands on it as well: nothing lies wrong.
+      const placed = [wheel, wheel].map((part, index) => ({
+        part,
+        name: `Wheel ${index}`,
+        placement: {
+          ...placement,
+          at: [
+            placement.at[0] + index * 60,
+            0,
+            placement.at[2],
+          ] as Placement["at"],
+        },
+      }));
+      assert.deepEqual(
+        partFits(placed, 3).map((fit) => fit.below < 0.05),
+        [true, true],
+      );
+      assert.deepEqual(fitProblems(placed, 3, true), []);
+    }
+    // Sunk into the floor by 5 mm, it says so by as much.
+    const sunk = {
+      part: wheel,
+      name: "Wheel",
+      placement: { at: [0, 0, 25], facing: "front", turn: 45 } as Placement,
+    };
+    const below = partFits([sunk], 3)[0]?.below as number;
+    assert.ok(Math.abs(below - 5) < 0.05, `${below}`);
   });
 });

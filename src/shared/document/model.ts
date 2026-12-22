@@ -5,7 +5,7 @@
  * operations.ts makes a new one.
  */
 
-import type { SolidNode } from "../crystal/solid.ts";
+import type { Box3, SolidNode } from "../crystal/solid.ts";
 import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
@@ -409,6 +409,12 @@ export interface ModelOf {
   readonly file?: string;
   /** How it is turned round its middle, in degrees round x, then y, then z. */
   readonly turn?: readonly [number, number, number];
+  /**
+   * The box of what the solid fills as it lies, in its mm, which the frame of its
+   * picture shows; a solid of an older drawing has none, and lies in its frame by the
+   * looser box of its shapes, as it was made and engraved.
+   */
+  readonly box?: Box3;
 }
 
 /** The longest name of what a picture is cut to. */

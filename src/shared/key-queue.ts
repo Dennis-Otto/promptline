@@ -15,7 +15,10 @@ export class KeyQueue<T extends { readonly key: readonly number[] }> {
     a: { readonly key: readonly number[] },
     b: { readonly key: readonly number[] },
   ): boolean {
-    const at = a.key.findIndex((x, index) => x !== b.key[index]);
+    let at = 0;
+    while (at < a.key.length && a.key[at] === b.key[at]) {
+      at += 1;
+    }
     return (a.key[at] as number) < (b.key[at] as number);
   }
 

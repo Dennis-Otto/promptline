@@ -27,7 +27,7 @@ import {
   transformedPath,
 } from "./path-data.ts";
 import { plateObjects, plateOf } from "./plate-objects.ts";
-import { outlinesOf, outlinesOfData } from "./region.ts";
+import { moved, outlinesOf, outlinesOfData } from "./region.ts";
 
 /** A part that the laser cuts: its id and name as list_parts gives them, its outline and its holes. */
 export interface CutPart {
@@ -58,10 +58,36 @@ interface CutLoop {
 export interface ClosedOutline {
   /** Its place among the parts of the path that close. */
   readonly index: number;
-  /** Its path data on the artboard, closed. */
-  readonly d: string;
+  /** Its path data on the artboard, closed, written where it is asked for. */
+  readonly data: () => string;
   /** Its points on the artboard, as short lines. */
   readonly points: readonly Point[];
+}
+
+/** A number of mm as path data keeps it: at most three decimals, of one of at most four. */
+function writtenNumber(value: number): number {
+  return (
+    Math.round((Math.round(value * 10_000) / 10_000 + 0) * 1000) / 1000 + 0
+  );
+}
+
+/**
+ * The points of a closed line as they read again from its path data: rounded, and its
+ * last point left out where it lies on its first.
+ */
+function writtenLine(points: readonly Point[]): Point[] {
+  const line = points.map(
+    ([x, y]): Point => [writtenNumber(x), writtenNumber(y)],
+  );
+  const [first, last] = [line[0] as Point, line[line.length - 1] as Point];
+  if (
+    line.length > 1 &&
+    Math.abs(first[0] - last[0]) < 1e-6 &&
+    Math.abs(first[1] - last[1]) < 1e-6
+  ) {
+    line.pop();
+  }
+  return line;
 }
 
 /**
@@ -69,20 +95,47 @@ export interface ClosedOutline {
  * that closes, by its Z or by ending where it starts, as path data of its own moved by
  * the object's transform, and its points; none of fewer than three points. solidParts
  * reads the outlines of the parts so, and clipPart those of one part.
+ *
+ * The points are those of that path data. Of straight lines alone, as an outline that
+ * came from another app has them by the thousand, they come from the anchors, rounded as
+ * the data has them, without writing the data and reading it again for each place.
  */
 export function closedOutlines(object: DrawObject): ClosedOutline[] {
-  const drafts =
-    (object.kind === "path" || object.kind === "text") && object.d
-      ? (parsePath(object.d) ?? [])
+  // The data of all its outlines, written from the path where one of them is asked for,
+  // so that an outline that is kept keeps no more than its points.
+  let written: readonly string[] | null = null;
+  const dataOf = (index: number): string => {
+    written ??= closedDrafts(object).map((draft) => outlineData(object, draft));
+    return written[index] as string;
+  };
+  return closedDrafts(object).flatMap((draft, index) => {
+    const straight = draft.anchors.every((each) => !(each.in || each.out));
+    const points = straight
+      ? writtenLine(
+          writtenLine(draft.anchors.map(({ at }) => at)).map((point) =>
+            moved(object.transform, point),
+          ),
+        )
+      : outlinesOfData(outlineData(object, draft), IDENTITY, true).loops[0];
+    return points && points.length > 2
+      ? [{ index, data: () => dataOf(index), points }]
       : [];
-  return drafts.filter(closes).flatMap((draft, index) => {
-    const d = transformedPath(
-      toPathData([{ ...draft, closed: true }]),
-      object.transform,
-    ) as string;
-    const points = outlinesOfData(d, IDENTITY, true).loops[0];
-    return points && points.length > 2 ? [{ index, d, points }] : [];
   });
+}
+
+/** The parts of a path or a text that close, by its Z or by ending where they start. */
+function closedDrafts(object: DrawObject): Draft[] {
+  return (object.kind === "path" || object.kind === "text") && object.d
+    ? (parsePath(object.d) ?? []).filter(closes)
+    : [];
+}
+
+/** The path data of a part of a path on the artboard, closed. */
+function outlineData(object: DrawObject, draft: Draft): string {
+  return transformedPath(
+    toPathData([{ ...draft, closed: true }]),
+    object.transform,
+  ) as string;
 }
 
 /** Whether a part of a path closes: by its Z, or by ending where it starts. */

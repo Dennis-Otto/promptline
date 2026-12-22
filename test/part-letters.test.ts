@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { inlineWork } from "../src/main/work/jobs.ts";
 import type { Placement } from "../src/shared/document/assembly.ts";
 import { FreeGrid } from "../src/shared/document/free-place.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -1049,6 +1050,33 @@ describe("the chat tool label_parts", () => {
     };
     return { workspace, pages };
   };
+
+  it("finds the places in the thread of the work, and leaves a design alone that changed meanwhile", async () => {
+    assert.ok(tool);
+    const { workspace } = space(scene({ ...OUTSIDE, ...SMALL }));
+    const asked: string[] = [];
+    // The user turns the material while the thread looks for the places.
+    const busy: Workspace = {
+      ...workspace,
+      work: {
+        run: async (job, input) => {
+          asked.push(job);
+          workspace.history.commit({
+            label: "Material",
+            author: { kind: "user" },
+            operations: [{ type: "set-material", material: null }],
+          });
+          return inlineWork.run(job, input);
+        },
+      },
+    };
+    await assert.rejects(
+      async () => tool.run(busy, {} as never),
+      /The design changed while the places of the letters were found, so nothing changed/,
+    );
+    assert.deepEqual(asked, ["letters"]);
+    assert.equal(workspace.history.steps.length, 1);
+  });
 
   it("scores the letters in one step, which undo takes back, and says where each went", async () => {
     assert.ok(tool);

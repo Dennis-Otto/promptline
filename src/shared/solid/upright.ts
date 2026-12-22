@@ -32,13 +32,17 @@ export function helpsToBuild(document: Document, object: DrawObject): boolean {
   );
 }
 
+/**
+ * The words that say which face a plate holds, each at the start of a word, so that a
+ * dinner tray says no inside, or at the end of a German one, such as Deckelinnenseite.
+ */
+const OUT_SIDE =
+  /(?<!\p{L})(?:au(?:ß|ss)en|outside|outer|exterior)|au(?:ß|ss)enseite/iu;
+const IN_SIDE = /(?<!\p{L})(?:innen|inside|inner|interior)|innenseite/iu;
+
 /** What a plate's name says of the face it holds: inside, outside, or nothing. */
 export function namedSide(name: string): "in" | "out" | null {
-  return /(au(ß|ss)en|outside|outer|exterior)/i.test(name)
-    ? "out"
-    : /(innen|inside|inner|interior)/i.test(name)
-      ? "in"
-      : null;
+  return OUT_SIDE.test(name) ? "out" : IN_SIDE.test(name) ? "in" : null;
 }
 
 /** The middle value of numbers, the mean of the two middle ones for an even count. */

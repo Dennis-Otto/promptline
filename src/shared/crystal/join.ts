@@ -21,6 +21,7 @@ import {
   MESH_URL,
   model3dOf,
   modelDepth,
+  modelSize,
 } from "./model3d.ts";
 import { MOST_MESHES, rotation, type SolidNode } from "./solid.ts";
 
@@ -127,6 +128,7 @@ export function joinModels(document: Document, raw: SolidNode): Joined {
       model: ref,
       mesh,
       size,
+      box: _box,
       ...rest
     } = node as unknown as ModelShape & Record<string, unknown>;
     if (typeof ref !== "string") {
@@ -159,6 +161,8 @@ export function joinModels(document: Document, raw: SolidNode): Joined {
           solid: model.turn
             ? { shape: "union", of: [solid], turn: model.turn }
             : solid,
+          // What its frame shows, which the size stretches.
+          ...(model.box ? { box: model.box } : {}),
         } as SolidNode;
       }
       const shape =
@@ -168,12 +172,17 @@ export function joinModels(document: Document, raw: SolidNode): Joined {
           `${object.name} joins ${own.length} meshes: give mesh as the number of one, counted from 0.`,
         );
       }
-      // The mesh as large as it lies in the drawing: its size in the solid, as the solid is drawn.
-      const box = model3dOf({ solid: model.solid }).box;
+      // The mesh as large as it lies in the drawing: its size in the solid, as the solid is
+      // drawn; of a turned one, whose sides are not those of its frame, by as much on all.
+      const framed = modelSize(model3dOf(model));
+      const factors = drawn.map(
+        (side, axis) => side / (framed[axis] as number),
+      );
+      const [x, y, z] = factors as [number, number, number];
+      const even = Math.cbrt(x * y * z);
+      const turned = model.turn?.some((degrees) => degrees !== 0);
       const lying = shape.size.map(
-        (side, axis) =>
-          (side * (drawn[axis] as number)) /
-          ((box.max[axis] as number) - (box.min[axis] as number)),
+        (side, axis) => side * (turned ? even : (factors[axis] as number)),
       ) as unknown as Triple;
       return {
         ...rest,

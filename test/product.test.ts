@@ -29,8 +29,9 @@ import {
   TURN_SECONDS,
   VIDEO_FPS,
 } from "../src/shared/solid/product.ts";
-import { stillOrder } from "../src/shared/solid/stills.ts";
+import { MOST_ALIKE, stillOrder } from "../src/shared/solid/stills.ts";
 import { LOOK_ANGLES } from "../src/shared/solid/views.ts";
+import { flat, plate, plateModel } from "./plates-fakes.ts";
 import { assembledBox, boxDocument } from "./solidcraft-fakes.ts";
 
 /** The box of the fakes, assembled: its bottom, its front standing on it and its lid. */
@@ -218,6 +219,13 @@ describe("the plans of product pictures and animations", () => {
       "front",
     ]);
     assert.ok(two.floor < 0);
+    // So for a turn round the parts apart: the shadow lies under them, not among them.
+    const turned = productPlan(
+      BOX,
+      ORDER,
+      asked({ motion: "turntable", format: "gif", parts: 2, apart: true }),
+    );
+    assert.equal(turned.floor, two.floor);
     // More parts asked than the model has shows all of them.
     assert.equal(
       productPlan(BOX, ORDER, asked({ parts: 9 })).frames[0]?.shown.length,
@@ -321,6 +329,28 @@ describe("the plans of product pictures and animations", () => {
     );
     assert.equal(video.frames.length, 2 * VIDEO_FPS);
     assert.ok(MAX_FRAMES >= TURN_FRAMES);
+  });
+
+  it("brings each of many alike parts in, also where they come together", () => {
+    // Staves on a drum, more of one shape than a picture of a guide lifts.
+    const staves = Array.from({ length: MOST_ALIKE + 2 }, (_, at) => ({
+      ...plate(`stave-${at}`, flat([-36 + at * 9, -10, 63], 20), 5, 20),
+      form: "stave",
+    }));
+    const model = plateModel([
+      plate("drum", flat([-40, -40, 60], 80), 80, 80),
+      ...staves,
+    ]);
+    const ids = model.parts.map(({ id }) => id);
+    const quick = productPlan(
+      model,
+      stillOrder(model, ids),
+      asked({ motion: "assembly", format: "gif", frames: MIN_FRAMES }),
+    );
+    assert.deepEqual(
+      Object.keys(quick.frames[1]?.moves ?? {}).sort(),
+      ids.slice(1).sort(),
+    );
   });
 
   it("eases each part into its place", () => {

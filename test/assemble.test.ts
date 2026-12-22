@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  assemblyProblem,
   frameOf,
   type Placement,
   worldBox,
@@ -30,7 +31,11 @@ import {
 import { buildParts } from "../src/shared/solid/build.ts";
 import { fitsWrong, partFits } from "../src/shared/solid/fit.ts";
 import { moveProblems } from "../src/shared/solid/moves.ts";
-import { type SolidPart, solidParts } from "../src/shared/solid/parts.ts";
+import {
+  placedBox,
+  type SolidPart,
+  solidParts,
+} from "../src/shared/solid/parts.ts";
 
 const T = 3;
 
@@ -361,6 +366,42 @@ describe("assembling the parts", () => {
     );
   });
 
+  it("stands a kit on the floor that nesting turned by some degrees", () => {
+    for (const kind of ["pin-hinge", "latch", "number-lock"] as const) {
+      const sheet = drawing();
+      sheet.kit(MECHANISM_DEFAULTS[kind], 200);
+      const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)];
+      sheet.run(
+        Object.values(sheet.document.objects).map((object) => {
+          const [a, b, c, d, e, f] = object.transform;
+          return {
+            type: "update-object",
+            id: object.id,
+            patch: {
+              transform: [
+                cos * a - sin * b,
+                sin * a + cos * b,
+                cos * c - sin * d,
+                sin * c + cos * d,
+                cos * e - sin * f + 400,
+                sin * e + cos * f,
+              ],
+            },
+          };
+        }),
+      );
+      const parts = solidParts(sheet.document);
+      const done = assembleParts(sheet.document, parts, T);
+      assert.deepEqual([done.loose, done.wrong], [[], []]);
+      const lowest = Math.min(
+        ...parts.map(
+          (part) => placedBox(part, done.parts[part.id] as Placement, T).min[2],
+        ),
+      );
+      assert.ok(Math.abs(lowest) < 0.01, `${kind}: ${lowest}`);
+    }
+  });
+
   it("keeps a kit on its own where its box has no lid or is too small, and says why", () => {
     const sheet = drawing();
     const open = sheet.box({ lid: false });
@@ -589,6 +630,109 @@ describe("assembling the parts", () => {
     };
     assert.ok(box("wall 1").min[2] >= box("base").min[2]);
     assert.ok(box("wall 2").max[2] <= box("base").max[2]);
+  });
+
+  it("lays hundreds of single parts in rows, within reach and side by side", () => {
+    const sheet = drawing();
+    sheet.run([
+      {
+        type: "add-object",
+        layer: sheet.layer,
+        index: 0,
+        object: {
+          id: "tiles",
+          kind: "path",
+          name: "Tile",
+          d: Array.from({ length: 460 }, (_, at) =>
+            rect((at % 10) * 210, Math.floor(at / 10) * 65, 200, 60),
+          ).join(""),
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+          process: "cut",
+        },
+      },
+    ]);
+    const parts = solidParts(sheet.document);
+    assert.equal(parts.length, 460);
+    const done = assembleParts(sheet.document, parts, T);
+    assert.equal(done.loose.length, 460);
+    assert.equal(assemblyProblem(withAssembled(undefined, done, T)), null);
+    const boxes = parts.map((part) =>
+      worldBox(done.parts[part.id] as Placement, part.box, T),
+    );
+    // About as deep as long, none on another, the first ones in a row from 0.
+    const far = [0, 1].map((axis) =>
+      Math.max(...boxes.map((box) => box.max[axis] as number)),
+    ) as [number, number];
+    assert.ok(far[0] < 3000 && far[1] < 3000, `${far}`);
+    assert.deepEqual(
+      boxes.slice(0, 2).map((box) => box.min),
+      [
+        [0, 0, 0],
+        [200 + ASSEMBLY_GAP, 0, 0],
+      ],
+    );
+    assert.equal(
+      new Set(boxes.map(({ min }) => `${min[0]} ${min[1]}`)).size,
+      460,
+    );
+  });
+
+  it("leaves a part loose whose two tabs fit but whose foot runs into the base", () => {
+    const made = drawing();
+    made.path(
+      "Base",
+      `M0 0H120V80H0Z${rect(20, 38, 20, T)}${rect(80, 38, 20, T)}`,
+      0,
+      0,
+    );
+    // Both tabs lead to the same place, which one try refuses for both.
+    made.path(
+      "Foot",
+      "M0 0H100V50H90V53H70V50H60V58H40V50H30V53H10V50H0Z",
+      200,
+      0,
+    );
+    const done = assembleParts(made.document, solidParts(made.document), T);
+    assert.deepEqual(done.loose, ["Base", "Foot"]);
+    assert.deepEqual(done.groups, []);
+  });
+
+  it("puts on a part that one finger didn't hold once another part holds it as well", () => {
+    // A base with a mortise and a gap in its right edge; a wall in the mortise; a shelf
+    // from the wall to an end, which stands in the gap and takes the tab of the shelf.
+    const base = `M0 0H120V32.5H117V47.5H120V80H0Z${rect(10, 30, T, 20)}`;
+    const wall = `M0 0H80V50H50V53H30V50H0Z${rect(28, 18.5, 24, T)}`;
+    const shelf = "M3 0L107 5.5V6.5H110V21.5H107V22.5L3 28V26H0V2H3Z";
+    const end = `M0 0H80V50H47.5V53H32.5V50H0Z${rect(32.5, 18.5, 15, T)}`;
+    for (const turned of [false, true]) {
+      const made = drawing();
+      const plates: [string, string][] = [
+        ["Base", base],
+        ["Wall", wall],
+        ["Shelf", shelf],
+        ["End", end],
+      ];
+      for (const [at, [name, d]] of (turned
+        ? plates.reverse()
+        : plates
+      ).entries()) {
+        made.path(name, d, at * 150, 0);
+      }
+      const parts = solidParts(made.document);
+      const done = assembleParts(made.document, parts, T);
+      assert.deepEqual([done.loose, done.wrong], [[], []]);
+      const boxes = Object.fromEntries(
+        parts.map((part) => [
+          part.name,
+          worldBox(done.parts[part.id] as Placement, part.box, T),
+        ]),
+      );
+      // The base lies on the floor, the wall and the end stand on it.
+      assert.deepEqual(boxes.Base, { min: [0, 0, 0], max: [120, 80, 3] });
+      assert.deepEqual(boxes.Wall, { min: [10, 0, 0], max: [13, 80, 53] });
+      assert.deepEqual(boxes.End, { min: [117, 0, 0], max: [120, 80, 53] });
+    }
   });
 
   it("takes a part off again whose gap waits for a part that never comes, and the parts on it", () => {

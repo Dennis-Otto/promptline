@@ -56,6 +56,7 @@ import {
   model3dOf,
   modelPicture,
   modelSize,
+  openShare,
 } from "../../shared/crystal/model3d.ts";
 import { crystalMesh } from "../../shared/crystal/nets.ts";
 import { type PlyFormat, plyOf } from "../../shared/crystal/ply.ts";
@@ -67,6 +68,7 @@ import {
   type CrystalView,
   crystalPicture,
 } from "../../shared/crystal/render.ts";
+import { type Box3, tightBox } from "../../shared/crystal/solid.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
   boxesOf,
@@ -125,6 +127,15 @@ import {
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
+import {
+  type AssembleRequest,
+  assembleParts,
+} from "../../shared/solid/assemble.ts";
+import {
+  type LetterRequest,
+  letterEdit,
+} from "../../shared/solid/part-letters.ts";
+import { solidParts } from "../../shared/solid/parts.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
@@ -497,6 +508,29 @@ export const JOBS = {
   /** The picture of the front of a model as a PNG, and its size as it lies (model3d.ts). */
   modelPicture: ({ model, longest }: { model: ModelOf; longest: number }) =>
     modelMade(model, longest),
+  /**
+   * The parts of a drawing put together in 3D by their joints, as assemble_parts puts
+   * them (assemble.ts): a second and more for a kit of some hundred parts.
+   */
+  assemble: ({
+    document,
+    thickness,
+    on,
+  }: {
+    document: Document;
+    thickness: number;
+    on: NonNullable<AssembleRequest["on"]>;
+  }) => assembleParts(document, solidParts(document), thickness, { on }),
+  /** The letters of the parts of an assembled piece, as label_parts scores them (part-letters.ts). */
+  letters: ({
+    document,
+    thickness,
+    request,
+  }: {
+    document: Document;
+    thickness: number;
+    request: LetterRequest;
+  }) => letterEdit(document, thickness, request),
   /** The GIF of an animation of SolidCraft's window, as gifOf: for many frames, seconds. */
   gif: ({
     frames,
@@ -752,12 +786,24 @@ export interface ModelMade {
   readonly size: readonly [number, number, number];
   readonly vertices?: number;
   readonly triangles?: number;
+  /** Which share of a mesh, seen from its front as it lies, has no back, 0 to 1. */
+  readonly open?: number;
+  /** The box of what a solid fills as it lies, in its own mm. */
+  readonly box?: Box3;
 }
 
-/** The picture of a model's front and its size. */
+/**
+ * The picture of a model's front and its size; of a solid also the box of what it fills,
+ * which its picture shows and its frame has for its size.
+ */
 function modelMade(model: ModelOf, longest: number): ModelMade {
-  const made = model3dOf(model);
+  const loose = model3dOf(model);
+  const made = loose.field
+    ? { field: loose.field, box: tightBox(loose.field, loose.box) }
+    : loose;
   return {
+    ...(loose.field ? { box: made.box } : {}),
+    ...(loose.mesh ? { open: openShare(loose.mesh) } : {}),
     png: encodePng(modelPicture(made, longest)),
     size: modelSize(made).map((side) => Math.round(side * 1000) / 1000) as [
       number,

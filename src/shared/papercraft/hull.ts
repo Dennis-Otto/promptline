@@ -3,18 +3,61 @@
  * closed shape of paper as large as the thing that the plates make, or one plate as a
  * flat prism of its outline and its thickness, its holes left out. Plain functions.
  */
-import { cross, dot, length, type Mesh, minus, type Vec3 } from "./mesh.ts";
-import { earTriangles, type Point } from "./plane.ts";
+import { fewerLines } from "../document/fewer-lines.ts";
+import {
+  cross,
+  dot,
+  length,
+  type Mesh,
+  minus,
+  unit,
+  type Vec3,
+} from "./mesh.ts";
+import { convexHull, earTriangles, type Point } from "./plane.ts";
+
+/**
+ * How far the hull of a design may cut the corners of a curve of many short lines, in
+ * mm: as far as the parts built in SolidCraft do, far finer than one folds paper.
+ */
+const HULL_TOLERANCE = 0.01;
+
+/**
+ * The points of an outline that a hull round it can touch: those of its own hull, and of
+ * a curve of hundreds of short lines those of the fewer lines within HULL_TOLERANCE.
+ */
+export function hullPoints(outline: readonly Point[]): Point[] {
+  const anchors = convexHull(outline).map((at) => ({ at }));
+  return fewerLines({ closed: true, anchors }, HULL_TOLERANCE).anchors.map(
+    ({ at }) => at,
+  );
+}
+
+/** A face of the hull so far, with the points outside it that no other face keeps. */
+interface HullFace {
+  readonly corners: readonly [number, number, number];
+  /** Its normal, outward and of length 1, and how far it lies along it. */
+  readonly normal: Vec3;
+  readonly offset: number;
+  readonly outside: number[];
+  /** The farthest of the points outside it, and how far. */
+  farthest: number;
+  far: number;
+}
 
 /**
  * The convex hull of points, as a closed model of triangles, each anticlockwise seen
  * from outside. A RangeError where the points lie in one plane, as they make no body.
+ *
+ * Each face keeps the points outside it, and the hull grows by the farthest of them
+ * (the Quickhull of Barber, Dobkin and Huhdanpaa): a point is tested against the few
+ * faces that take the place of the one that kept it, not against every face, which held
+ * the app for seconds on the thousands of points of the wheels of a design.
  */
 export function convexHull3d(points: readonly Vec3[]): Mesh {
-  const size = Math.max(
-    1e-9,
-    ...points.flatMap((point) => point.map((value) => Math.abs(value))),
-  );
+  let size = 1e-9;
+  for (const [x, y, z] of points) {
+    size = Math.max(size, Math.abs(x), Math.abs(y), Math.abs(z));
+  }
   const eps = size * 1e-9;
   const flat = () =>
     new RangeError("The model is flat: its points lie in one plane.");
@@ -73,7 +116,7 @@ export function convexHull3d(points: readonly Vec3[]): Mesh {
   }
   const below = dot(normal, minus(points[d] as Vec3, pa)) < 0;
   // Each face turns anticlockwise seen from outside, away from the fourth point.
-  let faces: [number, number, number][] = below
+  const first: [number, number, number][] = below
     ? [
         [a, b, c],
         [a, d, b],
@@ -86,43 +129,95 @@ export function convexHull3d(points: readonly Vec3[]): Mesh {
         [b, c, d],
         [c, a, d],
       ];
-  const sees = (face: readonly [number, number, number], point: Vec3) => {
-    const [i, j, k] = face.map((at) => points[at] as Vec3) as [
+  // Each face of the hull so far by its edges, each from one point to the next.
+  const faces = new Set<HullFace>();
+  const sides = new Map<number, HullFace>();
+  const edge = (from: number, to: number) => from * points.length + to;
+  const faceOf = (corners: readonly [number, number, number]): HullFace => {
+    const [i, j, k] = corners.map((at) => points[at] as Vec3) as [
       Vec3,
       Vec3,
       Vec3,
     ];
-    const n = cross(minus(j, i), minus(k, i));
-    return dot(n, minus(point, i)) > eps * length(n);
+    const outward = unit(cross(minus(j, i), minus(k, i)));
+    return {
+      corners,
+      normal: outward,
+      offset: dot(outward, i),
+      outside: [],
+      farthest: -1,
+      far: eps,
+    };
   };
-  points.forEach((point, at) => {
-    if (at === a || at === b || at === c || at === d) {
-      return;
+  const add = (face: HullFace) => {
+    const [i, j, k] = face.corners;
+    faces.add(face);
+    sides.set(edge(i, j), face);
+    sides.set(edge(j, k), face);
+    sides.set(edge(k, i), face);
+  };
+  const above = (face: HullFace, at: number) =>
+    dot(face.normal, points[at] as Vec3) - face.offset;
+  /** Gives points to the first of some faces that they lie outside of; a point outside none lies in the hull. */
+  const share = (list: Iterable<number>, among: readonly HullFace[]) => {
+    for (const at of list) {
+      for (const face of among) {
+        const far = above(face, at);
+        if (far > eps) {
+          face.outside.push(at);
+          if (far > face.far) {
+            face.far = far;
+            face.farthest = at;
+          }
+          break;
+        }
+      }
     }
-    const seen = faces.filter((face) => sees(face, point));
-    if (seen.length === 0) {
-      return;
+  };
+  const start = first.map(faceOf);
+  start.forEach(add);
+  share(points.keys(), start);
+  // The last of the waiting faces first: its points lie outside none of those that wait
+  // before it, which would have got them, so that the hull never loses a waiting face.
+  const waiting = start.filter((face) => face.farthest >= 0);
+  for (let from = waiting.pop(); from; from = waiting.pop()) {
+    const top = from.farthest;
+    // The faces that the point sees, from the one that kept it across their edges, and
+    // the edges round them, beyond which it sees none.
+    const seen = new Set([from]);
+    const horizon: [number, number][] = [];
+    for (const face of seen) {
+      const [i, j, k] = face.corners;
+      for (const [u, v] of [
+        [i, j],
+        [j, k],
+        [k, i],
+      ] as const) {
+        const beyond = sides.get(edge(v, u)) as HullFace;
+        if (seen.has(beyond)) {
+          continue;
+        }
+        if (above(beyond, top) > eps) {
+          seen.add(beyond);
+        } else {
+          horizon.push([u, v]);
+        }
+      }
     }
-    const edges = new Set(
-      seen.flatMap(([i, j, k]) => [`${i},${j}`, `${j},${k}`, `${k},${i}`]),
+    for (const face of seen) {
+      faces.delete(face);
+    }
+    const made = horizon.map(([u, v]) => faceOf([u, v, top]));
+    made.forEach(add);
+    share(
+      from.outside.filter((at) => at !== top),
+      made,
     );
-    const horizon = seen.flatMap(([i, j, k]) =>
-      (
-        [
-          [i, j],
-          [j, k],
-          [k, i],
-        ] as const
-      ).filter(([u, v]) => !edges.has(`${v},${u}`)),
-    );
-    faces = [
-      ...faces.filter((face) => !seen.includes(face)),
-      ...horizon.map(([u, v]): [number, number, number] => [u, v, at]),
-    ];
-  });
+    waiting.push(...made.filter((face) => face.farthest >= 0));
+  }
   return {
     positions: points,
-    triangles: faces.map((corners) => ({ corners })),
+    triangles: [...faces].map(({ corners }) => ({ corners })),
   };
 }
 

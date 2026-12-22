@@ -333,11 +333,13 @@ function ringPieces(
   // Out of a line that turns from x toward y lies on its right, the other way on its
   // left; out of the material of a hole, into the hole.
   const turn = (roundOf(ring).twice > 0 ? 1 : -1) * (hole ? -1 : 1);
-  return ring.flatMap((from, at) => {
+  const pieces: Piece[] = [];
+  for (let at = 0; at < ring.length; at += 1) {
+    const from = ring[at] as Point;
     const to = ring[(at + 1) % ring.length] as Point;
     const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
     if (length === 0) {
-      return [];
+      continue;
     }
     const across: Point = [
       (turn * (to[1] - from[1])) / length,
@@ -345,9 +347,10 @@ function ringPieces(
     ];
     const out = plateWay(part, across);
     const count = Math.ceil(length / step);
-    return Array.from({ length: count }, (_, piece): Piece => {
+    const area = (length / count) * thickness;
+    for (let piece = 0; piece < count; piece += 1) {
       const share = (piece + 0.5) / count;
-      const at = worldPoint(
+      const middle = worldPoint(
         part.frame,
         [
           from[0] + (to[0] - from[0]) * share - across[0] * inset,
@@ -355,13 +358,14 @@ function ringPieces(
         ],
         thickness / 2,
       );
-      return {
-        at: [at[0] + move[0], at[1] + move[1], at[2] + move[2]],
+      pieces.push({
+        at: [middle[0] + move[0], middle[1] + move[1], middle[2] + move[2]],
         normal: out,
-        area: (length / count) * thickness,
-      };
-    });
-  });
+        area,
+      });
+    }
+  }
+  return pieces;
 }
 
 /**
@@ -604,13 +608,15 @@ export function freeDistance(
   upTo = Number.POSITIVE_INFINITY,
 ): number {
   const box = partBox(part, thickness);
-  // The room that the part sweeps on its way, as far as it looks.
+  // The room that the part sweeps on its way, as far as it looks: a part beyond it, as
+  // most of a large kit in the same row, meets none of its lines.
+  const far = toward.map((step) => (step === 0 ? 0 : step * upTo));
   const swept: WorldBox = {
-    min: box.min.map((value, axis) =>
-      (toward[axis] as number) < 0 ? -Infinity : value,
+    min: box.min.map(
+      (value, axis) => value + Math.min(0, far[axis] as number),
     ) as never,
-    max: box.max.map((value, axis) =>
-      (toward[axis] as number) > 0 ? Infinity : value,
+    max: box.max.map(
+      (value, axis) => value + Math.max(0, far[axis] as number),
     ) as never,
   };
   let free = upTo;

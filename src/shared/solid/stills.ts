@@ -47,6 +47,8 @@ export interface StillAsk {
   readonly lift: boolean;
   /** Whether a new part that is small in the picture shows large as well, beside it. */
   readonly detail?: boolean;
+  /** Whether each of many alike parts comes in, as in an animation, which has no arrows. */
+  readonly each?: boolean;
 }
 
 /** A close look at a small new part, which shows in a circle beside the picture. */
@@ -701,7 +703,9 @@ export function stillPlan(
   // may show better, as the tyre of a wheel from the side of that wheel: from a corner
   // all the same, as most of the profiles of a tyre face the front, which shows no wheel.
   let aim = aimed(null);
-  let rests = resting(lifted, partOfId, eyeOf(aim.yaw, aim.pitch));
+  let rests = ask.each
+    ? new Set<string>()
+    : resting(lifted, partOfId, eyeOf(aim.yaw, aim.pitch));
   if (rests.size > 0) {
     const lifts = { ...moves };
     const rested = () => {

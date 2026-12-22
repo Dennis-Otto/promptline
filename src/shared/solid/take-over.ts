@@ -4,7 +4,12 @@
  * on its plate, its engravings as they are; each new part, as thick as the material, on a
  * new plate; the placements and joints of the 3D assembly following the new outlines.
  */
-import type { Assembly } from "../document/assembly.ts";
+import {
+  type Assembly,
+  frameOf,
+  type Placement,
+  worldPoint,
+} from "../document/assembly.ts";
 import type { Point } from "../document/bed.ts";
 import {
   type Document,
@@ -17,6 +22,7 @@ import {
 } from "../document/model.ts";
 import { apply, type Operation } from "../document/operations.ts";
 import { addPlateEdit, namePlateEdit, platesOf } from "../document/plates.ts";
+import { type Bounds, boundsOf } from "../document/region.ts";
 import { loopsData, type PartRead, type ShapeSize } from "./back.ts";
 import { solidParts } from "./parts.ts";
 
@@ -52,21 +58,68 @@ export interface TakeOver {
 /** The style of a new part's outline: a hairline, as the laser cuts it. */
 const HAIRLINE = { fill: null, stroke: "#000000", strokeWidth: 0.1 } as const;
 
-/** The placements, the parts that they are glued on, joints and parts left out of an assembly under the new ids of their parts. */
+/** A part with a new outline: its new id, its box before, and its box now from the corner of that. */
+interface Renewed {
+  readonly id: Id;
+  readonly before: Bounds;
+  readonly now: Bounds;
+}
+
+/**
+ * The placement of a part whose outline changed, which stays where it was: its corner
+ * where the box of the new outline starts, as one made longer to its left starts before
+ * the old one, and so the corner of its back, turned over.
+ */
+function renewedPlacement(
+  placement: Placement,
+  { before, now }: Renewed,
+): Placement {
+  const { back } = placement;
+  const from = (
+    at: number,
+    start: number,
+    turnedOver: boolean,
+    side: "width" | "height",
+  ) => at + (turnedOver ? before[side] - now[side] - start : start);
+  return {
+    ...placement,
+    at: worldPoint(frameOf(placement), [now.x, now.y]),
+    ...(back
+      ? {
+          back: {
+            ...back,
+            at: [
+              from(back.at[0], now.x, back.flip === "sideways", "width"),
+              from(back.at[1], now.y, back.flip === "upside-down", "height"),
+            ],
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * The placements, the parts that they are glued on, joints and parts left out of an
+ * assembly under the new ids of their parts, each part where it was.
+ */
 function renamedAssembly(
   assembly: Assembly,
-  renamed: ReadonlyMap<string, string>,
+  renewed: ReadonlyMap<string, Renewed>,
 ): Assembly {
-  const named = (id: string) => renamed.get(id) ?? id;
+  const named = (id: string) => renewed.get(id)?.id ?? id;
   return {
     ...assembly,
     parts: Object.fromEntries(
-      Object.entries(assembly.parts).map(([id, placement]) => [
-        named(id),
-        placement.on === undefined
-          ? placement
-          : { ...placement, on: named(placement.on) },
-      ]),
+      Object.entries(assembly.parts).map(([id, before]) => {
+        const change = renewed.get(id);
+        const placement = change ? renewedPlacement(before, change) : before;
+        return [
+          named(id),
+          placement.on === undefined
+            ? placement
+            : { ...placement, on: named(placement.on) },
+        ];
+      }),
     ),
     ...(assembly.joints
       ? {
@@ -123,7 +176,7 @@ export function takeOver(
   }
   const replaced: { id: string; name: string; now: Id }[] = [];
   const kept: TakeOver["kept"][number][] = [];
-  const renamed = new Map<string, string>();
+  const renewed = new Map<string, Renewed>();
   for (const read of reads) {
     const part = parts.find((each) => each.id === read.id);
     if (read.change !== "changed" || !read.loops || !part) {
@@ -162,7 +215,11 @@ export function takeOver(
       },
     });
     replaced.push({ id: read.id, name: read.name, now: id });
-    renamed.set(read.id, id);
+    renewed.set(read.id, {
+      id,
+      before: part.box,
+      now: boundsOf(read.loops) as Bounds,
+    });
   }
   const fitting = added.filter((part) => {
     const fits = Math.abs(part.thickness - thickness) <= THICKNESS_TOLERANCE;
@@ -215,10 +272,10 @@ export function takeOver(
       left += part.size.box.width + NEW_PART_ROOM;
     }
   }
-  if (renamed.size > 0 && draft.assembly) {
+  if (renewed.size > 0 && draft.assembly) {
     run({
       type: "set-assembly",
-      assembly: renamedAssembly(draft.assembly, renamed),
+      assembly: renamedAssembly(draft.assembly, renewed),
     });
   }
   return { operations, replaced, added: madeIds, kept, plate };
