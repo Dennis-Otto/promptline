@@ -26,6 +26,8 @@
 - The sliders of a picture work again after an engraving that failed, not only after the next start.
 - Removing a print of the O1 above the one that you edit no longer moves the brush and the picker to the
   mask of another print.
+- The notes of an update stay where you read them while it downloads, instead of going back to the top
+  each second.
 
 ### Performance
 

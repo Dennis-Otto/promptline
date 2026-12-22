@@ -1049,7 +1049,7 @@ import {
   scaleEdit,
   type TransformPath,
 } from "./tools/transform.ts";
-import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
@@ -12021,7 +12021,19 @@ function showUpdate(next: UpdateState) {
   updateButton.textContent = badge ?? "";
   updateButton.dataset.state = update.state;
   updateButton.title = badge ?? "";
-  if (updateSheet.open) {
+  const line = updateBody.querySelector(".update-status");
+  const bar = updateBody.querySelector("progress");
+  if (
+    updateSheet.open &&
+    update.state === "downloading" &&
+    was === "downloading" &&
+    line &&
+    bar
+  ) {
+    const shown = downloadShown(update, locale);
+    line.textContent = shown.line;
+    bar.value = Number(shown.percent);
+  } else if (updateSheet.open) {
     updateBody.innerHTML = updateSheetHtml(update, locale);
   }
   // Downloaded, it offers the restart, even where its sheet was put aside meanwhile.
