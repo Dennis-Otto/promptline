@@ -1633,6 +1633,12 @@ describe("the project of the window", () => {
     // A project as it should be says nothing, whichever Promptline wrote it.
     assert.ok(await open(whole));
     assert.deepEqual(said, []);
+    // Nor does one whose parts say nothing: one plate, no groups, or what is none.
+    const bare = { plates: 1, groups: {}, holograms: [], lasers: null };
+    assert.ok(
+      await open(changed("document.json", (data) => ({ ...data, ...bare }))),
+    );
+    assert.deepEqual(said, []);
   });
 
   it("asks before it drops changes, and saves them, drops them or stays", async () => {
