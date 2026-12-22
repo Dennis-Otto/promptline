@@ -1422,6 +1422,18 @@ describe("the tools of the check", () => {
     assert.deepEqual(space.history.document.check?.accepted, [
       "too-close:pair+right",
     ]);
+    // By the gap of the material, where the call names none.
+    const usual = workspace(document);
+    Object.assign(usual.space, { work });
+    const plain = workspace(document).call("acknowledge_findings", {
+      kind: "too-close",
+    });
+    assert.deepEqual(
+      await (usual.call("acknowledge_findings", {
+        kind: "too-close",
+      }) as unknown as Promise<object>),
+      plain,
+    );
   });
 
   it("keep an area free as a rectangle or from objects, and make it plain again", async () => {
