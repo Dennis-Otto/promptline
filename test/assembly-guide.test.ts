@@ -49,6 +49,7 @@ import {
   plateLeft,
 } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuTime } from "./cpu-time.ts";
 import { tempFolder } from "./temp.ts";
 
 const rect = (
@@ -493,17 +494,9 @@ describe("the parts of an assembly guide", () => {
           ]),
         ),
       }) as unknown as Document;
-    const best = (work: () => void) =>
-      Math.min(
-        ...[0, 1].map(() => {
-          const started = performance.now();
-          work();
-          return performance.now() - started;
-        }),
-      );
     const [small, large] = [many(1000), many(8000)];
-    const eighth = best(() => guideParts(small));
-    const all = best(() => guideParts(large));
+    const eighth = cpuTime(() => guideParts(small));
+    const all = cpuTime(() => guideParts(large));
     assert.equal(guideParts(large).length, 8000);
     assert.ok(
       all < eighth * 16 + 50,
