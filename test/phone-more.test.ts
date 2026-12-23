@@ -87,6 +87,14 @@ describe("the note as the agent ends its turn", () => {
     ];
     assert.equal(turnNote(asked, text).kind, "asks");
     assert.equal(turnNote(asked, text).title, "Promptline asks you");
+    // Nor is an address with a question mark in it one.
+    const linked: ChatEntry[] = [
+      {
+        type: "text",
+        text: "The board is at https://shop.example/wood?mm=3&kind=birch.",
+      },
+    ];
+    assert.equal(turnNote(linked, text).kind, "done");
     // A question before the last paragraph is no question to the user.
     const told: ChatEntry[] = [
       { type: "text", text: "Red or blue?\n\nI took red." },

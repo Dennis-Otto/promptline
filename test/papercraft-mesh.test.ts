@@ -23,6 +23,7 @@ import {
   newell,
   orientMesh,
   plus,
+  polygonTriangles,
   scaled,
   sizeOf,
   times,
@@ -240,6 +241,84 @@ describe("the files of models", () => {
     assert.equal(read.triangles.length, 12);
     assert.deepEqual(read.positions[3], binary.positions[3]);
     assert.equal(meshReport(cleanMesh(read, 1e-6)).open, 0);
+  });
+
+  it("reads a binary STL that has more after its triangles, and text with its words in capitals", () => {
+    const box = shapeMesh({ kind: "box", width: 10, depth: 10, height: 10 });
+    const bytes = binaryStl(trianglesOf(box));
+    const longer = new Uint8Array(bytes.length + 7);
+    longer.set(bytes);
+    assert.deepEqual(readStl(longer), readStl(bytes));
+    assert.equal(
+      readStl(
+        new TextEncoder().encode(
+          "SOLID\nVERTEX 0 0 0\nVERTEX 1 0 0\nVERTEX 0 1 0\nENDSOLID",
+        ),
+      ).triangles.length,
+      1,
+    );
+    // Cut short, it is no binary STL, and no text either.
+    assert.throws(() => readStl(bytes.slice(0, -1)), /no triangles/);
+  });
+
+  it("cuts a polygon with a dent into triangles within it, whichever way it turns", () => {
+    // The side of an L, whose fan from its first corner would reach outside it.
+    const bend: [number, number][] = [
+      [40, 0],
+      [40, 10],
+      [10, 10],
+      [10, 40],
+      [0, 40],
+      [0, 0],
+    ];
+    const places = [
+      ([x, y]: readonly number[]) => [x, y, 5],
+      ([x, y]: readonly number[]) => [x, 5, y],
+      ([x, y]: readonly number[]) => [5, x, y],
+    ] as ((point: readonly number[]) => Vec3)[];
+    for (const place of places) {
+      for (const points of [bend.map(place), bend.map(place).reverse()]) {
+        const normal = newell(points);
+        const parts = polygonTriangles(points).map((part) =>
+          newell(part.map((at) => points[at] as Vec3)),
+        );
+        assert.equal(parts.length, 4);
+        // Each turns as the polygon does, and together they are as large as it.
+        assert.ok(parts.every((part) => dot(part, normal) > 0));
+        assert.ok(
+          Math.abs(
+            parts.reduce((sum, part) => sum + length(part), 0) - 2 * 700,
+          ) < 1e-6,
+        );
+      }
+    }
+    assert.deepEqual(polygonTriangles([]), []);
+  });
+
+  it("unfolds an L written as an OBJ of whole sides, each side one face", () => {
+    const corners = [
+      [0, 0],
+      [40, 0],
+      [40, 10],
+      [10, 10],
+      [10, 40],
+      [0, 40],
+    ];
+    const obj = [
+      ...[0, 5].flatMap((z) => corners.map(([x, y]) => `v ${x} ${y} ${z}`)),
+      "f 6 5 4 3 2 1",
+      "f 9 10 11 12 7 8",
+      ...corners.map((_, at) => {
+        const next = (at + 1) % 6;
+        return `f ${at + 1} ${next + 1} ${next + 7} ${at + 7}`;
+      }),
+    ].join("\n");
+    const solid = facesOf(orientMesh(cleanMesh(readObj(obj), 1e-6)), 1e-6);
+    assert.equal(solid.faces.length, 8);
+    assert.deepEqual(
+      solid.faces.slice(0, 2).map((face) => Math.round(face.area)),
+      [700, 700],
+    );
   });
 
   it("refuses an STL without triangles, or with too many", () => {

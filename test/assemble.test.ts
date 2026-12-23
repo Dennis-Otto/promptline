@@ -23,12 +23,12 @@ import {
   ASSEMBLY_GAP,
   asCut,
   assembleParts,
-  featuresOf,
   groupThickness,
   placementFrom,
   withAssembled,
 } from "../src/shared/solid/assemble.ts";
 import { buildParts } from "../src/shared/solid/build.ts";
+import { featuresOf } from "../src/shared/solid/features.ts";
 import { fitsWrong, partFits } from "../src/shared/solid/fit.ts";
 import { modelReport, solidModel } from "../src/shared/solid/model.ts";
 import { moveProblems } from "../src/shared/solid/moves.ts";
@@ -403,6 +403,77 @@ describe("assembling the parts", () => {
     assert.equal(
       unknown.groups.find((group) => group.name === "Latch 1")?.on,
       undefined,
+    );
+  });
+
+  it("puts each kit on the first box with a place for it, and a second of a kind beside a box that has one", () => {
+    const sheet = drawing();
+    // A box too low for a latch, and two that take one.
+    sheet.box({ hinged: true, width: 40, depth: 40, height: 30 });
+    sheet.box({ hinged: true }, 0, 200);
+    const last = sheet.box({ hinged: true }, 0, 500);
+    const kinds = ["pin-hinge", "latch", "number-lock"] as const;
+    const kits = [0, 1, 2].flatMap((round) =>
+      kinds.map((kind, at) =>
+        sheet.kit(MECHANISM_DEFAULTS[kind], 900 + round * 400 + at * 100),
+      ),
+    );
+    const parts = solidParts(sheet.document);
+    const kitsOf = (request = {}) =>
+      Object.fromEntries(
+        assembleParts(sheet.document, parts, T, request)
+          .groups.filter((group) => group.by === "kit")
+          .map((group) => [group.name, group.on ?? group.alone]),
+      );
+    const done = assembleParts(sheet.document, parts, T);
+    assert.deepEqual(done.wrong, []);
+    const { "Latch 3": beside, ...on } = kitsOf();
+    assert.deepEqual(on, {
+      "Hinge 1": "Box 1",
+      "Latch 1": "Box 2",
+      "Lock 1": "Box 1",
+      "Hinge 2": "Box 2",
+      "Latch 2": "Box 3",
+      "Lock 2": "Box 2",
+      "Hinge 3": "Box 3",
+      "Lock 3": "Box 3",
+    });
+    assert.match(String(beside), /longer than the front wall is high/);
+    // One that the request puts on a box takes its place before the others.
+    const asked = kitsOf({ on: { [kits[3]?.group as string]: last.group } });
+    assert.deepEqual(
+      [asked["Hinge 1"], asked["Hinge 2"], asked["Hinge 3"]],
+      ["Box 1", "Box 3", "Box 2"],
+    );
+    const none = kitsOf({
+      on: Object.fromEntries(
+        [0, 3].map((at) => [kits[at]?.group as string, last.group]),
+      ),
+    });
+    assert.equal(none["Hinge 3"], "Box 1");
+  });
+
+  it("keeps a second latch beside the box that has one, and says so", () => {
+    const sheet = drawing();
+    sheet.box({});
+    sheet.kit(MECHANISM_DEFAULTS.latch, 200);
+    const second = sheet.kit(MECHANISM_DEFAULTS.latch, 300);
+    const done = assembleParts(sheet.document, solidParts(sheet.document), T);
+    assert.deepEqual(
+      done.groups.map((group) => [group.name, group.on, group.alone]),
+      [
+        ["Box 1", undefined, undefined],
+        ["Latch 1", "Box 1", undefined],
+        ["Latch 2", undefined, "Box 1 has Latch 1 already, in the same place."],
+      ],
+    );
+    assert.deepEqual(done.wrong, []);
+    // Without its part, it is no kit and lies loose.
+    sheet.run([{ type: "remove-object", id: second.parts[0] as string }]);
+    assert.equal(
+      assembleParts(sheet.document, solidParts(sheet.document), T).groups
+        .length,
+      2,
     );
   });
 

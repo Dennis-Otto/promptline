@@ -177,6 +177,7 @@ import {
 import { type Kit, type KitOptions, kitOf } from "../../shared/flat/kit.ts";
 import { KitError, type KitNote } from "../../shared/flat/notes.ts";
 import {
+  type Unfolding,
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
@@ -191,7 +192,7 @@ import {
 } from "../../shared/solid/part-letters.ts";
 import { solidParts } from "../../shared/solid/parts.ts";
 import { jobFont } from "../font.ts";
-import { fileModel } from "../papercraft.ts";
+import { fileModel, paperFailure } from "../papercraft.ts";
 import { regionEditOf } from "../region-job.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
@@ -490,6 +491,15 @@ const FIT_LOOKS_MS = 40;
 /** How many projects the thread opened. */
 let openings = 0;
 
+/** A model unfolded, or why not, as an error whose words for the window leave the thread with it. */
+function unfolded(request: UnfoldModel): Unfolding {
+  try {
+    return unfoldModel(request);
+  } catch (error) {
+    throw paperFailure(error);
+  }
+}
+
 /**
  * The jobs, by their name, each of one argument; a job that says how far it is hears
  * a second, which the main process hears each step by.
@@ -741,7 +751,7 @@ export const JOBS = {
     machines: readonly Machine[];
   }) => withSource(document, operations, machines).slice(operations.length),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
-  unfold: (request: UnfoldModel) => unfoldModel(request),
+  unfold: (request: UnfoldModel) => unfolded(request),
   /**
    * As unfold, of a model in a file, which is read here first as fileModel reads it, with
    * those beside it by their names: also the pictures of its materials that are PNGs,
@@ -763,7 +773,7 @@ export const JOBS = {
       (name) => beside.get(name) ?? null,
     );
     return {
-      ...unfoldModel({ ...ask, mesh }),
+      ...unfolded({ ...ask, mesh }),
       pictures,
       textures: mesh.textures ?? [],
     };

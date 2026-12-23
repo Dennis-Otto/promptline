@@ -10,6 +10,7 @@ import {
   length,
   type Mesh,
   minus,
+  PaperError,
   unit,
   type Vec3,
 } from "./mesh.ts";
@@ -60,7 +61,9 @@ export function convexHull3d(points: readonly Vec3[]): Mesh {
   }
   const eps = size * 1e-9;
   const flat = () =>
-    new RangeError("The model is flat: its points lie in one plane.");
+    new PaperError("The model is flat: its points lie in one plane.", {
+      key: "papercraft.why.flat",
+    });
   if (points.length < 4) {
     throw flat();
   }

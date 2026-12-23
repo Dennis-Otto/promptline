@@ -32,13 +32,19 @@ import {
   readMtl,
   readObj,
   readStl,
+  tooMany,
 } from "../shared/papercraft/formats.ts";
 import {
   convexHull3d,
   hullPoints,
   plateMesh,
 } from "../shared/papercraft/hull.ts";
-import type { Mesh, Triangle, Vec3 } from "../shared/papercraft/mesh.ts";
+import type {
+  Mesh,
+  PaperError,
+  Triangle,
+  Vec3,
+} from "../shared/papercraft/mesh.ts";
 import type { Unfolding } from "../shared/papercraft/model.ts";
 import {
   DEFAULT_SHEETS,
@@ -201,7 +207,7 @@ export function fileModel(
     });
     return { mesh, pictures };
   } catch (error) {
-    throw new DocumentError((error as Error).message);
+    throw paperFailure(error);
   }
 }
 
@@ -253,16 +259,22 @@ export function besideFiles(
   return files;
 }
 
-/** A model that the crystal's readers read, or why not, as words for the agent. */
+/** A model that the crystal's readers read, or why not, as words for the agent and for the window. */
 function read(reading: () => CrystalMesh): CrystalMesh {
   try {
     return reading();
   } catch (error) {
     if (error instanceof ModelError || error instanceof RangeError) {
-      throw new DocumentError(error.message);
+      throw new DocumentError(error.message, { key: "papercraft.why.unread" });
     }
     throw error;
   }
+}
+
+/** Why papercraft made nothing, as the error of the document that the agent and the window read. */
+export function paperFailure(error: unknown): DocumentError {
+  const { message, refusal } = error as PaperError;
+  return new DocumentError(message, refusal);
 }
 
 /**
@@ -275,12 +287,11 @@ export function fromCrystal(mesh: CrystalMesh): Mesh {
   if (count === 0) {
     throw new DocumentError(
       "The model has no triangles to unfold: it is a cloud of points, which makes no paper.",
+      { key: "flat.why.cloud" },
     );
   }
   if (count > MAX_FILE_TRIANGLES) {
-    throw new DocumentError(
-      `The model holds ${count} triangles, more than the ${MAX_FILE_TRIANGLES} that papercraft reads.`,
-    );
+    throw paperFailure(tooMany(count));
   }
   const positions: Vec3[] = [];
   for (let at = 0; at < mesh.positions.length; at += 3) {
@@ -361,6 +372,7 @@ export function designModel(model: SolidModel, part?: string): Mesh {
     if (!found) {
       throw new DocumentError(
         `The 3D view has no part ${part}: ${model.parts.map((each) => each.name).join(", ") || "none"}.`,
+        { key: "papercraft.why.noPart", values: { name: part } },
       );
     }
     return plateMesh(
@@ -372,6 +384,7 @@ export function designModel(model: SolidModel, part?: string): Mesh {
   if (!model.assembled || model.parts.length === 0) {
     throw new DocumentError(
       "The parts of the drawing aren't put together in 3D: place_parts puts them together first, or name one part.",
+      { key: "papercraft.why.apart" },
     );
   }
   const points = model.parts.flatMap((each) =>
@@ -391,7 +404,7 @@ export function designModel(model: SolidModel, part?: string): Mesh {
   try {
     return convexHull3d(points);
   } catch (error) {
-    throw new DocumentError((error as Error).message);
+    throw paperFailure(error);
   }
 }
 
@@ -448,7 +461,7 @@ export async function makePaper(
     try {
       model = { mesh: shapeMesh(source.shape) };
     } catch (error) {
-      throw new DocumentError((error as Error).message);
+      throw paperFailure(error);
     }
     name = shapeName(source.shape.kind);
   } else if (source.kind === "file") {
@@ -517,7 +530,7 @@ export async function makePaper(
       });
     }
   } catch (error) {
-    throw new DocumentError((error as Error).message);
+    throw paperFailure(error);
   }
   if (made.report.simplified !== null) {
     notes.push(
@@ -612,6 +625,7 @@ export async function makePaper(
     if (result && result.left > 0) {
       throw new DocumentError(
         `The paper takes more sheets than this drawing has room for: ${result.left} of its ${paper.parts.length} pieces found none. Make the model smaller, or make the paper in a new drawing.`,
+        { key: "papercraft.why.sheets", values: { count: result.left } },
       );
     }
     // The sheets of the paper alone, which may come after those the drawing fills.

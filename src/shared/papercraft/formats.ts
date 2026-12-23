@@ -3,7 +3,14 @@
  * the colours and the pictures that its library of materials (MTL) gives its faces.
  * The numbers stay in the units of the file, which papercraft takes as mm.
  */
-import type { Mesh, Triangle, Uv, Vec3 } from "./mesh.ts";
+import {
+  type Mesh,
+  PaperError,
+  polygonTriangles,
+  type Triangle,
+  type Uv,
+  type Vec3,
+} from "./mesh.ts";
 
 /** The kinds of files of models, by their extension. */
 export const MODEL_EXTENSIONS = ["stl", "obj"] as const;
@@ -20,13 +27,22 @@ export function modelFormat(name: string): ModelFormat | null {
     : null;
 }
 
-function tooMany(count: number): RangeError {
-  return new RangeError(
+/** Why a file or a model of so many triangles makes no paper. */
+export function tooMany(count: number): PaperError {
+  return new PaperError(
     `The file holds ${count} triangles, more than the ${MAX_FILE_TRIANGLES} that papercraft reads.`,
+    {
+      key: "papercraft.why.many",
+      values: { count, most: MAX_FILE_TRIANGLES },
+    },
   );
 }
 
-const NONE = "The file holds no triangles.";
+/** Why a file without a triangle, or with points at no place, makes no paper. */
+const none = () =>
+  new PaperError("The file holds no triangles.", {
+    key: "papercraft.why.empty",
+  });
 
 /** A model of an STL file, binary or as text. A RangeError where it holds none. */
 export function readStl(bytes: Uint8Array): Mesh {
@@ -34,7 +50,9 @@ export function readStl(bytes: Uint8Array): Mesh {
   const count = bytes.byteLength >= 84 ? view.getUint32(80, true) : -1;
   const positions: Vec3[] = [];
   const triangles: Triangle[] = [];
-  if (count >= 0 && bytes.byteLength === 84 + 50 * count) {
+  // Some programs write more after the triangles, such as a table of colours. The four
+  // letters that text has in the place of the count stand for more than any file holds.
+  if (count > 0 && bytes.byteLength >= 84 + 50 * count) {
     if (count > MAX_FILE_TRIANGLES) {
       throw tooMany(count);
     }
@@ -53,7 +71,7 @@ export function readStl(bytes: Uint8Array): Mesh {
     }
   } else {
     const text = new TextDecoder().decode(bytes);
-    const numbers = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;
+    const numbers = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/gi;
     for (const found of text.matchAll(numbers)) {
       positions.push([Number(found[1]), Number(found[2]), Number(found[3])]);
     }
@@ -69,7 +87,7 @@ export function readStl(bytes: Uint8Array): Mesh {
     triangles.length === 0 ||
     positions.some((point) => point.some((value) => !Number.isFinite(value)))
   ) {
-    throw new RangeError(NONE);
+    throw none();
   }
   return { positions, triangles };
 }
@@ -168,7 +186,7 @@ export function objLibraries(text: string): string[] {
 }
 
 /**
- * A model of an OBJ file, each polygon fanned into triangles, with the colour of its
+ * A model of an OBJ file, each polygon cut into triangles, with the colour of its
  * material and, where the material has a picture and the polygon its places on it,
  * that picture. A RangeError where it holds no triangles.
  */
@@ -206,7 +224,9 @@ export function readObj(
           (corner) => corner.point < 0 || corner.point >= positions.length,
         )
       ) {
-        throw new RangeError("A face of the file names a point it lacks.");
+        throw new PaperError("A face of the file names a point it lacks.", {
+          key: "papercraft.why.broken",
+        });
       }
       const mapped =
         material.texture !== undefined &&
@@ -221,14 +241,16 @@ export function readObj(
           textures.push(material.texture as string);
         }
       }
-      const first = corners[0] as { point: number; place: number };
-      for (let at = 1; at + 1 < corners.length; at += 1) {
-        const fan = [first, corners[at], corners[at + 1]] as {
+      const parts = polygonTriangles(
+        corners.map((corner) => positions[corner.point] as Vec3),
+      );
+      for (const part of parts) {
+        const three = part.map((at) => corners[at]) as {
           point: number;
           place: number;
         }[];
         triangles.push({
-          corners: fan.map((corner) => corner.point) as unknown as readonly [
+          corners: three.map((corner) => corner.point) as unknown as readonly [
             number,
             number,
             number,
@@ -237,7 +259,7 @@ export function readObj(
           ...(mapped
             ? {
                 texture,
-                uv: fan.map(
+                uv: three.map(
                   (corner) => places[corner.place] as Uv,
                 ) as unknown as readonly [Uv, Uv, Uv],
               }
@@ -253,7 +275,7 @@ export function readObj(
     triangles.length === 0 ||
     positions.some((point) => point.some((value) => !Number.isFinite(value)))
   ) {
-    throw new RangeError(NONE);
+    throw none();
   }
   return { positions, triangles, ...(textures.length ? { textures } : {}) };
 }

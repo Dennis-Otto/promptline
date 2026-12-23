@@ -75,6 +75,8 @@ describe("the style of pictures for the laser", () => {
       "Basswood plywood 3 mm": "wood",
       "Sperrholz Birke": "wood",
       MDF: "wood",
+      "Buche 5 mm": "wood",
+      "Poplar 3 mm": "wood",
       "walnut-veneer": "wood",
       "Eiche massiv": "wood",
       Bambus: "wood",

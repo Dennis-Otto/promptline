@@ -604,7 +604,8 @@ export function turnNote(
       said = entry.text;
     }
   }
-  const asks = /\?/.test(
+  // A question mark that ends a word, not one within an address.
+  const asks = /\?(?![\w%&=/])/.test(
     said
       .trim()
       .split(/\n\s*\n/)

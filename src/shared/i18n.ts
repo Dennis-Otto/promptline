@@ -572,6 +572,28 @@ const EN = {
     "SolidCraft moves the joints: {total} {total:part|parts} built",
   "chat.solidcraft.picture": "SolidCraft takes the picture of the model",
   "chat.pictureJobFailed": "No pictures: {why}",
+  "picture.why.noKey":
+    "{provider} has no key yet: save one in the settings, under Pictures.",
+  "picture.why.signIn":
+    "You aren't signed in to OpenRouter: sign in in the settings, under Pictures.",
+  "picture.why.key":
+    "{provider} doesn't take the key: check it in the settings, under Pictures.",
+  "picture.why.keyLimit":
+    "The key has reached its limit at {provider}: raise the limit there, or sign in again in the settings.",
+  "picture.why.credit": "The credit at {provider} is used up: add some there.",
+  "picture.why.busy":
+    "{provider} takes no more requests for now: wait a little and try again.",
+  "picture.why.rules": "{provider} refused the picture by its rules.",
+  "picture.why.offline":
+    "{provider} can't be reached: check the connection to the internet.",
+  "picture.why.none":
+    "{provider} sent no picture: try again, or describe it in other words.",
+  "picture.why.broke": "The answer of {provider} broke off: try again.",
+  "picture.why.model":
+    "The model at {provider} made no picture, which costs nothing: try again, or choose another picture model under the chat.",
+  "picture.why.noCodex":
+    "The Codex app isn't installed: install it from OpenAI and sign in with ChatGPT, or choose another picture model under the chat.",
+  "picture.why.notSaved": "The picture came, but couldn't be saved: {why}",
   "chat.picturesMissing": "{count} {count:picture|pictures} didn't come: {why}",
   "chat.pictureJobReady": "Pictures in the making: {ready} of {count} there",
   "chat.pictureJobCancel": "Cancel",
@@ -1106,7 +1128,7 @@ const EN = {
   "check.thin-web":
     "{count} {count:web|webs} of material between the cuts of a part {count:is|are} narrower than {size} mm, as between a hole and the edge: {count:it breaks or burns|they break or burn} through. Move the cuts apart, or make the hole smaller.",
   "check.pin-tight":
-    "{count} {count:hole is smaller than the part through it|holes are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part.",
+    "{count} {count:hole or slot is smaller than the part through it|holes or slots are smaller than the part through them}, which reaches {size} mm into the material: it doesn't go in or splits the part. Make {count:it|them} larger.",
   "check.pin-loose":
     "{count} {count:hole is|holes are} only {size} % filled by the part through {count:it|them}: it turns loose or doesn't grip.",
   "check.mark-covered":
@@ -1607,7 +1629,7 @@ const EN = {
   "code.refused": "These values make no code.",
   "code.refused.tooLong": "The text is too long for this code.",
   "code.refused.ascii":
-    "Code 128 takes letters without umlauts, digits, spaces and signs.",
+    "Code 128 takes letters without accents, digits, spaces and signs such as - or /.",
   "code.refused.latin1": "A DataMatrix takes no € and no emoji.",
   "code.refused.digits": "An EAN-13 has 12 digits, or 13 with its check digit.",
   "code.refused.check": "The check digit of this EAN-13 is {check}.",
@@ -1684,7 +1706,7 @@ const EN = {
   "box.refused": "{field} takes a number of mm, more than 0.",
   "box.narrow":
     "A finger is at least as wide as the material is thick: {least} mm.",
-  "mechanism.title": "Hinge or lock",
+  "mechanism.title": "Hinge, latch or lock",
   "mechanism.kind": "Kind",
   "mechanism.pin-hinge": "Pin hinge for a lid",
   "mechanism.latch": "Sliding latch",
@@ -2168,7 +2190,7 @@ const EN = {
     "No parameters yet: add one below the artboard, with nothing selected.",
   "parameters.add": "Add",
   "parameters.remove": "Remove {name}",
-  "refused.formulaOne": "A formula takes one object at a time.",
+  "refused.formulaOne": "A formula is for one object: select just one.",
   "formula.empty": "The formula is empty.",
   "formula.comma":
     "A comma only writes a decimal number: part values with a semicolon, such as max(10; 5).",
@@ -2746,7 +2768,7 @@ const EN = {
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
   "solidcraft.problem.pin-tight":
-    "{pin} is larger than its hole in {part}: it reaches {length} mm into the material around it. Make the hole as large as {pin}.",
+    "{pin} is larger than its hole or slot in {part}: it reaches {length} mm into the material around it. Make the hole or slot as large as {pin}.",
   "solidcraft.problem.pin-loose":
     "{pin} fills only {share} % of its hole in {part}: it turns loose or doesn't grip. Give the hole the shape and the size of {pin}.",
   "solidcraft.problem.mark-upside-down":
@@ -3511,10 +3533,11 @@ const EN = {
   "quote.total": "Total",
   "quote.each": "Per piece",
   "quote.ruleMaterial":
-    "Material: the rectangle around the parts of each plate with {margin} mm all round for the cut edge; by the sheet its share of a sheet, never more than a whole one where the parts fit on one; by the piece one blank for each traced or scanned blank.",
+    "Material: the rectangle around the parts of each plate, with {margin} mm all round for the cut edge. Priced by the sheet, it counts its share of a sheet, at most a whole one where the parts fit on one; priced by the piece, one blank for each outline traced or scanned.",
   "quote.ruleTime":
     "Times as Promptline reckons them from the design; xTool Studio may say a little more or less.",
   "quote.smallBusiness": "No VAT is charged: small business under § 19 UStG.",
+  "quote.noVat": "No VAT is charged.",
   "quote.needs": "The quote still needs:",
   "quote.need.parts": "a design with a part that a machine makes",
   "quote.need.material": "a material for the drawing, chosen in Materials",
@@ -3954,7 +3977,7 @@ const EN = {
   "chat.pictureCostBudget":
     "The pictures cost {cost}; {spent} of the budget of {budget} this month so far.",
   "pictures.budget":
-    "The budget of pictures for this month is reached: {spent} of {budget} spent. The user raises it in the settings, under Pictures, or the next month starts anew.",
+    "The budget of pictures for this month is reached: {spent} of {budget} spent. It can be raised in the settings, under Pictures; else the next month starts anew.",
   "chat.thinkingCodex": "Codex is working…",
   "chat.noCodexApp":
     "ChatGPT in the chat needs Codex of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
@@ -4212,6 +4235,25 @@ const EN = {
     "{count} {count:tab found no room of its own and touches another part: cut it|tabs found no room of their own and touch another part: cut them} shorter by hand.",
   "papercraft.stopped": "The nesting was stopped: the pieces lie in a row.",
   "papercraft.failed": "No papercraft: {why}",
+  "papercraft.why.flat": "the model is flat and makes no body of paper.",
+  "papercraft.why.few":
+    "the model has too few faces for a body of paper: take another one, or allow more faces.",
+  "papercraft.why.sheet":
+    "a face of the model is larger than the sheet: make the model smaller, choose As large as the sheet, or take a larger sheet.",
+  "papercraft.why.empty":
+    "the file holds no faces to unfold: export the model anew, as STL or 3MF.",
+  "papercraft.why.many":
+    "the model has {count} triangles, more than the {most} that Promptline unfolds: make it simpler in the program that it comes from.",
+  "papercraft.why.broken":
+    "the file is damaged, as a face names a point that it lacks: export the model anew.",
+  "papercraft.why.unread":
+    "Promptline can't read the file: export the model anew, as STL or 3MF.",
+  "papercraft.why.apart":
+    "the parts aren't put together yet: choose Assemble in 3D first, or name one part.",
+  "papercraft.why.noPart":
+    "the drawing has no part “{name}”: write its name as the layers show it.",
+  "papercraft.why.sheets":
+    "{count} {count:piece finds|pieces find} no sheet, as the drawing takes no more plates: make the model smaller, or unfold it in a new tab.",
   "papercraft.look.title": "Unfolding",
   "papercraft.look.pieces": "{laid} of {of} pieces laid",
   "chat.tool.unfold_model": "Unfold a 3D model into papercraft",
@@ -5255,6 +5297,30 @@ const DE: Record<MessageKey, string> = {
     "SolidCraft bewegt die Gelenke: {total} {total:Teil|Teile} gebaut",
   "chat.solidcraft.picture": "SolidCraft macht das Bild des Modells",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
+  "picture.why.noKey":
+    "Für {provider} ist noch kein Schlüssel gespeichert: Speichere einen in den Einstellungen unter „Bilder“.",
+  "picture.why.signIn":
+    "Du bist nicht bei OpenRouter angemeldet: Melde dich in den Einstellungen unter „Bilder“ an.",
+  "picture.why.key":
+    "{provider} nimmt den Schlüssel nicht an: Prüfe ihn in den Einstellungen unter „Bilder“.",
+  "picture.why.keyLimit":
+    "Der Schlüssel hat sein Limit bei {provider} erreicht: Erhöhe es dort oder melde dich in den Einstellungen neu an.",
+  "picture.why.credit":
+    "Das Guthaben bei {provider} ist aufgebraucht: Lade es dort auf.",
+  "picture.why.busy":
+    "{provider} nimmt gerade keine Anfragen mehr an: Warte ein wenig und versuche es noch einmal.",
+  "picture.why.rules": "{provider} hat das Bild nach seinen Regeln abgelehnt.",
+  "picture.why.offline":
+    "{provider} ist nicht erreichbar: Prüfe die Internetverbindung.",
+  "picture.why.none":
+    "{provider} hat kein Bild geschickt: Versuche es noch einmal oder beschreibe es anders.",
+  "picture.why.broke":
+    "Die Antwort von {provider} ist abgebrochen: Versuche es noch einmal.",
+  "picture.why.model":
+    "Das Modell bei {provider} hat kein Bild gemacht, das kostet nichts: Versuche es noch einmal oder wähle unter dem Chat ein anderes Bildmodell.",
+  "picture.why.noCodex":
+    "Die Codex-App ist nicht installiert: Installiere sie von OpenAI und melde dich mit ChatGPT an, oder wähle unter dem Chat ein anderes Bildmodell.",
+  "picture.why.notSaved": "Das Bild kam, ließ sich aber nicht speichern: {why}",
   "chat.picturesMissing": "{count} {count:Bild kam|Bilder kamen} nicht: {why}",
   "chat.pictureJobReady": "Bilder in Arbeit: {ready} von {count} da",
   "chat.pictureJobCancel": "Abbrechen",
@@ -5427,11 +5493,11 @@ const DE: Record<MessageKey, string> = {
   "depth.look.failed": "Keine Tiefenkarte",
   "depth.look.close": "Schließen",
   "depth.failed.offline":
-    "Das Tiefenmodell ließ sich nicht laden: Internetverbindung prüfen.",
+    "Das Tiefenmodell ließ sich nicht laden: Prüfe die Internetverbindung.",
   "depth.failed.mismatch":
-    "Das geladene Tiefenmodell ist beschädigt: später erneut versuchen.",
+    "Das geladene Tiefenmodell ist beschädigt: Versuche es später erneut.",
   "depth.failed.picture-off":
-    "Das Bildmodell ist aus: unter dem Chat eines wählen oder die Tiefenkarte lokal erstellen.",
+    "Das Bildmodell ist aus: Wähle unter dem Chat eines, oder erstelle die Tiefenkarte auf diesem Computer.",
   "depth.failed.picture": "Das Bildmodell hat keine erstellt: {why}",
   "depth.failed.gone": "Das Bild ist nicht mehr da.",
   "depth.failed.window": "Das Bild ließ sich nicht lesen.",
@@ -5787,9 +5853,9 @@ const DE: Record<MessageKey, string> = {
   "check.thin-web":
     "{count} {count:Steg|Stege} zwischen den Schnitten eines Teils {count:ist|sind} schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: {count:Er bricht oder brennt|Sie brechen oder brennen} durch. Schieb die Schnitte auseinander oder mach das Loch kleiner.",
   "check.pin-tight":
-    "{count} {count:Bohrung ist|Bohrungen sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
+    "{count} {count:Loch oder Schlitz ist|Löcher oder Schlitze sind} kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil. Vergrößere {count:das Loch oder den Schlitz|die Löcher oder Schlitze}.",
   "check.pin-loose":
-    "{count} {count:Bohrung|Bohrungen} füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+    "{count} {count:Loch|Löcher} füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
   "check.mark-covered":
     "{count} {count:Markierung ist|Markierungen sind} im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
   "check.mark-facing-in":
@@ -5830,7 +5896,7 @@ const DE: Record<MessageKey, string> = {
   "gradient.hint":
     "Ein Klick auf den Balken fügt eine Farbe hinzu; ziehe eine Markierung, um sie zu verschieben.",
   "menu.editPoints": "Punkte bearbeiten",
-  "menu.breakApart": "Aufbrechen",
+  "menu.breakApart": "Zerlegen",
   "menu.fillHoles": "Löcher füllen",
   "menu.fillHoleHere": "Dieses Loch füllen",
   "menu.removeSubpathHere": "Diesen Teil entfernen",
@@ -5842,7 +5908,7 @@ const DE: Record<MessageKey, string> = {
   "menu.series": "Serie mit Namen …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
-  "menu.mechanism": "Scharnier oder Schloss …",
+  "menu.mechanism": "Scharnier, Riegel oder Schloss …",
   "menu.livingHinge": "Biegescharnier für eine Biegung …",
   "menu.stretch": "Strecken …",
   "menu.keepSlots": "Skalieren, Schlitze behalten …",
@@ -5899,7 +5965,7 @@ const DE: Record<MessageKey, string> = {
     "Speichere das Projekt zuerst: Das 3D-Modell kommt daneben",
   "order.toPlates": "Als Platten übernehmen",
   "order.toPlatesHint":
-    "Legt die Kopien statt des Entwurfs auf die Platten der Zeichnung, um Platte für Platte zu lasern; Rückgängig nimmt es zurück.",
+    "Legt die Kopien statt des Designs auf die Platten der Zeichnung, um Platte für Platte zu lasern; Rückgängig nimmt es zurück.",
   "order.noFont":
     "Die Schrift {font} des Designs lässt sich hier nicht lesen, darum können seine Texte die Wörter der Bestellungen nicht annehmen.",
   "order.notSaved":
@@ -5987,7 +6053,7 @@ const DE: Record<MessageKey, string> = {
   "phone.fit": "Arbeitsfläche einpassen",
   "phone.prompt": "Nachricht an den Agenten",
   "phone.pairHint":
-    "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer Datei → Handy … und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
+    "Dieses Handy ist nicht gekoppelt. Wähle in Promptline auf deinem Computer im Menü „Handy …“ und scanne den QR-Code oder tippe seine sechs Ziffern hier ein.",
   "phone.dropPhoto": "{name} entfernen",
   "phone.photoComing": "Ein Foto wird vorbereitet",
   "phone.filesFull":
@@ -6301,7 +6367,7 @@ const DE: Record<MessageKey, string> = {
   "code.refused": "Diese Werte ergeben keinen Code.",
   "code.refused.tooLong": "Der Text ist zu lang für diesen Code.",
   "code.refused.ascii":
-    "Code 128 nimmt Buchstaben ohne Umlaute, Ziffern, Leerzeichen und Zeichen.",
+    "Code 128 nimmt Buchstaben ohne Umlaute und Akzente, Ziffern, Leerzeichen und Zeichen wie - oder /.",
   "code.refused.latin1": "Ein DataMatrix-Code nimmt kein € und keine Emoji.",
   "code.refused.digits":
     "Ein EAN-13 hat 12 Ziffern, oder 13 mit seiner Prüfziffer.",
@@ -6343,7 +6409,7 @@ const DE: Record<MessageKey, string> = {
   "box.thickness": "Materialstärke",
   "box.finger": "Breite eines Zinkens",
   "box.fingerAuto": "3 × die Stärke",
-  "box.kerf": "Schnittbreite des Lasers",
+  "box.kerf": "Schnittfuge des Lasers",
   "box.outer": "Außenmaße",
   "box.lid": "Mit Deckel",
   "box.hinged": "Deckel zum Klappen, ohne Zinken",
@@ -6380,14 +6446,14 @@ const DE: Record<MessageKey, string> = {
   "box.refused": "{field} nimmt eine Zahl in mm, mehr als 0.",
   "box.narrow":
     "Ein Zinken ist mindestens so breit, wie das Material dick ist: {least} mm.",
-  "mechanism.title": "Scharnier oder Schloss",
+  "mechanism.title": "Scharnier, Riegel oder Schloss",
   "mechanism.kind": "Art",
   "mechanism.pin-hinge": "Stiftscharnier für einen Deckel",
   "mechanism.latch": "Schieberiegel",
   "mechanism.number-lock": "Zahlenschloss",
   "mechanism.thickness": "Materialstärke",
   "mechanism.clearance": "Spiel beweglicher Teile",
-  "mechanism.kerf": "Schnittbreite des Lasers",
+  "mechanism.kerf": "Schnittfuge des Lasers",
   "mechanism.kerfAuto": "Wie die Ebene",
   "mechanism.knuckles": "Scharnierglieder",
   "mechanism.radius": "Radius eines Glieds",
@@ -6403,16 +6469,16 @@ const DE: Record<MessageKey, string> = {
   "mechanism.hint.pin-hinge":
     "Glieder abwechselnd auf dem Deckel und hinten an der Box, und ein Stift durch sie. Die 3D-Ansicht dreht den Deckel darauf.",
   "mechanism.hint.latch":
-    "Ein Riegel in einer Führung vorn an der Box, der nach oben in eine Falle am Deckel gleitet, mit Knopf und Griff zum Schieben.",
+    "Ein Riegel in einer Führung vorn an der Box, der nach oben in eine Falle am Deckel gleitet, mit Knauf und Griff zum Schieben.",
   "mechanism.hint.number-lock":
     "Eine Scheibe mit den Ziffern 0 bis 9 für jede Ziffer des Codes, auf einer Vierkantachse zwischen zwei Seitenplatten; der Bügel fällt in ihre Kerben, wenn der Code stimmt.",
   "mechanism.make": "Erstellen",
   "mechanism.refused": "{field} nimmt eine Zahl, mehr als 0.",
   "mechanism.refused.thickness":
     "Das Material eines Bausatzes ist {least} bis {most} mm stark.",
-  "mechanism.refused.kerf": "Die Schnittbreite ist 0 bis 1 mm.",
+  "mechanism.refused.kerf": "Die Schnittfuge ist 0 bis 1 mm breit.",
   "mechanism.refused.wideKerf":
-    "Die Schnittbreite ist so breit wie die Löcher von {most} mm: Gib die Breite des Schnitts an, etwa 0,15 mm.",
+    "Die Schnittfuge ist so breit wie die Löcher von {most} mm: Gib die Breite des Schnitts an, etwa 0,15 mm.",
   "mechanism.refused.clearance": "Das Spiel ist 0 bis {most} mm.",
   "mechanism.refused.knuckles": "Ein Stiftscharnier hat 2 bis 15 Glieder.",
   "mechanism.refused.radius":
@@ -6642,8 +6708,8 @@ const DE: Record<MessageKey, string> = {
   "field.depth": "Tiefe",
   "field.boxHeight": "Höhe",
   "field.thickness": "Materialstärke",
-  "field.finger": "Fingerbreite",
-  "field.kerf": "Schnittbreite",
+  "field.finger": "Zinkenbreite",
+  "field.kerf": "Schnittfuge",
   "kind.topper": "Tortenstecker",
   "field.topperText": "Name",
   "field.topperHeight": "Höhe",
@@ -6666,7 +6732,7 @@ const DE: Record<MessageKey, string> = {
   "inspector.lid": "Deckel",
   "inspector.outer": "Außenmaße",
   "refused.box":
-    "Die Box nimmt Maße größer als ihr Material, eine Materialstärke über 0 mm, Finger mindestens so breit wie diese und eine Schnittbreite ab 0 mm.",
+    "Die Box nimmt Maße größer als ihr Material, eine Materialstärke über 0 mm, Zinken mindestens so breit wie diese und eine Schnittfuge ab 0 mm.",
   "field.foldLength": "Länge",
   "field.foldWidth": "Breite",
   "field.foldHeight": "Höhe",
@@ -6873,7 +6939,7 @@ const DE: Record<MessageKey, string> = {
     "Noch keine Parameter: lege einen unter der Arbeitsfläche an, ohne Auswahl.",
   "parameters.add": "Hinzufügen",
   "parameters.remove": "{name} entfernen",
-  "refused.formulaOne": "Eine Formel nimmt ein Objekt auf einmal.",
+  "refused.formulaOne": "Eine Formel gilt für ein Objekt: Wähle nur eines aus.",
   "formula.empty": "Die Formel ist leer.",
   "formula.comma":
     "Ein Komma schreibt nur eine Dezimalzahl: Trenne Werte mit einem Semikolon, etwa max(10; 5).",
@@ -7448,14 +7514,14 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.overlap":
     "{a} und {b} überschneiden sich um {volume} mm³.",
   "solidcraft.problem.fit-empty":
-    "{part}: {length} mm seiner Schlitze bleiben leer, keine Zinke greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
+    "{part}: {length} mm seiner Schlitze bleiben leer, kein Zinken greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
   "solidcraft.problem.fit-inside":
     "{part}: {length} mm seiner Zinken und Kanten stecken in einem anderen Teil.",
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
   "solidcraft.problem.pin-tight":
-    "{pin} ist größer als sein Loch in {part}: Es ragt {length} mm ins Material darum. Mach das Loch so groß wie {pin}.",
+    "{pin} ist größer als sein Loch oder Schlitz in {part}: Es ragt {length} mm ins Material darum. Mach das Loch oder den Schlitz so groß wie {pin}.",
   "solidcraft.problem.pin-loose":
     "{pin} füllt nur {share} % seines Lochs in {part}: Es dreht sich lose oder greift nicht. Gib dem Loch die Form und die Größe von {pin}.",
   "solidcraft.problem.mark-upside-down":
@@ -8236,10 +8302,11 @@ const DE: Record<MessageKey, string> = {
   "quote.total": "Gesamt",
   "quote.each": "Je Stück",
   "quote.ruleMaterial":
-    "Material: das Rechteck um die Teile jeder Platte mit {margin} mm rundum für die Schnittkante; je Platte sein Anteil an einer Platte, nie mehr als eine ganze, wo die Teile auf eine passen; je Stück ein Rohling für jeden nachgezeichneten oder gescannten Rohling.",
+    "Material: das Rechteck um die Teile jeder Platte, mit {margin} mm rundum für die Schnittkante. Bei einem Preis je Platte zählt sein Anteil an einer Materialplatte, höchstens eine ganze, wenn die Teile auf eine passen; bei einem Preis je Stück zählt ein Rohling für jeden nachgezeichneten oder gescannten Umriss.",
   "quote.ruleTime":
     "Zeiten, wie Promptline sie aus dem Entwurf rechnet; xTool Studio kann etwas mehr oder weniger angeben.",
   "quote.smallBusiness": "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
+  "quote.noVat": "Es wird keine Umsatzsteuer berechnet.",
   "quote.needs": "Für das Angebot fehlt noch:",
   "quote.need.parts": "ein Entwurf mit einem Teil, das eine Maschine fertigt",
   "quote.need.material":
@@ -8959,6 +9026,26 @@ const DE: Record<MessageKey, string> = {
   "papercraft.stopped":
     "Das Verschachteln wurde beendet: Die Teile liegen in einer Reihe.",
   "papercraft.failed": "Kein Papercraft: {why}",
+  "papercraft.why.flat":
+    "Das Modell ist flach und ergibt keinen Körper aus Papier.",
+  "papercraft.why.few":
+    "Das Modell hat zu wenige Flächen für einen Körper aus Papier: Nimm ein anderes oder erlaube mehr Flächen.",
+  "papercraft.why.sheet":
+    "Eine Fläche des Modells ist größer als der Bogen: Mach das Modell kleiner, wähle „So groß wie der Bogen“ oder nimm einen größeren Bogen.",
+  "papercraft.why.empty":
+    "Die Datei enthält keine Flächen zum Auffalten: Exportiere das Modell neu, als STL oder 3MF.",
+  "papercraft.why.many":
+    "Das Modell hat {count} Dreiecke, mehr als die {most}, die Promptline auffaltet: Vereinfache es in dem Programm, aus dem es kommt.",
+  "papercraft.why.broken":
+    "Die Datei ist beschädigt, weil eine Fläche einen Punkt nennt, den sie nicht hat: Exportiere das Modell neu.",
+  "papercraft.why.unread":
+    "Promptline kann die Datei nicht lesen: Exportiere das Modell neu, als STL oder 3MF.",
+  "papercraft.why.apart":
+    "Die Teile sind noch nicht zusammengesetzt: Wähle zuerst „In 3D zusammensetzen“ oder nenne ein Teil.",
+  "papercraft.why.noPart":
+    "Die Zeichnung hat kein Teil „{name}“: Schreib seinen Namen, wie ihn die Ebenen zeigen.",
+  "papercraft.why.sheets":
+    "{count} {count:Teil findet|Teile finden} keinen Bogen, weil die Zeichnung keine Platten mehr fasst: Mach das Modell kleiner oder falte es in einem neuen Tab auf.",
   "papercraft.look.title": "Auffalten",
   "papercraft.look.pieces": "{laid} von {of} Teilen gelegt",
   "chat.tool.unfold_model": "3D-Modell zu Papercraft auffalten",

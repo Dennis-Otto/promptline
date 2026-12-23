@@ -330,7 +330,7 @@ describe("the refusals of the sheet of a hinge or a lock", () => {
     };
     const cases: [Record<string, string>, RegExp][] = [
       [{ ...hinge, thickness: "30" }, /ist 0,5 bis 20 mm stark/],
-      [{ ...hinge, kerf: "2" }, /Schnittbreite ist 0 bis 1 mm/],
+      [{ ...hinge, kerf: "2" }, /Schnittfuge ist 0 bis 1 mm breit/],
       [{ ...hinge, clearance: "1" }, /Spiel ist 0 bis 0,5 mm/],
       [{ ...hinge, radius: "200" }, /Radius eines Glieds/],
       [{ ...hinge, radius: "3" }, /einen Radius von mindestens 4,9 mm/],

@@ -307,6 +307,45 @@ describe("writing a model and reading it back", () => {
     );
   });
 
+  it("reads an STL with more after its triangles, and a side with a dent without a triangle outside it", () => {
+    const stl = writeModel(CUBE, "stl");
+    const longer = new Uint8Array(stl.length + 3);
+    longer.set(stl);
+    assert.deepEqual(readModel(longer, "stl"), readModel(stl, "stl"));
+    // The side of an L as one face of an OBJ and of a PLY: its area is that of the L.
+    const bend = [
+      [40, 0],
+      [40, 10],
+      [10, 10],
+      [10, 40],
+      [0, 40],
+      [0, 0],
+    ];
+    const ply = `ply\nformat ascii 1.0\nelement vertex 6\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n${bend.map(([x, y]) => `${x} ${y} 0`).join("\n")}\n6 0 1 2 3 4 5\n`;
+    const obj = `${bend.map(([x, y]) => `v ${x} ${y} 0`).join("\n")}\nf 1 2 3 4 5 6\n`;
+    for (const mesh of [
+      readModel(strToU8(ply), "ply"),
+      readModel(strToU8(obj), "obj"),
+    ]) {
+      let area = 0;
+      for (let at = 0; at < mesh.triangles.length; at += 3) {
+        const [a, b, c] = [0, 1, 2].map((corner) => {
+          const from = (mesh.triangles[at + corner] as number) * 3;
+          return [mesh.positions[from], mesh.positions[from + 1]];
+        }) as [number, number][] as [
+          [number, number],
+          [number, number],
+          [number, number],
+        ];
+        const twice =
+          (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        assert.ok(twice > 0, "each triangle turns as the side does");
+        area += twice / 2;
+      }
+      assert.equal(area, 700);
+    }
+  });
+
   it("writes the lengths of the formats in text to a thousandth of a mm", () => {
     const mesh: Mesh = {
       positions: Float32Array.from([12.3456, -0.0004, 7, 1, 0, 0, 0, 1, 0]),
@@ -545,7 +584,7 @@ describe("reading an OBJ", () => {
           "f 1/1/1 2/2/1 3/3/1 4/4/1",
           "f -4 -3 -1",
           "f 1//1 2//1",
-          "v 5 5 5",
+          "v -5 5 0",
           "f 1 2 3 4 5",
           "s off",
         ],

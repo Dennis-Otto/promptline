@@ -190,6 +190,18 @@ describe("a stop at a limit", () => {
     assert.equal(limitHitIn("Done.", NOW), null);
   });
 
+  it("takes a time of the next day by the clock, also where the clocks change that night", () => {
+    // Half past eleven at night before each day of a year: ten in the morning after is
+    // ten by the clock wherever the test runs, 9.5, 10.5 or 11.5 hours later.
+    for (let day = 0; day < 366; day += 1) {
+      const now = new Date(2027, 0, 1 + day, 23, 30).getTime();
+      assert.deepEqual(
+        limitHitIn("You've hit your usage limit. Try again at 10:00 am.", now),
+        { resets: new Date(2027, 0, 2 + day, 10, 0).getTime() },
+      );
+    }
+  });
+
   it("goes on a little after the reset, or after the window that is used up", () => {
     assert.equal(
       resumeTime(NOW + HOUR, undefined, NOW),

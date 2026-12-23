@@ -20,6 +20,9 @@ export const REPLIES_NOTE =
 const BLOCK = /<replies>([\s\S]*?)(?:<\/replies>|$)/gi;
 const OPENING = "<replies>";
 
+/** An answer in quotation marks of its own, none within them, as in „Oak“ or „Birch“. */
+const QUOTED = /^["'„“‚‘»«]([^"„“”»«]*)["'“”‘’«»]$/;
+
 /** Answers as a message or a file gives them, cleaned: no marks of a list or quotes, none empty, too long or twice. */
 export function repliesFrom(raw: readonly unknown[]): string[] {
   const seen = new Set<string>();
@@ -31,7 +34,7 @@ export function repliesFrom(raw: readonly unknown[]): string[] {
     const reply = each
       .trim()
       .replace(/^(?:[-*•]|\d+[.)])\s+/, "")
-      .replace(/^["'„“‚‘»«](.*)["'“”‘’«»]$/, "$1")
+      .replace(QUOTED, "$1")
       .trim();
     const key = reply.toLowerCase();
     if (reply && reply.length <= MAX_REPLY && !seen.has(key)) {

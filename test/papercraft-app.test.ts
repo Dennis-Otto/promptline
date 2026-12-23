@@ -41,10 +41,11 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
-import { objLibraries } from "../src/shared/papercraft/formats.ts";
+import { objLibraries, tooMany } from "../src/shared/papercraft/formats.ts";
 import { PAPER_NAMES } from "../src/shared/papercraft/paper.ts";
 import { shapeMesh } from "../src/shared/papercraft/shapes.ts";
 import { encodePng } from "../src/shared/png.ts";
+import { refusalWords } from "../src/shared/refusal.ts";
 import type { SolidModel } from "../src/shared/solid/model.ts";
 import { fakeCodec, fakeLink } from "./solidcraft-fakes.ts";
 import { tempFolder } from "./temp.ts";
@@ -1070,6 +1071,76 @@ describe("papercraft as the app wires it", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  it("tells the window in its language why no paper came, and the agent in its own words", async () => {
+    const files: Record<string, string> = {
+      "flat.obj": "v 0 0 0\nv 9 0 0\nv 0 9 0\nv 9 9 0\nf 1 2 3\nf 2 4 3\n",
+      "empty.stl": "solid nothing",
+      "broken.obj": "v 0 0 0\nf 1 2 3\n",
+      "cloud.ply":
+        "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n1 2 3\n",
+      "odd.ply": "ply",
+    };
+    let file = "";
+    const handlers = new Map<
+      string,
+      (event: { sender: unknown }, ...args: unknown[]) => unknown
+    >();
+    paperIpc({
+      ipcMain: {
+        handle: (channel, listener) => handlers.set(channel, listener),
+      },
+      dialog: {
+        showOpenDialog: async () => ({ canceled: false, filePaths: [file] }),
+      },
+      BrowserWindow: { fromWebContents: () => null },
+      history: new History(createDocument()),
+      changed: () => {},
+      work: inlineWork,
+      nesting: new Nesting(() => inProcessThread(25, 0)),
+      show: () => {},
+      parts: { model: () => viewOf(false), pixels: () => null },
+      read: (name) => new TextEncoder().encode(files[name]),
+      pause: 0,
+      locale: () => "de",
+    });
+    const refused = async (ask: object) => {
+      const answer = await handlers.get("papercraft")?.({ sender: null }, ask);
+      return (answer as { refused: string }).refused;
+    };
+    const ofFile = async (name: string) => {
+      file = name;
+      await handlers.get("papercraft-file")?.({ sender: null });
+      return refused({ source: { kind: "file" } });
+    };
+    assert.match(await ofFile("flat.obj"), /^Das Modell hat zu wenige Flächen/);
+    assert.match(await ofFile("empty.stl"), /^Die Datei enthält keine Flächen/);
+    assert.match(await ofFile("broken.obj"), /^Die Datei ist beschädigt/);
+    assert.match(await ofFile("cloud.ply"), /^Es ist eine Punktwolke/);
+    assert.match(await ofFile("odd.ply"), /^Promptline kann die Datei nicht/);
+    assert.match(
+      await refused({
+        source: { kind: "shape", shape: { kind: "box" } },
+        size: 2000,
+      }),
+      /^Eine Fläche des Modells ist größer als der Bogen: .*„So groß wie der Bogen“/,
+    );
+    assert.match(
+      await refused({ source: { kind: "design", part: "Deckel" } }),
+      /^Die Zeichnung hat kein Teil „Deckel“/,
+    );
+    assert.match(
+      await refused({ source: { kind: "design" } }),
+      /^Die Teile sind noch nicht zusammengesetzt: .*„In 3D zusammensetzen“/,
+    );
+    assert.deepEqual(
+      [tooMany(600_000).message, refusalWords(tooMany(600_000), "de")],
+      [
+        "The file holds 600000 triangles, more than the 500000 that papercraft reads.",
+        "Das Modell hat 600000 Dreiecke, mehr als die 500000, die Promptline auffaltet: Vereinfache es in dem Programm, aus dem es kommt.",
+      ],
+    );
   });
 
   it("makes nothing where the drawing changed meanwhile", async () => {

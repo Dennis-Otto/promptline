@@ -379,7 +379,7 @@ The agent can do what the user does in the window, and the user watches it there
   - patterns, pictures, what is printed, and areas that run over the edge as a bleed does;
   - a mark that lies across several parts, an ornament round a hole, and a mark in a group with its cut.
 - **Warnings of the fit,** once `place_parts` placed the parts. A slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly:
-  - `pin-tight`: a hole smaller than the axle or pin through it, with how far that reaches into the material as `size`, from 0.2 mm, more where the outlines of a box or a kit make up for their kerf;
+  - `pin-tight`: a hole smaller than the axle or pin through it, or a slot open at an edge narrower than the board in it, with how far that reaches into the material as `size`, from 0.2 mm on each side, more where the outlines of a box or a kit make up for their kerf. Two boards crossed by half a slot each count once, by the tighter slot;
   - `pin-loose`: a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, with that share in % as `size`.
 - **Warnings of the pictures:** `coarse`, with the dpi as `size`, for a picture that would be engraved or printed blurred, which `bring_picture_to_500_ppi` or `upscale_picture` makes sharp. A generated picture is measured against 500 PPI, and one that keeps them never counts as coarse.
 - **Warnings of what the laser makes otherwise** than the canvas shows it:

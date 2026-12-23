@@ -101,6 +101,7 @@ import type {
   PhoneStatus,
 } from "../shared/phone.ts";
 import { formatDollars } from "../shared/picture-models.ts";
+import { pictureWhy } from "../shared/picture-why.ts";
 import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
@@ -1762,7 +1763,7 @@ function pictureJobHtml(
   const refused = REFUSED_BY_RULES.test(why)
     ? ` ${text("chat.pictureRefused")}`
     : "";
-  return `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why }) + refused)}</li>`;
+  return `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why: pictureWhy(why, text) }) + refused)}</li>`;
 }
 
 /**
