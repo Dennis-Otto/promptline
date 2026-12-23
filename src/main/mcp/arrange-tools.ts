@@ -17,8 +17,17 @@ import {
   deleteLayerEdit,
   mergeLayerEdit,
 } from "../../shared/document/layer-removal.ts";
-import { valuesOfProcess } from "../../shared/document/material-library.ts";
-import { LASER_MODULES } from "../../shared/document/materials.ts";
+import {
+  laserOnModule,
+  layerModuleEdit,
+  valuesOfProcess,
+} from "../../shared/document/material-library.ts";
+import {
+  LASER_MODULES,
+  type LaserModule,
+  moduleKind,
+  moduleOf,
+} from "../../shared/document/materials.ts";
 import {
   CUT_MODES,
   type Document,
@@ -69,7 +78,55 @@ import {
   plateNamed,
   step,
 } from "./tool-help.ts";
-import { type Tool, tool } from "./workspace.ts";
+import { type Tool, tool, type Workspace } from "./workspace.ts";
+
+/**
+ * What a layer takes with another module of the X1, null for that of the settings, as its
+ * select in the layers panel gives it: the power, the speed and the kerf of the drawing's
+ * material on it; and what the agent hears of them, also where the material has none and
+ * the values of the module before stay. Null where the same module goes on running it.
+ */
+function movedToModule(
+  workspace: Workspace,
+  layer: Layer,
+  module: LaserModule | null,
+) {
+  const document = workspace.history.document;
+  const modules = modulesHere(workspace);
+  const before = moduleOf(layer, modules);
+  const after = moduleOf(
+    { process: layer.process, module: module ?? undefined },
+    modules,
+  );
+  if (before === after || moduleKind(layer.process) === null) {
+    return null;
+  }
+  const library = libraryOf(workspace);
+  // Never null, as the layer runs on another module after it.
+  const { operations } = layerModuleEdit(
+    document,
+    layer.id,
+    after,
+    modules,
+    library,
+  ) as NonNullable<ReturnType<typeof layerModuleEdit>>;
+  const { laser, kerf } = (
+    operations[0] as Extract<Operation, { type: "update-layer" }>
+  ).patch;
+  return {
+    values: definedOf({ laser, kerf }),
+    said: laser
+      ? {
+          laser,
+          laserFrom: `the drawing's material, for ${layer.process} on ${after}`,
+        }
+      : layer.laser && !laserOnModule(document, layer, after, library)
+        ? {
+            laserKept: `the power and the speed of before, which were for ${before}: the drawing has no material with values for ${layer.process} on ${after}. Give laser, or have the user check them with a material test before they start.`,
+          }
+        : {},
+  };
+}
 
 export const ARRANGE_TOOLS: readonly Tool[] = [
   tool({
@@ -143,7 +200,7 @@ export const ARRANGE_TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, with which the values of the laser become those of the drawing's material for it, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which every export makes up for by moving each outline cut half of it outwards and each hole in one half of it inwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
+      "Changes the name, the process, with which the values of the laser become those of the drawing's material for it, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it, with which they become those of the material for that module, and laserKept says where it has none; its kerf: the width in mm that the laser burns away where it cuts, which every export makes up for by moving each outline cut half of it outwards and each hole in one half of it inwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
       id: z.string().describe("The id or the name of the layer"),
       name: z.string().min(1).optional(),
@@ -215,12 +272,20 @@ export const ARRANGE_TOOLS: readonly Tool[] = [
             libraryOf(workspace),
           )
         : {};
+      // So does another module: the power of the diode, up to its 100 %, sets what the CO2
+      // cuts on fire, and that of the CO2 leaves the diode a scratch.
+      const moved =
+        module !== undefined &&
+        (rest.process === undefined || rest.process === layer.process)
+          ? movedToModule(workspace, layer, module)
+          : null;
       const patch = {
         ...(module === undefined ? {} : { module: module ?? undefined }),
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
         ...values,
+        ...moved?.values,
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
         ...(laser === undefined ? {} : { laser: laser ?? undefined }),
         ...(cutMode === undefined ? {} : { cutMode: cutMode ?? undefined }),
@@ -241,6 +306,7 @@ export const ARRANGE_TOOLS: readonly Tool[] = [
                 : `none: the values before were for ${layer.process}, and the drawing has no material with values for ${rest.process}. Give laser, or set_material.`,
             }
           : {}),
+        ...(moved && laser === undefined ? moved.said : {}),
         ...(ironOn ? { note: ironOnNote(ironOn) } : {}),
       };
     },
@@ -265,9 +331,12 @@ export const ARRANGE_TOOLS: readonly Tool[] = [
       const { id } = layer;
       const count = document.layers.length;
       const index = Math.max(0, count - 1 - Math.min(position, count - 1));
-      step(workspace, `Move the layer ${layer.name}`, [
-        { type: "move-layer", id, index },
-      ]);
+      // Where it lies there already no step, whose undo would change nothing.
+      if (document.layers[index] !== layer) {
+        step(workspace, `Move the layer ${layer.name}`, [
+          { type: "move-layer", id, index },
+        ]);
+      }
       return { id, position: count - 1 - index };
     },
   }),

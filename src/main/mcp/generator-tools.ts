@@ -239,7 +239,7 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
     name: "add_finger_box",
     title: "Add a box with finger joints",
     description:
-      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted: glued on by its fingers, or with hinged a plain lid that lies on the walls, flat along their top, for a hinge of add_mechanism. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given, never narrower than the thickness, and walls lower than three thicknesses outside meet edge to edge at the corners, without fingers there; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
+      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted: glued on by its fingers, or with hinged a plain lid that lies on the walls, flat along their top, for a hinge of add_mechanism. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given, never narrower than the thickness, and walls lower than three thicknesses outside meet edge to edge at the corners, without fingers there; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the layer that cuts, else the top open one, with the process cut. Returns the ids.",
     input: {
       width: mm("The width"),
       depth: mm("The depth"),
@@ -258,7 +258,12 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       x: mm(`The left edge of the row of panels, ${unlessGiven()}`).optional(),
       y: mm(`The top edge of the row of panels, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { x, y, name, layer: chosen, ...given }) => {
@@ -272,7 +277,7 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       try {
         made = boxEdit(document, size, {
           ...newPlace(workspace, { x, y }),
-          layer: targetLayer(document, chosen),
+          layer: targetLayer(document, chosen, true),
           ...(name === undefined ? {} : { name }),
         });
       } catch (error) {
@@ -335,7 +340,7 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
   tool({
     name: "add_mechanism",
     title: "Add a hinge, a latch or a number lock",
-    description: `Adds a kit of parts to cut that moves, drawn from a few numbers and sized by the thickness of the material, with play for what turns or slides and a kerf where given: a pin-hinge for a lid (knuckles on the lid and on the back of a box in turn, all one shape, and a square pin cut from the sheet, or the hole for a round pin that is bought), a latch (a bolt in a track on the front of a box that slides up into a keeper on its lid, with a knob and a grip), or a number-lock (a disc with the digits 0 to 9 scored on it for each digit of its code on a square axle between two side plates, washers between them, and a bar that drops into their notches when the code is set). Use it instead of drawing hinges, latches or locks from shapes: every part keeps at least the web that its material keeps round a hole and beside a slot, and numbers that leave less are refused with the least value that works; a fit that would not move is refused too. The parts come in rows as a group that keeps the numbers, the digits as a score path, on the top open layer unless a layer is given; update_mechanism changes the numbers, assemble_parts puts the kit on its box in 3D with its joints. A pin hinge goes on a box whose lid lies on top (add_finger_box with hinged). Numbers left out take those of the kind for the thickness: ${MECHANISM_DEFAULTS["pin-hinge"].knuckles} knuckles opening ${MECHANISM_DEFAULTS["pin-hinge"].opening}°; a bolt ${MECHANISM_DEFAULTS.latch.width} × ${MECHANISM_DEFAULTS.latch.length} mm sliding ${MECHANISM_DEFAULTS.latch.travel} mm; the code ${MECHANISM_DEFAULTS["number-lock"].code} on discs of ${MECHANISM_DEFAULTS["number-lock"].diameter} mm; a play of ${CLEARANCE} mm. One step that undo takes back. Returns the ids, how each pin, axle, bolt and bar fits in its hole, and the least web of the material.`,
+    description: `Adds a kit of parts to cut that moves, drawn from a few numbers and sized by the thickness of the material, with play for what turns or slides and a kerf where given: a pin-hinge for a lid (knuckles on the lid and on the back of a box in turn, all one shape, and a square pin cut from the sheet, or the hole for a round pin that is bought), a latch (a bolt in a track on the front of a box that slides up into a keeper on its lid, with a knob and a grip), or a number-lock (a disc with the digits 0 to 9 scored on it for each digit of its code on a square axle between two side plates, washers between them, and a bar that drops into their notches when the code is set). Use it instead of drawing hinges, latches or locks from shapes: every part keeps at least the web that its material keeps round a hole and beside a slot, and numbers that leave less are refused with the least value that works; a fit that would not move is refused too. The parts come in rows as a group that keeps the numbers, the digits as a score path, on the layer that cuts, else the top open one, unless a layer is given; update_mechanism changes the numbers, assemble_parts puts the kit on its box in 3D with its joints. A pin hinge goes on a box whose lid lies on top (add_finger_box with hinged). Numbers left out take those of the kind for the thickness: ${MECHANISM_DEFAULTS["pin-hinge"].knuckles} knuckles opening ${MECHANISM_DEFAULTS["pin-hinge"].opening}°; a bolt ${MECHANISM_DEFAULTS.latch.width} × ${MECHANISM_DEFAULTS.latch.length} mm sliding ${MECHANISM_DEFAULTS.latch.travel} mm; the code ${MECHANISM_DEFAULTS["number-lock"].code} on discs of ${MECHANISM_DEFAULTS["number-lock"].diameter} mm; a play of ${CLEARANCE} mm. One step that undo takes back. Returns the ids, how each pin, axle, bolt and bar fits in its hole, and the least web of the material.`,
     input: {
       kind: z.enum(MECHANISM_KINDS),
       thickness: mm("The thickness of the material").positive().max(20),
@@ -343,7 +348,12 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       x: mm(`The left edge of the rows of parts, ${unlessGiven()}`).optional(),
       y: mm(`The top edge of the rows of parts, ${unlessGiven()}`).optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { kind, thickness, x, y, name, layer, ...given }) => {
@@ -359,7 +369,7 @@ export const GENERATOR_TOOLS: readonly Tool[] = [
       try {
         made = mechanismEdit(document, m, {
           ...newPlace(workspace, { x, y }),
-          layer: targetLayer(document, layer),
+          layer: targetLayer(document, layer, true),
           ...(name === undefined ? {} : { name }),
         });
       } catch (error) {

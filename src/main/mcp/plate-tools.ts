@@ -190,7 +190,7 @@ export const LISTED_PLATE_OBJECTS = 200;
 /**
  * A plate as list_plates gives it: counted from 1, with its name where it has one, x
  * and y of its top left corner on the canvas in mm, the ids of its objects and how
- * long the laser runs it, in seconds.
+ * long a laser runs it, in seconds.
  */
 function plateEntry(document: Document, plate: PlateSummary, all = false) {
   const artboard = plateArtboard(document, plate.at);
@@ -224,7 +224,7 @@ function plateEntry(document: Document, plate: PlateSummary, all = false) {
         }
       : {}),
     ...(sheet === undefined ? {} : { sheet }),
-    seconds: Math.round(plate.seconds),
+    ...(plate.seconds === null ? {} : { seconds: Math.round(plate.seconds) }),
   };
 }
 
@@ -388,7 +388,7 @@ export const PLATE_TOOLS: readonly Tool[] = [
     name: "list_plates",
     title: "List the plates",
     description:
-      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first 200 of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds.",
+      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first 200 of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds, but for a plate that the O1 prints or the C1 cuts, whose time estimate_price gives.",
     input: {
       plate: plateInput
         .optional()

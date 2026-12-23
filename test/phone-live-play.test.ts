@@ -179,4 +179,12 @@ describe("how the phone plays the live video", () => {
       3,
     );
   });
+
+  it("says no rate before a second of pictures, and never 0 of a video that plays", () => {
+    assert.equal(picturesPerSecond([], 5000), null);
+    assert.equal(picturesPerSecond([4500, 4550, 4600], 4600), null);
+    assert.equal(picturesPerSecond([4500, 4550, 5400], 5500), 2);
+    // A browser that tells of the first picture alone.
+    assert.equal(picturesPerSecond([1000], 5000), null);
+  });
 });

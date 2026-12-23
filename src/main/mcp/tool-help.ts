@@ -21,6 +21,7 @@ import {
   type Layer,
   MAX_PLATE_NAME,
   noSuchLayer,
+  openCutLayer,
   plateLeft,
   plateNameOf,
   plateTop,
@@ -449,15 +450,21 @@ export async function madeFor<T>(
   );
 }
 
-/** The layer that a call names, else the top one that is neither locked nor hidden, where a new object goes. */
+/**
+ * The layer that a call names, else the top one that is neither locked nor hidden, where a
+ * new object goes; what is to be cut out goes onto the one that cuts instead, as from the
+ * + menu, since the power, the speed and the kerf that the user set for cutting hold there
+ * alone.
+ */
 export function targetLayer(
   document: Document,
   ref: string | undefined,
+  cuts = false,
 ): string {
   if (ref) {
     return layerNamed(document, ref).id;
   }
-  const open = topOpenLayer(document);
+  const open = cuts ? openCutLayer(document) : topOpenLayer(document);
   if (!open) {
     throw new DocumentError(
       "Every layer is locked; name a layer, or unlock one first.",

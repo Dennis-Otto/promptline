@@ -404,9 +404,11 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("openrouter-credit"),
     openRouterCreditPage: (): Promise<unknown> =>
         ipcRenderer.invoke("openrouter-credit-page"),
-    // The alerts of the main process, which the page shows and answers.
+    // The alerts of the main process, which the page shows and answers; that it listens
+    // from now on brings it the one that came before, as the app started.
     onAlert: (listener: (alert: unknown) => void): void => {
         ipcRenderer.on("alert", (_event, alert) => listener(alert));
+        ipcRenderer.send("alert-listens");
     },
     answerAlert: (id: number, response: number): void =>
         ipcRenderer.send("alert-answer", id, response),

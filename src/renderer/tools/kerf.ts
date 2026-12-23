@@ -11,9 +11,12 @@
  * stay as they are, and so do the panels of a box and the parts of a hinge, a latch or a
  * lock with a kerf of their own, and the pockets and inserts of an inlay, which make up
  * for the kerf in their own outlines, not to do it twice; and a comb that tells the
- * kerf, whose slots measure it only where they are cut as drawn.
+ * kerf, whose slots measure it only where they are cut as drawn. What the C1 cuts stays
+ * too, though its layer has the kerf of its material: that is a laser's, and a blade
+ * burns nothing away.
  */
 import { zoneTestOf } from "../../shared/document/bed.ts";
+import { madeBy } from "../../shared/document/device-route.ts";
 import { polylines } from "../../shared/document/dxf.ts";
 import {
   type Document,
@@ -30,6 +33,7 @@ import {
   toPathData,
   transformedPath,
 } from "../../shared/document/path-data.ts";
+import { plateOf } from "../../shared/document/plate-objects.ts";
 import {
   aroundOf,
   boundsOf,
@@ -308,7 +312,8 @@ export async function kerfEdit(
         group?.inlay ||
         group?.test?.kind === "kerf" ||
         (object.kind === "path" && object.generator?.type === "comb") ||
-        !closed(object)
+        !closed(object) ||
+        madeBy(document, plateOf(document, id), "cut")[0]?.device === "c1"
       ) {
         return;
       }

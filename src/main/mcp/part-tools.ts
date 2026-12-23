@@ -160,7 +160,12 @@ export const PART_TOOLS: readonly Tool[] = [
         .describe("The id or name of a part whose numbers change"),
       x: mm(`Where it goes across, ${unlessGiven(50)}`).optional(),
       y: mm(`Where it goes down, ${unlessGiven(50)}`).optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { type, numbers, id, x, y, layer }) => {
@@ -219,7 +224,7 @@ export const PART_TOOLS: readonly Tool[] = [
       }
       const made = newId(document, "path");
       const place = newPlace(workspace, { x, y }, 50);
-      const target = targetLayer(document, layer);
+      const target = targetLayer(document, layer, true);
       const after = step(workspace, `Add a ${type}`, [
         {
           type: "add-object",

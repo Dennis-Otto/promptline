@@ -1122,6 +1122,17 @@ export function modulesEdit(
   };
 }
 
+/** The values of the drawing's material for the work of a layer on a module; none where it has none. */
+export function laserOnModule(
+  document: Document,
+  layer: Pick<Layer, "process">,
+  module: LaserModule,
+  library: readonly Material[] = MATERIALS,
+): Laser | undefined {
+  const material = chosenMaterial(document, library)?.material;
+  return material ? materialLaser(material, layer.process, module) : undefined;
+}
+
 /**
  * The step that has a layer run on a module, as its select in the layers panel or the
  * chat chooses it: its own where it differs from the settings, else as the settings
@@ -1143,9 +1154,7 @@ export function layerModuleEdit(
   }
   const own = module === modules[kind] ? undefined : module;
   const material = chosenMaterial(document, library)?.material ?? null;
-  const values = material
-    ? materialLaser(material, layer.process, module)
-    : undefined;
+  const values = laserOnModule(document, layer, module, library);
   const patch: Record<string, unknown> =
     material && !ownLayers(document).has(id)
       ? kerfOnModule(material, layer, module)

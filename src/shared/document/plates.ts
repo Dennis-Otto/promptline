@@ -12,7 +12,7 @@ import type { Box } from "./align.ts";
 import { boxesOf, boxOf, boxSeen } from "./check.ts";
 import { type JobTime, jobTime, seedJobTime } from "./job.ts";
 import { lengthsOf, seedLength } from "./length.ts";
-import { isO1, MACHINES } from "./machines.ts";
+import { isO1, MACHINES, runsLaser } from "./machines.ts";
 import {
   type Artboard,
   backAt,
@@ -350,8 +350,8 @@ export interface PlateSummary {
   readonly at: number;
   /** How many objects lie on it. */
   readonly objects: number;
-  /** How long the laser runs it, in seconds. */
-  readonly seconds: number;
+  /** How long the laser runs it, in seconds; null for one that the O1 prints or the C1 cuts. */
+  readonly seconds: number | null;
   /** The name that the user or the agent gave it; "" for none. */
   readonly name: string;
   /** The machine that it is made on, by its id; undefined for paper or a size of the user's. */
@@ -362,7 +362,11 @@ export interface PlateSummary {
 
 const summaries = new WeakMap<Document, PlateSummary[]>();
 
-/** Each plate of the drawing: how many objects lie on it and how long the laser runs it. */
+/**
+ * Each plate of the drawing: how many objects lie on it and how long the laser runs it,
+ * null for a plate that the O1 prints or the C1 cuts, whose time a laser doesn't tell:
+ * the price reckons that of each device (device-cost.ts).
+ */
 export function plateSummaries(document: Document): PlateSummary[] {
   const known = summaries.get(document);
   if (known) {
@@ -378,7 +382,9 @@ export function plateSummaries(document: Document): PlateSummary[] {
     return {
       at,
       objects: plateCount(document, at),
-      seconds: jobTime(plate).seconds,
+      seconds: runsLaser(plate.artboard.machine)
+        ? jobTime(plate).seconds
+        : null,
       name: plateNameOf(document, at),
       ...(plate.artboard.machine === undefined
         ? {}

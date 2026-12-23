@@ -30,6 +30,7 @@ import { SVG_PART, svgReading } from "../../shared/document/svg-read.ts";
 import { XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { canvasPictureKey } from "../../shared/phone.ts";
+import { pageKerf } from "../geometry.ts";
 import { fillShown } from "../nesting.ts";
 import { isPdf, MAX_PDF_PAGES, noPdf, PDF_FILE, readPdf } from "../pdf-read.ts";
 import { inlineWork } from "../work/jobs.ts";
@@ -182,6 +183,32 @@ async function sourceStep<
   return made;
 }
 
+/**
+ * The drawing, or the objects named of it, with the cuts of its layers with a kerf made up
+ * for, as File > Export writes them: what lies round the objects named tells which of them
+ * are holes. A file without it would give parts smaller by the kerf, so none comes where
+ * the window can't make up for it.
+ */
+async function kerfMadeUpFor(
+  workspace: Workspace,
+  document: Document,
+  ids: readonly string[] | undefined,
+): Promise<Document> {
+  let cut = document;
+  if (document.layers.some((layer) => (layer.kerf ?? 0) > 0)) {
+    const made = workspace.geometry
+      ? await pageKerf(workspace.geometry)(document, ids)
+      : { unavailable: "the window of Promptline, which does it, isn't there" };
+    if ("unavailable" in made) {
+      throw new DocumentError(
+        `The kerf of the cuts wasn't made up for, so the parts would come out too small and no file was made: ${made.unavailable}.`,
+      );
+    }
+    cut = made;
+  }
+  return ids ? withOnly(cut, ids) : cut;
+}
+
 /** The density of a PNG that export_file makes, as File > Export draws it. */
 const EXPORT_DPI = 300;
 
@@ -198,7 +225,7 @@ export const EXPORT_TOOLS: readonly Tool[] = [
     name: "export_svg",
     title: "Read or save the SVG for xTool Studio",
     description:
-      'The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. An SVG of more than 50,000 characters comes as its length and tooLong instead, which says how to read less of it. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.',
+      'The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. The lines come at the sizes of the drawing: the file that File > Export, save or export_file writes makes up for the kerf of a layer that cuts, so never write this text to a file to cut. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. An SVG of more than 50,000 characters comes as its length and tooLong instead, which says how to read less of it. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.',
     input: {
       ids: z
         .array(z.string())
@@ -229,7 +256,7 @@ export const EXPORT_TOOLS: readonly Tool[] = [
     name: "export_file",
     title: "Export a file for the user",
     description:
-      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard, and of a drawing of several plates the plate that the window shows (show_plate), alone on the artboard, as each plate is a job of its own. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
+      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, the cuts of a layer with a kerf made up for, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard, and of a drawing of several plates the plate that the window shows (show_plate), alone on the artboard, as each plate is a job of its own. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
     input: {
       format: z
         .enum(["svg", "dxf", "png"])
@@ -267,13 +294,12 @@ export const EXPORT_TOOLS: readonly Tool[] = [
       }
       // Of several plates the one that the window shows, alone, as open_in_xtool takes
       // it: the artboard is the first plate's, and would give that one whichever shows.
-      const chosen = withoutHelpers(
-        ids
-          ? withOnly(document, ids)
-          : platesOf(document) > 1
-            ? plateDocument(document, shownPlate(workspace))
-            : document,
+      const whole = withoutHelpers(
+        !ids && platesOf(document) > 1
+          ? plateDocument(document, shownPlate(workspace))
+          : document,
       );
+      const chosen = ids ? withOnly(whole, ids) : whole;
       let bytes: Uint8Array;
       let skipped: readonly string[] = [];
       if (format === "png") {
@@ -301,17 +327,18 @@ export const EXPORT_TOOLS: readonly Tool[] = [
         }
         bytes = drawn;
       } else {
+        const cut = await kerfMadeUpFor(workspace, whole, ids);
         // A DXF in the thread of the work, without the pixels of the pictures, which it leaves out.
         const made =
           format === "dxf"
             ? (({ dxf, skipped }) => ({ text: dxf, skipped }))(
                 await (workspace.work ?? inlineWork).run(
                   "dxf",
-                  withoutPixels(chosen),
+                  withoutPixels(cut),
                 ),
               )
             : (({ svg, skipped }) => ({ text: svg, skipped }))(
-                documentSvg(chosen),
+                documentSvg(cut),
               );
         bytes = new TextEncoder().encode(made.text);
         skipped = made.skipped;

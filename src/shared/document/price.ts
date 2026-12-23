@@ -236,7 +236,7 @@ function priceAnew(
 }
 
 /** What each device takes of a piece, its steps together, in the order that they first make something. */
-function devicePrices(document: Document, rates: Rates): DevicePrice[] {
+export function devicePrices(document: Document, rates: Rates): DevicePrice[] {
   const prices = inkPrices(rates);
   const by = new Map<string, DevicePrice>();
   for (const step of stepCosts(document, rates.hourlyRate, prices)) {

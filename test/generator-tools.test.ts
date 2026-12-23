@@ -218,6 +218,58 @@ describe("the hinges and locks for the chat", () => {
   });
 });
 
+describe("what the chat makes to be cut out", () => {
+  /** A new drawing as the window starts it: a layer that cuts below one that engraves. */
+  const started = () => {
+    const document = createDocument();
+    const [first] = document.layers;
+    assert.ok(first);
+    return applyAll(document, [
+      { type: "update-layer", id: first.id, patch: { process: "cut" } },
+      {
+        type: "add-layer",
+        index: 1,
+        layer: { ...first, id: "engrave", process: "engrave-vector" },
+      },
+    ]).document;
+  };
+  const MADE: [string, Record<string, unknown>][] = [
+    ["add_finger_box", { width: 100, depth: 80, height: 50, thickness: 3 }],
+    ["add_mechanism", { kind: "latch", thickness: 3 }],
+    ["add_part", { type: "gear" }],
+    ["add_shape", { kind: "hinge", x: 0, y: 0 }],
+  ];
+
+  it("goes onto the layer that cuts, whose power, speed and kerf hold for it", () => {
+    for (const [tool, args] of MADE) {
+      const { space, call } = workspace(started());
+      call(tool, args);
+      const [cut, engrave] = space.history.document.layers;
+      assert.ok(cut && cut.objects.length > 0, tool);
+      assert.deepEqual(engrave?.objects, [], tool);
+      // What is drawn by hand goes on top, as before, and a layer named holds.
+      call("add_shape", { kind: "rect", x: 0, y: 0, width: 5, height: 5 });
+      assert.equal(space.history.document.layers[1]?.objects.length, 1);
+      const named = workspace(started());
+      named.call(tool, { ...args, layer: "engrave" });
+      assert.deepEqual(named.space.history.document.layers[0]?.objects, []);
+    }
+  });
+
+  it("is cut all the same where no open layer cuts, a hinge too", () => {
+    const { space, call } = workspace(
+      applyAll(started(), [
+        { type: "update-layer", id: "layer-1", patch: { locked: true } },
+      ]).document,
+    );
+    const { id } = call("add_shape", { kind: "hinge", x: 0, y: 0 });
+    const hinge = space.history.document.objects[id as string];
+    assert.deepEqual(space.history.document.layers[1]?.objects, [id]);
+    assert.equal(hinge?.process, "cut");
+    assert.equal(hinge?.style.stroke, "#e03131");
+  });
+});
+
 describe("stretching a path for the chat", () => {
   /** A topper of two stakes, 100 mm wide, its letters 30 mm high and its stakes 80 mm long. */
   function topper(): Document {

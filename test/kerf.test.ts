@@ -281,6 +281,26 @@ describe("the kerf of a layer that cuts", () => {
     );
   });
 
+  it("leaves what the blade of the C1 cuts as it is drawn, on its own plate and after the O1", async () => {
+    const [width, height] = [304.8, 304.8];
+    const onC1 = applyAll(plate(), [
+      { type: "set-artboard", artboard: { width, height, machine: "c1" } },
+    ]).document;
+    assert.equal(await kerfEdit(onC1, here), null);
+    const printed = applyAll(plate(), [
+      {
+        type: "set-artboard",
+        artboard: { width: 330, height: 420, machine: "o1" },
+      },
+    ]).document;
+    // What the O1 printed the X1 cuts, unless the drawing says that the C1 does.
+    assert.ok(await kerfEdit(printed, here));
+    assert.equal(
+      await kerfEdit({ ...printed, workflow: { cutters: ["c1"] } }, here),
+      null,
+    );
+  });
+
   it("shrinks a hole of several parts as it is drawn where they can't be united", () => {
     // Two squares in a hole: what makes them one fails, as `combine` of this geometry.
     const squares = "M0 0 H10 V10 H0 Z M20 0 H30 V10 H20 Z";

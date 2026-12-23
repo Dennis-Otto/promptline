@@ -274,10 +274,20 @@ export function liveNoteKey(
   }
 }
 
-/** The pictures a second over the last second, from the times in ms that pictures showed. */
+/**
+ * The pictures a second over the last second, from the times in ms that pictures showed;
+ * null where that says nothing: before the first of them is a second old, as the video
+ * just began, and where none was told in that second though it may play on, as in a
+ * browser that tells none. A view that plays never says 0.
+ */
 export function picturesPerSecond(
   times: readonly number[],
   now: number,
-): number {
-  return times.filter((time) => time > now - 1000 && time <= now).length;
+): number | null {
+  if (times[0] === undefined || times[0] > now - 1000) {
+    return null;
+  }
+  return (
+    times.filter((time) => time > now - 1000 && time <= now).length || null
+  );
 }

@@ -65,8 +65,14 @@ export function sheetThickness(document: Document): number {
   );
 }
 
-/** The kerf that the cuts of the drawing burn away: that of the layer that a sheet cuts on, else its material's. */
+/**
+ * The kerf that the cuts of the drawing burn away: that of the layer that a sheet cuts on,
+ * else its material's; none on the C1, whose blade burns nothing.
+ */
 export function sheetKerf(document: Document): number | undefined {
+  if (document.artboard.machine === "c1") {
+    return undefined;
+  }
   const material = chosenMaterial(document, library.materials)?.material;
   return (
     openCutLayer(document)?.kerf ??

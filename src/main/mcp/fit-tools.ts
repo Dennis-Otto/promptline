@@ -298,7 +298,7 @@ export const FIT_TOOLS: readonly Tool[] = [
   tool({
     name: "add_cake_topper",
     title: "Add a cake topper",
-    description: `Adds a cake topper to cut: a name in a font (Inter unless given; list_fonts names the others), its capitals as high as given, its letters welded into one piece, standing on one stake in the middle or on two, each reaching below the letters as far as given and ending in a point, with a bar along the line of the letters unless bar is false. It comes as a group that keeps these numbers, with one path to cut, its top left corner at x, y, on the top open layer unless a layer is given; update_cake_topper changes the numbers. Unless given: capitals ${TOPPER_DEFAULTS.height} mm high, ${TOPPER_DEFAULTS.stakes} stakes ${TOPPER_DEFAULTS.stakeLength} mm long and ${TOPPER_DEFAULTS.stakeWidth} mm wide with points of ${TOPPER_DEFAULTS.point} mm. One step that undo takes back. Returns the ids of the group and the path.`,
+    description: `Adds a cake topper to cut: a name in a font (Inter unless given; list_fonts names the others), its capitals as high as given, its letters welded into one piece, standing on one stake in the middle or on two, each reaching below the letters as far as given and ending in a point, with a bar along the line of the letters unless bar is false. It comes as a group that keeps these numbers, with one path to cut, its top left corner at x, y, on the layer that cuts, else the top open one, unless a layer is given; update_cake_topper changes the numbers. Unless given: capitals ${TOPPER_DEFAULTS.height} mm high, ${TOPPER_DEFAULTS.stakes} stakes ${TOPPER_DEFAULTS.stakeLength} mm long and ${TOPPER_DEFAULTS.stakeWidth} mm wide with points of ${TOPPER_DEFAULTS.point} mm. One step that undo takes back. Returns the ids of the group and the path.`,
     input: {
       text: z
         .string()
@@ -309,7 +309,12 @@ export const FIT_TOOLS: readonly Tool[] = [
       ...topperInput,
       x: mm(`The left edge, ${unlessGiven()}`).optional(),
       y: mm(`The top edge, ${unlessGiven()}`).optional(),
-      layer: z.string().optional().describe("The id or the name of the layer"),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer, the one that cuts unless given",
+        ),
     },
     readOnly: false,
     run: (workspace, { x, y, layer, ...wanted }) => {
@@ -321,7 +326,7 @@ export const FIT_TOOLS: readonly Tool[] = [
       });
       const place = {
         ...newPlace(workspace, { x, y }),
-        layer: targetLayer(document, layer),
+        layer: targetLayer(document, layer, true),
       };
       return then(fontFor(workspace, document, topper.fontFamily), (font) =>
         topperStep(workspace, topper, topperText(font, topper), place),

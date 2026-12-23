@@ -79,6 +79,7 @@ import {
   ROTARY,
   X1_ROTARY,
 } from "../shared/document/cup.ts";
+import { bySteps } from "../shared/document/device-cost.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import {
   HALFTONE_CELL,
@@ -1441,7 +1442,10 @@ export function inspect(
     label: text(`process.${process}`),
     value: `${formatNumber(locale, (Math.round(length * 10) / 10).toFixed(1))} mm`,
   }));
-  const seconds = whole ? jobTime(document, own).seconds : 0;
+  // Not where the O1 prints or the C1 cuts any of it: that of a laser was another number
+  // than the price below has for the same job, whose devices tell it (inspectorHtml).
+  const seconds =
+    whole && !bySteps(document) ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
       ? [
@@ -2912,8 +2916,18 @@ export function inspectorHtml(
         "</div>",
     );
   }
-  const lengths = inspection.lengths
-    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${inspection.lengths
+  // The time of a job of several devices comes with its price: that of all of them.
+  const ways = inspection.price?.devices
+    ? [
+        ...(inspection.lengths ?? []),
+        {
+          label: text("inspector.time"),
+          value: `≈ ${spokenTime(inspection.price.seconds)}`,
+        },
+      ]
+    : inspection.lengths;
+  const lengths = ways
+    ? `<div class="lengths"><span class="title">${escapeHtml(text("inspector.lengths"))}</span><dl>${ways
         .map(
           (each) =>
             `<dt>${escapeHtml(each.label)}</dt><dd>${escapeHtml(each.value)}</dd>`,

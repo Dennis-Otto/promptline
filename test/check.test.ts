@@ -587,6 +587,17 @@ describe("the check for the machine", () => {
       checkListHtml(tooFine, fine, textOf("de"), "de"),
       /unter 2 mm/,
     );
+    // Not on the C1, whose blade is no finer for the kerf that a laser has in the material.
+    const carded = applyAll(
+      on(plate("cut", [rect("slim", 30, 0.3)]), { ...board, machine: "c1" }),
+      [{ type: "update-layer", id: "layer-1", patch: { kerf: 0.1 } }],
+    ).document;
+    assert.deepEqual(
+      checkDocument(carded)
+        .filter(({ kind }) => kind === "too-fine")
+        .map(({ ids, size }) => [ids, size]),
+      [[["slim"], 0.5]],
+    );
     // A process that the machine doesn't offer.
     const scored = on(plate("score", [rect("part", 10, 10)]), {
       width: 100,
