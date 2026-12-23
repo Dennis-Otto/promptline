@@ -351,6 +351,14 @@ describe("the columns of a shape", () => {
       pitch: 0.5,
     });
     assert.deepEqual(cover(made), ["#".repeat(26), "#".repeat(26)]);
+    // The same on a block that stands elsewhere on the plate, all of its width kept.
+    const moved = columnsOf(
+      { ...line, transform: [1, 0, 0, 1, 7, 30] },
+      block,
+      [7, 30],
+      pixels,
+    );
+    assert.deepEqual(moved, made);
   });
 
   it("fill the letters of a text by their outline, and make nothing of a text without one", () => {

@@ -230,6 +230,19 @@ describe("the chat's tool set_plate_back", () => {
     assert.equal(made.axis, null);
     assert.deepEqual(made.turnedParts, []);
     assert.match(made.note, /front makes nothing/);
+    // The plates are listed all the same, without a blank that isn't known yet.
+    const listed = (await call("list_plates")) as {
+      plates: { side?: string; flip?: string; blank?: unknown }[];
+    };
+    assert.deepEqual(
+      listed.plates
+        .slice(0, 2)
+        .map((plate) => [plate.side, plate.flip, "blank" in plate]),
+      [
+        ["front", "sideways", false],
+        ["back", "sideways", false],
+      ],
+    );
   });
 
   it("is refused on the O1", () => {

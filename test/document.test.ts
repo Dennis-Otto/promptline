@@ -29,6 +29,7 @@ import {
   type Operation,
 } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const common = {
   name: "",
@@ -913,7 +914,7 @@ describe("applyAll", () => {
 
   it("takes a time in the number of objects of a step, not in its square", () => {
     const many = 20_000;
-    const started = performance.now();
+    const spent = cpuClock();
     const added = applyAll(
       createDocument(),
       Array.from(
@@ -952,7 +953,7 @@ describe("applyAll", () => {
     assert.equal(Object.keys(undone.document.objects).length, 0);
     assert.deepEqual(removed.document, undone.document);
     // A run in the square of 20000 took minutes; in their number, well under a second.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
   });
 
   it("takes a group away once the run left it empty, and counts its objects as it goes", () => {

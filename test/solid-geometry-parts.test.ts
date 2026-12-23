@@ -32,6 +32,7 @@ import {
   type SolidPart,
   solidParts,
 } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 import {
   BASE_D,
   circle,
@@ -399,26 +400,31 @@ describe("the parts of a design", () => {
         artboard: { width: 1000, height: 1000 },
       };
     };
-    // The quickest of two runs, each of a drawing of its own, as the parts are kept
-    // for a drawing and the outlines for an object and by its content.
+    // The quickest of two runs, each of drawings of its own, as the parts are kept
+    // for a drawing and the outlines for an object and by its content. Four drawings of
+    // a quarter against one of all, so that both take many steps of the clock.
     let found = 0;
     let runs = 0;
-    const timeOf = (count: number) =>
+    const timeOf = (drawings: number, count: number) =>
       Math.min(
         ...[0, 1].map(() => {
-          runs += 1;
-          const drawing = gridOf(count, runs);
-          const started = performance.now();
-          found = solidParts(drawing).length;
-          return performance.now() - started;
+          const each = Array.from({ length: drawings }, () => {
+            runs += 1;
+            return gridOf(count, runs);
+          });
+          const spent = cpuClock();
+          for (const drawing of each) {
+            found = solidParts(drawing).length;
+          }
+          return spent();
         }),
       );
-    const quarter = timeOf(400);
-    const all = timeOf(1600);
+    const quarters = timeOf(4, 400);
+    const all = timeOf(1, 1600);
     assert.equal(found, 1600);
     assert.ok(
-      all < quarter * 8 + 50,
-      `The parts took ${Math.round(all)} ms for 1600 parts and ${Math.round(quarter)} ms for 400.`,
+      all < quarters * 2 + 200,
+      `The parts took ${Math.round(all)} ms for 1600 parts and ${Math.round(quarters)} ms for four times 400.`,
     );
     assert.ok(all < 10_000, `The parts took ${Math.round(all)} ms.`);
   });

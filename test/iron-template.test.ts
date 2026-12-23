@@ -692,6 +692,18 @@ describe("the step that makes the templates", () => {
       ),
       /mehr als die 615 × 320 mm, die der X1 schneidet: .+ näher an den Rand\.$/,
     );
+    // Nearer what the garment has: the collar of a shirt, the brim of a cap.
+    for (const [garment, size, edge] of [
+      ["tshirt-adult", "M", "collar"],
+      ["cap", "56-60", "brim"],
+    ] as const) {
+      assert.throws(
+        () => ironTemplateEdit(taller, { ...kids, garment, size }),
+        new RegExp(
+          `larger than the 304\\.8 × 304\\.8 mm that the C1 cuts: make the design smaller, bring it nearer the ${edge}, or`,
+        ),
+      );
+    }
     const many = applyAll(twoColours(), [
       { type: "set-plates", plates: 49 },
     ]).document;

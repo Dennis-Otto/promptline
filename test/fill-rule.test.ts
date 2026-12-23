@@ -22,6 +22,7 @@ import {
 } from "../src/shared/document/winding.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { readXs } from "../src/shared/document/xs-import.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** The made-up ornament: a ball with a star and letters cut out, a ring and a plate, every part turning the same way. */
 const BALL = readFileSync(
@@ -117,9 +118,9 @@ describe("the way the parts of a path turn", () => {
       const [x, y] = [(at % 41) * 10, Math.floor(at / 41) * 10];
       return circle(x, y, 4) + circle(x, y, 3) + circle(x, y, 2);
     }).join("");
-    const before = performance.now();
+    const spent = cpuClock();
     const made = evenOddParts(parsePath(d) ?? []);
-    const took = performance.now() - before;
+    const took = spent();
     // The circle in the middle of each three is a hole, and turns.
     assert.equal(made.parts.length, 5001);
     assert.equal(made.turned, 1667);

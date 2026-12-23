@@ -28,6 +28,7 @@ import {
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { outlinesOf, type Point } from "../src/shared/document/region.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** A path of points, closed unless said. */
 function pathOf(
@@ -476,11 +477,11 @@ describe("how far apart two parts are", () => {
       );
     const document = drawing([...shapes("a", 0), ...shapes("b", 310)]);
     const ids = Object.keys(document.objects);
-    const started = performance.now();
+    const spent = cpuClock();
     const between = apart(document, ids.slice(0, 3000), ids.slice(3000));
     near(between?.outline as number, 11, 1e-9);
     // Each outline of one part against every point of the other took half a minute.
-    assert.ok(performance.now() - started < 2000);
+    assert.ok(spent() < 2000);
   });
 
   it("is kept for a selection of two parts, as the inspector shows it", () => {

@@ -213,23 +213,34 @@ describe("the sign-in at OpenRouter", () => {
       failure: "timeout",
     });
     // A connection that never ends its request holds the end only for a moment.
+    // Ended by its signal once the server holds the connection, not after a time that a
+    // busy computer takes to connect.
+    const holding = new AbortController();
     let held: ReturnType<typeof connect> | undefined;
-    const started = Date.now();
+    let started = Number.POSITIVE_INFINITY;
     assert.deepEqual(
       await signIn(
         async (authorize) => {
           const port = Number(
             new URL(authorize.searchParams.get("callback_url") as string).port,
           );
-          held = connect(port, "127.0.0.1");
-          await new Promise((resolve) => held?.once("connect", resolve));
-          held.write("GET /callback HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+          const open = connect(port, "127.0.0.1");
+          held = open;
+          await new Promise((sent) =>
+            open.write("GET /callback HTTP/1.1\r\nHost: 127.0.0.1\r\n", sent),
+          );
+          // The server read that before it answers one that comes after it.
+          const other = await fetch(`http://127.0.0.1:${port}/other`);
+          assert.equal(other.status, 404);
+          started = performance.now();
+          holding.abort();
         },
-        { limit: 50 },
+        { signal: holding.signal },
       ).result,
-      { failure: "timeout" },
+      { failure: "cancelled" },
     );
-    assert.ok(Date.now() - started >= CLOSE_LIMIT);
+    // A timer may ring a moment early by another clock.
+    assert.ok(performance.now() - started >= CLOSE_LIMIT - 20);
     await new Promise((resolve) => held?.once("close", resolve));
     const ending = new AbortController();
     const ended = signIn(() => ending.abort(), {

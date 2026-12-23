@@ -10921,9 +10921,10 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const old = read.source;
+      const asked = args.steps ?? [];
       const given = [
         args.picture || undefined,
-        ...(args.steps ?? []).flatMap((edit) => edit.pictures ?? []),
+        ...asked.flatMap((edit) => edit.pictures ?? []),
       ];
       noLackingViews(given);
       noUnchosenPictures(workspace, given, args.said);
@@ -10931,7 +10932,7 @@ export const TOOLS: readonly Tool[] = [
       const named = (file: string) => guidePictureIn(workspace, file, pictures);
       // The views of the changes, drawn in one call before the steps change, so that a
       // step that shows only what another shows is found by the picture itself.
-      const views = (args.steps ?? []).flatMap((edit, at) =>
+      const views = asked.flatMap((edit, at) =>
         edit.view === undefined
           ? []
           : [{ at, label: `change ${at + 1}`, still: guideStill(edit.view) }],
@@ -10951,7 +10952,7 @@ export const TOOLS: readonly Tool[] = [
           const viewed = viewedSteps(
             stills.model,
             stills.order,
-            args.steps ?? [],
+            asked,
             old.parts,
             partLettersOf(workspace.history.document, old.parts),
             args.language ?? old.language,
@@ -10975,7 +10976,7 @@ export const TOOLS: readonly Tool[] = [
           drawnAt.set(view.at, name);
         }
       }
-      const edits: GuideStepEdit[] = (args.steps ?? []).map((edit, at) => {
+      const edits: GuideStepEdit[] = asked.map((edit, at) => {
         const { counts, hold } = told[at] ?? {};
         return {
           ...edit,

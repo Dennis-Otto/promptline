@@ -18,6 +18,7 @@ import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plates.ts";
 import type { Bounds, Point } from "../src/shared/document/region.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** A rectangle at a place. */
 function rect(
@@ -272,10 +273,10 @@ describe("the free space of a plate and of a part", () => {
     const document = drawing([], [], {
       bed: { shown: false, kept: false, zone: [slice] },
     });
-    const started = performance.now();
+    const spent = cpuClock();
     const free = plateGrid(document, 0).largest();
     // It took 20 seconds while each cell was asked for each of the points.
-    assert.ok(performance.now() - started < 5000);
+    assert.ok(spent() < 5000);
     near(free?.width ?? 0, 111, 6);
     near(free?.height ?? 0, 111, 6);
   });

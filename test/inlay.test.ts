@@ -70,6 +70,7 @@ import {
 } from "../src/shared/document/region.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const require = createRequire(import.meta.url);
 const init = require("canvaskit-wasm") as (options: {
@@ -907,7 +908,7 @@ describe("the step of an inlay", () => {
       const d = `M${x} ${y} h4 v4 h-4 Z`;
       return { id: shape.id, pocket: d, insert: d };
     });
-    const started = performance.now();
+    const spent = cpuClock();
     const made = inlayOperations(
       document,
       cuts,
@@ -915,7 +916,7 @@ describe("the step of an inlay", () => {
       NAMES,
     );
     // It took ten seconds while the ids were counted from 1 for each.
-    assert.ok(performance.now() - started < 4000);
+    assert.ok(spent() < 4000);
     const ids = made.operations.flatMap((operation) =>
       operation.type === "add-object" ? [operation.object.id] : [],
     );

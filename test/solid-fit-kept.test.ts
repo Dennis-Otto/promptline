@@ -7,6 +7,7 @@ import type { ChosenPart } from "../src/shared/solid/build.ts";
 import { partFits } from "../src/shared/solid/fit.ts";
 import { freeMoves, moveProblems } from "../src/shared/solid/moves.ts";
 import type { SolidPart } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 import { ASSEMBLED, boxDocument, planOf, T } from "./solid-check-box.ts";
 import {
   freeMovesBefore,
@@ -199,9 +200,9 @@ describe("the fit of each part, kept while it and the parts near it stay", () =>
     const best = (work: () => void) =>
       Math.min(
         ...[0, 1].map(() => {
-          const started = performance.now();
+          const spent = cpuClock();
           work();
-          return performance.now() - started;
+          return spent();
         }),
       );
     const first = best(() => partFitsBefore(boxes, T));

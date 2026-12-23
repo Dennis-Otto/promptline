@@ -419,9 +419,27 @@ describe("an object that follows a side of a path", () => {
       const [a, b] = space.history.document.objects.hole?.transform ?? [];
       return Math.round((Math.atan2(b as number, a as number) * 180) / Math.PI);
     };
+    /** The hole keeps its size and its shape, however it turns. */
+    const whole = () => {
+      const { hole } = space.history.document.objects;
+      const [a, b, c, d] = (hole as DrawObject).transform;
+      for (const [value, expected] of [
+        [Math.hypot(a, b), 1],
+        [Math.hypot(c, d), 1],
+        [a * d - b * c, 1],
+      ] as const) {
+        assert.ok(Math.abs(value - expected) < 1e-9, `${[a, b, c, d]}`);
+      }
+    };
     // The right side runs down the screen: along it is 90°.
     call({ id: "hole", path: "panel", side: 1, turn: 0 });
     assert.equal(angle(), 90);
+    whole();
+    // At an angle to it of its own.
+    call({ id: "hole", path: "panel", side: 1, turn: 30 });
+    assert.equal(angle(), 120);
+    whole();
+    call({ id: "hole", path: "panel", side: 1, turn: 0 });
     assert.deepEqual(centre(space.history.document, "hole"), [110, 50]);
     // The panel turns a quarter; the hole turns with it, in the same step.
     space.history.commit({
@@ -504,6 +522,16 @@ describe("an object that follows a side of a path", () => {
       },
     ]).document;
     const { space, call } = chat(document);
+    // A quarter along each: from the left, down, from the right and up.
+    for (const [side, at] of [
+      [35, 20],
+      [110, 35],
+      [85, 80],
+      [10, 65],
+    ].entries()) {
+      call({ id: "hole", path: "Board", side, at: 0.25 });
+      assert.deepEqual(centre(space.history.document, "hole"), at);
+    }
     // The bottom side runs to the left; 5 mm inside is 5 mm up.
     call({ id: "hole", path: "Board", side: 2, offset: 5 });
     assert.deepEqual(centre(space.history.document, "hole"), [60, 75]);

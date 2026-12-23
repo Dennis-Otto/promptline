@@ -21,6 +21,7 @@ import {
   seriesRows,
 } from "../src/shared/document/series.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 /** The welcome drawing on a large artboard, its title saying {Name} and {Ort}, the star on the frame. */
 function plate(): Document {
@@ -273,7 +274,7 @@ describe("a series of a design", () => {
     const rows = Array.from({ length: MAX_SERIES }, (_, at) => ({
       Name: `Name ${at}`,
     }));
-    const started = performance.now();
+    const spent = cpuClock();
     const made = seriesCopies(many, ids, rows, () => null);
     assert.equal(
       Object.keys(made.working.objects).length,
@@ -281,7 +282,7 @@ describe("a series of a design", () => {
     );
     // Each object copied with a copy of all the others took half a minute; now it takes
     // some hundredths of a second.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
   });
 
   it("says what didn't fit, and needs a design and lines", () => {

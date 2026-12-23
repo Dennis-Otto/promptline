@@ -385,11 +385,6 @@ describe("the tools of the C1 from the chat", () => {
       /comes in the sizes/,
     );
   });
-
-  it("lets a sticker's picture bleed, unless asked not to", async () => {
-    const tool = TOOLS.find((each) => each.name === "make_sticker");
-    assert.match(tool?.description as string, /bleed/);
-  });
 });
 
 describe("the steps of the C1 in German", () => {
@@ -652,6 +647,21 @@ describe("the rest of the words and the chat of the C1", () => {
             };
       },
     } as unknown as Workspace;
+    // Asked not to, no picture bleeds: the window isn't even asked for it.
+    const plain = await call(workspace, "make_sticker", {
+      ids: ["photo"],
+      bleed: 0,
+    });
+    assert.equal("bled" in plain, false);
+    assert.deepEqual(
+      asked.map((request) => (request as { kind: string }).kind),
+      ["contour"],
+    );
+    assert.equal(
+      "bleed" in (workspace.history.document.objects.photo ?? {}),
+      false,
+    );
+    workspace.history.undo();
     const made = await call(workspace, "make_sticker", { ids: ["photo"] });
     assert.deepEqual(made.bled, ["photo"]);
     assert.equal(

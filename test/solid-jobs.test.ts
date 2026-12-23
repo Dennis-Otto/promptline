@@ -81,6 +81,18 @@ describe("the jobs of SolidCraft for the chat", () => {
     );
   });
 
+  it("say what runs already where another call comes, also of a SolidCraft that never says what it does", async () => {
+    // Without busy(), as the interface allows, there is no work to name.
+    const solid: JobHost = { budget: 20 };
+    const build = later<string>();
+    await solidcraftJob(solid, "build_in_solidcraft", "1", () => build.promise);
+    await assert.rejects(
+      solidcraftJob(solid, "export_model", "1", async () => "never"),
+      /still busy with an earlier build_in_solidcraft \(for \d+ s: [^)]+\), so this call didn't run/,
+    );
+    build.resolve("built");
+  });
+
   it("answer how far a job came where it runs past the budget, and give its answer to the same call again", async () => {
     const solid = host();
     const build = later<string>();

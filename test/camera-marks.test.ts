@@ -10,6 +10,7 @@ import {
   MIN_CONTRAST,
   markCentre,
 } from "../src/shared/camera/marks.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 type Colour = readonly [number, number, number];
 
@@ -521,6 +522,38 @@ describe("the marks that lay the X1's cut onto a print", () => {
     });
   });
 
+  it("finds three far apart on a photo made straight a hundredth off, and none much farther off", () => {
+    // Sides of 450 mm and more: a scale a hundredth off puts them farther from where
+    // they belong than the tolerance alone allows.
+    const large: readonly Point[] = [
+      [200, 20],
+      [20, 260],
+      [620, 280],
+    ];
+    for (const [stretch, three] of [
+      [1.012, true],
+      [1.05, false],
+    ] as const) {
+      const truth = large.map(([x, y]): Point => [x * stretch, y * stretch]);
+      const photo = photograph(
+        { background: wood, shapes: truth.flatMap((at) => mark(at)) },
+        [0, 0],
+        [680, 320],
+        4,
+        { blur: 0.3 },
+      );
+      const found = findMarks(photo, 4, [0, 0], large);
+      assert.equal(found.candidates, 3);
+      assert.equal(
+        found.marks.every(
+          (mark, k) => mark && distance(mark.at, truth[k] as Point) < 0.5,
+        ),
+        three,
+      );
+    }
+    assert.ok(0.012 * 600 > FAR_TOLERANCE + 1);
+  });
+
   it("finds them through noise, blur and light a third uneven", () => {
     assertFound(
       {
@@ -755,9 +788,9 @@ describe("the marks that lay the X1's cut onto a print", () => {
       4,
       { blur: 0.35, noise: 4 },
     );
-    const started = performance.now();
+    const spent = cpuClock();
     const found = findMarks(bed, 4, [0, 0], DESIGN);
-    const took = performance.now() - started;
+    const took = spent();
     found.marks.forEach((mark, k) => {
       assert.ok(mark && distance(mark.at, truth[k] as Point) < 0.5);
     });

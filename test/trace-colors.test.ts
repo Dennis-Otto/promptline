@@ -73,6 +73,30 @@ describe("tracing a picture in colours", () => {
     });
   });
 
+  it("splits the colours of the most pixels first where it takes fewer than the picture has", () => {
+    // Four dark reds of 3 pixels each and two light ones of 5: the dark ones, 12
+    // together, are split first, in two pairs of 6, then the light ones, 10 together.
+    const reds = [
+      [0, 3],
+      [16, 3],
+      [40, 3],
+      [56, 3],
+      [200, 5],
+      [240, 5],
+    ] as const;
+    const rgba = new Uint8Array(
+      reds.flatMap(([red, many]) =>
+        Array.from({ length: many }, () => [red, 0, 0, 255]).flat(),
+      ),
+    );
+    const taken = (count: number) =>
+      quantized(rgba, 22, 1, count)
+        .palette.map(([red]) => red)
+        .sort((a, b) => a - b);
+    assert.deepEqual(taken(3), [8, 48, 220]);
+    assert.deepEqual(taken(4), [8, 48, 200, 240]);
+  });
+
   it("traces each colour but the paper, the one of the most pixels first, specks left out", () => {
     const drawings = traceColors(FLAG.rgba, FLAG.width, FLAG.height, 10, 4);
     assert.deepEqual(

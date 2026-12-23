@@ -31,6 +31,7 @@ import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { documentSvg } from "../src/shared/document/svg.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 const welcome = welcomeDocument();
 const after = (edit: Edit | string | null, document: Document = welcome) => {
@@ -71,6 +72,18 @@ describe("groups in the document", () => {
       group: { id: "group-1", name: "Set" },
     });
     assert.equal(newId(added.document, "group"), "group-2");
+  });
+
+  it("go into a document of an older Promptline, which knows none", () => {
+    const { groups: _groups, ...older } = welcome;
+    const { document, inverse } = apply(older, {
+      type: "add-group",
+      group: { id: "group-1", name: "Set" },
+    });
+    assert.deepEqual(document.groups, {
+      "group-1": { id: "group-1", name: "Set" },
+    });
+    assert.deepEqual(inverse, { type: "remove-group", id: "group-1" });
   });
 
   it("refuse a group without a name, twice, gone, or still holding objects", () => {
@@ -422,7 +435,7 @@ describe("the groups of a large drawing", () => {
   it("are made, named and gone through in one pass over the objects", () => {
     const many = drawingOf(8_000);
     const ids = Object.keys(many.objects);
-    const started = performance.now();
+    const spent = cpuClock();
     const edit = groupEdit(many, ids, "All");
     assert.equal(edit?.operations.length, ids.length + 1);
     // Each object of its own is a unit that Tab goes to.
@@ -430,7 +443,7 @@ describe("the groups of a large drawing", () => {
     const whole = drawingOf(8_000, true);
     assert.deepEqual(namedUnits(whole, Object.keys(whole.objects)), ["all"]);
     // Before, each took a pass, or a drawing of its own, per object: half a minute.
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(spent() < 5_000);
   });
 
   it("gather on their layer below the top one, in their order", () => {

@@ -36,6 +36,7 @@ import {
   sweepSteps,
 } from "../src/shared/solid/joints.ts";
 import type { SolidPart } from "../src/shared/solid/parts.ts";
+import { cpuClock } from "./cpu-time.ts";
 import {
   BASE_PLACED,
   boxDesign,
@@ -324,9 +325,9 @@ describe("the parts round a point of the world", () => {
     const best = (work: () => void) =>
       Math.min(
         ...[0, 1].map(() => {
-          const started = performance.now();
+          const spent = cpuClock();
           work();
-          return performance.now() - started;
+          return spent();
         }),
       );
     const alone = best(() => {

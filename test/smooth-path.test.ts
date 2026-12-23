@@ -24,6 +24,7 @@ import {
   staircaseOf,
   staircaseSteps,
 } from "../src/shared/document/smooth-path.ts";
+import { cpuClock } from "./cpu-time.ts";
 
 type Point = [number, number];
 
@@ -381,10 +382,10 @@ describe("many paths made smooth", () => {
       ]),
     );
     const document: Document = { ...createDocument(), objects };
-    const started = performance.now();
+    const spent = cpuClock();
     const made = smoothEdit(document, Object.keys(objects));
     // Before, each point went through a grid of all the lines near it: 7 seconds.
-    assert.ok(performance.now() - started < 3_500);
+    assert.ok(spent() < 3_500);
     assert.equal(made?.done.smoothed, 400);
     assert.equal(made?.done.steps.after, 0);
   });

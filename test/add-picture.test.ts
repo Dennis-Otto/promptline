@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { windowsCodexPackage } from "../src/main/agents/codex.ts";
 import { attachedFiles } from "../src/main/attached.ts";
 import {
   MAX_PICTURE,
@@ -280,9 +279,6 @@ describe("pictures that Codex makes for the agent", () => {
         ),
       /only the chat of Promptline sends them/,
     );
-    // Asked of Windows, the folder of the app of Codex, or none.
-    const found = await windowsCodexPackage();
-    assert.ok(found === null || typeof found === "string");
   });
 
   it("are made in the background, which a wait or a placeholder takes up", async () => {

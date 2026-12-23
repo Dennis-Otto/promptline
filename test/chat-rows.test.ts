@@ -8,6 +8,7 @@ import {
 import { chatContext, chatEntryHtml } from "../src/renderer/page.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { cpuClock } from "./cpu-time.ts";
 import { longChatEntries } from "./long-chat.ts";
 
 const english = textOf("en");
@@ -93,11 +94,11 @@ describe("the speed of a long chat", () => {
     // than a thousand rows, which held the window for half a second and more.
     const entries = longChatEntries(2000);
     assert.equal(entries.length, 2000);
-    const started = performance.now();
+    const spent = cpuClock();
     const rows = new ChatRows(entries);
     const from = rows.blockStart(rows.count);
     const html = rows.html(from, rows.count, english);
-    const took = performance.now() - started;
+    const took = spent();
     const drawn = placesIn(html).length;
     assert.ok(
       drawn > 0 && drawn <= BLOCK_WEIGHT,

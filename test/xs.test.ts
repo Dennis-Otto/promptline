@@ -532,6 +532,43 @@ describe("a project of xTool Studio", () => {
     assert.equal(on(320, 615, "x1").extId, "X1");
   });
 
+  it("prints an outline without a fill on the O1 in ink as well, which has no process of its own for a line", () => {
+    const document = applyAll(welcomeDocument(), [
+      {
+        type: "set-artboard",
+        artboard: { width: 330, height: 420, machine: "o1" },
+      },
+      {
+        type: "update-layer",
+        id: "engrave",
+        patch: { process: "print-and-cut" },
+      },
+      {
+        type: "update-object",
+        id: "star",
+        patch: { style: { fill: null, stroke: "#ff0000", strokeWidth: 1 } },
+      },
+    ]).document;
+    const files = unpack(documentXs(document, "Line", 1000, ids).bytes);
+    const { activeCanvasId } = files["project.json"] as {
+      activeCanvasId: string;
+    };
+    const { displays } = files[
+      `canvases/${activeCanvasId}/displays-0.json`
+    ] as {
+      displays: {
+        name: string;
+        isFill?: boolean;
+        layerColor: string;
+        customData: { processingType?: string };
+      }[];
+    };
+    const star = displays.find((each) => each.name === "Star");
+    assert.equal(star?.customData.processingType, "VECTOR_PRINT");
+    assert.equal(star?.isFill, false);
+    assert.equal(star?.layerColor, "#ff0000");
+  });
+
   it("has the O1 on its board or round a cup, printing what it can, as xTool's own projects of the O1 do", () => {
     const on = (artboard: {
       width: number;

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   boardError,
   type Camera,
+  cameraCentre,
   cameraOf,
   pixelOf,
   type Rgba,
@@ -171,6 +172,45 @@ describe("the cameras of the X1", () => {
     near(v2 as number, 40, 1e-9);
   });
 
+  it("puts a point where a camera that leans sees it through every bend of its lens", () => {
+    const camera = cameraOf(
+      {
+        fx: 1000,
+        fy: 1100,
+        cx: 50,
+        cy: 40,
+        k1: 0.3,
+        k2: -0.2,
+        k3: 0.15,
+        k4: 0.1,
+        k5: -0.12,
+        k6: 0.08,
+        p1: 0.004,
+        p2: -0.003,
+      },
+      {
+        once_calib: {
+          ...CALIBRATION.once_calib,
+          camera_rvec: [[0.3], [-0.2], [0.5]],
+          camera_tvec: [[12], [-7], [900]],
+        },
+      },
+    ) as Camera;
+    // The numbers come from OpenCV's formulas worked out apart from this code, the turn
+    // as the series of its matrix.
+    for (const [[x, y, z], u, v] of [
+      [[200, -150, 30], 323.12393787614025, -23.556976404977533],
+      [[-300, 250, -40], -401.9342515072429, 153.61544983609537],
+    ] as const) {
+      const pixel = pixelOf(camera, x, y, z);
+      near(pixel[0] + camera.shift[0], u, 1e-6);
+      near(pixel[1] + camera.shift[1], v, 1e-6);
+    }
+    [-241.439376, -197.80594018, -844.25875047].forEach((value, axis) => {
+      near(cameraCentre(camera)[axis] as number, value, 1e-6);
+    });
+  });
+
   it("makes a photo straight onto the frame, black where the photo ends", () => {
     const camera = cameraOf(LENS, {
       once_calib: {
@@ -206,6 +246,8 @@ describe("the cameras of the X1", () => {
     assert.equal(view.height, 100);
     const pixel = (x: number, y: number) =>
       Array.from(view.data.subarray((y * 120 + x) * 4, (y * 120 + x) * 4 + 4));
+    assert.deepEqual(pixel(0, 0), [1, 1, 7, 255]);
+    assert.deepEqual(pixel(5, 3), [11, 7, 7, 255]);
     assert.deepEqual(pixel(10, 20), [21, 41, 7, 255]);
     assert.deepEqual(pixel(98, 78), [197, 157, 7, 255]);
     // Clear where the photo ends.
@@ -227,20 +269,23 @@ describe("the cameras of the X1", () => {
 
 describe("a photo turned", () => {
   it("turns a quarter counter-clockwise, the right edge to the top", () => {
-    // 3 × 2 pixels, each red as its number.
+    // 3 × 2 pixels, each red as its number, its green, blue and alpha by it as well.
     const image: Rgba = {
       width: 3,
       height: 2,
-      data: Uint8ClampedArray.from({ length: 24 }, (_, at) =>
-        at % 4 === 0 ? at / 4 : 255,
+      data: Uint8ClampedArray.from(
+        { length: 24 },
+        (_, at) => Math.floor(at / 4) + (at % 4) * 50,
       ),
     };
     const turned = turnedLeft(image);
     assert.equal(turned.width, 2);
     assert.equal(turned.height, 3);
     assert.deepEqual(
-      Array.from({ length: 6 }, (_, at) => turned.data[at * 4]),
-      [2, 5, 1, 4, 0, 3],
+      Array.from(turned.data),
+      [2, 5, 1, 4, 0, 3].flatMap((pixel) =>
+        [0, 50, 100, 150].map((channel) => pixel + channel),
+      ),
     );
   });
 });
