@@ -326,11 +326,19 @@ export async function windowSteps(page, app) {
     { timeout: 5_000 },
   );
   // Larger words and buttons, which the canvas draws as sharp as before.
+  // A small window takes them only as large as leaves the page the room of the smallest
+  // one: that of a screen of 1024 px, as GitHub's Windows has it, stays below 125 %.
   const sharp = await page.evaluate(() => devicePixelRatio);
+  const most = await app.evaluate(({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    const { width, height } = window.getBounds();
+    const [least, lowest] = window.getMinimumSize();
+    return Math.max(1, Math.min(width / least, height / lowest));
+  });
   await page.selectOption("#setting-uiScale", "125");
   await page.waitForFunction(
-    (before) => Math.abs(devicePixelRatio - before * 1.25) < 0.01,
-    sharp,
+    (wanted) => Math.abs(devicePixelRatio - wanted) < 0.01,
+    sharp * Math.min(1.25, most),
     { timeout: 5_000 },
   );
   await page.evaluate(() => window.app.setSettings({ uiScale: 100 }));
