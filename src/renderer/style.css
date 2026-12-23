@@ -3377,6 +3377,8 @@ body.resizing-sidebar {
 
 #layers .node:hover .lock,
 #layers .node:hover .refer,
+#layers .node:is(:focus-visible, :focus-within) .lock,
+#layers .node:is(:focus-visible, :focus-within) .refer,
 #layers .node .lock[aria-pressed="true"] {
   visibility: visible;
 }

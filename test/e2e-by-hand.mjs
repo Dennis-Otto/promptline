@@ -130,6 +130,41 @@ export async function byHandSteps(page, { expect, pointOnPage, viewRests }) {
           (layer) => layer.process === "cut",
         ).objects.length === 2,
     );
+    // The keyboard goes through the tree of a layer: down to the next object, which it
+    // selects, with Shift both, F2 names it, and nothing moves on the canvas meanwhile.
+    await page.click('[data-panel="layers"]');
+    const placed = JSON.stringify((await read()).objects[sign].transform);
+    const tree = page.locator("#layers ul.tree:has(.node + .node)");
+    await tree.locator('.node[tabindex="0"]').focus();
+    await page.keyboard.press("Home");
+    const first = await page.evaluate(
+      () => document.activeElement.dataset.object,
+    );
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(
+      (before) =>
+        document.activeElement.matches('.node[aria-selected="true"]') &&
+        document.activeElement.dataset.object !== before,
+      first,
+    );
+    await page.keyboard.press("Shift+ArrowUp");
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll('#layers .node[aria-selected="true"]')
+          .length === 2,
+    );
+    await page.keyboard.press("F2");
+    await page.keyboard.type("Door");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(async () =>
+      Object.values((await window.app.document()).objects).some(
+        (object) => object.name === "Door",
+      ),
+    );
+    expect(
+      JSON.stringify((await read()).objects[sign].transform) === placed,
+      "The arrows of the tree moved the sign on the canvas.",
+    );
   } finally {
     await page.click('[data-tool="select"]');
     // Without its changes, which the sheet of the page asks about.

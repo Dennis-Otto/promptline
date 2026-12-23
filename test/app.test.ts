@@ -4126,20 +4126,23 @@ describe("the chat of the app", () => {
     // The words and the buttons as large as the settings say, under the title bar of the
     // system, whose menu opens where its button is then.
     const [window] = fake.windows;
-    (window?.contentsListeners.get("dom-ready") as () => void)();
-    assert.deepEqual(window?.scaled.slice(-2), [1, { height: 52 }]);
+    assert.ok(window);
+    (window.contentsListeners.get("dom-ready") as () => void)();
+    assert.deepEqual(window.scaled.slice(-2), [1, { height: 52 }]);
     // A small window takes only as much as leaves its page the room of the smallest one.
     fake.handlers.get("set-settings")?.(
       ...([{}, { uiScale: "125" }] as never[]),
     );
-    assert.deepEqual(window?.scaled.slice(-2), [1000 / 900, { height: 58 }]);
-    assert.ok(window);
+    assert.deepEqual(window.scaled.slice(-2), [1000 / 900, { height: 58 }]);
     window.bounds = { x: 10, y: 20, width: 1600, height: 1000 };
     (window.listeners.get("resize") as () => void)();
     assert.deepEqual(window.scaled.slice(-2), [1.25, { height: 65 }]);
     fake.handlers.get("file-menu")?.(...([{}, 12, 8] as never[]));
-    const { x, y } = fake.menus.at(-1)?.popups[0] as { x: number; y: number };
-    assert.deepEqual([x, y], [15, 10]);
+    const [place] = fake.menus.at(-1)?.popups ?? [];
+    assert.deepEqual(
+      [(place as { x: number })?.x, (place as { y: number })?.y],
+      [15, 10],
+    );
     // Without a way to start them, neither is there.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);

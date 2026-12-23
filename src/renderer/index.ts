@@ -1129,6 +1129,7 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { workEdit } from "./tools/work.ts";
+import { followTreeKeys, tendTrees } from "./tree-keys/index.ts";
 import { downloadShown, updateBadge, updateSheetHtml } from "./update-view.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
@@ -13885,6 +13886,13 @@ layersPanel.addEventListener("scroll", () => {
   cancelAnimationFrame(treeScrolled);
   treeScrolled = requestAnimationFrame(closeFarTreeParts);
 });
+followTreeKeys(layerList, {
+  open: (rest) => {
+    if (openTreePart(rest)) {
+      treeWrittenAgain();
+    }
+  },
+});
 /** Marks the selection in the tree of the objects, without drawing it again. */
 function markTree(selected: readonly string[]) {
   // The same selection in the same rows is marked already.
@@ -13895,6 +13903,7 @@ function markTree(selected: readonly string[]) {
   ) {
     return;
   }
+  const written = marked.written !== treeMarked.written;
   treeMarked = marked;
   // The first drawing comes before the panel's constant, so it asks the page.
   const tree = document.querySelector("#layers") as HTMLElement;
@@ -13916,6 +13925,7 @@ function markTree(selected: readonly string[]) {
       mark(node, whole.has(node.dataset.group as string));
     }
   }
+  tendTrees(tree, written);
 }
 function layerIdOf(target: EventTarget | null): string | null {
   return (

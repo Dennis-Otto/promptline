@@ -6279,7 +6279,7 @@ async function steps(page, app) {
   // models, which show their whole names, and Escape brings the focus back to it.
   await page.click('[data-panel="chat"]');
   const options = await page.$eval("#chat-options-open", (button) => ({
-    words: button.innerText,
+    words: button.textContent,
     cut: [...button.querySelectorAll("span")].some(
       (each) => each.scrollWidth > each.clientWidth,
     ),

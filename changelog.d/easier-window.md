@@ -8,6 +8,7 @@
 - The settings list their groups at the left, and a field finds a setting by its words.
 - *Size of words and buttons* in the settings makes the window larger, up to 150 %, or a little smaller. The drawing keeps its own zoom.
 - Objects without a name of their own show their words or what they are, such as *Familie Berg* or *Coaster 1*, in place of *text-1* and *path-1*. The panels of a box have German names in a German window.
+- The objects in the layers go by keyboard: the arrows select, with Shift several, left and right close and open a group, F2 names, and Tab goes on to the lock.
 - A screen reader says before each message of the chat whether it is yours or an answer.
 
 ### Bug fixes
