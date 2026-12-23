@@ -88,11 +88,13 @@ type Made = {
  */
 export async function openCompare(
   id: string,
-  modes: readonly RasterMode[] = COMPARE_MODES,
+  chosen?: readonly RasterMode[],
   asked: Document | undefined = current,
   forChat = false,
 ): Promise<Made> {
   await sheetsLoaded();
+  // Every method where none is chosen, a list that comes with the sheets.
+  const modes = chosen ?? COMPARE_MODES;
   const picture = asked?.objects[id];
   if (!(asked && picture?.kind === "image")) {
     return null;
