@@ -97,7 +97,20 @@ The end-to-end test, `test/e2e.mjs`, walks through the app in named steps, which
 
 <!-- The text of this project about its checks ends above this line. -->
 
-The dev container in `.devcontainer/` has all of this set up, ShellCheck for the step *Shell scripts* as well, for VS Code and for GitHub Codespaces: open the repository in it, and `bash scripts/check.sh` runs.
+The dev container in `.devcontainer/` has all of this set up, ShellCheck for the step *Shell scripts* as well, for VS Code, for GitHub Codespaces and for the CLI of dev containers: open the repository in it, and `bash scripts/check.sh` runs; the CLI runs it with `npx --yes @devcontainers/cli up --workspace-folder .` and then `npx --yes @devcontainers/cli exec --workspace-folder . bash scripts/check.sh`.
+
+On Windows, run the checks in Git Bash, which comes with Git, not with the `bash` of PowerShell, which is that of WSL. npm ends its install with the number of the vulnerabilities that it knows: those of the tools that build the installers, which nobody who installs the app gets. `osv-scanner.toml` accepts each one by its id, with the reason and a date, and every other one fails the check *osv-scanner*. Leave `npm audit fix --force` out, which takes the tools back to versions that no longer build.
+
+## A new dependency
+
+[SECURITY.md](SECURITY.md#dependencies) says when the project takes one: the pull request says why it is needed, and the check *dependency-review* refuses a known vulnerability and a license that `.github/dependency-review.yml` doesn't allow.
+
+- **A package that the app needs when it runs:** `npm install --ignore-scripts <name>`, which writes `package.json` and `package-lock.json`. The main process finds it in the installed app; the page in `src/renderer/`, which nothing bundles, doesn't.
+- **A tool alone:** `npm install --save-dev --ignore-scripts <name>`.
+
+Commit both files: the CI and every machine install exactly what the lock file holds, without the install scripts of the packages.
+
+Renovate keeps each of them current from then on.
 
 ## When a check fails
 
@@ -216,6 +229,8 @@ The GitHub app, the stores of the projects and other renderers of Markdown show 
 The release bot keeps a pull request titled `chore: release x.y.z` with the next version, decided anew with every merge. A merge that changes its notes rebuilds it on `main` at once; after any other merge, it is rebuilt by the daily run and once more before it merges. Its section of the changelog is the text of the fragments in `changelog.d/` and of Unreleased, and it deletes the fragments; without such text, it lists the pull requests. Merging it creates the release with its installers, SBOM and signed provenance, and delivers it to the users of the app, whose installed app updates itself from the release, as [docs/releases.md](docs/releases.md) describes. A release of dependency updates merges and publishes itself, once a day, or at once when it fixes a vulnerability.
 
 With the variable `RELEASE_MERGE = "daily"` under `[variables]` of `.github/repository.project.toml`, the release bot merges every release by itself, once a day in its daily run when its checks pass, and says when in a comment of the release pull request; for a fix that can't wait, start the workflow *Release* by hand (`gh workflow run release.yml`), which releases at once.
+
+The checks of the release pull request run once, before it merges: turn auto-merge on for it, and they start within minutes. The daily run and a run of *Release* by hand start them as well; until then the row *checks of the release* on it says that they wait, and nothing can merge it.
 
 A line `Release-As: 2.0.0-beta.1` in the description of a pull request sets the version of the next release, for a prerelease for example. After the merge, the release bot writes the title and such a line, or one of `BREAKING CHANGE:`, into the end of the description as an override in an HTML comment, which release-please reads instead of the squash commit, whose parser could fail on another line of the description. That counts only in a pull request of someone who belongs to the repository; of one of anyone else, only the title does. A prerelease leaves the fragments and the text of Unreleased to the release that follows it.
 

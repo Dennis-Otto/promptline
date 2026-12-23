@@ -48,6 +48,24 @@ annotate() {
   fi
 }
 
+step "Tools"
+# What the checks of this kind can't do without, before the first of them: otherwise
+# they would stop at the first step that needs a missing tool, with the explanation of a
+# problem of the code. Every other tool that is missing, such as ShellCheck, only leaves
+# its step to the CI.
+wanted="$(grep -oE '[0-9]+' .nvmrc | head -n 1 || true)"
+node="$(node -p 'process.versions.node' 2>/dev/null || true)"
+if [[ -z "$node" ]] || ((${node%%.*} < ${wanted:-0})); then
+  echo "The checks need Node ${wanted} or newer, https://nodejs.org; here is ${node:-none}."
+  exit 1
+fi
+if [[ ! -d node_modules ]]; then
+  echo "The packages of package-lock.json are not installed here:"
+  echo "  npm ci --ignore-scripts"
+  exit 1
+fi
+echo "Node $node and the packages of package-lock.json are here."
+
 step "Text files"
 # --deduplicate is new in Git 2.31; an older git would list no files, and every step
 # would pass without checking anything. The coach has nothing to add to that.
@@ -397,9 +415,19 @@ step "Package lock"
 # npm ci --ignore-scripts installs exactly what package-lock.json locks, and stops at
 # a lock file that no longer locks what package.json asks for, as after a change of
 # package.json by hand; npm install --package-lock-only locks it again. The dry run
-# changes nothing, not even node_modules, and names each package that differs.
-npm ci --dry-run --ignore-scripts --no-audit --no-fund >/dev/null
+# changes nothing, not even node_modules, and names each package that differs there.
+planned="$(npm ci --dry-run --ignore-scripts --no-audit --no-fund)"
 echo "package-lock.json locks what package.json asks for."
+# npm leaves an optional package whose download failed away without a word, such as the
+# compiler of TypeScript for this system, and a later step would only say that it is
+# missing. A pull that moves package-lock.json leaves node_modules behind as well.
+if grep '^add ' <<<"$planned"; then
+  echo "node_modules lacks these packages of package-lock.json: npm ci --ignore-scripts installs them."
+  exit 1
+fi
+if grep '^change ' <<<"$planned"; then
+  echo "node_modules has other versions of these packages than package-lock.json, with which the CI runs: npm ci --ignore-scripts installs them."
+fi
 
 step "Lint and format"
 # Biome, with the rules and the format of biome.jsonc; a warning fails as well, and
