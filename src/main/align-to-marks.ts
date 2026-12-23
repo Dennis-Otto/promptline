@@ -185,11 +185,11 @@ export interface MarksAligner {
   readonly offsets?: () => Offsets;
 }
 
-/** What the window or the chat asks for. */
 /** The X1 that photographs the bed, and the C1 that scans its mat. */
 type Laser = NonNullable<MarksAligner["laser"]>;
 type Cutter = NonNullable<MarksAligner["cutter"]>;
 
+/** What the window or the chat asks for. */
 export interface AlignAsked {
   /** The group of the marks; else whichever design's marks the photo shows. */
   readonly group?: Id | undefined;
@@ -390,12 +390,18 @@ async function aligning(
         : close.near === far.length
           ? "near"
           : "mixed";
-  const fit = fitMarks(marks.centres, centres);
-  const checked = checkedFit(device, fit, precision, marks.centres);
+  // The marks as they lie now: the user may have moved the design, or taken its marks
+  // away, while the camera looked, and where the print lies says nothing of that.
+  const now = markGroups(history.document).find((each) => each.id === marks.id);
+  if (!now) {
+    return { result: "no-marks" };
+  }
+  const fit = fitMarks(now.centres, centres);
+  const checked = checkedFit(device, fit, precision, now.centres);
   if (checked) {
     return checked;
   }
-  return aligned(aligner, plate, marks, fit, {
+  return aligned(aligner, plate, now, fit, {
     device,
     precision,
     declined: close?.declined === true,
@@ -468,7 +474,8 @@ function checkedFit(
 function aligned(
   aligner: MarksAligner,
   plate: number,
-  marks: MarkGroup,
+  /** The marks as the drawing has them now. */
+  now: MarkGroup,
   fit: MarksFit,
   how: {
     device: MarksDevice;
@@ -478,10 +485,6 @@ function aligned(
   },
 ): MarksAligned {
   const document = aligner.history.document;
-  // The marks as they are now, after a photo committed before.
-  const now = markGroups(document).find(
-    (each) => each.id === marks.id,
-  ) as MarkGroup;
   // The step of the device moves the cut by the offset kept after a print of the O1, so
   // the design lies short of the print by it, and the cut lands on it.
   const less = cutOffset(
@@ -501,7 +504,7 @@ function aligned(
     result: "aligned",
     ...how,
     ...(less ? { offset: [hundredth(less.x), hundredth(less.y)] } : {}),
-    group: marks.id,
+    group: now.id,
     moved: edit.moved.length,
     angle: turned(fit.angle),
     shift: [
