@@ -252,12 +252,6 @@ describe("the X1 of the user", () => {
     assert.equal(capture.pieces[0]?.holes, 0);
     assert.equal(capture.zone.length, 1);
     const xs = capture.zone[0]?.map(([x]) => x) as number[];
-    console.log(
-      "ZONE",
-      Math.min(...xs),
-      Math.max(...xs),
-      JSON.stringify(capture.pieces),
-    );
     assert.deepEqual([Math.min(...xs), Math.max(...xs)], [0, WORK.width]);
     // A plain grey sheet looks like no material that the colour tells apart.
     assert.equal(capture.material, null);

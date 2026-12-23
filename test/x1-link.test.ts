@@ -363,20 +363,18 @@ describe("the WebSocket to the X1", () => {
         head.writeBigUInt64BE(BigInt(MAX_MESSAGE + 1), 2);
         socket.push(head);
       } else {
-        const head = Buffer.alloc(10);
-        head[0] = 0x02;
-        head[1] = 127;
-        head.writeBigUInt64BE(BigInt(MAX_MESSAGE - 1), 2);
-        socket.push(head);
-        // The first part isn't whole yet; the second would pass the limit together with it.
+        socket.push(serverFrame(2, new Uint8Array(100), false));
         await settle();
         assert.deepEqual(closes, []);
+        // A second part within the limit by itself, but past it together with the first.
+        const head = Buffer.alloc(10);
+        head[0] = 0x80;
+        head[1] = 127;
+        head.writeBigUInt64BE(BigInt(MAX_MESSAGE - 50), 2);
+        socket.push(head);
       }
       await settle();
-      if (end === "large-parts") {
-        assert.equal(link.closed, false);
-        continue;
-      }
+      assert.equal(link.closed, true, end);
       assert.equal(closes.length, 1, end);
       assert.match(
         closes[0] as string,
