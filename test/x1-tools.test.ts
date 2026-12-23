@@ -4,15 +4,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { MaterialStore } from "../src/main/material-store.ts";
 import { INSTRUCTIONS, startMcp } from "../src/main/mcp/server.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
 import {
   type BedCutter,
   type BedLaser,
   type BedPrinter,
   isToolImage,
-  TOOLS,
   type ToolImage,
   type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/workspace.ts";
 import type { Capture, Measured } from "../src/main/x1/laser.ts";
 import { CROSSES } from "../src/shared/camera/cross.ts";
 import type {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { INSTRUCTIONS } from "../src/main/mcp/server.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { DrawObject, Picture } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";

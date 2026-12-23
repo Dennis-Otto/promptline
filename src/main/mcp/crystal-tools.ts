@@ -70,7 +70,7 @@ import { IMAGE3D_METHODS, type Image3dMethod } from "../image3d.ts";
 import { type CrystalMade, inlineWork, type ModelMade } from "../work/jobs.ts";
 import { stillAsked, stillAsRead } from "./asked.ts";
 import { SOLID_WORDS, solidInput, xyz } from "./solid-input.ts";
-import type { Tool, ToolImage, Workspace } from "./tools.ts";
+import type { Tool, ToolImage, Workspace } from "./workspace.ts";
 
 /** The pixels on the longer side of the picture of a model's front, as the canvas shows it. */
 const MODEL_PIXELS = 900;

@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readPictureText } from "../src/main/mcp/picture-tools.ts";
 import { REFUSED } from "../src/main/mcp/run-tools.ts";
-import {
-  readPictureText,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   languagesOf,
   NO_READER,

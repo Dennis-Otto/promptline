@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { z } from "zod";
 import { CRYSTAL_TOOLS, putModel } from "../src/main/mcp/crystal-tools.ts";
-import {
-  TOOLS,
-  type ToolImage,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { ToolImage, Workspace } from "../src/main/mcp/workspace.ts";
 import {
   type CrystalAsk,
   inlineWork,

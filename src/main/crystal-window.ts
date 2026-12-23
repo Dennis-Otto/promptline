@@ -11,7 +11,7 @@ import { MODEL_FORMATS, type ModelFormat } from "../shared/crystal/mesh.ts";
 import type { CrystalView } from "../shared/crystal/render.ts";
 import { isCrystal } from "../shared/document/crystal.ts";
 import type { Document } from "../shared/document/model.ts";
-import type { ElectronApi } from "./app.ts";
+import type { ElectronApi } from "./app/host.ts";
 import { type PictureDecoder, pictureDecoder } from "./print-passes.ts";
 import { type CrystalMade, inlineWork, type Work } from "./work/jobs.ts";
 

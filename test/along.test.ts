@@ -9,7 +9,8 @@ import {
   mainFont,
   mainLayout,
 } from "../src/main/font.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import {
   alongEdit,

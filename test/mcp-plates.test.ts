@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  LISTED_PLATE_OBJECTS,
-  plateNamed,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { LISTED_PLATE_OBJECTS } from "../src/main/mcp/plate-tools.ts";
+import { plateNamed } from "../src/main/mcp/tool-help.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   Nesting,
   type NestJob,

@@ -10,7 +10,7 @@ import {
   historyList,
 } from "../../shared/document/history.ts";
 import { DocumentError } from "../../shared/document/model.ts";
-import type { Tool, Workspace } from "./tools.ts";
+import type { Tool, Workspace } from "./workspace.ts";
 
 /** How many steps read_history lists unless told, and at most. */
 export const LISTED_STEPS = 20;

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { LISTED_PARTS } from "../src/main/mcp/assembly-tools.ts";
 import { REFUSED } from "../src/main/mcp/run-tools.ts";
-import {
-  LISTED_PARTS,
-  TOOLS,
-  type ToolImage,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { ToolImage, Workspace } from "../src/main/mcp/workspace.ts";
 import type { ReadBack } from "../src/main/solidcraft/back.ts";
 import type {
   BuildResult,

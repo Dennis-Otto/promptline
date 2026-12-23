@@ -23,21 +23,21 @@ import {
   CLAUDE_ENVIRONMENT,
 } from "../src/main/agents/claude.ts";
 import { CODEX_RULES_FILE } from "../src/main/agents/codex-chat.ts";
+import { mcpClients } from "../src/main/app/asks.ts";
 import {
-  type AgentHost,
   accentColor,
-  appMenu,
-  type ElectronApi,
-  MCP_PORT,
-  mcpClients,
-  menuBar,
-  NO_KEYCHAIN,
-  nativeItems,
-  startApp,
-  type TextClick,
   TITLE_BAR,
   windowChrome,
-} from "../src/main/app.ts";
+} from "../src/main/app/chrome.ts";
+import type { AgentHost, ElectronApi } from "../src/main/app/host.ts";
+import {
+  appMenu,
+  menuBar,
+  nativeItems,
+  type TextClick,
+} from "../src/main/app/menu-items.ts";
+import { MCP_PORT } from "../src/main/app/server.ts";
+import { NO_KEYCHAIN, startApp } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { YES_WAIT } from "../src/main/confirm.ts";
 import type { TabInfo, TabList } from "../src/main/document-tabs.ts";

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { INSTRUCTIONS } from "../src/main/mcp/server.ts";
 import {
   designPrompt,
   MAX_NAMES,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/picture-maker-tools.ts";
+import { INSTRUCTIONS } from "../src/main/mcp/server.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { PictureJobs } from "../src/main/picture-jobs.ts";
 import { History } from "../src/shared/document/history.ts";
 import {

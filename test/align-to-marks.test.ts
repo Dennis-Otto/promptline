@@ -16,7 +16,9 @@ import {
   SCAN_LABEL,
   selectedMarks,
 } from "../src/main/align-to-marks.ts";
-import { marksRefusal, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { marksRefusal } from "../src/main/mcp/camera-tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   type HeadMove,
   MARK_SCALE,

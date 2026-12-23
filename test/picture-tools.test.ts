@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  PLACEHOLDER_URL,
-  SVG_ANSWER_CHARS,
-  TOOLS,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { SVG_ANSWER_CHARS } from "../src/main/mcp/file-tools.ts";
+import { PLACEHOLDER_URL } from "../src/main/mcp/picture-maker-tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { PictureJobs } from "../src/main/picture-jobs.ts";
 import type { PictureOptions } from "../src/main/pictures.ts";
 import { History } from "../src/shared/document/history.ts";

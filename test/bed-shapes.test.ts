@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inlineWork, type JobName } from "../src/main/work/jobs.ts";
 import type { Capture } from "../src/main/x1/laser.ts";
 import { HOLDER_COLOR } from "../src/renderer/canvas/draw.ts";

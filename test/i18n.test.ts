@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { fileMenu, menuBar } from "../src/main/app.ts";
+import { fileMenu, menuBar } from "../src/main/app/menu-items.ts";
 import { electronDialogs } from "../src/main/dialogs.ts";
 import { Project } from "../src/main/project.ts";
 import { showFailure } from "../src/renderer/failure.ts";

@@ -12,7 +12,7 @@ import { stillEmpty } from "../../shared/document/layer-removal.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import { argumentsOf } from "./arguments.ts";
 import { stillAsked, whyEnded } from "./asked.ts";
-import type { Tool, ToolImage, Workspace } from "./tools.ts";
+import type { Tool, ToolImage, Workspace } from "./workspace.ts";
 
 /** The most calls that one run_tools takes. */
 export const MAX_CALLS = 200;

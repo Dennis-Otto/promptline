@@ -7,7 +7,7 @@
 import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { ElectronApi } from "./app.ts";
+import type { ElectronApi } from "./app/host.ts";
 
 /** The types that a data URL may hold, by the extension of their file. */
 const TYPES: Readonly<Record<string, string>> = {

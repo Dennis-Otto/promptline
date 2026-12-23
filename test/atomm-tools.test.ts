@@ -3,11 +3,8 @@ import { describe, it } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import type { AtommFetch } from "../src/main/atomm-project.ts";
 import { OTHERS, SIGN_IN } from "../src/main/mcp/atomm-tools.ts";
-import {
-  TOOLS,
-  type ToolImage,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { ToolImage, Workspace } from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, DocumentError } from "../src/shared/document/model.ts";
 import {

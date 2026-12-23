@@ -18,13 +18,13 @@ import {
   trimmed,
 } from "../src/main/mcp/run-tools.ts";
 import { INSTRUCTIONS, startMcp } from "../src/main/mcp/server.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
 import {
   isToolImage,
-  TOOLS,
   type Tool,
   type ToolImage,
   type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/workspace.ts";
 import { chatEventHtml, toolLabel } from "../src/renderer/page.ts";
 import { phoneChatHtml } from "../src/renderer/phone/view.ts";
 import {

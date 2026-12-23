@@ -12,7 +12,7 @@ import { atommLink } from "../atomm.ts";
 import type { WebBrowser } from "../web/browser.ts";
 import type { WebTrail } from "../web/guard.ts";
 import { readWeb } from "../web/reader.ts";
-import type { Tool, ToolImage, Workspace } from "./tools.ts";
+import type { Tool, ToolImage, Workspace } from "./workspace.ts";
 
 /** The web as the app gives it to the agent of the chat. */
 export interface WebHost {

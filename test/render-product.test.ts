@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  productFromWindow,
-  TOOLS,
-  type ToolImage,
-  type Workspace,
-} from "../src/main/mcp/tools.ts";
+import { productFromWindow } from "../src/main/mcp/product-pictures.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { ToolImage, Workspace } from "../src/main/mcp/workspace.ts";
 import type { AskProduct } from "../src/main/product.ts";
 import { History } from "../src/shared/document/history.ts";
 import { LOOKS } from "../src/shared/document/look.ts";

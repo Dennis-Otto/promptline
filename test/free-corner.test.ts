@@ -2,7 +2,8 @@
 // (src/shared/document/free-corner.ts): never onto what the drawing has.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { sampleDocument } from "../src/main/sample.ts";
 import { inZone } from "../src/shared/document/bed.ts";
 import { checkDocument } from "../src/shared/document/check.ts";

@@ -21,7 +21,8 @@ import {
   guidePdf,
   keptGuide,
 } from "../src/main/guide-pdf.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   chatEventHtml,
   fileLine,

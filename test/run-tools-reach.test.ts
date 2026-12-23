@@ -15,12 +15,12 @@ import {
   refusedWith,
   runTools,
 } from "../src/main/mcp/run-tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
 import {
   isToolImage,
-  TOOLS,
   type Tool,
   type Workspace,
-} from "../src/main/mcp/tools.ts";
+} from "../src/main/mcp/workspace.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 

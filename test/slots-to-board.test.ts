@@ -1,7 +1,8 @@
 /** A kit drawn for another board: the check that its slots are too wide, and the step that brings them to it. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { reviewPrompt } from "../src/main/review.ts";
 import { checkListHtml } from "../src/renderer/check-list.ts";
 import { readSlotsSheet, slotsSheetHtml } from "../src/renderer/slots-sheet.ts";

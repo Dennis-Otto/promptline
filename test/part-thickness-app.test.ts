@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { assembleHere } from "../src/main/assemble.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
 import {
   fieldEdit,

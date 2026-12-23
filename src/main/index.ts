@@ -39,7 +39,8 @@ import {
 } from "./agents/programs.ts";
 import { setupScript, terminalStart } from "./agents/setup.ts";
 import { ProcessWatch } from "./agents/watch.ts";
-import { type AgentHost, startApp } from "./app.ts";
+import type { AgentHost } from "./app/host.ts";
+import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
 import { chatFolders } from "./chat-files.ts";
 import { dataPaths } from "./data-paths.ts";

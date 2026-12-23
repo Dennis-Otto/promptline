@@ -1,7 +1,8 @@
 /** The space that a nesting keeps between the parts and to the edges, and the least that the kerf of their cuts needs. */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import {
   DEFAULT_NEST_SPACE,
   inspectorHtml,

@@ -19,7 +19,7 @@ import {
 import { type Locale, type Text, textOf } from "../shared/i18n.ts";
 import { quoteDate, quoteFileName, quotePage } from "../shared/quote-page.ts";
 import type { Settings } from "../shared/settings.ts";
-import type { ElectronApi } from "./app.ts";
+import type { ElectronApi } from "./app/host.ts";
 import { failureWords } from "./failure-words.ts";
 import { guidePdf } from "./guide-pdf.ts";
 import type { Work } from "./work/jobs.ts";

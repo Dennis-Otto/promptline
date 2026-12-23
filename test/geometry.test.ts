@@ -10,7 +10,8 @@ import {
   pagePicture,
   SHARPEN_TIMEOUT,
 } from "../src/main/geometry.ts";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { TOOLS } from "../src/main/mcp/tools.ts";
+import type { Workspace } from "../src/main/mcp/workspace.ts";
 import { LATE, PAGE_TIMEOUT } from "../src/main/page.ts";
 import {
   type CarriedDocument,
