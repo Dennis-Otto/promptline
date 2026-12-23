@@ -277,4 +277,29 @@ describe("the workers of tiles", () => {
     broken.model(new Uint8Array(1));
     assert.equal(await broken.run(tile(), 1, 1), null);
   });
+
+  it("fails every tile that waits once no worker starts any more", async () => {
+    const fake = fakeWorkers();
+    let left = 1;
+    const pool = tilePool(() => {
+      left -= 1;
+      if (left < 0) {
+        throw new Error("no more workers");
+      }
+      return fake.start();
+    }, 1);
+    pool.model(new Uint8Array(1));
+    const tiles = [1, 2, 3].map(() => pool.run(tile(), 1, 1));
+    await settled();
+    fake.workers[0]?.worker.onerror?.(new Error("crashed"));
+    // The first of those that wait finds that none starts, and lets the next one know.
+    const late = Symbol("waits for ever");
+    assert.deepEqual(
+      await Promise.race([
+        Promise.all(tiles),
+        new Promise((resolve) => setTimeout(resolve, 2000, late).unref()),
+      ]),
+      [null, null, null],
+    );
+  });
 });

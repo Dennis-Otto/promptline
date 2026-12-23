@@ -41,7 +41,8 @@ export function plateWhat(plate: PlateSummary, locale: Locale): string {
 /**
  * The buttons of the plates in a track that scrolls, the one shown pressed, with an
  * arrow at each end of the track that the page shows where the plates don't fit, and
- * the one that adds a plate after it; where the drawing takes one plate, only that one.
+ * the one that adds a plate after it; where the drawing takes one plate, only that one,
+ * with a word beside its plus.
  */
 export function plateBarHtml(
   plates: readonly PlateSummary[],
@@ -49,7 +50,7 @@ export function plateBarHtml(
   locale: Locale,
 ): string {
   const text = textOf(locale);
-  const add = `<button type="button" class="plate-add" data-plate-add aria-label="${escapeHtml(text("plates.add"))}" title="${escapeHtml(text("plates.add"))}">+</button>`;
+  const add = `<button type="button" class="plate-add" data-plate-add aria-label="${escapeHtml(text("plates.add"))}" title="${escapeHtml(text("plates.add"))}"><b class="plate-plus" aria-hidden="true">+</b>${plates.length <= 1 ? `<span class="word">${escapeHtml(text("plates.addShort"))}</span>` : ""}</button>`;
   if (plates.length <= 1) {
     return add;
   }

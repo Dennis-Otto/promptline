@@ -273,7 +273,7 @@ describe("the start page", () => {
     // One field to type into, the chat's: the start page has a button into it.
     assert.match(
       html,
-      /^<h2>Was möchtest du machen\?<\/h2><button type="button" class="start-chat" data-start="chat">Beschreib es im Chat/,
+      /^<h2>Was möchtest du machen\?<\/h2><button type="button" class="start-chat" data-start="chat"><span>Beschreib es im Chat[^<]*<\/span><b class="start-go" aria-hidden="true"><svg/,
     );
     assert.ok(!html.includes("<textarea"));
     for (const idea of START_IDEAS) {

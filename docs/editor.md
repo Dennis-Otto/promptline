@@ -10,10 +10,10 @@ New here? [Your first project](first-project.md) goes through it once, from an e
 
 ## The window
 
-- **The title bar** holds the menu, undo and redo, *Open in xTool Studio* (the paper plane), the device that the drawing is set up for, and the phone at the left. The tabs of your projects are in the middle. At the right are the search of the commands, the zoom, the settings and the button that hides the sidebar.
+- **The title bar** holds the menu, undo and redo, *Open in xTool Studio*, the device that the drawing is set up for, and the phone at the left. In a small window, *Open in xTool Studio* is a paper plane without its words. The tabs of your projects are in the middle. At the right are the search of the commands, the zoom, the settings and the button that hides the sidebar.
 - **The tools** float at the left: select, pen, rectangle, ellipse, text, measure, hand, and the **+**.
-- **The sidebar** at the right has five panels: *Chat*, *Layers*, *Inspector*, *History* and *Features*. Drag its edge to make it wider.
-- **The status bar** at the bottom shows where the pointer is in mm, the zoom, the grid, the views, [the check for the machine](check-and-chat.md) and the plates of the drawing.
+- **The sidebar** at the right has five panels, each with its name under its icon: *Chat*, *Layers*, *Inspector*, *History* and *Features*. Drag its edge to make it wider.
+- **The status bar** at the bottom shows where the pointer is in mm, the zoom, the grid, the views, [the check for the machine](check-and-chat.md), which says *Ready* or how much there is to check, and the plates of the drawing.
 - **The artboard** in the middle is the working area of your machine, in millimetres. The rulers count from its top left corner.
 
 ## Find any command
@@ -86,7 +86,7 @@ The inspector shows the few buttons that a selection needs most. *More…* holds
 
 ## Layers and materials
 
-A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, engrave in raster, *Print & cut*, or nothing (*—*), such as for helpers. The panel *Layers* shows them from the top.
+A layer says what the machine does with its objects: *Cut*, *Score*, *Engrave*, engrave in raster, *Print & cut*, or nothing (*—*), such as for helpers. The panel *Layers* shows them from the top, each as a card with a bar in the colour of its process.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/look.dark.png">

@@ -21,8 +21,10 @@
   --font:
     system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Ubuntu,
     Cantarell, sans-serif;
+  /* The font of numbers, formulas and code. */
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --text: rgb(0 0 0 / 85%);
-  --text-secondary: rgb(0 0 0 / 55%);
+  --text-secondary: rgb(0 0 0 / 60%);
   /* What failed or is refused, what needs a look, what is fine, and each process, as
      words: test/styles.test.ts holds them readable on every ground, in both looks. */
   --danger: #bd0012;
@@ -36,9 +38,14 @@
   --separator: rgb(0 0 0 / 10%);
   --fill: rgb(120 120 128 / 12%);
   --fill-hover: rgb(120 120 128 / 20%);
-  --material: rgb(246 246 248 / 72%);
+  /* As clear as words on it still allow over a black engraving and over white paper:
+     test/styles.test.ts holds them readable on both. */
+  --material: rgb(246 246 248 / 86%);
   --material-solid: rgb(246 246 248);
   --border: rgb(0 0 0 / 8%);
+  /* What dims the window behind a sheet, and what lifts a chosen part off its track. */
+  --scrim: rgb(0 0 0 / 25%);
+  --raised: 0 1px 2px rgb(0 0 0 / 12%);
   --shadow: 0 8px 32px rgb(0 0 0 / 12%), 0 1px 3px rgb(0 0 0 / 8%);
   --radius: 14px;
   --radius-control: 8px;
@@ -47,6 +54,8 @@
   --ruler-background: rgb(250 250 252 / 92%);
   --ruler-text: rgb(60 60 67 / 70%);
   --gap: 12px;
+  /* The tools at the left, with the gaps beside them. */
+  --tools: 48px;
   /* The pointers that Promptline draws itself, as src/renderer/cursors.ts makes them:
      dark lines with a white halo, which show on the white paper and the dark canvas
      alike, where the system's own crosshair may be white. */
@@ -63,7 +72,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --text: rgb(255 255 255 / 88%);
-    --text-secondary: rgb(255 255 255 / 55%);
+    --text-secondary: rgb(255 255 255 / 62%);
     --accent-text: var(--accent-on-dark);
     --danger: #ff938b;
     --warning: #ffab2e;
@@ -76,7 +85,7 @@
     --separator: rgb(255 255 255 / 10%);
     --fill: rgb(120 120 128 / 24%);
     --fill-hover: rgb(120 120 128 / 36%);
-    --material: rgb(40 40 44 / 88%);
+    --material: rgb(40 40 44 / 92%);
     --material-solid: rgb(40 40 44);
     --border: rgb(255 255 255 / 10%);
     --shadow: 0 8px 32px rgb(0 0 0 / 40%), 0 1px 3px rgb(0 0 0 / 30%);
@@ -87,6 +96,8 @@
 
 * {
   box-sizing: border-box;
+  /* Slim bars without a track, in place of the wide white ones of Windows. */
+  scrollbar-width: thin;
 }
 
 /* What is hidden shows nowhere, whatever display the rule of its part gives it: the
@@ -116,6 +127,18 @@ body {
   color: var(--text);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  scrollbar-color: color-mix(in srgb, var(--text-secondary) 60%, transparent)
+    transparent;
+}
+
+/* What the sidebar takes of the window at its right, with the gaps beside it: only the
+   gap at the edge once it is hidden. */
+body {
+  --sidebar-room: calc(var(--sidebar-width, 320px) + 2 * var(--gap));
+}
+
+body.sidebar-hidden {
+  --sidebar-room: var(--gap);
 }
 
 #canvas,
@@ -216,6 +239,16 @@ body {
   box-shadow: var(--shadow);
 }
 
+/* A sheet is there to read: no drawing shines through its words. */
+dialog.glass {
+  background: var(--material-solid);
+  backdrop-filter: none;
+}
+
+dialog::backdrop {
+  background: var(--scrim);
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .glass {
     background: var(--material-solid);
@@ -293,7 +326,7 @@ button:where(:disabled) {
 }
 
 :where(.variables-menu) .name {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
   overflow-wrap: anywhere;
 }
 
@@ -372,8 +405,18 @@ svg.lucide {
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  padding: 0 calc(env(titlebar-area-x, 0px) + 140px) 0
-    calc(env(titlebar-area-x, 0px) + 84px);
+  /* Beside the buttons of the window: where the system lays them over the title bar, as
+     Windows does at the right, it says what is left; macOS, whose lights sit at the left,
+     says nothing. */
+  padding: 0
+    calc(
+      100vw -
+      env(titlebar-area-x, 0px) -
+      env(titlebar-area-width, 100vw) +
+      var(--gap)
+    )
+    0 calc(env(titlebar-area-x, 72px) + var(--gap));
+  container: titlebar / inline-size;
   app-region: drag;
   /* With the rulers, a frame around the canvas, as in the programs of CAD. */
   background: var(--ruler-background);
@@ -396,6 +439,52 @@ svg.lucide {
 
 :where(#titlebar) button[aria-pressed="true"] {
   color: var(--accent-text);
+}
+
+/* Where every drawing goes in the end, by name and in the accent, beside the device that
+   it is made for; quiet while the start page asks what to make. */
+#titlebar .to-studio {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: auto;
+  margin-inline: 6px 2px;
+  padding: 0 12px 0 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#titlebar .to-studio:hover {
+  filter: brightness(1.08);
+}
+
+body:has(#start-page:not([hidden])) #titlebar .to-studio {
+  background: var(--fill);
+  color: inherit;
+}
+
+.to-studio .lucide {
+  width: 15px;
+  height: 15px;
+}
+
+/* In a small window the tabs of the documents need the room of its words. */
+@container titlebar (width < 1100px) {
+  #titlebar .to-studio {
+    gap: 0;
+    padding-inline: 10px;
+  }
+
+  .to-studio-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* The device that the drawing is set up for, by name, as a menu button: a click opens
@@ -478,7 +567,7 @@ svg.lucide {
 
 #doc-tabs .doc-tab[aria-selected="true"] {
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
   color: var(--text);
 }
 
@@ -564,7 +653,8 @@ body.sidebar-hidden #sidebar {
   color: var(--accent-text);
 }
 
-/* The tabs of the sidebar in one row, however many there are, each as wide as the next. */
+/* The tabs of the sidebar in one row, each as wide as the next, its name under its icon,
+   so that every panel is found by its name, not only the one that shows. */
 .segmented {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -579,31 +669,38 @@ body.sidebar-hidden #sidebar {
 .segmented button {
   position: relative;
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 2px;
   justify-content: center;
   align-items: center;
-  height: 26px;
+  height: 42px;
   border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
   font-weight: 500;
+  line-height: 1.2;
 }
 
 .segmented button svg.lucide {
-  width: 15px;
-  height: 15px;
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 
 .segmented button[aria-selected="true"] {
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
+  color: var(--text);
 }
 
 /* A name that is too long for its tab ends in an ellipsis rather than leaving it. */
 .segmented :where(button) span {
-  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .panel {
@@ -645,9 +742,9 @@ body.sidebar-hidden #sidebar {
   background: var(--fill);
 }
 
-/* The models of the chat, small under the field: the one that chats, the one that draws pictures. */
-/* The models under the field as wide as their names: a row that is too narrow wraps,
-   instead of cutting them off. */
+/* The models of the chat, small under the field: the one that chats, the one that draws
+   pictures. Each is as wide as its name: a row that is too narrow wraps, instead of
+   cutting them off. */
 .chat-models {
   display: flex;
   flex-wrap: wrap;
@@ -690,6 +787,11 @@ body.sidebar-hidden #sidebar {
 
 /* The field grows with its lines by itself, up to its most: no script resizes it, so
    nothing above it moves while a letter is typed. */
+.composer:has(textarea:focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--accent-text) 80%, transparent);
+  outline-offset: -1px;
+}
+
 .composer textarea {
   flex: 1;
   min-width: 0;
@@ -739,23 +841,47 @@ body.sidebar-hidden #sidebar {
   height: 16px;
 }
 
-/* Each layer on its lines: the name in the full width with the number of its objects,
-   the process below it as a chip as wide as its text, the preset of the material, and
-   what the laser does on it; the grip, the eye, the lock and the bin stand beside them. */
+/* Each layer as a card with a bar in the colour of its process: its name, its bin, its
+   lock, its eye and the number of its objects; then the process and the preset of the
+   material; then what the laser does on it, each value under its name, the kerf last. The
+   tree of its objects hangs below the card. */
 .layer {
+  --layer: var(--separator);
   display: grid;
-  grid-template-columns: 14px 24px 24px minmax(0, 1fr) auto 24px;
+  grid-template-columns: 14px auto minmax(0, 1fr) 24px 24px 24px auto;
   grid-template-areas:
-    "grip visible locked name count remove"
-    "grip visible locked process kerf remove"
-    "grip visible locked preset preset remove"
-    "grip visible locked laser laser remove";
+    "grip name name remove locked visible count"
+    "grip process preset preset preset preset preset"
+    "grip laser laser laser laser laser laser";
   column-gap: 4px;
-  row-gap: 2px;
+  row-gap: 4px;
   align-items: center;
-  padding: 5px 6px;
-  border-radius: 6px;
+  margin-top: 8px;
+  padding: 4px 6px 6px 4px;
   border-block: 2px solid transparent;
+  border-inline-start: 3px solid var(--layer);
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+.layer:first-child {
+  margin-top: 0;
+}
+
+.layer:has(> .process-cut) {
+  --layer: var(--process-cut);
+}
+
+.layer:has(> .process-score) {
+  --layer: var(--process-score);
+}
+
+.layer:has(> .process-engrave-vector, > .process-engrave-raster) {
+  --layer: var(--process-engrave);
+}
+
+.layer:has(> .process-print-and-cut) {
+  --layer: var(--process-print);
 }
 
 .layer .grip {
@@ -779,8 +905,10 @@ body.sidebar-hidden #sidebar {
   grid-area: remove;
 }
 
-/* The bin shows where the pointer or the keyboard is on the row, as in a list of macOS. */
-.layer:not(:hover, :focus-within) [data-act="remove"] {
+/* The bin and an open lock show where the pointer or the keyboard is on the row, as in a
+   list of macOS. */
+.layer:not(:hover, :focus-within)
+  :is([data-act="remove"], [data-act="locked"][aria-pressed="false"]) {
   opacity: 0;
 }
 
@@ -816,6 +944,7 @@ body.sidebar-hidden #sidebar {
 }
 
 .layer .name {
+  font-weight: 600;
   overflow-wrap: anywhere;
   cursor: default;
 }
@@ -848,7 +977,7 @@ body.sidebar-hidden #sidebar {
 }
 
 .layer:hover {
-  background: var(--fill);
+  background: var(--fill-hover);
 }
 
 .layer.hidden .name {
@@ -1026,12 +1155,7 @@ body.sidebar-hidden #sidebar {
 }
 
 .message.agent code {
-  font:
-    0.92em ui-monospace,
-    "SF Mono",
-    Menlo,
-    Consolas,
-    monospace;
+  font: 0.92em var(--mono);
   padding: 1px 4px;
   border-radius: 4px;
   background: color-mix(in srgb, currentColor 8%, transparent);
@@ -1039,12 +1163,7 @@ body.sidebar-hidden #sidebar {
 
 /* Lines of code, which break where they are wider than the message. */
 .message.agent pre {
-  font:
-    0.92em ui-monospace,
-    "SF Mono",
-    Menlo,
-    Consolas,
-    monospace;
+  font: 0.92em var(--mono);
   padding: 6px 8px;
   border-radius: 6px;
   background: color-mix(in srgb, currentColor 8%, transparent);
@@ -1355,6 +1474,11 @@ body.thinking .working {
   .working .dot {
     opacity: 0.6;
   }
+
+  .thought summary::before,
+  #panel-inspector .more-button::after {
+    transition: none;
+  }
 }
 
 /* The pointer says what a drag on the canvas does: a shape, a path, a measure or the
@@ -1463,7 +1587,7 @@ body.thinking .working {
 }
 
 .field input {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 4.5ch;
   border: 0;
   background: transparent;
@@ -1477,7 +1601,7 @@ body.thinking .working {
 
 .field-color input {
   text-align: left;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 12px;
 }
 
@@ -1497,6 +1621,36 @@ body.thinking .working {
 .field .unit {
   color: var(--text-secondary);
   font-size: 11px;
+}
+
+/* A name too long for the place beside its value stands above it, whole, rather than
+   ending in dots: the row breaks between them. The unit takes its place inside the input,
+   so that it never breaks away from its number. The width, whose chain stands between its
+   number and its unit, has a short name. */
+:is(.field-mm, .field-deg, .field-text):where(:not(:has(> .ratio))) {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 1px 4px;
+}
+
+.field-mm:where(:not(:has(> .ratio))) {
+  --unit: 21px;
+}
+
+.field-deg:where(:not(:has(> .ratio))) {
+  --unit: 8px;
+}
+
+:is(.field-mm, .field-deg):where(:not(:has(> .ratio))) > input {
+  min-width: calc(3.5ch + var(--unit) + 2px);
+  padding-right: calc(var(--unit) + 2px);
+}
+
+:is(.field-mm, .field-deg):where(:not(:has(> .ratio))) > .unit {
+  width: var(--unit);
+  margin-left: calc(-1 * (var(--unit) + 4px));
+  text-align: right;
+  pointer-events: none;
 }
 
 /* "As material" and "Mixed" are no number of mm. */
@@ -1592,8 +1746,56 @@ body[data-guide-drag="x"] {
   border-bottom: 0.5px solid var(--separator);
 }
 
+/* A sheet: a task or a question over the window. Every dialog of the class looks like this,
+   and names below only what differs, such as its width. */
+.sheet {
+  width: min(440px, calc(100vw - 48px));
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+.sheet header {
+  padding: 16px 0 6px;
+}
+
+.sheet h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sheet .refusal {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+/* The fields of a sheet that no rule of its own names, not in the look of the browser. */
+:where(.sheet)
+  :is(
+    select,
+    textarea,
+    input:where(
+      :not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="color"],
+        [type="file"]
+      )
+    )
+  ) {
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 6px;
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+}
+
 /* The buttons at the bottom of every sheet of the class, whichever it is. */
-.sheet .sheet-buttons {
+.sheet :is(.sheet-buttons, .alert-buttons) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -1601,7 +1803,7 @@ body[data-guide-drag="x"] {
   margin-top: 18px;
 }
 
-.sheet .sheet-buttons button {
+.sheet :is(.sheet-buttons, .alert-buttons) button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
@@ -1612,7 +1814,7 @@ body[data-guide-drag="x"] {
   white-space: nowrap;
 }
 
-.sheet .sheet-buttons button.primary {
+.sheet :is(.sheet-buttons, .alert-buttons) button:is(.primary, .default) {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 500;
@@ -1646,7 +1848,7 @@ body[data-guide-drag="x"] {
 #statusbar output {
   min-width: 44px;
   text-align: right;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 11.5px;
 }
 
@@ -1697,7 +1899,7 @@ body[data-guide-drag="x"] {
   padding-left: 6px;
   border-radius: 6px;
   background: var(--fill);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 11.5px;
 }
 
@@ -1847,21 +2049,11 @@ body[data-guide-drag="x"] {
   flex-direction: column;
 }
 
-#settings::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
 #settings header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px 10px 20px;
-}
-
-#settings h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #settings header button {
@@ -1902,6 +2094,10 @@ body[data-guide-drag="x"] {
   border-radius: var(--radius-control);
 }
 
+.settings-group + .settings-group:not(:has(> h3)) {
+  margin-top: 12px;
+}
+
 /* A setting that doesn't count for the values chosen leaves its place. */
 .setting[hidden] {
   display: none;
@@ -1936,6 +2132,12 @@ body[data-guide-drag="x"] {
   user-select: text;
 }
 
+/* A number stands at the right, with a unit after it or without. */
+.setting input:is([inputmode="decimal"], [inputmode="numeric"]) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .setting .with-unit {
   justify-self: end;
   display: inline-flex;
@@ -1943,8 +2145,12 @@ body[data-guide-drag="x"] {
   gap: 6px;
 }
 
+/* As wide as what an empty field stands for, such as "3 × the thickness". */
 .setting .with-unit input {
-  width: 90px;
+  width: auto;
+  min-width: 90px;
+  max-width: 210px;
+  field-sizing: content;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -1966,10 +2172,6 @@ body[data-guide-drag="x"] {
   width: min(420px, calc(100vw - 48px));
   padding: 20px 20px 16px;
   color: inherit;
-}
-
-#alert::backdrop {
-  background: rgb(0 0 0 / 25%);
 }
 
 .alert-body {
@@ -2119,7 +2321,7 @@ body[data-guide-drag="x"] {
   display: grid;
   grid-template-columns: 1fr auto auto;
   gap: 6px;
-  align-items: end;
+  align-items: center;
   margin-top: 8px;
 }
 
@@ -2134,10 +2336,22 @@ body[data-guide-drag="x"] {
    list above the status bar. */
 #statusbar #check {
   display: inline-flex;
-  gap: 4px;
+  gap: 5px;
+  align-items: center;
+  font-weight: 500;
   width: auto;
   min-width: 26px;
   padding: 0 6px;
+}
+
+/* Only the number that it counts, or nothing. */
+:where(#statusbar) #check .count {
+  min-width: 0;
+  color: inherit;
+}
+
+:where(#statusbar) #check .count:where(:empty) {
+  display: none;
 }
 
 #statusbar #check.ok {
@@ -2484,7 +2698,7 @@ body[data-guide-drag="x"] {
 /* A field whose value comes from a formula shows the formula, in the accent. */
 #panel-inspector .field input[value^="="] {
   color: var(--accent-text);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
 }
 
 /* The parameters below the artboard: name, value or formula, its value, and a row
@@ -2529,7 +2743,7 @@ body[data-guide-drag="x"] {
   background: var(--fill);
   color: inherit;
   font: inherit;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 12px;
 }
 
@@ -2567,50 +2781,6 @@ body[data-guide-drag="x"] {
   color: var(--text-secondary);
 }
 
-/* The sheet of a box with finger joints, laid out as the settings are, and the sheets
-   of weeding, folding and a sticker sheet the same. */
-#box-sheet,
-#topper-sheet,
-#mechanism-sheet,
-#living-sheet,
-#stretch-sheet,
-#slots-sheet,
-#problem-sheet,
-#code-sheet,
-#stamp-sheet,
-#grid-sheet,
-#kerf-sheet,
-#weeding-sheet,
-#folding-sheet,
-#papercraft-sheet,
-#flat-sheet,
-#sticker-sheet,
-#inlay-sheet {
-  width: min(440px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-#box-sheet::backdrop,
-#topper-sheet::backdrop,
-#mechanism-sheet::backdrop,
-#living-sheet::backdrop,
-#stretch-sheet::backdrop,
-#slots-sheet::backdrop,
-#problem-sheet::backdrop,
-#code-sheet::backdrop,
-#stamp-sheet::backdrop,
-#grid-sheet::backdrop,
-#kerf-sheet::backdrop,
-#weeding-sheet::backdrop,
-#folding-sheet::backdrop,
-#papercraft-sheet::backdrop,
-#flat-sheet::backdrop,
-#sticker-sheet::backdrop,
-#inlay-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
 /* A sheet that previews what it makes stands at the right, over the sidebar, and
    leaves the canvas clear, so that the preview shows beside it. */
 dialog.previews {
@@ -2619,133 +2789,8 @@ dialog.previews {
   overflow: auto;
 }
 
-#box-sheet.previews::backdrop,
-#topper-sheet.previews::backdrop,
-#mechanism-sheet.previews::backdrop,
-#living-sheet.previews::backdrop,
-#stretch-sheet.previews::backdrop,
-#slots-sheet.previews::backdrop,
-#code-sheet.previews::backdrop,
-#stamp-sheet.previews::backdrop,
-#grid-sheet.previews::backdrop,
-#kerf-sheet.previews::backdrop,
-#weeding-sheet.previews::backdrop,
-#folding-sheet.previews::backdrop,
-#papercraft-sheet.previews::backdrop,
-#flat-sheet.previews::backdrop,
-#sticker-sheet.previews::backdrop,
-#inlay-sheet.previews::backdrop,
-#order-sheet.previews::backdrop {
+dialog.previews::backdrop {
   background: rgb(0 0 0 / 4%);
-}
-
-#box-sheet header,
-#topper-sheet header,
-#mechanism-sheet header,
-#living-sheet header,
-#stretch-sheet header,
-#slots-sheet header,
-#problem-sheet header,
-#code-sheet header,
-#stamp-sheet header,
-#grid-sheet header,
-#kerf-sheet header,
-#weeding-sheet header,
-#folding-sheet header,
-#papercraft-sheet header,
-#flat-sheet header,
-#sticker-sheet header,
-#inlay-sheet header {
-  padding: 16px 0 6px;
-}
-
-#box-sheet h2,
-#topper-sheet h2,
-#mechanism-sheet h2,
-#living-sheet h2,
-#stretch-sheet h2,
-#slots-sheet h2,
-#problem-sheet h2,
-#code-sheet h2,
-#stamp-sheet h2,
-#grid-sheet h2,
-#kerf-sheet h2,
-#weeding-sheet h2,
-#folding-sheet h2,
-#papercraft-sheet h2,
-#flat-sheet h2,
-#sticker-sheet h2,
-#inlay-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-#box-sheet .refusal,
-#grid-sheet .refusal,
-#kerf-sheet .refusal,
-#code-sheet .refusal,
-#stamp-sheet .refusal,
-#weeding-sheet .refusal,
-#folding-sheet .refusal,
-#papercraft-sheet .refusal,
-#flat-sheet .refusal,
-#sticker-sheet .refusal,
-#inlay-sheet .refusal,
-#topper-sheet .refusal,
-#mechanism-sheet .refusal,
-#living-sheet .refusal,
-#stretch-sheet .refusal,
-#slots-sheet .refusal {
-  margin: 10px 0 0;
-  color: var(--danger);
-  font-size: 12px;
-}
-
-#box-sheet .alert-buttons button,
-#topper-sheet .alert-buttons button,
-#mechanism-sheet .alert-buttons button,
-#living-sheet .alert-buttons button,
-#stretch-sheet .alert-buttons button,
-#slots-sheet .alert-buttons button,
-#problem-sheet .alert-buttons button,
-#code-sheet .alert-buttons button,
-#stamp-sheet .alert-buttons button,
-#grid-sheet .alert-buttons button,
-#kerf-sheet .alert-buttons button,
-#weeding-sheet .alert-buttons button,
-#folding-sheet .alert-buttons button,
-#papercraft-sheet .alert-buttons button,
-#flat-sheet .alert-buttons button,
-#sticker-sheet .alert-buttons button,
-#inlay-sheet .alert-buttons button,
-#setup-sheet .alert-buttons button {
-  min-width: 88px;
-  height: 28px;
-  padding: 0 14px;
-  background: var(--fill);
-}
-
-#box-sheet .alert-buttons button.default,
-#topper-sheet .alert-buttons button.default,
-#mechanism-sheet .alert-buttons button.default,
-#living-sheet .alert-buttons button.default,
-#stretch-sheet .alert-buttons button.default,
-#slots-sheet .alert-buttons button.default,
-#problem-sheet .alert-buttons button.default,
-#code-sheet .alert-buttons button.default,
-#stamp-sheet .alert-buttons button.default,
-#grid-sheet .alert-buttons button.default,
-#kerf-sheet .alert-buttons button.default,
-#weeding-sheet .alert-buttons button.default,
-#folding-sheet .alert-buttons button.default,
-#papercraft-sheet .alert-buttons button.default,
-#flat-sheet .alert-buttons button.default,
-#sticker-sheet .alert-buttons button.default,
-#inlay-sheet .alert-buttons button.default,
-#setup-sheet .alert-buttons button.default {
-  background: var(--accent);
-  color: var(--on-accent);
 }
 
 /* The sheet of a code: its two groups apart, and the code as it engraves, black on
@@ -2777,8 +2822,9 @@ dialog.previews {
   height: 100%;
 }
 
-/* The lines of weeding and the cuts of a sticker sheet have long names: their menus
-   take the room of the sheet. */
+/* The lines of weeding, the cuts of a sticker sheet and the kinds of a hinge have long
+   names: their menus take the room of the sheet. */
+#mechanism-sheet .setting select,
 #weeding-sheet .setting select,
 #sticker-sheet .setting select {
   width: 230px;
@@ -2788,22 +2834,6 @@ dialog.previews {
    icons in a grid that scrolls, each a button that puts it into the drawing. */
 #icon-sheet {
   width: min(560px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-#icon-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#icon-sheet header {
-  padding: 16px 0 6px;
-}
-
-#icon-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #icon-sheet .icon-bar {
@@ -2891,12 +2921,6 @@ dialog.previews {
   font-size: 12px;
 }
 
-#icon-sheet .refusal {
-  margin: 10px 0 0;
-  color: var(--danger);
-  font-size: 12px;
-}
-
 #icon-sheet .alert-buttons {
   align-items: center;
 }
@@ -2905,13 +2929,6 @@ dialog.previews {
   margin-right: auto;
   color: var(--text-secondary);
   font-size: 11px;
-}
-
-#icon-sheet .alert-buttons button {
-  min-width: 88px;
-  height: 28px;
-  padding: 0 14px;
-  background: var(--fill);
 }
 
 /* The variants of a design beside the artboard: above the place of each, the button
@@ -2946,22 +2963,6 @@ dialog.previews {
    chosen below them. */
 #template-sheet {
   width: min(560px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-#template-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#template-sheet header {
-  padding: 16px 0 6px;
-}
-
-#template-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #template-sheet input[name] {
@@ -2986,22 +2987,12 @@ dialog.previews {
   min-width: 0;
 }
 
-#template-sheet .template-save button,
-#template-sheet .alert-buttons button {
+#template-sheet .template-save button {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
   background: var(--fill);
   white-space: nowrap;
-}
-
-#template-sheet .alert-buttons button.default {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-#template-sheet .alert-buttons button:where(:disabled) {
-  opacity: 0.5;
 }
 
 #template-sheet .template-grid {
@@ -3118,12 +3109,6 @@ dialog.previews {
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-#template-sheet .refusal {
-  margin: 10px 0 0;
-  color: var(--danger);
-  font-size: 12px;
 }
 
 /* The buttons that align or distribute the selection: icons in a row, as in a toolbar. */
@@ -3259,8 +3244,6 @@ body.resizing-sidebar {
 
 #layers .node:hover .lock,
 #layers .node:hover .refer,
-#layers .node .lock:focus-visible,
-#layers .node .refer:focus-visible,
 #layers .node .lock[aria-pressed="true"] {
   visibility: visible;
 }
@@ -3419,32 +3402,22 @@ body.resizing-sidebar {
   translate: -50% -50%;
 }
 
-/* A sidebar of the usual width names the open tab alone, the others by their icons. */
-@container sidebar (width < 440px) {
-  .segmented {
-    display: flex;
-  }
-
+/* A wide sidebar has room for the names beside the icons. */
+@container sidebar (width >= 480px) {
   .segmented button {
-    flex: 0 0 40px;
-  }
-
-  .segmented button[aria-selected="true"] {
-    flex: 1 1 auto;
-  }
-
-  .segmented button:not([aria-selected="true"]) span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    flex-direction: row;
+    gap: 6px;
+    height: 28px;
+    font-size: 12px;
   }
 }
 
 /* A narrow sidebar shows the tabs by their icons, their names staying for the screen reader and the tooltip. */
-@container sidebar (width < 300px) {
+@container sidebar (width < 260px) {
+  .segmented button {
+    height: 28px;
+  }
+
   .segmented button span {
     position: absolute;
     width: 1px;
@@ -3626,21 +3599,11 @@ body.resizing-sidebar {
   flex-direction: column;
 }
 
-#shortcuts::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
 #shortcuts header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px 10px 20px;
-}
-
-#shortcuts h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #shortcuts header [data-close] {
@@ -3776,27 +3739,6 @@ body.resizing-sidebar {
   width: 12px;
   height: 12px;
   fill: currentColor;
-}
-
-/* The kerf of a layer that cuts, beside its process: a small field in mm. */
-.layer .kerf {
-  display: flex;
-  grid-area: kerf;
-  align-items: center;
-  gap: 2px;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.layer .kerf-input {
-  width: 34px;
-  padding: 1px 4px;
-  border: 0;
-  border-radius: 5px;
-  background: var(--fill);
-  color: var(--text);
-  font: inherit;
-  text-align: right;
 }
 
 .layer .kerf-input[aria-invalid="true"] {
@@ -3961,7 +3903,6 @@ body.resizing-sidebar {
   height: 11px;
 }
 
-/* After a turn that changed the drawing: its steps, kept or taken back at once. */
 /* What a task cost, a quiet line under its last answer. */
 .cost-row {
   margin: -2px 0 2px;
@@ -4024,6 +3965,7 @@ body.resizing-sidebar {
   font-weight: 600;
 }
 
+/* After a turn that changed the drawing: its steps, kept or taken back at once. */
 .turn-row {
   display: flex;
   flex-wrap: wrap;
@@ -4221,9 +4163,11 @@ body.resizing-sidebar {
 /* The tab of the inspector, marked while a selection waits there and the chat is open. */
 .segmented button.waiting::after {
   content: "";
+  position: absolute;
+  top: 4px;
+  left: calc(50% + 10px);
   width: 6px;
   height: 6px;
-  margin-left: 4px;
   border-radius: 50%;
   background: var(--accent);
 }
@@ -4409,7 +4353,7 @@ body.resizing-sidebar {
   );
   position: fixed;
   top: calc(var(--titlebar) + var(--ruler) + var(--gap));
-  right: calc(var(--sidebar-width, 320px) + 2 * var(--gap));
+  right: var(--sidebar-room);
   bottom: var(--gap);
   z-index: 19;
   display: flex;
@@ -4423,10 +4367,6 @@ body.resizing-sidebar {
 
 #device-test:focus {
   outline: none;
-}
-
-body.sidebar-hidden #device-test {
-  right: var(--gap);
 }
 
 /* The start page of an empty tab gives way to it, as both have no room in a small window,
@@ -4952,7 +4892,7 @@ body.device-testing #start-page {
 
 #panel-inspector .color-picker .fill-kind button[aria-pressed="true"] {
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
 }
 
 /* Motion: what changes moves there, rather than jumping, briefly and softly as the
@@ -4970,11 +4910,11 @@ body.device-testing #start-page {
 .segmented-indicator {
   position: absolute;
   top: 2px;
+  bottom: 2px;
   left: 0;
-  height: 26px;
   border-radius: 6px;
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
   pointer-events: none;
 }
 
@@ -5230,27 +5170,11 @@ body.device-testing #start-page {
 #model-sheet {
   width: min(960px, calc(100vw - 48px));
   max-height: calc(100vh - 64px);
-  padding: 0 20px 18px;
-  color: inherit;
 }
 
 #model-sheet[open] {
   display: flex;
   flex-direction: column;
-}
-
-#model-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#model-sheet header {
-  padding: 16px 0 6px;
-}
-
-#model-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #model-sheet .model3d-stage {
@@ -5286,27 +5210,11 @@ body.device-testing #start-page {
 #crystal-sheet {
   width: min(960px, calc(100vw - 48px));
   max-height: calc(100vh - 64px);
-  padding: 0 20px 18px;
-  color: inherit;
 }
 
 #crystal-sheet[open] {
   display: flex;
   flex-direction: column;
-}
-
-#crystal-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#crystal-sheet header {
-  padding: 16px 0 6px;
-}
-
-#crystal-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #crystal-sheet .crystal3d-stage {
@@ -5894,25 +5802,11 @@ body.device-testing #start-page {
 }
 
 /* The sketch of the chat: a sheet with the bar of its tools over the paper, which
-   stays white in the dark too, as a sheet of paper does, and its buttons below. */
-:is(#sketch-sheet, #region-sheet) {
+   stays white in the dark too, as a sheet of paper does, and its buttons below; as wide
+   as its paper. */
+#sketch-sheet {
+  width: fit-content;
   max-width: calc(100vw - 48px);
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-:is(#sketch-sheet, #region-sheet)::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-:is(#sketch-sheet, #region-sheet) header {
-  padding: 16px 0 10px;
-}
-
-:is(#sketch-sheet, #region-sheet) h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 :is(#sketch-sheet, #region-sheet) .sketch-bar {
@@ -5948,7 +5842,7 @@ body.device-testing #start-page {
 :is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"],
 :is(#sketch-sheet, #region-sheet) .sketch-choice[aria-pressed="true"] {
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
 }
 
 :is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"] {
@@ -6227,21 +6121,32 @@ body.device-testing #start-page {
   field-sizing: content;
 }
 
-/* What the laser does on a layer, on a line of its own under its process. */
+/* What the laser does on a layer, on a line of its own under its process: each value
+   under its name, as a number alone doesn't say whether it is the power or the speed. */
 #layers .layer .laser {
   display: flex;
   grid-area: laser;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 2px 0 2px;
+  gap: 4px 12px;
+  align-items: end;
 }
 
 #layers .layer .laser label {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
   align-items: center;
-  gap: 2px;
+  gap: 1px 3px;
   color: var(--text-secondary);
   font-size: 11px;
+}
+
+#layers .layer .laser .value-name {
+  grid-column: 1 / -1;
+}
+
+#layers .layer .laser .c1-check {
+  display: flex;
 }
 
 /* The module of the X1 and the beam of its galvo, first on the line of the laser. */
@@ -6260,7 +6165,7 @@ body.device-testing #start-page {
 }
 
 #layers .layer .laser input {
-  width: 4.5ch;
+  width: 5ch;
   height: 20px;
   padding: 0 4px;
   border: 0;
@@ -6281,19 +6186,29 @@ body.device-testing #start-page {
 /* The start page of an empty tab: the question of the chat, large, in the middle of
    the canvas, the ideas under it as cards, and the recipes and the projects beside. */
 section#start-page {
+  /* The room that it stands in the middle of: right of the tools, left of the sidebar,
+     below the ruler and above the status bar. */
+  --left: calc(var(--ruler) + var(--tools) + 2 * var(--gap));
+  --top: calc(var(--titlebar) + var(--ruler) + var(--gap));
+  --bottom: calc(32px + 2 * var(--gap));
   position: fixed;
   background: var(--material-solid);
-  top: 50%;
-  left: calc((100vw - var(--sidebar-width, 320px)) / 2);
+  top: calc((100vh + var(--top) - var(--bottom)) / 2);
+  left: calc((100vw + var(--left) - var(--sidebar-room)) / 2);
   z-index: 20;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  width: min(620px, calc(100vw - var(--sidebar-width, 320px) - 140px));
-  max-height: calc(100vh - 140px);
+  width: min(640px, calc(100vw - var(--left) - var(--sidebar-room)));
+  max-height: calc(100vh - var(--top) - var(--bottom));
   overflow-y: auto;
-  padding: 22px;
+  padding: 24px;
   translate: -50% -50%;
+}
+
+/* Behind the welcome of the first start, it waits: one question at a time. */
+body:has(#setup-sheet[open]) #start-page {
+  visibility: hidden;
 }
 
 #start-page h2 {
@@ -6307,18 +6222,46 @@ section#start-page {
   display: none;
 }
 
-/* The button into the chat, where the question is answered: one field to type into. */
+/* The button into the chat, where the question is answered: it looks as the field that it
+   leads to, with the arrow that sends, and is the first thing that the eye finds. */
 #start-page .start-chat {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--fill);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 6px 8px 6px 14px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   color: var(--text-secondary);
+  font-size: 14px;
   text-align: start;
 }
 
 #start-page .start-chat:hover {
-  background: var(--fill-hover);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--text);
+}
+
+#start-page .start-chat span {
+  flex: 1;
+}
+
+#start-page .start-chat .start-go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+svg.start-go-icon {
+  width: 17px;
+  height: 17px;
 }
 
 #start-page .start-heading {
@@ -6330,7 +6273,7 @@ section#start-page {
 
 #start-page .ideas {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px;
 }
 
@@ -6338,6 +6281,7 @@ section#start-page {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  align-items: start;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--fill);
@@ -6426,14 +6370,21 @@ svg.start-icon {
 }
 
 #start-page .start-action,
-#start-page .start-item:hover,
-#start-page .idea:hover {
+#start-page .start-item:hover {
   background: var(--fill);
+}
+
+#start-page .idea:hover {
+  background: var(--fill-hover);
 }
 
 #start-page .start-action {
   padding: 5px 12px;
   border-radius: var(--radius-control);
+}
+
+#start-page .start-action:where(:hover) {
+  background: var(--fill-hover);
 }
 
 /* The palette: one field at the top of the window, its list under it, as Spotlight. */
@@ -6600,82 +6551,51 @@ body.thinking .quick-actions {
   display: none;
 }
 
-/* The sheets of a series, a recipe, its values and an update, laid out as the sheet
-   of a box: a title, the fields, and the buttons at the bottom right. */
-:is(
-  #series-sheet,
-  #order-sheet,
-  #quote-sheet,
-  #recipe-sheet,
-  #recipe-values,
-  #update-sheet,
-  #vector-sheet,
-  #layered-sheet,
-  #laser-sheet,
-  #phone-sheet,
-  #setup-sheet
-) {
-  width: min(440px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-#series-sheet::backdrop,
-#order-sheet::backdrop,
-#quote-sheet::backdrop,
-#recipe-sheet::backdrop,
-#recipe-values::backdrop,
-#update-sheet::backdrop,
-#vector-sheet::backdrop,
-#layered-sheet::backdrop,
-#laser-sheet::backdrop,
-#phone-sheet::backdrop,
-#setup-sheet::backdrop,
-#palette::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #quote-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #setup-sheet
-  )
-  header {
-  padding: 16px 0 6px;
-}
-
-:is(
-    #series-sheet,
-    #order-sheet,
-    #quote-sheet,
-    #recipe-sheet,
-    #recipe-values,
-    #update-sheet,
-    #vector-sheet,
-    #layered-sheet,
-    #laser-sheet,
-    #phone-sheet,
-    #setup-sheet
-  )
-  h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
 /* The setup of the first start: the choices, the agents of the chat with a dot for
    each state, and the hints, as the groups of the settings. */
+#setup-sheet {
+  width: min(560px, calc(100vw - 48px));
+}
+
+#setup-sheet h2 {
+  font-size: 20px;
+}
+
 #setup-sheet .setup-intro {
   margin: 2px 0 12px;
   color: var(--text-secondary);
+}
+
+/* How one works with Promptline, in three steps beside each other, each with the icon that
+   its button has in the window. */
+.setup-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  align-content: start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+svg.setup-step-icon {
+  color: var(--accent-text);
+}
+
+.setup-step-text {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .setup-heading {
@@ -6907,7 +6827,7 @@ body.thinking .quick-actions {
 #order-sheet.sheet textarea {
   width: 100%;
   margin-top: 8px;
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: 12px;
 }
 
@@ -8269,23 +8189,7 @@ body.thinking .quick-actions {
 #compare-sheet {
   width: min(840px, calc(100vw - 48px));
   max-height: calc(100vh - 32px);
-  padding: 0 20px 18px;
   overflow: auto;
-  color: inherit;
-}
-
-#compare-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#compare-sheet header {
-  padding: 16px 0 6px;
-}
-
-#compare-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #compare-sheet .hint {
@@ -8323,7 +8227,7 @@ body.thinking .quick-actions {
 
 #compare-sheet .compare-choice[aria-pressed="true"] {
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
 }
 
 #compare-sheet .compare-status {
@@ -8654,12 +8558,7 @@ svg.sheet-font-icon {
   border-radius: 8px;
   background: rgb(127 127 127 / 8%);
   color: inherit;
-  font:
-    11px / 1.45 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Consolas,
-    monospace;
+  font: 11px / 1.45 var(--mono);
   resize: vertical;
 }
 
@@ -8734,20 +8633,9 @@ svg.sheet-font-icon {
 #phone-sheet .phone-short {
   display: block;
   margin-top: 2px;
-  font:
-    600 20px / 1.2 ui-monospace,
-    "SF Mono",
-    Menlo,
-    Consolas,
-    monospace;
+  font: 600 20px / 1.2 var(--mono);
   letter-spacing: 0.08em;
   user-select: all;
-}
-
-#phone-sheet .refusal {
-  margin: 12px 0 0;
-  color: var(--danger);
-  font-size: 12px;
 }
 
 #phone-sheet .phone-heading {
@@ -8803,7 +8691,7 @@ svg.sheet-font-icon {
 /* The push of Home Assistant in the sheet of the phone: three fields and their buttons. */
 #phone-sheet .phone-field {
   display: grid;
-  grid-template-columns: 120px 1fr;
+  grid-template-columns: 150px 1fr;
   gap: 8px;
   align-items: center;
   margin: 0 0 6px;
@@ -8997,17 +8885,7 @@ svg.sheet-font-icon {
 /* The status bar ends before the sidebar, so that many plates scroll in their bar
    rather than go under the sidebar. */
 #statusbar {
-  max-width: calc(
-    100vw -
-    var(--ruler) -
-    3 *
-    var(--gap) -
-    var(--sidebar-width, 320px)
-  );
-}
-
-body.sidebar-hidden #statusbar {
-  max-width: calc(100vw - var(--ruler) - 2 * var(--gap));
+  max-width: calc(100vw - var(--ruler) - var(--gap) - var(--sidebar-room));
 }
 
 #statusbar #plate-bar .plate,
@@ -9050,8 +8928,16 @@ body.sidebar-hidden #statusbar {
 }
 
 #statusbar #plate-bar .plate-add {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+
+.plate-plus {
   font-size: 16px;
   font-weight: 600;
+  line-height: 1;
 }
 
 /* The field that names a plate, in place of its button. */
@@ -9067,6 +8953,7 @@ body.sidebar-hidden #statusbar {
    the sidebar, the place of the pointer gives way, and each plate shows only its name;
    where even that leaves no room for a whole plate, the zoom, and then the measure: the
    plates keep their room, so that each one can be chosen. */
+#statusbar[data-tight] .word,
 #statusbar[data-tight] > .readout,
 #statusbar[data-tight] > .unit,
 #statusbar[data-no-zoom] > #zoom-field,
@@ -9078,31 +8965,12 @@ body.sidebar-hidden #statusbar {
   display: none;
 }
 
-/* The name of each plate over its corner, as the canvas moves and zooms. */
-
 /* The sheet of the materials: the library as a list on the left with its buttons below
    it, the details of the one chosen on the right, which scroll, and the buttons of the
    sheet at the bottom. Its parts have classes of their own, as the rules of the page for
    inputs and icons are more specific. */
 #materials-sheet {
   width: min(780px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-#materials-sheet::backdrop,
-#preset-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-:is(#materials-sheet, #preset-sheet) header {
-  padding: 16px 0 10px;
-}
-
-:is(#materials-sheet, #preset-sheet) h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .materials-body {
@@ -9403,8 +9271,6 @@ body.sidebar-hidden #statusbar {
 /* The small sheet that names a preset: what it keeps, and the name. */
 #preset-sheet {
   width: min(400px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
 }
 
 .preset-detail {
@@ -9442,7 +9308,7 @@ body.sidebar-hidden #statusbar {
   align-items: center;
   max-width: min(
     720px,
-    calc(100vw - var(--ruler) - 3 * var(--gap) - var(--sidebar-width, 320px))
+    calc(100vw - var(--ruler) - var(--gap) - var(--sidebar-room))
   );
   min-height: 34px;
   padding: 4px 4px 4px 10px;
@@ -9542,7 +9408,7 @@ button.live-camera {
 
 button.live-camera[aria-pressed="true"] {
   background: var(--material-solid);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+  box-shadow: var(--raised);
   font-weight: 500;
 }
 
@@ -9891,27 +9757,11 @@ button.live-camera[aria-pressed="true"] {
 #media-sheet {
   width: min(720px, calc(100vw - 48px));
   max-height: calc(100vh - 96px);
-  padding: 0 20px 18px;
-  color: inherit;
 }
 
 #media-sheet[open] {
   display: flex;
   flex-direction: column;
-}
-
-#media-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#media-sheet header {
-  padding: 16px 0 6px;
-}
-
-#media-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 #media-sheet .media-body {
@@ -10240,27 +10090,11 @@ button.live-camera[aria-pressed="true"] {
 #guide-editor {
   width: min(760px, calc(100vw - 48px));
   max-height: calc(100vh - 72px);
-  padding: 0 20px 18px;
-  color: inherit;
 }
 
 #guide-editor[open] {
   display: flex;
   flex-direction: column;
-}
-
-#guide-editor::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#guide-editor header {
-  padding: 16px 0 6px;
-}
-
-#guide-editor h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .guide-edit-hint {
@@ -10566,7 +10400,7 @@ button.live-camera[aria-pressed="true"] {
 #step-bar {
   position: fixed;
   top: calc(var(--titlebar) + var(--ruler) + var(--gap));
-  left: calc(var(--ruler) + var(--gap) + 60px);
+  left: calc(var(--ruler) + var(--gap) + var(--tools) + var(--gap));
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
@@ -10574,10 +10408,10 @@ button.live-camera[aria-pressed="true"] {
   max-width: calc(
     100vw -
     var(--ruler) -
-    4 *
+    3 *
     var(--gap) -
-    60px -
-    var(--sidebar-width, 320px)
+    var(--tools) -
+    var(--sidebar-room)
   );
   padding: 5px 8px;
   font-size: 12px;
@@ -10591,10 +10425,10 @@ body.device-testing #step-bar {
   max-width: calc(
     100vw -
     var(--ruler) -
-    5 *
+    4 *
     var(--gap) -
-    60px -
-    var(--sidebar-width, 320px) -
+    var(--tools) -
+    var(--sidebar-room) -
     430px
   );
 }
@@ -10690,22 +10524,6 @@ body.device-testing #step-bar {
 /* The sheet of the offset between devices, laid out as the sheet of the devices. */
 #offset-sheet {
   width: min(460px, calc(100vw - 48px));
-  padding: 0 20px 18px;
-  color: inherit;
-}
-
-#offset-sheet::backdrop {
-  background: rgb(0 0 0 / 25%);
-}
-
-#offset-sheet header {
-  padding: 16px 0 6px;
-}
-
-#offset-sheet h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .offset-kept {
@@ -10741,4 +10559,70 @@ body.device-testing #step-bar {
   height: 28px;
   padding: 0 14px;
   background: var(--fill);
+}
+
+/* More contrast, where the system asks for it: no grey words, clear lines, nothing that
+   shines through. */
+@media (prefers-contrast: more) {
+  :root {
+    --text: light-dark(#000000, #ffffff);
+    --text-secondary: light-dark(rgb(0 0 0 / 85%), rgb(255 255 255 / 88%));
+    --separator: light-dark(rgb(0 0 0 / 45%), rgb(255 255 255 / 50%));
+    --border: light-dark(rgb(0 0 0 / 50%), rgb(255 255 255 / 55%));
+    --material: var(--material-solid);
+  }
+}
+
+/* The contrast themes of Windows, which take every ground and every shadow away and paint
+   with a few colours of their own: what stood out by its ground gets a frame instead. */
+@media (forced-colors: active) {
+  button,
+  .field,
+  .setting,
+  .composer,
+  .layer,
+  .segmented {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+
+  :is(button, [role="option"], [role="tab"]):is(
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    [aria-current]:not([aria-current="false"]),
+    .chosen,
+    .primary,
+    .default
+  ),
+  .node[aria-selected="true"],
+  .doc-tab[aria-selected="true"],
+  .entry[aria-selected="true"],
+  .template-tile.chosen,
+  .device-row.chosen,
+  .step[aria-current="step"] {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  :is(button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 3px solid CanvasText;
+    outline-offset: 1px;
+  }
+
+  .segmented-indicator {
+    display: none;
+  }
+
+  /* What only its colour tells keeps it. */
+  .swatch,
+  .gradient-bar,
+  .sketch-swatch,
+  .sketch-dot,
+  .setup-dot,
+  .doc-dirty,
+  .tool .state,
+  #check-list .mark,
+  progress {
+    forced-color-adjust: none;
+  }
 }

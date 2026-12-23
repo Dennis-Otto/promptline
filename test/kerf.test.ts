@@ -313,7 +313,7 @@ describe("the kerf of a layer that cuts", () => {
     const rows = layerRows(plate(), textOf("de"));
     assert.match(
       rows,
-      /data-layer="layer-1"[\s\S]*?<input class="kerf-input" data-act="kerf" name="kerf" value="0.2" placeholder="Fuge"[^>]*aria-label="Die Schnittfuge von Cut in mm"/,
+      /data-layer="layer-1"[\s\S]*?<span class="value-name">Fuge<\/span><input class="kerf-input" data-act="kerf" name="kerf" value="0.2" placeholder="–"[^>]*aria-label="Die Schnittfuge von Cut in mm"/,
     );
     assert.match(rows, /data-layer="plain"[\s\S]*?name="kerf" value=""/);
     assert.equal(

@@ -900,6 +900,12 @@ const EN = {
   "layers.material": "Material…",
   "layers.laserHint":
     "What the laser does on this layer, which goes to xTool Studio: on the X1 the values that xTool Studio shows for its module",
+  "layers.power": "Power",
+  "layers.speed": "Speed",
+  "layers.passes": "Passes",
+  "layers.lines": "Lines",
+  "layers.dpi": "Resolution",
+  "layers.dot": "Dot time",
   "layers.powerOf": "Power of {name}",
   "layers.speedOf": "Speed of {name}",
   "layers.passesOf": "Passes of {name}",
@@ -1094,6 +1100,8 @@ const EN = {
   "menu.flipHorizontal": "Flip Horizontally",
   "menu.flipVertical": "Flip Vertically",
   "check.title": "Check for the machine",
+  "check.ready": "Ready",
+  "check.look": "to check",
   "check.ok": "Ready for xTool Studio: nothing to fix.",
   "check.outside":
     "{count} {count:object reaches|objects reach} beyond the artboard: move {count:it|them} onto it, or make the artboard larger.",
@@ -1500,6 +1508,7 @@ const EN = {
   "plates.show":
     "Shows plate {at}, which xTool Studio opens: {what}. A double click names it.",
   "plates.add": "Add a plate beside the last",
+  "plates.addShort": "Plate",
   "plates.earlier": "Earlier plates",
   "plates.later": "Later plates",
   "plates.remove": "Remove the empty plate {at}",
@@ -3924,6 +3933,10 @@ const EN = {
   "start.idea.series.hint": "One for each name",
   "start.idea.series.prompt":
     "Design a key ring with a name and a hole, and make a series of it for names that you ask me for.",
+  "start.idea.organizer": "Drawer organizer",
+  "start.idea.organizer.hint": "Boards with joints",
+  "start.idea.organizer.prompt":
+    "A drawer organizer of 300 × 200 × 50 mm outside from my material: a long compartment for pens at the front and four smaller ones behind it, its boards with finger joints, nested on the artboard.",
   "start.idea.ornament": "Christmas ornament",
   "start.idea.ornament.hint": "Filigree, to hang",
   "start.idea.ornament.prompt":
@@ -4034,6 +4047,15 @@ const EN = {
   "setup.title": "Welcome to Promptline",
   "setup.intro":
     "Everything is set to start; change what doesn't fit. You find it all again in the settings.",
+  "setup.step.describe": "Describe it",
+  "setup.step.describe.hint":
+    "Say in the chat what you want to make, or draw it yourself.",
+  "setup.step.check": "Check it",
+  "setup.step.check.hint":
+    "Promptline looks for what goes wrong on your machine.",
+  "setup.step.make": "Make it",
+  "setup.step.make.hint":
+    "It opens in xTool Studio with the settings of each layer.",
   "setup.machine": "Your machine",
   "setup.machine.x1": "laser",
   "setup.machine.c1": "cutter",
@@ -5654,6 +5676,12 @@ const DE: Record<MessageKey, string> = {
   "layers.material": "Material …",
   "layers.laserHint":
     "Was der Laser auf dieser Ebene macht, das nach xTool Studio geht: auf dem X1 die Werte, die xTool Studio für sein Modul zeigt",
+  "layers.power": "Leistung",
+  "layers.speed": "Tempo",
+  "layers.passes": "Durchgänge",
+  "layers.lines": "Linien",
+  "layers.dpi": "Auflösung",
+  "layers.dot": "Punktdauer",
   "layers.powerOf": "Leistung von {name}",
   "layers.speedOf": "Geschwindigkeit von {name}",
   "layers.passesOf": "Durchgänge von {name}",
@@ -5845,6 +5873,8 @@ const DE: Record<MessageKey, string> = {
   "menu.flipHorizontal": "Horizontal spiegeln",
   "menu.flipVertical": "Vertikal spiegeln",
   "check.title": "Für die Maschine prüfen",
+  "check.ready": "Bereit",
+  "check.look": "zu prüfen",
   "check.ok": "Bereit für xTool Studio: nichts zu beheben.",
   "check.outside":
     "{count} {count:Objekt ragt|Objekte ragen} über die Arbeitsfläche hinaus: Schieb {count:es|sie} ganz darauf oder mach die Arbeitsfläche größer.",
@@ -6260,6 +6290,7 @@ const DE: Record<MessageKey, string> = {
   "plates.show":
     "Zeigt Platte {at}, die xTool Studio öffnet: {what}. Ein Doppelklick benennt sie.",
   "plates.add": "Eine Platte hinter der letzten hinzufügen",
+  "plates.addShort": "Platte",
   "plates.earlier": "Frühere Platten",
   "plates.later": "Spätere Platten",
   "plates.remove": "Die leere Platte {at} entfernen",
@@ -8728,6 +8759,10 @@ const DE: Record<MessageKey, string> = {
   "start.idea.series.hint": "Einer pro Name",
   "start.idea.series.prompt":
     "Entwirf einen Schlüsselanhänger mit Namen und Loch und mach daraus eine Serie für Namen, nach denen du mich fragst.",
+  "start.idea.organizer": "Schubladeneinsatz",
+  "start.idea.organizer.hint": "Bretter mit Zinken",
+  "start.idea.organizer.prompt":
+    "Ein Schubladeneinsatz von 300 × 200 × 50 mm außen aus meinem Material: vorn ein langes Fach für Stifte, dahinter vier kleinere, die Bretter mit Fingerzinken und auf der Arbeitsfläche verschachtelt.",
   "start.idea.ornament": "Weihnachtsschmuck",
   "start.idea.ornament.hint": "Filigran, zum Aufhängen",
   "start.idea.ornament.prompt":
@@ -8845,6 +8880,15 @@ const DE: Record<MessageKey, string> = {
   "setup.title": "Willkommen bei Promptline",
   "setup.intro":
     "Alles ist zum Loslegen eingestellt; ändere, was nicht passt. Du findest alles später in den Einstellungen wieder.",
+  "setup.step.describe": "Beschreiben",
+  "setup.step.describe.hint":
+    "Sag im Chat, was du machen möchtest, oder zeichne es selbst.",
+  "setup.step.check": "Prüfen",
+  "setup.step.check.hint":
+    "Promptline sucht, was auf deiner Maschine schiefgehen würde.",
+  "setup.step.make": "Herstellen",
+  "setup.step.make.hint":
+    "In xTool Studio öffnet es sich mit den Einstellungen jeder Ebene.",
   "setup.machine": "Deine Maschine",
   "setup.machine.x1": "Laser",
   "setup.machine.c1": "Schneideplotter",

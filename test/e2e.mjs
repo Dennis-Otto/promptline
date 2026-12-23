@@ -432,6 +432,7 @@ The page says: ${JSON.stringify(shown)}`);
         (await page.$("#start-page textarea")) === null,
       `The start page offers ${start} at once, and a field of its own: ${(await page.$("#start-page textarea")) !== null}.`,
     );
+    await startPageRoom(page, app);
     const firstNames = await page.$$eval("#doc-tabs .doc-name", (all) =>
       all.map((each) => each.textContent).join(),
     );
@@ -22074,6 +22075,105 @@ const NO_UPSCALE_MODEL = {
  * checked.
  */
 const NO_KEY_CHECK = { PROMPTLINE_KEY_CHECK_URL: "http://127.0.0.1:9" };
+
+/**
+ * The window at its smallest: the start page lies between the tools and the sidebar and
+ * above the status bar, covering none of them, and takes the room of the sidebar once
+ * that is hidden; the way to xTool Studio and each panel of the sidebar have their names,
+ * and the check says in words, to a screen reader as well, how the drawing stands.
+ */
+async function startPageRoom(page, app) {
+  const sized = (width, height) =>
+    app.evaluate(
+      ({ BrowserWindow }, [width, height]) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        const before = window.getContentSize();
+        window.unmaximize();
+        window.setContentSize(width, height);
+        return before;
+      },
+      [width, height],
+    );
+  const placed = () =>
+    page.evaluate(() => {
+      const box = (selector) =>
+        document.querySelector(selector).getBoundingClientRect();
+      const [start, tools, sidebar, status] = [
+        "#start-page",
+        "#tools",
+        "#sidebar",
+        "#statusbar",
+      ].map(box);
+      return {
+        width: innerWidth,
+        clear:
+          start.left >= tools.right &&
+          start.bottom <= status.top &&
+          (sidebar.width === 0 || start.right <= sidebar.left),
+        // How far its middle lies from the middle of the room that it has.
+        off: Math.abs(
+          (start.left + start.right) / 2 -
+            (tools.right + (sidebar.width === 0 ? innerWidth : sidebar.left)) /
+              2,
+        ),
+      };
+    });
+  const before = await sized(900, 560);
+  await page.waitForFunction(() => innerWidth === 900, null, {
+    timeout: 10_000,
+  });
+  const beside = await placed();
+  expect(
+    beside.clear && beside.off < 8,
+    `Beside the sidebar, the start page lies ${JSON.stringify(beside)}.`,
+  );
+  await page.click('[data-command="sidebar"]');
+  await page.waitForFunction(
+    () => document.querySelector("#sidebar").getClientRects().length === 0,
+    null,
+    { timeout: 5_000 },
+  );
+  const alone = await placed();
+  expect(
+    alone.clear && alone.off < 8,
+    `Without the sidebar, the start page lies ${JSON.stringify(alone)}.`,
+  );
+  await page.click('[data-command="sidebar"]');
+  await page.waitForFunction(
+    () => document.querySelector("#sidebar").getClientRects().length > 0,
+    null,
+    { timeout: 5_000 },
+  );
+  await sized(1280, 800);
+  await page.waitForFunction(() => innerWidth === 1280, null, {
+    timeout: 10_000,
+  });
+  const names = await page.$$eval(
+    '#titlebar [data-command="open-in-xtool"] span, .segmented [data-panel] span',
+    (all) =>
+      all.map((each) =>
+        each.offsetWidth > 20 && each.scrollWidth <= each.clientWidth
+          ? each.textContent.trim()
+          : `${each.textContent.trim()}, cut off`,
+      ),
+  );
+  expect(
+    names.join("|") ===
+      "Open in xTool Studio|Chat|Layers|Inspector|History|Features",
+    `The title bar and the sidebar name ${names.join("|")}.`,
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#check").getAttribute("aria-label") ===
+      "Check for the machine: Ready",
+    null,
+    { timeout: 10_000 },
+  );
+  await sized(...before);
+  await page.waitForFunction((width) => innerWidth === width, before[0], {
+    timeout: 10_000,
+  });
+}
 
 /**
  * A picture too coarse for its size, as a user finds it: placed far larger than its

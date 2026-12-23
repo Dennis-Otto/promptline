@@ -209,6 +209,15 @@ describe("the setup of the first start", () => {
       null,
       "de",
     );
+    // First how one works here, each step with the icon of its button in the window.
+    assert.deepEqual(
+      [
+        ...asking.matchAll(
+          /<li class="setup-step"><svg class="lucide setup-step-icon"[\s\S]*?<\/svg><strong>([^<]+)<\/strong><span class="setup-step-text">[^<]+<\/span><\/li>/g,
+        ),
+      ].map(([, step]) => step),
+      ["Beschreiben", "Prüfen", "Herstellen"],
+    );
     assert.match(asking, /<option value="de" selected>Deutsch<\/option>/);
     assert.match(
       asking,

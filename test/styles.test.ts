@@ -159,6 +159,18 @@ describe("the colours of the words", () => {
         look,
       );
       readable(properties, ["var(--on-accent)"], [["var(--accent)"]], look);
+      // On the sidebar, whose material lets the drawing shine through: over a black
+      // engraving and over white paper, on a filled row of it as well.
+      const glass = ["#000000", "#ffffff"].flatMap((drawing) => [
+        [drawing, "var(--material)"],
+        [drawing, "var(--material)", "var(--fill)"],
+      ]);
+      readable(
+        properties,
+        ["var(--text)", "var(--text-secondary)"],
+        glass,
+        look,
+      );
       // The ring of the focus, as a control: 3 to 1.
       readable(
         properties,
@@ -307,24 +319,51 @@ describe("the styles of the window and of the phone", () => {
     }
   });
 
-  it("give the buttons at the bottom of every sheet of the window their look", () => {
-    // By the class that they all have, not by a list of sheets that a new one is missing in.
+  it("give every sheet of the window its look by one class", () => {
+    // Not by a list of sheets that a new one is missing in, as two sheets were, which
+    // came as wide as their longest line, with bare words for their buttons.
+    const buttons = ".sheet :is(.sheet-buttons, .alert-buttons)";
+    assert.match(bodyOf(STYLES.window, buttons), /display: flex/);
     assert.match(
-      bodyOf(STYLES.window, ".sheet .sheet-buttons"),
-      /display: flex/,
-    );
-    assert.match(
-      bodyOf(STYLES.window, ".sheet .sheet-buttons button.primary"),
+      bodyOf(STYLES.window, `${buttons} button:is(.primary, .default)`),
       /background: var\(--accent\)/,
     );
+    assert.match(bodyOf(STYLES.window, ".sheet"), /width: min\(440px/);
     const page = readFileSync(path.join(RENDERER, "index.html"), "utf8");
-    const sheets = page
-      .split("<dialog")
-      .filter((each) => each.includes("sheet-buttons"));
-    assert.ok(sheets.length > 5);
-    for (const sheet of sheets) {
-      assert.match(sheet, /^[^>]*class="glass sheet"/, sheet.slice(0, 60));
+    const dialogs = [...page.matchAll(/<dialog\s([^>]*)>/g)].map(
+      ([, attributes]) => ({
+        id: /id="([^"]+)"/.exec(attributes as string)?.[1] ?? "",
+        sheet: /class="glass sheet"/.test(attributes as string),
+      }),
+    );
+    assert.ok(dialogs.length > 30);
+    // A question, the search and the two with a × at their head are laid out apart.
+    assert.deepEqual(
+      dialogs
+        .filter(({ sheet }) => !sheet)
+        .map(({ id }) => id)
+        .sort(),
+      ["alert", "palette", "settings", "shortcuts"],
+    );
+  });
+
+  it("frame what is chosen in the contrast themes of Windows, which take its ground away", () => {
+    const [, forced = ""] = STYLES.window.split(
+      "@media (forced-colors: active)",
+    );
+    const framed = [...forced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(
+      ([, , body]) => /outline: 3px solid Highlight;/.test(body as string),
+    )?.[1];
+    for (const state of [
+      '[aria-pressed="true"]',
+      '[aria-selected="true"]',
+      ".primary",
+      ".default",
+    ]) {
+      assert.ok(framed?.includes(state), `${state} has no frame.`);
     }
+    // A colour to choose is that colour, not the one of the theme.
+    assert.match(forced, /\.swatch,[\s\S]*forced-color-adjust: none;/);
   });
 });
 

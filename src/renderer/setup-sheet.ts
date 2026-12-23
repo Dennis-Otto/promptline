@@ -1,10 +1,12 @@
 /**
- * The setup of the first start, as one sheet with everything chosen already: the
+ * The setup of the first start, as one sheet: how one works with Promptline in three
+ * steps, then everything that it asks, chosen already: the
  * language, the machine whose working area a new document starts with, whether Claude
  * Code and Codex are ready for the chat, and the way to pair the X1 or the C1. Each
  * choice takes effect at once, so one button starts. As plain functions, so that the
  * tests run them without a page.
  */
+import { type IconNode, MessageSquare, Send, ShieldCheck } from "lucide";
 import { MACHINES } from "../shared/document/machines.ts";
 import {
   LANGUAGE_NAMES,
@@ -15,6 +17,7 @@ import {
 import type { Settings } from "../shared/settings.ts";
 import { escapeHtml } from "./html.ts";
 import { machineName } from "./inspector.ts";
+import { iconSvg } from "./layers.ts";
 
 /** Not there, there but not signed in, too old, or ready for the chat. */
 export type AgentState = "missing" | "signed-out" | "outdated" | "ready";
@@ -42,6 +45,16 @@ export type AgentReadiness = {
   readonly claude: AgentState;
   readonly codex: AgentState;
 } | null;
+
+/**
+ * How one works with Promptline, each step with the icon that its button has in the
+ * window: describe it in the chat, check it for the machine, open it in xTool Studio.
+ */
+const STEPS: readonly (readonly [step: string, icon: IconNode])[] = [
+  ["describe", MessageSquare],
+  ["check", ShieldCheck],
+  ["make", Send],
+];
 
 /** The sheet as HTML, with the choices of the settings and the state of the agents. */
 export function setupSheetHtml(
@@ -80,7 +93,13 @@ export function setupSheetHtml(
       `<span class="setup-state" role="status">${escapeHtml(text(said as MessageKey))}</span>${button}</li>`
     );
   };
+  const steps = STEPS.map(
+    ([step, icon]) =>
+      `<li class="setup-step">${iconSvg(icon).replace('class="lucide"', 'class="lucide setup-step-icon"')}<strong>${escapeHtml(text(`setup.step.${step}` as MessageKey))}</strong>` +
+      `<span class="setup-step-text">${escapeHtml(text(`setup.step.${step}.hint` as MessageKey))}</span></li>`,
+  ).join("");
   return (
+    `<ol class="setup-steps">${steps}</ol>` +
     `<p class="setup-intro">${escapeHtml(text("setup.intro"))}</p>` +
     `<div class="settings-group">` +
     `<label class="setting"><span>${escapeHtml(text("settings.language"))}</span><select name="language">${languages}</select></label>` +
