@@ -177,7 +177,7 @@ describe("the fit of each part, kept while it and the parts near it stay", () =>
     same(boxes);
   });
 
-  it("works out again only the parts round one that moved", () => {
+  it("takes a fraction of the time that working out the fit takes", () => {
     const { planned } = planOf(boxDocument(), ASSEMBLED);
     const boxes = Array.from({ length: 40 }, (_, copy) =>
       planned.map(
@@ -212,5 +212,76 @@ describe("the fit of each part, kept while it and the parts near it stay", () =>
       again * 4 < first,
       `The fit kept took ${Math.round(again)} ms, worked out ${Math.round(first)} ms.`,
     );
+  });
+
+  it("works out again only the part that moved and those near it", () => {
+    const { planned } = planOf(boxDocument(), ASSEMBLED);
+    // Boxes in a row, far from each other. Each part notes when its outline is asked
+    // for, as only working out its fit does.
+    const worked = new Set<string>();
+    const boxes = Array.from({ length: 8 }, (_, copy) =>
+      planned.map((each): ChosenPart => {
+        const name = `${each.name} ${copy}`;
+        const { outline } = each.part;
+        const [x, y, z] = each.placement.at;
+        return {
+          name,
+          placement: { ...each.placement, at: [x + copy * 400, y, z] },
+          part: Object.defineProperty({ ...each.part }, "outline", {
+            get: () => {
+              worked.add(name);
+              return outline;
+            },
+          }),
+        };
+      }),
+    ).flat();
+    const workedOut = (placed: readonly ChosenPart[], thickness = T) => {
+      worked.clear();
+      partFits(placed, thickness);
+      return [...worked].sort();
+    };
+    const all = boxes.map((each) => each.name).sort();
+    assert.deepEqual(workedOut(boxes), all);
+    assert.deepEqual(workedOut(boxes), []);
+    // One lid lifted by a mm: the parts of its box, and none of another.
+    const lifted = boxes.map((each): ChosenPart => {
+      const [x, y, z] = each.placement.at;
+      return each.name === "Lid 3"
+        ? { ...each, placement: { ...each.placement, at: [x, y, z + 1] } }
+        : each;
+    });
+    assert.deepEqual(workedOut(lifted), [
+      "Back 3",
+      "Bottom 3",
+      "Front 3",
+      "Left 3",
+      "Lid 3",
+      "Right 3",
+    ]);
+    assert.deepEqual(partFits(lifted, T), partFitsBefore(lifted, T));
+    // Another thickness of the material: every part.
+    assert.deepEqual(workedOut(lifted, 4), all);
+    // The front of a box drawn anew without its fingers, where it stood: the parts of
+    // its box, whose slots it leaves empty now.
+    workedOut(boxes);
+    const redrawn = boxes.map((each): ChosenPart => {
+      const { x, y, width, height } = each.part.box;
+      return each.name === "Front 3"
+        ? {
+            ...each,
+            part: { ...each.part, outline: rectangle(x, y, width, height) },
+          }
+        : each;
+    });
+    assert.deepEqual(workedOut(redrawn), [
+      "Back 3",
+      "Bottom 3",
+      "Left 3",
+      "Lid 3",
+      "Right 3",
+    ]);
+    assert.deepEqual(partFits(redrawn, T), partFitsBefore(redrawn, T));
+    assert.notDeepEqual(partFits(redrawn, T), partFits(boxes, T));
   });
 });

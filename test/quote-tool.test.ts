@@ -206,8 +206,10 @@ describe("the quote for the chat", () => {
     );
     const [machine] = plate.machines;
     assert.equal(machine?.device, "x1");
-    const time = Math.round(((machine?.seconds ?? 0) / 3600) * 36 * 100) / 100;
-    assert.ok(Math.abs((machine?.cost ?? 0) - time) <= 0.01);
+    // Both parts are cut, 600 mm in all, which takes the machine a while at 36 an hour.
+    const { seconds, cost } = machine ?? { seconds: 0, cost: 0 };
+    assert.ok(seconds > 5, `${seconds} s`);
+    assert.ok(Math.abs(cost - (seconds / 3600) * 36) < 0.0101, `${cost}`);
     assert.equal(quote.piece.assembly, 4);
     assert.deepEqual(quote.setup, { minutes: 15, cost: 6 });
     assert.equal(quote.one.count, 1);

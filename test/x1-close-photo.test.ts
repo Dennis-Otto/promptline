@@ -8,6 +8,8 @@ import {
   BED_Z,
   DOT_ZERO_Z,
   MOSAIC_LIGHT_WAIT,
+  MOSAIC_SETTLE,
+  NEAR_DOT_ZERO_Z,
   NEAR_OFFSET,
   SCALES,
 } from "../src/main/x1/laser.ts";
@@ -34,6 +36,25 @@ import {
   X1_LENS,
   X1_SENSOR,
 } from "./x1-bench.ts";
+
+describe("the heights that the photos of an X1 are made straight at", () => {
+  it("are those measured on one, as the bench of these tests takes them from the laser itself", () => {
+    // xTool Studio's thick_offset of the X1; and 3 mm plywood on the honeycomb, which the
+    // red dot measured there at 58.5 to 59.1 mm.
+    assert.equal(DOT_ZERO_Z, 34.5);
+    const plywood = DOT_ZERO_Z - BED_Z + 3;
+    assert.ok(plywood >= 58.5 && plywood <= 59.1, `${plywood}`);
+    // Its distance from the dot and its height came to 153.1 mm in four measurements, so
+    // that its top lies some 94 mm below the board that the close camera was calibrated on.
+    assert.equal(NEAR_DOT_ZERO_Z, 153.1);
+    assert.equal(Math.round(NEAR_DOT_ZERO_Z - plywood), 94);
+  });
+
+  it("come from photos that wait as long as those of xTool Studio: 3 s for the light, 1.5 s for the head to rest", () => {
+    assert.equal(MOSAIC_LIGHT_WAIT, 3000);
+    assert.equal(MOSAIC_SETTLE, 1500);
+  });
+});
 
 describe("a measurement of the height by the red dot", () => {
   it("joins nine photos of the close camera into one clean photo, where the material lies 2 mm higher than said and the head stops a little off", async () => {

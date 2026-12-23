@@ -9,8 +9,8 @@ import {
   faceFrame,
   frameOf,
   type Placement,
+  pointsBox,
   type Vector,
-  worldBox,
   worldPoint,
 } from "../src/shared/document/assembly.ts";
 import { boxPanels } from "../src/shared/document/box.ts";
@@ -284,12 +284,19 @@ export function storedCanvas(plan: DecalPlan): StoredCanvas {
   };
 }
 
-/** A body as SolidCraft measures it where it built a part as the plate says. */
+/**
+ * A body as SolidCraft measures it where it built a part as the plate says: its box is
+ * that of its material, which is smaller than that of its plate's where it is tilted.
+ */
 export function measuredBody(each: PlannedPart): MeasuredBody {
-  const { centroid, box } = each.part;
+  const { centroid, box, outline } = each.part;
   return {
     name: each.name,
-    bbox: worldBox(each.placement, each.part.box, T),
+    bbox: pointsBox(
+      each.placement,
+      outline.map(([x, y]): [number, number] => [x - box.x, y - box.y]),
+      T,
+    ),
     volume_mm3: each.part.area * T,
     center_of_mass: worldPoint(
       frameOf(each.placement),

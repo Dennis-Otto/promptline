@@ -193,6 +193,12 @@ describe("a tilt", () => {
     assert.deepEqual(tiltedPoint([10, 5, 0], [5, 5, 0], quarter), [5, 10, 0]);
     // A point on the axis stays.
     assert.deepEqual(tiltedPoint([5, 5, 9], [5, 5, 0], quarter), [5, 5, 9]);
+    // From a point off the axis on all three: 6, 2 and 7 mm from it, turned about z and x.
+    assert.deepEqual(tiltedPoint([10, 3, 9], [4, 1, 2], quarter), [2, 7, 9]);
+    assert.deepEqual(
+      tiltedPoint([10, 3, 9], [4, 1, 2], { axis: [1, 0, 0], degrees: 90 }),
+      [10, -6, 4],
+    );
     // No -0 is left.
     for (const value of tiltedPoint([0, 10, 0], [0, 0, 0], quarter)) {
       assert.equal(Object.is(value, -0), false);
@@ -257,6 +263,15 @@ describe("the box of a placed part in the world", () => {
         6,
       ),
       { min: [0, 0, 0], max: [6, 20, 40] },
+    );
+    // One that faces back runs to the left from its corner, its material before it.
+    assert.deepEqual(
+      worldBox(
+        { at: [52, 60, 41], facing: "back", turn: 0 },
+        { width: 50, height: 40 },
+        3,
+      ),
+      { min: [2, 57, 1], max: [52, 60, 41] },
     );
   });
 });
@@ -340,6 +355,10 @@ describe("the frame of an image on a face", () => {
     const roof = faceFrame([0, -Math.sin(slope), Math.cos(slope)]);
     near(roof.right, [1, 0, 0]);
     near(roof.up, [0, Math.cos(slope), Math.sin(slope)]);
+    // One that slopes to the right: its right goes down the slope, its up stays along y.
+    const side = faceFrame([Math.sin(slope), 0, Math.cos(slope)]);
+    near(side.right, [Math.cos(slope), 0, -Math.sin(slope)]);
+    near(side.up, [0, 1, 0]);
     // A wall turned by 45 degrees between the front and the right: its right level, its up along z.
     const h = Math.SQRT1_2;
     const wall = faceFrame([h, -h, 0]);
@@ -479,7 +498,9 @@ describe("the problems of a placement", () => {
   });
 
   it("say what is wrong with the part that it is glued on", () => {
-    assert.equal(placementProblem({ ...FLAT, on: "lid" }), null);
+    for (const on of ["a", "lid", "x".repeat(MAX_PART_ID)]) {
+      assert.equal(placementProblem({ ...FLAT, on }), null);
+    }
     for (const on of ["", "x".repeat(MAX_PART_ID + 1), 5, null]) {
       assert.equal(
         placementProblem({ ...FLAT, on }),
@@ -617,6 +638,11 @@ describe("the problems of a joint", () => {
       jointProblem({ ...HINGE, from: [0, 0, 0], to: [0.1, 0, 0] }),
       null,
     );
+    // The same point twice, far from the corner of the world.
+    assert.equal(
+      jointProblem({ ...HINGE, from: [10, 20, 30], to: [10, 20, 30] }),
+      "from and to lie at least 0.1 mm apart",
+    );
   });
 
   it("says how far a hinge turns, in degrees, and a slide moves, in mm", () => {
@@ -653,10 +679,10 @@ describe("the problems of an assembly", () => {
   it("are none for a right one, with or without a thickness or joints", () => {
     assert.equal(assemblyProblem(right), null);
     assert.equal(assemblyProblem({ parts: {} }), null);
-    assert.equal(
-      assemblyProblem({ parts: {}, thickness: MAX_ASSEMBLY_THICKNESS }),
-      null,
-    );
+    // From a veneer or a cardboard thinner than a mm to the thickest.
+    for (const thickness of [0.4, MAX_ASSEMBLY_THICKNESS]) {
+      assert.equal(assemblyProblem({ parts: {}, thickness }), null);
+    }
     assert.equal(assemblyProblem({ parts: {}, joints: {} }), null);
   });
 
@@ -739,6 +765,15 @@ describe("the problems of an assembly", () => {
     assert.equal(
       assemblyProblem({ ...right, joints: many }),
       "it has at most 100 joints",
+    );
+    const { j0: _, ...most } = many;
+    assert.equal(assemblyProblem({ ...right, joints: most }), null);
+    assert.equal(
+      assemblyProblem({
+        ...right,
+        joints: { ["x".repeat(MAX_JOINT_NAME)]: HINGE },
+      }),
+      null,
     );
     for (const name of [" ", "x".repeat(MAX_JOINT_NAME + 1)]) {
       assert.equal(

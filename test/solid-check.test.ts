@@ -219,6 +219,19 @@ describe("the check of a build of a box against its plates", () => {
         })),
         [picture("picture-side", "Front", "Front marks")],
       ],
+      // On a plane that leans by 10° from the face, about its right.
+      [
+        withCanvas("Front marks", (canvas) => ({
+          ...canvas,
+          plane: {
+            plane: {
+              ...canvas.plane.plane,
+              y_dir: [0, Math.sin(Math.PI / 18), Math.cos(Math.PI / 18)],
+            },
+          },
+        })),
+        [picture("picture-side", "Front", "Front marks")],
+      ],
       // The back's picture on the outside of the front: the right way round, a plate too far.
       [
         withCanvas("Front back marks", (canvas) => ({
@@ -273,13 +286,21 @@ describe("the check of a build of a box against its plates", () => {
         })),
         [picture("picture-size", "Front", "Front marks")],
       ],
-      // A hundredth of its height off, a picture is as large as it should be.
+      // Less than a hundredth of its height off, 0.3 mm of 40, a picture is as large as
+      // it should be; half a mm is more.
       [
         withCanvas("Front marks", (canvas) => ({
           ...canvas,
-          pixels: [1000, 401],
+          pixels: [1000, 403],
         })),
         [],
+      ],
+      [
+        withCanvas("Front marks", (canvas) => ({
+          ...canvas,
+          pixels: [1000, 405],
+        })),
+        [picture("picture-size", "Front", "Front marks")],
       ],
     ];
     // As the chat takes them, as JSON, where a mirror without a turn is one of 0°, not -0°.
@@ -287,6 +308,50 @@ describe("the check of a build of a box against its plates", () => {
       const found = problemsOf(NAMED, ASSEMBLED, alter);
       assert.deepEqual(JSON.parse(JSON.stringify(found)), problems);
     }
+  });
+
+  it("finds the same on a lid that stands open, tilted about an axis across all three", () => {
+    const lid = PLACED.lid as Placement;
+    const open = placedWith({
+      lid: { ...lid, tilt: { axis: [3, 2, 1], degrees: 35 } },
+    });
+    // What lies wrong with the lid alone: its fingers miss, as it stands open.
+    const wrongWith = (alter?: ReturnType<typeof withCanvas>) =>
+      problemsOf(NAMED, open, alter).filter(
+        ({ kind }) => kind.startsWith("picture") || kind.startsWith("body"),
+      );
+    assert.deepEqual(wrongWith(), []);
+    const turned = (degrees: number) =>
+      withCanvas("Lid marks", (canvas) => ({
+        ...canvas,
+        angle: canvas.angle + (degrees * Math.PI) / 180,
+      }));
+    for (const degrees of [30, -120]) {
+      assert.deepEqual(wrongWith(turned(degrees)), [
+        { kind: "picture-turned", part: "Lid", picture: "Lid marks", degrees },
+      ]);
+    }
+    assert.deepEqual(
+      wrongWith(
+        withCanvas("Lid marks", (canvas) => ({
+          ...canvas,
+          center: [canvas.center[0], canvas.center[1] - 0.3],
+        })),
+      ),
+      [{ kind: "picture-place", part: "Lid", picture: "Lid marks" }],
+    );
+  });
+
+  it("takes the first of two bodies of a name, as SolidCraft lists them", () => {
+    const twice = (built: BuiltDesign): BuiltDesign => {
+      const lid = built.bodies.find((body) => body.name === "Lid");
+      assert.ok(lid);
+      return {
+        ...built,
+        bodies: [...built.bodies, { ...lid, volume_mm3: 1 }],
+      };
+    };
+    assert.deepEqual(problemsOf(NAMED, ASSEMBLED, twice), []);
   });
 
   it("finds a picture of a kind that SolidCraft doesn't take, such as a GIF", () => {
@@ -376,6 +441,19 @@ describe("the check of a build of a box against its plates", () => {
     const { parts, planned } = planOf(turned, placedWith({ lid }));
     const ids = ["Picture back"];
     const none = new Map<string, unknown>();
+    // On the first plate of the second row, 240 mm down the canvas, its place counts
+    // from the corner of that plate.
+    const lower = boxDocument(
+      { plates: 4, plateNames: ["", "", "", "Lid outside"] },
+      [{ ...picture, transform: [1, 0, 0, 1, 20, 270] }],
+    );
+    assert.deepEqual(
+      backOf(lower, planOf(lower, placedWith({ lid })).planned, none, {
+        plate: 3,
+        ids,
+      }),
+      { part: "Lid", id: "lid", x: -10, y: 15 },
+    );
     // A part that has a back, or that lies on the plate itself, is none.
     assert.equal(
       backOf(turned, planned, new Map([["lid", {}]]), { plate: 1, ids }),
@@ -456,16 +534,18 @@ describe("the check of a build of a box against its plates", () => {
       problemsOf(NAMED, ASSEMBLED),
     );
     const mark = text("Mark", 55, 35, 3, 4);
-    assert.deepEqual(
-      problemsOf(
-        boxDocument({ plateNames: ["Außen", "Innen"] }, [mark]),
-        ASSEMBLED,
-      ),
-      [
-        ...problemsOf(NAMED, ASSEMBLED),
-        { kind: "side-in", part: "Bottom", plateName: "Außen" },
-      ],
-    );
+    for (const marks of [[mark], [letter, mark]]) {
+      assert.deepEqual(
+        problemsOf(
+          boxDocument({ plateNames: ["Außen", "Innen"] }, marks),
+          ASSEMBLED,
+        ),
+        [
+          ...problemsOf(NAMED, ASSEMBLED),
+          { kind: "side-in", part: "Bottom", plateName: "Außen" },
+        ],
+      );
+    }
   });
 
   it("takes engraved backs on plates without names as the box is built", () => {
@@ -594,6 +674,44 @@ describe("the check of a build of a box against its plates", () => {
         ],
       })),
       [{ kind: "overlap", a: "Front", b: "Left", volume: 27 }],
+    );
+  });
+
+  it("finds a peg that turns in the hole of a wall without a joint, once it is assembled", () => {
+    // A peg of 7.8 mm through the hole of 8 mm for the cable, flush with the right wall.
+    const peg = {
+      ...(NAMED.objects.cable as DrawObject),
+      id: "peg",
+      name: "Peg",
+      radiusX: 3.9,
+      radiusY: 3.9,
+      transform: [1, 0, 0, 1, 240, 150],
+      process: "cut",
+    } as DrawObject;
+    const assembly = placedWith({
+      peg: { at: [100, 6.1, 23.9], facing: "right", turn: 0 },
+    });
+    const document = boxDocument({ assembly }, [peg]);
+    assert.deepEqual(problemsOf(document, assembly), [
+      { kind: "turns-free", part: "Peg", base: "Right" },
+    ]);
+    const turning: Assembly = {
+      ...assembly,
+      joints: {
+        Turn: {
+          kind: "hinge",
+          part: "peg",
+          base: "right",
+          from: [97, 10, 20],
+          to: [100, 10, 20],
+          min: -180,
+          max: 180,
+        },
+      },
+    };
+    assert.deepEqual(
+      problemsOf({ ...document, assembly: turning }, turning),
+      [],
     );
   });
 
@@ -1186,6 +1304,19 @@ describe("the pictures that SolidCraft keeps", () => {
         params: { canvas: "Front back marks", center: [-25, -10] },
       },
     ]);
+    // From wherever on its face, back to its middle: the lid's lies on its material.
+    const lid = planned.flatMap((each) =>
+      each.decals.filter((decal) => decal.name === "Lid marks"),
+    )[0] as DecalPlan;
+    assert.deepEqual(
+      centreMoves(planned, [{ ...storedCanvas(lid), center: [3, 4] }]),
+      [
+        {
+          command: "canvas.edit",
+          params: { canvas: "Lid marks", center: [0, 0] },
+        },
+      ],
+    );
     // Where each lies as it should, or is missing, nothing moves.
     assert.deepEqual(centreMoves(planned, perfectBuild(planned).canvases), []);
     assert.deepEqual(centreMoves(planned, []), []);
@@ -1291,6 +1422,22 @@ describe("the faces, the letters and the fit of the assembled parts", () => {
     assert.equal(faceSides(lifted, T, true)?.get("Bottom"), "in");
     assert.equal(faceSides(planned, T, false), null);
     assert.equal(faceSides(planned.slice(0, 1), T, true), null);
+    // Two parts have a middle, and the box the same sides wherever it stands.
+    assert.deepEqual(
+      faceSides(planned.slice(0, 2), T, true),
+      new Map([
+        ["Bottom", "in"],
+        ["Lid", "out"],
+      ]),
+    );
+    const away = planned.map((each) => {
+      const [x, y, z] = each.placement.at;
+      return {
+        ...each,
+        placement: { ...each.placement, at: [x + 400, y - 300, z] },
+      };
+    }) as PlannedPart[];
+    assert.deepEqual(faceSides(away, T, true), faceSides(planned, T, true));
   });
 
   it("find the faces that face the other way than most, where two or more face the usual way", () => {
@@ -1321,6 +1468,23 @@ describe("the faces, the letters and the fit of the assembled parts", () => {
       { kind: "side-out", part: "Lid", plateName: "Innen" },
     ];
     assert.deepEqual(culprits(problems), problems.slice(1));
+    // Each sign alone that a part lies wrong takes the fit of the others for its result.
+    const wrong: BuildProblem = { kind: "fit-empty", part: "Lid", length: 9 };
+    for (const sign of [
+      { kind: "mark-upside-down", part: "Lid", marks: "A" },
+      { kind: "mark-sideways", part: "Lid", marks: "A" },
+      { kind: "side-in", part: "Lid", plateName: "Außen" },
+      { kind: "side-out", part: "Lid", plateName: "Innen" },
+      { kind: "side-odd", part: "Lid", plateName: "1" },
+      { kind: "below-floor", part: "Lid", length: 3 },
+      { kind: "floating", part: "Lid" },
+    ] satisfies BuildProblem[]) {
+      assert.deepEqual(
+        culprits([...problems.slice(0, 2), wrong, sign]),
+        [wrong, sign],
+        sign.kind,
+      );
+    }
     const fits = problems.slice(0, 2);
     const kept = culprits(fits);
     assert.deepEqual(kept, fits);
@@ -1404,6 +1568,11 @@ describe("the faces, the letters and the fit of the assembled parts", () => {
     const { planned } = planOf(NAMED, ASSEMBLED);
     assert.deepEqual(fitProblems(planned, T, false), []);
     assert.deepEqual(fitProblems(planned.slice(0, 1), T, true), []);
+    // Two are enough to lie wrong: nothing fills the slots of the bottom and the lid.
+    assert.deepEqual(
+      fitProblems(planned.slice(0, 2), T, true).map(({ kind }) => kind),
+      ["floating", "fit-empty", "floating", "fit-empty"],
+    );
     assert.deepEqual(uprightProblems(NAMED, planned, false), []);
     // The lid and the bottom lie flat in the box: their letters have no up.
     assert.deepEqual(

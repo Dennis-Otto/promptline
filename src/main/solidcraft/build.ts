@@ -679,7 +679,7 @@ async function built(
       await buildPart(link, build, thickness);
     } catch (error) {
       // SolidCraft closed takes none of the parts after it either.
-      if (error instanceof SolidcraftError && error.problem === "closed") {
+      if (isClosed(error)) {
         throw error;
       }
       refused.push({ part: each.name, why: (error as Error).message });
@@ -881,6 +881,11 @@ async function built(
       saved: fileHash(options.read, design),
     },
   };
+}
+
+/** Whether a step failed as SolidCraft was closed in the middle of the work, rather than refused it. */
+function isClosed(error: unknown): boolean {
+  return error instanceof SolidcraftError && error.problem === "closed";
 }
 
 /**
@@ -1234,8 +1239,9 @@ export function solidcraftHost(
         const saved = (last as LastBuild).record.saved;
         const known =
           saved !== null && fileHash(files.read, result.file) === saved;
-        // What the user changed in SolidCraft since, the views measure anew.
-        if (open?.dirty && kept) {
+        // What the user changed in SolidCraft since, saved there or not, the views
+        // measure anew.
+        if (open && kept && (open.dirty || !known)) {
           kept.memo = viewMemo();
         }
         const memo = (last as LastBuild).memo;
@@ -1286,7 +1292,13 @@ export function solidcraftHost(
                 .command("doc.open", { path: saved, new_tab: true })
                 .then(
                   () => true,
-                  () => false,
+                  (error: unknown) => {
+                    // SolidCraft closed says nothing of whether it has the design.
+                    if (isClosed(error)) {
+                      throw error;
+                    }
+                    return false;
+                  },
                 ))));
         if (!shown) {
           throw new DocumentError(

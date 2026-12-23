@@ -75,6 +75,19 @@ describe("the model packed for the 3D view of the window", () => {
     assert.ok(!sameShape(shape, packShape(SQUARE, [])));
     assert.ok(!sameShape(shape, packShape(SQUARE, [HOLE, HOLE])));
     assert.ok(!sameShape(shape, packShape(HOLE, [SQUARE])));
+    // One point of all moved, the first or the last, is another shape; so are the same
+    // points shared out among the holes otherwise.
+    const [first, ...others] = SQUARE as [Point, ...Point[]];
+    assert.ok(!sameShape(shape, packShape([[1, first[1]], ...others], [HOLE])));
+    assert.ok(
+      !sameShape(shape, packShape(SQUARE, [[...HOLE.slice(0, 2), [6, 7]]])),
+    );
+    assert.ok(
+      !sameShape(
+        packShape(SQUARE, [HOLE, SQUARE]),
+        packShape(SQUARE, [[...HOLE, first], others]),
+      ),
+    );
     assert.ok(
       !sameShape(shape, packShape([...SQUARE, [0, 5]], [HOLE.slice(1)])),
     );

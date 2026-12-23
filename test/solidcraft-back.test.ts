@@ -32,6 +32,7 @@ function solid(
   bodies: readonly {
     name: string;
     bbox: { min: number[]; max: number[] };
+    volume_mm3?: number;
     faces?: unknown[] | null;
     svg?: string | null;
   }[],
@@ -39,7 +40,7 @@ function solid(
 ) {
   return fakeLink({
     "inspect.measure": () => ({
-      bodies: bodies.map(({ name, bbox }) => ({ name, bbox })),
+      bodies: bodies.map(({ faces: _faces, svg: _svg, ...body }) => body),
     }),
     "model.faces": (args) => {
       const faces = bodies.find((body) => body.name === args.body)?.faces;
@@ -219,6 +220,45 @@ describe("the design read back from SolidCraft", () => {
         },
       },
     ]);
+  });
+
+  it("finds how thick a part of the user's is as it stands, facing any way or at a slant", async () => {
+    const slope = Math.SQRT1_2;
+    const fake = solid([
+      {
+        // A wall of 40 × 60 mm that stands across y, and one across x.
+        name: "Wall",
+        bbox: { min: [0, 10, 0], max: [40, 13, 60] },
+        // Less than its box, as of a pocket in it: it is as thick as before.
+        volume_mm3: 6000,
+        faces: [plane([0, -1, 0], [20, 10, 30], 2400)],
+        svg: rectSvg(40, 60),
+      },
+      {
+        name: "Side",
+        bbox: { min: [50, 0, 0], max: [56, 40, 60] },
+        faces: [plane([1, 0, 0], [56, 20, 30], 2400)],
+        svg: rectSvg(40, 60),
+      },
+      {
+        // A brace of 40 × 60 mm and 3 mm thick that leans at 45 degrees, whose box is
+        // far thicker than it across its face.
+        name: "Brace",
+        bbox: { min: [0, 0, 0], max: [40, 63 * slope, 63 * slope] },
+        volume_mm3: 7200,
+        faces: [plane([0, -slope, slope], [20, 21, 23], 2400)],
+        svg: rectSvg(40, 60),
+      },
+    ]);
+    const read = await readBack(fake.link, boxDocument(), 3);
+    assert.deepEqual(
+      read.added.map((each) => [each.name, each.thickness, each.size.box]),
+      [
+        ["Wall", 3, { x: 0, y: 0, width: 40, height: 60 }],
+        ["Side", 6, { x: 0, y: 0, width: 40, height: 60 }],
+        ["Brace", 3, { x: 0, y: 0, width: 40, height: 60 }],
+      ],
+    );
   });
 
   it("reads a SolidCraft without bodies, and refuses a design that cuts nothing out", async () => {

@@ -226,11 +226,12 @@ export function takeOver(
   });
   const madeIds: { name: string; id: Id }[] = [];
   let plate: number | null = null;
-  // The layer that cuts the parts already there, else the first that cuts.
+  // The layer that cuts the parts already there, by where they lay before one of them took
+  // its new outline, else the first that cuts.
   const first = parts[0]?.sources[0]?.object;
   const cutting =
-    steps.layers().find((layer) => first && layer.objects.includes(first)) ??
-    steps.layers().find((layer) => layer.process === "cut");
+    document.layers.find((layer) => first && layer.objects.includes(first)) ??
+    document.layers.find((layer) => layer.process === "cut");
   const plates = fitting.length > 0 ? addPlateEdit(steps.document()) : null;
   if (fitting.length > 0 && (!plates || !cutting)) {
     for (const part of fitting) {

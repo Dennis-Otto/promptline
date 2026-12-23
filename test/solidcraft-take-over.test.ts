@@ -288,7 +288,7 @@ describe("the changes from SolidCraft taken into the plates", () => {
     assert.equal("on" in (held.assembly?.parts["path-1"] ?? {}), false);
   });
 
-  it("leaves alone a part as it was, one without an outline, one it doesn't know, and one whose path holds another part", () => {
+  it("leaves alone a part as it was, one without an outline, one that is gone or that it doesn't know, and one whose path holds another part", () => {
     const box = boxDocument();
     const pair: Document = {
       ...box,
@@ -316,6 +316,7 @@ describe("the changes from SolidCraft taken into the plates", () => {
         { id: "bottom", name: "Bottom", change: "same", deviation: 0 },
         { id: "front", name: "Front", change: "changed", deviation: 3 },
         { ...SHORTER, id: "door", name: "Door" },
+        { id: "lid", name: "Lid", change: "gone" },
         { ...SHORTER, id: "pair:0", name: "Pair 1" },
       ],
       [],
@@ -374,6 +375,39 @@ describe("the changes from SolidCraft taken into the plates", () => {
       stroke: "#000000",
       strokeWidth: 0.1,
     });
+    // As large as it is, and only what is as thick as the material within a tenth of a mm.
+    for (const id of ["path-1", "path-2"]) {
+      assert.deepEqual(document.objects[id]?.transform, [1, 0, 0, 1, 0, 0]);
+    }
+    assert.equal(THICKNESS_TOLERANCE, 0.1);
+  });
+
+  it("lays the new parts on the layer of the others, also where the first of those changed, never on a hidden one that cuts", () => {
+    const box = boxDocument();
+    const document: Document = {
+      ...box,
+      layers: [
+        {
+          id: "old",
+          name: "Old",
+          visible: false,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+        ...box.layers,
+      ],
+    };
+    const bottom: PartRead = { ...SHORTER, id: "bottom", name: "Bottom" };
+    for (const reads of [[], [bottom]]) {
+      const taken = takeOver(document, reads, [made("Shelf", 40)], 3, "SC");
+      const { layers } = after(document, taken.operations);
+      const id = taken.added[0]?.id as string;
+      assert.equal(
+        layers.find((layer) => layer.objects.includes(id))?.name,
+        "Cut",
+      );
+    }
   });
 
   it("lays new parts that don't fit side by side in rows, none on the plate beside theirs", () => {

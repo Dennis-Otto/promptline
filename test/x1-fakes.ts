@@ -139,6 +139,8 @@ export class FakeX1 {
   /** The sockets of the live video, and what Promptline sent on them, such as its pings. */
   media: FakeSocket[] = [];
   mediaRequests: Json[] = [];
+  /** The cameras whose live video runs, each of which takes no photo meanwhile. */
+  live = new Set<string>();
   unreachable = false;
   /** How many bytes each packet of a file holds. */
   packet = 700;
@@ -252,8 +254,17 @@ export class FakeX1 {
           return ok();
         }
         return ok({ brightness: this.lights.get(params.name as string) });
+      case "/v1/platform/camera/live":
+        if (params.action === "start") {
+          this.live.add(params.name as string);
+        } else {
+          this.live.delete(params.name as string);
+        }
+        return ok();
       case "/v1/platform/camera/snap":
-        return ok({ filename: `${params.name as string}.jpg` });
+        return this.live.has(params.name as string)
+          ? { code: -1, msg: "snap failed" }
+          : ok({ filename: `${params.name as string}.jpg` });
       case "/v1/filetransfer/download": {
         const file = this.files.get(data.filename as string);
         if (!file) {

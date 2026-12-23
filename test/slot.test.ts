@@ -102,6 +102,14 @@ describe("a slot with round ends", () => {
       slotWidth: 6,
     });
     assert.equal(stepLabel("Add a slot", "de"), "Langloch hinzufügen");
-    assert.throws(() => call({ type: "slot", id, numbers: { slotWidth: 50 } }));
+    assert.throws(
+      () => call({ type: "slot", id, numbers: { slotWidth: 50 } }),
+      /its width is at most its length/,
+    );
+    assert.deepEqual((space.history.document.objects[id] as Path).generator, {
+      type: "slot",
+      slotLength: 40,
+      slotWidth: 6,
+    });
   });
 });

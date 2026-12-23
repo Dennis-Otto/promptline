@@ -44,24 +44,26 @@ describe("keeping the proportions", () => {
   });
 
   it("scales a path or several objects by their box", () => {
+    const star = welcome.objects.star?.transform.slice(4);
     // The box of the star is 100 × 50 mm here: a width of 50 halves both.
-    const edit = sized("width", "50", ["star"], () => [0, 0, 100, 50]);
-    assert.ok(edit && typeof edit !== "string");
-    const plain = fieldEdit(
-      welcome,
-      ["star"],
-      "width",
-      "50",
-      () => [0, 0, 100, 50],
-      "en",
-      () => null,
-    );
-    assert.ok(plain && typeof plain !== "string");
-    assert.notDeepEqual(edit.operations, plain.operations);
-    // A flat box keeps its flat side, and a side it can't scale keeps its length.
+    const half = after(sized("width", "50", ["star"])).objects.star;
+    assert.deepEqual(half?.transform, [0.5, 0, 0, 0.5, ...(star ?? [])]);
+    const plain = after(
+      fieldEdit(welcome, ["star"], "width", "50", bounds, "en", () => null),
+    ).objects.star;
+    assert.deepEqual(plain?.transform, [0.5, 0, 0, 1, ...(star ?? [])]);
+    // The frame of 260 × 160 mm holds the circle: both, and the space between, halve.
+    const both = sized("width", "130", ["frame", "circle"]);
+    const { frame, circle } = after(both).objects;
+    assert.ok(frame?.kind === "rect" && circle?.kind === "ellipse");
+    assert.deepEqual([frame.width, frame.height], [130, 80]);
+    assert.deepEqual([circle.radiusX, circle.radiusY], [20, 20]);
+    assert.deepEqual(circle.transform, [1, 0, 0, 1, 115, 60]);
+    // A flat box keeps its flat side, which gives the other no size to follow.
     const line: PathBounds = () => [0, 0, 100, 0];
-    assert.ok(typeof sized("width", "50", ["star"], line) !== "string");
-    assert.ok(typeof sized("height", "5", ["star"], line) !== "string");
+    const short = after(sized("width", "50", ["star"], line)).objects.star;
+    assert.deepEqual(short?.transform, [0.5, 0, 0, 1, ...(star ?? [])]);
+    assert.equal(sized("height", "5", ["star"], line), null);
     // An upright line has no width that its height could follow: neither changes.
     assert.equal(
       sized("width", "50", ["star"], () => [0, 0, 0, 100]),
