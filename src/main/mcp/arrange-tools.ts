@@ -265,9 +265,12 @@ export const ARRANGE_TOOLS: readonly Tool[] = [
       const { id } = layer;
       const count = document.layers.length;
       const index = Math.max(0, count - 1 - Math.min(position, count - 1));
-      step(workspace, `Move the layer ${layer.name}`, [
-        { type: "move-layer", id, index },
-      ]);
+      // Where it lies there already no step, whose undo would change nothing.
+      if (document.layers[index] !== layer) {
+        step(workspace, `Move the layer ${layer.name}`, [
+          { type: "move-layer", id, index },
+        ]);
+      }
       return { id, position: count - 1 - index };
     },
   }),

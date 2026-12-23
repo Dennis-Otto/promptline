@@ -334,6 +334,10 @@ describe("the tools", () => {
       position: 1,
     });
     assert.deepEqual(ids(), ["layer-1", "engrave"]);
+    // Where it lies already no step, as an undo of it would change nothing.
+    const { revision } = space.history;
+    call("move_layer", { id: "layer-1", position: 1 });
+    assert.equal(space.history.revision, revision);
     assert.throws(
       () => call("move_layer", { id: "nowhere", position: 0 }),
       DocumentError,
