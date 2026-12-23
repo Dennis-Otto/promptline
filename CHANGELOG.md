@@ -9,18 +9,50 @@ requests when there is none.
 
 ## [1.53.0](https://github.com/Dennis-Otto/promptline/compare/v1.52.0...v1.53.0) (2026-12-23)
 
-
 ### Features
 
-* devices are found again at a new address, and what is left of a damaged project opens ([8dd1a15](https://github.com/Dennis-Otto/promptline/commit/8dd1a156d725da5aab873e62addb4499606c58da))
-* **plates:** a part larger than the machine splits into pieces that join ([3f2d7a2](https://github.com/Dennis-Otto/promptline/commit/3f2d7a220b23a9e28f666a160a7d3b92b6bfe169))
-
+- **Your X1 and O1 stay paired when the router gives them another address:** Promptline finds them again by their serial number and goes on, without the button, as it did for the C1 alone. Before, they were unreachable until you paired them anew.
+- **Devices are found beside a VPN, WSL, Hyper-V or Docker:** the search goes out of every network adapter of the computer. It took only the one that the system chose, often not the Wi-Fi, so that you had to type the address.
+- **A damaged project isn't lost:** where one wrong object, a picture that is gone or a copy that broke off kept a project from opening at all, *Open What Is Left* opens everything that can still be read as a new drawing and names what is missing. The damaged file stays as it is, and an earlier version is offered first where there is one.
+- **An engraving on a layer that cuts gets the values of the material:** an object with a process of its own went to xTool Studio without power and speed, which then took its own. It has those of the drawing's material now, on the laser module that runs it, and *Check for the machine* lists them.
+- **The chat hears what is wrong before you stand at the machine:** as it opens a plate or a step in xTool Studio, it learns at once what the check calls an error on it, such as an object beyond the working area, and tells you before you start.
+- **Papercraft on US Letter,** beside A4, A3 and the mat of the C1.
+- **One size for a set of labels:** several texts selected have one field for the size of their font, and several rectangles one for their corners.
+- **A part larger than your laser comes in pieces that join.** A sign of 110 cm for a bed of 61 cm: Promptline says at once that it doesn't fit, on the canvas, in the check, in the inspector and in the chat, and *Split into Pieces…* cuts it into as few pieces as fit. The seams keep away from letters, holes and small engravings, and you drag them to where you like them. Round knobs or dovetails hold without glue; fingers and straight seams are for gluing. The kerf of your material is made up for, so that the pieces sit tight. What is engraved goes on across the seam, and each piece has a number, such as *Garden sign 1/2*. One undo takes it all back. In the chat, *split it so that it fits my laser* does the same.
 
 ### Bug fixes
 
-* **check:** a lone point to cut doesn't stop the check ([3f2d7a2](https://github.com/Dennis-Otto/promptline/commit/3f2d7a220b23a9e28f666a160a7d3b92b6bfe169))
-* what the chat makes reaches the laser with the right size, layer and values ([88b8ccb](https://github.com/Dennis-Otto/promptline/commit/88b8ccbb33622443732f19063b3a1a93287f6d89))
-* **window:** no alert is lost as the app starts, and none outlives its window ([88b8ccb](https://github.com/Dennis-Otto/promptline/commit/88b8ccbb33622443732f19063b3a1a93287f6d89))
+- *Compare…* of a picture opens at the first click after the start. It opened nothing until another of the rarely used sheets, such as that of a QR code, had been open once.
+- **Copies made quickly all come:** Ctrl+D or Ctrl+V pressed twice in a moment, or held, lost every other copy on a large drawing.
+- **Escape asks before it throws a sketch away,** or the part of a picture that you painted for *Change only this*.
+- A quote that can't be reckoned says so, and so does its PDF. The sheet said *Reckoning…* for good.
+- A list of names or orders of more than 1 MB says that it is too large. It was ignored without a word.
+- A product video comes as an MP4 wherever the window records one.
+- A project on a stick or a server that isn't there now stays in *Open Recent*.
+- An emptied price in the settings is refused with a word. It counted as 0, and every quote after it left the material or the ink out.
+- An imported path that is scaled or sheared keeps the width of its line as its corners are rounded, or as it is cleaned up, joined or smoothed. A printed line came out thinner or thicker.
+- The top sheet of a layered picture has no number, which stayed in sight on the finished picture.
+- A template whose text names one of its parameters, such as *{width} mm*, has one field for both, and the text says the value.
+- The time of a picture engraved by dots, as the diode and the fiber laser do it, comes from its dots rather than from a speed that doesn't count there.
+- An assembly guide no longer lists a kerf comb or a material test as a part.
+- Iron-on templates in pure blue are called blue, not purple.
+- *Stop* ends an answer at once also while Claude Code changes its model. It could take ten seconds.
+- Where the settings name a Claude Code that is gone, Promptline takes the one that it finds, such as the one that you just installed.
+- The chat names the objects that kept to one that it removes, such as a hole that followed its side, so that none stays behind unseen.
+- Applying a new kerf to the design names the inlays that keep their old one.
+- *Before* under an answer shows the drawing without it while you hold Space or Enter on it, too, and the arrows look at another part of the picture in *Compare…*. Both took the pointer alone.
+- As Windows signs you out, restarts or shuts down, the copy of what isn't saved is kept at once. The last one could be two minutes old.
+- A point pinned on the corner of another path stays where it lies as that path is rounded, smoothed or cleaned up. It jumped to another point of it at the next change.
+- The port of the tools takes none of the few numbers that no client opens, such as 6000 or 6667, with which the chat reached none of them.
+- The check no longer fails on a lone point on a layer that cuts.
+- **An SVG or a DXF from the chat makes up for the kerf** of the layer that cuts, as *File > Export* and xTool Studio do. Its parts came out smaller by the kerf, 0.15 mm for plywood, and its holes larger.
+- **Boxes, gears, hinges, locks and cake toppers from the chat go onto the layer that cuts,** as those of the + menu do. They lay on the layer that engraves and went to xTool Studio with the standard cut of the material, or without a material with next to no power, whatever you had set for cutting, their finger joints loose by the kerf that nothing made up for. A living hinge that the chat drew there was engraved rather than cut.
+- **One time for a job on the O1 or the C1:** the inspector, the plate and the check of the chat told the time that a laser would take, such as 5 min 28 s beside the 1 min 38 s of the print in the price. They tell that of the devices now.
+- **The inspector shows every number whole:** a radius of 20.25 mm could stand there as 20.2, and a height of 18.19 mm lost its last digit too, without a sign that there was more.
+- **A project that can't be opened always says so.** Started by a double click on a damaged project, Promptline could open its window without a word. And closing the window over a question or an error left Promptline running unseen, with an error of JavaScript, and kept its data from the next start.
+- **The live video on the phone never says 0 fps while it plays.** It began with it for half a second, longer on a slow phone, and kept it in a browser that doesn't tell the page of each picture. The rate stands beside *LIVE* once there is a second of pictures to count.
+- **A layer that the chat puts onto another laser module takes the material's values for it,** as the choice in the layers does. It kept those of the module before: the 100 % of the diode went to the CO₂ laser, which burns thin wood with it, and the 60 % of the CO₂ laser to the diode, which only scratches. Where the material has no values for the module, the chat tells you to check them.
+- **What the C1 cuts keeps its size:** with a material chosen, such as card, each part came 0.1 mm larger, as the export made up for the kerf of a laser that no knife has, and no field on the artboard of the C1 showed it. The check warns there of details that the blade is too wide for again.
 
 ## [1.52.0](https://github.com/Dennis-Otto/promptline/compare/v1.51.0...v1.52.0) (2026-12-23)
 
