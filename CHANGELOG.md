@@ -7,6 +7,167 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.50.0](https://github.com/Dennis-Otto/promptline/compare/v1.49.0...v1.50.0) (2026-12-23)
+
+### Features
+
+- **The pages that the chat names are links.** An answer that looked something up shows its sources as links in place of raw Markdown, on the phone too, with the site that each leads to. A click shows the whole address and asks before your browser opens it. An address in your home network never becomes a link.
+- **The 3D view looks straight from the front, a side, the back or above** at a click, in the window and on the phone. The keyboard turns, moves and zooms the model, too: the arrow keys, Shift with them, and + and −.
+- **The check fixes what it can.** A finding of the check for the machine now has a button where the fix takes no eye for the design: *Remove Doubles* keeps one of the shapes that lie on each other, *Close Outline* joins the lines of an outline and closes a gap of up to 0.5 mm. Undo takes either back. Every finding also says what to do about it, not only what is wrong.
+- **More mistakes found before they cost a workpiece:**
+  - letters of a script font that run into each other, and outlines of one object that cross, which come out in pieces;
+  - an outline that one path holds twice, and shapes or pictures engraved twice on one layer;
+  - with a photo of the bed, a part that lies over a hole or a burn in the sheet;
+  - a material that is none for a laser, by its name, such as PVC, ABS, PTFE or polycarbonate.
+- **The blocks of a DXF come in:** a hole, a hinge or any other part that a program of CAD keeps as a block comes in wherever the drawing inserts it, turned, scaled, mirrored and in rows, where it stayed out before. Arcs of ellipses come in too, and splines come in as true curves instead of a polygon.
+- **Many more fonts of your computer:** Helvetica Neue, Avenir, Futura, Gill Sans and most others of macOS, Cambria on Windows, and the fonts of Chinese, Japanese and Korean, such as Microsoft YaHei, SimSun, Yu Gothic, MS Gothic and Noto CJK. They come several in one file or are larger than 10 MB, and were missing from the list until now. The first start after the update reads the fonts anew, for a few seconds beside your work.
+- **Paste files copied in Explorer or the Finder:** Ctrl+V takes what a drop onto the window takes: SVG, DXF, PDF, Illustrator files, pictures, projects and models of 3D. Until now only a PDF came in this way.
+- **Sums and units in every length:** `90/2 + 5`, `9 cm` and `3/8 in` go into the fields of the inspector, the layers and the sheets as they are. What could mean two lengths, such as `90 + 5 cm`, is refused.
+- **Several objects at once:** the inspector shows the fill, the stroke and the width of the stroke that they have in common, says *Mixed* where they differ, and changes them all in one step.
+- **Why a value is refused** stands below its field now, not only in a tooltip.
+- **A colour in three digits,** such as `#f00`, is taken.
+- **Promptline Lite measures what you tap.** A tap on an object of the canvas shows its size in millimetres, and two objects show how far apart they are, as the window measures them, so you can check a part beside the laser.
+- **A message on its way shows in the chat of the phone** with *Sending …* until Promptline has it, instead of leaving the field and coming back a minute later where it didn't arrive.
+- **Your own materials look like themselves.** The material preview, its picture for a customer and the product pictures show a material of your own as its name says: *Schiefer rund* is slate, *Black acrylic 3 mm* black acrylic, *Eiche 4 mm* oak, and so on for stones, metals, plastics, leather, card and common woods, in English and German. All of them looked like birch plywood before.
+- **Product pictures in truer light.** A side toward the light shows the colours of the design as they are, no longer washed out, each side of the piece is lit alike, and the shadow on the floor is soft: sharp where the piece stands, softer farther away.
+- **Earlier versions of a project.** *Earlier Versions* in the menu *File* lists what you saved before, by day and time, and opens it in a tab of its own while the project stays as it is. So a save too many, a step of the chat that you notice too late or a file that no longer opens costs minutes, not the project. Promptline also keeps what another computer wrote into the file before you save over it. The versions stay on your computer, up to 1 GB for all projects, and go a month after the last save of a project.
+- **Templates by the chat:** the chat renames one of your templates or deletes it, where you ask for it.
+- **How exact the camera is aligned:** *Align the camera* says how far the crosses still lie from where they belong, in tenths of a millimetre.
+
+### Bug fixes
+
+- The material preview shows what the laser makes: a white or light area burns like any dark one, a line without an area is as thin as the beam however wide it is drawn, and a picture on a layer that cuts or scores isn't there. Before, the white background of an SVG looked like bare material and then burnt whole.
+- An engraved picture that changes its size is engraved again at once, in the same step. Its dots grew or shrank with it before, so that the laser burnt them too far apart or on each other.
+- A picture in the material preview lightens slate, acrylic and anodised aluminium, as the laser does, and shows in the brown of the burn on wood. What the O1 prints, and the C1 with its ink, keeps its colours.
+- The check warns of what the laser makes otherwise than the canvas shows it: lines to engrave drawn 1 mm wide or wider, white or light areas to engrave, and pictures to be cut or scored. The agent hears of them after its turn as well.
+- An object without a fill and a stroke shows on the canvas as a hairline in the colour of its process: it was invisible, but the laser cut it.
+- Corners rounder than half of a side stay round in the SVG, as on the canvas, rather than oval.
+- An image that is still loading in one tab never shows the picture of another tab in its place.
+- The photo of the bed under a plate of another machine is veiled beyond that plate, not beyond the size of the first.
+- The canvas draws on where the graphics card resets just as the window changes its size. It failed with an error before.
+- Lines of code with blank lines in an answer of the chat stay whole.
+- The 3D view draws itself again after the graphics driver started anew or the computer woke up, and stays sharp on a second screen of another resolution. A model of thousands of parts turns more smoothly.
+- **Edit Materials:** the field that is wrong is marked, and *Done* no longer closes the sheet over a value that it didn't take. A price asks what it is for instead of vanishing. A preset added right after a value was typed keeps that value. Changing one field no longer rounds the others, which counted a kerf as measured. The arrow keys go through the list.
+- *Papercraft…* says at once which number a shape can't take, where the sheet closed first.
+- Enter keeps the numbers of the offset between two devices.
+- *Change its numbers…* of a hinge or a lock keeps a thickness such as 3.175 mm and a kerf such as 0.125 mm as they are.
+- The check no longer calls an outline open that ends where it starts, or whose single lines meet all round, as a DXF often has them, and two holes near each other are one finding, not two.
+- A group copied into another drawing stays a group, and a label, a pinned path or a bent text pasted there no longer goes to another object that happens to have the same id.
+- A point added to a path, or taken from it, no longer moves the points of other paths that are pinned on it.
+- For the C1, the check also looks at objects that name the process of their layer themselves, such as the panels of a box, and a helper line on a layer no longer keeps a tool from it. The time of a fill with the bold tip is right, and the passes of the ultrasonic chop and punch come back with a project of xTool Studio.
+- **A key meant for the chat no longer moves a device.** The question before the X1 moves its head, or the O1 or the C1 scans, takes the keyboard as it opens. Whoever was still typing to the chat could say yes with the next space or Enter. A yes counts now once the question has stood there for a moment; *Cancel* counts at once.
+- **Pictures without a background are no longer black for the agent and the phone.** A logo in black on nothing came to the agent, to a phone, to the previews of the chat and to fal.ai as a black square. They see it on white now.
+- **The C1 stays paired when your router gives it another address.** Promptline finds it again by itself, where you had to pair it anew at its button.
+- **A scan of the C1 goes on when the WLAN loses an answer.** The C1 scanned on, but Promptline said that it doesn't answer.
+- **Tracing a blank leaves alone what you do meanwhile.** A scan fetched while the search ran was replaced by the one before, and an outline drawn meanwhile could make the trace fail.
+- **A 3D model of fal.ai isn't lost to a short break of the connection.** It is made and billed all the same, so Promptline asks again for a minute.
+- **Downloads of models that stand still** end after a minute without a byte, so that you can start them again. Before, every later depth map waited for them.
+- **Projects with a chat of an older Promptline open on a full disk too,** and a pairing with a device survives a crash while it is saved.
+- The bar above the canvas says why where the picture for a depth map can't be read, instead of drawing on for good.
+- **Holes and labels no longer jump onto a new shape.** A hole that follows a side of a panel, or a label in the middle of a plaque, stays where it is when the panel or the plaque is deleted. Before, it could jump onto the next shape you drew, and a finding of the check that you had let stand for the old shape could hide the same finding of the new one.
+- **One parameter changes every number of a part.** A T-slot whose screw and nut both follow a parameter could take the new nut and keep the old screw, without a word. The numbers of a part now change together.
+- **Formulas that can't work say so.** A formula for the width of a path, or one that comes to a width of 0 mm, was kept without any effect. It is now refused with the reason, also where a parameter would make such a size, and the message names the object.
+- **Clean Up Paths keeps the line to cut.** With a helper line, or a line on a hidden layer, exactly under a line to cut and both selected, the line to cut could go in place of the other.
+- **Jigs, puzzles and layered parts go onto a layer that you see,** never onto a hidden one, which no export and no job takes.
+- **Objects that follow a side go onto any plate,** also one more than a metre away, where the move was refused before. Two objects that keep to each other stay where you put them, where they moved on at every step.
+- **A picture laid onto its print** on the O1's scan is found also where its size comes from its transform.
+- **PDF files with a clip in the shape of a star** drawn in one line keep all that shows in it, and the import counts a fill round a hole of its clip among the shapes that it shows whole.
+- Parameters and fonts with names such as `constructor` can be undone, and the name of a plate never ends in half an emoji.
+- **A cut-out engraved on slate:** inverted, made darker or softer, a picture with a clear background burned that background as well, all of it where it was inverted. What is clear stays clear now in every setting, and *Auto Levels* goes by the picture alone.
+- **Folding boxes fit what they are made for:** the length, the width and the height are those inside, where the board took its thickness from them, and the lid is as deep as its tuck needs, where it was twice the board too deep. A box that you made stays as it is until you change one of its numbers.
+- **Envelopes close:** the top flap reaches over the bottom one, where a gap showed the card. A new envelope starts for a card of 148 × 105 mm, which fits onto A4.
+- **DXF files:**
+  - Promptline reads its own DXF of a large drawing again, and any other whose polylines have more than 20,000 points between them.
+  - A broken angle no longer keeps the import busy forever.
+  - Files in mils, yards, microns and decimetres come in at their size.
+  - The points that only shape a smoothed polyline are no corners of it any more.
+  - Two layers whose names differ only in capitals keep apart in an export.
+- **The check** finds specks and slits smaller than the kerf, such as those of a traced picture, as details too fine to cut.
+- **A parameter named *Pi*** counts for every parameter that reads it, in whatever order they were made.
+- **Dimension lines** show the layer of the dimensions again where it was hidden, on which new ones stayed unseen.
+- *Paste* in the context menu is there for what another program copied too, where it was grey until you copied something in Promptline.
+- Why a font file doesn't load is said in the language of the window.
+- **Several plates keep their parts:** another machine, size or turn of the artboard moves every plate with what lies on it, in the window, in the sheet *xTool devices* and in the chat. The parts of plate 2 stayed where they were, so that they lay on plate 3 or between two plates and went to xTool Studio with the wrong job, or with none. The drafts of variants go along the same way. *Fit to content* no longer makes one artboard round all plates: it takes the largest of them.
+- **A machine of your own:** the inspector of the artboard shows again, with its name, its finest detail and its lines per mm, and the button that deletes it.
+- **A locked outline and its holes** stay together with *Fit to content*, which moved the holes alone.
+- **A width or a height typed** for a rectangle or a picture that is flipped or turned keeps its left and its top edge, where it grew to the left or up; so does one by a formula.
+- **The size of a text that you made larger by its handles** says how large it is now, and so do its capitals and its letter spacing.
+- **A value typed for a locked object** says that it is locked. A place was dropped without a word, while a rectangle took a size all the same.
+- **A project opens once.** A file that a tab has already shows in that tab, with its changes. It came a second time in a tab of its own before, and each save of the one wrote over what the other had saved.
+- **A file that was changed elsewhere asks first.** Where another computer or another program wrote the project since you opened it, such as through a synced folder, *Save* lets you save it under another name, over it, or not at all. It wrote over it without a word before.
+- **What you draw while a project loads stays.** The project gets a tab of its own then; it took the place of your drawing before. The same goes for the tabs that come back after a crash, where one could take the place of another.
+- **A full disk no longer takes your changes.** The window closed without asking about them where it couldn't note its size and place. Settings and the list of recent projects that can't be written hold nothing up any more.
+- **The head of the X1 or the O1 comes home before Promptline closes.** Closed in the middle of a measurement or a detail photo, Promptline left the head over the bed, and the bed of the X1 raised. It asks now, says what it waits for, and closes a moment later.
+- **A message from the phone never gets lost:** where no window of Promptline is open on the computer, the phone says so and keeps it. A message that comes while the window asks about your changes is asked about too.
+- **Each thing into its own project:** the note about a limit of your plan, a view of SolidCraft, a quote and a remade spot of a picture stay in the chat that asked for them, though you are in another tab by then, and a step for xTool Studio that you were asked about opens only from its own drawing.
+- **A sheet stays with its drawing:** while a sheet is open, Ctrl+Tab, Ctrl+T, Ctrl+W, Ctrl+N and Ctrl+O no longer take the drawing away under it, and one that works on objects of the drawing, such as that of a code, closes when another project comes all the same. Its button could change another object in the other project before.
+- **Work that takes a while stays in its tab:** letters bridged or welded, a slider of a picture let go and shapes being combined no longer change or show anything in another tab that you choose meanwhile.
+- **A picture moved while it was being engraved, traced or cut out** keeps what you chose: Promptline makes it again from the picture as it lies now, where nothing came of it before.
+- **One choice on the canvas at a time:** *Keep on a side*, then *Keep on the centre*, and the click goes to the last one; before, it went to the first, and the other took a later click without a word. Escape while you choose where the red dot measures leaves the selection alone.
+- **Place on Material** opens the design in xTool Studio only once it lies on the material.
+- **With every layer locked,** the sheets of a box, a code, a cake topper and a mechanism say so, instead of "[object Object]" or nothing.
+- **The sheet *xTool devices*:** Enter in the address searches there instead of closing the sheet, and a call that fails says why and leaves the buttons to be used.
+- **Templates and recipes** go only once you agree, and so does a template that one of the same name would replace.
+- **The chat stays at its newest message** as its pictures load, and when you come to it from the tab of a longer chat.
+- **A file dropped onto the list of the layers** opens or comes in, as beside it.
+- **Names in the list of the layers:** a name that another object has is marked as such, and a name that you leave open no longer holds the list of another tab back.
+- **Materials:** a value typed right before *Add preset* or another button stays.
+- **By the keyboard:** the history and the list of features keep the focus where you were, Escape puts back a guide that you drag, Arrow Up in the search of the + menu goes to its last tile, and Escape there returns to the + button.
+- **A frozen picture of the X1 is live no more.** Where the Wi-Fi broke off, the phone showed the last picture of the laser marked *LIVE* for minutes. *LIVE* now goes after three seconds, the phone says why, and the video plays on by itself.
+- **The phone notices that the computer sleeps.** It showed itself connected, with the state of before, until you switched to another app and back.
+- **A tap that didn't get through is given up after ten seconds.** *Undo*, *Stop* or a recipe tapped while the computer slept happened once it woke up, once for each tap.
+- **A logo with a transparent background** reached the agent from the phone as a black picture. It stays clear now.
+- **An offered answer goes once,** also after a double tap.
+- **The chat of the phone opens at its newest message** and stays there as the keyboard opens. It opened a bit above its end, and the keyboard hid the newest messages.
+- **Promptline Lite fits a phone held across,** a small one with its keyboard open, and one that shows a step of the device test: the bars take a line, the live video has its buttons and a step of a guide its words beside it, and *Send*, the buttons of the canvas and the answers of the test stay in reach.
+- The phone keeps what you typed for a recipe or a template where Promptline can't be reached, says so while pairing instead of calling the code wrong, opens one pad for a sketch however often you tap, goes back to the plain drawing where the picture as lasered doesn't come, and fits a plate that is made on another machine by its own size.
+- The sound at the end of a turn plays from the first tap on more phones.
+- **Product pictures of slate, acrylic and aluminium** show an engraved photo as the laser makes it, light on dark. It was one light rectangle. Pieces of slate and aluminium keep their dark edges, as no laser cuts them.
+- **Product pictures of prints:** what the O1 prints, and the C1 with its ink, keeps its colours, where it looked burnt into the wood. A picture on a layer that scores is not shown, as no machine makes anything of it.
+- **Product pictures from below** no longer show the piece under a brown film, and a picture on the piece that can't be read is named instead of left out.
+- *Product picture…* says in your language what is missing while the piece isn't put together.
+- **The pads of the sketch and of *Change only this*:** the palm beside a pen or a second finger no longer draws into your stroke, and Shift with Ctrl+Z no longer takes a stroke away.
+- **Sticker sheet:** a wrong width of the peel border no longer stops a sheet that is kiss cut, where its field doesn't show.
+- The history in German writes numbers with a comma.
+- A screen reader reads the hint of a setting and why a value was refused with its field, and says which step a box of the steps belongs to.
+- **Save As and Export ask before they write over a file.** Where you typed a name without its ending, Promptline added `.promptline` or `.svg` and wrote over a file of that name without a word. The dialog comes again with the whole name now, and asks.
+- **A save counts for its own tab.** If you chose another tab while a large project was still being written, its tab went on showing changes, and a new project asked a second time where to save it. *Save As…*, *Export…* and *Import…* stay with the project that you chose them for as well.
+- **What an older Promptline doesn't know isn't lost silently.** A project that a newer Promptline saved says so as it opens where it holds more than this one knows, before a save would take it away. The same goes for a chat that can't be read and for a file whose bytes got damaged.
+- **Files are whole or not there.** A full disk or a crash in the middle leaves the SVG, DXF, PNG or PDF that you exported before, and no half file for xTool Studio.
+- **Why it didn't work, in your language:** a full disk, a file that another program has open, a disk that isn't connected or a name that is too long is said in words, with what helps, and no longer as `ENOSPC: no space left on device`.
+- **Pictures that you paid for come through** also where the disk is too full to note what they cost.
+- **A layer with another process never keeps the old power:** a layer that you or the chat changed from *Cut* to *Engrave* went to xTool Studio with the power and the speed of the cut, which chars an engraving or sets it on fire. It now takes what the material of your drawing says for the new process, and no values where the material has none. An object with a process of its own no longer takes the values that its layer has for other work either.
+- **New layers of the chat fit your material:** a layer that the chat adds has the power, the speed and the kerf of the material that you set before, so that joints drawn on it fit.
+- **Vinyl never goes to a laser from the chat:** the chat opens no plate in xTool Studio on which a laser would cut vinyl, which gives off chlorine.
+- **The chat no longer loses what it asked for:** where the agent gave a tool a value under a wrong name, such as the size of a text, the tool made something else and said nothing. It is told now and corrects itself before anything happens.
+- **Plates of another machine:** a preview of a plate on the O1 or the C1 shows all of it and nothing beside it, and a new icon goes into its middle. Boxes, kits, cards and parts that the chat adds go onto the plate that you look at, not onto the first.
+- **Photos of the bed at the right height:** where the red dot measured nothing, a photo that the chat takes lies at the thickness of your drawing's material rather than at 3 mm, and a material that your library doesn't have is no longer taken for 3 mm.
+- **Small mistakes of the chat:** two layers or two boxes of one name are asked for by their ids instead of taking the first, a text takes the gradient that you ask for, a text in a single-line font stays a line where it also gets a colour, and an outline that you locked keeps its layer.
+- **Changes from SolidCraft come from the right project:** where the last model built in SolidCraft was of another project and still open there, reading the changes back compared that one, and could put its outlines onto the plates of this project. Now only a build of the same project counts.
+- **An open lid stops the X1's head:** where you open the lid in the middle of a detail photo, of *Align to marks* or of a measurement, the head and the bed stop and stay where they are. Before, they went on, and home under the open lid.
+- **Aligning the camera with a small piece of card:** what looks like a cross beside the card, such as the lines of the honeycomb, no longer turns the alignment wrong. Only crosses that lie to each other as the test has them count, and where too few do, the alignment stays as it was and the sheet says so.
+- **A bed that stays up is said:** where the bed of the X1 doesn't go down after a measurement, the sheet says so.
+- **An X1 or O1 with a new certificate says that it wants to be paired again,** rather than that it doesn't answer. A camera without a calibration, and a photo without the test cross, say what to do too.
+- **A template keeps its last state** where the disk is full as you save it anew.
+- **Settings and materials stay** where a virus scanner or a backup holds their file for a moment as Promptline starts.
+- **Build in SolidCraft says why it built nothing** in the language of the window.
+- **Many tools in one call:** the answers of `run_tools` stay short enough for the agent to read all of them.
+
+### Fixed
+
+- **Raster engraving of shapes:** shapes on a layer that engraves in raster now reach xTool Studio as pictures, each colour as dark as it is drawn, gradients too. Before, they went there as outlines without a fill.
+- **Prints on the C1:** a filled shape on a layer that prints and cuts, or prints in raster, is printed filled, no longer as its outline alone. On the C1 and the O1, a line keeps its own colour over the fill and is as wide as it is drawn, and a gradient prints as a gradient instead of one flat colour.
+- **Nothing in the job by accident:** what the machine makes nothing of, such as a picture on a layer that cuts, or a print on the X1, is switched off in the file for xTool Studio, instead of going there without a process, as a new object.
+- **Laser modules:** after you choose another module of the X1 in the settings, *Open in xTool Studio* writes a new file for a drawing that didn't change, instead of opening the file for the module before again. A file that an older Promptline wrote isn't opened again either.
+- **Vinyl:** a shape that had a process of its own, such as a print, is cut with the others by *Vinyl in Colours…*.
+- **Projects of xTool Studio that you open or import:** what is hidden there stays hidden and out of the next job; a picture engraved in greys or dot by dot stays so; a print keeps the colours and the width of its lines; and Promptline says where xTool Studio inverted or adjusted a picture, which it takes as it came. Projects of more than 120,000 objects open, a file that would fill the memory is refused with a reason, and a component that contains itself is left out and named.
+
+### Performance
+
+- Closing a tab frees the memory of its pictures, up to 192 MB.
+- Zoomed in, the material preview of a large drawing draws only what the window shows, as the drawing itself does.
+- **Texts along a curve in a font of the project:** each step decoded the whole font again for each such text, some 5 ms for a font of 9 MB; now it takes none.
+
 ## [1.49.0](https://github.com/Dennis-Otto/promptline/compare/v1.48.0...v1.49.0) (2026-12-22)
 
 ### Features

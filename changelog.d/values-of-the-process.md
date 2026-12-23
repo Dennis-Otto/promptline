@@ -1,9 +1,0 @@
-### Bug fixes
-
-- **A layer with another process never keeps the old power:** a layer that you or the chat changed from *Cut* to *Engrave* went to xTool Studio with the power and the speed of the cut, which chars an engraving or sets it on fire. It now takes what the material of your drawing says for the new process, and no values where the material has none. An object with a process of its own no longer takes the values that its layer has for other work either.
-- **New layers of the chat fit your material:** a layer that the chat adds has the power, the speed and the kerf of the material that you set before, so that joints drawn on it fit.
-- **Vinyl never goes to a laser from the chat:** the chat opens no plate in xTool Studio on which a laser would cut vinyl, which gives off chlorine.
-- **The chat no longer loses what it asked for:** where the agent gave a tool a value under a wrong name, such as the size of a text, the tool made something else and said nothing. It is told now and corrects itself before anything happens.
-- **Plates of another machine:** a preview of a plate on the O1 or the C1 shows all of it and nothing beside it, and a new icon goes into its middle. Boxes, kits, cards and parts that the chat adds go onto the plate that you look at, not onto the first.
-- **Photos of the bed at the right height:** where the red dot measured nothing, a photo that the chat takes lies at the thickness of your drawing's material rather than at 3 mm, and a material that your library doesn't have is no longer taken for 3 mm.
-- **Small mistakes of the chat:** two layers or two boxes of one name are asked for by their ids instead of taking the first, a text takes the gradient that you ask for, a text in a single-line font stays a line where it also gets a colour, and an outline that you locked keeps its layer.
