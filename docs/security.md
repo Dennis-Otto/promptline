@@ -79,7 +79,7 @@ The worker and the core of Tesseract.js come with the app, never from a CDN.
 
 ## Design principles
 
-- **Least privilege:** a page reaches only the calls of `window.app`, not Node; the agents of the chat get only Promptline's tools and their own search of the web, without a shell; the X1 gets only the calls of its cameras, its light and its red dot, the O1 and the C1 only those that read and the one that starts a scan; and the app grants a page no permission but full screen.
+- **Least privilege:** a page reaches only the calls of `window.app`, not Node; the agents of the chat get only Promptline's tools, their own search of the web and, with a message that brings files, *Read* for the files of the chat, without a shell; the X1 gets only the calls of its cameras, its light and its red dot, the O1 and the C1 only those that read and the one that starts a scan; and the app grants a page no permission but full screen.
 - **Fail-safe defaults:** the page for phones is off until the user turns it on, an MCP client needs a token that the user allows, a device whose certificate changed must be paired again, and a model or an update whose checksum differs is refused.
 - **Complete mediation:** the main process checks every call of a page, the MCP server the token and the arguments of every call, and the phone server the address, the Host and the key of every request.
 - **Separation of privilege:** before the X1 moves its head, or the O1 or the C1 starts a scan, a window of its own asks, whose answer the page can neither see nor give.
